@@ -1,78 +1,5 @@
 module gunbc.host.host_software_surface
 
-import std.types { Int, List, NonEmptyStr, String, FilePath }
-import std.optional { Absent, Present }
-import std.os.types {
-  OperatingSystemSurface,
-  OsPackageManager,
-  Linux,
-  Posix,
-  PosixProcess,
-  NobleNumbat2404Lts,
-  UbuntuDistribution,
-}
-import extdeps.os.ubuntu { ubuntu_distribution_catalog_row }
-import std.os { operating_system_surface_ubuntu }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.host.host_resource {
-  HostResource,
-  HostResourceIdentity,
-  resource_occurrence_allocator_initial,
-  alloc_resource_occurrence,
-}
-import extdeps.external_authority {
-  CitedFigureStanding,
-  TranscribedUncited,
-  CitedToAuthority,
-  ObservedByReceipt,
-  observed_receipt,
-}
-import std.decl_ref { decl_ref }
-import gunbc.host.srv1_software_inhabitance_receipt {
-  HostSoftwareProbe,
-  host_software_probe_obligation,
-  srv1_software_inhabitance_receipt,
-  srv1_os_release_probe,
-  srv1_kernel_release_probe,
-  srv1_apparmor_sysctl_probe,
-  srv1_sudo_list_probe,
-  srv1_procps_probe,
-  srv1_timeout_probe,
-  srv1_git_probe,
-  srv1_jq_probe,
-  srv1_systemd_probe,
-  srv1_cgroup_delegation_probe,
-  srv1_tailscale_probe,
-  srv1_toolchain_read_obligation,
-}
-import extdeps.linux.apparmor_userns {
-  apparmor_restrict_unprivileged_userns_sysctl_name,
-  apparmor_unprivileged_userns_restricted,
-}
-import extdeps.exec.program { ProgramIdentity }
-import extdeps.procps.kill {
-  kill_program,
-  KillSignalRealization,
-  ProcpsNgArgvKill,
-  ShellBuiltinKill,
-}
-import extdeps.git { git_program }
-import extdeps.tools.jq { jq_program }
-import extdeps.systemd.systemctl { systemctl_path_resolved_program }
-import extdeps.tools.gnu_coreutils { timeout_program }
-import gunbc.fleet.fleet_posix_accounts {
-  GroundedPosixPrincipal,
-  fleet_posix_operator_principal,
-}
-import extdeps.version.semver { semver_version_parse }
-import extdeps.tailscale.serve {
-  TailscaleServeCapability,
-  ScopedRemovalUnobserved,
-  tailscale_scoped_removal_capability,
-  tailscale_program,
-}
-import std.host_text { chars }
 
 type OsReleaseRole = | OsRelease
 type KernelReleaseRole = | KernelRelease
@@ -83,131 +10,131 @@ type CgroupDelegationRole = | CgroupDelegation
 type ToolchainPathsRole = | ToolchainPaths
 
 type HostOsReleaseFact {
-  version_id: NonEmptyStr?
-  pretty_name: NonEmptyStr?
-  distro: UbuntuDistribution?
-  standing: CitedFigureStanding
+  version_id: std.types.NonEmptyStr?
+  pretty_name: std.types.NonEmptyStr?
+  distro: std.os.types.UbuntuDistribution?
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type HostKernelReleaseFact {
-  kernel_release_label: NonEmptyStr?
-  standing: CitedFigureStanding
+  kernel_release_label: std.types.NonEmptyStr?
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type HostSysctlFact {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   value: Int?
-  standing: CitedFigureStanding
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type HostProgramVersionFact {
-  program: ProgramIdentity
-  version_label: NonEmptyStr?
-  package_version_label: NonEmptyStr?
-  standing: CitedFigureStanding
+  program: extdeps.exec.program.ProgramIdentity
+  version_label: std.types.NonEmptyStr?
+  package_version_label: std.types.NonEmptyStr?
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type HostSudoPolicyFact {
-  principal: GroundedPosixPrincipal
-  observed_listing: NonEmptyStr?
-  standing: CitedFigureStanding
+  principal: gunbc.fleet.fleet_posix_accounts.GroundedPosixPrincipal
+  observed_listing: std.types.NonEmptyStr?
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type HostCgroupDelegationFact {
-  user_manager_controllers: NonEmptyStr?
-  standing: CitedFigureStanding
+  user_manager_controllers: std.types.NonEmptyStr?
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type HostToolchainPathFact {
-  git: FilePath?
-  jq: FilePath?
-  timeout: FilePath?
-  systemd_run: FilePath?
-  standing: CitedFigureStanding
+  git: std.types.FilePath?
+  jq: std.types.FilePath?
+  timeout: std.types.FilePath?
+  systemd_run: std.types.FilePath?
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type HostSoftwareSurface {
-  host: HostIdentity
-  os_release: HostResource<OsReleaseRole, HostOsReleaseFact>
-  kernel_release: HostResource<KernelReleaseRole, HostKernelReleaseFact>
-  apparmor_userns: HostResource<SysctlRole, HostSysctlFact>
-  programs: HostResource<ToolVersionRole, List<HostProgramVersionFact>>
-  sudo_policy: HostResource<SudoPolicyRole, HostSudoPolicyFact>
-  user_cgroup_delegation: HostResource<CgroupDelegationRole, HostCgroupDelegationFact>
-  toolchain_paths: HostResource<ToolchainPathsRole, HostToolchainPathFact>
+  host: product.host_identity.HostIdentity
+  os_release: gunbc.host.host_resource.HostResource<OsReleaseRole, HostOsReleaseFact>
+  kernel_release: gunbc.host.host_resource.HostResource<KernelReleaseRole, HostKernelReleaseFact>
+  apparmor_userns: gunbc.host.host_resource.HostResource<SysctlRole, HostSysctlFact>
+  programs: gunbc.host.host_resource.HostResource<ToolVersionRole, std.types.List<HostProgramVersionFact>>
+  sudo_policy: gunbc.host.host_resource.HostResource<SudoPolicyRole, HostSudoPolicyFact>
+  user_cgroup_delegation: gunbc.host.host_resource.HostResource<CgroupDelegationRole, HostCgroupDelegationFact>
+  toolchain_paths: gunbc.host.host_resource.HostResource<ToolchainPathsRole, HostToolchainPathFact>
   kill_shell_builtin: Bool?
 }
 
-fn unobserved_standing(probe: NonEmptyStr) -> CitedFigureStanding {
-  TranscribedUncited { read_obligation: probe }
+fn unobserved_standing(probe: std.types.NonEmptyStr) -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.TranscribedUncited { read_obligation: probe }
 }
 
-fn srv1_software_inhabitance_ground() -> CitedFigureStanding {
-  ObservedByReceipt {
-    observed: observed_receipt(receipt: decl_ref(
+fn srv1_software_inhabitance_ground() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.ObservedByReceipt {
+    observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(
       module_path: "gunbc.host.srv1_software_inhabitance_receipt",
       decl_name: "srv1_software_inhabitance_receipt",
     ))
   }
 }
 
-fn srv1_software_inhabitance_probe_commands() -> List<HostSoftwareProbe> {
-  srv1_software_inhabitance_receipt.probes
+fn srv1_software_inhabitance_probe_commands() -> std.types.List<gunbc.host.srv1_software_inhabitance_receipt.HostSoftwareProbe> {
+  gunbc.host.srv1_software_inhabitance_receipt.srv1_software_inhabitance_receipt.probes
 }
 
 fn software_surface(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   os: HostOsReleaseFact,
   kernel: HostKernelReleaseFact,
   apparmor: HostSysctlFact,
-  programs: List<HostProgramVersionFact>,
+  programs: std.types.List<HostProgramVersionFact>,
   sudo_policy: HostSudoPolicyFact,
   cgroup: HostCgroupDelegationFact,
   toolchain: HostToolchainPathFact,
   kill_shell_builtin: Bool? = none,
 ) -> HostSoftwareSurface {
-  let a0 = resource_occurrence_allocator_initial()
-  let m0 = alloc_resource_occurrence(alloc: a0)
-  let m1 = alloc_resource_occurrence(alloc: m0.alloc)
-  let m2 = alloc_resource_occurrence(alloc: m1.alloc)
-  let m3 = alloc_resource_occurrence(alloc: m2.alloc)
-  let m4 = alloc_resource_occurrence(alloc: m3.alloc)
-  let m5 = alloc_resource_occurrence(alloc: m4.alloc)
-  let m6 = alloc_resource_occurrence(alloc: m5.alloc)
+  let a0 = gunbc.host.host_resource.resource_occurrence_allocator_initial()
+  let m0 = gunbc.host.host_resource.alloc_resource_occurrence(alloc: a0)
+  let m1 = gunbc.host.host_resource.alloc_resource_occurrence(alloc: m0.alloc)
+  let m2 = gunbc.host.host_resource.alloc_resource_occurrence(alloc: m1.alloc)
+  let m3 = gunbc.host.host_resource.alloc_resource_occurrence(alloc: m2.alloc)
+  let m4 = gunbc.host.host_resource.alloc_resource_occurrence(alloc: m3.alloc)
+  let m5 = gunbc.host.host_resource.alloc_resource_occurrence(alloc: m4.alloc)
+  let m6 = gunbc.host.host_resource.alloc_resource_occurrence(alloc: m5.alloc)
   HostSoftwareSurface {
     host: host,
-    os_release: HostResource {
-      identity: HostResourceIdentity { host: host, occurrence: m0.id },
+    os_release: gunbc.host.host_resource.HostResource {
+      identity: gunbc.host.host_resource.HostResourceIdentity { host: host, occurrence: m0.id },
       role: OsRelease,
       value: os,
     },
-    kernel_release: HostResource {
-      identity: HostResourceIdentity { host: host, occurrence: m1.id },
+    kernel_release: gunbc.host.host_resource.HostResource {
+      identity: gunbc.host.host_resource.HostResourceIdentity { host: host, occurrence: m1.id },
       role: KernelRelease,
       value: kernel,
     },
-    apparmor_userns: HostResource {
-      identity: HostResourceIdentity { host: host, occurrence: m2.id },
+    apparmor_userns: gunbc.host.host_resource.HostResource {
+      identity: gunbc.host.host_resource.HostResourceIdentity { host: host, occurrence: m2.id },
       role: Sysctl,
       value: apparmor,
     },
-    programs: HostResource {
-      identity: HostResourceIdentity { host: host, occurrence: m3.id },
+    programs: gunbc.host.host_resource.HostResource {
+      identity: gunbc.host.host_resource.HostResourceIdentity { host: host, occurrence: m3.id },
       role: ToolVersion,
       value: programs,
     },
-    sudo_policy: HostResource {
-      identity: HostResourceIdentity { host: host, occurrence: m4.id },
+    sudo_policy: gunbc.host.host_resource.HostResource {
+      identity: gunbc.host.host_resource.HostResourceIdentity { host: host, occurrence: m4.id },
       role: SudoPolicy,
       value: sudo_policy,
     },
-    user_cgroup_delegation: HostResource {
-      identity: HostResourceIdentity { host: host, occurrence: m5.id },
+    user_cgroup_delegation: gunbc.host.host_resource.HostResource {
+      identity: gunbc.host.host_resource.HostResourceIdentity { host: host, occurrence: m5.id },
       role: CgroupDelegation,
       value: cgroup,
     },
-    toolchain_paths: HostResource {
-      identity: HostResourceIdentity { host: host, occurrence: m6.id },
+    toolchain_paths: gunbc.host.host_resource.HostResource {
+      identity: gunbc.host.host_resource.HostResourceIdentity { host: host, occurrence: m6.id },
       role: ToolchainPaths,
       value: toolchain,
     },
@@ -220,26 +147,26 @@ fn blank_os() -> HostOsReleaseFact {
     version_id: none,
     pretty_name: none,
     distro: none,
-    standing: unobserved_standing(probe: host_software_probe_obligation(p: srv1_os_release_probe())),
+    standing: unobserved_standing(probe: gunbc.host.srv1_software_inhabitance_receipt.host_software_probe_obligation(p: gunbc.host.srv1_software_inhabitance_receipt.srv1_os_release_probe())),
   }
 }
 
 fn blank_kernel() -> HostKernelReleaseFact {
   HostKernelReleaseFact {
     kernel_release_label: none,
-    standing: unobserved_standing(probe: host_software_probe_obligation(p: srv1_kernel_release_probe())),
+    standing: unobserved_standing(probe: gunbc.host.srv1_software_inhabitance_receipt.host_software_probe_obligation(p: gunbc.host.srv1_software_inhabitance_receipt.srv1_kernel_release_probe())),
   }
 }
 
 fn blank_apparmor() -> HostSysctlFact {
   HostSysctlFact {
-    name: apparmor_restrict_unprivileged_userns_sysctl_name,
+    name: extdeps.linux.apparmor_userns.apparmor_restrict_unprivileged_userns_sysctl_name,
     value: none,
-    standing: unobserved_standing(probe: host_software_probe_obligation(p: srv1_apparmor_sysctl_probe())),
+    standing: unobserved_standing(probe: gunbc.host.srv1_software_inhabitance_receipt.host_software_probe_obligation(p: gunbc.host.srv1_software_inhabitance_receipt.srv1_apparmor_sysctl_probe())),
   }
 }
 
-fn blank_program(program: ProgramIdentity, probe: NonEmptyStr) -> HostProgramVersionFact {
+fn blank_program(program: extdeps.exec.program.ProgramIdentity, probe: std.types.NonEmptyStr) -> HostProgramVersionFact {
   HostProgramVersionFact {
     program: program,
     version_label: none,
@@ -248,26 +175,26 @@ fn blank_program(program: ProgramIdentity, probe: NonEmptyStr) -> HostProgramVer
   }
 }
 
-fn unobserved_programs() -> List<HostProgramVersionFact> {
+fn unobserved_programs() -> std.types.List<HostProgramVersionFact> {
   [
-    blank_program(program: kill_program(), probe: host_software_probe_obligation(p: srv1_procps_probe())),
-    blank_program(program: timeout_program(), probe: host_software_probe_obligation(p: srv1_timeout_probe())),
-    blank_program(program: git_program(), probe: host_software_probe_obligation(p: srv1_git_probe())),
-    blank_program(program: jq_program(), probe: host_software_probe_obligation(p: srv1_jq_probe())),
-    blank_program(program: systemctl_path_resolved_program(), probe: host_software_probe_obligation(p: srv1_systemd_probe())),
-    blank_program(program: tailscale_program(), probe: host_software_probe_obligation(p: srv1_tailscale_probe())),
+    blank_program(program: extdeps.procps.kill.kill_program(), probe: gunbc.host.srv1_software_inhabitance_receipt.host_software_probe_obligation(p: gunbc.host.srv1_software_inhabitance_receipt.srv1_procps_probe())),
+    blank_program(program: extdeps.tools.gnu_coreutils.timeout_program(), probe: gunbc.host.srv1_software_inhabitance_receipt.host_software_probe_obligation(p: gunbc.host.srv1_software_inhabitance_receipt.srv1_timeout_probe())),
+    blank_program(program: extdeps.git.git_program(), probe: gunbc.host.srv1_software_inhabitance_receipt.host_software_probe_obligation(p: gunbc.host.srv1_software_inhabitance_receipt.srv1_git_probe())),
+    blank_program(program: extdeps.tools.jq.jq_program(), probe: gunbc.host.srv1_software_inhabitance_receipt.host_software_probe_obligation(p: gunbc.host.srv1_software_inhabitance_receipt.srv1_jq_probe())),
+    blank_program(program: extdeps.systemd.systemctl.systemctl_path_resolved_program(), probe: gunbc.host.srv1_software_inhabitance_receipt.host_software_probe_obligation(p: gunbc.host.srv1_software_inhabitance_receipt.srv1_systemd_probe())),
+    blank_program(program: extdeps.tailscale.serve.tailscale_program(), probe: gunbc.host.srv1_software_inhabitance_receipt.host_software_probe_obligation(p: gunbc.host.srv1_software_inhabitance_receipt.srv1_tailscale_probe())),
   ]
 }
 
 fn observed_program(
-  program: ProgramIdentity,
-  version_label: NonEmptyStr,
-  package_version_label: NonEmptyStr?,
-  standing: CitedFigureStanding,
+  program: extdeps.exec.program.ProgramIdentity,
+  version_label: std.types.NonEmptyStr,
+  package_version_label: std.types.NonEmptyStr?,
+  standing: extdeps.external_authority.CitedFigureStanding,
 ) -> HostProgramVersionFact {
   HostProgramVersionFact {
     program: program,
-    version_label: Present { value: version_label },
+    version_label: std.optional.Present { value: version_label },
     package_version_label: package_version_label,
     standing: standing,
   }
@@ -275,16 +202,16 @@ fn observed_program(
 
 fn blank_sudo() -> HostSudoPolicyFact {
   HostSudoPolicyFact {
-    principal: fleet_posix_operator_principal(),
+    principal: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_principal(),
     observed_listing: none,
-    standing: unobserved_standing(probe: host_software_probe_obligation(p: srv1_sudo_list_probe())),
+    standing: unobserved_standing(probe: gunbc.host.srv1_software_inhabitance_receipt.host_software_probe_obligation(p: gunbc.host.srv1_software_inhabitance_receipt.srv1_sudo_list_probe())),
   }
 }
 
 fn blank_cgroup() -> HostCgroupDelegationFact {
   HostCgroupDelegationFact {
     user_manager_controllers: none,
-    standing: unobserved_standing(probe: host_software_probe_obligation(p: srv1_cgroup_delegation_probe(uid: srv1_software_inhabitance_receipt.observer_uid))),
+    standing: unobserved_standing(probe: gunbc.host.srv1_software_inhabitance_receipt.host_software_probe_obligation(p: gunbc.host.srv1_software_inhabitance_receipt.srv1_cgroup_delegation_probe(uid: gunbc.host.srv1_software_inhabitance_receipt.srv1_software_inhabitance_receipt.observer_uid))),
   }
 }
 
@@ -294,11 +221,11 @@ fn blank_toolchain() -> HostToolchainPathFact {
     jq: none,
     timeout: none,
     systemd_run: none,
-    standing: unobserved_standing(probe: srv1_toolchain_read_obligation()),
+    standing: unobserved_standing(probe: gunbc.host.srv1_software_inhabitance_receipt.srv1_toolchain_read_obligation()),
   }
 }
 
-fn unobserved_software_surface(host: HostIdentity) -> HostSoftwareSurface {
+fn unobserved_software_surface(host: product.host_identity.HostIdentity) -> HostSoftwareSurface {
   software_surface(
     host: host,
     os: blank_os(),
@@ -312,145 +239,145 @@ fn unobserved_software_surface(host: HostIdentity) -> HostSoftwareSurface {
 }
 
 fn srv1_software_surface() -> HostSoftwareSurface {
-  let r = srv1_software_inhabitance_receipt
+  let r = gunbc.host.srv1_software_inhabitance_receipt.srv1_software_inhabitance_receipt
   let standing = srv1_software_inhabitance_ground()
   software_surface(
-    host: operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     os: HostOsReleaseFact {
-      version_id: Present { value: r.os_version_id },
-      pretty_name: Present { value: r.os_pretty_name },
-      distro: Present { value: NobleNumbat2404Lts },
+      version_id: std.optional.Present { value: r.os_version_id },
+      pretty_name: std.optional.Present { value: r.os_pretty_name },
+      distro: std.optional.Present { value: std.os.types.NobleNumbat2404Lts },
       standing: standing,
     },
     kernel: HostKernelReleaseFact {
-      kernel_release_label: Present { value: r.kernel_release_label },
+      kernel_release_label: std.optional.Present { value: r.kernel_release_label },
       standing: standing,
     },
     apparmor: HostSysctlFact {
-      name: apparmor_restrict_unprivileged_userns_sysctl_name,
-      value: Present { value: r.apparmor_userns },
+      name: extdeps.linux.apparmor_userns.apparmor_restrict_unprivileged_userns_sysctl_name,
+      value: std.optional.Present { value: r.apparmor_userns },
       standing: standing,
     },
     programs: [
-      observed_program(program: kill_program(), version_label: r.procps_version_label, package_version_label: r.procps_package, standing: standing),
-      observed_program(program: timeout_program(), version_label: r.coreutils_version_label, package_version_label: r.coreutils_package, standing: standing),
-      observed_program(program: git_program(), version_label: r.git_version_label, package_version_label: r.git_package, standing: standing),
-      observed_program(program: jq_program(), version_label: r.jq_version_label, package_version_label: r.jq_package, standing: standing),
-      observed_program(program: systemctl_path_resolved_program(), version_label: r.systemd_version_label, package_version_label: r.systemd_package, standing: standing),
-      observed_program(program: tailscale_program(), version_label: r.tailscale_version_label, package_version_label: r.tailscale_package, standing: standing),
+      observed_program(program: extdeps.procps.kill.kill_program(), version_label: r.procps_version_label, package_version_label: r.procps_package, standing: standing),
+      observed_program(program: extdeps.tools.gnu_coreutils.timeout_program(), version_label: r.coreutils_version_label, package_version_label: r.coreutils_package, standing: standing),
+      observed_program(program: extdeps.git.git_program(), version_label: r.git_version_label, package_version_label: r.git_package, standing: standing),
+      observed_program(program: extdeps.tools.jq.jq_program(), version_label: r.jq_version_label, package_version_label: r.jq_package, standing: standing),
+      observed_program(program: extdeps.systemd.systemctl.systemctl_path_resolved_program(), version_label: r.systemd_version_label, package_version_label: r.systemd_package, standing: standing),
+      observed_program(program: extdeps.tailscale.serve.tailscale_program(), version_label: r.tailscale_version_label, package_version_label: r.tailscale_package, standing: standing),
     ],
     sudo_policy: HostSudoPolicyFact {
-      principal: fleet_posix_operator_principal(),
-      observed_listing: Present {
-        value: join([r.sudo_all_as_all as String, "\n", r.sudo_nopasswd_all as String], "") as NonEmptyStr
+      principal: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_principal(),
+      observed_listing: std.optional.Present {
+        value: join([r.sudo_all_as_all as String, "\n", r.sudo_nopasswd_all as String], "") as std.types.NonEmptyStr
       },
       standing: standing,
     },
     cgroup: HostCgroupDelegationFact {
-      user_manager_controllers: Present { value: r.cgroup_controllers },
+      user_manager_controllers: std.optional.Present { value: r.cgroup_controllers },
       standing: standing,
     },
     toolchain: HostToolchainPathFact {
-      git: Present { value: r.git_path },
-      jq: Present { value: r.jq_path },
-      timeout: Present { value: r.timeout_path },
-      systemd_run: Present { value: r.systemd_run_path },
+      git: std.optional.Present { value: r.git_path },
+      jq: std.optional.Present { value: r.jq_path },
+      timeout: std.optional.Present { value: r.timeout_path },
+      systemd_run: std.optional.Present { value: r.systemd_run_path },
       standing: standing,
     },
-    kill_shell_builtin: Present { value: r.kill_shell_builtin_listed },
+    kill_shell_builtin: std.optional.Present { value: r.kill_shell_builtin_listed },
   )
 }
 
-fn host_software_surface_for_identity(identity: HostIdentity) -> HostSoftwareSurface {
-  if host_identity_eq(a: identity, b: operator_host_srv1) {
+fn host_software_surface_for_identity(identity: product.host_identity.HostIdentity) -> HostSoftwareSurface {
+  if product.host_identity.host_identity_eq(a: identity, b: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     srv1_software_surface()
-  } else if host_identity_eq(a: identity, b: operator_host_srv2) {
+  } else if product.host_identity.host_identity_eq(a: identity, b: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
     unobserved_software_surface(host: identity)
-  } else if host_identity_eq(a: identity, b: operator_host_srv3) {
+  } else if product.host_identity.host_identity_eq(a: identity, b: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
     unobserved_software_surface(host: identity)
-  } else if host_identity_eq(a: identity, b: operator_host_srv4) {
+  } else if product.host_identity.host_identity_eq(a: identity, b: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
     unobserved_software_surface(host: identity)
   } else {
     unobserved_software_surface(host: identity)
   }
 }
 
-fn host_operating_system_surface(surface: HostSoftwareSurface) -> OperatingSystemSurface {
+fn host_operating_system_surface(surface: HostSoftwareSurface) -> std.os.types.OperatingSystemSurface {
   match surface.os_release.value.distro {
-    Absent => OperatingSystemSurface {
-      kernel: Linux,
+    std.optional.Absent => std.os.types.OperatingSystemSurface {
+      kernel: std.os.types.Linux,
       distro_or_product: none,
       version: none,
-      filesystem_semantics: Posix,
-      process_semantics: PosixProcess,
+      filesystem_semantics: std.os.types.Posix,
+      process_semantics: std.os.types.PosixProcess,
     }
-    Present { value: distro } => operating_system_surface_ubuntu(row: ubuntu_distribution_catalog_row(distro: distro))
+    std.optional.Present { value: distro } => std.os.operating_system_surface_ubuntu(row: extdeps.os.ubuntu.ubuntu_distribution_catalog_row(distro: distro))
   }
 }
 
 type HostPackageManagerReading
-  = HostPackageManagerKnown { manager: OsPackageManager }
-  | HostPackageManagerUnobserved { obligation: NonEmptyStr }
+  = HostPackageManagerKnown { manager: std.os.types.OsPackageManager }
+  | HostPackageManagerUnobserved { obligation: std.types.NonEmptyStr }
 
-fn cited_figure_obligation(standing: CitedFigureStanding) -> NonEmptyStr? {
+fn cited_figure_obligation(standing: extdeps.external_authority.CitedFigureStanding) -> std.types.NonEmptyStr? {
   match standing {
-    TranscribedUncited { read_obligation: o } => Present { value: o }
-    CitedToAuthority { authority: _ } => none
-    ObservedByReceipt { observed: _ } => none
+    extdeps.external_authority.TranscribedUncited { read_obligation: o } => std.optional.Present { value: o }
+    extdeps.external_authority.CitedToAuthority { authority: _ } => none
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => none
   }
 }
 
-fn host_surface_unobserved_obligation(standing: CitedFigureStanding, fallback: NonEmptyStr) -> NonEmptyStr {
+fn host_surface_unobserved_obligation(standing: extdeps.external_authority.CitedFigureStanding, fallback: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   match cited_figure_obligation(standing: standing) {
-    Present { value: o } => o
-    Absent => fallback
+    std.optional.Present { value: o } => o
+    std.optional.Absent => fallback
   }
 }
 
-data host_os_release_unobserved_obligation: NonEmptyStr = "observe /etc/os-release on this host"
-data host_apparmor_sysctl_unobserved_obligation: NonEmptyStr = "observe kernel.apparmor_restrict_unprivileged_userns on this host"
-data host_program_version_unobserved_obligation: NonEmptyStr = "observe this program's version on this host"
+data host_os_release_unobserved_obligation: std.types.NonEmptyStr = "observe /etc/os-release on this host"
+data host_apparmor_sysctl_unobserved_obligation: std.types.NonEmptyStr = "observe kernel.apparmor_restrict_unprivileged_userns on this host"
+data host_program_version_unobserved_obligation: std.types.NonEmptyStr = "observe this program's version on this host"
 
-fn host_toolchain_read_obligation(surface: HostSoftwareSurface) -> NonEmptyStr {
+fn host_toolchain_read_obligation(surface: HostSoftwareSurface) -> std.types.NonEmptyStr {
   host_surface_unobserved_obligation(
     standing: surface.toolchain_paths.value.standing,
-    fallback: srv1_toolchain_read_obligation(),
+    fallback: gunbc.host.srv1_software_inhabitance_receipt.srv1_toolchain_read_obligation(),
   )
 }
 
 fn host_os_package_manager(surface: HostSoftwareSurface) -> HostPackageManagerReading {
   match surface.os_release.value.distro {
-    Absent => HostPackageManagerUnobserved {
+    std.optional.Absent => HostPackageManagerUnobserved {
       obligation: host_surface_unobserved_obligation(
         standing: surface.os_release.value.standing,
         fallback: host_os_release_unobserved_obligation,
       )
     }
-    Present { value: distro } =>
-      HostPackageManagerKnown { manager: ubuntu_distribution_catalog_row(distro: distro).package_manager }
+    std.optional.Present { value: distro } =>
+      HostPackageManagerKnown { manager: extdeps.os.ubuntu.ubuntu_distribution_catalog_row(distro: distro).package_manager }
   }
 }
 
-fn host_os_package_manager_optional(surface: HostSoftwareSurface) -> OsPackageManager? {
+fn host_os_package_manager_optional(surface: HostSoftwareSurface) -> std.os.types.OsPackageManager? {
   match host_os_package_manager(surface: surface) {
-    HostPackageManagerKnown { manager: m } => Present { value: m }
+    HostPackageManagerKnown { manager: m } => std.optional.Present { value: m }
     HostPackageManagerUnobserved { obligation: _ } => none
   }
 }
 
 type UserManagerSandboxEnforcement
-  = UserManagerDoesNotEnforceSandbox { wrote_into_home: NonEmptyStr }
-  | UserManagerSandboxUnobserved { obligation: NonEmptyStr }
-  | UserManagerSandboxEnforcementUnobserved { obligation: NonEmptyStr }
+  = UserManagerDoesNotEnforceSandbox { wrote_into_home: std.types.NonEmptyStr }
+  | UserManagerSandboxUnobserved { obligation: std.types.NonEmptyStr }
+  | UserManagerSandboxEnforcementUnobserved { obligation: std.types.NonEmptyStr }
   | UserManagerSandboxSysctlUnreadable { value: Int }
 
-fn host_program_version(surface: HostSoftwareSurface, program: ProgramIdentity) -> HostProgramVersionFact? {
+fn host_program_version(surface: HostSoftwareSurface, program: extdeps.exec.program.ProgramIdentity) -> HostProgramVersionFact? {
   fold(surface.programs.value, init: none, f: (acc, p) =>
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent =>
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent =>
         if p.program.invocation == program.invocation {
-          Present { value: p }
+          std.optional.Present { value: p }
         } else {
           none
         }
@@ -459,16 +386,16 @@ fn host_program_version(surface: HostSoftwareSurface, program: ProgramIdentity) 
 }
 
 type HostKillRealizations
-  = KillRealizationsEstablished { realizations: List<KillSignalRealization> }
-  | KillRealizationsBuiltinUnobserved { known: List<KillSignalRealization> }
+  = KillRealizationsEstablished { realizations: std.types.List<extdeps.procps.kill.KillSignalRealization> }
+  | KillRealizationsBuiltinUnobserved { known: std.types.List<extdeps.procps.kill.KillSignalRealization> }
 
-fn host_procps_kill_realizations(surface: HostSoftwareSurface) -> List<KillSignalRealization> {
-  match host_program_version(surface: surface, program: kill_program()) {
-    Absent => []
-    Present { value: fact } =>
+fn host_procps_kill_realizations(surface: HostSoftwareSurface) -> std.types.List<extdeps.procps.kill.KillSignalRealization> {
+  match host_program_version(surface: surface, program: extdeps.procps.kill.kill_program()) {
+    std.optional.Absent => []
+    std.optional.Present { value: fact } =>
       match fact.version_label {
-        Absent => []
-        Present { value: _ } => [ProcpsNgArgvKill]
+        std.optional.Absent => []
+        std.optional.Present { value: _ } => [extdeps.procps.kill.ProcpsNgArgvKill]
       }
   }
 }
@@ -476,50 +403,50 @@ fn host_procps_kill_realizations(surface: HostSoftwareSurface) -> List<KillSigna
 fn host_kill_signal_realizations(surface: HostSoftwareSurface) -> HostKillRealizations {
   let procps = host_procps_kill_realizations(surface: surface)
   match surface.kill_shell_builtin {
-    Present { value: listed } =>
-      KillRealizationsEstablished { realizations: if listed { concat(procps, [ShellBuiltinKill]) } else { procps } }
-    Absent => KillRealizationsBuiltinUnobserved { known: procps }
+    std.optional.Present { value: listed } =>
+      KillRealizationsEstablished { realizations: if listed { concat(procps, [extdeps.procps.kill.ShellBuiltinKill]) } else { procps } }
+    std.optional.Absent => KillRealizationsBuiltinUnobserved { known: procps }
   }
 }
 
-fn host_kill_signal_realization(surface: HostSoftwareSurface) -> KillSignalRealization? {
+fn host_kill_signal_realization(surface: HostSoftwareSurface) -> extdeps.procps.kill.KillSignalRealization? {
   let established = host_procps_kill_realizations(surface: surface)
   fold(established, init: none, f: (acc, r) =>
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent =>
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent =>
         match r {
-          ProcpsNgArgvKill => Present { value: ProcpsNgArgvKill }
-          ShellBuiltinKill => none
+          extdeps.procps.kill.ProcpsNgArgvKill => std.optional.Present { value: extdeps.procps.kill.ProcpsNgArgvKill }
+          extdeps.procps.kill.ShellBuiltinKill => none
         }
     }
   )
 }
 
 type UserManagerWroteIntoHomeObservation {
-  host: HostIdentity
-  receipt: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  receipt: std.types.NonEmptyStr
 }
 
 data srv1_user_manager_protect_home_wrote_into_home: UserManagerWroteIntoHomeObservation = UserManagerWroteIntoHomeObservation {
-  host: operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
   receipt: "github.com/gunb-ai/gunbc/issues/13942#issuecomment-6175000334",
 }
-data user_manager_protect_home_enforcement_read_obligation: NonEmptyStr = "ProtectHome confinement observed on this host (sysctl 0 is a bet, not that observation)"
-data user_manager_wrote_into_home_observed_on_this_host_obligation: NonEmptyStr = "ProtectHome wrote-into-home observed on this host (the srv1 2026-10-14 receipt is not this host's)"
+data user_manager_protect_home_enforcement_read_obligation: std.types.NonEmptyStr = "ProtectHome confinement observed on this host (sysctl 0 is a bet, not that observation)"
+data user_manager_wrote_into_home_observed_on_this_host_obligation: std.types.NonEmptyStr = "ProtectHome wrote-into-home observed on this host (the srv1 2026-10-14 receipt is not this host's)"
 
 fn user_manager_sandbox_enforcement(surface: HostSoftwareSurface) -> UserManagerSandboxEnforcement {
   match surface.apparmor_userns.value.value {
-    Absent => UserManagerSandboxUnobserved {
+    std.optional.Absent => UserManagerSandboxUnobserved {
       obligation: host_surface_unobserved_obligation(
         standing: surface.apparmor_userns.value.standing,
         fallback: host_apparmor_sysctl_unobserved_obligation,
       )
     }
-    Present { value: n } =>
-      if n == apparmor_unprivileged_userns_restricted {
+    std.optional.Present { value: n } =>
+      if n == extdeps.linux.apparmor_userns.apparmor_unprivileged_userns_restricted {
         let observed = srv1_user_manager_protect_home_wrote_into_home
-        if host_identity_eq(a: surface.host, b: observed.host) {
+        if product.host_identity.host_identity_eq(a: surface.host, b: observed.host) {
           UserManagerDoesNotEnforceSandbox {
             wrote_into_home: observed.receipt
           }
@@ -538,25 +465,25 @@ fn user_manager_sandbox_enforcement(surface: HostSoftwareSurface) -> UserManager
   }
 }
 
-fn host_tailscale_client(surface: HostSoftwareSurface) -> TailscaleServeCapability {
-  match host_program_version(surface: surface, program: tailscale_program()) {
-    Absent => ScopedRemovalUnobserved {
+fn host_tailscale_client(surface: HostSoftwareSurface) -> extdeps.tailscale.serve.TailscaleServeCapability {
+  match host_program_version(surface: surface, program: extdeps.tailscale.serve.tailscale_program()) {
+    std.optional.Absent => extdeps.tailscale.serve.ScopedRemovalUnobserved {
       reason: host_program_version_unobserved_obligation as String
     }
-    Present { value: fact } =>
+    std.optional.Present { value: fact } =>
       match fact.version_label {
-        Absent => ScopedRemovalUnobserved {
+        std.optional.Absent => extdeps.tailscale.serve.ScopedRemovalUnobserved {
           reason: host_surface_unobserved_obligation(
             standing: fact.standing,
             fallback: host_program_version_unobserved_obligation,
           ) as String
         }
-        Present { value: label } =>
-          match semver_version_parse(cps: chars(text: label as String)) {
-            Absent => ScopedRemovalUnobserved {
+        std.optional.Present { value: label } =>
+          match extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: label as String)) {
+            std.optional.Absent => extdeps.tailscale.serve.ScopedRemovalUnobserved {
               reason: "the observed tailscale version label failed to parse"
             }
-            Present { value: observed } => tailscale_scoped_removal_capability(observed: observed)
+            std.optional.Present { value: observed } => extdeps.tailscale.serve.tailscale_scoped_removal_capability(observed: observed)
           }
       }
   }

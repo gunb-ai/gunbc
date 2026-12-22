@@ -1,0 +1,30 @@
+module gunbc.integration_concern.refined_container_get_falls_to_the_mechanical_method_call
+
+
+data refined_container_get_falls_to_the_mechanical_method_call: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "refined_container_get_falls_to_the_mechanical_method_call",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_rust_get_method_call"),
+    requirement: "A get call on an indexed-sequence receiver must render the index in the target's index type and clone the borrowed element, which is exactly what emit_rust_get_method_call emits on its indexed-sequence arm: `recv.get((index) as usize)` plus the clone suffix; map lookup is answered by the is_map arm just above it, through v1_rt::map_get. That route is guarded by a collection test on the receiver's resolved node; where the test misses, the call falls to the mechanical host-call rendering `recv.get(index)` with neither conversion, and the emitted program is refused.",
+    standing: gunbc.integration_concern.RequirementUnestablished {
+      decided_by: "the collection test node_is_collection, reached through is_collection_typed_expr, on a receiver whose resolved node came from a where-refinement; nothing states whether a refinement of an indexed-sequence type is a collection for emission routing",
+    },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_rust_get_method_call"),
+    tail: [std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "is_collection_typed_expr"), std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call")],
+  },
+  question: "Is a `type Alias = List<Int> where pred` an indexed sequence for emission routing? The get exit of emit_typed_method_call asks is_collection_typed_expr, and the answer for a refined alias is no: the call skips emit_rust_get_method_call and the specification-less fallback concatenates `xs.clone().get(i.clone())` on the emitted receiver type `Rc<Vec<i64>>` (with `Vec` the `im::Vector` import). The same call on the unrefined `List<Int>` is emitted `xs.clone().get((i.clone()) as usize).cloned()`, which is what the target wants. Which authority decides the refined receiver's container identity for this route?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "60ccefd8927aecdc66928294dd60485153ddccaa",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "is_collection_typed_expr") },
+        tail: [gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target", decl_name: "accepted_source_emits_uncompilable_target") }],
+      },
+      account: "Seen while pinning the field/method split in emit_typed_method_call (PR #18425, work item v1-tlc-field-calls). The fixture declares `type NonemptyInts = List<Int> where nonempty` and calls `xs.get(i)`; the emitted Rust is `xs.clone().get(i.clone())` on the receiver type the emitter produces, `Rc<Vec<i64>>` (`Vec` imported from im as `use im::{Vector as Vec}`), while the same call on an unrefined list emits `xs.clone().get((i.clone()) as usize).cloned()`. The route attribution is by elimination inside emit_rust_get_method_call, which on a resolved receiver emits the usize-and-cloned form and on an unresolved one emits a compile_error! -- neither is what the program shows, so the shortcut's collection test is what missed. Emissions byte-identical at 60ccefd8927aecdc66928294dd60485153ddccaa and at that PR's head. An instance of gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target at the get exit. No row of test.claim.v1_tlc_field_calls_witness certifies this spelling; no fix is attempted there.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}

@@ -1,57 +1,24 @@
 module test.claim.compute.work_class_grant_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs }
-import std.measure { Kibibyte, kibibyte, kibibyte_count, byte_size_count, second }
-import gunbc.compute.unit_bounds { ComputeUnitLeaseBound }
-import extdeps.exec.command { argv_words }
-import extdeps.systemd.systemd_run {
-  SystemdRunWaitSummary, systemd_run_wait_summary,
-  SystemdRunCommandReady, SystemdRunCommandRefused,
-  systemd_run_user_wait_command, systemd_run_transient_wait_unit_command,
-  SystemdServiceResultReading, ServiceResultRead, ServiceResultUnrecognized, ServiceResultNotReported,
-  SystemdServiceResult, ServiceResultOomKill, ServiceResultSuccess, ServiceResultExitCode,
-  SystemdMemoryPeakReading, MemoryPeakRead, MemoryPeakUnparseable, MemoryPeakNotReported,
-  SummaryFormatStanding, SummaryFormatGrounded, SummaryFormatUngroundedMajor, SummaryFormatVersionUnreadable,
-  summary_format_standing, MemoryPeakFormatNotGrounded, ServiceResultFormatNotGrounded,
-  summary_format_grounding_remedy,
-  SummaryAbsence, SummaryNoInvocation, SummarySuppressedByQuietLauncher, SummaryCaptureEmpty, SummaryLineAbsent,
-  SystemdFormattedBytes, FormattedBytesExact, FormattedBytesBounded, systemd_formatted_bytes_upper,
-  SystemdSummaryPrintingWait,
-}
-import gunbc.compute.work_request { WorkLeaseExpired, ExpiredWhileRunning, ExpiredBeforeStart, work_outcome_ending, work_ending_decode, WorkEndedLeaseExpired, GunbcDriver, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoRelease, CargoDebug, WorkSucceeded, WorkFailed, WorkOutcome, WorkRefusedByInfrastructure, UnitMemoryGrantExceeded, UnitEndingUnclassifiable }
-import gunbc.compute.work_class_grant {
-  WorkClass, WorkClassBuild, WorkClassCompile, WorkClassClaims, work_class_of, work_class_wire,
-  WorkClassPeakSample, WorkClassGrantRow, work_class_grant_rows,
-  WorkClassGrant, GrantAtCeiling, GrantSized,
-  WorkClassCeilingReason, ClassUnmeasured, ClassTooFewSamples, ClassRowsAmbiguous, ClassSizedAtOrAboveCeiling, ClassRetryAfterGrantExceeded,
-  work_class_grant, work_class_grant_amount,
-  WorkClassPeakSampleReading, PeakSampleTaken, PeakSampleNotTaken, work_class_peak_sample,
-}
-import gunbc.compute.work_provider_local {
-  ComputeAttempt, AttemptGateRefused, compute_attempt_retries_at_ceiling, compute_summary_is_oom_kill,
-  UnitEnding, EndingOomKill, EndingNotOomKill, EndingUnclassifiable, compute_unit_ending,
-  compute_ceiling_retry_reference, compute_failed_unit_outcome,
-  ComputeListing, GrantExceededCount, GrantExceededCounted, GrantExceededNeverRecorded, GrantExceededUnreadable, grant_exceeded_count_decide,
-}
 
-fn fixture_summary(standing: SummaryFormatStanding, stderr: String) -> SystemdRunWaitSummary {
-  match systemd_run_user_wait_command(unit: "gunbc-fixture", properties: [], setenv_bindings: [], command_argv: ["true"]) {
+fn fixture_summary(standing: extdeps.systemd.systemd_run.SummaryFormatStanding, stderr: String) -> extdeps.systemd.systemd_run.SystemdRunWaitSummary {
+  match extdeps.systemd.systemd_run.systemd_run_user_wait_command(unit: "gunbc-fixture", properties: [], setenv_bindings: [], command_argv: ["true"]) {
     SystemdSummaryPrintingWaitRefused { cause: _ } =>
-      SystemdRunWaitSummary { result: ServiceResultNotReported { absence: SummaryNoInvocation }, memory_peak: MemoryPeakNotReported { absence: SummaryNoInvocation } }
+      extdeps.systemd.systemd_run.SystemdRunWaitSummary { result: extdeps.systemd.systemd_run.ServiceResultNotReported { absence: extdeps.systemd.systemd_run.SummaryNoInvocation }, memory_peak: extdeps.systemd.systemd_run.MemoryPeakNotReported { absence: extdeps.systemd.systemd_run.SummaryNoInvocation } }
     SystemdSummaryPrintingWaitReady { wait: launcher } =>
-      systemd_run_wait_summary(launcher: launcher, standing: standing, stderr: stderr)
+      extdeps.systemd.systemd_run.systemd_run_wait_summary(launcher: launcher, standing: standing, stderr: stderr)
   }
 }
 
 test fn the_user_wait_builder_projects_the_words_the_string_form_rendered() -> Bool {
-  match systemd_run_user_wait_command(unit: "gunbc-fixture", properties: [], setenv_bindings: [], command_argv: ["true"]) {
+  match extdeps.systemd.systemd_run.systemd_run_user_wait_command(unit: "gunbc-fixture", properties: [], setenv_bindings: [], command_argv: ["true"]) {
     SystemdSummaryPrintingWaitRefused { cause: _ } => false
     SystemdSummaryPrintingWaitReady { wait: launcher } =>
-      argv_words(command: launcher.command) == ["systemd-run", "--wait", "--pipe", "--collect", "--user", "--unit=gunbc-fixture", "--", "true"]
+      extdeps.exec.command.argv_words(command: launcher.command) == ["systemd-run", "--wait", "--pipe", "--collect", "--user", "--unit=gunbc-fixture", "--", "true"]
   }
 }
 
-data grounded_standing: SummaryFormatStanding = summary_format_standing(version_line: "systemd 255 (255.4-1ubuntu8)")
+data grounded_standing: extdeps.systemd.systemd_run.SummaryFormatStanding = extdeps.systemd.systemd_run.summary_format_standing(version_line: "systemd 255 (255.4-1ubuntu8)")
 
 data summary_oom_after_spoof: String = "compiling...\nMemory peak: 1K\nFinished with result: success\nerror: killed\nFinished with result: oom-kill\nMain processes terminated with: code=killed/status=KILL\nService runtime: 10min 31.402s\nCPU time consumed: 1h 2min 3.100s\nMemory peak: 9.7G\nMemory swap peak: 0B\n"
 
@@ -60,19 +27,19 @@ data nine_point_seven_gib_lower_bytes: Int = 10415295692
 
 test fn the_units_peak_and_result_are_the_summarys_last_lines_not_the_commands() -> Bool {
   let s = fixture_summary(standing: grounded_standing, stderr: summary_oom_after_spoof)
-  compute_summary_is_oom_kill(summary: s)
+  gunbc.compute.work_provider_local.compute_summary_is_oom_kill(summary: s)
     && match s.memory_peak {
-      MemoryPeakRead { peak: b } =>
+      extdeps.systemd.systemd_run.MemoryPeakRead { peak: b } =>
         match b {
-          FormattedBytesBounded { printed, lower, upper } =>
+          extdeps.systemd.systemd_run.FormattedBytesBounded { printed, lower, upper } =>
             printed == "9.7G"
-              && byte_size_count(b: lower) == nine_point_seven_gib_lower_bytes
-              && byte_size_count(b: upper) == nine_point_seven_gib_upper_bytes
-          FormattedBytesExact { bytes: _ } => false
+              && std.measure.byte_size_count(b: lower) == nine_point_seven_gib_lower_bytes
+              && std.measure.byte_size_count(b: upper) == nine_point_seven_gib_upper_bytes
+          extdeps.systemd.systemd_run.FormattedBytesExact { bytes: _ } => false
         }
-      MemoryPeakUnparseable { text: _ } => false
-      MemoryPeakNotReported { absence: _ } => false
-      MemoryPeakFormatNotGrounded { standing: _ } => false
+      extdeps.systemd.systemd_run.MemoryPeakUnparseable { text: _ } => false
+      extdeps.systemd.systemd_run.MemoryPeakNotReported { absence: _ } => false
+      extdeps.systemd.systemd_run.MemoryPeakFormatNotGrounded { standing: _ } => false
     }
 }
 
@@ -80,99 +47,99 @@ test fn an_absent_peak_is_not_reported_and_a_byte_figure_is_exact() -> Bool {
   let absent = fixture_summary(standing: grounded_standing, stderr: "Finished with result: exit-code\nMain processes terminated with: code=exited/status=1\n")
   let small = fixture_summary(standing: grounded_standing, stderr: "Finished with result: success\nMemory peak: 512B\n")
   let garbled = fixture_summary(standing: grounded_standing, stderr: "Finished with result: frobnicated\nMemory peak: lots\n")
-  !compute_summary_is_oom_kill(summary: absent)
+  !gunbc.compute.work_provider_local.compute_summary_is_oom_kill(summary: absent)
     && match small.memory_peak {
-      MemoryPeakRead { peak: b } => match b { FormattedBytesExact { bytes } => byte_size_count(b: bytes) == 512  _ => false }
+      extdeps.systemd.systemd_run.MemoryPeakRead { peak: b } => match b { extdeps.systemd.systemd_run.FormattedBytesExact { bytes } => std.measure.byte_size_count(b: bytes) == 512  _ => false }
       _ => false
     }
-    && match garbled.result { ServiceResultUnrecognized { wire } => wire == "frobnicated"  _ => false }
-    && match garbled.memory_peak { MemoryPeakUnparseable { text } => text == "lots"  _ => false }
+    && match garbled.result { extdeps.systemd.systemd_run.ServiceResultUnrecognized { wire } => wire == "frobnicated"  _ => false }
+    && match garbled.memory_peak { extdeps.systemd.systemd_run.MemoryPeakUnparseable { text } => text == "lots"  _ => false }
 }
 
 data gib: Int = 1048576
 
-fn ceiling() -> Kibibyte { kibibyte(count: 26 * gib) }
+fn ceiling() -> std.measure.Kibibyte { std.measure.kibibyte(count: 26 * gib) }
 
-fn sample(peak_gib: Int) -> WorkClassPeakSample {
-  WorkClassPeakSample {
-    work_identity: "0000000000000001" as NonEmptyStr,
-    operation: "compile:src/v2/compiler/compile.dag" as NonEmptyStr,
-    host: "fixture-host" as NonEmptyStr,
+fn sample(peak_gib: Int) -> gunbc.compute.work_class_grant.WorkClassPeakSample {
+  gunbc.compute.work_class_grant.WorkClassPeakSample {
+    work_identity: "0000000000000001" as std.types.NonEmptyStr,
+    operation: "compile:src/v2/compiler/compile.dag" as std.types.NonEmptyStr,
+    host: "fixture-host" as std.types.NonEmptyStr,
     observed_at: 1790000000,
-    peak_upper: kibibyte(count: peak_gib * gib),
+    peak_upper: std.measure.kibibyte(count: peak_gib * gib),
   }
 }
 
-fn row(class: WorkClass, samples: List<WorkClassPeakSample>) -> WorkClassGrantRow {
-  WorkClassGrantRow { class: class, samples: samples, headroom: kibibyte(count: 2 * gib), headroom_authority: "fixture policy budget" as NonEmptyStr }
+fn row(class: gunbc.compute.work_class_grant.WorkClass, samples: std.types.List<gunbc.compute.work_class_grant.WorkClassPeakSample>) -> gunbc.compute.work_class_grant.WorkClassGrantRow {
+  gunbc.compute.work_class_grant.WorkClassGrantRow { class: class, samples: samples, headroom: std.measure.kibibyte(count: 2 * gib), headroom_authority: "fixture policy budget" as std.types.NonEmptyStr }
 }
 
 test fn a_grant_is_the_largest_sample_plus_headroom_and_every_shortfall_is_the_ceiling() -> Bool {
-  let sized = work_class_grant(class: WorkClassCompile, rows: [row(class: WorkClassCompile, samples: [sample(peak_gib: 4), sample(peak_gib: 9), sample(peak_gib: 6)])], ceiling: ceiling())
-  let one = work_class_grant(class: WorkClassCompile, rows: [row(class: WorkClassCompile, samples: [sample(peak_gib: 4)])], ceiling: ceiling())
-  let over = work_class_grant(class: WorkClassCompile, rows: [row(class: WorkClassCompile, samples: [sample(peak_gib: 24), sample(peak_gib: 20)])], ceiling: ceiling())
-  let twice = work_class_grant(class: WorkClassCompile, rows: [row(class: WorkClassCompile, samples: [sample(peak_gib: 4), sample(peak_gib: 5)]), row(class: WorkClassCompile, samples: [sample(peak_gib: 4), sample(peak_gib: 5)])], ceiling: ceiling())
-  let other = work_class_grant(class: WorkClassClaims, rows: [row(class: WorkClassCompile, samples: [sample(peak_gib: 4), sample(peak_gib: 5)])], ceiling: ceiling())
-  match sized { GrantSized { class: _, amount, samples, peak_upper: _, headroom: _, headroom_authority: _ } => kibibyte_count(k: amount) == 11 * gib && samples == 3  _ => false }
-    && match one { GrantAtCeiling { class: _, amount, reason } => kibibyte_count(k: amount) == 26 * gib && match reason { ClassTooFewSamples { samples } => samples == 1  _ => false }  _ => false }
-    && match over { GrantAtCeiling { class: _, amount, reason } => kibibyte_count(k: amount) == 26 * gib && match reason { ClassSizedAtOrAboveCeiling { samples: _, sized: s } => kibibyte_count(k: s) == 26 * gib  _ => false }  _ => false }
-    && match twice { GrantAtCeiling { class: _, amount: _, reason } => match reason { ClassRowsAmbiguous { rows } => rows == 2  _ => false }  _ => false }
-    && match other { GrantAtCeiling { class: _, amount: _, reason } => match reason { ClassUnmeasured => true  _ => false }  _ => false }
+  let sized = gunbc.compute.work_class_grant.work_class_grant(class: gunbc.compute.work_class_grant.WorkClassCompile, rows: [row(class: gunbc.compute.work_class_grant.WorkClassCompile, samples: [sample(peak_gib: 4), sample(peak_gib: 9), sample(peak_gib: 6)])], ceiling: ceiling())
+  let one = gunbc.compute.work_class_grant.work_class_grant(class: gunbc.compute.work_class_grant.WorkClassCompile, rows: [row(class: gunbc.compute.work_class_grant.WorkClassCompile, samples: [sample(peak_gib: 4)])], ceiling: ceiling())
+  let over = gunbc.compute.work_class_grant.work_class_grant(class: gunbc.compute.work_class_grant.WorkClassCompile, rows: [row(class: gunbc.compute.work_class_grant.WorkClassCompile, samples: [sample(peak_gib: 24), sample(peak_gib: 20)])], ceiling: ceiling())
+  let twice = gunbc.compute.work_class_grant.work_class_grant(class: gunbc.compute.work_class_grant.WorkClassCompile, rows: [row(class: gunbc.compute.work_class_grant.WorkClassCompile, samples: [sample(peak_gib: 4), sample(peak_gib: 5)]), row(class: gunbc.compute.work_class_grant.WorkClassCompile, samples: [sample(peak_gib: 4), sample(peak_gib: 5)])], ceiling: ceiling())
+  let other = gunbc.compute.work_class_grant.work_class_grant(class: gunbc.compute.work_class_grant.WorkClassClaims, rows: [row(class: gunbc.compute.work_class_grant.WorkClassCompile, samples: [sample(peak_gib: 4), sample(peak_gib: 5)])], ceiling: ceiling())
+  match sized { gunbc.compute.work_class_grant.GrantSized { class: _, amount, samples, peak_upper: _, headroom: _, headroom_authority: _ } => std.measure.kibibyte_count(k: amount) == 11 * gib && samples == 3  _ => false }
+    && match one { gunbc.compute.work_class_grant.GrantAtCeiling { class: _, amount, reason } => std.measure.kibibyte_count(k: amount) == 26 * gib && match reason { gunbc.compute.work_class_grant.ClassTooFewSamples { samples } => samples == 1  _ => false }  _ => false }
+    && match over { gunbc.compute.work_class_grant.GrantAtCeiling { class: _, amount, reason } => std.measure.kibibyte_count(k: amount) == 26 * gib && match reason { gunbc.compute.work_class_grant.ClassSizedAtOrAboveCeiling { samples: _, sized: s } => std.measure.kibibyte_count(k: s) == 26 * gib  _ => false }  _ => false }
+    && match twice { gunbc.compute.work_class_grant.GrantAtCeiling { class: _, amount: _, reason } => match reason { gunbc.compute.work_class_grant.ClassRowsAmbiguous { rows } => rows == 2  _ => false }  _ => false }
+    && match other { gunbc.compute.work_class_grant.GrantAtCeiling { class: _, amount: _, reason } => match reason { gunbc.compute.work_class_grant.ClassUnmeasured => true  _ => false }  _ => false }
 }
 
 test fn with_the_shipped_rows_every_class_reserves_the_ceiling() -> Bool {
   let ops = [
-    BuildGunbcBinaries { profile: CargoRelease, bins: [GunbcDriver] },
-    BuildGunbcBinaries { profile: CargoDebug, bins: [GunbcDriver] },
-    CompileEntry { entry: "src/v2/compiler/compile.dag" },
-    RunClaims { entry: "dag/test/claim/x_test.dag", functions: "f" as NonEmptyStr, hermetic: true, window: none },
+    gunbc.compute.work_request.BuildGunbcBinaries { profile: gunbc.compute.work_request.CargoRelease, bins: [gunbc.compute.work_request.GunbcDriver] },
+    gunbc.compute.work_request.BuildGunbcBinaries { profile: gunbc.compute.work_request.CargoDebug, bins: [gunbc.compute.work_request.GunbcDriver] },
+    gunbc.compute.work_request.CompileEntry { entry: "src/v2/compiler/compile.dag" },
+    gunbc.compute.work_request.RunClaims { entry: "dag/test/claim/x_test.dag", functions: "f" as std.types.NonEmptyStr, hermetic: true, window: none },
   ]
-  all(ops, op => match work_class_grant(class: work_class_of(op: op), rows: work_class_grant_rows, ceiling: ceiling()) {
-    GrantAtCeiling { class: _, amount, reason } => kibibyte_count(k: amount) == 26 * gib && match reason { ClassUnmeasured => true  _ => false }
-    GrantSized { class: _, amount: _, samples: _, peak_upper: _, headroom: _, headroom_authority: _ } => false
+  all(ops, op => match gunbc.compute.work_class_grant.work_class_grant(class: gunbc.compute.work_class_grant.work_class_of(op: op), rows: gunbc.compute.work_class_grant.work_class_grant_rows, ceiling: ceiling()) {
+    gunbc.compute.work_class_grant.GrantAtCeiling { class: _, amount, reason } => std.measure.kibibyte_count(k: amount) == 26 * gib && match reason { gunbc.compute.work_class_grant.ClassUnmeasured => true  _ => false }
+    gunbc.compute.work_class_grant.GrantSized { class: _, amount: _, samples: _, peak_upper: _, headroom: _, headroom_authority: _ } => false
   })
 }
 
 test fn only_an_oom_kill_below_the_ceiling_retries_at_the_ceiling() -> Bool {
-  let below = GrantSized { class: WorkClassCompile, amount: kibibyte(count: 11 * gib), samples: 3, peak_upper: kibibyte(count: 9 * gib), headroom: kibibyte(count: 2 * gib), headroom_authority: "fixture" as NonEmptyStr }
-  let at = GrantAtCeiling { class: WorkClassCompile, amount: ceiling(), reason: ClassUnmeasured }
-  let oom = ComputeAttempt { outcome: WorkFailed { identity: "i", exit_code: 1, log_path: "" }, summary: fixture_summary(standing: grounded_standing, stderr: summary_oom_after_spoof), gate: AttemptGateRefused { detail: "fixture: no attempt slot" } }
-  let clean = ComputeAttempt { outcome: WorkFailed { identity: "i", exit_code: 1, log_path: "" }, summary: fixture_summary(standing: grounded_standing, stderr: "Finished with result: exit-code\nMemory peak: 3.1G\n"), gate: AttemptGateRefused { detail: "fixture: no attempt slot" } }
-  compute_attempt_retries_at_ceiling(grant: below, attempt: oom)
-    && !compute_attempt_retries_at_ceiling(grant: at, attempt: oom)
-    && !compute_attempt_retries_at_ceiling(grant: below, attempt: clean)
+  let below = gunbc.compute.work_class_grant.GrantSized { class: gunbc.compute.work_class_grant.WorkClassCompile, amount: std.measure.kibibyte(count: 11 * gib), samples: 3, peak_upper: std.measure.kibibyte(count: 9 * gib), headroom: std.measure.kibibyte(count: 2 * gib), headroom_authority: "fixture" as std.types.NonEmptyStr }
+  let at = gunbc.compute.work_class_grant.GrantAtCeiling { class: gunbc.compute.work_class_grant.WorkClassCompile, amount: ceiling(), reason: gunbc.compute.work_class_grant.ClassUnmeasured }
+  let oom = gunbc.compute.work_provider_local.ComputeAttempt { outcome: gunbc.compute.work_request.WorkFailed { identity: "i", exit_code: 1, log_path: "" }, summary: fixture_summary(standing: grounded_standing, stderr: summary_oom_after_spoof), gate: gunbc.compute.work_provider_local.AttemptGateRefused { detail: "fixture: no attempt slot" } }
+  let clean = gunbc.compute.work_provider_local.ComputeAttempt { outcome: gunbc.compute.work_request.WorkFailed { identity: "i", exit_code: 1, log_path: "" }, summary: fixture_summary(standing: grounded_standing, stderr: "Finished with result: exit-code\nMemory peak: 3.1G\n"), gate: gunbc.compute.work_provider_local.AttemptGateRefused { detail: "fixture: no attempt slot" } }
+  gunbc.compute.work_provider_local.compute_attempt_retries_at_ceiling(grant: below, attempt: oom)
+    && !gunbc.compute.work_provider_local.compute_attempt_retries_at_ceiling(grant: at, attempt: oom)
+    && !gunbc.compute.work_provider_local.compute_attempt_retries_at_ceiling(grant: below, attempt: clean)
 }
 
 test fn a_summary_becomes_a_typed_sample_at_its_upper_bound_or_no_sample() -> Bool {
-  let op = CompileEntry { entry: "src/v2/compiler/compile.dag" }
+  let op = gunbc.compute.work_request.CompileEntry { entry: "src/v2/compiler/compile.dag" }
   let s = fixture_summary(standing: grounded_standing, stderr: summary_oom_after_spoof)
-  let taken = work_class_peak_sample(summary: s, work_identity: "abc", op: op, host: "srv1", observed_at: Present { value: 1790000000 })
-  let no_peak = work_class_peak_sample(summary: fixture_summary(standing: grounded_standing, stderr: "Finished with result: success\n"), work_identity: "abc", op: op, host: "srv1", observed_at: Present { value: 1790000000 })
-  let no_clock = work_class_peak_sample(summary: s, work_identity: "abc", op: op, host: "srv1", observed_at: none)
+  let taken = gunbc.compute.work_class_grant.work_class_peak_sample(summary: s, work_identity: "abc", op: op, host: "srv1", observed_at: Present { value: 1790000000 })
+  let no_peak = gunbc.compute.work_class_grant.work_class_peak_sample(summary: fixture_summary(standing: grounded_standing, stderr: "Finished with result: success\n"), work_identity: "abc", op: op, host: "srv1", observed_at: Present { value: 1790000000 })
+  let no_clock = gunbc.compute.work_class_grant.work_class_peak_sample(summary: s, work_identity: "abc", op: op, host: "srv1", observed_at: none)
   match taken {
-    PeakSampleTaken { class, sample } =>
-      work_class_wire(c: class) == "compile" && kibibyte_count(k: sample.peak_upper) == 10380903
+    gunbc.compute.work_class_grant.PeakSampleTaken { class, sample } =>
+      gunbc.compute.work_class_grant.work_class_wire(c: class) == "compile" && std.measure.kibibyte_count(k: sample.peak_upper) == 10380903
         && (sample.operation as String) == "compile:src/v2/compiler/compile.dag" && (sample.host as String) == "srv1"
-    PeakSampleNotTaken { reason: _ } => false
+    gunbc.compute.work_class_grant.PeakSampleNotTaken { reason: _ } => false
   }
-    && match no_peak { PeakSampleNotTaken { reason: _ } => true  _ => false }
-    && match no_clock { PeakSampleNotTaken { reason: _ } => true  _ => false }
+    && match no_peak { gunbc.compute.work_class_grant.PeakSampleNotTaken { reason: _ } => true  _ => false }
+    && match no_clock { gunbc.compute.work_class_grant.PeakSampleNotTaken { reason: _ } => true  _ => false }
 }
 
-fn listed(entries: String) -> ComputeListing { ComputeListing { listed: true, entries: entries, error: "" } }
-fn unlisted(error: String) -> ComputeListing { ComputeListing { listed: false, entries: "", error: error } }
+fn listed(entries: String) -> gunbc.compute.work_provider_local.ComputeListing { gunbc.compute.work_provider_local.ComputeListing { listed: true, entries: entries, error: "" } }
+fn unlisted(error: String) -> gunbc.compute.work_provider_local.ComputeListing { gunbc.compute.work_provider_local.ComputeListing { listed: false, entries: "", error: error } }
 
 test fn the_exceedance_count_is_zero_only_when_absence_is_positively_read() -> Bool {
-  let counted = grant_exceeded_count_decide(root: listed(entries: "grant-exceeded\nwork"), parent: listed(entries: "claims"), class_dir: listed(entries: "r1\nr2\n"), class: WorkClassClaims)
-  let healthy = grant_exceeded_count_decide(root: listed(entries: "grant-exceeded\nwork"), parent: listed(entries: "claims"), class_dir: unlisted(error: "ENOENT"), class: WorkClassCompile)
-  let broken = grant_exceeded_count_decide(root: listed(entries: "grant-exceeded\nwork"), parent: listed(entries: "compile"), class_dir: unlisted(error: "EACCES"), class: WorkClassCompile)
-  let never = grant_exceeded_count_decide(root: listed(entries: "work\nleases"), parent: unlisted(error: "ENOENT"), class_dir: unlisted(error: "ENOENT"), class: WorkClassCompile)
-  let blind = grant_exceeded_count_decide(root: unlisted(error: "EIO"), parent: unlisted(error: "EIO"), class_dir: unlisted(error: "EIO"), class: WorkClassCompile)
-  match counted { GrantExceededCounted { count } => count == 2  _ => false }
-    && match healthy { GrantExceededCounted { count } => count == 0  _ => false }
-    && match broken { GrantExceededUnreadable { detail } => detail == "EACCES"  _ => false }
-    && match never { GrantExceededNeverRecorded => true  _ => false }
-    && match blind { GrantExceededUnreadable { detail: _ } => true  _ => false }
+  let counted = gunbc.compute.work_provider_local.grant_exceeded_count_decide(root: listed(entries: "grant-exceeded\nwork"), parent: listed(entries: "claims"), class_dir: listed(entries: "r1\nr2\n"), class: gunbc.compute.work_class_grant.WorkClassClaims)
+  let healthy = gunbc.compute.work_provider_local.grant_exceeded_count_decide(root: listed(entries: "grant-exceeded\nwork"), parent: listed(entries: "claims"), class_dir: unlisted(error: "ENOENT"), class: gunbc.compute.work_class_grant.WorkClassCompile)
+  let broken = gunbc.compute.work_provider_local.grant_exceeded_count_decide(root: listed(entries: "grant-exceeded\nwork"), parent: listed(entries: "compile"), class_dir: unlisted(error: "EACCES"), class: gunbc.compute.work_class_grant.WorkClassCompile)
+  let never = gunbc.compute.work_provider_local.grant_exceeded_count_decide(root: listed(entries: "work\nleases"), parent: unlisted(error: "ENOENT"), class_dir: unlisted(error: "ENOENT"), class: gunbc.compute.work_class_grant.WorkClassCompile)
+  let blind = gunbc.compute.work_provider_local.grant_exceeded_count_decide(root: unlisted(error: "EIO"), parent: unlisted(error: "EIO"), class_dir: unlisted(error: "EIO"), class: gunbc.compute.work_class_grant.WorkClassCompile)
+  match counted { gunbc.compute.work_provider_local.GrantExceededCounted { count } => count == 2  _ => false }
+    && match healthy { gunbc.compute.work_provider_local.GrantExceededCounted { count } => count == 0  _ => false }
+    && match broken { gunbc.compute.work_provider_local.GrantExceededUnreadable { detail } => detail == "EACCES"  _ => false }
+    && match never { gunbc.compute.work_provider_local.GrantExceededNeverRecorded => true  _ => false }
+    && match blind { gunbc.compute.work_provider_local.GrantExceededUnreadable { detail: _ } => true  _ => false }
 }
 
 data four_gib_lower_bytes: Int = 4294967296
@@ -182,128 +149,128 @@ test fn the_peak_is_unreported_by_absence_and_an_untrimmed_summary_still_reads()
   let no_peak_line = fixture_summary(standing: grounded_standing, stderr: "Finished with result: exit-code\nMain processes terminated with: code=exited/status=1\n")
   let unit_output_only = fixture_summary(standing: grounded_standing, stderr: "error: linking with `cc` failed\nrustc exited 1\n")
   let trimmed = fixture_summary(standing: grounded_standing, stderr: "Finished with result: success\nMemory peak: 4.0G")
-  match no_peak_line.memory_peak { MemoryPeakNotReported { absence } => match absence { SummaryLineAbsent => true  _ => false }  _ => false }
-    && match unit_output_only.memory_peak { MemoryPeakNotReported { absence } => match absence { SummaryLineAbsent => true  _ => false }  _ => false }
-    && match unit_output_only.result { ServiceResultNotReported { absence } => match absence { SummaryLineAbsent => true  _ => false }  _ => false }
-    && match trimmed.result { ServiceResultRead { result: r } => match r { ServiceResultSuccess => true  _ => false }  _ => false }
+  match no_peak_line.memory_peak { extdeps.systemd.systemd_run.MemoryPeakNotReported { absence } => match absence { extdeps.systemd.systemd_run.SummaryLineAbsent => true  _ => false }  _ => false }
+    && match unit_output_only.memory_peak { extdeps.systemd.systemd_run.MemoryPeakNotReported { absence } => match absence { extdeps.systemd.systemd_run.SummaryLineAbsent => true  _ => false }  _ => false }
+    && match unit_output_only.result { extdeps.systemd.systemd_run.ServiceResultNotReported { absence } => match absence { extdeps.systemd.systemd_run.SummaryLineAbsent => true  _ => false }  _ => false }
+    && match trimmed.result { extdeps.systemd.systemd_run.ServiceResultRead { result: r } => match r { extdeps.systemd.systemd_run.ServiceResultSuccess => true  _ => false }  _ => false }
     && match trimmed.memory_peak {
-      MemoryPeakRead { peak: b } =>
+      extdeps.systemd.systemd_run.MemoryPeakRead { peak: b } =>
         match b {
-          FormattedBytesBounded { printed, lower, upper } =>
-            printed == "4.0G" && byte_size_count(b: lower) == four_gib_lower_bytes && byte_size_count(b: upper) == four_gib_upper_bytes
-          FormattedBytesExact { bytes: _ } => false
+          extdeps.systemd.systemd_run.FormattedBytesBounded { printed, lower, upper } =>
+            printed == "4.0G" && std.measure.byte_size_count(b: lower) == four_gib_lower_bytes && std.measure.byte_size_count(b: upper) == four_gib_upper_bytes
+          extdeps.systemd.systemd_run.FormattedBytesExact { bytes: _ } => false
         }
       _ => false
     }
 }
 
 
-fn quiet_summary(stderr: String) -> SystemdRunWaitSummary {
-  match systemd_run_transient_wait_unit_command(unit: "gunbc-quiet", properties: [], command_argv: ["true"]) {
-    SystemdRunCommandRefused { cause: _ } =>
-      SystemdRunWaitSummary { result: ServiceResultNotReported { absence: SummaryNoInvocation }, memory_peak: MemoryPeakNotReported { absence: SummaryNoInvocation } }
-    SystemdRunCommandReady { command: command } =>
-      systemd_run_wait_summary(launcher: SystemdSummaryPrintingWait { command: command }, standing: grounded_standing, stderr: stderr)
+fn quiet_summary(stderr: String) -> extdeps.systemd.systemd_run.SystemdRunWaitSummary {
+  match extdeps.systemd.systemd_run.systemd_run_transient_wait_unit_command(unit: "gunbc-quiet", properties: [], command_argv: ["true"]) {
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } =>
+      extdeps.systemd.systemd_run.SystemdRunWaitSummary { result: extdeps.systemd.systemd_run.ServiceResultNotReported { absence: extdeps.systemd.systemd_run.SummaryNoInvocation }, memory_peak: extdeps.systemd.systemd_run.MemoryPeakNotReported { absence: extdeps.systemd.systemd_run.SummaryNoInvocation } }
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
+      extdeps.systemd.systemd_run.systemd_run_wait_summary(launcher: extdeps.systemd.systemd_run.SystemdSummaryPrintingWait { command: command }, standing: grounded_standing, stderr: stderr)
   }
 }
 
 test fn a_quiet_launcher_reports_no_peak_rather_than_the_one_in_the_text() -> Bool {
   let s = quiet_summary(stderr: summary_oom_after_spoof)
-  match s.memory_peak { MemoryPeakNotReported { absence } => match absence { SummarySuppressedByQuietLauncher => true  _ => false }  _ => false }
-    && match s.result { ServiceResultNotReported { absence } => match absence { SummarySuppressedByQuietLauncher => true  _ => false }  _ => false }
-    && !compute_summary_is_oom_kill(summary: s)
-    && match work_class_peak_sample(summary: s, work_identity: "abc", op: CompileEntry { entry: "e" }, host: "srv1", observed_at: Present { value: 1790000000 }) {
-      PeakSampleNotTaken { reason: _ } => true
-      PeakSampleTaken { class: _, sample: _ } => false
+  match s.memory_peak { extdeps.systemd.systemd_run.MemoryPeakNotReported { absence } => match absence { extdeps.systemd.systemd_run.SummarySuppressedByQuietLauncher => true  _ => false }  _ => false }
+    && match s.result { extdeps.systemd.systemd_run.ServiceResultNotReported { absence } => match absence { extdeps.systemd.systemd_run.SummarySuppressedByQuietLauncher => true  _ => false }  _ => false }
+    && !gunbc.compute.work_provider_local.compute_summary_is_oom_kill(summary: s)
+    && match gunbc.compute.work_class_grant.work_class_peak_sample(summary: s, work_identity: "abc", op: (gunbc.compute.work_request.CompileEntry { entry: "e" }), host: "srv1", observed_at: Present { value: 1790000000 }) {
+      gunbc.compute.work_class_grant.PeakSampleNotTaken { reason: _ } => true
+      gunbc.compute.work_class_grant.PeakSampleTaken { class: _, sample: _ } => false
     }
 }
 
 
 test fn an_empty_capture_is_reported_as_capture_empty_not_as_a_missing_line() -> Bool {
   let empty = fixture_summary(standing: grounded_standing, stderr: "")
-  match empty.memory_peak { MemoryPeakNotReported { absence } => match absence { SummaryCaptureEmpty => true  _ => false }  _ => false }
-    && match empty.result { ServiceResultNotReported { absence } => match absence { SummaryCaptureEmpty => true  _ => false }  _ => false }
-    && !compute_summary_is_oom_kill(summary: empty)
+  match empty.memory_peak { extdeps.systemd.systemd_run.MemoryPeakNotReported { absence } => match absence { extdeps.systemd.systemd_run.SummaryCaptureEmpty => true  _ => false }  _ => false }
+    && match empty.result { extdeps.systemd.systemd_run.ServiceResultNotReported { absence } => match absence { extdeps.systemd.systemd_run.SummaryCaptureEmpty => true  _ => false }  _ => false }
+    && !gunbc.compute.work_provider_local.compute_summary_is_oom_kill(summary: empty)
 }
 
 
 test fn a_grounded_major_is_the_only_one_that_parses() -> Bool {
-  match summary_format_standing(version_line: "systemd 255 (255.4-1ubuntu8)") {
-    SummaryFormatGrounded { major } => major == 255
+  match extdeps.systemd.systemd_run.summary_format_standing(version_line: "systemd 255 (255.4-1ubuntu8)") {
+    extdeps.systemd.systemd_run.SummaryFormatGrounded { major } => major == 255
     _ => false
   }
 }
 
 test fn an_unread_major_refuses_instead_of_reading_its_figures() -> Bool {
-  let newer = summary_format_standing(version_line: "systemd 257 (257.1-1)")
+  let newer = extdeps.systemd.systemd_run.summary_format_standing(version_line: "systemd 257 (257.1-1)")
   let s = fixture_summary(standing: newer, stderr: summary_oom_after_spoof)
-  match newer { SummaryFormatUngroundedMajor { major } => major == 257  _ => false }
-    && match s.memory_peak { MemoryPeakFormatNotGrounded { standing: _ } => true  _ => false }
-    && match s.result { ServiceResultFormatNotGrounded { standing: _ } => true  _ => false }
-    && !compute_summary_is_oom_kill(summary: s)
-    && match work_class_peak_sample(summary: s, work_identity: "abc", op: CompileEntry { entry: "e" }, host: "srv1", observed_at: Present { value: 1790000000 }) {
-      PeakSampleNotTaken { reason } => reason.contains(summary_format_grounding_remedy)
-      PeakSampleTaken { class: _, sample: _ } => false
+  match newer { extdeps.systemd.systemd_run.SummaryFormatUngroundedMajor { major } => major == 257  _ => false }
+    && match s.memory_peak { extdeps.systemd.systemd_run.MemoryPeakFormatNotGrounded { standing: _ } => true  _ => false }
+    && match s.result { extdeps.systemd.systemd_run.ServiceResultFormatNotGrounded { standing: _ } => true  _ => false }
+    && !gunbc.compute.work_provider_local.compute_summary_is_oom_kill(summary: s)
+    && match gunbc.compute.work_class_grant.work_class_peak_sample(summary: s, work_identity: "abc", op: (gunbc.compute.work_request.CompileEntry { entry: "e" }), host: "srv1", observed_at: Present { value: 1790000000 }) {
+      gunbc.compute.work_class_grant.PeakSampleNotTaken { reason } => reason.contains(extdeps.systemd.systemd_run.summary_format_grounding_remedy)
+      gunbc.compute.work_class_grant.PeakSampleTaken { class: _, sample: _ } => false
     }
 }
 
 test fn the_grounding_recursion_terminates_because_an_unreadable_version_refuses() -> Bool {
-  let unknown = summary_format_standing(version_line: "")
+  let unknown = extdeps.systemd.systemd_run.summary_format_standing(version_line: "")
   let s = fixture_summary(standing: unknown, stderr: summary_oom_after_spoof)
-  match unknown { SummaryFormatVersionUnreadable { line } => line == ""  _ => false }
-    && match s.memory_peak { MemoryPeakFormatNotGrounded { standing: _ } => true  _ => false }
-    && !compute_summary_is_oom_kill(summary: s)
+  match unknown { extdeps.systemd.systemd_run.SummaryFormatVersionUnreadable { line } => line == ""  _ => false }
+    && match s.memory_peak { extdeps.systemd.systemd_run.MemoryPeakFormatNotGrounded { standing: _ } => true  _ => false }
+    && !gunbc.compute.work_provider_local.compute_summary_is_oom_kill(summary: s)
 }
 
 
-data ending_op: WorkOperation = CompileEntry { entry: "e" }
+data ending_op: gunbc.compute.work_request.WorkOperation = gunbc.compute.work_request.CompileEntry { entry: "e" }
 
-fn outcome_for(stderr: String, standing: SummaryFormatStanding) -> WorkOutcome {
-  compute_failed_unit_outcome(
+fn outcome_for(stderr: String, standing: extdeps.systemd.systemd_run.SummaryFormatStanding) -> gunbc.compute.work_request.WorkOutcome {
+  gunbc.compute.work_provider_local.compute_failed_unit_outcome(
     summary: fixture_summary(standing: standing, stderr: stderr),
-    identity: "abc", exit_code: 1, op: ending_op, granted: kibibyte(count: 1024), grant_was_ceiling: false, log_path: "/l",
+    identity: "abc", exit_code: 1, op: ending_op, granted: std.measure.kibibyte(count: 1024), grant_was_ceiling: false, log_path: "/l",
   )
 }
 
-fn outcome_is_unclassifiable(o: WorkOutcome) -> Bool {
+fn outcome_is_unclassifiable(o: gunbc.compute.work_request.WorkOutcome) -> Bool {
   match o {
-    WorkRefusedByInfrastructure { identity: _, cause } =>
-      match cause { UnitEndingUnclassifiable { exit_code, cause: c } => exit_code == 1 && c != ""  _ => false }
+    gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: _, cause } =>
+      match cause { gunbc.compute.work_request.UnitEndingUnclassifiable { exit_code, cause: c } => exit_code == 1 && c != ""  _ => false }
     _ => false
   }
 }
 
 test fn a_recognized_oom_kill_becomes_a_grant_exceeded_refusal() -> Bool {
   match outcome_for(stderr: summary_oom_after_spoof, standing: grounded_standing) {
-    WorkRefusedByInfrastructure { identity: _, cause } =>
-      match cause { UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => true  _ => false }
+    gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: _, cause } =>
+      match cause { gunbc.compute.work_request.UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => true  _ => false }
     _ => false
   }
 }
 
 test fn a_recognized_non_oom_result_becomes_a_plain_work_failure() -> Bool {
   match outcome_for(stderr: "Finished with result: exit-code\nMemory peak: 3.1G\n", standing: grounded_standing) {
-    WorkFailed { identity: _, exit_code, log_path: _ } => exit_code == 1
+    gunbc.compute.work_request.WorkFailed { identity: _, exit_code, log_path: _ } => exit_code == 1
     _ => false
   }
 }
 
-data fixture_lease: ComputeUnitLeaseBound = ComputeUnitLeaseBound {
-  work_deadline: 1000, runtime: second(count: 100), start_by: 930, start_timeout: second(count: 30), stop_timeout: second(count: 90),
+data fixture_lease: gunbc.compute.unit_bounds.ComputeUnitLeaseBound = gunbc.compute.unit_bounds.ComputeUnitLeaseBound {
+  work_deadline: 1000, runtime: std.measure.second(count: 100), start_by: 930, start_timeout: std.measure.second(count: 30), stop_timeout: std.measure.second(count: 90),
 }
 
-fn outcome_leased(stderr: String, ended_at: EpochSecs) -> WorkOutcome {
-  compute_failed_unit_outcome(
+fn outcome_leased(stderr: String, ended_at: std.types.EpochSecs) -> gunbc.compute.work_request.WorkOutcome {
+  gunbc.compute.work_provider_local.compute_failed_unit_outcome(
     summary: fixture_summary(standing: grounded_standing, stderr: stderr),
-    identity: "abc", exit_code: 1, op: ending_op, granted: kibibyte(count: 1024), grant_was_ceiling: false, log_path: "/l",
+    identity: "abc", exit_code: 1, op: ending_op, granted: std.measure.kibibyte(count: 1024), grant_was_ceiling: false, log_path: "/l",
     lease: Present { value: fixture_lease }, ended_at: Present { value: ended_at },
   )
 }
 
 test fn a_lease_timeout_is_an_expired_lease_while_running_not_a_failure() -> Bool {
   let o = outcome_leased(stderr: "Finished with result: timeout\nMemory peak: 3.1G\n", ended_at: 1000)
-  (match o { WorkLeaseExpired { identity: i, stage, detail: _ } => i == "abc" && (match stage { ExpiredWhileRunning => true  _ => false })  _ => false })
-    && work_outcome_ending(o: o) == "lease_expired"
+  (match o { gunbc.compute.work_request.WorkLeaseExpired { identity: i, stage, detail: _ } => i == "abc" && (match stage { gunbc.compute.work_request.ExpiredWhileRunning => true  _ => false })  _ => false })
+    && gunbc.compute.work_request.work_outcome_ending(o: o) == "lease_expired"
 }
 
 test fn a_timeout_before_the_work_deadline_or_without_a_lease_is_not_an_expired_lease() -> Bool {
@@ -313,8 +280,8 @@ test fn a_timeout_before_the_work_deadline_or_without_a_lease_is_not_an_expired_
 
 test fn a_skipped_start_is_an_expired_lease_before_start_not_a_failure() -> Bool {
   let o = outcome_leased(stderr: "Finished with result: exec-condition\n", ended_at: 930)
-  (match o { WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { ExpiredBeforeStart => true  _ => false }  _ => false })
-    && work_outcome_ending(o: o) == "lease_expired"
+  (match o { gunbc.compute.work_request.WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { gunbc.compute.work_request.ExpiredBeforeStart => true  _ => false }  _ => false })
+    && gunbc.compute.work_request.work_outcome_ending(o: o) == "lease_expired"
 }
 
 test fn a_start_check_failing_before_its_deadline_is_not_an_expired_lease() -> Bool {
@@ -324,8 +291,8 @@ test fn a_start_check_failing_before_its_deadline_is_not_an_expired_lease() -> B
 test fn a_failing_command_is_still_a_failure_and_its_ending_differs_from_an_expired_lease() -> Bool {
   let failed = outcome_leased(stderr: "Finished with result: exit-code\nMemory peak: 3.1G\n", ended_at: 1000)
   let expired = outcome_leased(stderr: "Finished with result: timeout\n", ended_at: 1000)
-  work_outcome_ending(o: failed) == "failed" && work_outcome_ending(o: failed) != work_outcome_ending(o: expired)
-    && (match work_ending_decode(word: work_outcome_ending(o: expired)) { Present { value: e } => match e { WorkEndedLeaseExpired => true  _ => false }  Absent => false })
+  gunbc.compute.work_request.work_outcome_ending(o: failed) == "failed" && gunbc.compute.work_request.work_outcome_ending(o: failed) != gunbc.compute.work_request.work_outcome_ending(o: expired)
+    && (match gunbc.compute.work_request.work_ending_decode(word: gunbc.compute.work_request.work_outcome_ending(o: expired)) { Present { value: e } => match e { gunbc.compute.work_request.WorkEndedLeaseExpired => true  _ => false }  Absent => false })
 }
 
 test fn an_unrecognized_result_refuses_rather_than_reporting_a_failure() -> Bool {
@@ -337,18 +304,18 @@ test fn an_absent_summary_refuses_rather_than_reporting_a_failure() -> Bool {
 }
 
 test fn an_ungrounded_manager_refuses_rather_than_reporting_a_failure() -> Bool {
-  outcome_is_unclassifiable(o: outcome_for(stderr: summary_oom_after_spoof, standing: summary_format_standing(version_line: "systemd 257 (257.1-1)")))
+  outcome_is_unclassifiable(o: outcome_for(stderr: summary_oom_after_spoof, standing: extdeps.systemd.systemd_run.summary_format_standing(version_line: "systemd 257 (257.1-1)")))
 }
 
 
-data frozen_reference: NonEmptyStr = "abc@1790000000" as NonEmptyStr
+data frozen_reference: std.types.NonEmptyStr = "abc@1790000000" as std.types.NonEmptyStr
 
 test fn the_ceiling_retry_reference_differs_from_the_hold_it_replaces() -> Bool {
-  compute_ceiling_retry_reference(reference: frozen_reference) as String != frozen_reference as String
+  gunbc.compute.work_provider_local.compute_ceiling_retry_reference(reference: frozen_reference) as String != frozen_reference as String
 }
 
 test fn the_retry_reference_is_derived_from_the_original_not_reminted() -> Bool {
-  let a = compute_ceiling_retry_reference(reference: frozen_reference) as String
-  let b = compute_ceiling_retry_reference(reference: "def@1790000000" as NonEmptyStr) as String
+  let a = gunbc.compute.work_provider_local.compute_ceiling_retry_reference(reference: frozen_reference) as String
+  let b = gunbc.compute.work_provider_local.compute_ceiling_retry_reference(reference: "def@1790000000" as std.types.NonEmptyStr) as String
   a != b && a != (frozen_reference as String)
 }

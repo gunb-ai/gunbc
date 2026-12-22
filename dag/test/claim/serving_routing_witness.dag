@@ -1,206 +1,179 @@
 module test.claim.serving_routing_witness
 
-import std.types { Bool, String, NonEmptyStr }
-import std.nat { Nat }
-import gunbc.serving.rented_replica { RentedReplicaIdentity, rented_replica_wire }
-import gunbc.serving.rented_enrollment { rented_cohort_index, rented_enrolled_routes }
-import gunbc.serving.admitted_model {
-  serving_admits_id, serving_admit_advertised, ServingModelAdmitted, ServingModelNotAdmitted,
-}
-import gunbc.harness.harness_reasoning_wire {
-  DeepseekV4FlashOnVllm, Glm53FlashOnVllm, NemotronUltraFreeOnOpenRouter, Qwen3_8_27bOnNinfer, harness_unit_model_id,
-  harness_unit_declared_context_ceiling,
-}
-import gunbc.harness.harness_wire { harness_context_budget_for }
-import gunbc.serving.turn_admission {
-  ServingCoTenancyClass, InteractiveQualitySensitive, BatchQualityTolerant,
-  GroupIdle, GroupOccupied, CoTenancyUnread,
-  ServingCapacityPressure, RouteAdmittingMore, RouteHoldingForCapacity, CapacityPressureUnread,
-  SeatStandingRead, SeatStandingUnread,
-  ServingGroupAdmission, AdmissibleForClass, InadmissibleQualityTurnInFlight, InadmissibleGroupNotIdle,
-  InadmissibleRouteHoldingForCapacity, InadmissibleClassCeilingReached, InadmissibleUnexplainedOccupancy,
-  AdmissibilityUnread, serving_group_admission,
-}
-import gunbc.harness.harness_seat {
-  harness_seat_partition, harness_interactive_quality_seats,
-  ServingModelRequirement, AnyAdmittedModel, ExactServingUnit, harness_requirement_admits,
-  harness_model_requirement_ref,
-}
-import std.measure { token_count_value }
 
-data w_replica: RentedReplicaIdentity = RentedReplicaIdentity { node: "rental-1" as NonEmptyStr, device_index: 0, served_name: "qwen-first-row" as NonEmptyStr }
+data w_replica: gunbc.serving.rented_replica.RentedReplicaIdentity = gunbc.serving.rented_replica.RentedReplicaIdentity { node: "rental-1" as std.types.NonEmptyStr, device_index: 0, served_name: "qwen-first-row" as std.types.NonEmptyStr }
 
 test fn no_replica_is_enrolled_until_one_is_rented() -> Bool {
-  length(rented_enrolled_routes(index: rented_cohort_index)) == 0
+  length(gunbc.serving.rented_enrollment.rented_enrolled_routes(index: gunbc.serving.rented_enrollment.rented_cohort_index)) == 0
 }
 
 fn w_admits(id: String) -> Bool {
-  match serving_admits_id(id: id) {
-    ServingModelAdmitted { id: _, unit: _ } => true
-    ServingModelNotAdmitted { advertised: _ } => false
+  match gunbc.serving.admitted_model.serving_admits_id(id: id) {
+    gunbc.serving.admitted_model.ServingModelAdmitted { id: _, unit: _ } => true
+    gunbc.serving.admitted_model.ServingModelNotAdmitted { advertised: _ } => false
   }
 }
 
 fn w_unit_is_glm(id: String) -> Bool {
-  match serving_admits_id(id: id) {
-    ServingModelNotAdmitted { advertised: _ } => false
-    ServingModelAdmitted { id: _, unit: u } =>
-      match u { Glm53FlashOnVllm => true  DeepseekV4FlashOnVllm => false  NemotronUltraFreeOnOpenRouter => false  Qwen3_8_27bOnNinfer => false }
+  match gunbc.serving.admitted_model.serving_admits_id(id: id) {
+    gunbc.serving.admitted_model.ServingModelNotAdmitted { advertised: _ } => false
+    gunbc.serving.admitted_model.ServingModelAdmitted { id: _, unit: u } =>
+      match u { gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm => true  gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm => false  gunbc.harness.harness_reasoning_wire.NemotronUltraFreeOnOpenRouter => false  gunbc.harness.harness_reasoning_wire.Qwen3_8_27bOnNinfer => false }
   }
 }
 
 test fn a_route_advertising_an_admitted_model_other_than_the_selectors_is_taken() -> Bool {
-  w_admits(id: harness_unit_model_id(unit: DeepseekV4FlashOnVllm) as String)
-    && w_admits(id: harness_unit_model_id(unit: Glm53FlashOnVllm) as String)
+  w_admits(id: gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm) as String)
+    && w_admits(id: gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm) as String)
     && w_admits(id: "glm-5.3-flash")
     && w_unit_is_glm(id: "glm-5.3-flash")
     && !w_admits(id: "tinyllama-1.1b")
     && !w_admits(id: "")
-    && (harness_unit_model_id(unit: DeepseekV4FlashOnVllm) as String) != (harness_unit_model_id(unit: Glm53FlashOnVllm) as String)
+    && (gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm) as String) != (gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm) as String)
 }
 
 test fn an_advertised_list_resolves_to_its_first_admitted_member_or_refuses_with_the_list() -> Bool {
-  (match serving_admit_advertised(advertised: ["tinyllama-1.1b", "glm-5.3-flash"]) {
-     ServingModelAdmitted { id: i, unit: _ } => (i as String) == "glm-5.3-flash"
-     ServingModelNotAdmitted { advertised: _ } => false
+  (match gunbc.serving.admitted_model.serving_admit_advertised(advertised: ["tinyllama-1.1b", "glm-5.3-flash"]) {
+     gunbc.serving.admitted_model.ServingModelAdmitted { id: i, unit: _ } => (i as String) == "glm-5.3-flash"
+     gunbc.serving.admitted_model.ServingModelNotAdmitted { advertised: _ } => false
    })
-    && (match serving_admit_advertised(advertised: ["tinyllama-1.1b", "nomic-embed"]) {
-          ServingModelAdmitted { id: _, unit: _ } => false
-          ServingModelNotAdmitted { advertised: a } => a == "tinyllama-1.1b, nomic-embed"
+    && (match gunbc.serving.admitted_model.serving_admit_advertised(advertised: ["tinyllama-1.1b", "nomic-embed"]) {
+          gunbc.serving.admitted_model.ServingModelAdmitted { id: _, unit: _ } => false
+          gunbc.serving.admitted_model.ServingModelNotAdmitted { advertised: a } => a == "tinyllama-1.1b, nomic-embed"
         })
-    && (match serving_admit_advertised(advertised: []) {
-          ServingModelAdmitted { id: _, unit: _ } => false
-          ServingModelNotAdmitted { advertised: _ } => true
+    && (match gunbc.serving.admitted_model.serving_admit_advertised(advertised: []) {
+          gunbc.serving.admitted_model.ServingModelAdmitted { id: _, unit: _ } => false
+          gunbc.serving.admitted_model.ServingModelNotAdmitted { advertised: _ } => true
         })
 }
 
 test fn the_admitted_id_is_the_advertised_one_and_not_the_units_canonical_id() -> Bool {
-  (match serving_admits_id(id: "glm-5.3-flash") {
-     ServingModelAdmitted { id: i, unit: u } =>
+  (match gunbc.serving.admitted_model.serving_admits_id(id: "glm-5.3-flash") {
+     gunbc.serving.admitted_model.ServingModelAdmitted { id: i, unit: u } =>
        (i as String) == "glm-5.3-flash"
-         && (i as String) != (harness_unit_model_id(unit: Glm53FlashOnVllm) as String)
-         && (match u { Glm53FlashOnVllm => true  DeepseekV4FlashOnVllm => false  NemotronUltraFreeOnOpenRouter => false  Qwen3_8_27bOnNinfer => false })
-     ServingModelNotAdmitted { advertised: _ } => false
+         && (i as String) != (gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm) as String)
+         && (match u { gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm => true  gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm => false  gunbc.harness.harness_reasoning_wire.NemotronUltraFreeOnOpenRouter => false  gunbc.harness.harness_reasoning_wire.Qwen3_8_27bOnNinfer => false })
+     gunbc.serving.admitted_model.ServingModelNotAdmitted { advertised: _ } => false
    })
-    && (harness_unit_model_id(unit: Glm53FlashOnVllm) as String) != "glm-5.3-flash"
+    && (gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm) as String) != "glm-5.3-flash"
 }
 
 
 
-fn w_admit(incoming: ServingCoTenancyClass, occupants: Nat, quality_held: Nat, tolerant_held: Nat, pressure: ServingCapacityPressure, ceiling: Nat) -> ServingGroupAdmission {
-  serving_group_admission(
+fn w_admit(incoming: gunbc.serving.turn_admission.ServingCoTenancyClass, occupants: std.nat.Nat, quality_held: std.nat.Nat, tolerant_held: std.nat.Nat, pressure: gunbc.serving.turn_admission.ServingCapacityPressure, ceiling: std.nat.Nat) -> gunbc.serving.turn_admission.ServingGroupAdmission {
+  gunbc.serving.turn_admission.serving_group_admission(
     incoming: incoming,
-    tenancy: if occupants == 0 { GroupIdle } else { GroupOccupied { occupants: occupants } },
+    tenancy: if occupants == 0 { gunbc.serving.turn_admission.GroupIdle } else { gunbc.serving.turn_admission.GroupOccupied { occupants: occupants } },
     pressure: pressure,
-    seats: SeatStandingRead { quality_held: quality_held, tolerant_held: tolerant_held },
+    seats: gunbc.serving.turn_admission.SeatStandingRead { quality_held: quality_held, tolerant_held: tolerant_held },
     ceiling: ceiling,
     receipt: "test.claim.serving-routing" as ObservationReceiptRef,
   )
 }
 
-fn w_admitted(a: ServingGroupAdmission) -> Bool {
+fn w_admitted(a: gunbc.serving.turn_admission.ServingGroupAdmission) -> Bool {
   match a {
-    AdmissibleForClass { class: _, receipt: _ } => true
+    gunbc.serving.turn_admission.AdmissibleForClass { class: _, receipt: _ } => true
     _ => false
   }
 }
 
 test fn two_mutually_admissible_tolerant_turns_are_both_admitted() -> Bool {
-  w_admitted(a: w_admit(incoming: BatchQualityTolerant, occupants: 0, quality_held: 0, tolerant_held: 0, pressure: RouteAdmittingMore, ceiling: 4))
-    && w_admitted(a: w_admit(incoming: BatchQualityTolerant, occupants: 1, quality_held: 0, tolerant_held: 1, pressure: RouteAdmittingMore, ceiling: 4))
-    && w_admitted(a: w_admit(incoming: BatchQualityTolerant, occupants: 3, quality_held: 0, tolerant_held: 3, pressure: RouteAdmittingMore, ceiling: 4))
+  w_admitted(a: w_admit(incoming: gunbc.serving.turn_admission.BatchQualityTolerant, occupants: 0, quality_held: 0, tolerant_held: 0, pressure: gunbc.serving.turn_admission.RouteAdmittingMore, ceiling: 4))
+    && w_admitted(a: w_admit(incoming: gunbc.serving.turn_admission.BatchQualityTolerant, occupants: 1, quality_held: 0, tolerant_held: 1, pressure: gunbc.serving.turn_admission.RouteAdmittingMore, ceiling: 4))
+    && w_admitted(a: w_admit(incoming: gunbc.serving.turn_admission.BatchQualityTolerant, occupants: 3, quality_held: 0, tolerant_held: 3, pressure: gunbc.serving.turn_admission.RouteAdmittingMore, ceiling: 4))
 }
 
 test fn a_turn_the_co_tenancy_law_forbids_is_refused_however_much_ceiling_remains() -> Bool {
-  (match w_admit(incoming: BatchQualityTolerant, occupants: 1, quality_held: 1, tolerant_held: 0, pressure: RouteAdmittingMore, ceiling: 4) {
-     InadmissibleQualityTurnInFlight { held: h, basis: _ } => h == 1
+  (match w_admit(incoming: gunbc.serving.turn_admission.BatchQualityTolerant, occupants: 1, quality_held: 1, tolerant_held: 0, pressure: gunbc.serving.turn_admission.RouteAdmittingMore, ceiling: 4) {
+     gunbc.serving.turn_admission.InadmissibleQualityTurnInFlight { held: h, basis: _ } => h == 1
      _ => false
    })
-    && (match w_admit(incoming: InteractiveQualitySensitive, occupants: 1, quality_held: 0, tolerant_held: 1, pressure: RouteAdmittingMore, ceiling: 4) {
-          InadmissibleGroupNotIdle { occupied_by: n, basis: _ } => n == 1
+    && (match w_admit(incoming: gunbc.serving.turn_admission.InteractiveQualitySensitive, occupants: 1, quality_held: 0, tolerant_held: 1, pressure: gunbc.serving.turn_admission.RouteAdmittingMore, ceiling: 4) {
+          gunbc.serving.turn_admission.InadmissibleGroupNotIdle { occupied_by: n, basis: _ } => n == 1
           _ => false
         })
-    && (match w_admit(incoming: InteractiveQualitySensitive, occupants: 0, quality_held: 1, tolerant_held: 0, pressure: RouteAdmittingMore, ceiling: 4) {
-          InadmissibleGroupNotIdle { occupied_by: _, basis: _ } => true
+    && (match w_admit(incoming: gunbc.serving.turn_admission.InteractiveQualitySensitive, occupants: 0, quality_held: 1, tolerant_held: 0, pressure: gunbc.serving.turn_admission.RouteAdmittingMore, ceiling: 4) {
+          gunbc.serving.turn_admission.InadmissibleGroupNotIdle { occupied_by: _, basis: _ } => true
           _ => false
         })
-    && w_admitted(a: w_admit(incoming: InteractiveQualitySensitive, occupants: 0, quality_held: 0, tolerant_held: 0, pressure: RouteAdmittingMore, ceiling: 4))
+    && w_admitted(a: w_admit(incoming: gunbc.serving.turn_admission.InteractiveQualitySensitive, occupants: 0, quality_held: 0, tolerant_held: 0, pressure: gunbc.serving.turn_admission.RouteAdmittingMore, ceiling: 4))
 }
 
 test fn admission_is_the_minimum_of_the_declared_ceiling_and_the_routes_own_signal() -> Bool {
-  (match w_admit(incoming: BatchQualityTolerant, occupants: 4, quality_held: 0, tolerant_held: 4, pressure: RouteAdmittingMore, ceiling: 4) {
-     InadmissibleClassCeilingReached { held: h, ceiling: c } => h == 4 && c == 4
+  (match w_admit(incoming: gunbc.serving.turn_admission.BatchQualityTolerant, occupants: 4, quality_held: 0, tolerant_held: 4, pressure: gunbc.serving.turn_admission.RouteAdmittingMore, ceiling: 4) {
+     gunbc.serving.turn_admission.InadmissibleClassCeilingReached { held: h, ceiling: c } => h == 4 && c == 4
      _ => false
    })
-    && (match w_admit(incoming: BatchQualityTolerant, occupants: 1, quality_held: 0, tolerant_held: 1, pressure: RouteHoldingForCapacity { held: 2 }, ceiling: 4) {
-          InadmissibleRouteHoldingForCapacity { held: h } => h == 2
+    && (match w_admit(incoming: gunbc.serving.turn_admission.BatchQualityTolerant, occupants: 1, quality_held: 0, tolerant_held: 1, pressure: (gunbc.serving.turn_admission.RouteHoldingForCapacity { held: 2 }), ceiling: 4) {
+          gunbc.serving.turn_admission.InadmissibleRouteHoldingForCapacity { held: h } => h == 2
           _ => false
         })
-    && (match w_admit(incoming: BatchQualityTolerant, occupants: 0, quality_held: 0, tolerant_held: 0, pressure: CapacityPressureUnread { obligation: "no series" as NonEmptyStr }, ceiling: 4) {
-          AdmissibilityUnread { obligation: _ } => true
+    && (match w_admit(incoming: gunbc.serving.turn_admission.BatchQualityTolerant, occupants: 0, quality_held: 0, tolerant_held: 0, pressure: (gunbc.serving.turn_admission.CapacityPressureUnread { obligation: "no series" as std.types.NonEmptyStr }), ceiling: 4) {
+          gunbc.serving.turn_admission.AdmissibilityUnread { obligation: _ } => true
           _ => false
         })
 }
 
 test fn an_occupant_the_seat_ledger_did_not_admit_blocks_both_classes() -> Bool {
-  (match w_admit(incoming: BatchQualityTolerant, occupants: 3, quality_held: 0, tolerant_held: 1, pressure: RouteAdmittingMore, ceiling: 4) {
-     InadmissibleUnexplainedOccupancy { occupants: n, seated: s } => n == 3 && s == 1
+  (match w_admit(incoming: gunbc.serving.turn_admission.BatchQualityTolerant, occupants: 3, quality_held: 0, tolerant_held: 1, pressure: gunbc.serving.turn_admission.RouteAdmittingMore, ceiling: 4) {
+     gunbc.serving.turn_admission.InadmissibleUnexplainedOccupancy { occupants: n, seated: s } => n == 3 && s == 1
      _ => false
    })
-    && (match w_admit(incoming: InteractiveQualitySensitive, occupants: 1, quality_held: 0, tolerant_held: 0, pressure: RouteAdmittingMore, ceiling: 1) {
-          InadmissibleUnexplainedOccupancy { occupants: _, seated: _ } => true
+    && (match w_admit(incoming: gunbc.serving.turn_admission.InteractiveQualitySensitive, occupants: 1, quality_held: 0, tolerant_held: 0, pressure: gunbc.serving.turn_admission.RouteAdmittingMore, ceiling: 1) {
+          gunbc.serving.turn_admission.InadmissibleUnexplainedOccupancy { occupants: _, seated: _ } => true
           _ => false
         })
-    && (match serving_group_admission(
-           incoming: BatchQualityTolerant,
-           tenancy: CoTenancyUnread { obligation: "no answer" as NonEmptyStr },
-           pressure: RouteAdmittingMore,
-           seats: SeatStandingRead { quality_held: 0, tolerant_held: 0 },
+    && (match gunbc.serving.turn_admission.serving_group_admission(
+           incoming: gunbc.serving.turn_admission.BatchQualityTolerant,
+           tenancy: (gunbc.serving.turn_admission.CoTenancyUnread { obligation: "no answer" as std.types.NonEmptyStr }),
+           pressure: gunbc.serving.turn_admission.RouteAdmittingMore,
+           seats: (gunbc.serving.turn_admission.SeatStandingRead { quality_held: 0, tolerant_held: 0 }),
            ceiling: 4,
            receipt: "test.claim.serving-routing" as ObservationReceiptRef,
          ) {
-          AdmissibilityUnread { obligation: _ } => true
+          gunbc.serving.turn_admission.AdmissibilityUnread { obligation: _ } => true
           _ => false
         })
-    && (match serving_group_admission(
-           incoming: BatchQualityTolerant,
-           tenancy: GroupIdle,
-           pressure: RouteAdmittingMore,
-           seats: SeatStandingUnread { obligation: "pool unreadable" as NonEmptyStr },
+    && (match gunbc.serving.turn_admission.serving_group_admission(
+           incoming: gunbc.serving.turn_admission.BatchQualityTolerant,
+           tenancy: gunbc.serving.turn_admission.GroupIdle,
+           pressure: gunbc.serving.turn_admission.RouteAdmittingMore,
+           seats: (gunbc.serving.turn_admission.SeatStandingUnread { obligation: "pool unreadable" as std.types.NonEmptyStr }),
            ceiling: 4,
            receipt: "test.claim.serving-routing" as ObservationReceiptRef,
          ) {
-          AdmissibilityUnread { obligation: _ } => true
+          gunbc.serving.turn_admission.AdmissibilityUnread { obligation: _ } => true
           _ => false
         })
 }
 
 test fn each_class_holds_its_own_pool_and_the_quality_seat_is_still_one() -> Bool {
-  (harness_seat_partition(replica: w_replica, class: InteractiveQualitySensitive, ceiling: 1) as String) == join(["replica-", rented_replica_wire(id: w_replica) as String, "-quality-seat-v1"], "")
-    && (harness_seat_partition(replica: w_replica, class: BatchQualityTolerant, ceiling: 4) as String) == join(["replica-", rented_replica_wire(id: w_replica) as String, "-tolerant-seat-c4-v1"], "")
-    && (harness_seat_partition(replica: w_replica, class: InteractiveQualitySensitive, ceiling: 1) as String) != (harness_seat_partition(replica: w_replica, class: BatchQualityTolerant, ceiling: 4) as String)
-    && harness_interactive_quality_seats == 1
+  (gunbc.harness.harness_seat.harness_seat_partition(replica: w_replica, class: gunbc.serving.turn_admission.InteractiveQualitySensitive, ceiling: 1) as String) == join(["replica-", gunbc.serving.rented_replica.rented_replica_wire(id: w_replica) as String, "-quality-seat-v1"], "")
+    && (gunbc.harness.harness_seat.harness_seat_partition(replica: w_replica, class: gunbc.serving.turn_admission.BatchQualityTolerant, ceiling: 4) as String) == join(["replica-", gunbc.serving.rented_replica.rented_replica_wire(id: w_replica) as String, "-tolerant-seat-c4-v1"], "")
+    && (gunbc.harness.harness_seat.harness_seat_partition(replica: w_replica, class: gunbc.serving.turn_admission.InteractiveQualitySensitive, ceiling: 1) as String) != (gunbc.harness.harness_seat.harness_seat_partition(replica: w_replica, class: gunbc.serving.turn_admission.BatchQualityTolerant, ceiling: 4) as String)
+    && gunbc.harness.harness_seat.harness_interactive_quality_seats == 1
 }
 
 test fn the_tolerant_partition_is_keyed_by_its_ceiling_and_the_quality_partition_is_not() -> Bool {
-  (harness_seat_partition(replica: w_replica, class: BatchQualityTolerant, ceiling: 1) as String)
-      != (harness_seat_partition(replica: w_replica, class: BatchQualityTolerant, ceiling: 2) as String)
-    && (harness_seat_partition(replica: w_replica, class: InteractiveQualitySensitive, ceiling: 1) as String)
-      == (harness_seat_partition(replica: w_replica, class: InteractiveQualitySensitive, ceiling: 2) as String)
-    && (harness_seat_partition(replica: w_replica, class: BatchQualityTolerant, ceiling: 1) as String) == join(["replica-", rented_replica_wire(id: w_replica) as String, "-tolerant-seat-c1-v1"], "")
+  (gunbc.harness.harness_seat.harness_seat_partition(replica: w_replica, class: gunbc.serving.turn_admission.BatchQualityTolerant, ceiling: 1) as String)
+      != (gunbc.harness.harness_seat.harness_seat_partition(replica: w_replica, class: gunbc.serving.turn_admission.BatchQualityTolerant, ceiling: 2) as String)
+    && (gunbc.harness.harness_seat.harness_seat_partition(replica: w_replica, class: gunbc.serving.turn_admission.InteractiveQualitySensitive, ceiling: 1) as String)
+      == (gunbc.harness.harness_seat.harness_seat_partition(replica: w_replica, class: gunbc.serving.turn_admission.InteractiveQualitySensitive, ceiling: 2) as String)
+    && (gunbc.harness.harness_seat.harness_seat_partition(replica: w_replica, class: gunbc.serving.turn_admission.BatchQualityTolerant, ceiling: 1) as String) == join(["replica-", gunbc.serving.rented_replica.rented_replica_wire(id: w_replica) as String, "-tolerant-seat-c1-v1"], "")
 }
 
 test fn an_exact_model_requirement_still_refuses_a_route_serving_another_model() -> Bool {
-  harness_requirement_admits(requirement: AnyAdmittedModel, observed: DeepseekV4FlashOnVllm)
-    && harness_requirement_admits(requirement: AnyAdmittedModel, observed: Glm53FlashOnVllm)
-    && harness_requirement_admits(requirement: ExactServingUnit { unit: Glm53FlashOnVllm }, observed: Glm53FlashOnVllm)
-    && !harness_requirement_admits(requirement: ExactServingUnit { unit: Glm53FlashOnVllm }, observed: DeepseekV4FlashOnVllm)
-    && (harness_model_requirement_ref(requirement: AnyAdmittedModel) as String) != (harness_model_requirement_ref(requirement: ExactServingUnit { unit: Glm53FlashOnVllm }) as String)
+  gunbc.harness.harness_seat.harness_requirement_admits(requirement: gunbc.harness.harness_seat.AnyAdmittedModel, observed: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm)
+    && gunbc.harness.harness_seat.harness_requirement_admits(requirement: gunbc.harness.harness_seat.AnyAdmittedModel, observed: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm)
+    && gunbc.harness.harness_seat.harness_requirement_admits(requirement: gunbc.harness.harness_seat.ExactServingUnit { unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm }, observed: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm)
+    && !gunbc.harness.harness_seat.harness_requirement_admits(requirement: gunbc.harness.harness_seat.ExactServingUnit { unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm }, observed: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm)
+    && (gunbc.harness.harness_seat.harness_model_requirement_ref(requirement: gunbc.harness.harness_seat.AnyAdmittedModel) as String) != (gunbc.harness.harness_seat.harness_model_requirement_ref(requirement: gunbc.harness.harness_seat.ExactServingUnit { unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm }) as String)
 }
 
 test fn the_context_budget_never_exceeds_the_bound_units_own_declared_ceiling() -> Bool {
-  token_count_value(t: harness_context_budget_for(unit: DeepseekV4FlashOnVllm))
-      <= token_count_value(t: harness_unit_declared_context_ceiling(unit: DeepseekV4FlashOnVllm))
-    && token_count_value(t: harness_context_budget_for(unit: Glm53FlashOnVllm))
-      <= token_count_value(t: harness_unit_declared_context_ceiling(unit: Glm53FlashOnVllm))
+  std.measure.token_count_value(t: gunbc.harness.harness_wire.harness_context_budget_for(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm))
+      <= std.measure.token_count_value(t: gunbc.harness.harness_reasoning_wire.harness_unit_declared_context_ceiling(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm))
+    && std.measure.token_count_value(t: gunbc.harness.harness_wire.harness_context_budget_for(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm))
+      <= std.measure.token_count_value(t: gunbc.harness.harness_reasoning_wire.harness_unit_declared_context_ceiling(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm))
 }

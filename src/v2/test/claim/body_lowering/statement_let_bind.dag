@@ -1,18 +1,7 @@
 module v2.test.claim.body_lowering.statement_let_bind
 
-import v2.compiler.reference_conservation_admission {
-  conservation_subject_of_text,
-  conserved_normalize 
-}
-import v2.compiler.reference_conservation { ReferenceConservationSubject }
-import v2.std.type_binder { type_annotation_optional }
-import v2.extdeps.languages.dag { dag_int_literal_magnitude_node_optional, dag_node_is_int_literal_atom }
-import v2.std.node { Bind, ComputationNode, Authored, Node, Positional, node_subtree_nodes, StructuralLabel, symbol_lexeme }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.diagnostic { ByteRange, DeclarationLocus, Extent, InvariantPortLocus, Locus, NodeLocus, SourcePortLocus, Textual, WholeFile }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data statement_let_then_reference_source: String = "module m.t\nfn f() -> Int {\n  let x = 1\n  x\n}\n"
 
@@ -27,29 +16,29 @@ data let_in_form_source: String = "module m.t\nfn f() -> Int {\n  let x = 1 in x
 data typed_statement_let_source: String = "module m.t\nfn f() -> Int {\n  let x: Int = 1\n  x\n}\n"
 
 test fn statement_let_then_reference_lowers_holds() -> Bool {
-  match conserved_normalize(subject: let_then_reference_subject()) {
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: let_then_reference_subject()) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
   }
 }
 
 test fn statement_let_chain_lowers_holds() -> Bool {
-  match conserved_normalize(subject: let_chain_subject()) {
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: let_chain_subject()) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
   }
 }
 
 test fn unbound_statement_prefix_refuses_holds() -> Bool {
-  match conserved_normalize(subject: unbound_prefix_subject()) {
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: unbound_prefix_subject()) {
     Rejected { diagnostics: ds } =>
-      symbol_lexeme(sym: ds.head.reason) == "body_lowering_reason_statement_precedes_without_binding"
+      v2.std.node.symbol_lexeme(sym: ds.head.reason) == "body_lowering_reason_statement_precedes_without_binding"
     Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn single_statement_body_unchanged_holds() -> Bool {
-  match conserved_normalize(subject: single_statement_subject()) {
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: single_statement_subject()) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
   }
@@ -59,24 +48,24 @@ test fn let_in_form_refuses_at_the_in_holds() -> Bool {
   match let_in_form_subject().parsed {
     Accepted { value: _, diagnostics: _ } => false
     Rejected { diagnostics: ds } =>
-      symbol_lexeme(sym: ds.head.reason) == "parse_let_in_expression_dropped" && let_in_locus_starts_at(at: ds.head.at, start: 39)
+      v2.std.node.symbol_lexeme(sym: ds.head.reason) == "parse_let_in_expression_dropped" && let_in_locus_starts_at(at: ds.head.at, start: 39)
   }
 }
 
-fn let_in_locus_starts_at(at: Locus, start: Int) -> Bool {
+fn let_in_locus_starts_at(at: v2.std.diagnostic.Locus, start: Int) -> Bool {
   match at {
-    SourcePortLocus { anchor: _, file: _, extent: extent } => let_in_extent_starts_at(extent: extent, start: start)
-    Textual { file: _, extent: extent } => let_in_extent_starts_at(extent: extent, start: start)
-    NodeLocus { anchor: _ } => false
-    InvariantPortLocus { anchor: _, invariant: _ } => false
-    DeclarationLocus { declaration: _ } => false
+    v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: extent } => let_in_extent_starts_at(extent: extent, start: start)
+    v2.std.diagnostic.Textual { file: _, extent: extent } => let_in_extent_starts_at(extent: extent, start: start)
+    v2.std.diagnostic.NodeLocus { anchor: _ } => false
+    v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => false
+    v2.std.diagnostic.DeclarationLocus { declaration: _ } => false
   }
 }
 
-fn let_in_extent_starts_at(extent: Extent, start: Int) -> Bool {
+fn let_in_extent_starts_at(extent: v2.std.diagnostic.Extent, start: Int) -> Bool {
   match extent {
-    ByteRange { start: s, end: _ } => s == start
-    WholeFile => false
+    v2.std.diagnostic.ByteRange { start: s, end: _ } => s == start
+    v2.std.diagnostic.WholeFile => false
   }
 }
 
@@ -84,16 +73,16 @@ fn let_bind_values_with_magnitude() -> List<Bool> {
   match let_then_reference_subject().normalized {
     Rejected { diagnostics: _ } => []
     Accepted { value: t, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: t.root), init: [], f: fn(acc, n) {
+      fold(v2.std.node.node_subtree_nodes(root: t.root), init: [], f: fn(acc, n) {
         match n.kind {
-          ComputationNode { behavior: Bind } =>
+          v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
             match positional_target_at(n: n, index: 1) {
-              Present { value: v } =>
-                concat(acc, [dag_node_is_int_literal_atom(node: v) && match dag_int_literal_magnitude_node_optional(node: v) {
-                  Present { value: _ } => true
-                  Absent => false
+              std.optional.Present { value: v } =>
+                concat(acc, [v2.extdeps.languages.dag.dag_node_is_int_literal_atom(node: v) && match v2.extdeps.languages.dag.dag_int_literal_magnitude_node_optional(node: v) {
+                  std.optional.Present { value: _ } => true
+                  std.optional.Absent => false
                 }])
-              Absent => concat(acc, [false])
+              std.optional.Absent => concat(acc, [false])
             }
           _ => acc
         }
@@ -101,24 +90,24 @@ fn let_bind_values_with_magnitude() -> List<Bool> {
   }
 }
 
-fn positional_target_at(n: Node, index: Int) -> Optional<Node> {
-  fold(n.children, init: LetPositionalScan { at: 0, found: optional_absent() }, f: fn(acc, e) {
+fn positional_target_at(n: v2.std.node.Node, index: Int) -> std.optional.Optional<v2.std.node.Node> {
+  fold(n.children, init: LetPositionalScan { at: 0, found: std.optional.optional_absent() }, f: fn(acc, e) {
     match e.label {
-      StructuralLabel { label: _ } => acc
-      Positional =>
+      v2.std.node.StructuralLabel { label: _ } => acc
+      v2.std.node.Positional =>
         if acc.at == index {
-          LetPositionalScan { at: acc.at + 1, found: optional_present(value: e.target) }
+          LetPositionalScan { at: acc.at + 1, found: std.optional.optional_present(value: e.target) }
         } else {
           LetPositionalScan { at: acc.at + 1, found: acc.found }
         }
-      Authored { name: _ } => acc
+      v2.std.node.Authored { name: _ } => acc
     }
   }).found
 }
 
 type LetPositionalScan {
   at: Int
-  found: Optional<Node>
+  found: std.optional.Optional<v2.std.node.Node>
 }
 
 test fn statement_let_binds_the_literal_value_holds() -> Bool {
@@ -126,38 +115,38 @@ test fn statement_let_binds_the_literal_value_holds() -> Bool {
 }
 
 test fn typed_statement_let_lowers_with_its_annotation_carried_holds() -> Bool {
-  match conserved_normalize(subject: typed_let_subject()) {
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: typed_let_subject()) {
     Rejected { diagnostics: _ } => false
     Accepted { value: t, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: t.root), init: 0, f: fn(acc, n) {
-        match type_annotation_optional(n: n) {
-          Present { value: _ } => acc + 1
-          Absent => acc
+      fold(v2.std.node.node_subtree_nodes(root: t.root), init: 0, f: fn(acc, n) {
+        match v2.std.type_binder.type_annotation_optional(n: n) {
+          std.optional.Present { value: _ } => acc + 1
+          std.optional.Absent => acc
         }
       }) == 1
   }
 }
 
-fn let_then_reference_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "statement_let_bind_subject", text: statement_let_then_reference_source)
+fn let_then_reference_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "statement_let_bind_subject", text: statement_let_then_reference_source)
 }
 
-fn let_chain_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "statement_let_bind_subject", text: statement_let_chain_source)
+fn let_chain_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "statement_let_bind_subject", text: statement_let_chain_source)
 }
 
-fn let_in_form_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "statement_let_bind_subject", text: let_in_form_source)
+fn let_in_form_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "statement_let_bind_subject", text: let_in_form_source)
 }
 
-fn unbound_prefix_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "statement_let_bind_subject", text: unbound_statement_prefix_source)
+fn unbound_prefix_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "statement_let_bind_subject", text: unbound_statement_prefix_source)
 }
 
-fn single_statement_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "statement_let_bind_subject", text: single_statement_source)
+fn single_statement_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "statement_let_bind_subject", text: single_statement_source)
 }
 
-fn typed_let_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "statement_let_bind_subject", text: typed_statement_let_source)
+fn typed_let_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "statement_let_bind_subject", text: typed_statement_let_source)
 }

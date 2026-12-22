@@ -1,81 +1,74 @@
 module test.claim.delivery_witness
 
-import std.types { Bool, String }
-import std.delivery {
-  Delivery, Answered, ProvenNotSent, Uncertain, Running, Finished,
-  Readback, ObservedFinished, ObservedRunning, ReadbackUnavailable,
-  may_resend_non_idempotent, is_settled, settled_by_answer, answered_running,
-  proven_not_sent, uncertain, settle_by_readback,
-}
 
 data a_receipt: String = "receipt-abc"
 data a_cause: String = "the reply was lost after the request was sent"
 
-fn an_uncertain() -> Delivery<String, String> {
-  uncertain(cause: a_cause)
+fn an_uncertain() -> std.delivery.Delivery<String, String> {
+  std.delivery.uncertain(cause: a_cause)
 }
 
-fn a_not_sent() -> Delivery<String, String> {
-  proven_not_sent(cause: "connection refused before the request was issued")
+fn a_not_sent() -> std.delivery.Delivery<String, String> {
+  std.delivery.proven_not_sent(cause: "connection refused before the request was issued")
 }
 
-fn an_answered_finished() -> Delivery<String, String> {
-  settled_by_answer(answer: a_receipt)
+fn an_answered_finished() -> std.delivery.Delivery<String, String> {
+  std.delivery.settled_by_answer(answer: a_receipt)
 }
 
-fn an_answered_running() -> Delivery<String, String> {
-  answered_running(answer: a_receipt)
+fn an_answered_running() -> std.delivery.Delivery<String, String> {
+  std.delivery.answered_running(answer: a_receipt)
 }
 
 test fn a_lost_response_after_a_possible_mutation_stays_uncertain_and_is_not_re_sent() -> Bool {
   let u = an_uncertain()
   match u {
-    Uncertain { cause: _ } => true
+    std.delivery.Uncertain { cause: _ } => true
     _ => false
   }
-    && !may_resend_non_idempotent(d: u)
-    && !is_settled(d: u)
+    && !std.delivery.may_resend_non_idempotent(d: u)
+    && !std.delivery.is_settled(d: u)
 }
 
 test fn a_proven_not_sent_refusal_may_retry() -> Bool {
   let p = a_not_sent()
   match p {
-    ProvenNotSent { cause: _ } => true
+    std.delivery.ProvenNotSent { cause: _ } => true
     _ => false
   }
-    && may_resend_non_idempotent(d: p)
-    && !is_settled(d: p)
+    && std.delivery.may_resend_non_idempotent(d: p)
+    && !std.delivery.is_settled(d: p)
 }
 
 test fn a_readback_that_observes_completion_settles_without_a_second_send() -> Bool {
-  let after = settle_by_readback(d: an_uncertain(), rb: ObservedFinished { answer: a_receipt })
+  let after = std.delivery.settle_by_readback(d: an_uncertain(), rb: std.delivery.ObservedFinished { answer: a_receipt })
   match after {
-    Answered { answer, running: Finished } => answer == a_receipt
+    std.delivery.Answered { answer, running: std.delivery.Finished } => answer == a_receipt
     _ => false
   }
-    && is_settled(d: after)
-    && !may_resend_non_idempotent(d: after)
+    && std.delivery.is_settled(d: after)
+    && !std.delivery.may_resend_non_idempotent(d: after)
 }
 
 test fn a_readback_that_sees_running_or_unavailable_keeps_it_uncertain() -> Bool {
-  let running = settle_by_readback(d: an_uncertain(), rb: ObservedRunning { at: "still building" })
-  let unavailable = settle_by_readback(d: an_uncertain(), rb: ReadbackUnavailable { cause: "read path down" })
+  let running = std.delivery.settle_by_readback(d: an_uncertain(), rb: std.delivery.ObservedRunning { at: "still building" })
+  let unavailable = std.delivery.settle_by_readback(d: an_uncertain(), rb: std.delivery.ReadbackUnavailable { cause: "read path down" })
   match running {
-    Uncertain { cause: _ } => true
+    std.delivery.Uncertain { cause: _ } => true
     _ => false
   }
-    && !is_settled(d: running)
+    && !std.delivery.is_settled(d: running)
     && match unavailable {
-      Uncertain { cause: _ } => true
+      std.delivery.Uncertain { cause: _ } => true
       _ => false
     }
-    && !is_settled(d: unavailable)
+    && !std.delivery.is_settled(d: unavailable)
 }
 
 test fn a_readback_never_settles_a_proven_not_sent_delivery_into_an_answer() -> Bool {
-  let after = settle_by_readback(d: a_not_sent(), rb: ObservedFinished { answer: a_receipt })
+  let after = std.delivery.settle_by_readback(d: a_not_sent(), rb: std.delivery.ObservedFinished { answer: a_receipt })
   match after {
-    ProvenNotSent { cause: _ } => true
+    std.delivery.ProvenNotSent { cause: _ } => true
     _ => false
   }
 }
@@ -83,31 +76,31 @@ test fn a_readback_never_settles_a_proven_not_sent_delivery_into_an_answer() -> 
 test fn an_answered_operation_still_running_is_not_reported_finished() -> Bool {
   let r = an_answered_running()
   match r {
-    Answered { answer: _, running: Running } => true
+    std.delivery.Answered { answer: _, running: std.delivery.Running } => true
     _ => false
   }
-    && !is_settled(d: r)
-    && !may_resend_non_idempotent(d: r)
+    && !std.delivery.is_settled(d: r)
+    && !std.delivery.may_resend_non_idempotent(d: r)
 }
 
 test fn an_answered_finished_delivery_is_settled_and_not_re_sent() -> Bool {
   let f = an_answered_finished()
   match f {
-    Answered { answer, running: Finished } => answer == a_receipt
+    std.delivery.Answered { answer, running: std.delivery.Finished } => answer == a_receipt
     _ => false
   }
-    && is_settled(d: f)
-    && !may_resend_non_idempotent(d: f)
+    && std.delivery.is_settled(d: f)
+    && !std.delivery.may_resend_non_idempotent(d: f)
 }
 
 test fn an_uncertain_effect_survives_its_lease_ending() -> Bool {
-  let after = settle_by_readback(d: an_uncertain(), rb: ReadbackUnavailable{cause: "lease ran out, no observation"})
+  let after = std.delivery.settle_by_readback(d: an_uncertain(), rb: std.delivery.ReadbackUnavailable{cause: "lease ran out, no observation"})
   match after {
-    Uncertain { cause } => cause == "lease ran out, no observation"
+    std.delivery.Uncertain { cause } => cause == "lease ran out, no observation"
     _ => false
   }
-    && !is_settled(d: after)
-    && !may_resend_non_idempotent(d: after)
+    && !std.delivery.is_settled(d: after)
+    && !std.delivery.may_resend_non_idempotent(d: after)
 }
 
 test fn the_delivery_states_are_distinguished_by_the_rule() -> Bool {
@@ -115,12 +108,12 @@ test fn the_delivery_states_are_distinguished_by_the_rule() -> Bool {
   let running = an_answered_running()
   let not_sent = a_not_sent()
   let u = an_uncertain()
-  may_resend_non_idempotent(d: not_sent)
-    && !may_resend_non_idempotent(d: answered)
-    && !may_resend_non_idempotent(d: running)
-    && !may_resend_non_idempotent(d: u)
-    && is_settled(d: answered)
-    && !is_settled(d: running)
-    && !is_settled(d: not_sent)
-    && !is_settled(d: u)
+  std.delivery.may_resend_non_idempotent(d: not_sent)
+    && !std.delivery.may_resend_non_idempotent(d: answered)
+    && !std.delivery.may_resend_non_idempotent(d: running)
+    && !std.delivery.may_resend_non_idempotent(d: u)
+    && std.delivery.is_settled(d: answered)
+    && !std.delivery.is_settled(d: running)
+    && !std.delivery.is_settled(d: not_sent)
+    && !std.delivery.is_settled(d: u)
 }

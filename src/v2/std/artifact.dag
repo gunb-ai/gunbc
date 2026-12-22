@@ -1,9 +1,5 @@
 module v2.std.artifact
 
-import v2.std.refinement { Refined, Validation, refine }
-import v2.std.diagnostic { Accepted, Locus, Outcome, Rejected }
-import v2.std.node { Node, Symbol }
-import v2.std.text { String }
 
 type ArtifactKind
   = SourceFile
@@ -16,11 +12,11 @@ type ArtifactKind
 
 type Artifact {
   kind: ArtifactKind
-  id: Symbol
+  id: v2.std.node.Symbol
   file_path: String
 }
 
-type GeneratorId = Symbol
+type GeneratorId = v2.std.node.Symbol
 
 type GeneratedArtifact {
   refined: v2.std.refinement.Refined<Artifact>
@@ -43,15 +39,15 @@ data generated_artifact_validation: v2.std.refinement.Validation<Artifact> = v2.
   admits: artifact_is_generated
 }
 
-fn make_generated_artifact(base: Artifact, at: Locus) -> Outcome<GeneratedArtifact> {
+fn make_generated_artifact(base: Artifact, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Outcome<GeneratedArtifact> {
   match v2.std.refinement.refine(base: base, by: generated_artifact_validation, at: at) {
-    Accepted { value: refined, diagnostics } =>
-      Accepted { value: GeneratedArtifact { refined: refined }, diagnostics: diagnostics }
-    Rejected { diagnostics } => Rejected { diagnostics: diagnostics }
+    v2.std.diagnostic.Accepted { value: refined, diagnostics } =>
+      v2.std.diagnostic.Accepted { value: GeneratedArtifact { refined: refined }, diagnostics: diagnostics }
+    v2.std.diagnostic.Rejected { diagnostics } => v2.std.diagnostic.Rejected { diagnostics: diagnostics }
   }
 }
 
-fn test_claim_generated_artifact(id: Symbol, file_path: String) -> GeneratedArtifact {
+fn test_claim_generated_artifact(id: v2.std.node.Symbol, file_path: String) -> GeneratedArtifact {
   GeneratedArtifact {
     refined: v2.std.refinement.Refined {
       base: Artifact { kind: TestClaimArtifact, id: id, file_path: file_path }
@@ -65,6 +61,6 @@ type GeneratorProvenance {
 }
 
 type NodeArtifactProvenance {
-  node: Node
+  node: v2.std.node.Node
   artifact: Artifact
 }

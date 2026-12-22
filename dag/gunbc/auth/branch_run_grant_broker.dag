@@ -1,28 +1,12 @@
 module gunbc.auth.branch_run_grant_broker
 
-import extdeps.github.auth { github_rest }
-import std.types { Map, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.github.workflows
-import extdeps.github.workflow_runs
-import extdeps.github.workflow_runs { WorkflowRun, github_workflow_run_id_wire_text }
-import extdeps.transports.rest { RestAnswered, RestRefused }
-import gunbc.repository { gunbc_repository }
-import gunbc.generated_artifact { artifact_name, FleetConvergeYamlArtifact }
-import gunbc.actions_run_binding { actions_variable_trimmed }
-import gunbc.auth.dedicated_federation_provision { rest_refusal_text }
-import gunbc.auth.branch_dispatch_federation {
-  branch_run_key_variable, parse_branch_run_key, branch_run_key, run_scoped_mode_eligible,
-  BranchRunKey, BranchRunAdmitted, BranchRunRefused, judge_branch_run,
-}
 
 data branch_run_grant_dispatch_ref: String = "main"
 
-data branch_run_grant_executor_host: String = "srv1"
+data branch_run_grant_executor_host: String = gunbc.fleet.fleet_host_identity.operator_host_srv1 as String
 
-fn branch_run_grant_inputs(key: String) -> Map<String, String> {
-  let inputs: Map<String, String> = {
+fn branch_run_grant_inputs(key: String) -> std.types.Map<String, String> {
+  let inputs: std.types.Map<String, String> = {
     "mode": "branch_run_grant",
     "host": branch_run_grant_executor_host,
     "transaction_nonce": key
@@ -33,49 +17,49 @@ fn branch_run_grant_inputs(key: String) -> Map<String, String> {
 type BrokerDecision
   = BrokerDispatchesGrant
   | BrokerAsksForNothing
-  | BrokerRefused { reason: NonEmptyStr }
+  | BrokerRefused { reason: std.types.NonEmptyStr }
 
-fn broker_decision_for(key: BranchRunKey, run: WorkflowRun) -> BrokerDecision {
-  match judge_branch_run(run_id: key.run_id, run_attempt: key.run_attempt, run: run) {
-    BranchRunRefused { reason: r } => BrokerRefused { reason: r }
-    BranchRunAdmitted { facts: f } => match run.display_title {
-      Absent => BrokerRefused { reason: "GitHub's record of the run carries no display_title" as NonEmptyStr }
-      Present { value: title } =>
+fn broker_decision_for(key: gunbc.auth.branch_dispatch_federation.BranchRunKey, run: extdeps.github.workflow_runs.WorkflowRun) -> BrokerDecision {
+  match gunbc.auth.branch_dispatch_federation.judge_branch_run(run_id: key.run_id, run_attempt: key.run_attempt, run: run) {
+    gunbc.auth.branch_dispatch_federation.BranchRunRefused { reason: r } => BrokerRefused { reason: r }
+    gunbc.auth.branch_dispatch_federation.BranchRunAdmitted { facts: f } => match run.display_title {
+      std.optional.Absent => BrokerRefused { reason: "GitHub's record of the run carries no display_title" as std.types.NonEmptyStr }
+      std.optional.Present { value: title } =>
         if f.mode == "" {
-          BrokerRefused { reason: concat("the run's title names no mode, so its run-name is not rendered: ", title) as NonEmptyStr }
+          BrokerRefused { reason: concat("the run's title names no mode, so its run-name is not rendered: ", title) as std.types.NonEmptyStr }
         } else {
-          match run_scoped_mode_eligible(mode: f.mode, branch: f.branch) {
-            Absent => BrokerAsksForNothing
-            Present { value: _ } => BrokerDispatchesGrant
+          match gunbc.auth.branch_dispatch_federation.run_scoped_mode_eligible(mode: f.mode, branch: f.branch) {
+            std.optional.Absent => BrokerAsksForNothing
+            std.optional.Present { value: _ } => BrokerDispatchesGrant
           }
         }
     }
   }
 }
 
-fn dispatch_grant_run(key: String) -> ProcessExit {
-  match github_rest(call: token => github.Workflows.CreateDispatch(
+fn dispatch_grant_run(key: String) -> std.process.ProcessExit {
+  match extdeps.github.auth.github_rest(call: token => extdeps.github.workflows.github.Workflows.CreateDispatch(
     auth_token: token,
-    owner: gunbc_repository.owner,
-    repo: gunbc_repository.name,
-    workflow_id: artifact_name(a: FleetConvergeYamlArtifact),
+    owner: gunbc.repository.gunbc_repository.owner,
+    repo: gunbc.repository.gunbc_repository.name,
+    workflow_id: gunbc.generated_artifact.artifact_name(a: gunbc.generated_artifact.FleetConvergeYamlArtifact),
     ref: branch_run_grant_dispatch_ref,
     inputs: branch_run_grant_inputs(key: key),
   )) {
-    RestRefused { refusal } => exit_failure(reason: concat("branch run grant broker: the grant run could not be dispatched: ", rest_refusal_text(o: refusal)))
-    RestAnswered { answer: _ } => ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => std.process.exit_failure(reason: concat("branch run grant broker: the grant run could not be dispatched: ", gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal)))
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
   }
 }
 
-fn broker() -> ProcessExit {
-  match parse_branch_run_key(key: actions_variable_trimmed(name: branch_run_key_variable)) {
-    Absent => exit_failure(reason: "branch run grant broker: BRANCH_RUN_KEY is not <run id>-<run attempt>; this entry runs only in the broker workflow")
-    Present { value: k } => match github_rest(call: token => github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc_repository.owner, repo: gunbc_repository.name, run_id: github_workflow_run_id_wire_text(id: k.run_id))) {
-      RestRefused { refusal } => exit_failure(reason: concat("branch run grant broker: the requesting run could not be read: ", rest_refusal_text(o: refusal)))
-      RestAnswered { answer: got } => match broker_decision_for(key: k, run: got.run) {
-        BrokerRefused { reason: r } => exit_failure(reason: concat("branch run grant broker: ", r as String))
-        BrokerAsksForNothing => ExitSuccess
-        BrokerDispatchesGrant => dispatch_grant_run(key: branch_run_key(run_id: k.run_id, run_attempt: k.run_attempt))
+fn broker() -> std.process.ProcessExit {
+  match gunbc.auth.branch_dispatch_federation.parse_branch_run_key(key: gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.auth.branch_dispatch_federation.branch_run_key_variable)) {
+    std.optional.Absent => std.process.exit_failure(reason: "branch run grant broker: BRANCH_RUN_KEY is not <run id>-<run attempt>; this entry runs only in the broker workflow")
+    std.optional.Present { value: k } => match extdeps.github.auth.github_rest(call: token => extdeps.github.workflow_runs.github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc.repository.gunbc_repository.owner, repo: gunbc.repository.gunbc_repository.name, run_id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: k.run_id))) {
+      extdeps.transports.rest.RestRefused { refusal } => std.process.exit_failure(reason: concat("branch run grant broker: the requesting run could not be read: ", gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal)))
+      extdeps.transports.rest.RestAnswered { answer: got } => match broker_decision_for(key: k, run: got.run) {
+        BrokerRefused { reason: r } => std.process.exit_failure(reason: concat("branch run grant broker: ", r as String))
+        BrokerAsksForNothing => std.process.ExitSuccess
+        BrokerDispatchesGrant => dispatch_grant_run(key: gunbc.auth.branch_dispatch_federation.branch_run_key(run_id: k.run_id, run_attempt: k.run_attempt))
       }
     }
   }

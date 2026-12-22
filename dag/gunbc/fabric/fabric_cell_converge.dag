@@ -1,28 +1,10 @@
 module gunbc.fabric.fabric_cell_converge
 
-import std.types { String, List, Bool, Int, NonEmptyStr }
-import std.algebra { length }
-import std.nat { Nat }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.optional { Optional, Present, Absent }
-import std.measure { byte_size_count }
-import extdeps.systemd {
-  systemd_cpu_quota_per_sec_of_threads,
-  systemd_cpu_quota_per_sec_magnitude_identity,
-  systemd_cpu_quota_unbounded_identity,
-}
-import product.host_identity { HostIdentity }
-import product.fabric.sanitation { CellId }
-import gunbc.ownership { Ownership, Owned }
-import gunbc.fabric.fabric_cell_subject { FabricCellSlotScope, fabric_cell_subject_ownership }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name, runner_slot_instance_name_prefix, runner_slot_identity_equal }
-import gunbc.runner.runner_slot_allocation { fabric_execution_slot_identities, gunbc_runner_slot_desired_for, runner_slot_membership, SlotMembershipWidthUnresolved, runner_width_unresolved_cause_text, CommittedSlotMember, SlotOutsideCommittedPopulation, SlotServesFabricExecution, SlotServesGitHubActions }
-import gunbc.runner.runner_slot_desired { RunnerSlotCpuQuota, CpuQuotaResolved, SlotCpuQuotaUnbounded }
 
-data fabric_cell_converge_authority_disposition: ConstructionMechanism = SingleAuthority
+data fabric_cell_converge_authority_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
-fn fabric_cell_id_for_slot(slot: RunnerSlotIdentity) -> CellId {
-  runner_slot_instance_name(slot: slot) as CellId
+fn fabric_cell_id_for_slot(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> product.fabric.sanitation.CellId {
+  gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as product.fabric.sanitation.CellId
 }
 
 data fabric_cell_base_dir_parent: String = "/opt"
@@ -31,22 +13,22 @@ data fabric_cell_base_dir_entry_name: String = "fabric-cells"
 
 data fabric_cell_base_dir: String = join([fabric_cell_base_dir_parent, "/", fabric_cell_base_dir_entry_name], "")
 
-fn fabric_cell_root_path(slot: RunnerSlotIdentity) -> String {
-  join([fabric_cell_base_dir, "/", runner_slot_instance_name(slot: slot)], "")
+fn fabric_cell_root_path(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> String {
+  join([fabric_cell_base_dir, "/", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot)], "")
 }
 
-fn fabric_cell_attempt_root_path(slot: RunnerSlotIdentity) -> String {
+fn fabric_cell_attempt_root_path(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> String {
   join([fabric_cell_root_path(slot: slot), "/attempts"], "")
 }
 
 data fabric_cell_slice_name_lead: String = "fabric-cell-"
 
-fn fabric_cell_slice_name_prefix(host: HostIdentity) -> String {
-  join([fabric_cell_slice_name_lead, runner_slot_instance_name_prefix(host: host)], "")
+fn fabric_cell_slice_name_prefix(host: product.host_identity.HostIdentity) -> String {
+  join([fabric_cell_slice_name_lead, gunbc.build_cache.build_cache_instance.local_slot_key_prefix(host: host)], "")
 }
 
-fn fabric_cell_slice_name(slot: RunnerSlotIdentity) -> String {
-  join([fabric_cell_slice_name_lead, runner_slot_instance_name(slot: slot), ".slice"], "")
+fn fabric_cell_slice_name(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> String {
+  join([fabric_cell_slice_name_lead, gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot), ".slice"], "")
 }
 
 type FabricCellResourceAddress
@@ -85,21 +67,21 @@ fn fabric_cell_resource_address_equal(a: FabricCellResourceAddress, b: FabricCel
   }
 }
 
-fn fabric_cell_resource_addresses() -> List<FabricCellResourceAddress> {
+fn fabric_cell_resource_addresses() -> std.types.List<FabricCellResourceAddress> {
   [FabricCellRootAddress, FabricCellAttemptRootAddress, FabricCellResourceBoundaryAddress]
 }
 
 type FabricCellMember {
-  slot: RunnerSlotIdentity
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
   address: FabricCellResourceAddress
-  state_digest: NonEmptyStr
+  state_digest: std.types.NonEmptyStr
 }
 
 fn fabric_cell_member_key(member: FabricCellMember) -> String {
   join([
     member.slot.host as String,
     "|",
-    runner_slot_instance_name(slot: member.slot),
+    gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: member.slot),
     "|",
     fabric_cell_resource_address_wire(address: member.address),
   ], "")
@@ -113,31 +95,31 @@ fn fabric_cell_member_value_eq(a: FabricCellMember, b: FabricCellMember) -> Bool
   a.state_digest == b.state_digest
 }
 
-fn fabric_cell_member_ownership(member: FabricCellMember) -> Optional<Ownership> {
-  Present { value: fabric_cell_subject_ownership(subject: FabricCellSlotScope { slot: member.slot }) }
+fn fabric_cell_member_ownership(member: FabricCellMember) -> std.optional.Optional<gunbc.ownership.Ownership> {
+  std.optional.Present { value: gunbc.fabric.fabric_cell_subject.fabric_cell_subject_ownership(subject: gunbc.fabric.fabric_cell_subject.FabricCellSlotScope { slot: member.slot }) }
 }
 
-fn fabric_cell_resource_boundary_state_digest(slot: RunnerSlotIdentity) -> NonEmptyStr {
-  fabric_cell_resource_boundary_state_digest_with_quota(slot: slot, quota: gunbc_runner_slot_desired_for(slot: slot).cpu_quota)
+fn fabric_cell_resource_boundary_state_digest(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.NonEmptyStr {
+  fabric_cell_resource_boundary_state_digest_with_quota(slot: slot, quota: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: slot).cpu_quota)
 }
 
-fn fabric_cell_resource_boundary_state_digest_with_quota(slot: RunnerSlotIdentity, quota: RunnerSlotCpuQuota) -> NonEmptyStr {
-  let desired = gunbc_runner_slot_desired_for(slot: slot)
+fn fabric_cell_resource_boundary_state_digest_with_quota(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, quota: gunbc.runner.runner_slot_desired.RunnerSlotCpuQuota) -> std.types.NonEmptyStr {
+  let desired = gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: slot)
   fabric_cell_boundary_state_digest_of(
-    memory_max: to_string(byte_size_count(b: desired.memory_max)),
-    memory_high: to_string(byte_size_count(b: desired.memory_high)),
-    memory_swap_max: to_string(byte_size_count(b: desired.memory_swap_max)),
+    memory_max: to_string(std.measure.byte_size_count(b: desired.memory_max)),
+    memory_high: to_string(std.measure.byte_size_count(b: desired.memory_high)),
+    memory_swap_max: to_string(std.measure.byte_size_count(b: desired.memory_swap_max)),
     tasks_max: to_string(desired.tasks_max),
     cpu_weight: to_string(desired.cpu_weight),
     cpu_quota_per_sec: fabric_cell_desired_cpu_quota_identity(quota: quota),
   )
 }
 
-fn fabric_cell_desired_cpu_quota_identity(quota: RunnerSlotCpuQuota) -> String {
+fn fabric_cell_desired_cpu_quota_identity(quota: gunbc.runner.runner_slot_desired.RunnerSlotCpuQuota) -> String {
   match quota {
-    CpuQuotaResolved { threads: t } =>
-      systemd_cpu_quota_per_sec_magnitude_identity(usec: systemd_cpu_quota_per_sec_of_threads(threads: t))
-    SlotCpuQuotaUnbounded => systemd_cpu_quota_unbounded_identity
+    gunbc.runner.runner_slot_desired.CpuQuotaResolved { threads: t } =>
+      extdeps.systemd.systemd_cpu_quota_per_sec_magnitude_identity(usec: extdeps.systemd.systemd_cpu_quota_per_sec_of_threads(threads: t))
+    gunbc.runner.runner_slot_desired.SlotCpuQuotaUnbounded => extdeps.systemd.systemd_cpu_quota_unbounded_identity
   }
 }
 
@@ -148,7 +130,7 @@ fn fabric_cell_boundary_state_digest_of(
   tasks_max: String,
   cpu_weight: String,
   cpu_quota_per_sec: String,
-) -> NonEmptyStr {
+) -> std.types.NonEmptyStr {
   join([
     "memory_max=", memory_max,
     ";memory_high=", memory_high,
@@ -156,17 +138,17 @@ fn fabric_cell_boundary_state_digest_of(
     ";tasks_max=", tasks_max,
     ";cpu_weight=", cpu_weight,
     ";cpu_quota_per_sec=", cpu_quota_per_sec,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn fabric_cell_boundary_address_digest_of(slice_name: String, state: NonEmptyStr) -> NonEmptyStr {
-  join([slice_name, ";", state as String], "") as NonEmptyStr
+fn fabric_cell_boundary_address_digest_of(slice_name: String, state: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([slice_name, ";", state as String], "") as std.types.NonEmptyStr
 }
 
-fn fabric_cell_desired_state_digest(slot: RunnerSlotIdentity, address: FabricCellResourceAddress) -> NonEmptyStr {
+fn fabric_cell_desired_state_digest(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, address: FabricCellResourceAddress) -> std.types.NonEmptyStr {
   match address {
-    FabricCellRootAddress => fabric_cell_root_path(slot: slot) as NonEmptyStr
-    FabricCellAttemptRootAddress => fabric_cell_attempt_root_path(slot: slot) as NonEmptyStr
+    FabricCellRootAddress => fabric_cell_root_path(slot: slot) as std.types.NonEmptyStr
+    FabricCellAttemptRootAddress => fabric_cell_attempt_root_path(slot: slot) as std.types.NonEmptyStr
     FabricCellResourceBoundaryAddress =>
       fabric_cell_boundary_address_digest_of(
         slice_name: fabric_cell_slice_name(slot: slot),
@@ -175,7 +157,7 @@ fn fabric_cell_desired_state_digest(slot: RunnerSlotIdentity, address: FabricCel
   }
 }
 
-fn fabric_cell_desired_members_for_slot(slot: RunnerSlotIdentity) -> List<FabricCellMember> {
+fn fabric_cell_desired_members_for_slot(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.List<FabricCellMember> {
   map(
     fabric_cell_resource_addresses(),
     a => FabricCellMember {
@@ -186,9 +168,9 @@ fn fabric_cell_desired_members_for_slot(slot: RunnerSlotIdentity) -> List<Fabric
   )
 }
 
-fn fabric_cell_desired_members(host: HostIdentity) -> List<FabricCellMember> {
+fn fabric_cell_desired_members(host: product.host_identity.HostIdentity) -> std.types.List<FabricCellMember> {
   fold(
-    fabric_execution_slot_identities(),
+    gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(),
     init: [],
     f: (acc, slot) =>
       if (slot.host as String) == (host as String) {
@@ -200,37 +182,37 @@ fn fabric_cell_desired_members(host: HostIdentity) -> List<FabricCellMember> {
 }
 
 type FabricCellFamilyMembership
-  = FabricCellIsAFamilyMember { cell: CellId }
+  = FabricCellIsAFamilyMember { cell: product.fabric.sanitation.CellId }
   | SlotIsNotAFabricExecutionMember { reason: String }
   | SlotIsNotACommittedMemberOfItsHost { reason: String }
 
-fn fabric_cell_family_membership(host: HostIdentity, slot_index: Nat) -> FabricCellFamilyMembership {
-  match runner_slot_membership(host: host, slot_index: slot_index) {
-    SlotMembershipWidthUnresolved { identity: _, cause: c } =>
+fn fabric_cell_family_membership(host: product.host_identity.HostIdentity, slot_index: std.nat.Nat) -> FabricCellFamilyMembership {
+  match gunbc.runner.runner_slot_allocation.runner_slot_membership(host: host, slot_index: slot_index) {
+    gunbc.runner.runner_slot_allocation.SlotMembershipWidthUnresolved { identity: _, cause: c } =>
       SlotIsNotACommittedMemberOfItsHost {
-        reason: join(["this host's committed width does not resolve, so no slot index can be decided to be inside or outside its population: ", runner_width_unresolved_cause_text(cause: c)], "")
+        reason: join(["this host's committed width does not resolve, so no slot index can be decided to be inside or outside its population: ", gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c)], "")
       }
-    SlotOutsideCommittedPopulation { identity: _, committed_width: _ } =>
+    gunbc.runner.runner_slot_allocation.SlotOutsideCommittedPopulation { identity: _, committed_width: _ } =>
       SlotIsNotACommittedMemberOfItsHost {
         reason: "slot index is outside the host committed population derived by gunbc.runner.runner_slot_allocation: a cell cannot be provisioned onto a slot the host was never admitted to carry"
       }
-    CommittedSlotMember { identity: id, purpose: p } =>
+    gunbc.runner.runner_slot_allocation.CommittedSlotMember { identity: id, purpose: p } =>
       match p {
-        SlotServesGitHubActions =>
+        gunbc.runner.runner_slot_allocation.SlotServesGitHubActions =>
           SlotIsNotAFabricExecutionMember {
             reason: "slot serves GitHub Actions: its lifecycle is gunbc.runner.runner_lifecycle, and answering with fabric cell resources would place a fabric cell on a slot the planner registers with GitHub"
           }
-        SlotServesFabricExecution => FabricCellIsAFamilyMember { cell: fabric_cell_id_for_slot(slot: id) }
+        gunbc.runner.runner_slot_allocation.SlotServesFabricExecution => FabricCellIsAFamilyMember { cell: fabric_cell_id_for_slot(slot: id) }
       }
   }
 }
 
 type FabricCellAddressObservation
   = AddressObserved { member: FabricCellMember }
-  | AddressAbsent { slot: RunnerSlotIdentity, address: FabricCellResourceAddress }
-  | AddressObservationRefused { slot: RunnerSlotIdentity, address: FabricCellResourceAddress, cause: String }
+  | AddressAbsent { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, address: FabricCellResourceAddress }
+  | AddressObservationRefused { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, address: FabricCellResourceAddress, cause: String }
 
-fn observation_slot(o: FabricCellAddressObservation) -> RunnerSlotIdentity {
+fn observation_slot(o: FabricCellAddressObservation) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
   match o {
     AddressObserved { member: m } => m.slot
     AddressAbsent { slot: s, address: _ } => s
@@ -246,24 +228,24 @@ fn observation_address(o: FabricCellAddressObservation) -> FabricCellResourceAdd
   }
 }
 
-fn observation_targets(o: FabricCellAddressObservation, slot: RunnerSlotIdentity, address: FabricCellResourceAddress) -> Bool {
-  runner_slot_identity_equal(a: observation_slot(o: o), b: slot)
+fn observation_targets(o: FabricCellAddressObservation, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, address: FabricCellResourceAddress) -> Bool {
+  gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: observation_slot(o: o), b: slot)
     && fabric_cell_resource_address_equal(a: observation_address(o: o), b: address)
 }
 
 type FabricCellReadback {
-  slot: RunnerSlotIdentity
-  observations: List<FabricCellAddressObservation>
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
+  observations: std.types.List<FabricCellAddressObservation>
 }
 
 type FabricCellHostReadback {
-  host: HostIdentity
-  cell_readbacks: List<FabricCellReadback>
+  host: product.host_identity.HostIdentity
+  cell_readbacks: std.types.List<FabricCellReadback>
 }
 
-fn fabric_cell_expected_slots(host: HostIdentity) -> List<RunnerSlotIdentity> {
+fn fabric_cell_expected_slots(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   fold(
-    fabric_execution_slot_identities(),
+    gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(),
     init: [],
     f: (acc, s) => if (s.host as String) == (host as String) { concat(acc, [s]) } else { acc }
   )
@@ -271,7 +253,7 @@ fn fabric_cell_expected_slots(host: HostIdentity) -> List<RunnerSlotIdentity> {
 
 fn fabric_cell_readback_for_slot(
   readback: FabricCellHostReadback,
-  slot: RunnerSlotIdentity,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
 ) -> FabricCellReadback {
   FabricCellReadback {
     slot: slot,
@@ -279,19 +261,19 @@ fn fabric_cell_readback_for_slot(
       readback.cell_readbacks,
       init: [],
       f: (acc, r) =>
-        if runner_slot_identity_equal(a: r.slot, b: slot) { concat(acc, r.observations) } else { acc }
+        if gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: r.slot, b: slot) { concat(acc, r.observations) } else { acc }
     ),
   }
 }
 
 type FabricCellAddressRef {
-  slot: RunnerSlotIdentity
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
   address: FabricCellResourceAddress
 }
 
 fn fabric_cell_address_ref_wire(ref: FabricCellAddressRef) -> String {
   join([
-    runner_slot_instance_name(slot: ref.slot),
+    gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: ref.slot),
     "|",
     fabric_cell_resource_address_wire(address: ref.address),
   ], "")
@@ -306,9 +288,9 @@ type FabricCellAddressDisposition
 
 fn observations_for_address(
   readback: FabricCellReadback,
-  slot: RunnerSlotIdentity,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
   address: FabricCellResourceAddress,
-) -> List<FabricCellAddressObservation> {
+) -> std.types.List<FabricCellAddressObservation> {
   fold(
     readback.observations,
     init: [],
@@ -324,7 +306,7 @@ type FabricCellAddressEvidence
   | EvidenceConflict
 
 fn fabric_cell_address_evidence(
-  observations: List<FabricCellAddressObservation>,
+  observations: std.types.List<FabricCellAddressObservation>,
 ) -> FabricCellAddressEvidence {
   fold(observations, init: NoEvidence, f: (acc, o) =>
     match o {
@@ -363,7 +345,7 @@ fn fabric_cell_address_evidence(
 
 fn fabric_cell_address_disposition(
   readback: FabricCellReadback,
-  slot: RunnerSlotIdentity,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
   address: FabricCellResourceAddress,
 ) -> FabricCellAddressDisposition {
   let observations = observations_for_address(readback: readback, slot: slot, address: address)
@@ -379,21 +361,21 @@ fn fabric_cell_address_disposition(
 
 fn fabric_cell_address_dispositions(
   readback: FabricCellReadback,
-  slot: RunnerSlotIdentity,
-) -> List<FabricCellAddressDisposition> {
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+) -> std.types.List<FabricCellAddressDisposition> {
   map(
     fabric_cell_resource_addresses(),
     a => fabric_cell_address_disposition(readback: readback, slot: slot, address: a)
   )
 }
 
-fn fabric_cell_observed_member_at(ref: FabricCellAddressRef, state_digest: NonEmptyStr) -> FabricCellMember {
+fn fabric_cell_observed_member_at(ref: FabricCellAddressRef, state_digest: std.types.NonEmptyStr) -> FabricCellMember {
   FabricCellMember { slot: ref.slot, address: ref.address, state_digest: state_digest }
 }
 
 type FabricCellAddressStanding
   = StandingSatisfied { ref: FabricCellAddressRef }
-  | StandingObservedDrift { ref: FabricCellAddressRef, observed_state_digest: NonEmptyStr }
+  | StandingObservedDrift { ref: FabricCellAddressRef, observed_state_digest: std.types.NonEmptyStr }
   | StandingExplicitlyAbsent { ref: FabricCellAddressRef }
   | StandingBlocked { disposition: FabricCellAddressDisposition }
 
@@ -408,7 +390,7 @@ fn fabric_cell_address_disposition_ref(d: FabricCellAddressDisposition) -> Fabri
 }
 
 fn fabric_cell_address_standing(
-  slot: RunnerSlotIdentity,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
   d: FabricCellAddressDisposition,
 ) -> FabricCellAddressStanding {
   match d {
@@ -427,53 +409,53 @@ fn fabric_cell_address_standing(
 
 fn fabric_cell_address_standings(
   readback: FabricCellReadback,
-  slot: RunnerSlotIdentity,
-) -> List<FabricCellAddressStanding> {
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+) -> std.types.List<FabricCellAddressStanding> {
   map(
     fabric_cell_address_dispositions(readback: readback, slot: slot),
     d => fabric_cell_address_standing(slot: slot, d: d)
   )
 }
 
-type FabricCellObservedMembers sole_constructor { members: List<FabricCellMember> }
+type FabricCellObservedMembers sole_constructor { members: std.types.List<FabricCellMember> }
 
-fn fabric_cell_observed_members(observed: FabricCellObservedMembers) -> List<FabricCellMember> {
+fn fabric_cell_observed_members(observed: FabricCellObservedMembers) -> std.types.List<FabricCellMember> {
   observed.members
 }
 
 type FabricCellHostClassification {
-  standings: List<FabricCellAddressStanding>
-  unexpected: List<FabricCellUnexpectedCellEvidence>
-  host_mismatched: List<FabricCellReadbackHostMismatch>
-  roster_mismatched: List<FabricCellObservationRefusal>
+  standings: std.types.List<FabricCellAddressStanding>
+  unexpected: std.types.List<FabricCellUnexpectedCellEvidence>
+  host_mismatched: std.types.List<FabricCellReadbackHostMismatch>
+  roster_mismatched: std.types.List<FabricCellObservationRefusal>
 }
 
 type FabricCellReadbackHostMismatch {
-  enclosing_host: HostIdentity
-  supplied_slot: RunnerSlotIdentity
+  enclosing_host: product.host_identity.HostIdentity
+  supplied_slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
 }
 
 type FabricCellUnexpectedCellEvidence {
-  slot: RunnerSlotIdentity
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
 }
 
 fn fabric_cell_unexpected_holds_slot(
-  acc: List<FabricCellUnexpectedCellEvidence>,
-  slot: RunnerSlotIdentity,
+  acc: std.types.List<FabricCellUnexpectedCellEvidence>,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
 ) -> Bool {
-  fold(acc, init: false, f: (seen, u) => seen || runner_slot_identity_equal(a: u.slot, b: slot))
+  fold(acc, init: false, f: (seen, u) => seen || gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: u.slot, b: slot))
 }
 
 fn fabric_cell_merge_unexpected(
-  acc: List<FabricCellUnexpectedCellEvidence>,
+  acc: std.types.List<FabricCellUnexpectedCellEvidence>,
   r: FabricCellReadback,
-) -> List<FabricCellUnexpectedCellEvidence> {
+) -> std.types.List<FabricCellUnexpectedCellEvidence> {
   if fabric_cell_unexpected_holds_slot(acc: acc, slot: r.slot) { acc }
   else { concat(acc, [FabricCellUnexpectedCellEvidence { slot: r.slot }]) }
 }
 
 fn classify_fabric_cell_host(
-  expected_slots: List<RunnerSlotIdentity>,
+  expected_slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>,
   readback: FabricCellHostReadback,
 ) -> FabricCellHostClassification {
   FabricCellHostClassification {
@@ -531,8 +513,8 @@ fn fabric_cell_readback_names_enclosing_host(readback: FabricCellHostReadback, r
 }
 
 fn fabric_cell_host_mismatch_canonical(
-  mismatched: List<FabricCellReadbackHostMismatch>,
-) -> List<FabricCellReadbackHostMismatch> {
+  mismatched: std.types.List<FabricCellReadbackHostMismatch>,
+) -> std.types.List<FabricCellReadbackHostMismatch> {
   fold(mismatched, init: [], f: (acc, m) => fabric_cell_host_mismatch_insert_ordered(acc: acc, m: m))
 }
 
@@ -545,9 +527,9 @@ fn fabric_cell_host_mismatch_before(a: FabricCellReadbackHostMismatch, b: Fabric
 }
 
 fn fabric_cell_host_mismatch_insert_ordered(
-  acc: List<FabricCellReadbackHostMismatch>,
+  acc: std.types.List<FabricCellReadbackHostMismatch>,
   m: FabricCellReadbackHostMismatch,
-) -> List<FabricCellReadbackHostMismatch> {
+) -> std.types.List<FabricCellReadbackHostMismatch> {
   concat(
     fold(acc, init: [], f: (kept, e) => if fabric_cell_host_mismatch_before(a: e, b: m) { concat(kept, [e]) } else { kept }),
     concat(
@@ -558,22 +540,22 @@ fn fabric_cell_host_mismatch_insert_ordered(
 }
 
 fn fabric_cell_host_mismatch_holds_slot(
-  acc: List<FabricCellReadbackHostMismatch>,
-  slot: RunnerSlotIdentity,
+  acc: std.types.List<FabricCellReadbackHostMismatch>,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
 ) -> Bool {
-  fold(acc, init: false, f: (seen, m) => seen || runner_slot_identity_equal(a: m.supplied_slot, b: slot))
+  fold(acc, init: false, f: (seen, m) => seen || gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: m.supplied_slot, b: slot))
 }
 
 fn fabric_cell_unexpected_canonical(
-  unexpected: List<FabricCellUnexpectedCellEvidence>,
-) -> List<FabricCellUnexpectedCellEvidence> {
+  unexpected: std.types.List<FabricCellUnexpectedCellEvidence>,
+) -> std.types.List<FabricCellUnexpectedCellEvidence> {
   fold(unexpected, init: [], f: (acc, u) => fabric_cell_unexpected_insert_ordered(acc: acc, u: u))
 }
 
 fn fabric_cell_unexpected_insert_ordered(
-  acc: List<FabricCellUnexpectedCellEvidence>,
+  acc: std.types.List<FabricCellUnexpectedCellEvidence>,
   u: FabricCellUnexpectedCellEvidence,
-) -> List<FabricCellUnexpectedCellEvidence> {
+) -> std.types.List<FabricCellUnexpectedCellEvidence> {
   concat(
     fold(acc, init: [], f: (kept, e) => if e.slot.slot_index < u.slot.slot_index { concat(kept, [e]) } else { kept }),
     concat(
@@ -584,27 +566,27 @@ fn fabric_cell_unexpected_insert_ordered(
 }
 
 fn fabric_cell_slot_is_expected(
-  expected_slots: List<RunnerSlotIdentity>,
-  slot: RunnerSlotIdentity,
+  expected_slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
 ) -> Bool {
-  fold(expected_slots, init: false, f: (acc, s) => acc || runner_slot_identity_equal(a: s, b: slot))
+  fold(expected_slots, init: false, f: (acc, s) => acc || gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: s, b: slot))
 }
 
 type FabricCellObservationRefusal
   = ExpectedAddressBlocked { disposition: FabricCellAddressDisposition }
   | UnexpectedCellEvidence { evidence: FabricCellUnexpectedCellEvidence }
   | ReadbackHostMismatch { mismatch: FabricCellReadbackHostMismatch }
-  | ForeignArtifactObserved { host: HostIdentity, observed_name: String, location: String }
-  | DiscoveryUnavailable { host: HostIdentity, cause: String }
-  | SuppliedProbeUnconsumed { host: HostIdentity, slot: RunnerSlotIdentity, address: FabricCellResourceAddress }
-  | SuppliedNamespaceUnconsumed { host: HostIdentity, slot: RunnerSlotIdentity }
-  | UnexpectedCommittedSlotArtifact { host: HostIdentity, slot: RunnerSlotIdentity, location: String }
-  | ExpectedRosterHostMismatch { enclosing_host: HostIdentity, expected_slot: RunnerSlotIdentity }
-  | ObserverUnavailable { host: HostIdentity }
+  | ForeignArtifactObserved { host: product.host_identity.HostIdentity, observed_name: String, location: String }
+  | DiscoveryUnavailable { host: product.host_identity.HostIdentity, cause: String }
+  | SuppliedProbeUnconsumed { host: product.host_identity.HostIdentity, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, address: FabricCellResourceAddress }
+  | SuppliedNamespaceUnconsumed { host: product.host_identity.HostIdentity, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
+  | UnexpectedCommittedSlotArtifact { host: product.host_identity.HostIdentity, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, location: String }
+  | ExpectedRosterHostMismatch { enclosing_host: product.host_identity.HostIdentity, expected_slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
+  | ObserverUnavailable { host: product.host_identity.HostIdentity }
   | CrossHostNamedArtifactObserved {
-      observed_on: HostIdentity
+      observed_on: product.host_identity.HostIdentity
       observed_name: String
-      matched_committed_slot: RunnerSlotIdentity
+      matched_committed_slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
       location: String
     }
 
@@ -613,11 +595,11 @@ fn fabric_cell_observation_refusal_identity(refusal: FabricCellObservationRefusa
     ExpectedAddressBlocked { disposition: d } =>
       join(["blocked|", fabric_cell_disposition_subject_identity(d: d)], "")
     UnexpectedCellEvidence { evidence: e } =>
-      join(["unexpected-cell|", runner_slot_instance_name(slot: e.slot)], "")
+      join(["unexpected-cell|", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: e.slot)], "")
     ReadbackHostMismatch { mismatch: m } =>
       join([
         "host-mismatched-readback|", m.enclosing_host as String,
-        "|", runner_slot_instance_name(slot: m.supplied_slot),
+        "|", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: m.supplied_slot),
       ], "")
     ForeignArtifactObserved { host: h, observed_name: n, location: l } =>
       join(["foreign-artifact|", h as String, "|", l, "|", n], "")
@@ -625,18 +607,18 @@ fn fabric_cell_observation_refusal_identity(refusal: FabricCellObservationRefusa
       join(["discovery-unavailable|", h as String], "")
     SuppliedProbeUnconsumed { host: h, slot: sl, address: a } =>
       join([
-        "unconsumed-probe|", h as String, "|", runner_slot_instance_name(slot: sl),
+        "unconsumed-probe|", h as String, "|", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: sl),
         "|", fabric_cell_resource_address_wire(address: a),
       ], "")
     SuppliedNamespaceUnconsumed { host: h, slot: sl } =>
-      join(["unconsumed-namespace|", h as String, "|", runner_slot_instance_name(slot: sl)], "")
+      join(["unconsumed-namespace|", h as String, "|", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: sl)], "")
     ExpectedRosterHostMismatch { enclosing_host: h, expected_slot: sl } =>
-      join(["expected-roster-host-mismatch|", h as String, "|", runner_slot_instance_name(slot: sl)], "")
+      join(["expected-roster-host-mismatch|", h as String, "|", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: sl)], "")
     ObserverUnavailable { host: h } => join(["observer-unavailable|", h as String], "")
     UnexpectedCommittedSlotArtifact { host: h, slot: sl, location: l } =>
       join([
         "unexpected-committed-slot-artifact|", h as String,
-        "|", l, "|", runner_slot_instance_name(slot: sl),
+        "|", l, "|", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: sl),
       ], "")
     CrossHostNamedArtifactObserved {
       observed_on: oh
@@ -646,7 +628,7 @@ fn fabric_cell_observation_refusal_identity(refusal: FabricCellObservationRefusa
     } =>
       join([
         "cross-host-named-artifact|", oh as String, "|", l, "|", n,
-        "|", runner_slot_instance_name(slot: ms),
+        "|", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: ms),
       ], "")
   }
 }
@@ -663,21 +645,21 @@ fn fabric_cell_disposition_subject_identity(d: FabricCellAddressDisposition) -> 
 
 fn fabric_cell_address_ref_identity(ref: FabricCellAddressRef) -> String {
   join([
-    runner_slot_instance_name(slot: ref.slot),
+    gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: ref.slot),
     "|", fabric_cell_resource_address_wire(address: ref.address),
   ], "")
 }
 
 fn fabric_cell_canonical_refusals(
-  refusals: List<FabricCellObservationRefusal>,
-) -> List<FabricCellObservationRefusal> {
+  refusals: std.types.List<FabricCellObservationRefusal>,
+) -> std.types.List<FabricCellObservationRefusal> {
   fold(refusals, init: [], f: (acc, r) => fabric_cell_refusal_insert_ordered(acc: acc, r: r))
 }
 
 fn fabric_cell_refusal_insert_ordered(
-  acc: List<FabricCellObservationRefusal>,
+  acc: std.types.List<FabricCellObservationRefusal>,
   r: FabricCellObservationRefusal,
-) -> List<FabricCellObservationRefusal> {
+) -> std.types.List<FabricCellObservationRefusal> {
   if fabric_cell_refusals_hold(acc: acc, identity: fabric_cell_observation_refusal_identity(refusal: r)) {
     acc
   } else {
@@ -694,15 +676,15 @@ fn fabric_cell_refusal_insert_ordered(
   }
 }
 
-fn fabric_cell_refusals_hold(acc: List<FabricCellObservationRefusal>, identity: String) -> Bool {
+fn fabric_cell_refusals_hold(acc: std.types.List<FabricCellObservationRefusal>, identity: String) -> Bool {
   fold(acc, init: false, f: (found, e) =>
     found || fabric_cell_observation_refusal_identity(refusal: e) == identity)
 }
 
 type FabricCellSubstrateVerdict
-  = FabricCellSubstrateProvisioned { cell: CellId }
-  | FabricCellSubstrateUnprovisioned { cell: CellId, missing_or_drifted: List<FabricCellAddressDisposition> }
-  | FabricCellSubstrateObservationRefused { cell: CellId, blocked: List<FabricCellAddressDisposition> }
+  = FabricCellSubstrateProvisioned { cell: product.fabric.sanitation.CellId }
+  | FabricCellSubstrateUnprovisioned { cell: product.fabric.sanitation.CellId, missing_or_drifted: std.types.List<FabricCellAddressDisposition> }
+  | FabricCellSubstrateObservationRefused { cell: product.fabric.sanitation.CellId, blocked: std.types.List<FabricCellAddressDisposition> }
 
 fn fabric_cell_substrate_verdict(readback: FabricCellReadback) -> FabricCellSubstrateVerdict {
   let cell = fabric_cell_id_for_slot(slot: readback.slot)
@@ -714,7 +696,7 @@ fn fabric_cell_substrate_verdict(readback: FabricCellReadback) -> FabricCellSubs
       StandingExplicitlyAbsent { ref: _ } => acc
       StandingSatisfied { ref: _ } => acc
     })
-  if length(xs: blocked) > 0 {
+  if std.algebra.length(xs: blocked) > 0 {
     FabricCellSubstrateObservationRefused { cell: cell, blocked: blocked }
   } else {
     let unmet = fold(standings, init: [], f: (acc, st) =>
@@ -725,7 +707,7 @@ fn fabric_cell_substrate_verdict(readback: FabricCellReadback) -> FabricCellSubs
         StandingBlocked { disposition: d } => concat(acc, [d])
         StandingSatisfied { ref: _ } => acc
       })
-    if length(xs: unmet) > 0 {
+    if std.algebra.length(xs: unmet) > 0 {
       FabricCellSubstrateUnprovisioned { cell: cell, missing_or_drifted: unmet }
     } else {
       FabricCellSubstrateProvisioned { cell: cell }
@@ -733,17 +715,17 @@ fn fabric_cell_substrate_verdict(readback: FabricCellReadback) -> FabricCellSubs
   }
 }
 
-fn fabric_cell_readback_without_observations(slot: RunnerSlotIdentity) -> FabricCellReadback {
+fn fabric_cell_readback_without_observations(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> FabricCellReadback {
   FabricCellReadback { slot: slot, observations: [] }
 }
 
-fn fabric_cell_ids() -> List<CellId> {
-  map(fabric_execution_slot_identities(), s => fabric_cell_id_for_slot(slot: s))
+fn fabric_cell_ids() -> std.types.List<product.fabric.sanitation.CellId> {
+  map(gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), s => fabric_cell_id_for_slot(slot: s))
 }
 
 fn fabric_cell_unreadable_dispositions_for_slot(
-  slot: RunnerSlotIdentity,
-) -> List<FabricCellAddressDisposition> {
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+) -> std.types.List<FabricCellAddressDisposition> {
   map(
     fabric_cell_resource_addresses(),
     a => AddressUnreadable {

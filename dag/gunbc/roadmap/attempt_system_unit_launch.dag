@@ -1,161 +1,64 @@
 module gunbc.roadmap.attempt_system_unit_launch
 
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptWorkerLog, attempt_log_member_text }
-import gunbc.roadmap.dispatch_worker_unit_confinement { DispatchWorkerUnitPlan, GunbcHarnessProvider, dispatch_pane_working_directory, dispatch_worker_unit_properties_for_plan, dispatch_worktree_path_for_instance, session_process_bounds, dispatch_worker_git_trust_environment }
-import std.types { String, NonEmptyStr, Bool, Int, List, FilePath, CommitSha, path_segment_is_safe }
-import std.optional { Present, Absent }
-import extdeps.languages.json.emit { JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, json_array, json_string, serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  JsonStringListAcc, json_string_list_step,
-}
-import std.algebra { trim }
-import gunbc.live_deploy.release_locus {
-  ReleaseRevisionBinding, RevisionBoundAtEmission, RevisionNotInstalled,
-  HelperLocus, helper_locus_dir, approval_broker_helper_root_principal, release_locus_tree_subdirs,
-}
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.measure { Kibibyte, kibibyte, kibibyte_count, byte_size_count }
-import std.human_intervention { EveryProvision }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_listing_observation,
-  filesystem_listing_entry_names,
-  FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
-  FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused,
-  FilesystemReadOutcome, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused,
-  FilesystemExactRead, filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-}
-import extdeps.shell
-import gunbc.spool_queue {
-  SpoolAttemptUnit, RolePending, RoleClaimed, RoleDeferred, SpoolRole, SpoolParked, SpoolParkNotDone, SpoolParkUnmovable, ParkNotApplicable, ParkNotDeclared, ParkRefused, ParkEligible, SpoolStore, SpoolEntryKey, SpoolListed, SpoolListingUnreadable, SpoolKeyMinted, SpoolKeyRefused,
-  SpoolEntryPathReady, SpoolEntryRoleUndeclared, SpoolEntryKindRefused, SpoolClaimWon, SpoolClaimWonUnrecorded, SpoolClaimLost, SpoolClaimAbsentEntry, SpoolClaimNotDone, SpoolClaimUnmovable,
-  spool_open, spool_queue_list, spool_queue_claim, spool_queue_defer, spool_queue_undefer, spool_entry_key_of_name, spool_entry_path,
-}
-import extdeps.tools.stat {
-  stat_file_type_reading, StatFileTypeRead, StatFileTypeUnanswered, StatFileKind,
-  SymbolicLinkKind, DirectoryKind, RegularFileKind, FifoKind, SocketKind,
-  CharacterDeviceKind, BlockDeviceKind, UnknownKind,
-}
-import gunbc.host.host_layout {
-  attempt_unit_spool_staging_dir,
-  attempt_unit_spool_answer_dir,
-  attempt_unit_spool_stalled_dir, attempt_unit_spool_stall_record_path,
-}
-import gunbc.roadmap.spool_stall { SpoolStallEntry, SpoolStallStep, spool_stall_step_text, SpoolStallListRequests, SpoolStallClaim, SpoolStallRecorded, SpoolStallUnrecorded, spool_stall_record_at }
-import gunbc.filesystem_file_observe { filesystem_entry_presence_of_path }
-import extdeps.systemd {
-  User, MemorySwapMax, SliceProperty,
-  SystemdUnitName, systemd_unit_name_wire,
-  SystemdUnitNameAdmitted, SystemdUnitNameStemEmpty, SystemdUnitNameDisallowedCharacter,
-  SystemdUnitNameOverlong,
-}
-import gunbc.auth.authorization_pattern_selection {
-  PrivilegedEffect, ApiSurface, WorkloadIdentityBindable, MintsNoCredential,
-  ReversibleByReapply, NoBillingConsequence, NoWitnessDischarge,
-}
-import extdeps.systemd.systemd_run {
-  SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReading, SystemdRunCommandReady, SystemdRunCommandRefused,
-  systemd_run_command_of, systemd_run_property_options_short,
-  systemd_run_command_argument_words, systemd_run_option_words_refused_cause_detail,
-  RunUnit, Wait, Quiet, Collect, EndOfOptions,
-  SystemdSetenvBinding, systemd_run_setenv_options,
-}
-import extdeps.systemd.systemctl
-import gunbc.cli_invoke {
-  admit_named_argument, NamedArgumentAdmission, NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator,
-}
-import gunbc.executor_privileged_operation {
-  gunbc_entry_run_argv,
-}
-import gunbc.host.user_session_runtime { user_session_unit_setenv, user_session_runtime_dir }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  dashboard_instance_worker_user, dashboard_instance_spawn_mode, srv1_dashboard_lab_id,
-  HostDashboardInstance, srv1_live_dashboard_instance,
-  dashboard_instance_for_instance_root,
-  DashboardInstanceForInstanceRoot, DashboardInstanceInstanceRootUnknown,
-}
-import extdeps.exec.command { ArgvCommand }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_spawn_mode { Paused, ManualReady, AutomaticReady, WorkerUnitStart, WorkPassed, WorkWithheldBy, work_withheld_text }
-import gunbc.roadmap.roadmap_work_gate_read { work_gate_for_instance }
-import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager }
-import gunbc.roadmap.roadmap_attempt_exit_spool {
-  attempt_exit_hook, AttemptExitHookRendered, AttemptExitHookRefused, attempt_worker_role_of,
-  attempt_exit_entry_separator, attempt_unit_role_token, AttemptWorkerResumedRole,
-}
-import gunbc.roadmap.roadmap_session_placement { session_unit, session_reference_ordinal }
-import gunbc.live_deploy.slice_bounds {
-  live_deploy_slice_memory_swap_max, attempt_worker_slice_unit_name,
-}
-import gunbc.roadmap.attempt_worker_byte_admission {
-  InFlightAttemptCap, InFlightCapKnown, InFlightCapUnknown, AttemptByteAdmission,
-  AttemptByteAdmitted, AttemptByteWaits, AttemptByteRefused,
-  attempt_worker_byte_admission, in_flight_cap_of_reading,
-}
+
 
 
 data attempt_system_unit_launch_entry: String = "dag/gunbc/roadmap/attempt_system_unit_launch.dag"
 data attempt_system_unit_launch_function: String = "attempt_system_unit_launch_cli"
 data attempt_system_unit_request_body_name: String = "request"
-data attempt_system_unit_launcher_helpers_root: String = "/opt/gunbc/attempt-system-unit-helpers"
+data attempt_system_unit_launcher_helpers_root: String = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_helpers_root
 
-fn attempt_system_unit_launcher_locus(instance: HostDashboardInstance) -> HelperLocus {
-  HelperLocus {
-    base: join([attempt_system_unit_launcher_helpers_root, "/", instance.instance_id as String], ""),
-    owner: approval_broker_helper_root_principal,
-    step_stem: "attempt-unit",
-  }
+fn attempt_system_unit_launcher_locus(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.live_deploy.release_locus.HelperLocus {
+  gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_helper_locus(instance: instance)
 }
 
-fn attempt_system_unit_launcher_dir(instance: HostDashboardInstance, revision: ReleaseRevisionBinding) -> String {
-  helper_locus_dir(locus: attempt_system_unit_launcher_locus(instance: instance), revision: revision)
+fn attempt_system_unit_launcher_dir(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> String {
+  gunbc.live_deploy.release_locus.helper_locus_dir(locus: attempt_system_unit_launcher_locus(instance: instance), revision: revision)
 }
 
-fn attempt_unit_drain_read_paths(instance: HostDashboardInstance, revision: ReleaseRevisionBinding) -> List<String> {
+fn attempt_unit_drain_read_paths(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.types.List<String> {
   [attempt_system_unit_launcher_dir(instance: instance, revision: revision)]
 }
 
-fn attempt_system_unit_privileged_effect_subject() -> NonEmptyStr {
-  "start one dashboard attempt worker as a systemd system-manager transient named gunbc-attempt-<node>-<key>.service, User= the instance worker user, with the typed confinement property set -- for a dedicated worker, that set includes the instance's root-owned credstore file the manager loads as the unit's credential, and its environment carries git's safe.directory grant for the attempt's own worktree -- and no other unit, user, property, credential, environment, or program" as NonEmptyStr
+fn attempt_system_unit_privileged_effect_subject() -> std.types.NonEmptyStr {
+  "start one dashboard attempt worker as a systemd system-manager transient under its own unit name and the instance worker account with the typed confinement properties. A dedicated worker receives the instance's root-owned credstore files and git's safe.directory grant for its own worktree. The srv1 lab harness runs the drain's own versioned gunbc, source roots and workspace. No other unit, user, property, credential, environment or program is authorized." as std.types.NonEmptyStr
 }
 
-fn attempt_system_unit_privileged_effect() -> PrivilegedEffect {
-  PrivilegedEffect {
+fn attempt_system_unit_privileged_effect() -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+  gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
     subject: attempt_system_unit_privileged_effect_subject(),
-    frequency: EveryProvision,
-    reversibility: ReversibleByReapply,
-    surface: ApiSurface,
-    workload_identity: WorkloadIdentityBindable {
+    frequency: std.human_intervention.EveryProvision,
+    reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+    surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+    workload_identity: gunbc.auth.authorization_pattern_selection.WorkloadIdentityBindable {
       member: join([
-        srv1_live_dashboard_instance().directory_owner.user as String,
+        gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().directory_owner.user as String,
         " on srv1, the live dashboard service user whose belt requests gunbc-attempt-* system units by writing to the spool this launcher drains (it holds no sudo grant for it)",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     },
-    minted_reach: MintsNoCredential,
-    billing: NoBillingConsequence,
-    witness_discharge: NoWitnessDischarge,
+    minted_reach: gunbc.auth.authorization_pattern_selection.MintsNoCredential,
+    billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+    witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
   }
 }
 
-fn attempt_system_unit_request_entry_name(node_id: String, attempt_key: String, ordinal: Int) -> String {
+fn attempt_system_unit_request_entry_name(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> String {
   if ordinal <= 0 {
-    join([node_id, attempt_exit_entry_separator, attempt_key], "")
+    join([node_id, gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_separator, attempt_key], "")
   } else {
     join(
-      [node_id, attempt_exit_entry_separator, attempt_key, "-", attempt_unit_role_token(role: AttemptWorkerResumedRole { ordinal: ordinal })],
+      [node_id, gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_separator, attempt_key, "-", gunbc.roadmap.roadmap_attempt_exit_spool.attempt_unit_role_token(role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerResumedRole { ordinal: ordinal })],
       "",
     )
   }
 }
 
 fn attempt_system_unit_staging_path(instance_root: String, entry: String) -> String {
-  join([attempt_unit_spool_staging_dir(instance_root: instance_root), "/", entry, ".staging"], "")
+  join([gunbc.host.host_layout.attempt_unit_spool_staging_dir(instance_root: instance_root), "/", entry, ".staging"], "")
 }
 
 fn attempt_system_unit_answer_path(instance_root: String, entry: String) -> String {
-  join([attempt_unit_spool_answer_dir(instance_root: instance_root), "/", entry], "")
+  join([gunbc.host.host_layout.attempt_unit_spool_answer_dir(instance_root: instance_root), "/", entry], "")
 }
 
 fn attempt_system_unit_request_body_path(dir: String) -> String {
@@ -163,25 +66,25 @@ fn attempt_system_unit_request_body_path(dir: String) -> String {
 }
 
 type AttemptSystemUnitStartFacts {
-  unit: SystemdUnitName
-  node_id: String
+  unit: extdeps.systemd.SystemdUnitName
+  node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
-  user: NonEmptyStr
+  user: std.types.NonEmptyStr
   working_directory: String
   attempt_worktree: String
   stdout_path: String
   stderr_path: String
-  granted: Kibibyte
-  exit_hook: NonEmptyStr
-  inner_argv: List<String>
+  granted: std.measure.Kibibyte
+  exit_hook: std.types.NonEmptyStr
+  inner_argv: std.types.List<String>
 }
 
 type AttemptSystemUnitStartRequest {
-  node_id: String
+  node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
   ordinal: Int
-  granted: Kibibyte
-  inner_argv: List<String>
+  granted: std.measure.Kibibyte
+  inner_argv: std.types.List<String>
   nonce: String
 }
 
@@ -189,41 +92,40 @@ type AttemptSystemUnitStartDerivation
   = AttemptSystemUnitStartDerived { facts: AttemptSystemUnitStartFacts }
   | AttemptSystemUnitStartUnderivable { reason: String }
 
-fn attempt_system_unit_start_facts_for_request(instance: HostDashboardInstance, request: AttemptSystemUnitStartRequest) -> AttemptSystemUnitStartDerivation {
-  if !path_segment_is_safe(raw: request.node_id) || !path_segment_is_safe(raw: request.attempt_key) {
+fn attempt_system_unit_start_facts_for_request(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, request: AttemptSystemUnitStartRequest) -> AttemptSystemUnitStartDerivation {
+  if !std.types.path_segment_is_safe(raw: request.node_id) || !std.types.path_segment_is_safe(raw: request.attempt_key) {
     AttemptSystemUnitStartUnderivable { reason: "node id or attempt key is not one safe path segment" }
   } else {
-    match attempt_worker_role_of(invocation: request.ordinal) {
-      Absent =>
+    match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_worker_role_of(invocation: request.ordinal) {
+      std.optional.Absent =>
         AttemptSystemUnitStartUnderivable {
           reason: join(["ordinal ", to_string(value: request.ordinal), " names no worker invocation"], ""),
         }
-      Present { value: role } =>
-    match session_unit(node_id: request.node_id, attempt_key: request.attempt_key, ordinal: request.ordinal) {
-      SystemdUnitNameStemEmpty =>
+      std.optional.Present { value: role } =>
+    match gunbc.roadmap.roadmap_session_placement.session_unit(node_id: request.node_id, attempt_key: request.attempt_key, ordinal: request.ordinal) {
+      extdeps.systemd.SystemdUnitNameStemEmpty =>
         AttemptSystemUnitStartUnderivable { reason: "attempt unit name stem is empty" }
-      SystemdUnitNameDisallowedCharacter { stem: _, character: ch } =>
+      extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: _, character: ch } =>
         AttemptSystemUnitStartUnderivable {
           reason: join(["node id or attempt key has a character systemd unit names disallow: ", ch], ""),
         }
-      SystemdUnitNameOverlong { length: _ } =>
+      extdeps.systemd.SystemdUnitNameOverlong { length: _ } =>
         AttemptSystemUnitStartUnderivable {
           reason: "attempt unit name exceeds systemd's 255-character limit",
         }
-      SystemdUnitNameAdmitted { name } => {
-    let node = request.node_id as RoadmapNodeId
-    let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node, attempt_key: request.attempt_key)
-    let log = attempt_log_member_text(instance: instance, node_id: node, attempt_key: request.attempt_key, member: AttemptWorkerLog)
-    match attempt_exit_hook(instance_root: instance.instance_root as String, node_id: request.node_id, attempt_key: request.attempt_key, role: role, record_owner: instance.directory_owner) {
-      AttemptExitHookRefused { reason } => AttemptSystemUnitStartUnderivable { reason: reason as String }
-      AttemptExitHookRendered { exec_line } =>
+      extdeps.systemd.SystemdUnitNameAdmitted { name } => {
+    let worktree = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: instance, node_id: request.node_id, attempt_key: request.attempt_key)
+    let log = gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: request.node_id, attempt_key: request.attempt_key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerLog)
+    match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_hook(instance_root: instance.instance_root as String, node_id: request.node_id, attempt_key: request.attempt_key, role: role, record_owner: instance.directory_owner) {
+      gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitHookRefused { reason } => AttemptSystemUnitStartUnderivable { reason: reason as String }
+      gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitHookRendered { exec_line } =>
         AttemptSystemUnitStartDerived {
           facts: AttemptSystemUnitStartFacts {
             unit: name,
             node_id: request.node_id,
             attempt_key: request.attempt_key,
-            user: dashboard_instance_worker_user(instance: instance),
-            working_directory: dispatch_pane_working_directory(provider: GunbcHarnessProvider, instance: instance, worktree_path: worktree),
+            user: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_user(instance: instance),
+            working_directory: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_pane_working_directory(provider: gunbc.roadmap.dispatch_worker_unit_confinement.GunbcHarnessProvider, instance: instance, worktree_path: worktree),
             attempt_worktree: worktree,
             stdout_path: log,
             stderr_path: log,
@@ -243,13 +145,13 @@ type AttemptSystemUnitStartRequestDerivation
   = AttemptSystemUnitStartRequestReady { request: AttemptSystemUnitStartRequest }
   | AttemptSystemUnitStartRequestForeignUnit { detail: String }
 
-fn attempt_system_unit_start_request_from_plan(plan: DispatchWorkerUnitPlan, granted: Kibibyte, nonce: String) -> AttemptSystemUnitStartRequestDerivation {
-  match session_reference_ordinal(reference: plan.unit as String, node_id: plan.node_id, attempt_key: plan.attempt_key) {
-    Absent =>
+fn attempt_system_unit_start_request_from_plan(plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan, granted: std.measure.Kibibyte, nonce: String) -> AttemptSystemUnitStartRequestDerivation {
+  match gunbc.roadmap.roadmap_session_placement.session_reference_ordinal(reference: plan.unit as String, node_id: plan.node_id, attempt_key: plan.attempt_key) {
+    std.optional.Absent =>
       AttemptSystemUnitStartRequestForeignUnit {
         detail: join(["the plan's unit ", plan.unit as String, " is not one of this attempt's own unit names"], ""),
       }
-    Present { value: ordinal } =>
+    std.optional.Present { value: ordinal } =>
       AttemptSystemUnitStartRequestReady {
         request: AttemptSystemUnitStartRequest {
           node_id: plan.node_id,
@@ -264,102 +166,111 @@ fn attempt_system_unit_start_request_from_plan(plan: DispatchWorkerUnitPlan, gra
 }
 
 type AttemptSystemUnitAdmission
-  = AttemptSystemUnitAdmitted { unit: NonEmptyStr, facts: AttemptSystemUnitStartFacts }
+  = AttemptSystemUnitAdmitted { unit: std.types.NonEmptyStr, facts: AttemptSystemUnitStartFacts }
   | AttemptSystemUnitRefused { reason: String }
 
-fn attempt_system_unit_start_admitted(instance: HostDashboardInstance, facts: AttemptSystemUnitStartFacts) -> AttemptSystemUnitAdmission {
-  if (facts.user as String) != (dashboard_instance_worker_user(instance: instance) as String) {
+fn attempt_system_unit_start_admitted(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, facts: AttemptSystemUnitStartFacts) -> AttemptSystemUnitAdmission {
+  if (facts.user as String) != (gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_user(instance: instance) as String) {
     AttemptSystemUnitRefused { reason: "User= is not the instance worker user" }
   } else {
     match facts.inner_argv.first() {
-      Absent => AttemptSystemUnitRefused { reason: "ExecStart argv is empty" }
-      Present { value: program } =>
+      std.optional.Absent => AttemptSystemUnitRefused { reason: "ExecStart argv is empty" }
+      std.optional.Present { value: program } =>
         if program != (instance.serve_binary as String) {
           AttemptSystemUnitRefused { reason: "ExecStart program is not the instance gunbc binary" }
         } else {
-          AttemptSystemUnitAdmitted { unit: systemd_unit_name_wire(name: facts.unit), facts: facts }
+          AttemptSystemUnitAdmitted { unit: extdeps.systemd.systemd_unit_name_wire(name: facts.unit), facts: facts }
         }
     }
   }
 }
 
-fn attempt_system_unit_user_property(user: NonEmptyStr) -> SystemdRunProperty {
-  NamedUnitSetting { property: User, value: user }
+fn attempt_system_unit_user_property(user: std.types.NonEmptyStr) -> extdeps.systemd.systemd_run.SystemdRunProperty {
+  extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.User, value: user }
 }
 
 type AttemptWorkerSlice {
-  unit: NonEmptyStr
+  unit: std.types.NonEmptyStr
 }
 
 data attempt_system_unit_worker_slice: AttemptWorkerSlice = AttemptWorkerSlice {
-  unit: attempt_worker_slice_unit_name
+  unit: gunbc.live_deploy.slice_bounds.attempt_worker_slice_unit_name
 }
 
-fn attempt_system_unit_slice_property() -> SystemdRunProperty {
-  NamedUnitSetting { property: SliceProperty, value: attempt_system_unit_worker_slice.unit }
+fn attempt_system_unit_slice_property() -> extdeps.systemd.systemd_run.SystemdRunProperty {
+  extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.SliceProperty, value: attempt_system_unit_worker_slice.unit }
 }
 
-fn attempt_system_unit_memory_swap_max_property() -> SystemdRunProperty {
-  NamedUnitSetting {
-    property: MemorySwapMax,
-    value: to_string(value: byte_size_count(b: live_deploy_slice_memory_swap_max)) as NonEmptyStr,
+fn attempt_system_unit_memory_swap_max_property() -> extdeps.systemd.systemd_run.SystemdRunProperty {
+  extdeps.systemd.systemd_run.NamedUnitSetting {
+    property: extdeps.systemd.MemorySwapMax,
+    value: to_string(value: std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_swap_max)) as std.types.NonEmptyStr,
   }
 }
 
-fn attempt_system_unit_properties(instance: HostDashboardInstance, plan: DispatchWorkerUnitPlan, granted: Kibibyte, user: NonEmptyStr) -> List<SystemdRunProperty> {
+fn attempt_system_unit_properties(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan, granted: std.measure.Kibibyte, user: std.types.NonEmptyStr) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   concat(
     [
       attempt_system_unit_user_property(user: user),
       attempt_system_unit_slice_property(),
       attempt_system_unit_memory_swap_max_property(),
     ],
-    dispatch_worker_unit_properties_for_plan(instance: instance, plan: plan, granted: granted, process_bounds: session_process_bounds, launch_route: attempt_system_unit_launch_manager_route),
+    gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_unit_properties_for_plan(instance: instance, plan: plan, granted: granted, process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, launch_route: attempt_system_unit_launch_manager_route),
   )
 }
 
-fn attempt_system_unit_systemd_run_command(instance: HostDashboardInstance, plan: DispatchWorkerUnitPlan, granted: Kibibyte, user: NonEmptyStr) -> SystemdRunCommandReading {
+fn attempt_system_unit_systemd_run_command(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan, granted: std.measure.Kibibyte, user: std.types.NonEmptyStr,
+  wait: Bool = false,
+) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
   attempt_system_unit_systemd_run_command_of(
     unit: plan.unit,
     properties: attempt_system_unit_properties(instance: instance, plan: plan, granted: granted, user: user),
     environment: attempt_system_unit_worker_environment(instance: instance, plan: plan),
     command_argv: plan.inner_argv,
-    wait: false,
+    wait: wait,
   )
 }
 
-data attempt_system_unit_launch_manager_route: UnitLaunchManagerRoute = UnitRunOnSystemManager
+data attempt_system_unit_launch_manager_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute = gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager
 
-fn attempt_system_unit_worker_environment(instance: HostDashboardInstance, plan: DispatchWorkerUnitPlan) -> List<SystemdSetenvBinding> {
+fn attempt_system_unit_worker_environment(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> {
+  let session = attempt_system_unit_lab_worker_session_environment(instance: instance)
+  let bindings = if gunbc.roadmap.dispatch_worker_unit_confinement.attempt_worker_helper_path(instance: instance, directory: plan.working_directory) {
+    concat(session, [extdeps.systemd.systemd_run.SystemdSetenvBinding { name: gunbc.cli_run_workspace_root_scaffold.gunbc_workspace_root_env_name as std.types.NonEmptyStr, value: plan.working_directory as std.types.NonEmptyStr }])
+  } else {
+    session
+  }
   concat(
-    map(dispatch_worker_git_trust_environment(instance: instance, attempt_worktree: plan.attempt_worktree), g => SystemdSetenvBinding { name: g.name, value: g.value }),
-    attempt_system_unit_lab_worker_session_environment(instance: instance),
+    map(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_git_trust_environment(instance: instance, attempt_worktree: plan.attempt_worktree), g => extdeps.systemd.systemd_run.SystemdSetenvBinding { name: g.name, value: g.value }),
+    bindings,
   )
 }
 
 data attempt_system_unit_lab_worker_uid: Int = 1000
 
-fn attempt_system_unit_lab_worker_session_environment(instance: HostDashboardInstance) -> List<SystemdSetenvBinding> {
-  if (instance.instance_id as String) == (srv1_dashboard_lab_id as String) {
-    user_session_unit_setenv(runtime_dir: user_session_runtime_dir(uid: attempt_system_unit_lab_worker_uid))
+fn attempt_system_unit_lab_worker_session_environment(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> {
+  if (instance.instance_id as String) == (gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String) {
+    gunbc.host.user_session_runtime.user_session_unit_setenv(runtime_dir: gunbc.host.user_session_runtime.user_session_runtime_dir(uid: attempt_system_unit_lab_worker_uid))
   } else {
     []
   }
 }
 
 fn attempt_system_unit_systemd_run_command_of(
-  unit: NonEmptyStr,
-  properties: List<SystemdRunProperty>,
-  environment: List<SystemdSetenvBinding>,
-  command_argv: List<String>,
+  unit: std.types.NonEmptyStr,
+  properties: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>,
+  environment: std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding>,
+  command_argv: std.types.List<String>,
   wait: Bool,
-) -> SystemdRunCommandReading {
+) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
   let head = if wait {
-    [RunUnit { unit: unit }, Wait, Quiet, Collect]
+    [extdeps.systemd.systemd_run.RunUnit { unit: unit }, extdeps.systemd.systemd_run.Wait, extdeps.systemd.systemd_run.Quiet, extdeps.systemd.systemd_run.Collect]
   } else {
-    [RunUnit { unit: unit }]
+    [extdeps.systemd.systemd_run.RunUnit { unit: unit }]
   }
-  systemd_run_command_of(
-    options: concat(head, concat(systemd_run_setenv_options(bindings: environment), concat(systemd_run_property_options_short(properties: properties), [EndOfOptions]))),
+  extdeps.systemd.systemd_run.systemd_run_command_of(
+    options: concat(head, concat(extdeps.systemd.systemd_run.systemd_run_setenv_options(bindings: environment), concat(extdeps.systemd.systemd_run.systemd_run_property_options_short(properties: properties), [extdeps.systemd.systemd_run.EndOfOptions]))),
     command_argv: command_argv,
   )
 }
@@ -407,35 +318,35 @@ fn attempt_system_unit_start_unencodable_detail(cause: AttemptSystemUnitStartUne
   }
 }
 
-fn attempt_system_unit_argv_unencodable(argv: List<String>) -> AttemptSystemUnitStartUnencodableCause? {
+fn attempt_system_unit_argv_unencodable(argv: std.types.List<String>) -> AttemptSystemUnitStartUnencodableCause? {
   match argv.first() {
-    Absent => Present { value: AttemptSystemUnitArgvEmpty }
-    Present { value: _ } => none
+    std.optional.Absent => std.optional.Present { value: AttemptSystemUnitArgvEmpty }
+    std.optional.Present { value: _ } => none
   }
 }
 
-fn attempt_system_unit_argv_field_encode(argv: List<String>) -> String {
-  serialize_json(v: json_array(elements: map(argv, w => json_string(s: w))))
+fn attempt_system_unit_argv_field_encode(argv: std.types.List<String>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_array(elements: map(argv, w => extdeps.languages.json.emit.json_string(s: w))))
 }
 
 type AttemptSystemUnitArgvFieldDecode
-  = AttemptSystemUnitArgvFieldDecoded { argv: List<String> }
+  = AttemptSystemUnitArgvFieldDecoded { argv: std.types.List<String> }
   | AttemptSystemUnitArgvFieldMalformed { reason: String }
 
 fn attempt_system_unit_argv_field_decode(field: String) -> AttemptSystemUnitArgvFieldDecode {
   if field == "" {
     AttemptSystemUnitArgvFieldMalformed { reason: "start request argv is empty" }
   } else {
-  match parse_json_document(s: field) {
-    JsonDocumentUnreadable { gap: gap } =>
-      AttemptSystemUnitArgvFieldMalformed { reason: join(["start request argv is not JSON: ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: v } =>
+  match extdeps.languages.json.parse.parse_json_document(s: field) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      AttemptSystemUnitArgvFieldMalformed { reason: join(["start request argv is not JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match v {
-        JsonArray { elements: es } => {
-          let acc = fold(es, init: JsonStringListAcc { values: [], cause: Absent }, f: (a, e) => json_string_list_step(acc: a, key: "start request argv", v: e))
+        extdeps.languages.json.emit.JsonArray { elements: es } => {
+          let acc = fold(es, init: extdeps.languages.json.parse.JsonStringListAcc { values: [], cause: std.optional.Absent }, f: (a, e) => extdeps.languages.json.parse.json_string_list_step(acc: a, key: "start request argv", v: e))
           match acc.cause {
-            Present { value: c } => AttemptSystemUnitArgvFieldMalformed { reason: c }
-            Absent =>
+            std.optional.Present { value: c } => AttemptSystemUnitArgvFieldMalformed { reason: c }
+            std.optional.Absent =>
               if count(acc.values) == 0 {
                 AttemptSystemUnitArgvFieldMalformed { reason: "start request argv is empty" }
               } else {
@@ -443,11 +354,11 @@ fn attempt_system_unit_argv_field_decode(field: String) -> AttemptSystemUnitArgv
               }
           }
         }
-        JsonNull => AttemptSystemUnitArgvFieldMalformed { reason: "start request argv is not a JSON array" }
-        JsonBool { value: _ } => AttemptSystemUnitArgvFieldMalformed { reason: "start request argv is not a JSON array" }
-        JsonNumber { lexeme: _ } => AttemptSystemUnitArgvFieldMalformed { reason: "start request argv is not a JSON array" }
-        JsonString { value: _ } => AttemptSystemUnitArgvFieldMalformed { reason: "start request argv is not a JSON array" }
-        JsonObject { members: _ } => AttemptSystemUnitArgvFieldMalformed { reason: "start request argv is not a JSON array" }
+        extdeps.languages.json.emit.JsonNull => AttemptSystemUnitArgvFieldMalformed { reason: "start request argv is not a JSON array" }
+        extdeps.languages.json.emit.JsonBool { value: _ } => AttemptSystemUnitArgvFieldMalformed { reason: "start request argv is not a JSON array" }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => AttemptSystemUnitArgvFieldMalformed { reason: "start request argv is not a JSON array" }
+        extdeps.languages.json.emit.JsonString { value: _ } => AttemptSystemUnitArgvFieldMalformed { reason: "start request argv is not a JSON array" }
+        extdeps.languages.json.emit.JsonObject { members: _ } => AttemptSystemUnitArgvFieldMalformed { reason: "start request argv is not a JSON array" }
       }
   }
   }
@@ -459,14 +370,14 @@ type AttemptSystemUnitOrdinalField
 
 fn attempt_system_unit_ordinal_field_decode(line: String?) -> AttemptSystemUnitOrdinalField {
   match line {
-    Absent => AttemptSystemUnitOrdinalFieldOk { ordinal: 0 }
-    Present { value: text } =>
+    std.optional.Absent => AttemptSystemUnitOrdinalFieldOk { ordinal: 0 }
+    std.optional.Present { value: text } =>
       if text == "" {
         AttemptSystemUnitOrdinalFieldOk { ordinal: 0 }
       } else {
         match parse_int(text: text) {
-          Absent => AttemptSystemUnitOrdinalFieldMalformed { reason: "start request resume ordinal is not an integer" }
-          Present { value: n } =>
+          std.optional.Absent => AttemptSystemUnitOrdinalFieldMalformed { reason: "start request resume ordinal is not an integer" }
+          std.optional.Present { value: n } =>
             if n < 0 {
               AttemptSystemUnitOrdinalFieldMalformed { reason: "start request resume ordinal is negative" }
             } else {
@@ -479,16 +390,16 @@ fn attempt_system_unit_ordinal_field_decode(line: String?) -> AttemptSystemUnitO
 
 fn attempt_system_unit_encode_start(verb: AttemptSystemUnitStartVerb, request: AttemptSystemUnitStartRequest) -> AttemptSystemUnitStartEncode {
   match attempt_system_unit_argv_unencodable(argv: request.inner_argv) {
-    Present { value: cause } => AttemptSystemUnitStartUnencodable { cause: cause }
-    Absent =>
-      if !path_segment_is_safe(raw: request.nonce) {
+    std.optional.Present { value: cause } => AttemptSystemUnitStartUnencodable { cause: cause }
+    std.optional.Absent =>
+      if !std.types.path_segment_is_safe(raw: request.nonce) {
         AttemptSystemUnitStartUnencodable { cause: AttemptSystemUnitNonceUnsafe }
       } else {
       let fields = [
         attempt_system_unit_start_verb_wire(verb: verb),
         request.node_id,
         request.attempt_key,
-        to_string(value: kibibyte_count(k: request.granted)),
+        to_string(value: std.measure.kibibyte_count(k: request.granted)),
         attempt_system_unit_argv_field_encode(argv: request.inner_argv),
         request.nonce,
       ]
@@ -507,45 +418,56 @@ type AttemptSystemUnitStartRequestDecode
   | AttemptSystemUnitStartRequestMalformed { reason: String }
   | AttemptSystemUnitStartVerbUnknown { tag: String }
 
-fn attempt_system_unit_start_request_decode(lines: List<String>) -> AttemptSystemUnitStartRequestDecode {
+fn attempt_system_unit_start_request_decode(lines: std.types.List<String>) -> AttemptSystemUnitStartRequestDecode {
   match lines.first() {
-    Absent => AttemptSystemUnitStartRequestMalformed { reason: "pending request is empty" }
-    Present { value: tag } =>
+    std.optional.Absent => AttemptSystemUnitStartRequestMalformed { reason: "pending request is empty" }
+    std.optional.Present { value: tag } =>
       match attempt_system_unit_start_verb_parse(tag: tag) {
         AttemptSystemUnitStartVerbUnrecognized { tag: unknown } => AttemptSystemUnitStartVerbUnknown { tag: unknown }
         AttemptSystemUnitStartVerbParsed { verb } =>
           match lines[7] {
-            Present { value: extra } =>
+            std.optional.Present { value: extra } =>
               if extra != "" {
                 AttemptSystemUnitStartRequestMalformed { reason: "start request carries more than node id, attempt key, grant, argv, nonce and ordinal" }
               } else {
                 attempt_system_unit_start_request_fields(verb: verb, lines: lines)
               }
-            Absent => attempt_system_unit_start_request_fields(verb: verb, lines: lines)
+            std.optional.Absent => attempt_system_unit_start_request_fields(verb: verb, lines: lines)
           }
       }
   }
 }
 
-fn attempt_system_unit_start_request_fields(verb: AttemptSystemUnitStartVerb, lines: List<String>) -> AttemptSystemUnitStartRequestDecode {
+fn attempt_system_unit_start_request_fields(verb: AttemptSystemUnitStartVerb, lines: std.types.List<String>) -> AttemptSystemUnitStartRequestDecode {
   match lines[1] {
-    Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
-    Present { value: node_id } =>
+    std.optional.Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
+    std.optional.Present { value: node_key } => {
+      let subject = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: node_key)
+      match subject {
+        gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key: _ } => AttemptSystemUnitStartRequestMalformed { reason: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: "the start request") }
+        gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key: _ } => AttemptSystemUnitStartRequestMalformed { reason: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: "the start request") }
+        gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity: node_id } => attempt_system_unit_start_request_fields_of(verb: verb, node_id: node_id, lines: lines)
+      }
+    }
+  }
+}
+
+fn attempt_system_unit_start_request_fields_of(verb: AttemptSystemUnitStartVerb, node_id: gunbc.planning.piece.MintedIdentity, lines: std.types.List<String>) -> AttemptSystemUnitStartRequestDecode {
       match lines[2] {
-        Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
-        Present { value: attempt_key } =>
+        std.optional.Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
+        std.optional.Present { value: attempt_key } =>
           match lines[3] {
-            Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
-            Present { value: granted_text } =>
+            std.optional.Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
+            std.optional.Present { value: granted_text } =>
               match parse_int(text: granted_text) {
-                Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request granted kibibyte is not an integer" }
-                Present { value: granted_n } =>
+                std.optional.Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request granted kibibyte is not an integer" }
+                std.optional.Present { value: granted_n } =>
                   match lines[4] {
-                    Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
-                    Present { value: inner_joined } =>
+                    std.optional.Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
+                    std.optional.Present { value: inner_joined } =>
                       match lines[5] {
-                        Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
-                        Present { value: nonce } =>
+                        std.optional.Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
+                        std.optional.Present { value: nonce } =>
                           if nonce == "" {
                             AttemptSystemUnitStartRequestMalformed { reason: "start request nonce is empty" }
                           } else {
@@ -562,7 +484,7 @@ fn attempt_system_unit_start_request_fields(verb: AttemptSystemUnitStartVerb, li
                                         node_id: node_id,
                                         attempt_key: attempt_key,
                                         ordinal: ordinal,
-                                        granted: kibibyte(count: granted_n),
+                                        granted: std.measure.kibibyte(count: granted_n),
                                         inner_argv: words,
                                         nonce: nonce,
                                       },
@@ -575,48 +497,47 @@ fn attempt_system_unit_start_request_fields(verb: AttemptSystemUnitStartVerb, li
               }
           }
       }
-  }
 }
 
-fn attempt_system_unit_launch_named_argument(instance_root: String) -> NamedArgumentAdmission {
+fn attempt_system_unit_launch_named_argument(instance_root: String) -> gunbc.cli_invoke.NamedArgumentAdmission {
   if string_contains(s: instance_root, pattern: "=") {
-    NamedArgumentNameHoldsSeparator { name: "instance_root" }
+    gunbc.cli_invoke.NamedArgumentNameHoldsSeparator { name: "instance_root" }
   } else {
-    admit_named_argument(name: "instance_root", value: instance_root)
+    gunbc.cli_invoke.admit_named_argument(name: "instance_root", value: instance_root)
   }
 }
 
 type AttemptSystemUnitLaunchArgv
-  = AttemptSystemUnitLaunchArgvReady { argv: List<String> }
-  | AttemptSystemUnitLaunchArgvRefused { cause: NamedArgumentAdmission }
+  = AttemptSystemUnitLaunchArgvReady { argv: std.types.List<String> }
+  | AttemptSystemUnitLaunchArgvRefused { cause: gunbc.cli_invoke.NamedArgumentAdmission }
 
-fn attempt_system_unit_launch_argv_refused_detail(cause: NamedArgumentAdmission) -> String {
+fn attempt_system_unit_launch_argv_refused_detail(cause: gunbc.cli_invoke.NamedArgumentAdmission) -> String {
   match cause {
-    NamedArgumentAdmitted { argument: _ } => "instance_root named argument was admitted"
-    NamedArgumentNameEmpty => "instance_root named argument name is empty"
-    NamedArgumentNameHoldsSeparator { name } =>
+    gunbc.cli_invoke.NamedArgumentAdmitted { argument: _ } => "instance_root named argument was admitted"
+    gunbc.cli_invoke.NamedArgumentNameEmpty => "instance_root named argument name is empty"
+    gunbc.cli_invoke.NamedArgumentNameHoldsSeparator { name } =>
       join(["instance_root named argument holds the separator: ", name], "")
   }
 }
 
-fn attempt_system_unit_launch_gunbc_argv_at(instance: HostDashboardInstance, revision: ReleaseRevisionBinding) -> AttemptSystemUnitLaunchArgv {
+fn attempt_system_unit_launch_gunbc_argv_at(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> AttemptSystemUnitLaunchArgv {
   let dir = attempt_system_unit_launcher_dir(instance: instance, revision: revision)
   match attempt_system_unit_launch_named_argument(instance_root: instance.instance_root as String) {
-    NamedArgumentNameEmpty => AttemptSystemUnitLaunchArgvRefused { cause: NamedArgumentNameEmpty }
-    NamedArgumentNameHoldsSeparator { name } =>
-      AttemptSystemUnitLaunchArgvRefused { cause: NamedArgumentNameHoldsSeparator { name: name } }
-    NamedArgumentAdmitted { argument: arg } =>
+    gunbc.cli_invoke.NamedArgumentNameEmpty => AttemptSystemUnitLaunchArgvRefused { cause: gunbc.cli_invoke.NamedArgumentNameEmpty }
+    gunbc.cli_invoke.NamedArgumentNameHoldsSeparator { name } =>
+      AttemptSystemUnitLaunchArgvRefused { cause: gunbc.cli_invoke.NamedArgumentNameHoldsSeparator { name: name } }
+    gunbc.cli_invoke.NamedArgumentAdmitted { argument: arg } =>
       AttemptSystemUnitLaunchArgvReady {
         argv: map(
           concat(
-            gunbc_entry_run_argv(
-              workspace_root: dir as NonEmptyStr,
-              binary: join([dir, "/", gunbc_release_bin_name], "") as NonEmptyStr,
-              source_roots: map(release_locus_tree_subdirs, sub => join([dir, "/", sub], "") as NonEmptyStr),
-              entry: join([dir, "/", attempt_system_unit_launch_entry], "") as NonEmptyStr,
-              function: attempt_system_unit_launch_function as NonEmptyStr,
+            gunbc.executor_privileged_operation.gunbc_entry_run_argv(
+              workspace_root: dir as std.types.NonEmptyStr,
+              binary: join([dir, "/", gunbc.ci.ci_release_bins.gunbc_release_bin_name], "") as std.types.NonEmptyStr,
+              source_roots: map(gunbc.live_deploy.release_locus.release_locus_tree_subdirs, sub => join([dir, "/", sub], "") as std.types.NonEmptyStr),
+              entry: join([dir, "/", attempt_system_unit_launch_entry], "") as std.types.NonEmptyStr,
+              function: attempt_system_unit_launch_function as std.types.NonEmptyStr,
             ),
-            ["--arg" as NonEmptyStr, join([arg.name, "=", arg.value], "") as NonEmptyStr],
+            ["--arg" as std.types.NonEmptyStr, join([arg.name, "=", arg.value], "") as std.types.NonEmptyStr],
           ),
           w => w as String,
         ),
@@ -651,26 +572,26 @@ type AttemptSystemUnitHarnessStart
   | AttemptSystemUnitHarnessPending { entry: String }
 
 fn attempt_system_unit_rename_exact(source: String, destination: String) -> Bool {
-  shell.Move.NoReplaceDirectory(source: source as FilePath, destination: destination as FilePath).success
+  extdeps.shell.shell.Move.NoReplaceDirectory(source: source as std.types.FilePath, destination: destination as std.types.FilePath).success
 }
 
-fn attempt_system_unit_enqueue_request(instance_root: String, node_id: String, attempt_key: String, ordinal: Int, body: String) -> AttemptSystemUnitEnqueue {
-  if !path_segment_is_safe(raw: node_id) || !path_segment_is_safe(raw: attempt_key) {
+fn attempt_system_unit_enqueue_request(instance_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int, body: String) -> AttemptSystemUnitEnqueue {
+  if !std.types.path_segment_is_safe(raw: node_id) || !std.types.path_segment_is_safe(raw: attempt_key) {
     AttemptSystemUnitEnqueueRefused { detail: "node id or attempt key is not one safe path segment" }
   } else {
     let entry = attempt_system_unit_request_entry_name(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)
     let staging = attempt_system_unit_staging_path(instance_root: instance_root, entry: entry)
-    match spool_entry_key_of_name(kind: SpoolAttemptUnit, name: entry) {
-     SpoolKeyRefused { detail: d } => AttemptSystemUnitEnqueueRefused { detail: join(["request entry name is not a spool entry key of the attempt-unit spool: ", d], "") }
-     SpoolKeyMinted { key: request_key } =>
-    match spool_entry_path(store: spool_open(kind: SpoolAttemptUnit, instance_root: instance_root), role: RolePending, key: request_key) {
-     SpoolEntryRoleUndeclared { role: _ } => AttemptSystemUnitEnqueueRefused { detail: "the attempt-unit spool declares no pending directory" }
-     SpoolEntryKindRefused { detail: d } => AttemptSystemUnitEnqueueRefused { detail: d }
-     SpoolEntryPathReady { path: dest } =>
-    if !shell.Mkdir.NewOwnerOnly(path: staging as FilePath).success {
+    match gunbc.spool_queue.spool_entry_key_of_name(kind: gunbc.spool_queue.SpoolAttemptUnit, name: entry) {
+     gunbc.spool_queue.SpoolKeyRefused { detail: d } => AttemptSystemUnitEnqueueRefused { detail: join(["request entry name is not a spool entry key of the attempt-unit spool: ", d], "") }
+     gunbc.spool_queue.SpoolKeyMinted { key: request_key } =>
+    match gunbc.spool_queue.spool_entry_path(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: instance_root), role: gunbc.spool_queue.RolePending, key: request_key) {
+     gunbc.spool_queue.SpoolEntryRoleUndeclared { role: _ } => AttemptSystemUnitEnqueueRefused { detail: "the attempt-unit spool declares no pending directory" }
+     gunbc.spool_queue.SpoolEntryKindRefused { detail: d } => AttemptSystemUnitEnqueueRefused { detail: d }
+     gunbc.spool_queue.SpoolEntryPathReady { path: dest } =>
+    if !extdeps.shell.shell.Mkdir.NewOwnerOnly(path: staging as std.types.FilePath).success {
       AttemptSystemUnitEnqueueRefused { detail: join(["could not create-only the staging directory ", staging], "") }
     } else {
-      let wrote = Filesystem.Write(path: attempt_system_unit_request_body_path(dir: staging), content: body)
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: attempt_system_unit_request_body_path(dir: staging), content: body)
       if !wrote.success {
         AttemptSystemUnitEnqueueRefused { detail: join(["could not write the staged request body at ", staging], "") }
       } else if attempt_system_unit_rename_exact(source: staging, destination: dest) {
@@ -719,32 +640,32 @@ type AttemptSystemUnitClaimedBody
   = AttemptSystemUnitClaimedBodyRead { content: String }
   | AttemptSystemUnitClaimedBodyRefused { reason: String }
 
-fn attempt_system_unit_admit_body_kind(kind: StatFileKind) -> AttemptSystemUnitBodyAdmission {
+fn attempt_system_unit_admit_body_kind(kind: extdeps.tools.stat.StatFileKind) -> AttemptSystemUnitBodyAdmission {
   match kind {
-    RegularFileKind => AttemptSystemUnitBodyRegular
-    SymbolicLinkKind => AttemptSystemUnitBodyRefused { reason: "claimed request body is a symlink" }
-    FifoKind => AttemptSystemUnitBodyRefused { reason: "claimed request body is a fifo" }
-    DirectoryKind => AttemptSystemUnitBodyRefused { reason: "claimed request body is a directory" }
-    SocketKind => AttemptSystemUnitBodyRefused { reason: "claimed request body is a socket" }
-    CharacterDeviceKind => AttemptSystemUnitBodyRefused { reason: "claimed request body is a character device" }
-    BlockDeviceKind => AttemptSystemUnitBodyRefused { reason: "claimed request body is a block device" }
-    UnknownKind { word } => AttemptSystemUnitBodyRefused { reason: join(["claimed request body has unrecognized file type ", word], "") }
+    extdeps.tools.stat.RegularFileKind => AttemptSystemUnitBodyRegular
+    extdeps.tools.stat.SymbolicLinkKind => AttemptSystemUnitBodyRefused { reason: "claimed request body is a symlink" }
+    extdeps.tools.stat.FifoKind => AttemptSystemUnitBodyRefused { reason: "claimed request body is a fifo" }
+    extdeps.tools.stat.DirectoryKind => AttemptSystemUnitBodyRefused { reason: "claimed request body is a directory" }
+    extdeps.tools.stat.SocketKind => AttemptSystemUnitBodyRefused { reason: "claimed request body is a socket" }
+    extdeps.tools.stat.CharacterDeviceKind => AttemptSystemUnitBodyRefused { reason: "claimed request body is a character device" }
+    extdeps.tools.stat.BlockDeviceKind => AttemptSystemUnitBodyRefused { reason: "claimed request body is a block device" }
+    extdeps.tools.stat.UnknownKind { word } => AttemptSystemUnitBodyRefused { reason: join(["claimed request body has unrecognized file type ", word], "") }
   }
 }
 
 fn attempt_system_unit_admit_body_path(path: String) -> AttemptSystemUnitBodyAdmission {
-  let t = stat.File.FileType(path: path)
-  match stat_file_type_reading(success: t.success, output: t.file_type) {
-    StatFileTypeUnanswered { cause } =>
+  let t = extdeps.tools.stat.stat.File.FileType(path: path)
+  match extdeps.tools.stat.stat_file_type_reading(success: t.success, output: t.file_type) {
+    extdeps.tools.stat.StatFileTypeUnanswered { cause } =>
       AttemptSystemUnitBodyRefused { reason: join(["claimed request body stat was unreadable: ", cause], "") }
-    StatFileTypeRead { kind } => attempt_system_unit_admit_body_kind(kind: kind)
+    extdeps.tools.stat.StatFileTypeRead { kind } => attempt_system_unit_admit_body_kind(kind: kind)
   }
 }
 
-fn attempt_system_unit_claimed_body_from_outcome(outcome: FilesystemReadOutcome) -> AttemptSystemUnitClaimedBody {
+fn attempt_system_unit_claimed_body_from_outcome(outcome: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> AttemptSystemUnitClaimedBody {
   match outcome {
-    FilesystemReadSucceeded { content } => AttemptSystemUnitClaimedBodyRead { content: content }
-    FilesystemReadRefused { error } =>
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => AttemptSystemUnitClaimedBodyRead { content: content }
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
       AttemptSystemUnitClaimedBodyRefused { reason: join(["claimed request body unreadable: ", error], "") }
   }
 }
@@ -753,51 +674,51 @@ fn attempt_system_unit_read_claimed_body(path: String) -> AttemptSystemUnitClaim
   match attempt_system_unit_admit_body_path(path: path) {
     AttemptSystemUnitBodyRefused { reason } => AttemptSystemUnitClaimedBodyRefused { reason: reason }
     AttemptSystemUnitBodyRegular => {
-      let read = Filesystem.Read(path: path)
-      attempt_system_unit_claimed_body_from_outcome(outcome: filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+      attempt_system_unit_claimed_body_from_outcome(outcome: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
     }
   }
 }
 
 fn attempt_system_unit_claimed_kind_is_symlink(path: String) -> Bool {
-  let t = stat.File.FileType(path: path)
-  match stat_file_type_reading(success: t.success, output: t.file_type) {
-    StatFileTypeUnanswered { cause: _ } => false
-    StatFileTypeRead { kind: SymbolicLinkKind } => true
-    StatFileTypeRead { kind: _ } => false
+  let t = extdeps.tools.stat.stat.File.FileType(path: path)
+  match extdeps.tools.stat.stat_file_type_reading(success: t.success, output: t.file_type) {
+    extdeps.tools.stat.StatFileTypeUnanswered { cause: _ } => false
+    extdeps.tools.stat.StatFileTypeRead { kind: extdeps.tools.stat.SymbolicLinkKind } => true
+    extdeps.tools.stat.StatFileTypeRead { kind: _ } => false
   }
 }
 
 fn attempt_system_unit_claimed_kind_is_directory(path: String) -> Bool {
-  let t = stat.File.FileType(path: path)
-  match stat_file_type_reading(success: t.success, output: t.file_type) {
-    StatFileTypeUnanswered { cause: _ } => false
-    StatFileTypeRead { kind: DirectoryKind } => true
-    StatFileTypeRead { kind: _ } => false
+  let t = extdeps.tools.stat.stat.File.FileType(path: path)
+  match extdeps.tools.stat.stat_file_type_reading(success: t.success, output: t.file_type) {
+    extdeps.tools.stat.StatFileTypeUnanswered { cause: _ } => false
+    extdeps.tools.stat.StatFileTypeRead { kind: extdeps.tools.stat.DirectoryKind } => true
+    extdeps.tools.stat.StatFileTypeRead { kind: _ } => false
   }
 }
 
 fn attempt_system_unit_claim_entry(instance_root: String, entry: String) -> AttemptSystemUnitClaim {
-  let store = spool_open(kind: SpoolAttemptUnit, instance_root: instance_root)
-  match spool_entry_key_of_name(kind: SpoolAttemptUnit, name: entry) {
-    SpoolKeyRefused { detail: _ } => AttemptSystemUnitClaimUnmovable { entry: entry, cause: "request entry name is not a spool entry key of the attempt-unit spool" }
-    SpoolKeyMinted { key } =>
-      match spool_queue_claim(store: store, key: key) {
-        SpoolClaimLost => AttemptSystemUnitAlreadyClaimed { entry: entry }
-        SpoolClaimAbsentEntry => AttemptSystemUnitAlreadyClaimed { entry: entry }
-        SpoolClaimNotDone { assessment: _ } => AttemptSystemUnitClaimUnmovable { entry: entry, cause: "the spool does not admit a claim of this entry from its observed state" }
-        SpoolClaimUnmovable { from: _, into: _, cause: c } => AttemptSystemUnitClaimUnmovable { entry: entry, cause: c }
-        SpoolClaimWon { from: _, into: _ } => attempt_system_unit_claimed_entry(store: store, key: key, entry: entry)
-        SpoolClaimWonUnrecorded { from: _, into: _, cause: _ } => attempt_system_unit_claimed_entry(store: store, key: key, entry: entry)
+  let store = gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: instance_root)
+  match gunbc.spool_queue.spool_entry_key_of_name(kind: gunbc.spool_queue.SpoolAttemptUnit, name: entry) {
+    gunbc.spool_queue.SpoolKeyRefused { detail: _ } => AttemptSystemUnitClaimUnmovable { entry: entry, cause: "request entry name is not a spool entry key of the attempt-unit spool" }
+    gunbc.spool_queue.SpoolKeyMinted { key } =>
+      match gunbc.spool_queue.spool_queue_claim(store: store, key: key) {
+        gunbc.spool_queue.SpoolClaimLost => AttemptSystemUnitAlreadyClaimed { entry: entry }
+        gunbc.spool_queue.SpoolClaimAbsentEntry => AttemptSystemUnitAlreadyClaimed { entry: entry }
+        gunbc.spool_queue.SpoolClaimNotDone { assessment: _ } => AttemptSystemUnitClaimUnmovable { entry: entry, cause: "the spool does not admit a claim of this entry from its observed state" }
+        gunbc.spool_queue.SpoolClaimUnmovable { from: _, into: _, cause: c } => AttemptSystemUnitClaimUnmovable { entry: entry, cause: c }
+        gunbc.spool_queue.SpoolClaimWon { from: _, into: _ } => attempt_system_unit_claimed_entry(store: store, key: key, entry: entry)
+        gunbc.spool_queue.SpoolClaimWonUnrecorded { from: _, into: _, cause: _ } => attempt_system_unit_claimed_entry(store: store, key: key, entry: entry)
       }
   }
 }
 
-fn attempt_system_unit_claimed_entry(store: SpoolStore, key: SpoolEntryKey, entry: String) -> AttemptSystemUnitClaim {
-  match spool_entry_path(store: store, role: RoleClaimed, key: key) {
-    SpoolEntryRoleUndeclared { role: _ } => AttemptSystemUnitClaimRefused { entry: entry, reason: "the attempt-unit spool declares no claimed directory" }
-    SpoolEntryKindRefused { detail: d } => AttemptSystemUnitClaimRefused { entry: entry, reason: d }
-    SpoolEntryPathReady { path: dest } =>
+fn attempt_system_unit_claimed_entry(store: gunbc.spool_queue.SpoolStore, key: gunbc.spool_queue.SpoolEntryKey, entry: String) -> AttemptSystemUnitClaim {
+  match gunbc.spool_queue.spool_entry_path(store: store, role: gunbc.spool_queue.RoleClaimed, key: key) {
+    gunbc.spool_queue.SpoolEntryRoleUndeclared { role: _ } => AttemptSystemUnitClaimRefused { entry: entry, reason: "the attempt-unit spool declares no claimed directory" }
+    gunbc.spool_queue.SpoolEntryKindRefused { detail: d } => AttemptSystemUnitClaimRefused { entry: entry, reason: d }
+    gunbc.spool_queue.SpoolEntryPathReady { path: dest } =>
       if attempt_system_unit_claimed_kind_is_symlink(path: dest) {
         AttemptSystemUnitClaimSymlink { entry: entry }
       } else if !attempt_system_unit_claimed_kind_is_directory(path: dest) {
@@ -822,7 +743,7 @@ fn attempt_system_unit_encode_verdict(answer: AttemptSystemUnitAnswer) -> String
 }
 
 fn attempt_system_unit_write_answer(instance_root: String, entry: String, body: String, answer: AttemptSystemUnitAnswer) -> Bool {
-  Filesystem.WriteCreateNew(
+  extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(
     path: attempt_system_unit_answer_path(instance_root: instance_root, entry: entry),
     content: attempt_system_unit_encode_answer(body: body, answer: answer),
   ).success
@@ -831,11 +752,11 @@ fn attempt_system_unit_write_answer(instance_root: String, entry: String, body: 
 fn attempt_system_unit_decode_answer(content: String, request_body: String) -> AttemptSystemUnitAnswerRead {
   let parts = split(s: content, delimiter: attempt_system_unit_answer_body_separator)
   match parts[1] {
-    Absent => AttemptSystemUnitAnswerUnreadable { detail: "answer carries no request body echo" }
-    Present { value: verdict } =>
+    std.optional.Absent => AttemptSystemUnitAnswerUnreadable { detail: "answer carries no request body echo" }
+    std.optional.Present { value: verdict } =>
       match parts.first() {
-        Absent => AttemptSystemUnitAnswerUnreadable { detail: "answer is empty" }
-        Present { value: echoed } =>
+        std.optional.Absent => AttemptSystemUnitAnswerUnreadable { detail: "answer is empty" }
+        std.optional.Present { value: echoed } =>
           if echoed != request_body {
             AttemptSystemUnitAnswerMissing
           } else {
@@ -848,14 +769,14 @@ fn attempt_system_unit_decode_answer(content: String, request_body: String) -> A
 fn attempt_system_unit_decode_verdict(content: String) -> AttemptSystemUnitAnswerRead {
   let lines = split(s: content, delimiter: "\n")
   match lines.first() {
-    Absent => AttemptSystemUnitAnswerUnreadable { detail: "answer is empty" }
-    Present { value: tag } =>
+    std.optional.Absent => AttemptSystemUnitAnswerUnreadable { detail: "answer is empty" }
+    std.optional.Present { value: tag } =>
       if tag == "started" {
         AttemptSystemUnitAnswerFound { answer: AttemptSystemUnitStarted }
       } else if tag == "refused" {
         match lines[1] {
-          Absent => AttemptSystemUnitAnswerFound { answer: AttemptSystemUnitRefusedAnswer { reason: "refused without a cause" } }
-          Present { value: reason } => AttemptSystemUnitAnswerFound { answer: AttemptSystemUnitRefusedAnswer { reason: reason } }
+          std.optional.Absent => AttemptSystemUnitAnswerFound { answer: AttemptSystemUnitRefusedAnswer { reason: "refused without a cause" } }
+          std.optional.Present { value: reason } => AttemptSystemUnitAnswerFound { answer: AttemptSystemUnitRefusedAnswer { reason: reason } }
         }
       } else {
         AttemptSystemUnitAnswerUnreadable { detail: join(["answer verb is not started or refused: ", tag], "") }
@@ -863,21 +784,21 @@ fn attempt_system_unit_decode_verdict(content: String) -> AttemptSystemUnitAnswe
   }
 }
 
-fn attempt_system_unit_answer_from_exact(exact: FilesystemExactRead, request_body: String) -> AttemptSystemUnitAnswerRead {
+fn attempt_system_unit_answer_from_exact(exact: extdeps.filesystem.filesystem_io.FilesystemExactRead, request_body: String) -> AttemptSystemUnitAnswerRead {
   match exact {
-    FilesystemExactPathAbsent { path: _ } => AttemptSystemUnitAnswerMissing
-    FilesystemExactPathUnreadable { path: _, kind: _, error } => AttemptSystemUnitAnswerUnreadable { detail: error }
-    FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => AttemptSystemUnitAnswerUnreadable { detail: error }
-    FilesystemExactPathRead { path: _, content } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => AttemptSystemUnitAnswerMissing
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => AttemptSystemUnitAnswerUnreadable { detail: error }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => AttemptSystemUnitAnswerUnreadable { detail: error }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } =>
       attempt_system_unit_decode_answer(content: content, request_body: request_body)
   }
 }
 
 fn attempt_system_unit_read_answer(instance_root: String, entry: String, request_body: String) -> AttemptSystemUnitAnswerRead {
   let path = attempt_system_unit_answer_path(instance_root: instance_root, entry: entry)
-  let read = Filesystem.Read(path: path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   attempt_system_unit_answer_from_exact(
-    exact: filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind),
+    exact: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind),
     request_body: request_body,
   )
 }
@@ -897,83 +818,83 @@ fn attempt_system_unit_harness_start_from_observation(
 }
 
 type AttemptSystemUnitRequestListing
-  = AttemptSystemUnitRequestNames { names: List<String> }
+  = AttemptSystemUnitRequestNames { names: std.types.List<String> }
   | AttemptSystemUnitRequestListRefused { reason: String }
 
 fn attempt_system_unit_list_request_entries(instance_root: String) -> AttemptSystemUnitRequestListing {
-  match spool_queue_list(store: spool_open(kind: SpoolAttemptUnit, instance_root: instance_root), role: RolePending) {
-    SpoolListed { names } => AttemptSystemUnitRequestNames { names: names }
-    SpoolListingUnreadable { reason } => AttemptSystemUnitRequestListRefused { reason: reason }
+  match gunbc.spool_queue.spool_queue_list(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: instance_root), role: gunbc.spool_queue.RolePending) {
+    gunbc.spool_queue.SpoolListed { names } => AttemptSystemUnitRequestNames { names: names }
+    gunbc.spool_queue.SpoolListingUnreadable { reason } => AttemptSystemUnitRequestListRefused { reason: reason }
   }
 }
 
-fn attempt_system_unit_instance_for_root(instance_root: String) -> HostDashboardInstance? {
-  match dashboard_instance_for_instance_root(instance_root: instance_root) {
-    DashboardInstanceForInstanceRoot { instance } => Present { value: instance }
-    DashboardInstanceInstanceRootUnknown { instance_root: _ } => none
+fn attempt_system_unit_instance_for_root(instance_root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance? {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_instance_root(instance_root: instance_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForInstanceRoot { instance } => std.optional.Present { value: instance }
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceInstanceRootUnknown { instance_root: _ } => none
   }
 }
 
-fn attempt_system_unit_in_flight_caps() -> List<InFlightAttemptCap> {
-  let listed = systemd.Systemctl.ListUnits(pattern: "gunbc-attempt-*.service" as NonEmptyStr, unit_type: "service", state: "active,activating,deactivating,reloading")
+fn attempt_system_unit_in_flight_caps() -> std.types.List<gunbc.roadmap.attempt_worker_byte_admission.InFlightAttemptCap> {
+  let listed = extdeps.systemd.systemctl.systemd.Systemctl.ListUnits(pattern: "gunbc-attempt-*.service" as std.types.NonEmptyStr, unit_type: "service", state: "active,activating,deactivating,reloading")
   if !listed.success {
-    [InFlightCapUnknown { unit: "gunbc-attempt-*.service", observed: "systemctl list-units failed" }]
+    [gunbc.roadmap.attempt_worker_byte_admission.InFlightCapUnknown { unit: "gunbc-attempt-*.service", observed: "systemctl list-units failed" }]
   } else {
     map(
       filter(map(split(s: listed.stdout, delimiter: "\n"), l => first_field(line: l)), u => u != ""),
-      u => in_flight_cap_of_reading(unit: u, reading: systemd.Systemctl.ShowProperty(unit: u as NonEmptyStr, property: "MemoryMax" as NonEmptyStr).value),
+      u => gunbc.roadmap.attempt_worker_byte_admission.in_flight_cap_of_reading(unit: u, reading: extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: u as std.types.NonEmptyStr, property: "MemoryMax" as std.types.NonEmptyStr).value),
     )
   }
 }
 
 fn first_field(line: String) -> String {
-  match split(s: trim(line), delimiter: " ").first() {
-    Present { value: f } => f
-    Absent => ""
+  match split(s: std.algebra.trim(line), delimiter: " ").first() {
+    std.optional.Present { value: f } => f
+    std.optional.Absent => ""
   }
 }
 
-fn attempt_system_unit_byte_admission(instance: HostDashboardInstance) -> AttemptByteAdmission {
-  attempt_worker_byte_admission(in_flight: attempt_system_unit_in_flight_caps(), candidate: instance.dispatch_worker_memory_max)
+fn attempt_system_unit_byte_admission(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.attempt_worker_byte_admission.AttemptByteAdmission {
+  gunbc.roadmap.attempt_worker_byte_admission.attempt_worker_byte_admission(in_flight: attempt_system_unit_in_flight_caps(), candidate: instance.dispatch_worker_memory_max)
 }
 
-fn attempt_system_unit_byte_bound_waits(instance: HostDashboardInstance?) -> Bool {
+fn attempt_system_unit_byte_bound_waits(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance?) -> Bool {
   match instance {
-    Absent => false
-    Present { value: inst } =>
+    std.optional.Absent => false
+    std.optional.Present { value: inst } =>
       match attempt_system_unit_byte_admission(instance: inst) {
-        AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } => true
-        AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } => false
-        AttemptByteRefused { reason: _ } => false
+        gunbc.roadmap.attempt_worker_byte_admission.AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } => true
+        gunbc.roadmap.attempt_worker_byte_admission.AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } => false
+        gunbc.roadmap.attempt_worker_byte_admission.AttemptByteRefused { reason: _ } => false
       }
   }
 }
 
 fn attempt_system_unit_cli_start(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   verb: AttemptSystemUnitStartVerb,
   request: AttemptSystemUnitStartRequest,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match attempt_system_unit_start_facts_for_request(instance: instance, request: request) {
-    AttemptSystemUnitStartUnderivable { reason: why } => exit_failure(reason: why)
+    AttemptSystemUnitStartUnderivable { reason: why } => std.process.exit_failure(reason: why)
     AttemptSystemUnitStartDerived { facts } =>
       match attempt_system_unit_start_admitted(instance: instance, facts: facts) {
-        AttemptSystemUnitRefused { reason: why } => exit_failure(reason: why)
+        AttemptSystemUnitRefused { reason: why } => std.process.exit_failure(reason: why)
         AttemptSystemUnitAdmitted { unit: unit, facts: admitted } =>
           match attempt_system_unit_byte_admission(instance: instance) {
-            AttemptByteRefused { reason: why } => exit_failure(reason: why)
-            AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } =>
-              exit_failure(reason: "the attempt-worker slice byte bound filled between the drain's check and this start; the request is refused, not launched")
-            AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } =>
+            gunbc.roadmap.attempt_worker_byte_admission.AttemptByteRefused { reason: why } => std.process.exit_failure(reason: why)
+            gunbc.roadmap.attempt_worker_byte_admission.AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } =>
+              std.process.exit_failure(reason: "the attempt-worker slice byte bound filled between the drain's check and this start; the request is refused, not launched")
+            gunbc.roadmap.attempt_worker_byte_admission.AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } =>
               attempt_system_unit_run_admitted_start(instance: instance, facts: admitted, unit: unit, verb: verb)
           }
       }
   }
 }
 
-fn attempt_system_unit_plan_from_facts(facts: AttemptSystemUnitStartFacts, unit: NonEmptyStr) -> DispatchWorkerUnitPlan {
-  DispatchWorkerUnitPlan {
-    systemd_run_program: "/usr/bin/systemd-run" as FilePath,
+fn attempt_system_unit_plan_from_facts(facts: AttemptSystemUnitStartFacts, unit: std.types.NonEmptyStr) -> gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan {
+  gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan {
+    systemd_run_program: "/usr/bin/systemd-run" as std.types.FilePath,
     unit: unit,
     node_id: facts.node_id,
     attempt_key: facts.attempt_key,
@@ -986,34 +907,124 @@ fn attempt_system_unit_plan_from_facts(facts: AttemptSystemUnitStartFacts, unit:
   }
 }
 
-fn attempt_system_unit_run_ready(command: ArgvCommand) -> ProcessExit {
-  if systemd.SystemdRun.RunTransient(command_argv: systemd_run_command_argument_words(command: command)).success {
-    ExitSuccess
+fn attempt_system_unit_run_ready(command: extdeps.exec.command.ArgvCommand) -> std.process.ProcessExit {
+  if extdeps.systemd.systemd_run.systemd.SystemdRun.RunTransient(command_argv: extdeps.systemd.systemd_run.systemd_run_command_argument_words(command: command)).success {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "systemd-run system transient refused")
+    std.process.exit_failure(reason: "systemd-run system transient refused")
+  }
+}
+
+type AttemptWorkerProgram
+  = AttemptWorkerProgramReady { plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan }
+  | AttemptWorkerProgramRefused { reason: String }
+
+fn attempt_worker_uses_lab_snapshot(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> Bool {
+  instance.instance_id == gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id &&
+    any(plan.inner_argv, word => word == gunbc.roadmap.roadmap_dispatch_actuator.gunbc_harness_worker_function || word == gunbc.roadmap.roadmap_dispatch_actuator.gunbc_harness_worker_resume_function)
+}
+
+fn attempt_worker_argument(argv: std.types.List<String>, name: String) -> String {
+  let prefix = concat(name, "=")
+  match filter(argv, w => starts_with(s: w, prefix: prefix)).first() {
+    std.optional.Present { value: w } => substring(s: w, start: string_length(s: prefix), end: string_length(s: w))
+    std.optional.Absent => ""
+  }
+}
+
+fn attempt_worker_harness_argv(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan, ordinal: Int,
+  program: String, root: String,
+) -> std.types.List<String> {
+  gunbc.roadmap.roadmap_dispatch_actuator.dispatch_harness_worker_argv_for_attempt(
+    instance: instance, node_id: plan.node_id, attempt_key: plan.attempt_key,
+    run: if ordinal == 0 { gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst } else { gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: ordinal } },
+    gunbc_program: program, repo_root: root, worktree_path: plan.attempt_worktree,
+    brief: attempt_worker_argument(argv: plan.inner_argv, name: "brief"),
+    alignment_chain_fingerprint: attempt_worker_argument(argv: plan.inner_argv, name: "alignment_chain_fingerprint"),
+    supervision_prompt: attempt_worker_argument(argv: plan.inner_argv, name: "supervision_prompt"),
+  )
+}
+
+fn attempt_worker_pin_program(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan, directory: String, receipt: String,
+) -> AttemptWorkerProgram {
+  match gunbc.live_deploy.release_locus.release_locus_parse_receipt(body: receipt) {
+    gunbc.live_deploy.release_locus.ReceiptParseRefused { cause } => AttemptWorkerProgramRefused { reason: cause as String }
+    gunbc.live_deploy.release_locus.ReceiptParseAdmitted { revision, installed_digest: _, metadata_digest: _ } =>
+      if !gunbc.roadmap.dispatch_worker_unit_confinement.attempt_worker_helper_path(instance: instance, directory: directory) || (revision as String) != std.filesystem.path_basename(path: directory) {
+        AttemptWorkerProgramRefused { reason: "the worker requires the lab drain's own receipted helper revision" }
+      } else {
+        match gunbc.roadmap.roadmap_session_placement.session_reference_ordinal(reference: plan.unit as String, node_id: plan.node_id, attempt_key: plan.attempt_key) {
+          std.optional.Absent => AttemptWorkerProgramRefused { reason: "the worker unit does not identify this attempt" }
+          std.optional.Present { value: ordinal } =>
+            if plan.inner_argv != attempt_worker_harness_argv(
+              instance: instance, plan: plan, ordinal: ordinal, program: instance.serve_binary as String, root: instance.repo_root as String,
+            ) {
+              AttemptWorkerProgramRefused { reason: "the harness worker request differs from this attempt's declared invocation" }
+            } else {
+              AttemptWorkerProgramReady { plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan {
+                systemd_run_program: plan.systemd_run_program, unit: plan.unit,
+                node_id: plan.node_id, attempt_key: plan.attempt_key,
+                working_directory: directory, attempt_worktree: plan.attempt_worktree,
+                stdout_path: plan.stdout_path, stderr_path: plan.stderr_path, exit_hook: plan.exit_hook,
+                inner_argv: attempt_worker_harness_argv(
+                  instance: instance, plan: plan, ordinal: ordinal, program: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_helper_binary(directory: directory), root: directory,
+                ),
+              } }
+            }
+        }
+      }
+  }
+}
+
+fn attempt_worker_program(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> AttemptWorkerProgram {
+  if !attempt_worker_uses_lab_snapshot(instance: instance, plan: plan) {
+    AttemptWorkerProgramReady { plan: plan }
+  } else {
+    match extdeps.shell.shell.Env.Get(name: gunbc.cli_run_workspace_root_scaffold.gunbc_workspace_root_env_name as std.types.NonEmptyStr).value {
+      std.optional.Absent => AttemptWorkerProgramRefused { reason: "the lab drain has no helper workspace" }
+      std.optional.Present { value: directory } =>
+        if !gunbc.roadmap.dispatch_worker_unit_confinement.attempt_worker_helper_path(instance: instance, directory: directory) {
+          AttemptWorkerProgramRefused { reason: "the lab drain's workspace is outside its versioned helper directory" }
+        } else {
+          let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([directory, "/", gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_name], ""))
+          if !receipt.success {
+            AttemptWorkerProgramRefused { reason: "the lab drain's tree receipt is unreadable" }
+          } else {
+            match attempt_worker_pin_program(instance: instance, plan: plan, directory: directory, receipt: receipt.content) {
+              AttemptWorkerProgramRefused { reason } => AttemptWorkerProgramRefused { reason: reason }
+              AttemptWorkerProgramReady { plan: pinned } =>
+                match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_for_plan(instance: instance, plan: pinned) {
+                  gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerTraversalAdmitted => AttemptWorkerProgramReady { plan: pinned }
+                  blocked => AttemptWorkerProgramRefused { reason: gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_wire(reach: blocked) }
+                }
+            }
+          }
+        }
+    }
   }
 }
 
 fn attempt_system_unit_run_admitted_start(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   facts: AttemptSystemUnitStartFacts,
-  unit: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
   verb: AttemptSystemUnitStartVerb,
-) -> ProcessExit {
-  let plan = attempt_system_unit_plan_from_facts(facts: facts, unit: unit)
+) -> std.process.ProcessExit {
   let wait = match verb {
     StartDetached => false
     StartAndWait => true
   }
-  match attempt_system_unit_systemd_run_command_of(
-    unit: plan.unit,
-    properties: attempt_system_unit_properties(instance: instance, plan: plan, granted: facts.granted, user: facts.user),
-    environment: attempt_system_unit_worker_environment(instance: instance, plan: plan),
-    command_argv: plan.inner_argv,
-    wait: wait,
-  ) {
-    SystemdRunCommandRefused { cause: why } => exit_failure(reason: systemd_run_option_words_refused_cause_detail(cause: why))
-    SystemdRunCommandReady { command: command } => attempt_system_unit_run_ready(command: command)
+  match attempt_worker_program(instance: instance, plan: attempt_system_unit_plan_from_facts(facts: facts, unit: unit)) {
+    AttemptWorkerProgramRefused { reason } => std.process.exit_failure(reason: reason)
+    AttemptWorkerProgramReady { plan } =>
+      match attempt_system_unit_systemd_run_command(
+        instance: instance, plan: plan, granted: facts.granted, user: facts.user, wait: wait,
+      ) {
+        extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: why } => std.process.exit_failure(reason: extdeps.systemd.systemd_run.systemd_run_option_words_refused_cause_detail(cause: why))
+        extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => attempt_system_unit_run_ready(command: command)
+      }
   }
 }
 
@@ -1035,11 +1046,11 @@ fn attempt_system_unit_refuse_request(instance_root: String, entry: String, body
     entry: entry,
     body: body,
     answer: AttemptSystemUnitRefusedAnswer { reason: why },
-    refusal: Present { value: why },
+    refusal: std.optional.Present { value: why },
   )
 }
 
-fn attempt_system_unit_process_claimed(instance: HostDashboardInstance, entry: String, path: String) -> AttemptUnitHandled {
+fn attempt_system_unit_process_claimed(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, entry: String, path: String) -> AttemptUnitHandled {
   let root = instance.instance_root as String
   match attempt_system_unit_read_claimed_body(path: attempt_system_unit_request_body_path(dir: path)) {
     AttemptSystemUnitClaimedBodyRefused { reason: why } => attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: "", why: why)
@@ -1053,14 +1064,14 @@ fn attempt_system_unit_process_claimed(instance: HostDashboardInstance, entry: S
         if attempt_system_unit_request_entry_name(node_id: request.node_id, attempt_key: request.attempt_key, ordinal: request.ordinal) != entry {
           attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: "request body identity does not match the entry name")
         } else {
-          match work_gate_for_instance(instance: instance, work: WorkerUnitStart { node_id: request.node_id as NonEmptyStr, attempt_key: request.attempt_key as NonEmptyStr, ordinal: request.ordinal }) {
-            WorkWithheldBy { withheld } =>
-              attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: work_withheld_text(w: withheld))
-            WorkPassed =>
+          match gunbc.roadmap.roadmap_work_gate_read.work_gate_for_instance(instance: instance, work: (gunbc.roadmap.roadmap_spawn_mode.WorkerUnitStart { node_id: request.node_id as std.types.NonEmptyStr, attempt_key: request.attempt_key as std.types.NonEmptyStr, ordinal: request.ordinal })) {
+            gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } =>
+              attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld))
+            gunbc.roadmap.roadmap_spawn_mode.WorkPassed =>
               match attempt_system_unit_cli_start(instance: instance, verb: verb, request: request) {
-                ExitSuccess =>
-                  attempt_system_unit_answer_request(instance_root: root, entry: entry, body: content, answer: AttemptSystemUnitStarted, refusal: Absent)
-                ExitFailure { code: _, reason: why } =>
+                std.process.ExitSuccess =>
+                  attempt_system_unit_answer_request(instance_root: root, entry: entry, body: content, answer: AttemptSystemUnitStarted, refusal: std.optional.Absent)
+                std.process.ExitFailure { code: _, reason: why } =>
                   attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: why)
               }
           }
@@ -1070,35 +1081,35 @@ fn attempt_system_unit_process_claimed(instance: HostDashboardInstance, entry: S
   }
 }
 
-fn attempt_system_unit_keep_first_failure(acc: ProcessExit, next: ProcessExit) -> ProcessExit {
+fn attempt_system_unit_keep_first_failure(acc: std.process.ProcessExit, next: std.process.ProcessExit) -> std.process.ProcessExit {
   match acc {
-    ExitFailure { code: _, reason: _ } => acc
-    ExitSuccess => next
+    std.process.ExitFailure { code: _, reason: _ } => acc
+    std.process.ExitSuccess => next
   }
 }
 
 fn attempt_system_unit_handle_claimed(
   instance_root: String,
-  instance: HostDashboardInstance?,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance?,
   entry: String,
   path: String,
 ) -> AttemptUnitHandled {
   match instance {
-    Absent => attempt_system_unit_refuse_request(instance_root: instance_root, entry: entry, body: "", why: "instance_root is not a declared dashboard instance")
-    Present { value: inst } => attempt_system_unit_process_claimed(instance: inst, entry: entry, path: path)
+    std.optional.Absent => attempt_system_unit_refuse_request(instance_root: instance_root, entry: entry, body: "", why: "instance_root is not a declared dashboard instance")
+    std.optional.Present { value: inst } => attempt_system_unit_process_claimed(instance: inst, entry: entry, path: path)
   }
 }
 
 type AttemptUnitDrainPass {
-  exit: ProcessExit
+  exit: std.process.ProcessExit
   retired: Int
   refused: Int
-  unmovable: List<SpoolStallEntry>
+  unmovable: std.types.List<gunbc.roadmap.spool_stall.SpoolStallEntry>
 }
 
 type AttemptUnitStallVerdict
   = AttemptUnitNotStalled
-  | AttemptUnitStalled { unmovable: List<SpoolStallEntry> }
+  | AttemptUnitStalled { unmovable: std.types.List<gunbc.roadmap.spool_stall.SpoolStallEntry> }
 
 fn attempt_unit_stall_verdict(pass: AttemptUnitDrainPass) -> AttemptUnitStallVerdict {
   if pass.retired == 0 && count(pass.unmovable) > 0 { AttemptUnitStalled { unmovable: pass.unmovable } } else { AttemptUnitNotStalled }
@@ -1108,12 +1119,12 @@ type AttemptUnitEntryOutcome
   = AttemptUnitEntrySkipped
   | AttemptUnitEntryWaiting { entry: String }
   | AttemptUnitEntryHandled { handled: AttemptUnitHandled }
-  | AttemptUnitEntryUnmovable { entry: String, step: SpoolStallStep, cause: String }
+  | AttemptUnitEntryUnmovable { entry: String, step: gunbc.roadmap.spool_stall.SpoolStallStep, cause: String }
 
-fn attempt_unit_handled_failure(handled: AttemptUnitHandled) -> List<ProcessExit> {
+fn attempt_unit_handled_failure(handled: AttemptUnitHandled) -> std.types.List<std.process.ProcessExit> {
   match handled {
-    AttemptUnitAnswerUnwritten { reason: why } => [exit_failure(reason: why)]
-    AttemptUnitAnswered { refusal: _ } => [] as List<ProcessExit>
+    AttemptUnitAnswerUnwritten { reason: why } => [std.process.exit_failure(reason: why)]
+    AttemptUnitAnswered { refusal: _ } => [] as std.types.List<std.process.ProcessExit>
   }
 }
 
@@ -1121,27 +1132,27 @@ fn attempt_unit_handled_is_refusal(handled: AttemptUnitHandled) -> Bool {
   match handled {
     AttemptUnitAnswered { refusal: cause } =>
       match cause {
-        Present { value: _ } => true
-        Absent => false
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
     AttemptUnitAnswerUnwritten { reason: _ } => false
   }
 }
 
-fn attempt_unit_outcome_failure(outcome: AttemptUnitEntryOutcome) -> List<ProcessExit> {
+fn attempt_unit_outcome_failure(outcome: AttemptUnitEntryOutcome) -> std.types.List<std.process.ProcessExit> {
   match outcome {
     AttemptUnitEntryHandled { handled: h } => attempt_unit_handled_failure(handled: h)
     AttemptUnitEntryUnmovable { entry: entry, step: step, cause: cause } =>
-      [exit_failure(reason: join([entry, ": unmovable at ", spool_stall_step_text(step: step), " (stays in requests/): ", cause], ""))]
-    AttemptUnitEntrySkipped => [] as List<ProcessExit>
-    AttemptUnitEntryWaiting { entry: _ } => [] as List<ProcessExit>
+      [std.process.exit_failure(reason: join([entry, ": unmovable at ", gunbc.roadmap.spool_stall.spool_stall_step_text(step: step), " (stays in requests/): ", cause], ""))]
+    AttemptUnitEntrySkipped => [] as std.types.List<std.process.ProcessExit>
+    AttemptUnitEntryWaiting { entry: _ } => [] as std.types.List<std.process.ProcessExit>
   }
 }
 
-fn attempt_unit_first_failure(failures: List<ProcessExit>) -> ProcessExit {
+fn attempt_unit_first_failure(failures: std.types.List<std.process.ProcessExit>) -> std.process.ProcessExit {
   match failures.first() {
-    Present { value: failure } => failure
-    Absent => ExitSuccess
+    std.optional.Present { value: failure } => failure
+    std.optional.Absent => std.process.ExitSuccess
   }
 }
 
@@ -1163,16 +1174,16 @@ fn attempt_unit_outcome_is_refusal(outcome: AttemptUnitEntryOutcome) -> Bool {
   }
 }
 
-fn attempt_unit_outcome_unmovable(outcome: AttemptUnitEntryOutcome) -> List<SpoolStallEntry> {
+fn attempt_unit_outcome_unmovable(outcome: AttemptUnitEntryOutcome) -> std.types.List<gunbc.roadmap.spool_stall.SpoolStallEntry> {
   match outcome {
-    AttemptUnitEntryUnmovable { entry: entry, step: step, cause: cause } => [SpoolStallEntry { entry: entry, step: step, cause: cause }]
-    AttemptUnitEntryHandled { handled: _ } => [] as List<SpoolStallEntry>
-    AttemptUnitEntrySkipped => [] as List<SpoolStallEntry>
-    AttemptUnitEntryWaiting { entry: _ } => [] as List<SpoolStallEntry>
+    AttemptUnitEntryUnmovable { entry: entry, step: step, cause: cause } => [gunbc.roadmap.spool_stall.SpoolStallEntry { entry: entry, step: step, cause: cause }]
+    AttemptUnitEntryHandled { handled: _ } => [] as std.types.List<gunbc.roadmap.spool_stall.SpoolStallEntry>
+    AttemptUnitEntrySkipped => [] as std.types.List<gunbc.roadmap.spool_stall.SpoolStallEntry>
+    AttemptUnitEntryWaiting { entry: _ } => [] as std.types.List<gunbc.roadmap.spool_stall.SpoolStallEntry>
   }
 }
 
-fn attempt_unit_pass_of(outcomes: List<AttemptUnitEntryOutcome>) -> AttemptUnitDrainPass {
+fn attempt_unit_pass_of(outcomes: std.types.List<AttemptUnitEntryOutcome>) -> AttemptUnitDrainPass {
   AttemptUnitDrainPass {
     exit: attempt_unit_first_failure(failures: flat_map(outcomes, o => attempt_unit_outcome_failure(outcome: o))),
     retired: count(filter(outcomes, o => attempt_unit_outcome_is_retired(outcome: o))),
@@ -1181,7 +1192,7 @@ fn attempt_unit_pass_of(outcomes: List<AttemptUnitEntryOutcome>) -> AttemptUnitD
   }
 }
 
-fn attempt_unit_entry_outcome(instance_root: String, instance: HostDashboardInstance?, entry: String) -> AttemptUnitEntryOutcome {
+fn attempt_unit_entry_outcome(instance_root: String, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance?, entry: String) -> AttemptUnitEntryOutcome {
   if attempt_system_unit_instance_is_paused(instance: instance) {
     attempt_unit_entry_outcome_claimed(instance_root: instance_root, instance: instance, entry: entry)
   } else if attempt_system_unit_byte_bound_waits(instance: instance) {
@@ -1192,48 +1203,48 @@ fn attempt_unit_entry_outcome(instance_root: String, instance: HostDashboardInst
 }
 
 fn attempt_system_unit_defer_entry(instance_root: String, entry: String) -> AttemptUnitEntryOutcome {
-  match spool_entry_key_of_name(kind: SpoolAttemptUnit, name: entry) {
-    SpoolKeyRefused { detail: _ } => AttemptUnitEntryUnmovable { entry: entry, step: SpoolStallClaim, cause: "request entry name is not a spool entry key of the attempt-unit spool" }
-    SpoolKeyMinted { key } =>
-      match spool_queue_defer(store: spool_open(kind: SpoolAttemptUnit, instance_root: instance_root), key: key) {
-        SpoolParked { into: _ } => AttemptUnitEntryWaiting { entry: entry }
-        SpoolParkNotDone { assessment: ParkNotApplicable { state: _ } } => AttemptUnitEntrySkipped
-        SpoolParkNotDone { assessment: ParkNotDeclared } => AttemptUnitEntryUnmovable { entry: entry, step: SpoolStallClaim, cause: "the attempt-unit spool declares no parked stage" }
-        SpoolParkNotDone { assessment: ParkRefused { detail: d } } => AttemptUnitEntryUnmovable { entry: entry, step: SpoolStallClaim, cause: d }
-        SpoolParkNotDone { assessment: ParkEligible { from: _, into: _ } } => AttemptUnitEntryUnmovable { entry: entry, step: SpoolStallClaim, cause: "an eligible park was not moved" }
-        SpoolParkUnmovable { from: _, into: _, cause: c } => AttemptUnitEntryUnmovable { entry: entry, step: SpoolStallClaim, cause: c }
+  match gunbc.spool_queue.spool_entry_key_of_name(kind: gunbc.spool_queue.SpoolAttemptUnit, name: entry) {
+    gunbc.spool_queue.SpoolKeyRefused { detail: _ } => AttemptUnitEntryUnmovable { entry: entry, step: gunbc.roadmap.spool_stall.SpoolStallClaim, cause: "request entry name is not a spool entry key of the attempt-unit spool" }
+    gunbc.spool_queue.SpoolKeyMinted { key } =>
+      match gunbc.spool_queue.spool_queue_defer(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: instance_root), key: key) {
+        gunbc.spool_queue.SpoolParked { into: _ } => AttemptUnitEntryWaiting { entry: entry }
+        gunbc.spool_queue.SpoolParkNotDone { assessment: gunbc.spool_queue.ParkNotApplicable { state: _ } } => AttemptUnitEntrySkipped
+        gunbc.spool_queue.SpoolParkNotDone { assessment: gunbc.spool_queue.ParkNotDeclared } => AttemptUnitEntryUnmovable { entry: entry, step: gunbc.roadmap.spool_stall.SpoolStallClaim, cause: "the attempt-unit spool declares no parked stage" }
+        gunbc.spool_queue.SpoolParkNotDone { assessment: gunbc.spool_queue.ParkRefused { detail: d } } => AttemptUnitEntryUnmovable { entry: entry, step: gunbc.roadmap.spool_stall.SpoolStallClaim, cause: d }
+        gunbc.spool_queue.SpoolParkNotDone { assessment: gunbc.spool_queue.ParkEligible { from: _, into: _ } } => AttemptUnitEntryUnmovable { entry: entry, step: gunbc.roadmap.spool_stall.SpoolStallClaim, cause: "an eligible park was not moved" }
+        gunbc.spool_queue.SpoolParkUnmovable { from: _, into: _, cause: c } => AttemptUnitEntryUnmovable { entry: entry, step: gunbc.roadmap.spool_stall.SpoolStallClaim, cause: c }
       }
   }
 }
 
-fn attempt_system_unit_requeue_deferred(instance_root: String) -> List<AttemptUnitEntryOutcome> {
-  let store = spool_open(kind: SpoolAttemptUnit, instance_root: instance_root)
-  match spool_queue_list(store: store, role: RoleDeferred) {
-    SpoolListingUnreadable { reason } => [AttemptUnitEntryUnmovable { entry: "deferred", step: SpoolStallListRequests, cause: reason }]
-    SpoolListed { names } =>
+fn attempt_system_unit_requeue_deferred(instance_root: String) -> std.types.List<AttemptUnitEntryOutcome> {
+  let store = gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: instance_root)
+  match gunbc.spool_queue.spool_queue_list(store: store, role: gunbc.spool_queue.RoleDeferred) {
+    gunbc.spool_queue.SpoolListingUnreadable { reason } => [AttemptUnitEntryUnmovable { entry: "deferred", step: gunbc.roadmap.spool_stall.SpoolStallListRequests, cause: reason }]
+    gunbc.spool_queue.SpoolListed { names } =>
       flat_map(names, e => attempt_system_unit_undefer_entry(store: store, entry: e))
   }
 }
 
-fn attempt_system_unit_undefer_entry(store: SpoolStore, entry: String) -> List<AttemptUnitEntryOutcome> {
-  match spool_entry_key_of_name(kind: SpoolAttemptUnit, name: entry) {
-    SpoolKeyRefused { detail: _ } => [AttemptUnitEntryUnmovable { entry: entry, step: SpoolStallClaim, cause: "a deferred request could not be moved back to requests/" }]
-    SpoolKeyMinted { key } =>
-      match spool_queue_undefer(store: store, key: key) {
-        SpoolParked { into: _ } => [] as List<AttemptUnitEntryOutcome>
-        SpoolParkNotDone { assessment: ParkNotApplicable { state: _ } } => [] as List<AttemptUnitEntryOutcome>
-        SpoolParkNotDone { assessment: ParkNotDeclared } => [AttemptUnitEntryUnmovable { entry: entry, step: SpoolStallClaim, cause: "the attempt-unit spool declares no parked stage" }]
-        SpoolParkNotDone { assessment: ParkRefused { detail: d } } => [AttemptUnitEntryUnmovable { entry: entry, step: SpoolStallClaim, cause: d }]
-        SpoolParkNotDone { assessment: ParkEligible { from: _, into: _ } } => [AttemptUnitEntryUnmovable { entry: entry, step: SpoolStallClaim, cause: "an eligible park was not moved" }]
-        SpoolParkUnmovable { from: _, into: _, cause: _ } => [AttemptUnitEntryUnmovable { entry: entry, step: SpoolStallClaim, cause: "a deferred request could not be moved back to requests/" }]
+fn attempt_system_unit_undefer_entry(store: gunbc.spool_queue.SpoolStore, entry: String) -> std.types.List<AttemptUnitEntryOutcome> {
+  match gunbc.spool_queue.spool_entry_key_of_name(kind: gunbc.spool_queue.SpoolAttemptUnit, name: entry) {
+    gunbc.spool_queue.SpoolKeyRefused { detail: _ } => [AttemptUnitEntryUnmovable { entry: entry, step: gunbc.roadmap.spool_stall.SpoolStallClaim, cause: "a deferred request could not be moved back to requests/" }]
+    gunbc.spool_queue.SpoolKeyMinted { key } =>
+      match gunbc.spool_queue.spool_queue_undefer(store: store, key: key) {
+        gunbc.spool_queue.SpoolParked { into: _ } => [] as std.types.List<AttemptUnitEntryOutcome>
+        gunbc.spool_queue.SpoolParkNotDone { assessment: gunbc.spool_queue.ParkNotApplicable { state: _ } } => [] as std.types.List<AttemptUnitEntryOutcome>
+        gunbc.spool_queue.SpoolParkNotDone { assessment: gunbc.spool_queue.ParkNotDeclared } => [AttemptUnitEntryUnmovable { entry: entry, step: gunbc.roadmap.spool_stall.SpoolStallClaim, cause: "the attempt-unit spool declares no parked stage" }]
+        gunbc.spool_queue.SpoolParkNotDone { assessment: gunbc.spool_queue.ParkRefused { detail: d } } => [AttemptUnitEntryUnmovable { entry: entry, step: gunbc.roadmap.spool_stall.SpoolStallClaim, cause: d }]
+        gunbc.spool_queue.SpoolParkNotDone { assessment: gunbc.spool_queue.ParkEligible { from: _, into: _ } } => [AttemptUnitEntryUnmovable { entry: entry, step: gunbc.roadmap.spool_stall.SpoolStallClaim, cause: "an eligible park was not moved" }]
+        gunbc.spool_queue.SpoolParkUnmovable { from: _, into: _, cause: _ } => [AttemptUnitEntryUnmovable { entry: entry, step: gunbc.roadmap.spool_stall.SpoolStallClaim, cause: "a deferred request could not be moved back to requests/" }]
       }
   }
 }
 
-fn attempt_unit_entry_outcome_claimed(instance_root: String, instance: HostDashboardInstance?, entry: String) -> AttemptUnitEntryOutcome {
+fn attempt_unit_entry_outcome_claimed(instance_root: String, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance?, entry: String) -> AttemptUnitEntryOutcome {
   match attempt_system_unit_claim_entry(instance_root: instance_root, entry: entry) {
     AttemptSystemUnitAlreadyClaimed { entry: _ } => AttemptUnitEntrySkipped
-    AttemptSystemUnitClaimUnmovable { entry: e, cause: c } => AttemptUnitEntryUnmovable { entry: e, step: SpoolStallClaim, cause: c }
+    AttemptSystemUnitClaimUnmovable { entry: e, cause: c } => AttemptUnitEntryUnmovable { entry: e, step: gunbc.roadmap.spool_stall.SpoolStallClaim, cause: c }
     AttemptSystemUnitClaimSymlink { entry: e } =>
       AttemptUnitEntryHandled { handled: attempt_system_unit_refuse_request(instance_root: instance_root, entry: e, body: "", why: "request entry is a symlink") }
     AttemptSystemUnitClaimRefused { entry: e, reason: why } =>
@@ -1245,24 +1256,24 @@ fn attempt_unit_entry_outcome_claimed(instance_root: String, instance: HostDashb
   }
 }
 
-fn attempt_system_unit_instance_is_paused(instance: HostDashboardInstance?) -> Bool {
+fn attempt_system_unit_instance_is_paused(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance?) -> Bool {
   match instance {
-    Absent => false
-    Present { value: inst } =>
-      match dashboard_instance_spawn_mode(instance: inst) {
-        Paused => true
-        ManualReady => false
-        AutomaticReady => false
+    std.optional.Absent => false
+    std.optional.Present { value: inst } =>
+      match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_spawn_mode(instance: inst) {
+        gunbc.roadmap.roadmap_spawn_mode.Paused => true
+        gunbc.roadmap.roadmap_spawn_mode.ManualReady => false
+        gunbc.roadmap.roadmap_spawn_mode.AutomaticReady => false
       }
   }
 }
 
 fn attempt_system_unit_drain_pass(instance_root: String) -> AttemptUnitDrainPass {
   let instance = attempt_system_unit_instance_for_root(instance_root: instance_root)
-  let still_deferred = if attempt_system_unit_instance_is_paused(instance: instance) { [] as List<AttemptUnitEntryOutcome> } else { attempt_system_unit_requeue_deferred(instance_root: instance_root) }
+  let still_deferred = if attempt_system_unit_instance_is_paused(instance: instance) { [] as std.types.List<AttemptUnitEntryOutcome> } else { attempt_system_unit_requeue_deferred(instance_root: instance_root) }
   match attempt_system_unit_list_request_entries(instance_root: instance_root) {
     AttemptSystemUnitRequestListRefused { reason } =>
-      attempt_unit_pass_of(outcomes: [AttemptUnitEntryUnmovable { entry: "requests", step: SpoolStallListRequests, cause: reason }])
+      attempt_unit_pass_of(outcomes: [AttemptUnitEntryUnmovable { entry: "requests", step: gunbc.roadmap.spool_stall.SpoolStallListRequests, cause: reason }])
     AttemptSystemUnitRequestNames { names: entries } =>
       attempt_unit_pass_of(outcomes: concat(
         still_deferred,
@@ -1271,21 +1282,21 @@ fn attempt_system_unit_drain_pass(instance_root: String) -> AttemptUnitDrainPass
   }
 }
 
-fn attempt_unit_stall_failure(instance_root: String, pass: AttemptUnitDrainPass) -> ProcessExit {
+fn attempt_unit_stall_failure(instance_root: String, pass: AttemptUnitDrainPass) -> std.process.ProcessExit {
   match attempt_unit_stall_verdict(pass: pass) {
     AttemptUnitNotStalled => pass.exit
     AttemptUnitStalled { unmovable: u } =>
-      match spool_stall_record_at(
-        stalled_dir: attempt_unit_spool_stalled_dir(instance_root: instance_root),
-        record_path: attempt_unit_spool_stall_record_path(instance_root: instance_root),
+      match gunbc.roadmap.spool_stall.spool_stall_record_at(
+        stalled_dir: gunbc.host.host_layout.attempt_unit_spool_stalled_dir(instance_root: instance_root),
+        record_path: gunbc.host.host_layout.attempt_unit_spool_stall_record_path(instance_root: instance_root),
         unmovable: u,
       ) {
-        SpoolStallRecorded => attempt_system_unit_keep_first_failure(acc: pass.exit, next: exit_failure(reason: join(["attempt-unit spool STALLED: ", to_string(value: count(u)), " requests cannot leave requests/; the drain service is held until attempt_unit_stall_release_cli (record: ", attempt_unit_spool_stall_record_path(instance_root: instance_root), ")"], "")))
-        SpoolStallUnrecorded { reason } => exit_failure(reason: join(["SpoolStallUnrecorded: the stall record could not be written (", reason, "); the drain will re-fire"], ""))
+        gunbc.roadmap.spool_stall.SpoolStallRecorded => attempt_system_unit_keep_first_failure(acc: pass.exit, next: std.process.exit_failure(reason: join(["attempt-unit spool STALLED: ", to_string(value: count(u)), " requests cannot leave requests/; the drain service is held until attempt_unit_stall_release_cli (record: ", gunbc.host.host_layout.attempt_unit_spool_stall_record_path(instance_root: instance_root), ")"], "")))
+        gunbc.roadmap.spool_stall.SpoolStallUnrecorded { reason } => std.process.exit_failure(reason: join(["SpoolStallUnrecorded: the stall record could not be written (", reason, "); the drain will re-fire"], ""))
       }
   }
 }
 
-fn attempt_system_unit_launch_cli(instance_root: String) -> ProcessExit {
+fn attempt_system_unit_launch_cli(instance_root: String) -> std.process.ProcessExit {
   attempt_unit_stall_failure(instance_root: instance_root, pass: attempt_system_unit_drain_pass(instance_root: instance_root))
 }

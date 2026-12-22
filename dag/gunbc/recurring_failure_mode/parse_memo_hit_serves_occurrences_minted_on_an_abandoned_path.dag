@@ -1,14 +1,10 @@
 module gunbc.recurring_failure_mode.parse_memo_hit_serves_occurrences_minted_on_an_abandoned_path
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.recurring_failure_mode { AtCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { StructurallyImpossible }
 
-data parse_memo_hit_serves_occurrences_minted_on_an_abandoned_path: RecurringFailureMode = RecurringFailureMode {
-  identity: "parse_memo_hit_serves_occurrences_minted_on_an_abandoned_path" as NonEmptyStr,
+data parse_memo_hit_serves_occurrences_minted_on_an_abandoned_path: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "parse_memo_hit_serves_occurrences_minted_on_an_abandoned_path" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundBelowTheLadder, standing: AtCeiling { rung: StructurallyImpossible, ceiling_reason: "structurally impossible -- with no memo nothing is served across paths." as NonEmptyStr } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder, standing: gunbc.recurring_failure_mode.AtCeiling { rung: gunbc.guarantee_rung.StructurallyImpossible, ceiling_reason: "structurally impossible -- with no memo nothing is served across paths." as std.types.NonEmptyStr } },
 
   receipts: [
     "INVALID STATE: a parsed tree in which two different nodes carry one minted occurrence id, or a node whose id resolves to another node's span. Backtracking (ordered choice, optional, repeat, not-predicate) restores the whole ParseProvenanceState, so occurrence ids are a counter along whichever path survives and a failed attempt's ids are minted again by the next attempt. The packrat table was NOT restored: it survived rejection, so a hit served a capture whose ids were minted on another, usually abandoned, path. parse_prov_merge only advanced the allocator to the larger mark, and v2.std.provenance span_index_adopt kept an existing entry without refusal (both deleted with the parse memo carrier, operator ruling R2 2026-10-08), so when the surviving path minted more ids before the memoized production than the miss path did, the served ids coincide with ids already given to other nodes.",
@@ -19,7 +15,7 @@ data parse_memo_hit_serves_occurrences_minted_on_an_abandoned_path: RecurringFai
   ],
 
   evidence: [
-    decl_ref(module_path: "v2.compiler.parse", decl_name: "parse_nonterminal"),
-    decl_ref(module_path: "v2.test.claim.provenance.parse_memo_frame_replay", decl_name: "parse_memo_production_door_keeps_occurrences_distinct_on_a_colliding_grammar"),
+    std.decl_ref.decl_ref(module_path: "v2.compiler.parse", decl_name: "parse_nonterminal"),
+    std.decl_ref.decl_ref(module_path: "v2.test.claim.provenance.parse_memo_frame_replay", decl_name: "parse_memo_production_door_keeps_occurrences_distinct_on_a_colliding_grammar"),
   ],
 }

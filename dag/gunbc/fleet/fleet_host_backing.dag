@@ -1,28 +1,19 @@
 module gunbc.fleet.fleet_host_backing
 
-import std.types { Bool, NonEmptyStr }
-import std.optional { Absent, Present }
-import std.decl_ref { DeclarationRef }
-import std.measure { ByteSize, HardwareThreadCount }
-import extdeps.toolchain.types { Architecture }
-import product.fabric.provider_route { ProviderRoute }
-import gunbc.fleet.provider_acquisition { ProviderResourceAcquisition }
-import gunbc.machine_intake.subject { UnitKey, UnitKeyRefusalCause, UnitKeyStanding }
-import gunbc.guarantee_stall { NextRungTrigger, climbs_when }
 
 type GuestEntitlement {
-  offer: DeclarationRef
-  architecture: Architecture
-  vcpus: HardwareThreadCount
-  memory: ByteSize
-  disk: ByteSize
+  offer: std.decl_ref.DeclarationRef
+  architecture: extdeps.toolchain.types.Architecture
+  vcpus: std.measure.HardwareThreadCount
+  memory: std.measure.ByteSize
+  disk: std.measure.ByteSize
   nested_virtualization: Bool
   self_identity_url: String
 }
 
 type ProviderResourceBinding
-  = ProviderResourceAwaited { read_obligation: NonEmptyStr }
-  | ProviderResourceAcquired { acquisition: ProviderResourceAcquisition }
+  = ProviderResourceAwaited { read_obligation: std.types.NonEmptyStr }
+  | ProviderResourceAcquired { acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition }
 
 type OwnedControlRoute
   = Bmc
@@ -65,8 +56,8 @@ fn owned_provisioning_delivery(provisioning: OwnedProvisioning) -> OwnedOsDelive
 }
 
 type HostBacking
-  = OwnedMachine { provisioning: OwnedProvisioning, unit: UnitKeyStanding? }
-  | ProviderGuest { route: ProviderRoute, entitlement: GuestEntitlement, resource: ProviderResourceBinding }
+  = OwnedMachine { provisioning: OwnedProvisioning }
+  | ProviderGuest { route: product.fabric.provider_route.ProviderRoute, entitlement: GuestEntitlement, resource: ProviderResourceBinding }
 
 type ConvergeRealization
   = ConvergeApplied
@@ -74,7 +65,7 @@ type ConvergeRealization
 
 fn backing_converge_realization(backing: HostBacking) -> ConvergeRealization {
   match backing {
-    OwnedMachine { provisioning: OwnedProvisioning { control: _, delivery: d }, unit: _ } => match d {
+    OwnedMachine { provisioning: OwnedProvisioning { control: _, delivery: d } } => match d {
       InstalledViaVirtualMedia => ConvergeApplied
       InstalledViaNetworkBoot => ConvergeApplied
       ApplianceImage => ConvergeApplied
@@ -84,30 +75,30 @@ fn backing_converge_realization(backing: HostBacking) -> ConvergeRealization {
   }
 }
 
-fn backing_microvm_forbidding_offer(backing: HostBacking) -> DeclarationRef? {
+fn backing_microvm_forbidding_offer(backing: HostBacking) -> std.decl_ref.DeclarationRef? {
   match backing {
     OwnedMachine { provisioning: _ } => none
     ProviderGuest { route: _, entitlement: e, resource: _ } =>
-      if e.nested_virtualization { none } else { Present { value: e.offer } }
+      if e.nested_virtualization { none } else { std.optional.Present { value: e.offer } }
   }
 }
 
 type HostUnitAllocationStanding
-  = HostUnitResolved { unit: UnitKey }
-  | HostUnitRefused { cause: UnitKeyRefusalCause }
+  = HostUnitResolved { unit: gunbc.machine_intake.subject.UnitKey }
+  | HostUnitRefused { cause: gunbc.machine_intake.subject.UnitKeyRefusalCause }
   | HostUnitUnobserved {
-      trigger: NextRungTrigger,
+      trigger: gunbc.guarantee_stall.NextRungTrigger,
     }
   | HostUnitNotOwned
 
-fn resolve_host_unit(backing: HostBacking) -> HostUnitAllocationStanding {
+fn resolve_host_unit(backing: HostBacking, unit_standing: gunbc.machine_intake.subject.UnitKeyStanding?) -> HostUnitAllocationStanding {
   match backing {
-    OwnedMachine { provisioning: _, unit: unit_standing } =>
+    OwnedMachine { provisioning: _ } =>
       match unit_standing {
-        Absent => HostUnitUnobserved {
-          trigger: climbs_when("read the owned host's board serial (SMBIOS type 2, or the FRU through its controller) and run bind_unit_key on it, as gunbc.machine_intake.arrival_converge identity_bind_provisional does for the enrolled machines that already have one"),
+        std.optional.Absent => HostUnitUnobserved {
+          trigger: gunbc.guarantee_stall.climbs_when("read the owned host's board serial (SMBIOS type 2, or the FRU through its controller) and run bind_unit_key on it, as gunbc.machine_intake.arrival_converge identity_bind_provisional does for the enrolled machines that already have one"),
         }
-        Present { value: standing } =>
+        std.optional.Present { value: standing } =>
           match standing {
             UnitKeyBound { key: k } => HostUnitResolved { unit: k }
             UnitKeyRefused { cause: c } => HostUnitRefused { cause: c }

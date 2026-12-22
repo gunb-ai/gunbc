@@ -1,28 +1,18 @@
 module product.fabric.work
 
-import product.fabric.isolation { IsolationProfile, isolation_guarantee_label, isolation_guarantees_in_canonical_order }
-import extdeps.toolchain.types { architecture_diagnostic_name }
-import product.fabric.envelope {
-  ResourceEnvelope, CpuRequirement, MemoryRequirement,
-}
 
-import std.types { NonEmptyStr, List, String, brand }
-import std.nat { Nat }
-import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash, identity_frame }
-import std.measure { HardwareThreadCount, hardware_thread_count_value, byte_size_count }
-import product.fabric.identity { FabricIdentity, WorkKey }
 
-type ProgramRef = NonEmptyStr where brand("ProgramRef")
+type ProgramRef = std.types.NonEmptyStr where brand("ProgramRef")
 
-type ArtifactManifestRef = NonEmptyStr where brand("ArtifactManifestRef")
+type ArtifactManifestRef = std.types.NonEmptyStr where brand("ArtifactManifestRef")
 
-type EffectContractRef = NonEmptyStr where brand("EffectContractRef")
+type EffectContractRef = std.types.NonEmptyStr where brand("EffectContractRef")
 
-type OutputContractRef = NonEmptyStr where brand("OutputContractRef")
+type OutputContractRef = std.types.NonEmptyStr where brand("OutputContractRef")
 
-type SourceManifestRef = NonEmptyStr where brand("SourceManifestRef")
+type SourceManifestRef = std.types.NonEmptyStr where brand("SourceManifestRef")
 
-type OutputObligationId = NonEmptyStr where brand("OutputObligationId")
+type OutputObligationId = std.types.NonEmptyStr where brand("OutputObligationId")
 
 type OutputObligationKind
   = OutputArtifactObligation {}
@@ -34,21 +24,21 @@ type OutputObligation {
 }
 
 type DeclaredOutputObligations {
-  required: List<OutputObligation>
+  required: std.types.List<OutputObligation>
 }
 
-fn output_obligation_id(raw: NonEmptyStr) -> OutputObligationId {
+fn output_obligation_id(raw: std.types.NonEmptyStr) -> OutputObligationId {
   raw as OutputObligationId
 }
 
-fn output_obligation_kind_material(kind: OutputObligationKind) -> NonEmptyStr {
+fn output_obligation_kind_material(kind: OutputObligationKind) -> std.types.NonEmptyStr {
   match kind {
     OutputArtifactObligation {} => "artifact"
     TerminalResultObligation {} => "terminal"
   }
 }
 
-fn declared_artifact_obligations(ids: List<NonEmptyStr>) -> DeclaredOutputObligations {
+fn declared_artifact_obligations(ids: std.types.List<std.types.NonEmptyStr>) -> DeclaredOutputObligations {
   DeclaredOutputObligations {
     required: map(ids, id => OutputObligation {
       id: output_obligation_id(raw: id),
@@ -57,7 +47,7 @@ fn declared_artifact_obligations(ids: List<NonEmptyStr>) -> DeclaredOutputObliga
   }
 }
 
-fn declared_terminal_obligations(ids: List<NonEmptyStr>) -> DeclaredOutputObligations {
+fn declared_terminal_obligations(ids: std.types.List<std.types.NonEmptyStr>) -> DeclaredOutputObligations {
   DeclaredOutputObligations {
     required: map(ids, id => OutputObligation {
       id: output_obligation_id(raw: id),
@@ -67,8 +57,8 @@ fn declared_terminal_obligations(ids: List<NonEmptyStr>) -> DeclaredOutputObliga
 }
 
 fn declared_output_obligations_from_manifests(
-  artifacts: List<NonEmptyStr>,
-  terminals: List<NonEmptyStr>,
+  artifacts: std.types.List<std.types.NonEmptyStr>,
+  terminals: std.types.List<std.types.NonEmptyStr>,
 ) -> DeclaredOutputObligations {
   DeclaredOutputObligations {
     required: map(artifacts, id => OutputObligation {
@@ -85,7 +75,7 @@ fn empty_output_obligations() -> DeclaredOutputObligations {
   DeclaredOutputObligations { required: [] }
 }
 
-type OutputObligationsRevision = NonEmptyStr where brand("OutputObligationsRevision")
+type OutputObligationsRevision = std.types.NonEmptyStr where brand("OutputObligationsRevision")
 
 type OutputObligationsJudgment
   = ObligationsJudgedAtJobStart
@@ -95,8 +85,8 @@ type ResolvedOutputObligations sole_constructor {
   contract: OutputContractRef
   revision: OutputObligationsRevision
   judgment: OutputObligationsJudgment
-  work_key: WorkKey
-  required: List<OutputObligation>
+  work_key: product.fabric.identity.WorkKey
+  required: std.types.List<OutputObligation>
 }
 
 type OutputObligationsUnreadableCause
@@ -111,15 +101,15 @@ type OutputObligationsResolution
 
 type ResumabilityTier
   = ReceiptSatisfiable
-  | IdempotentUnderKey { idempotency_key: ContentHash }
-  | OpaqueEffects { reason: NonEmptyStr }
+  | IdempotentUnderKey { idempotency_key: std.content_hash.ContentHash }
+  | OpaqueEffects { reason: std.types.NonEmptyStr }
 
 type WorkStep {
-  step_id: NonEmptyStr
+  step_id: std.types.NonEmptyStr
   resumability: ResumabilityTier
 }
 
-type ServiceInterfaceRef = NonEmptyStr where brand("ServiceInterfaceRef")
+type ServiceInterfaceRef = std.types.NonEmptyStr where brand("ServiceInterfaceRef")
 
 type WorkExecution
   = MaterializedProgram {
@@ -131,18 +121,18 @@ type WorkExecution
 
 type WorkContract {
   execution: WorkExecution
-  steps: List<WorkStep>
+  steps: std.types.List<WorkStep>
   inputs: ArtifactManifestRef
   effect_contract: EffectContractRef
   output_contract: OutputContractRef
   output_obligations: DeclaredOutputObligations
 }
 
-type CapabilityManifestRef = NonEmptyStr where brand("CapabilityManifestRef")
+type CapabilityManifestRef = std.types.NonEmptyStr where brand("CapabilityManifestRef")
 
-type TrustDomainRef = NonEmptyStr where brand("TrustDomainRef")
+type TrustDomainRef = std.types.NonEmptyStr where brand("TrustDomainRef")
 
-type HardRequirements { threads: HardwareThreadCount }
+type HardRequirements { threads: std.measure.HardwareThreadCount }
 
 type CapacityClass
   = ControlPlaneCapacity
@@ -163,20 +153,20 @@ fn capacity_class_eq(left: CapacityClass, right: CapacityClass) -> Bool {
   }
 }
 
-fn capacity_class_wire(c: CapacityClass) -> NonEmptyStr {
+fn capacity_class_wire(c: CapacityClass) -> std.types.NonEmptyStr {
   match c {
     ControlPlaneCapacity => "control-plane"
     CustomerExecutableCapacity => "customer-executable"
   }
 }
 
-type Shape { hard: HardRequirements, envelope: ResourceEnvelope }
+type Shape { hard: HardRequirements, envelope: product.fabric.envelope.ResourceEnvelope }
 
 type RevocationStanding
   = RevocationAccepted
   | WarmResidencyRequired
 
-fn revocation_standing_wire(s: RevocationStanding) -> NonEmptyStr {
+fn revocation_standing_wire(s: RevocationStanding) -> std.types.NonEmptyStr {
   match s {
     RevocationAccepted => "revocation-accepted"
     WarmResidencyRequired => "warm-residency-required"
@@ -188,17 +178,17 @@ type ExecutionRequirements {
   shape: Shape
   capabilities: CapabilityManifestRef
   trust_domain: TrustDomainRef
-  isolation: IsolationProfile
+  isolation: product.fabric.isolation.IsolationProfile
   revocation: RevocationStanding
 }
 
 type Work<P> {
-  id: FabricIdentity<P, WorkKey>
+  id: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
   contract: WorkContract
   requirements: ExecutionRequirements
 }
 
-fn output_obligations_material(declared: DeclaredOutputObligations) -> NonEmptyStr {
+fn output_obligations_material(declared: DeclaredOutputObligations) -> std.types.NonEmptyStr {
   fold(
     declared.required,
     init: concat("output-obligations:", concat(to_string(declared.required.count()), ":")),
@@ -213,15 +203,15 @@ fn output_obligations_material(declared: DeclaredOutputObligations) -> NonEmptyS
 }
 
 fn output_obligations_revision(declared: DeclaredOutputObligations) -> OutputObligationsRevision {
-  serialize_content_hash(
-    hash: content_hash_of_value(value: output_obligations_material(declared: declared))
+  std.content_hash.serialize_content_hash(
+    hash: std.content_hash.content_hash_of_value(value: output_obligations_material(declared: declared))
   ) as OutputObligationsRevision
 }
 
 fn resolve_output_obligations(
   contract: WorkContract,
   requirements: ExecutionRequirements,
-  work_key: WorkKey,
+  work_key: product.fabric.identity.WorkKey,
   judgment: OutputObligationsJudgment,
 ) -> OutputObligationsResolution {
   let expected = derive_work_key(contract: contract, requirements: requirements)
@@ -245,80 +235,80 @@ fn resolve_output_obligations(
 
 data work_identity_schema: WorkIdentitySchema = WorkIdentitySchema {
   version: 3,
-  tag: "product.fabric.work/identity/3" as NonEmptyStr,
-  supersedes: "product.fabric.work/identity/2, which omitted revocation standing from the preimage" as NonEmptyStr,
-  transition: "keys derived under the joined preimage are not comparable with keys derived here. Census of WorkKey carriers at the transition: derive_work_key is the only mint; work_for the only constructor; no production `as WorkKey` rehydration exists, so no persisted key re-enters a comparison; publications (gunbc.fabric.fabric_m0_publication), attempt graphs (product.training.attempt_graph), grants (product.fabric.grant_issue) and completion (gunbc.fabric.fabric_m0_completion) compare keys derived in the same process and refuse a foreign one with a typed cause" as NonEmptyStr,
+  tag: "product.fabric.work/identity/3" as std.types.NonEmptyStr,
+  supersedes: "product.fabric.work/identity/2, which omitted revocation standing from the preimage" as std.types.NonEmptyStr,
+  transition: "keys derived under the joined preimage are not comparable with keys derived here. Census of WorkKey carriers at the transition: derive_work_key is the only mint; work_for the only constructor; no production `as WorkKey` rehydration exists, so no persisted key re-enters a comparison; publications (gunbc.fabric.fabric_m0_publication), attempt graphs (product.training.attempt_graph), grants (product.fabric.grant_issue) and completion (gunbc.fabric.fabric_m0_completion) compare keys derived in the same process and refuse a foreign one with a typed cause" as std.types.NonEmptyStr,
 }
 
 type WorkIdentitySchema {
-  version: Nat
-  tag: NonEmptyStr
-  supersedes: NonEmptyStr
-  transition: NonEmptyStr
+  version: std.nat.Nat
+  tag: std.types.NonEmptyStr
+  supersedes: std.types.NonEmptyStr
+  transition: std.types.NonEmptyStr
 }
 
-fn work_execution_material(execution: WorkExecution) -> NonEmptyStr {
+fn work_execution_material(execution: WorkExecution) -> std.types.NonEmptyStr {
   match execution {
     MaterializedProgram { program, source, runtime_closure } =>
       concat(
-        identity_frame(label: "execution", value: "materialized-program"),
-        identity_frame(label: "program", value: program as String),
-        identity_frame(label: "source", value: source as String),
-        identity_frame(label: "runtime-closure", value: runtime_closure as String),
+        std.content_hash.identity_frame(label: "execution", value: "materialized-program"),
+        std.content_hash.identity_frame(label: "program", value: program as String),
+        std.content_hash.identity_frame(label: "source", value: source as String),
+        std.content_hash.identity_frame(label: "runtime-closure", value: runtime_closure as String),
       )
     OfferedService { interface } =>
       concat(
-        identity_frame(label: "execution", value: "offered-service"),
-        identity_frame(label: "interface", value: interface as String),
+        std.content_hash.identity_frame(label: "execution", value: "offered-service"),
+        std.content_hash.identity_frame(label: "interface", value: interface as String),
       )
   }
 }
 
-fn work_identity_material(contract: WorkContract, requirements: ExecutionRequirements) -> NonEmptyStr {
+fn work_identity_material(contract: WorkContract, requirements: ExecutionRequirements) -> std.types.NonEmptyStr {
   concat(
-    identity_frame(label: "schema", value: work_identity_schema.tag as String),
+    std.content_hash.identity_frame(label: "schema", value: work_identity_schema.tag as String),
     work_execution_material(execution: contract.execution),
     work_steps_material(steps: contract.steps),
-    identity_frame(label: "inputs", value: contract.inputs as String),
-    identity_frame(label: "effect-contract", value: contract.effect_contract as String),
-    identity_frame(label: "output-contract", value: contract.output_contract as String),
-    identity_frame(label: "output-obligations", value: output_obligations_material(declared: contract.output_obligations) as String),
-    identity_frame(label: "capacity-class", value: capacity_class_wire(c: requirements.capacity_class) as String),
-    identity_frame(label: "capabilities", value: requirements.capabilities as String),
-    identity_frame(label: "trust-domain", value: requirements.trust_domain as String),
-    identity_frame(label: "isolation", value: isolation_material(profile: requirements.isolation) as String),
-    identity_frame(label: "revocation", value: revocation_standing_wire(s: requirements.revocation) as String),
-    identity_frame(label: "shape", value: shape_material(shape: requirements.shape) as String),
+    std.content_hash.identity_frame(label: "inputs", value: contract.inputs as String),
+    std.content_hash.identity_frame(label: "effect-contract", value: contract.effect_contract as String),
+    std.content_hash.identity_frame(label: "output-contract", value: contract.output_contract as String),
+    std.content_hash.identity_frame(label: "output-obligations", value: output_obligations_material(declared: contract.output_obligations) as String),
+    std.content_hash.identity_frame(label: "capacity-class", value: capacity_class_wire(c: requirements.capacity_class) as String),
+    std.content_hash.identity_frame(label: "capabilities", value: requirements.capabilities as String),
+    std.content_hash.identity_frame(label: "trust-domain", value: requirements.trust_domain as String),
+    std.content_hash.identity_frame(label: "isolation", value: isolation_material(profile: requirements.isolation) as String),
+    std.content_hash.identity_frame(label: "revocation", value: revocation_standing_wire(s: requirements.revocation) as String),
+    std.content_hash.identity_frame(label: "shape", value: shape_material(shape: requirements.shape) as String),
   )
 }
 
-fn isolation_material(profile: IsolationProfile) -> NonEmptyStr {
-  concat("isolation:", join(map(isolation_guarantees_in_canonical_order(guarantees: profile.guarantees), g => isolation_guarantee_label(g: g)), ","))
+fn isolation_material(profile: product.fabric.isolation.IsolationProfile) -> std.types.NonEmptyStr {
+  concat("isolation:", join(map(product.fabric.isolation.isolation_guarantees_in_canonical_order(guarantees: profile.guarantees), g => product.fabric.isolation.isolation_guarantee_label(g: g)), ","))
 }
 
-fn shape_material(shape: Shape) -> NonEmptyStr {
+fn shape_material(shape: Shape) -> std.types.NonEmptyStr {
   concat(
     "threads:",
-    to_string(hardware_thread_count_value(t: shape.hard.threads)),
+    to_string(std.measure.hardware_thread_count_value(t: shape.hard.threads)),
     "\u{1f}",
     envelope_material(envelope: shape.envelope)
   )
 }
 
-fn envelope_axis_material(label: NonEmptyStr, value: NonEmptyStr?) -> NonEmptyStr {
+fn envelope_axis_material(label: std.types.NonEmptyStr, value: std.types.NonEmptyStr?) -> std.types.NonEmptyStr {
   match value {
     Present { value: v } => concat(label, ":", v)
     Absent => concat(label, ":unstated")
   }
 }
 
-fn envelope_material(envelope: ResourceEnvelope) -> NonEmptyStr {
+fn envelope_material(envelope: product.fabric.envelope.ResourceEnvelope) -> std.types.NonEmptyStr {
   concat(
     envelope_axis_material(
       label: "min-threads",
       value: match envelope.cpu {
         Present { value: c } =>
-          Present { value: to_string(hardware_thread_count_value(t: c.min_threads)) as NonEmptyStr }
+          Present { value: to_string(std.measure.hardware_thread_count_value(t: c.min_threads)) as std.types.NonEmptyStr }
         Absent => none
       },
     ),
@@ -328,7 +318,7 @@ fn envelope_material(envelope: ResourceEnvelope) -> NonEmptyStr {
       value: match envelope.cpu {
         Present { value: c } =>
           match c.architecture {
-            Present { value: a } => Present { value: architecture_diagnostic_name(arch: a) }
+            Present { value: a } => Present { value: extdeps.toolchain.types.architecture_diagnostic_name(arch: a) }
             Absent => none
           }
         Absent => none
@@ -339,40 +329,40 @@ fn envelope_material(envelope: ResourceEnvelope) -> NonEmptyStr {
       label: "min-memory",
       value: match envelope.memory {
         Present { value: m } =>
-          Present { value: to_string(byte_size_count(b: m.min_bytes)) as NonEmptyStr }
+          Present { value: to_string(std.measure.byte_size_count(b: m.min_bytes)) as std.types.NonEmptyStr }
         Absent => none
       },
     )
   )
 }
 
-fn work_step_material(step: WorkStep) -> NonEmptyStr {
+fn work_step_material(step: WorkStep) -> std.types.NonEmptyStr {
   concat(
-    identity_frame(label: "step", value: step.step_id as String),
-    identity_frame(label: "resumability", value: resumability_material(tier: step.resumability) as String),
+    std.content_hash.identity_frame(label: "step", value: step.step_id as String),
+    std.content_hash.identity_frame(label: "resumability", value: resumability_material(tier: step.resumability) as String),
   )
 }
 
-fn resumability_material(tier: ResumabilityTier) -> NonEmptyStr {
+fn resumability_material(tier: ResumabilityTier) -> std.types.NonEmptyStr {
   match tier {
     ReceiptSatisfiable => "receipt-satisfiable"
     IdempotentUnderKey { idempotency_key: k } =>
-      concat("idempotent-under-key:", serialize_content_hash(hash: k))
+      concat("idempotent-under-key:", std.content_hash.serialize_content_hash(hash: k))
     OpaqueEffects { reason: _ } => "opaque-effects"
   }
 }
 
-fn work_steps_material(steps: List<WorkStep>) -> NonEmptyStr {
+fn work_steps_material(steps: std.types.List<WorkStep>) -> std.types.NonEmptyStr {
   fold(
     steps,
-    init: identity_frame(label: "steps", value: to_string(steps.count())),
+    init: std.content_hash.identity_frame(label: "steps", value: to_string(steps.count())),
     f: (acc, step) => concat(acc, work_step_material(step: step))
   )
 }
 
-fn derive_work_key(contract: WorkContract, requirements: ExecutionRequirements) -> WorkKey {
-  serialize_content_hash(
-    hash: content_hash_of_value(
+fn derive_work_key(contract: WorkContract, requirements: ExecutionRequirements) -> product.fabric.identity.WorkKey {
+  std.content_hash.serialize_content_hash(
+    hash: std.content_hash.content_hash_of_value(
       value: work_identity_material(contract: contract, requirements: requirements)
     )
   )
@@ -380,7 +370,7 @@ fn derive_work_key(contract: WorkContract, requirements: ExecutionRequirements) 
 
 fn work_for<P>(principal: P, contract: WorkContract, requirements: ExecutionRequirements) -> Work<P> {
   Work {
-    id: FabricIdentity {
+    id: product.fabric.identity.FabricIdentity {
       principal: principal,
       key: derive_work_key(contract: contract, requirements: requirements),
     },

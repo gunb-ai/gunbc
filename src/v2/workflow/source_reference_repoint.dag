@@ -1,13 +1,5 @@
 module v2.workflow.source_reference_repoint
 
-import std.types { Bool, Int, List, String }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized }
-import v2.std.compilers.lexing { Token }
-import v2.workflow.parsed_import_statement_production { parsed_import_observation_live }
-import gunbc.source_root_read { source_root_walk, source_root_read_file, SourceRootWalkTask, SourceRootPathsRead, SourceRootPathsRefused }
-import std.host_text { chars }
-import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, collection_join_shape, list_push }
 
 type SourceEdit {
   start: Int
@@ -16,19 +8,19 @@ type SourceEdit {
 }
 
 type SpliceState {
-  pieces: List<String>
+  pieces: std.types.List<String>
   cursor: Int
 }
 
-fn apply_source_edits(text: String, edits: List<SourceEdit>) -> String {
-  let cs = chars(text)
+fn apply_source_edits(text: String, edits: std.types.List<SourceEdit>) -> String {
+  let cs = std.host_text.chars(text)
   let ordered = edits |> sort_by(e => e.start)
   let st = fold(ordered, init: SpliceState { pieces: [], cursor: 0 }, f: (acc, e) =>
     SpliceState {
-      pieces: list_push(list_push(acc.pieces, chars_to_string(chars: cs, start: acc.cursor, end: e.start)), e.replacement),
+      pieces: std.algebra.list_push(std.algebra.list_push(acc.pieces, chars_to_string(chars: cs, start: acc.cursor, end: e.start)), e.replacement),
       cursor: e.end
     })
-  join(list_push(st.pieces, chars_to_string(chars: cs, start: st.cursor, end: count(cs))), "")
+  join(std.algebra.list_push(st.pieces, chars_to_string(chars: cs, start: st.cursor, end: count(cs))), "")
 }
 
 type ReferenceRepoint {
@@ -36,12 +28,12 @@ type ReferenceRepoint {
   to_path: String
 }
 
-fn token_is_word(tok: Token, word: String) -> Bool {
+fn token_is_word(tok: v2.std.compilers.lexing.Token, word: String) -> Bool {
   (tok.class == ^ShIdent || tok.class == ^ShKeyword) && tok.lexeme == word
 }
 
 type RepointScan {
-  edits: List<SourceEdit>
+  edits: std.types.List<SourceEdit>
   matched: Int
   after_word: Bool
   start: Int
@@ -51,7 +43,7 @@ type RepointScan {
   before_colon_is_module_path: Bool
 }
 
-fn repoint_scan_carry(scan: RepointScan, tok: Token, edits: List<SourceEdit>, matched: Int, after_word: Bool, start: Int) -> RepointScan {
+fn repoint_scan_carry(scan: RepointScan, tok: v2.std.compilers.lexing.Token, edits: std.types.List<SourceEdit>, matched: Int, after_word: Bool, start: Int) -> RepointScan {
   RepointScan {
     edits: edits, matched: matched, after_word: after_word, start: start,
     prev_dot: tok.class == ^ShDot,
@@ -61,22 +53,22 @@ fn repoint_scan_carry(scan: RepointScan, tok: Token, edits: List<SourceEdit>, ma
   }
 }
 
-fn segment_at(segments: List<String>, at: Int) -> String {
+fn segment_at(segments: std.types.List<String>, at: Int) -> String {
   match segments |> skip(at) |> first {
     Present { value: seg } => seg
     Absent => ""
   }
 }
 
-fn repoint_scan_word(scan: RepointScan, tok: Token, segments: List<String>, repoint: ReferenceRepoint, matched: Int, start: Int) -> RepointScan {
+fn repoint_scan_word(scan: RepointScan, tok: v2.std.compilers.lexing.Token, segments: std.types.List<String>, repoint: ReferenceRepoint, matched: Int, start: Int) -> RepointScan {
   if matched == count(segments) {
-    repoint_scan_carry(scan: scan, tok: tok, edits: list_push(scan.edits, SourceEdit { start: start, end: tok.end, replacement: repoint.to_path }), matched: 0, after_word: false, start: 0)
+    repoint_scan_carry(scan: scan, tok: tok, edits: std.algebra.list_push(scan.edits, SourceEdit { start: start, end: tok.end, replacement: repoint.to_path }), matched: 0, after_word: false, start: 0)
   } else {
     repoint_scan_carry(scan: scan, tok: tok, edits: scan.edits, matched: matched, after_word: true, start: start)
   }
 }
 
-fn repoint_scan_step(scan: RepointScan, tok: Token, segments: List<String>, repoint: ReferenceRepoint) -> RepointScan {
+fn repoint_scan_step(scan: RepointScan, tok: v2.std.compilers.lexing.Token, segments: std.types.List<String>, repoint: ReferenceRepoint) -> RepointScan {
   let is_dot = tok.class == ^ShDot
   if is_dot && scan.matched > 0 && scan.after_word {
     repoint_scan_carry(scan: scan, tok: tok, edits: scan.edits, matched: scan.matched, after_word: false, start: scan.start)
@@ -85,13 +77,13 @@ fn repoint_scan_step(scan: RepointScan, tok: Token, segments: List<String>, repo
   } else if !scan.prev_dot && token_is_word(tok: tok, word: segment_at(segments: segments, at: 0)) {
     repoint_scan_word(scan: scan, tok: tok, segments: segments, repoint: repoint, matched: 1, start: tok.start)
   } else if tok.class == ^ShLitStr && tok.lexeme == join(["\"", repoint.from_path, "\""], "") && scan.prev_colon && scan.before_colon_is_module_path {
-    repoint_scan_carry(scan: scan, tok: tok, edits: list_push(scan.edits, SourceEdit { start: tok.start + 1, end: tok.end - 1, replacement: repoint.to_path }), matched: 0, after_word: false, start: 0)
+    repoint_scan_carry(scan: scan, tok: tok, edits: std.algebra.list_push(scan.edits, SourceEdit { start: tok.start + 1, end: tok.end - 1, replacement: repoint.to_path }), matched: 0, after_word: false, start: 0)
   } else {
     repoint_scan_carry(scan: scan, tok: tok, edits: scan.edits, matched: 0, after_word: false, start: 0)
   }
 }
 
-fn module_path_repoint_edits(tokens: List<Token>, repoint: ReferenceRepoint) -> List<SourceEdit> {
+fn module_path_repoint_edits(tokens: std.types.List<v2.std.compilers.lexing.Token>, repoint: ReferenceRepoint) -> std.types.List<SourceEdit> {
   let segments = split(s: repoint.from_path, delimiter: ".")
   if count(segments) == 0 || repoint.from_path == "" { [] }
   else {
@@ -100,14 +92,14 @@ fn module_path_repoint_edits(tokens: List<Token>, repoint: ReferenceRepoint) -> 
   }
 }
 
-fn repointed_source_text(path: String, text: String, repoints: List<ReferenceRepoint>) -> String {
+fn repointed_source_text(path: String, text: String, repoints: std.types.List<ReferenceRepoint>) -> String {
   fold(repoints, init: text, f: (current, r) =>
     if string_contains(s: current, pattern: r.from_path) {
-      apply_source_edits(text: current, edits: module_path_repoint_edits(tokens: parsed_import_observation_live(file: path, source: current).tokens, repoint: r))
+      apply_source_edits(text: current, edits: module_path_repoint_edits(tokens: v2.workflow.parsed_import_statement_production.parsed_import_observation_live(file: path, source: current).tokens, repoint: r))
     } else { current })
 }
 
-data source_reference_repoints: List<ReferenceRepoint> = [
+data source_reference_repoints: std.types.List<ReferenceRepoint> = [
   ReferenceRepoint { from_path: "v2.std.optional", to_path: "std.optional" }
 ]
 
@@ -124,42 +116,42 @@ type ImportListEntry {
 }
 
 type ImportListScan {
-  edits: List<SourceEdit>
+  edits: std.types.List<SourceEdit>
   stage: Int
   import_start: Int
   path: String
   lbrace_end: Int
-  entries: List<ImportListEntry>
+  entries: std.types.List<ImportListEntry>
   open_entry: Bool
 }
 
-fn import_scan_reset(scan: ImportListScan, edits: List<SourceEdit>) -> ImportListScan {
+fn import_scan_reset(scan: ImportListScan, edits: std.types.List<SourceEdit>) -> ImportListScan {
   ImportListScan { edits: edits, stage: 0, import_start: 0, path: "", lbrace_end: 0, entries: [], open_entry: false }
 }
 
-fn entry_is_retired(name: String, path: String, retirements: List<ImportMemberRetirement>) -> Bool {
+fn entry_is_retired(name: String, path: String, retirements: std.types.List<ImportMemberRetirement>) -> Bool {
   count(retirements |> filter(r => r.module_path == path && r.member == name)) > 0
 }
 
-fn last_entry(entries: List<ImportListEntry>) -> ImportListEntry {
+fn last_entry(entries: std.types.List<ImportListEntry>) -> ImportListEntry {
   match entries |> skip(count(entries) - 1) |> first {
     Present { value: e } => e
     Absent => ImportListEntry { name: "", start: 0, end: 0, comma_end: -1 }
   }
 }
 
-fn entry_at(entries: List<ImportListEntry>, at: Int) -> ImportListEntry {
+fn entry_at(entries: std.types.List<ImportListEntry>, at: Int) -> ImportListEntry {
   match entries |> skip(at) |> first {
     Present { value: e } => e
     Absent => ImportListEntry { name: "", start: 0, end: 0, comma_end: -1 }
   }
 }
 
-fn kept_before(entries: List<ImportListEntry>, at: Int, path: String, retirements: List<ImportMemberRetirement>) -> ImportListEntry {
+fn kept_before(entries: std.types.List<ImportListEntry>, at: Int, path: String, retirements: std.types.List<ImportMemberRetirement>) -> ImportListEntry {
   last_entry(entries |> take(at) |> filter(e => !entry_is_retired(name: e.name, path: path, retirements: retirements)))
 }
 
-fn retired_entry_span(entries: List<ImportListEntry>, at: Int, path: String, retirements: List<ImportMemberRetirement>) -> SourceEdit {
+fn retired_entry_span(entries: std.types.List<ImportListEntry>, at: Int, path: String, retirements: std.types.List<ImportMemberRetirement>) -> SourceEdit {
   let e = entry_at(entries: entries, at: at)
   if at + 1 < count(entries) {
     SourceEdit { start: e.start, end: entry_at(entries: entries, at: at + 1).start, replacement: "" }
@@ -170,21 +162,21 @@ fn retired_entry_span(entries: List<ImportListEntry>, at: Int, path: String, ret
   }
 }
 
-fn merged_deletions(spans: List<SourceEdit>) -> List<SourceEdit> {
+fn merged_deletions(spans: std.types.List<SourceEdit>) -> std.types.List<SourceEdit> {
   fold(spans |> sort_by(e => e.start), init: [], f: (acc, e) =>
     if count(acc) > 0 && e.start <= last_deletion(acc).end {
-      list_push(acc |> take(count(acc) - 1), SourceEdit { start: last_deletion(acc).start, end: std.realization_width.int_max(a: last_deletion(acc).end, b: e.end), replacement: "" })
-    } else { list_push(acc, e) })
+      std.algebra.list_push(acc |> take(count(acc) - 1), SourceEdit { start: last_deletion(acc).start, end: std.realization_width.int_max(a: last_deletion(acc).end, b: e.end), replacement: "" })
+    } else { std.algebra.list_push(acc, e) })
 }
 
-fn last_deletion(spans: List<SourceEdit>) -> SourceEdit {
+fn last_deletion(spans: std.types.List<SourceEdit>) -> SourceEdit {
   match spans |> skip(count(spans) - 1) |> first {
     Present { value: e } => e
     Absent => SourceEdit { start: 0, end: 0, replacement: "" }
   }
 }
 
-fn import_list_edits(scan: ImportListScan, rbrace_end: Int, newline_after: Bool, retirements: List<ImportMemberRetirement>) -> List<SourceEdit> {
+fn import_list_edits(scan: ImportListScan, rbrace_end: Int, newline_after: Bool, retirements: std.types.List<ImportMemberRetirement>) -> std.types.List<SourceEdit> {
   let retired_at = scan.entries |> enumerate |> filter(p => entry_is_retired(name: p.second.name, path: scan.path, retirements: retirements)) |> map(p => p.first)
   if count(retired_at) == 0 { [] }
   else if count(retired_at) == count(scan.entries) {
@@ -194,7 +186,7 @@ fn import_list_edits(scan: ImportListScan, rbrace_end: Int, newline_after: Bool,
   }
 }
 
-fn import_scan_step(scan: ImportListScan, tok: Token, cs: List<Int>, retirements: List<ImportMemberRetirement>) -> ImportListScan {
+fn import_scan_step(scan: ImportListScan, tok: v2.std.compilers.lexing.Token, cs: std.types.List<Int>, retirements: std.types.List<ImportMemberRetirement>) -> ImportListScan {
   if tok.class == ^ShNewline { scan }
   else if scan.stage == 0 {
     if token_is_word(tok: tok, word: "import") {
@@ -215,103 +207,103 @@ fn import_scan_step(scan: ImportListScan, tok: Token, cs: List<Int>, retirements
   } else if tok.class == ^ShComma {
     let e = last_entry(scan.entries)
     ImportListScan { edits: scan.edits, stage: 2, import_start: scan.import_start, path: scan.path, lbrace_end: scan.lbrace_end,
-      entries: list_push(scan.entries |> take(count(scan.entries) - 1), ImportListEntry { name: e.name, start: e.start, end: e.end, comma_end: tok.end }),
+      entries: std.algebra.list_push(scan.entries |> take(count(scan.entries) - 1), ImportListEntry { name: e.name, start: e.start, end: e.end, comma_end: tok.end }),
       open_entry: false }
   } else if scan.open_entry {
     let e = last_entry(scan.entries)
     ImportListScan { edits: scan.edits, stage: 2, import_start: scan.import_start, path: scan.path, lbrace_end: scan.lbrace_end,
-      entries: list_push(scan.entries |> take(count(scan.entries) - 1), ImportListEntry { name: e.name, start: e.start, end: tok.end, comma_end: -1 }),
+      entries: std.algebra.list_push(scan.entries |> take(count(scan.entries) - 1), ImportListEntry { name: e.name, start: e.start, end: tok.end, comma_end: -1 }),
       open_entry: true }
   } else {
     ImportListScan { edits: scan.edits, stage: 2, import_start: scan.import_start, path: scan.path, lbrace_end: scan.lbrace_end,
-      entries: list_push(scan.entries, ImportListEntry { name: tok.lexeme, start: tok.start, end: tok.end, comma_end: -1 }),
+      entries: std.algebra.list_push(scan.entries, ImportListEntry { name: tok.lexeme, start: tok.start, end: tok.end, comma_end: -1 }),
       open_entry: true }
   }
 }
 
-fn import_member_retirement_edits(tokens: List<Token>, text: String, retirements: List<ImportMemberRetirement>) -> List<SourceEdit> {
-  let cs = chars(text)
+fn import_member_retirement_edits(tokens: std.types.List<v2.std.compilers.lexing.Token>, text: String, retirements: std.types.List<ImportMemberRetirement>) -> std.types.List<SourceEdit> {
+  let cs = std.host_text.chars(text)
   fold(tokens, init: import_scan_reset(scan: ImportListScan { edits: [], stage: 0, import_start: 0, path: "", lbrace_end: 0, entries: [], open_entry: false }, edits: []), f: (scan, tok) =>
     import_scan_step(scan: scan, tok: tok, cs: cs, retirements: retirements)).edits
 }
 
-fn retired_source_text(path: String, text: String, retirements: List<ImportMemberRetirement>) -> String {
+fn retired_source_text(path: String, text: String, retirements: std.types.List<ImportMemberRetirement>) -> String {
   let relevant = retirements |> filter(r => string_contains(s: text, pattern: r.module_path) && string_contains(s: text, pattern: r.member))
   if count(relevant) == 0 { text }
-  else { apply_source_edits(text: text, edits: import_member_retirement_edits(tokens: parsed_import_observation_live(file: path, source: text).tokens, text: text, retirements: relevant)) }
+  else { apply_source_edits(text: text, edits: import_member_retirement_edits(tokens: v2.workflow.parsed_import_statement_production.parsed_import_observation_live(file: path, source: text).tokens, text: text, retirements: relevant)) }
 }
 
-data source_import_member_retirements: List<ImportMemberRetirement> = []
+data source_import_member_retirements: std.types.List<ImportMemberRetirement> = []
 
 fn rewritten_source_text(path: String, text: String) -> String {
   retired_source_text(path: path, text: repointed_source_text(path: path, text: text, repoints: source_reference_repoints), retirements: source_import_member_retirements)
 }
 
-data source_reference_repoint_roots: List<String> = ["dag", "src/v2", "src/v1", "fixtures"]
+data source_reference_repoint_roots: std.types.List<String> = ["dag", "src/v2", "src/v1", "fixtures"]
 
-fn repoint_write(path: String, content: String) -> ProcessExit {
-  let w = Filesystem.Write(path: path, content: content)
-  if w.success { ExitSuccess }
-  else { exit_failure(reason: join(["source reference repoint: write failed for ", path, ": ", w.error], "")) }
+fn repoint_write(path: String, content: String) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
+  if w.success { std.process.ExitSuccess }
+  else { std.process.exit_failure(reason: join(["source reference repoint: write failed for ", path, ": ", w.error], "")) }
 }
 
-fn repoint_one_path(path: String) -> ProcessExit {
-  match source_root_read_file(path: path) {
-    FilesystemExactPathRead { path: observed, content: content } =>
+fn repoint_one_path(path: String) -> std.process.ProcessExit {
+  match gunbc.source_root_read.source_root_read_file(path: path) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: observed, content: content } =>
       repoint_one_text(path: observed, content: content)
-    FilesystemExactPathAbsent { path: missing } =>
-      exit_failure(reason: join(["source reference repoint: cannot read ", missing, " (absent)"], ""))
-    FilesystemExactPathUnreadable { path: unreadable, kind: _, error: error } =>
-      exit_failure(reason: join(["source reference repoint: cannot read ", unreadable, ": ", error], ""))
-    FilesystemExactPathKindUnrecognized { path: unrecognized, observed: observed, error: error } =>
-      exit_failure(reason: join(["source reference repoint: cannot read ", unrecognized, " (", observed, "): ", error], ""))
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: missing } =>
+      std.process.exit_failure(reason: join(["source reference repoint: cannot read ", missing, " (absent)"], ""))
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: unreadable, kind: _, error: error } =>
+      std.process.exit_failure(reason: join(["source reference repoint: cannot read ", unreadable, ": ", error], ""))
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: unrecognized, observed: observed, error: error } =>
+      std.process.exit_failure(reason: join(["source reference repoint: cannot read ", unrecognized, " (", observed, "): ", error], ""))
   }
 }
 
-fn repoint_one_text(path: String, content: String) -> ProcessExit {
+fn repoint_one_text(path: String, content: String) -> std.process.ProcessExit {
   let next = rewritten_source_text(path: path, text: content)
-  if next == content { ExitSuccess }
+  if next == content { std.process.ExitSuccess }
   else { repoint_write(path: path, content: next) }
 }
 
 fn repoint_path_is_pending(path: String) -> Bool {
-  match source_root_read_file(path: path) {
-    FilesystemExactPathRead { path: observed, content: content } =>
+  match gunbc.source_root_read.source_root_read_file(path: path) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: observed, content: content } =>
       rewritten_source_text(path: observed, text: content) != content
-    FilesystemExactPathAbsent { path: _ } => true
-    FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => true
-    FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => true
   }
 }
 
-fn repoint_pending_verdict(pending: List<String>) -> ProcessExit {
-  if count(pending) == 0 { ExitSuccess }
-  else { exit_failure(reason: join(["source reference repoint: ", join(pending, " "), " still reference a moved module or name a retired member; run the repoint entry"], "")) }
+fn repoint_pending_verdict(pending: std.types.List<String>) -> std.process.ProcessExit {
+  if count(pending) == 0 { std.process.ExitSuccess }
+  else { std.process.exit_failure(reason: join(["source reference repoint: ", join(pending, " "), " still reference a moved module or name a retired member; run the repoint entry"], "")) }
 }
 
-fn repoint_root_tasks() -> List<SourceRootWalkTask> {
-  source_reference_repoint_roots |> map(path => SourceRootWalkTask { path: path, root: true, origin: path })
+fn repoint_root_tasks() -> std.types.List<gunbc.source_root_read.SourceRootWalkTask> {
+  source_reference_repoint_roots |> map(path => gunbc.source_root_read.SourceRootWalkTask { path: path, root: true, origin: path })
 }
 
-fn repoint() -> ProcessExit {
-  match source_root_walk(pending: repoint_root_tasks(), paths: [], suffix: ".dag") {
-    SourceRootPathsRefused { path: path, kind: kind, cause: cause } =>
-      exit_failure(reason: join(["source reference repoint: cannot walk ", path, " (", kind, "): ", cause], ""))
-    SourceRootPathsRead { paths: paths } =>
-      fold(paths, init: ExitSuccess, f: fn(acc, walked) {
+fn repoint() -> std.process.ProcessExit {
+  match gunbc.source_root_read.source_root_walk(pending: repoint_root_tasks(), paths: [], suffix: ".dag") {
+    gunbc.source_root_read.SourceRootPathsRefused { path: path, kind: kind, cause: cause } =>
+      std.process.exit_failure(reason: join(["source reference repoint: cannot walk ", path, " (", kind, "): ", cause], ""))
+    gunbc.source_root_read.SourceRootPathsRead { paths: paths } =>
+      fold(paths, init: std.process.ExitSuccess, f: fn(acc, walked) {
         match acc {
-          ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
-          ExitSuccess => repoint_one_path(path: walked.path)
+          std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+          std.process.ExitSuccess => repoint_one_path(path: walked.path)
         }
       })
   }
 }
 
-fn repoint_pending() -> ProcessExit {
-  match source_root_walk(pending: repoint_root_tasks(), paths: [], suffix: ".dag") {
-    SourceRootPathsRefused { path: path, kind: kind, cause: cause } =>
-      exit_failure(reason: join(["source reference repoint: cannot walk ", path, " (", kind, "): ", cause], ""))
-    SourceRootPathsRead { paths: paths } =>
+fn repoint_pending() -> std.process.ProcessExit {
+  match gunbc.source_root_read.source_root_walk(pending: repoint_root_tasks(), paths: [], suffix: ".dag") {
+    gunbc.source_root_read.SourceRootPathsRefused { path: path, kind: kind, cause: cause } =>
+      std.process.exit_failure(reason: join(["source reference repoint: cannot walk ", path, " (", kind, "): ", cause], ""))
+    gunbc.source_root_read.SourceRootPathsRead { paths: paths } =>
       repoint_pending_verdict(
         pending: paths
           |> filter(walked => repoint_path_is_pending(path: walked.path))

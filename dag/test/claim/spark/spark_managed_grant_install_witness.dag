@@ -1,86 +1,21 @@
 module test.claim.spark.spark_managed_grant_install_witness
 
-import product.host_identity { HostIdentity }
-import std.types { Bool, String, NonEmptyStr, List }
-import gunbc.spark.managed_access_bootstrap {
-  EnableLingerForOwnAccount,
-  RebootThisHost,
-  spark_managed_grant_population,
-  spark_managed_grant_sudoers_command,
-}
-import gunbc.spark.managed_grant_reconcile { spark_managed_grant_dropin_path, GrantInstallWithheld, GrantInstallStandingUnobserved, GrantInstallAdmittedOnAcceptedRisk, spark_managed_grants_admitted_on_accepted_risk }
-import gunbc.spark.managed_access_bootstrap { GrantEnumerated, spark_managed_grant_install_basis }
-import gunbc.spark.managed_access_bootstrap { InspectServingContainer, spark_inspect_grant_disclosure_unestablished_obligation }
-import gunbc.spark.retired_serving_container_names { spark_pair_container_name }
-import extdeps.cloud.gcp.secret_ref { secret_ref_version_resource }
-import gunbc.spark.managed_grant_install {
-  RetiredDropinAbsent,
-  RetiredDropinRemovalWithheldOnRun,
-  spark_retired_dropin_standing_wire,
-  spark_grant_install_administrator_standing,
-  SparkGrantInstallRun,
-  spark_grant_install_run_succeeded,
-  spark_grant_install_run_leaves_obligation_outstanding,
-  spark_grant_install_run_text,
-}
-import gunbc.spark.grant_privileged_operation {
-  spark_grant_install_plan,
-  spark_grant_install_operation_labels,
-  cleanup_grant_staging_argv,
-  spark_grant_cleanup_standing,
-  spark_grant_install_plan_wire,
-  spark_grant_staging_path,
-  SparkGrantInstallSteps,
-  SparkGrantInstallRefused,
-  SparkGrantInstallNotAttempted,
-  spark_grant_install_outcome_wire,
-  spark_grant_credential_requirement,
-  spark_grant_install_from_privileged,
-  spark_grant_install_succeeded,
-  SparkGrantInstallExecuted,
-  GrantReadbackConfirmed,
-  GrantReadbackDisagreed,
-  GrantReadbackNotAttempted,
-  SparkGrantInstallAwaitingOperatorCredential,
-}
-import gunbc.remote_operation {
-  remote_operation_argv,
-  remote_operation_label,
-  RemoteStepStanding,
-  RemoteStepUnattempted,
-  RemoteStepCompleted,
-  RemoteStepFailed,
-}
-import gunbc.spark.bootstrap_credential { CredentialMaterializationPending, CredentialMaterialized }
-import gunbc.spark.grant_privileged_operation {
-  spark_bootstrap_credential_lease,
-  CredentialNotEnrolled,
-  CredentialRejected,
-  PrivilegedCommandSucceeded,
-  ValidateStagedSudoers,
-  InstallStagedSudoers,
-  admitted_root_argv_words,
-  grant_sudoers_validation_argv,
-  grant_sudoers_installation_argv,
-  CredentialNotMaterialized,
-  privileged_step_outcome_wire,
-}
 
-fn installer() -> NonEmptyStr { "briansrls" as NonEmptyStr }
+fn installer() -> std.types.NonEmptyStr { "briansrls" as std.types.NonEmptyStr }
 
 fn pending_lease() -> AuthorizationRequest<SparkBootstrapSubject> {
-  spark_bootstrap_credential_lease(
+  gunbc.spark.grant_privileged_operation.spark_bootstrap_credential_lease(
     host: "srv6",
-    administrator: CredentialMaterializationPending,
-    grant: RebootThisHost,
-    attempt_identity: "fixture" as NonEmptyStr,
+    administrator: gunbc.spark.bootstrap_credential.CredentialMaterializationPending,
+    grant: gunbc.spark.managed_access_bootstrap.RebootThisHost,
+    attempt_identity: "fixture" as std.types.NonEmptyStr,
   )
 }
 
 
 test fn the_reboot_grant_plans_stage_validate_install_and_cleanup() -> Bool {
-  let labels = spark_grant_install_operation_labels(
-    plan: spark_grant_install_plan(grant: RebootThisHost, principal: installer()),
+  let labels = gunbc.spark.grant_privileged_operation.spark_grant_install_operation_labels(
+    plan: gunbc.spark.grant_privileged_operation.spark_grant_install_plan(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer()),
   )
   labels.length() == 4
     && any(labels, l => string_contains(l, "stage-gunbc-reboot"))
@@ -90,9 +25,9 @@ test fn the_reboot_grant_plans_stage_validate_install_and_cleanup() -> Bool {
 }
 
 test fn every_grant_validates_its_sudoers_before_installing_it() -> Bool {
-  fold(spark_managed_grant_population, init: true, f: fn(acc, g) {
-    let labels = spark_grant_install_operation_labels(
-      plan: spark_grant_install_plan(grant: g, principal: installer()),
+  fold(gunbc.spark.managed_access_bootstrap.spark_managed_grant_population, init: true, f: fn(acc, g) {
+    let labels = gunbc.spark.grant_privileged_operation.spark_grant_install_operation_labels(
+      plan: gunbc.spark.grant_privileged_operation.spark_grant_install_plan(grant: g, principal: installer()),
     )
     acc && fold(labels, init: 0, f: fn(state, l) {
       if state == 2 {
@@ -109,40 +44,40 @@ test fn every_grant_validates_its_sudoers_before_installing_it() -> Bool {
 }
 
 test fn validation_targets_the_staged_copy_not_the_live_dropin() -> Bool {
-  match spark_grant_install_plan(grant: RebootThisHost, principal: installer()) {
-    SparkGrantInstallRefused { grant: _, cause: _ } => false
-    SparkGrantInstallSteps { grant: _, stage: _, validate: v, install: _, cleanup: _ } => {
-      let argv = admitted_root_argv_words(command: grant_sudoers_validation_argv(command: v))
+  match gunbc.spark.grant_privileged_operation.spark_grant_install_plan(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer()) {
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallRefused { grant: _, cause: _ } => false
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallSteps { grant: _, stage: _, validate: v, install: _, cleanup: _ } => {
+      let argv = gunbc.spark.grant_privileged_operation.admitted_root_argv_words(command: gunbc.spark.grant_privileged_operation.grant_sudoers_validation_argv(command: v))
       any(argv, w => w == "visudo")
-        && any(argv, w => w == (spark_grant_staging_path(grant: RebootThisHost, principal: installer()) as String))
-        && !any(argv, w => w == (spark_managed_grant_dropin_path(grant: RebootThisHost) as String))
+        && any(argv, w => w == (gunbc.spark.grant_privileged_operation.spark_grant_staging_path(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer()) as String))
+        && !any(argv, w => w == (gunbc.spark.managed_grant_reconcile.spark_managed_grant_dropin_path(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost) as String))
     }
   }
 }
 
 test fn the_dropin_lands_root_owned_and_not_group_writable() -> Bool {
-  match spark_grant_install_plan(grant: RebootThisHost, principal: installer()) {
-    SparkGrantInstallRefused { grant: _, cause: _ } => false
-    SparkGrantInstallSteps { grant: _, stage: _, validate: _, install: i, cleanup: _ } => {
-      let argv = admitted_root_argv_words(command: grant_sudoers_installation_argv(command: i))
+  match gunbc.spark.grant_privileged_operation.spark_grant_install_plan(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer()) {
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallRefused { grant: _, cause: _ } => false
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallSteps { grant: _, stage: _, validate: _, install: i, cleanup: _ } => {
+      let argv = gunbc.spark.grant_privileged_operation.admitted_root_argv_words(command: gunbc.spark.grant_privileged_operation.grant_sudoers_installation_argv(command: i))
       any(argv, w => w == "install")
         && any(argv, w => w == "0440")
         && any(argv, w => w == "root")
         && !any(argv, w => w == "mv")
-        && any(argv, w => w == (spark_managed_grant_dropin_path(grant: RebootThisHost) as String))
+        && any(argv, w => w == (gunbc.spark.managed_grant_reconcile.spark_managed_grant_dropin_path(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost) as String))
     }
   }
 }
 
 test fn no_privileged_step_carries_a_credential_or_can_prompt() -> Bool {
-  match spark_grant_install_plan(grant: RebootThisHost, principal: installer()) {
-    SparkGrantInstallRefused { grant: _, cause: _ } => false
-    SparkGrantInstallSteps { grant: _, stage: _, validate: v, install: i, cleanup: _ } =>
+  match gunbc.spark.grant_privileged_operation.spark_grant_install_plan(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer()) {
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallRefused { grant: _, cause: _ } => false
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallSteps { grant: _, stage: _, validate: v, install: i, cleanup: _ } =>
       fold(
-        [grant_sudoers_validation_argv(command: v), grant_sudoers_installation_argv(command: i)],
+        [gunbc.spark.grant_privileged_operation.grant_sudoers_validation_argv(command: v), gunbc.spark.grant_privileged_operation.grant_sudoers_installation_argv(command: i)],
         init: true,
         f: fn(acc, c) {
-        let argv = admitted_root_argv_words(command: c)
+        let argv = gunbc.spark.grant_privileged_operation.admitted_root_argv_words(command: c)
         acc
           && any(argv, w => w == "-S")
           && any(argv, w => w == "-p")
@@ -154,164 +89,164 @@ test fn no_privileged_step_carries_a_credential_or_can_prompt() -> Bool {
 }
 
 test fn the_plan_removes_the_staged_file() -> Bool {
-  match spark_grant_install_plan(grant: RebootThisHost, principal: installer()) {
-    SparkGrantInstallRefused { grant: _, cause: _ } => false
-    SparkGrantInstallSteps { grant: _, stage: _, validate: _, install: _, cleanup: c } => {
-      let argv = cleanup_grant_staging_argv(cleanup: c)
+  match gunbc.spark.grant_privileged_operation.spark_grant_install_plan(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer()) {
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallRefused { grant: _, cause: _ } => false
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallSteps { grant: _, stage: _, validate: _, install: _, cleanup: c } => {
+      let argv = gunbc.spark.grant_privileged_operation.cleanup_grant_staging_argv(cleanup: c)
       any(argv, w => w == "rm")
-        && any(argv, w => w == (spark_grant_staging_path(grant: RebootThisHost, principal: installer()) as String))
-        && any(argv, w => w == concat(spark_grant_staging_path(grant: RebootThisHost, principal: installer()) as String, ".gunbc-staging"))
+        && any(argv, w => w == (gunbc.spark.grant_privileged_operation.spark_grant_staging_path(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer()) as String))
+        && any(argv, w => w == concat(gunbc.spark.grant_privileged_operation.spark_grant_staging_path(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer()) as String, ".gunbc-staging"))
     }
   }
 }
 
 test fn an_unrun_cleanup_reports_itself_unattempted() -> Bool {
-  match spark_grant_cleanup_standing(identity: "cleanup-fixture" as NonEmptyStr, standings: []) {
-    RemoteStepUnattempted { identity: id } => id as String == "cleanup-fixture"
-    RemoteStepCompleted { identity: _, execution: _ } => false
-    RemoteStepFailed { identity: _, execution: _ } => false
+  match gunbc.spark.grant_privileged_operation.spark_grant_cleanup_standing(identity: "cleanup-fixture" as std.types.NonEmptyStr, standings: []) {
+    gunbc.remote_operation.RemoteStepUnattempted { identity: id } => id as String == "cleanup-fixture"
+    gunbc.remote_operation.RemoteStepCompleted { identity: _, execution: _ } => false
+    gunbc.remote_operation.RemoteStepFailed { identity: _, execution: _ } => false
   }
 }
 
 test fn the_two_grants_stage_to_distinct_paths() -> Bool {
-  spark_grant_staging_path(grant: RebootThisHost, principal: installer()) as String
-    != spark_grant_staging_path(grant: EnableLingerForOwnAccount { subject: "gunbc-automation" as NonEmptyStr }, principal: installer()) as String
+  gunbc.spark.grant_privileged_operation.spark_grant_staging_path(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer()) as String
+    != gunbc.spark.grant_privileged_operation.spark_grant_staging_path(grant: gunbc.spark.managed_access_bootstrap.EnableLingerForOwnAccount { subject: "gunbc-automation" as std.types.NonEmptyStr }, principal: installer()) as String
 }
 
 test fn the_plan_wire_names_the_grant_and_its_steps() -> Bool {
-  let text = spark_grant_install_plan_wire(plan: spark_grant_install_plan(grant: RebootThisHost, principal: installer()))
+  let text = gunbc.spark.grant_privileged_operation.spark_grant_install_plan_wire(plan: gunbc.spark.grant_privileged_operation.spark_grant_install_plan(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer()))
   string_contains(text, "grant-install grant=reboot this host")
     && string_contains(text, "validate-staged-sudoers")
 }
 
 test fn a_refused_plan_renders_its_cause_and_plans_no_steps() -> Bool {
-  let plan = SparkGrantInstallRefused { grant: RebootThisHost, cause: "fixture refusal" as NonEmptyStr }
-  spark_grant_install_operation_labels(plan: plan).length() == 0
-    && string_contains(spark_grant_install_plan_wire(plan: plan), "REFUSED cause=fixture refusal")
+  let plan = gunbc.spark.grant_privileged_operation.SparkGrantInstallRefused { grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, cause: "fixture refusal" as std.types.NonEmptyStr }
+  gunbc.spark.grant_privileged_operation.spark_grant_install_operation_labels(plan: plan).length() == 0
+    && string_contains(gunbc.spark.grant_privileged_operation.spark_grant_install_plan_wire(plan: plan), "REFUSED cause=fixture refusal")
 }
 
 test fn staging_alone_never_counts_as_an_installed_grant() -> Bool {
-  !spark_grant_install_succeeded(outcome: SparkGrantInstallExecuted {
+  !gunbc.spark.grant_privileged_operation.spark_grant_install_succeeded(outcome: gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted {
     host: "srv6",
-    grant: RebootThisHost,
+    grant: gunbc.spark.managed_access_bootstrap.RebootThisHost,
     standings: [],
     privileged: [],
-    readback: GrantReadbackNotAttempted,
-    cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
+    readback: gunbc.spark.grant_privileged_operation.GrantReadbackNotAttempted,
+    cleanup: gunbc.remote_operation.RemoteStepUnattempted { identity: "cleanup-fixture" as std.types.NonEmptyStr },
   })
 }
 
 test fn a_privileged_success_without_a_confirmed_readback_is_not_an_installed_grant() -> Bool {
   let steps = [
-    PrivilegedCommandSucceeded { command: ValidateStagedSudoers { staged_path: "p" as NonEmptyStr } },
-    PrivilegedCommandSucceeded {
-      command: InstallStagedSudoers { staged_path: "p" as NonEmptyStr, dropin_path: "d" as NonEmptyStr },
+    gunbc.spark.grant_privileged_operation.PrivilegedCommandSucceeded { command: gunbc.spark.grant_privileged_operation.ValidateStagedSudoers { staged_path: "p" as std.types.NonEmptyStr } },
+    gunbc.spark.grant_privileged_operation.PrivilegedCommandSucceeded {
+      command: gunbc.spark.grant_privileged_operation.InstallStagedSudoers { staged_path: "p" as std.types.NonEmptyStr, dropin_path: "d" as std.types.NonEmptyStr },
     },
   ]
-  spark_grant_install_succeeded(outcome: SparkGrantInstallExecuted {
-    host: "srv6", grant: RebootThisHost, standings: [], privileged: steps,
-    readback: GrantReadbackConfirmed,
-    cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
+  gunbc.spark.grant_privileged_operation.spark_grant_install_succeeded(outcome: gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted {
+    host: "srv6", grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, standings: [], privileged: steps,
+    readback: gunbc.spark.grant_privileged_operation.GrantReadbackConfirmed,
+    cleanup: gunbc.remote_operation.RemoteStepUnattempted { identity: "cleanup-fixture" as std.types.NonEmptyStr },
   })
-    && !spark_grant_install_succeeded(outcome: SparkGrantInstallExecuted {
-         host: "srv6", grant: RebootThisHost, standings: [], privileged: steps,
-         readback: GrantReadbackDisagreed { standing: "sudo does not name the command" as NonEmptyStr },
-         cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
+    && !gunbc.spark.grant_privileged_operation.spark_grant_install_succeeded(outcome: gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted {
+         host: "srv6", grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, standings: [], privileged: steps,
+         readback: gunbc.spark.grant_privileged_operation.GrantReadbackDisagreed { standing: "sudo does not name the command" as std.types.NonEmptyStr },
+         cleanup: gunbc.remote_operation.RemoteStepUnattempted { identity: "cleanup-fixture" as std.types.NonEmptyStr },
        })
-    && !spark_grant_install_succeeded(outcome: SparkGrantInstallExecuted {
-         host: "srv6", grant: RebootThisHost, standings: [], privileged: steps,
-         readback: GrantReadbackNotAttempted,
-         cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
+    && !gunbc.spark.grant_privileged_operation.spark_grant_install_succeeded(outcome: gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted {
+         host: "srv6", grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, standings: [], privileged: steps,
+         readback: gunbc.spark.grant_privileged_operation.GrantReadbackNotAttempted,
+         cleanup: gunbc.remote_operation.RemoteStepUnattempted { identity: "cleanup-fixture" as std.types.NonEmptyStr },
        })
 }
 
 test fn the_receipt_states_the_readback_outcome() -> Bool {
   string_contains(
-    spark_grant_install_outcome_wire(outcome: SparkGrantInstallExecuted {
-      host: "srv6", grant: RebootThisHost, standings: [], privileged: [],
-      readback: GrantReadbackConfirmed,
-      cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
+    gunbc.spark.grant_privileged_operation.spark_grant_install_outcome_wire(outcome: gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted {
+      host: "srv6", grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, standings: [], privileged: [],
+      readback: gunbc.spark.grant_privileged_operation.GrantReadbackConfirmed,
+      cleanup: gunbc.remote_operation.RemoteStepUnattempted { identity: "cleanup-fixture" as std.types.NonEmptyStr },
     }),
     "grant-readback CONFIRMED",
   )
     && string_contains(
-         spark_grant_install_outcome_wire(outcome: SparkGrantInstallExecuted {
-           host: "srv6", grant: RebootThisHost, standings: [], privileged: [],
-           readback: GrantReadbackDisagreed { standing: "fixture disagreement" as NonEmptyStr },
-           cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
+         gunbc.spark.grant_privileged_operation.spark_grant_install_outcome_wire(outcome: gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted {
+           host: "srv6", grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, standings: [], privileged: [],
+           readback: gunbc.spark.grant_privileged_operation.GrantReadbackDisagreed { standing: "fixture disagreement" as std.types.NonEmptyStr },
+           cleanup: gunbc.remote_operation.RemoteStepUnattempted { identity: "cleanup-fixture" as std.types.NonEmptyStr },
          }),
          "grant-readback DISAGREED fixture disagreement",
        )
 }
 
 test fn a_never_enrolled_credential_is_awaiting_and_not_a_failure() -> Bool {
-  match spark_grant_install_from_privileged(
-    host: "srv6", grant: RebootThisHost, principal: installer(), staged: [],
-    outcomes: [CredentialNotEnrolled { lease: pending_lease() }], readback: GrantReadbackNotAttempted,
-    cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
+  match gunbc.spark.grant_privileged_operation.spark_grant_install_from_privileged(
+    host: "srv6", grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer(), staged: [],
+    outcomes: [(gunbc.spark.grant_privileged_operation.CredentialNotEnrolled { lease: pending_lease() })], readback: gunbc.spark.grant_privileged_operation.GrantReadbackNotAttempted,
+    cleanup: (gunbc.remote_operation.RemoteStepUnattempted { identity: "cleanup-fixture" as std.types.NonEmptyStr }),
   ) {
-    SparkGrantInstallAwaitingOperatorCredential { host: _, grant: _, principal: _ } => true
-    SparkGrantInstallExecuted { host: _, grant: _, standings: _, privileged: _, readback: _, cleanup: _ } => false
-    SparkGrantInstallNotAttempted { host: _, grant: _, cause: _ } => false
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallAwaitingOperatorCredential { host: _, grant: _, principal: _ } => true
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted { host: _, grant: _, standings: _, privileged: _, readback: _, cleanup: _ } => false
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallNotAttempted { host: _, grant: _, cause: _ } => false
   }
 }
 
 test fn an_unmaterialized_credential_keeps_its_cause_at_the_production_outcome() -> Bool {
-  match spark_grant_install_from_privileged(
-    host: "srv6", grant: RebootThisHost, principal: installer(), staged: [],
-    outcomes: [CredentialNotMaterialized {
+  match gunbc.spark.grant_privileged_operation.spark_grant_install_from_privileged(
+    host: "srv6", grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer(), staged: [],
+    outcomes: [(gunbc.spark.grant_privileged_operation.CredentialNotMaterialized {
       lease: pending_lease(),
       cause: "fixture: the credential file named by the environment does not exist",
-    }],
-    readback: GrantReadbackNotAttempted,
-    cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
+    })],
+    readback: gunbc.spark.grant_privileged_operation.GrantReadbackNotAttempted,
+    cleanup: (gunbc.remote_operation.RemoteStepUnattempted { identity: "cleanup-fixture" as std.types.NonEmptyStr }),
   ) {
-    SparkGrantInstallExecuted { host: _, grant: _, standings: _, privileged: pr, readback: _, cleanup: _ } =>
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted { host: _, grant: _, standings: _, privileged: pr, readback: _, cleanup: _ } =>
       string_contains(
-        join(map(pr, o => privileged_step_outcome_wire(outcome: o)), ""),
+        join(map(pr, o => gunbc.spark.grant_privileged_operation.privileged_step_outcome_wire(outcome: o)), ""),
         "the credential file named by the environment does not exist",
       )
-    SparkGrantInstallAwaitingOperatorCredential { host: _, grant: _, principal: _ } => false
-    SparkGrantInstallNotAttempted { host: _, grant: _, cause: _ } => false
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallAwaitingOperatorCredential { host: _, grant: _, principal: _ } => false
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallNotAttempted { host: _, grant: _, cause: _ } => false
   }
 }
 
 test fn a_rejected_credential_is_an_executed_failure_not_an_awaiting_one() -> Bool {
-  match spark_grant_install_from_privileged(
-    host: "srv6", grant: RebootThisHost, principal: installer(), staged: [],
-    outcomes: [CredentialRejected { lease: pending_lease() }], readback: GrantReadbackNotAttempted,
-    cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
+  match gunbc.spark.grant_privileged_operation.spark_grant_install_from_privileged(
+    host: "srv6", grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer(), staged: [],
+    outcomes: [(gunbc.spark.grant_privileged_operation.CredentialRejected { lease: pending_lease() })], readback: gunbc.spark.grant_privileged_operation.GrantReadbackNotAttempted,
+    cleanup: (gunbc.remote_operation.RemoteStepUnattempted { identity: "cleanup-fixture" as std.types.NonEmptyStr }),
   ) {
-    SparkGrantInstallExecuted { host: _, grant: _, standings: _, privileged: pr, readback: _, cleanup: _ } => pr.length() == 1
-    SparkGrantInstallAwaitingOperatorCredential { host: _, grant: _, principal: _ } => false
-    SparkGrantInstallNotAttempted { host: _, grant: _, cause: _ } => false
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted { host: _, grant: _, standings: _, privileged: pr, readback: _, cleanup: _ } => pr.length() == 1
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallAwaitingOperatorCredential { host: _, grant: _, principal: _ } => false
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallNotAttempted { host: _, grant: _, cause: _ } => false
   }
-    && !spark_grant_install_succeeded(outcome: SparkGrantInstallExecuted {
-         host: "srv6", grant: RebootThisHost, standings: [],
-         privileged: [CredentialRejected { lease: pending_lease() }],
-         readback: GrantReadbackNotAttempted,
-         cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
+    && !gunbc.spark.grant_privileged_operation.spark_grant_install_succeeded(outcome: gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted {
+         host: "srv6", grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, standings: [],
+         privileged: [gunbc.spark.grant_privileged_operation.CredentialRejected { lease: pending_lease() }],
+         readback: gunbc.spark.grant_privileged_operation.GrantReadbackNotAttempted,
+         cleanup: gunbc.remote_operation.RemoteStepUnattempted { identity: "cleanup-fixture" as std.types.NonEmptyStr },
        })
 }
 
 test fn a_run_holding_a_not_attempted_outcome_refuses() -> Bool {
-  !spark_grant_install_run_succeeded(run: SparkGrantInstallRun {
-    retired_dropin: RetiredDropinAbsent,
+  !gunbc.spark.managed_grant_install.spark_grant_install_run_succeeded(run: gunbc.spark.managed_grant_install.SparkGrantInstallRun {
+    retired_dropin: gunbc.spark.managed_grant_install.RetiredDropinAbsent,
     standing_report: "grant-standing host=srv6 converged=false\n",
     unobserved: [],
     admitted_on_accepted_risk: [],
     withheld: [],
-    outcomes: [SparkGrantInstallNotAttempted {
+    outcomes: [gunbc.spark.grant_privileged_operation.SparkGrantInstallNotAttempted {
       host: "srv6",
-      grant: RebootThisHost,
-      cause: "fixture" as NonEmptyStr,
+      grant: gunbc.spark.managed_access_bootstrap.RebootThisHost,
+      cause: "fixture" as std.types.NonEmptyStr,
     }],
   })
 }
 
 test fn a_run_with_nothing_to_install_succeeds() -> Bool {
-  spark_grant_install_run_succeeded(run: SparkGrantInstallRun {
-    retired_dropin: RetiredDropinAbsent,
+  gunbc.spark.managed_grant_install.spark_grant_install_run_succeeded(run: gunbc.spark.managed_grant_install.SparkGrantInstallRun {
+    retired_dropin: gunbc.spark.managed_grant_install.RetiredDropinAbsent,
     standing_report: "grant-standing host=srv6 converged=true\n",
     unobserved: [],
     admitted_on_accepted_risk: [],
@@ -321,16 +256,16 @@ test fn a_run_with_nothing_to_install_succeeds() -> Bool {
 }
 
 test fn the_run_text_carries_the_standing_and_each_outcome() -> Bool {
-  let text = spark_grant_install_run_text(run: SparkGrantInstallRun {
-    retired_dropin: RetiredDropinAbsent,
+  let text = gunbc.spark.managed_grant_install.spark_grant_install_run_text(run: gunbc.spark.managed_grant_install.SparkGrantInstallRun {
+    retired_dropin: gunbc.spark.managed_grant_install.RetiredDropinAbsent,
     standing_report: "grant-standing host=srv6 converged=false\n",
     unobserved: [],
     admitted_on_accepted_risk: [],
     withheld: [],
-    outcomes: [SparkGrantInstallNotAttempted {
+    outcomes: [gunbc.spark.grant_privileged_operation.SparkGrantInstallNotAttempted {
       host: "srv6",
-      grant: RebootThisHost,
-      cause: "sudo: a password is required" as NonEmptyStr,
+      grant: gunbc.spark.managed_access_bootstrap.RebootThisHost,
+      cause: "sudo: a password is required" as std.types.NonEmptyStr,
     }],
   })
   string_contains(text, "grant-standing host=srv6")
@@ -338,60 +273,60 @@ test fn the_run_text_carries_the_standing_and_each_outcome() -> Bool {
 }
 
 test fn staging_follows_the_installing_principal_not_the_grantee() -> Bool {
-  let as_installer = spark_grant_staging_path(grant: RebootThisHost, principal: installer()) as String
-  let as_grantee = spark_grant_staging_path(grant: RebootThisHost, principal: "gunbc-automation" as NonEmptyStr) as String
+  let as_installer = gunbc.spark.grant_privileged_operation.spark_grant_staging_path(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer()) as String
+  let as_grantee = gunbc.spark.grant_privileged_operation.spark_grant_staging_path(grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: "gunbc-automation" as std.types.NonEmptyStr) as String
   as_installer != as_grantee
     && string_contains(as_installer, "/home/briansrls/")
     && !string_contains(as_installer, "gunbc-automation")
 }
 
 test fn a_local_read_failure_is_not_reported_as_an_unenrolled_credential() -> Bool {
-  let outcome = spark_grant_install_from_privileged(
-    host: "srv6", grant: RebootThisHost, principal: installer(),
+  let outcome = gunbc.spark.grant_privileged_operation.spark_grant_install_from_privileged(
+    host: "srv6", grant: gunbc.spark.managed_access_bootstrap.RebootThisHost, principal: installer(),
     staged: [],
-    outcomes: [CredentialNotMaterialized {
+    outcomes: [gunbc.spark.grant_privileged_operation.CredentialNotMaterialized {
       lease: pending_lease(),
       cause: "fixture: the credential file named by the environment does not exist",
     }],
-    readback: GrantReadbackNotAttempted,
-    cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
+    readback: gunbc.spark.grant_privileged_operation.GrantReadbackNotAttempted,
+    cleanup: gunbc.remote_operation.RemoteStepUnattempted { identity: "cleanup-fixture" as std.types.NonEmptyStr },
   )
   match outcome {
-    SparkGrantInstallExecuted { host: _, grant: _, standings: _, privileged: pr, readback: _, cleanup: _ } => {
-      let text = join(map(pr, o => privileged_step_outcome_wire(outcome: o)), "")
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted { host: _, grant: _, standings: _, privileged: pr, readback: _, cleanup: _ } => {
+      let text = join(map(pr, o => gunbc.spark.grant_privileged_operation.privileged_step_outcome_wire(outcome: o)), "")
       string_contains(text, "the credential file named by the environment does not exist")
         && string_contains(text, "CREDENTIAL-NOT-MATERIALIZED")
         && !string_contains(text, "CREDENTIAL-NOT-ENROLLED")
     }
-    SparkGrantInstallAwaitingOperatorCredential { host: _, grant: _, principal: _ } => false
-    SparkGrantInstallNotAttempted { host: _, grant: _, cause: _ } => false
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallAwaitingOperatorCredential { host: _, grant: _, principal: _ } => false
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallNotAttempted { host: _, grant: _, cause: _ } => false
   }
 }
 
 test fn the_production_standing_is_the_exact_enrolled_version() -> Bool {
-  (match spark_grant_install_administrator_standing(host: "srv6" as HostIdentity) {
-    CredentialMaterialized { ref: r } =>
-      secret_ref_version_resource(ref: r)
+  (match gunbc.spark.managed_grant_install.spark_grant_install_administrator_standing(host: "srv6" as product.host_identity.HostIdentity) {
+    gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: r } =>
+      extdeps.cloud.gcp.secret_ref.secret_ref_version_resource(ref: r)
         == "projects/gunbai-secrets/secrets/spark-administrator-password/versions/1"
         && r.version as String != "latest"
-    CredentialMaterializationPending => false
+    gunbc.spark.bootstrap_credential.CredentialMaterializationPending => false
   })
-    && (match spark_grant_install_administrator_standing(host: "srv7" as HostIdentity) {
-    CredentialMaterialized { ref: r } =>
-      secret_ref_version_resource(ref: r)
+    && (match gunbc.spark.managed_grant_install.spark_grant_install_administrator_standing(host: "srv7" as product.host_identity.HostIdentity) {
+    gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: r } =>
+      extdeps.cloud.gcp.secret_ref.secret_ref_version_resource(ref: r)
         == "projects/gunbai-secrets/secrets/spark-administrator-password/versions/1"
-    CredentialMaterializationPending => false
+    gunbc.spark.bootstrap_credential.CredentialMaterializationPending => false
   })
-    && (match spark_grant_install_administrator_standing(host: "srv1" as HostIdentity) {
-    CredentialMaterialized { ref: _ } => false
-    CredentialMaterializationPending => true
+    && (match gunbc.spark.managed_grant_install.spark_grant_install_administrator_standing(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: _ } => false
+    gunbc.spark.bootstrap_credential.CredentialMaterializationPending => true
   })
 }
 
 test fn the_awaiting_credential_arm_asks_for_a_credential_and_not_a_hand_mutation() -> Bool {
-  let text = spark_grant_install_outcome_wire(outcome: SparkGrantInstallAwaitingOperatorCredential {
+  let text = gunbc.spark.grant_privileged_operation.spark_grant_install_outcome_wire(outcome: gunbc.spark.grant_privileged_operation.SparkGrantInstallAwaitingOperatorCredential {
     host: "srv6",
-    grant: RebootThisHost,
+    grant: gunbc.spark.managed_access_bootstrap.RebootThisHost,
     principal: installer(),
   })
   string_contains(text, "AWAITING-OPERATOR-CREDENTIAL")
@@ -404,129 +339,129 @@ test fn the_awaiting_credential_arm_asks_for_a_credential_and_not_a_hand_mutatio
 }
 
 test fn the_root_of_trust_arm_still_refuses() -> Bool {
-  !spark_grant_install_run_succeeded(run: SparkGrantInstallRun {
-    retired_dropin: RetiredDropinAbsent,
+  !gunbc.spark.managed_grant_install.spark_grant_install_run_succeeded(run: gunbc.spark.managed_grant_install.SparkGrantInstallRun {
+    retired_dropin: gunbc.spark.managed_grant_install.RetiredDropinAbsent,
     standing_report: "grant-standing host=srv6 converged=false\n",
     unobserved: [],
     admitted_on_accepted_risk: [],
     withheld: [],
-    outcomes: [SparkGrantInstallAwaitingOperatorCredential {
+    outcomes: [gunbc.spark.grant_privileged_operation.SparkGrantInstallAwaitingOperatorCredential {
       host: "srv6",
-      grant: RebootThisHost,
+      grant: gunbc.spark.managed_access_bootstrap.RebootThisHost,
       principal: installer(),
     }],
   })
 }
 
 test fn the_credential_request_names_the_exact_grant_it_authorizes() -> Bool {
-  fold(spark_managed_grant_population, init: true, f: fn(acc, g) {
+  fold(gunbc.spark.managed_access_bootstrap.spark_managed_grant_population, init: true, f: fn(acc, g) {
     acc && string_contains(
-      spark_grant_credential_requirement(host: "srv6", grant: g),
-      spark_managed_grant_sudoers_command(grant: g) as String,
+      gunbc.spark.grant_privileged_operation.spark_grant_credential_requirement(host: "srv6", grant: g),
+      gunbc.spark.managed_access_bootstrap.spark_managed_grant_sudoers_command(grant: g) as String,
     )
   })
 }
 
 
 test fn an_empty_install_set_from_a_withheld_grant_does_not_succeed() -> Bool {
-  let withheld = SparkGrantInstallRun {
-    retired_dropin: RetiredDropinAbsent,
+  let withheld = gunbc.spark.managed_grant_install.SparkGrantInstallRun {
+    retired_dropin: gunbc.spark.managed_grant_install.RetiredDropinAbsent,
     standing_report: "grant-standing host=srv6 converged=false\n",
     unobserved: [],
     admitted_on_accepted_risk: [],
-    withheld: [GrantInstallWithheld {
-      grant: InspectServingContainer { container: spark_pair_container_name },
-      obligation: spark_inspect_grant_disclosure_unestablished_obligation,
+    withheld: [gunbc.spark.managed_grant_reconcile.GrantInstallWithheld {
+      grant: gunbc.spark.managed_access_bootstrap.InspectServingContainer { container: gunbc.spark.retired_serving_container_names.spark_pair_container_name },
+      obligation: gunbc.spark.managed_access_bootstrap.spark_inspect_grant_disclosure_unestablished_obligation,
     }],
     outcomes: [],
   }
-  let needed_nothing = SparkGrantInstallRun {
-    retired_dropin: RetiredDropinAbsent,
+  let needed_nothing = gunbc.spark.managed_grant_install.SparkGrantInstallRun {
+    retired_dropin: gunbc.spark.managed_grant_install.RetiredDropinAbsent,
     standing_report: "grant-standing host=srv6 converged=true\n",
     unobserved: [],
     admitted_on_accepted_risk: [],
     withheld: [],
     outcomes: [],
   }
-  !spark_grant_install_run_succeeded(run: withheld)
-    && spark_grant_install_run_succeeded(run: needed_nothing)
+  !gunbc.spark.managed_grant_install.spark_grant_install_run_succeeded(run: withheld)
+    && gunbc.spark.managed_grant_install.spark_grant_install_run_succeeded(run: needed_nothing)
 }
 
 test fn an_empty_install_set_from_an_unobserved_standing_does_not_succeed() -> Bool {
-  let unobserved = SparkGrantInstallRun {
-    retired_dropin: RetiredDropinAbsent,
+  let unobserved = gunbc.spark.managed_grant_install.SparkGrantInstallRun {
+    retired_dropin: gunbc.spark.managed_grant_install.RetiredDropinAbsent,
     standing_report: "grant-standing host=srv6 converged=false\n",
-    unobserved: [GrantInstallStandingUnobserved {
-      grant: RebootThisHost,
-      cause: "the grant probe leg never ran: fixture" as NonEmptyStr,
+    unobserved: [gunbc.spark.managed_grant_reconcile.GrantInstallStandingUnobserved {
+      grant: gunbc.spark.managed_access_bootstrap.RebootThisHost,
+      cause: "the grant probe leg never ran: fixture" as std.types.NonEmptyStr,
     }],
     withheld: [],
     admitted_on_accepted_risk: [],
     outcomes: [],
   }
-  let needed_nothing = SparkGrantInstallRun {
-    retired_dropin: RetiredDropinAbsent,
+  let needed_nothing = gunbc.spark.managed_grant_install.SparkGrantInstallRun {
+    retired_dropin: gunbc.spark.managed_grant_install.RetiredDropinAbsent,
     standing_report: "grant-standing host=srv6 converged=true\n",
     unobserved: [],
     admitted_on_accepted_risk: [],
     withheld: [],
     outcomes: [],
   }
-  !spark_grant_install_run_succeeded(run: unobserved)
-    && spark_grant_install_run_succeeded(run: needed_nothing)
+  !gunbc.spark.managed_grant_install.spark_grant_install_run_succeeded(run: unobserved)
+    && gunbc.spark.managed_grant_install.spark_grant_install_run_succeeded(run: needed_nothing)
 }
 
 test fn a_run_admitted_on_accepted_risk_greens_and_still_reports_the_obligation_outstanding() -> Bool {
   let listing = "User gunbc-automation may run the following commands on srv6:\n    (root) NOPASSWD: /usr/bin/loginctl enable-linger gunbc-automation\n    (root) NOPASSWD: /usr/bin/systemctl reboot\n"
-  let admitted = spark_managed_grants_admitted_on_accepted_risk(outcome: GrantEnumerated { listing: listing })
-  let run = SparkGrantInstallRun {
-    retired_dropin: RetiredDropinAbsent,
+  let admitted = gunbc.spark.managed_grant_reconcile.spark_managed_grants_admitted_on_accepted_risk(outcome: gunbc.spark.managed_access_bootstrap.GrantEnumerated { listing: listing })
+  let run = gunbc.spark.managed_grant_install.SparkGrantInstallRun {
+    retired_dropin: gunbc.spark.managed_grant_install.RetiredDropinAbsent,
     standing_report: "grant-standing host=srv6 converged=false\n",
     outcomes: [],
     withheld: [],
     unobserved: [],
     admitted_on_accepted_risk: admitted,
   }
-  let clean = SparkGrantInstallRun {
-    retired_dropin: RetiredDropinAbsent,
+  let clean = gunbc.spark.managed_grant_install.SparkGrantInstallRun {
+    retired_dropin: gunbc.spark.managed_grant_install.RetiredDropinAbsent,
     standing_report: "grant-standing host=srv6 converged=true\n",
     outcomes: [],
     withheld: [],
     unobserved: [],
     admitted_on_accepted_risk: [],
   }
-  let inspect_grants = filter(spark_managed_grant_population, g => match g {
-    InspectServingContainer { container: _ } => true
+  let inspect_grants = filter(gunbc.spark.managed_access_bootstrap.spark_managed_grant_population, g => match g {
+    gunbc.spark.managed_access_bootstrap.InspectServingContainer { container: _ } => true
     _ => false
   })
   inspect_grants.length() >= 2
     && admitted.length() == inspect_grants.length()
-    && spark_grant_install_run_succeeded(run: run)
-    && spark_grant_install_run_leaves_obligation_outstanding(run: run)
-    && !spark_grant_install_run_leaves_obligation_outstanding(run: clean)
-    && string_contains(spark_grant_install_run_text(run: run), "outstanding-after-install grant=inspect the serving container only obligation=")
-    && string_contains(spark_grant_install_run_text(run: run), spark_inspect_grant_disclosure_unestablished_obligation as String)
-    && !string_contains(spark_grant_install_run_text(run: clean), "outstanding-after-install")
+    && gunbc.spark.managed_grant_install.spark_grant_install_run_succeeded(run: run)
+    && gunbc.spark.managed_grant_install.spark_grant_install_run_leaves_obligation_outstanding(run: run)
+    && !gunbc.spark.managed_grant_install.spark_grant_install_run_leaves_obligation_outstanding(run: clean)
+    && string_contains(gunbc.spark.managed_grant_install.spark_grant_install_run_text(run: run), "outstanding-after-install grant=inspect the serving container only obligation=")
+    && string_contains(gunbc.spark.managed_grant_install.spark_grant_install_run_text(run: run), gunbc.spark.managed_access_bootstrap.spark_inspect_grant_disclosure_unestablished_obligation as String)
+    && !string_contains(gunbc.spark.managed_grant_install.spark_grant_install_run_text(run: clean), "outstanding-after-install")
 }
 
 test fn a_withheld_retired_dropin_removal_does_not_read_as_converged() -> Bool {
-  let base = SparkGrantInstallRun {
-    retired_dropin: RetiredDropinAbsent,
+  let base = gunbc.spark.managed_grant_install.SparkGrantInstallRun {
+    retired_dropin: gunbc.spark.managed_grant_install.RetiredDropinAbsent,
     standing_report: "grant-standing host=srv9 converged=true\n",
     unobserved: [],
     admitted_on_accepted_risk: [],
     withheld: [],
     outcomes: [],
   }
-  let withheld = SparkGrantInstallRun {
-    retired_dropin: RetiredDropinRemovalWithheldOnRun { cause: "would lapse gunbc-docker-inspect-glm-native-tp4" as NonEmptyStr },
+  let withheld = gunbc.spark.managed_grant_install.SparkGrantInstallRun {
+    retired_dropin: gunbc.spark.managed_grant_install.RetiredDropinRemovalWithheldOnRun { cause: "would lapse gunbc-docker-inspect-glm-native-tp4" as std.types.NonEmptyStr },
     standing_report: "grant-standing host=srv9 converged=true\n",
     unobserved: [],
     admitted_on_accepted_risk: [],
     withheld: [],
     outcomes: [],
   }
-  spark_grant_install_run_succeeded(run: base)
-    && !spark_grant_install_run_succeeded(run: withheld)
-    && contains(spark_grant_install_run_text(run: withheld), "retired-shared-dropin REMOVAL-WITHHELD would lapse gunbc-docker-inspect-glm-native-tp4")
+  gunbc.spark.managed_grant_install.spark_grant_install_run_succeeded(run: base)
+    && !gunbc.spark.managed_grant_install.spark_grant_install_run_succeeded(run: withheld)
+    && contains(gunbc.spark.managed_grant_install.spark_grant_install_run_text(run: withheld), "retired-shared-dropin REMOVAL-WITHHELD would lapse gunbc-docker-inspect-glm-native-tp4")
 }

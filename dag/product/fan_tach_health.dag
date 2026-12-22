@@ -1,54 +1,31 @@
 module product.fan_tach_health
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.error_primitives { Never }
-import std.measure { RevolutionsPerMinute }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_fan_tach_expectation {
-  ChassisBayHeader,
-  FanHeaderExpectationRow,
-  FanHeaderRole,
-  HostFanTachExpectation,
-  ProcessorCoolerHeader,
-  TachExpected,
-  TachNotExpected,
-}
-import product.fan_tach { FanTachEndpointIdentity, FanTachWindow }
-import std.goal_assessment {
-  GoalAssessment,
-  GoalAssessmentRefused,
-  GoalInspection,
-  ObservationAttempt,
-  ObservationEstablished,
-  assess_by_deviations_and_unknowns,
-  inspect_goal,
-}
 
 type FanRotationAbsence
   = RotorNeverRotatedInWindow
   | TachValueNotPublished
 
 type FanTachHealthy
-  = RotationObserved { header: NonEmptyStr, speed: RevolutionsPerMinute }
-  | RotationCorrectlyAbsent { header: NonEmptyStr }
+  = RotationObserved { header: std.types.NonEmptyStr, speed: std.measure.RevolutionsPerMinute }
+  | RotationCorrectlyAbsent { header: std.types.NonEmptyStr }
 
 type FanTachDeviation
   = ExpectedRotationNotObserved {
-      header: NonEmptyStr,
-      role: FanHeaderRole,
+      header: std.types.NonEmptyStr,
+      role: gunbc.fleet.fleet_fan_tach_expectation.FanHeaderRole,
       absence: FanRotationAbsence,
     }
   | RotationDegraded {
-      header: NonEmptyStr,
-      role: FanHeaderRole,
+      header: std.types.NonEmptyStr,
+      role: gunbc.fleet.fleet_fan_tach_expectation.FanHeaderRole,
       rotating_count: Int,
       sample_count: Int,
     }
-  | UnexpectedRotation { header: NonEmptyStr, speed: RevolutionsPerMinute }
-  | ObservationForUndeclaredHeader { header: NonEmptyStr }
+  | UnexpectedRotation { header: std.types.NonEmptyStr, speed: std.measure.RevolutionsPerMinute }
+  | ObservationForUndeclaredHeader { header: std.types.NonEmptyStr }
 
 type FanTachUnknown
-  = ExpectedHeaderObservationMissing { header: NonEmptyStr, role: FanHeaderRole }
+  = ExpectedHeaderObservationMissing { header: std.types.NonEmptyStr, role: gunbc.fleet.fleet_fan_tach_expectation.FanHeaderRole }
 
 type FanTachJudgement
   = JudgedHealthy { healthy: FanTachHealthy }
@@ -56,34 +33,34 @@ type FanTachJudgement
   | JudgedUnknown { unknown: FanTachUnknown }
 
 type FanTachRefusalCause
-  = DuplicateExpectedHeader { header: NonEmptyStr }
-  | DuplicateObservedHeader { header: NonEmptyStr }
+  = DuplicateExpectedHeader { header: std.types.NonEmptyStr }
+  | DuplicateObservedHeader { header: std.types.NonEmptyStr }
   | HostIdentityMismatch
 
 type FanTachGoal sole_constructor {
-  expectation: HostFanTachExpectation,
+  expectation: gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectation,
   minimum_rotating: Int,
 }
 
-type FanTachObserved sole_constructor { windows: List<FanTachWindow> }
+type FanTachObserved sole_constructor { windows: std.types.List<product.fan_tach.FanTachWindow> }
 
 type FanTachReceipt sole_constructor {
   headers_judged: Int,
-  healthy: List<FanTachHealthy>,
+  healthy: std.types.List<FanTachHealthy>,
 }
 
 type FanTachSubject sole_constructor {
-  expectation: HostFanTachExpectation,
+  expectation: gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectation,
   minimum_rotating: Int,
-  windows: List<FanTachWindow>,
+  windows: std.types.List<product.fan_tach.FanTachWindow>,
 }
 
-type FanTachAssessment = GoalAssessment<FanTachReceipt, FanTachDeviation, FanTachUnknown, FanTachRefusalCause>
+type FanTachAssessment = std.goal_assessment.GoalAssessment<FanTachReceipt, FanTachDeviation, FanTachUnknown, FanTachRefusalCause>
 
 fn fan_tach_subject(
-  expectation: HostFanTachExpectation,
+  expectation: gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectation,
   minimum_rotating: Int,
-  windows: List<FanTachWindow>,
+  windows: std.types.List<product.fan_tach.FanTachWindow>,
 ) -> FanTachSubject {
   FanTachSubject {
     expectation: expectation,
@@ -93,21 +70,21 @@ fn fan_tach_subject(
 }
 
 fn fan_tach_goal(
-  expectation: HostFanTachExpectation,
+  expectation: gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectation,
   minimum_rotating: Int,
 ) -> FanTachGoal {
   FanTachGoal { expectation: expectation, minimum_rotating: minimum_rotating }
 }
 
-fn fan_tach_observed(windows: List<FanTachWindow>) -> FanTachObserved {
+fn fan_tach_observed(windows: std.types.List<product.fan_tach.FanTachWindow>) -> FanTachObserved {
   FanTachObserved { windows: windows }
 }
 
-fn count_header_in(headers: List<NonEmptyStr>, header: NonEmptyStr) -> Int {
+fn count_header_in(headers: std.types.List<std.types.NonEmptyStr>, header: std.types.NonEmptyStr) -> Int {
   fold(headers, init: 0, f: (acc, h) => if h == header { acc + 1 } else { acc })
 }
 
-fn first_duplicate(headers: List<NonEmptyStr>) -> NonEmptyStr? {
+fn first_duplicate(headers: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr? {
   fold(
     headers,
     init: none,
@@ -120,9 +97,9 @@ fn first_duplicate(headers: List<NonEmptyStr>) -> NonEmptyStr? {
 }
 
 fn window_for(
-  windows: List<FanTachWindow>,
-  header: NonEmptyStr,
-) -> FanTachWindow? {
+  windows: std.types.List<product.fan_tach.FanTachWindow>,
+  header: std.types.NonEmptyStr,
+) -> product.fan_tach.FanTachWindow? {
   fold(
     windows,
     init: none,
@@ -140,9 +117,9 @@ fn window_for(
 }
 
 fn expectation_for(
-  expectation: HostFanTachExpectation,
-  header: NonEmptyStr,
-) -> FanHeaderExpectationRow? {
+  expectation: gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectation,
+  header: std.types.NonEmptyStr,
+) -> gunbc.fleet.fleet_fan_tach_expectation.FanHeaderExpectationRow? {
   fold(
     expectation.headers,
     init: none,
@@ -155,9 +132,9 @@ fn expectation_for(
 }
 
 fn judge_expected(
-  header: NonEmptyStr,
-  role: FanHeaderRole,
-  windows: List<FanTachWindow>,
+  header: std.types.NonEmptyStr,
+  role: gunbc.fleet.fleet_fan_tach_expectation.FanHeaderRole,
+  windows: std.types.List<product.fan_tach.FanTachWindow>,
   minimum_rotating: Int,
 ) -> FanTachJudgement {
   match window_for(windows: windows, header: header) {
@@ -201,8 +178,8 @@ fn judge_expected(
 }
 
 fn judge_unexpected(
-  header: NonEmptyStr,
-  windows: List<FanTachWindow>,
+  header: std.types.NonEmptyStr,
+  windows: std.types.List<product.fan_tach.FanTachWindow>,
 ) -> FanTachJudgement {
   match window_for(windows: windows, header: header) {
     none => JudgedHealthy { healthy: RotationCorrectlyAbsent { header: header } }
@@ -218,21 +195,21 @@ fn judge_unexpected(
 fn fan_tach_judgements(
   goal: FanTachGoal,
   observed: FanTachObserved,
-) -> List<FanTachJudgement> {
+) -> std.types.List<FanTachJudgement> {
   flat_map(
     [
       map(
         goal.expectation.headers,
         row =>
           match row.expectation {
-            TachExpected { role } =>
+            gunbc.fleet.fleet_fan_tach_expectation.TachExpected { role } =>
               judge_expected(
                 header: row.header,
                 role: role,
                 windows: observed.windows,
                 minimum_rotating: goal.minimum_rotating,
               )
-            TachNotExpected =>
+            gunbc.fleet.fleet_fan_tach_expectation.TachNotExpected =>
               judge_unexpected(header: row.header, windows: observed.windows)
           },
       ),
@@ -254,7 +231,7 @@ fn fan_tach_judgements(
   )
 }
 
-fn judged_healthy(judgements: List<FanTachJudgement>) -> List<FanTachHealthy> {
+fn judged_healthy(judgements: std.types.List<FanTachJudgement>) -> std.types.List<FanTachHealthy> {
   flat_map(
     judgements,
     j =>
@@ -266,7 +243,7 @@ fn judged_healthy(judgements: List<FanTachJudgement>) -> List<FanTachHealthy> {
   )
 }
 
-fn judged_deviations(judgements: List<FanTachJudgement>) -> List<FanTachDeviation> {
+fn judged_deviations(judgements: std.types.List<FanTachJudgement>) -> std.types.List<FanTachDeviation> {
   flat_map(
     judgements,
     j =>
@@ -278,7 +255,7 @@ fn judged_deviations(judgements: List<FanTachJudgement>) -> List<FanTachDeviatio
   )
 }
 
-fn judged_unknowns(judgements: List<FanTachJudgement>) -> List<FanTachUnknown> {
+fn judged_unknowns(judgements: std.types.List<FanTachJudgement>) -> std.types.List<FanTachUnknown> {
   flat_map(
     judgements,
     j =>
@@ -299,18 +276,18 @@ fn assess_fan_tach(
     init: false,
     f: (acc, w) => if acc { true } else { w.endpoint.host != goal.expectation.host },
   ) {
-    GoalAssessmentRefused { cause: HostIdentityMismatch }
+    std.goal_assessment.GoalAssessmentRefused { cause: HostIdentityMismatch }
   } else {
     match first_duplicate(headers: map(goal.expectation.headers, row => row.header)) {
       Present { value: header } =>
-        GoalAssessmentRefused { cause: DuplicateExpectedHeader { header: header } }
+        std.goal_assessment.GoalAssessmentRefused { cause: DuplicateExpectedHeader { header: header } }
       none =>
         match first_duplicate(headers: map(observed.windows, w => w.endpoint.name)) {
           Present { value: header } =>
-            GoalAssessmentRefused { cause: DuplicateObservedHeader { header: header } }
+            std.goal_assessment.GoalAssessmentRefused { cause: DuplicateObservedHeader { header: header } }
           none => {
             let judgements = fan_tach_judgements(goal: goal, observed: observed)
-            assess_by_deviations_and_unknowns(
+            std.goal_assessment.assess_by_deviations_and_unknowns(
               evidence: FanTachReceipt {
                 headers_judged: judgements.length(),
                 healthy: judged_healthy(judgements: judgements),
@@ -325,16 +302,16 @@ fn assess_fan_tach(
 }
 
 fn observe_fan_tach_attempt(
-  host: HostIdentity,
-  request: List<FanTachWindow>,
-) -> ObservationAttempt<FanTachObserved, Never> {
-  ObservationEstablished { observed: FanTachObserved { windows: request } }
+  host: product.host_identity.HostIdentity,
+  request: std.types.List<product.fan_tach.FanTachWindow>,
+) -> std.goal_assessment.ObservationAttempt<FanTachObserved, std.error_primitives.Never> {
+  std.goal_assessment.ObservationEstablished { observed: FanTachObserved { windows: request } }
 }
 
-type FanTachInspection = GoalInspection<HostIdentity, FanTachGoal, List<FanTachWindow>, FanTachObserved, FanTachReceipt, FanTachDeviation, FanTachUnknown, Never, FanTachRefusalCause>
+type FanTachInspection = std.goal_assessment.GoalInspection<product.host_identity.HostIdentity, FanTachGoal, std.types.List<product.fan_tach.FanTachWindow>, FanTachObserved, FanTachReceipt, FanTachDeviation, FanTachUnknown, std.error_primitives.Never, FanTachRefusalCause>
 
 fn inspect_fan_tach(subject: FanTachSubject) -> FanTachInspection {
-  inspect_goal(
+  std.goal_assessment.inspect_goal(
     subject: subject.expectation.host,
     goal: FanTachGoal {
       expectation: subject.expectation,
@@ -346,7 +323,7 @@ fn inspect_fan_tach(subject: FanTachSubject) -> FanTachInspection {
   )
 }
 
-fn rotation_observed_count(healthy: List<FanTachHealthy>) -> Int {
+fn rotation_observed_count(healthy: std.types.List<FanTachHealthy>) -> Int {
   fold(
     healthy,
     init: 0,
@@ -358,7 +335,7 @@ fn rotation_observed_count(healthy: List<FanTachHealthy>) -> Int {
   )
 }
 
-fn rotation_correctly_absent_count(healthy: List<FanTachHealthy>) -> Int {
+fn rotation_correctly_absent_count(healthy: std.types.List<FanTachHealthy>) -> Int {
   fold(
     healthy,
     init: 0,
@@ -370,7 +347,7 @@ fn rotation_correctly_absent_count(healthy: List<FanTachHealthy>) -> Int {
   )
 }
 
-fn rotation_anomaly_count(deviations: List<FanTachDeviation>) -> Int {
+fn rotation_anomaly_count(deviations: std.types.List<FanTachDeviation>) -> Int {
   fold(
     deviations,
     init: 0,
@@ -382,7 +359,7 @@ fn rotation_anomaly_count(deviations: List<FanTachDeviation>) -> Int {
   )
 }
 
-fn rotation_degraded_count(deviations: List<FanTachDeviation>) -> Int {
+fn rotation_degraded_count(deviations: std.types.List<FanTachDeviation>) -> Int {
   fold(
     deviations,
     init: 0,
@@ -394,7 +371,7 @@ fn rotation_degraded_count(deviations: List<FanTachDeviation>) -> Int {
   )
 }
 
-fn expectation_drift_count(deviations: List<FanTachDeviation>) -> Int {
+fn expectation_drift_count(deviations: std.types.List<FanTachDeviation>) -> Int {
   fold(
     deviations,
     init: 0,
@@ -406,7 +383,7 @@ fn expectation_drift_count(deviations: List<FanTachDeviation>) -> Int {
   )
 }
 
-fn authority_gap_count(deviations: List<FanTachDeviation>) -> Int {
+fn authority_gap_count(deviations: std.types.List<FanTachDeviation>) -> Int {
   fold(
     deviations,
     init: 0,
@@ -418,7 +395,7 @@ fn authority_gap_count(deviations: List<FanTachDeviation>) -> Int {
   )
 }
 
-fn observation_gap_count(unknowns: List<FanTachUnknown>) -> Int {
+fn observation_gap_count(unknowns: std.types.List<FanTachUnknown>) -> Int {
   fold(
     unknowns,
     init: 0,

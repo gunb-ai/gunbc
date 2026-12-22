@@ -1,126 +1,85 @@
 module test.claim.host.provider_guest_adoption_witness
 
-import test.claim.fleet.reach_admission_fixture { fixture_fleet_read_admission }
-import gunbc.secret_provision { fleet_secret_ref }
-import gunbc.fleet.provider_acquisition { ProviderApiAccount, ProviderResourceAcquisition, OperatorPerformed }
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import std.measure { kibibyte }
-import extdeps.toolchain.types { Aarch64, X86_64 }
-import extdeps.cloud.hetzner { cax41_catalog }
-import product.supplier.hetzner { hetzner_nuremberg_route }
-import gunbc.fleet.fleet_host_identity { operator_host_183527, operator_host_3dde7f, operator_host_srv1 }
-import gunbc.fleet.fleet_host_backing {
-  GuestEntitlement,
-  OwnedMachine,
-  provisioning_over_bmc_via_virtual_media,
-  ProviderGuest,
-  ProviderResourceAwaited,
-  ProviderResourceAcquired,
-}
-import gunbc.fleet.hetzner_cloud_guest { hetzner_cloud_guest_entitlement }
-import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent, ci_runner_enrollment_participation, enrollment_for_host }
-import gunbc.host.provider_guest_adoption {
-  GuestObservation,
-  GuestObservationRead,
-  GuestObserved,
-  GuestObservationRefused,
-  GuestAdopted,
-  GuestAdoptionRefused,
-  HostIsNotAProviderGuest,
-  ProviderResourceUnread,
-  GuestUnobserved,
-  GuestArchitectureDiverges,
-  GuestCpusExceedEntitlement,
-  GuestMemoryExceedsEntitlement,
-  GuestIsAnotherResource,
-  MicroVmExecutionAdmissible,
-  MicroVmExecutionRefused,
-  ProviderForbidsNestedVirtualization,
-  KvmDeviceAbsentOnGuest,
-  adopt_provider_guest,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn cax41_entitlement() -> GuestEntitlement {
-  hetzner_cloud_guest_entitlement(
-    row: cax41_catalog,
-    offer: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "cax41_catalog"),
+fn cax41_entitlement() -> gunbc.fleet.fleet_host_backing.GuestEntitlement {
+  gunbc.fleet.hetzner_cloud_guest.hetzner_cloud_guest_entitlement(
+    row: extdeps.cloud.hetzner.cax41_catalog,
+    offer: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "cax41_catalog"),
   )
 }
 
-fn bound_guest(entitlement: GuestEntitlement) -> HostEnrollmentIntent {
-  HostEnrollmentIntent {
-    host: operator_host_183527,
-    participation: ci_runner_enrollment_participation,
-    backing: ProviderGuest {
-      route: hetzner_nuremberg_route(),
+fn bound_guest(entitlement: gunbc.fleet.fleet_host_backing.GuestEntitlement) -> gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+  gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_183527,
+    participation: gunbc.fleet.fleet_enrollment.ci_runner_enrollment_participation,
+    backing: gunbc.fleet.fleet_host_backing.ProviderGuest {
+      route: product.supplier.hetzner.hetzner_nuremberg_route(),
       entitlement: entitlement,
-      resource: ProviderResourceAcquired { acquisition: ProviderResourceAcquisition {
+      resource: gunbc.fleet.fleet_host_backing.ProviderResourceAcquired { acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition {
         resource_id: "60000001",
-        account: ProviderApiAccount { account: "fixture-project", api_credential: fleet_secret_ref(secret_id: "fixture-provider-api-key") },
-        account_established: OperatorPerformed { performed_on: "2026-10-08", relayed: "fixture" },
-        login_key_registered: OperatorPerformed { performed_on: "2026-10-08", relayed: "fixture" },
-        resource_acquired: OperatorPerformed { performed_on: "2026-10-08", relayed: "fixture" },
+        account: gunbc.fleet.provider_acquisition.ProviderApiAccount { account: "fixture-project", api_credential: gunbc.secret_provision.fleet_secret_ref(secret_id: "fixture-provider-api-key") },
+        account_established: gunbc.fleet.provider_acquisition.OperatorPerformed { performed_on: "2026-10-08", relayed: "fixture" },
+        login_key_registered: gunbc.fleet.provider_acquisition.OperatorPerformed { performed_on: "2026-10-08", relayed: "fixture" },
+        resource_acquired: gunbc.fleet.provider_acquisition.OperatorPerformed { performed_on: "2026-10-08", relayed: "fixture" },
       } },
     },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+    apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   }
 }
 
-fn cax41_observed(resource: String, arch_is_arm: Bool, cpus: Int, mem_kib: Int, kvm: Bool) -> GuestObservationRead {
-  GuestObserved {
-    observation: GuestObservation {
+fn cax41_observed(resource: String, arch_is_arm: Bool, cpus: Int, mem_kib: Int, kvm: Bool) -> gunbc.host.provider_guest_adoption.GuestObservationRead {
+  gunbc.host.provider_guest_adoption.GuestObserved {
+    observation: gunbc.host.provider_guest_adoption.GuestObservation {
       provider_resource_id: resource,
       kernel_hostname: "ubuntu-32gb-nbg1-1",
-      architecture: if arch_is_arm { Aarch64 } else { X86_64 },
+      architecture: if arch_is_arm { extdeps.toolchain.types.Aarch64 } else { extdeps.toolchain.types.X86_64 },
       online_cpus: cpus,
-      mem_total: kibibyte(count: mem_kib),
+      mem_total: std.measure.kibibyte(count: mem_kib),
       kvm_device_present: kvm,
     },
   }
 }
 
 test fn guest_refuses_until_its_resource_is_read() -> Bool {
-  let unread = HostEnrollmentIntent {
-    host: operator_host_3dde7f,
-    participation: ci_runner_enrollment_participation,
-    backing: ProviderGuest {
-      route: hetzner_nuremberg_route(),
+  let unread = gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_3dde7f,
+    participation: gunbc.fleet.fleet_enrollment.ci_runner_enrollment_participation,
+    backing: gunbc.fleet.fleet_host_backing.ProviderGuest {
+      route: product.supplier.hetzner.hetzner_nuremberg_route(),
       entitlement: cax41_entitlement(),
-      resource: ProviderResourceAwaited { read_obligation: "read the server id of 'ubuntu-32gb-hel1-1'" },
+      resource: gunbc.fleet.fleet_host_backing.ProviderResourceAwaited { read_obligation: "read the server id of 'ubuntu-32gb-hel1-1'" },
     },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+    apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   }
-  match adopt_provider_guest(intent: unread, read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 32011268, kvm: false)) {
-    GuestAdoptionRefused { host: _, cause: ProviderResourceUnread { read_obligation: o } } =>
+  match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: unread, read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 32011268, kvm: false)) {
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: gunbc.host.provider_guest_adoption.ProviderResourceUnread { read_obligation: o } } =>
       string_contains(s: o as String, pattern: "ubuntu-32gb-hel1-1")
-    GuestAdoptionRefused { host: _, cause: _ } => false
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: _ } => false
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
   }
 }
 
 test fn bound_cax_guest_is_adopted_with_microvm_execution_refused_by_the_provider() -> Bool {
-  match adopt_provider_guest(intent: bound_guest(entitlement: cax41_entitlement()), read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 32500000, kvm: false)) {
-    GuestAdopted { host: h, resource_id: id, observation: _, execution: MicroVmExecutionRefused { cause: ProviderForbidsNestedVirtualization { offer: o } } } =>
+  match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: bound_guest(entitlement: cax41_entitlement()), read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 32500000, kvm: false)) {
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: h, resource_id: id, observation: _, execution: gunbc.host.provider_guest_adoption.MicroVmExecutionRefused { cause: gunbc.host.provider_guest_adoption.ProviderForbidsNestedVirtualization { offer: o } } } =>
       (h as String) == "host-183527" && (id as String) == "60000001" && (o.decl_name as String) == "cax41_catalog"
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
-    GuestAdoptionRefused { host: _, cause: _ } => false
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: _ } => false
   }
 }
 
 test fn provider_refusal_holds_even_if_a_kvm_node_is_observed() -> Bool {
-  match adopt_provider_guest(intent: bound_guest(entitlement: cax41_entitlement()), read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 32500000, kvm: true)) {
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: MicroVmExecutionRefused { cause: ProviderForbidsNestedVirtualization { offer: _ } } } => true
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
-    GuestAdoptionRefused { host: _, cause: _ } => false
+  match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: bound_guest(entitlement: cax41_entitlement()), read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 32500000, kvm: true)) {
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: gunbc.host.provider_guest_adoption.MicroVmExecutionRefused { cause: gunbc.host.provider_guest_adoption.ProviderForbidsNestedVirtualization { offer: _ } } } => true
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: _ } => false
   }
 }
 
-fn nested_capable(e: GuestEntitlement) -> GuestEntitlement {
-  GuestEntitlement {
+fn nested_capable(e: gunbc.fleet.fleet_host_backing.GuestEntitlement) -> gunbc.fleet.fleet_host_backing.GuestEntitlement {
+  gunbc.fleet.fleet_host_backing.GuestEntitlement {
     offer: e.offer,
     architecture: e.architecture,
     vcpus: e.vcpus,
@@ -132,94 +91,94 @@ fn nested_capable(e: GuestEntitlement) -> GuestEntitlement {
 }
 
 test fn kvm_observation_decides_when_the_provider_permits_nesting() -> Bool {
-  let present = match adopt_provider_guest(intent: bound_guest(entitlement: nested_capable(e: cax41_entitlement())), read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 32500000, kvm: true)) {
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: MicroVmExecutionAdmissible } => true
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
-    GuestAdoptionRefused { host: _, cause: _ } => false
+  let present = match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: bound_guest(entitlement: nested_capable(e: cax41_entitlement())), read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 32500000, kvm: true)) {
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: gunbc.host.provider_guest_adoption.MicroVmExecutionAdmissible } => true
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: _ } => false
   }
-  let absent = match adopt_provider_guest(intent: bound_guest(entitlement: nested_capable(e: cax41_entitlement())), read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 32500000, kvm: false)) {
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: MicroVmExecutionRefused { cause: KvmDeviceAbsentOnGuest { device: d } } } => d == "/dev/kvm"
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
-    GuestAdoptionRefused { host: _, cause: _ } => false
+  let absent = match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: bound_guest(entitlement: nested_capable(e: cax41_entitlement())), read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 32500000, kvm: false)) {
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: gunbc.host.provider_guest_adoption.MicroVmExecutionRefused { cause: gunbc.host.provider_guest_adoption.KvmDeviceAbsentOnGuest { device: d } } } => d == "/dev/kvm"
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: _ } => false
   }
   present && absent
 }
 
 test fn more_vcpus_than_the_offer_refuses_as_a_different_resource() -> Bool {
-  match adopt_provider_guest(intent: bound_guest(entitlement: cax41_entitlement()), read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 32, mem_kib: 32500000, kvm: false)) {
-    GuestAdoptionRefused { host: _, cause: GuestCpusExceedEntitlement { entitled: e, observed: o } } => e == 16 && o == 32
-    GuestAdoptionRefused { host: _, cause: _ } => false
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
+  match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: bound_guest(entitlement: cax41_entitlement()), read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 32, mem_kib: 32500000, kvm: false)) {
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: gunbc.host.provider_guest_adoption.GuestCpusExceedEntitlement { entitled: e, observed: o } } => e == 16 && o == 32
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: _ } => false
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
   }
 }
 
 test fn more_memory_than_the_offer_refuses() -> Bool {
-  match adopt_provider_guest(intent: bound_guest(entitlement: cax41_entitlement()), read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 67108864, kvm: false)) {
-    GuestAdoptionRefused { host: _, cause: GuestMemoryExceedsEntitlement { entitled_bytes: _, observed_bytes: _ } } => true
-    GuestAdoptionRefused { host: _, cause: _ } => false
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
+  match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: bound_guest(entitlement: cax41_entitlement()), read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 67108864, kvm: false)) {
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: gunbc.host.provider_guest_adoption.GuestMemoryExceedsEntitlement { entitled_bytes: _, observed_bytes: _ } } => true
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: _ } => false
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
   }
 }
 
 test fn wrong_architecture_refuses() -> Bool {
-  match adopt_provider_guest(intent: bound_guest(entitlement: cax41_entitlement()), read: cax41_observed(resource: "60000001", arch_is_arm: false, cpus: 16, mem_kib: 32500000, kvm: false)) {
-    GuestAdoptionRefused { host: _, cause: GuestArchitectureDiverges { entitled: _, observed: _ } } => true
-    GuestAdoptionRefused { host: _, cause: _ } => false
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
+  match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: bound_guest(entitlement: cax41_entitlement()), read: cax41_observed(resource: "60000001", arch_is_arm: false, cpus: 16, mem_kib: 32500000, kvm: false)) {
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: gunbc.host.provider_guest_adoption.GuestArchitectureDiverges { entitled: _, observed: _ } } => true
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: _ } => false
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
   }
 }
 
 test fn unobserved_guest_refuses_with_the_reading_that_failed() -> Bool {
-  match adopt_provider_guest(intent: bound_guest(entitlement: cax41_entitlement()), read: GuestObservationRefused { reading: "uname -m", cause: "ssh: connect timed out" }) {
-    GuestAdoptionRefused { host: _, cause: GuestUnobserved { reading: r, cause: _ } } => (r as String) == "uname -m"
-    GuestAdoptionRefused { host: _, cause: _ } => false
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
+  match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: bound_guest(entitlement: cax41_entitlement()), read: (gunbc.host.provider_guest_adoption.GuestObservationRefused { reading: "uname -m", cause: "ssh: connect timed out" })) {
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: gunbc.host.provider_guest_adoption.GuestUnobserved { reading: r, cause: _ } } => (r as String) == "uname -m"
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: _ } => false
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
   }
 }
 
 test fn owned_machine_is_not_adopted_as_a_guest() -> Bool {
-  let owned = HostEnrollmentIntent {
-    host: operator_host_srv1,
-    participation: ci_runner_enrollment_participation,
-    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+  let owned = gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    participation: gunbc.fleet.fleet_enrollment.ci_runner_enrollment_participation,
+    backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   }
-  match adopt_provider_guest(intent: owned, read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 32500000, kvm: false)) {
-    GuestAdoptionRefused { host: _, cause: HostIsNotAProviderGuest } => true
-    GuestAdoptionRefused { host: _, cause: _ } => false
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
+  match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: owned, read: cax41_observed(resource: "60000001", arch_is_arm: true, cpus: 16, mem_kib: 32500000, kvm: false)) {
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: gunbc.host.provider_guest_adoption.HostIsNotAProviderGuest } => true
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: _ } => false
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
   }
 }
 
 test fn production_nuremberg_guest_adopts_with_its_bound_server_id() -> Bool {
-  match enrollment_for_host(host: operator_host_183527) {
+  match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_183527) {
     Absent => false
-    Present { value: e } => match adopt_provider_guest(intent: e, read: cax41_observed(resource: "169308819", arch_is_arm: true, cpus: 16, mem_kib: 32011264, kvm: false)) {
-      GuestAdopted { host: _, resource_id: id, observation: _, execution: MicroVmExecutionRefused { cause: ProviderForbidsNestedVirtualization { offer: _ } } } =>
+    Present { value: e } => match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: e, read: cax41_observed(resource: "169308819", arch_is_arm: true, cpus: 16, mem_kib: 32011264, kvm: false)) {
+      gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: id, observation: _, execution: gunbc.host.provider_guest_adoption.MicroVmExecutionRefused { cause: gunbc.host.provider_guest_adoption.ProviderForbidsNestedVirtualization { offer: _ } } } =>
         (id as String) == "169308819"
-      GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
-      GuestAdoptionRefused { host: _, cause: _ } => false
+      gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
+      gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: _ } => false
     }
   }
 }
 
 test fn production_helsinki_guest_adopts_with_its_bound_server_id() -> Bool {
-  match enrollment_for_host(host: operator_host_3dde7f) {
+  match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_3dde7f) {
     Absent => false
-    Present { value: e } => match adopt_provider_guest(intent: e, read: cax41_observed(resource: "169308796", arch_is_arm: true, cpus: 16, mem_kib: 32011268, kvm: false)) {
-      GuestAdopted { host: _, resource_id: id, observation: _, execution: MicroVmExecutionRefused { cause: ProviderForbidsNestedVirtualization { offer: _ } } } =>
+    Present { value: e } => match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: e, read: cax41_observed(resource: "169308796", arch_is_arm: true, cpus: 16, mem_kib: 32011268, kvm: false)) {
+      gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: id, observation: _, execution: gunbc.host.provider_guest_adoption.MicroVmExecutionRefused { cause: gunbc.host.provider_guest_adoption.ProviderForbidsNestedVirtualization { offer: _ } } } =>
         (id as String) == "169308796"
-      GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
-      GuestAdoptionRefused { host: _, cause: _ } => false
+      gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: _ } => false
+      gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: _ } => false
     }
   }
 }
 
 test fn a_same_shaped_guest_reporting_another_resource_is_refused() -> Bool {
-  match enrollment_for_host(host: operator_host_183527) {
+  match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_183527) {
     Absent => false
-    Present { value: e } => match adopt_provider_guest(intent: e, read: cax41_observed(resource: "169308796", arch_is_arm: true, cpus: 16, mem_kib: 32011264, kvm: false)) {
-      GuestAdoptionRefused { host: _, cause: GuestIsAnotherResource { enrolled: en, observed: ob } } => (en as String) == "169308819" && ob == "169308796"
+    Present { value: e } => match gunbc.host.provider_guest_adoption.adopt_provider_guest(intent: e, read: cax41_observed(resource: "169308796", arch_is_arm: true, cpus: 16, mem_kib: 32011264, kvm: false)) {
+      gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: gunbc.host.provider_guest_adoption.GuestIsAnotherResource { enrolled: en, observed: ob } } => (en as String) == "169308819" && ob == "169308796"
       _ => false
     }
   }

@@ -1,127 +1,113 @@
 module gunbc.roadmap.roadmap_operator_order
 
-import std.types { String, Int, Bool, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.content_hash { content_hash_of_value }
-import std.effect_grant { NamespacePosition, ServiceOpTree, Execute }
-import std.scoped_authorization {
-  OperatorGrant, AuthorizationRequest, AuthorizationScope, AuthorizedAction, AttemptIdentity,
-  AuthorizationDecision, AuthorizationPermitted, AuthorizationRefused, AuthorizationRefusalCause,
-  authorize_granted, authorization_refusal_reason,
-}
-import extdeps.time.rfc3339 {
-  Rfc3339Timestamp, Rfc3339Comparison, Rfc3339Precedes, Rfc3339Follows, Rfc3339Simultaneous, Rfc3339OrderUndecidable,
-  rfc3339_compare,
-}
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key, dispatch_first_attempt_ordinal }
+
 
 type OperatorOrderRow {
-  order_id: NonEmptyStr
-  instance_id: NonEmptyStr
-  node_id: RoadmapNodeId
-  granted_by: NonEmptyStr
-  granted_at: Rfc3339Timestamp
-  expires_at: Rfc3339Timestamp
+  order_id: std.types.NonEmptyStr
+  instance_id: std.types.NonEmptyStr
+  node_id: gunbc.planning.piece.MintedIdentity
+  granted_by: std.types.NonEmptyStr
+  granted_at: extdeps.time.rfc3339.Rfc3339Timestamp
+  expires_at: extdeps.time.rfc3339.Rfc3339Timestamp
 }
 
 type OperatorOrderSubject {
-  instance_id: NonEmptyStr
-  node_id: RoadmapNodeId
+  instance_id: std.types.NonEmptyStr
+  node_id: gunbc.planning.piece.MintedIdentity
 }
 
 data operator_order_first_dispatch_action: String = "first-dispatch"
 
 data operator_order_dispatch_service: String = "roadmap-belt-dispatch"
 
-fn operator_order_scope(subject: OperatorOrderSubject) -> AuthorizationScope {
-  AuthorizationScope {
-    verb: Execute,
-    resource: NamespacePosition { tree: ServiceOpTree { service: operator_order_dispatch_service }, path: [subject.instance_id as String, subject.node_id as String] },
-    action: operator_order_first_dispatch_action as AuthorizedAction,
+fn operator_order_scope(subject: OperatorOrderSubject) -> std.scoped_authorization.AuthorizationScope {
+  std.scoped_authorization.AuthorizationScope {
+    verb: std.effect_grant.Execute,
+    resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: operator_order_dispatch_service }, path: [subject.instance_id as String, subject.node_id as String] },
+    action: operator_order_first_dispatch_action as std.scoped_authorization.AuthorizedAction,
   }
 }
 
-fn operator_order_attempt_key(node_id: RoadmapNodeId) -> String {
-  dispatch_attempt_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
+fn operator_order_attempt_key(node_id: gunbc.planning.piece.MintedIdentity) -> String {
+  gunbc.roadmap.roadmap_attempt_key.dispatch_attempt_key(identity: node_id, ordinal: gunbc.roadmap.roadmap_attempt_key.dispatch_first_attempt_ordinal)
 }
 
-fn operator_order_intent(subject: OperatorOrderSubject) -> NonEmptyStr {
-  join(["roadmap-operator-order/v1\ninstance:", subject.instance_id as String, "\nnode:", subject.node_id as String, "\naction:", operator_order_first_dispatch_action], "") as NonEmptyStr
+fn operator_order_intent(subject: OperatorOrderSubject) -> std.types.NonEmptyStr {
+  join(["roadmap-operator-order/v1\ninstance:", subject.instance_id as String, "\nnode:", subject.node_id as String, "\naction:", operator_order_first_dispatch_action], "") as std.types.NonEmptyStr
 }
 
-fn operator_order_purpose_text(subject: OperatorOrderSubject) -> NonEmptyStr {
-  join(["start the first dispatch attempt of ", subject.node_id as String, " on the paused instance ", subject.instance_id as String], "") as NonEmptyStr
+fn operator_order_purpose_text(subject: OperatorOrderSubject) -> std.types.NonEmptyStr {
+  join(["start the first dispatch attempt of ", subject.node_id as String, " on the paused instance ", subject.instance_id as String], "") as std.types.NonEmptyStr
 }
 
-fn operator_order_grant(order: OperatorOrderRow) -> OperatorGrant<OperatorOrderSubject> {
+fn operator_order_grant(order: OperatorOrderRow) -> std.scoped_authorization.OperatorGrant<OperatorOrderSubject> {
   let subject = OperatorOrderSubject { instance_id: order.instance_id, node_id: order.node_id }
-  OperatorGrant {
+  std.scoped_authorization.OperatorGrant {
     escalation_id: order.order_id,
     scopes: [operator_order_scope(subject: subject)],
     subject: subject,
     purpose: operator_order_purpose_text(subject: subject),
-    attempt: operator_order_attempt_key(node_id: order.node_id) as NonEmptyStr as AttemptIdentity,
-    intent_hash: content_hash_of_value(value: operator_order_intent(subject: subject)),
+    attempt: operator_order_attempt_key(node_id: order.node_id) as std.types.NonEmptyStr as std.scoped_authorization.AttemptIdentity,
+    intent_hash: std.content_hash.content_hash_of_value(value: operator_order_intent(subject: subject)),
     granted_by: order.granted_by,
     granted_at: order.granted_at as String,
     expires_at: order.expires_at as String,
   }
 }
 
-fn operator_order_request(order_id: NonEmptyStr, subject: OperatorOrderSubject) -> AuthorizationRequest<OperatorOrderSubject> {
-  AuthorizationRequest {
+fn operator_order_request(order_id: std.types.NonEmptyStr, subject: OperatorOrderSubject) -> std.scoped_authorization.AuthorizationRequest<OperatorOrderSubject> {
+  std.scoped_authorization.AuthorizationRequest {
     escalation_id: order_id,
     scopes: [operator_order_scope(subject: subject)],
     subject: subject,
     purpose: operator_order_purpose_text(subject: subject),
-    attempt: operator_order_attempt_key(node_id: subject.node_id) as NonEmptyStr as AttemptIdentity,
-    intent_hash: content_hash_of_value(value: operator_order_intent(subject: subject)),
+    attempt: operator_order_attempt_key(node_id: subject.node_id) as std.types.NonEmptyStr as std.scoped_authorization.AttemptIdentity,
+    intent_hash: std.content_hash.content_hash_of_value(value: operator_order_intent(subject: subject)),
     destructive: false,
   }
 }
 
 type WorkGateClock
-  = GateClockRead { at: Rfc3339Timestamp }
-  | GateClockUnreadable { detail: NonEmptyStr }
+  = GateClockRead { at: extdeps.time.rfc3339.Rfc3339Timestamp }
+  | GateClockUnreadable { detail: std.types.NonEmptyStr }
   | GateClockNotRead
 
 data gate_clock_not_read_detail: String = "no clock was read for this work, because the gate consults no order for it"
 
 type OperatorOrderEvidence {
-  orders: List<OperatorOrderRow>
+  orders: std.types.List<OperatorOrderRow>
   clock: WorkGateClock
 }
 
 type FirstAttemptStanding
   = FirstAttemptUnminted
-  | FirstAttemptOrdered { order_id: NonEmptyStr }
+  | FirstAttemptOrdered { order_id: std.types.NonEmptyStr }
   | FirstAttemptUnordered
-  | FirstAttemptUnreadable { detail: NonEmptyStr }
+  | FirstAttemptUnreadable { detail: std.types.NonEmptyStr }
   | FirstAttemptNotObserved
 
 data attempt_identity_owner_minted_prefix: String = "minted_at: "
 data attempt_identity_owner_order_separator: String = "; order: "
 
-fn attempt_identity_owner_text(minted_at: String, order_id: NonEmptyStr?) -> NonEmptyStr {
+fn attempt_identity_owner_text(minted_at: String, order_id: std.types.NonEmptyStr?) -> std.types.NonEmptyStr {
   match order_id {
-    Absent => join([attempt_identity_owner_minted_prefix, minted_at], "") as NonEmptyStr
-    Present { value: id } => join([attempt_identity_owner_minted_prefix, minted_at, attempt_identity_owner_order_separator, id as String], "") as NonEmptyStr
+    std.optional.Absent => join([attempt_identity_owner_minted_prefix, minted_at], "") as std.types.NonEmptyStr
+    std.optional.Present { value: id } => join([attempt_identity_owner_minted_prefix, minted_at, attempt_identity_owner_order_separator, id as String], "") as std.types.NonEmptyStr
   }
 }
 
 fn first_attempt_of_owner_text(owner: String) -> FirstAttemptStanding {
   if !starts_with(s: owner, prefix: attempt_identity_owner_minted_prefix) {
-    FirstAttemptUnreadable { detail: join(["the first attempt slot's owner text is not an attempt-identity owner: ", owner], "") as NonEmptyStr }
+    FirstAttemptUnreadable { detail: join(["the first attempt slot's owner text is not an attempt-identity owner: ", owner], "") as std.types.NonEmptyStr }
   } else {
     let parts = split(s: owner, delimiter: attempt_identity_owner_order_separator)
-    let malformed = FirstAttemptUnreadable { detail: join(["the first attempt slot's owner text names its order malformedly: ", owner], "") as NonEmptyStr }
+    let malformed = FirstAttemptUnreadable { detail: join(["the first attempt slot's owner text names its order malformedly: ", owner], "") as std.types.NonEmptyStr }
     if count(parts) == 1 {
       FirstAttemptUnordered
     } else if count(parts) == 2 {
       match parts.get(index: 1) {
-        Present { value: id } => if id == "" { malformed } else { FirstAttemptOrdered { order_id: id as NonEmptyStr } }
-        Absent => malformed
+        std.optional.Present { value: id } => if id == "" { malformed } else { FirstAttemptOrdered { order_id: id as std.types.NonEmptyStr } }
+        std.optional.Absent => malformed
       }
     } else {
       malformed
@@ -140,15 +126,15 @@ fn first_attempt_standing_label(s: FirstAttemptStanding) -> String {
 }
 
 type OperatorOrderRefusal
-  = OrderClockUnreadable { detail: NonEmptyStr }
-  | OrderInstantUnorderable { detail: NonEmptyStr }
-  | OrderAbsent { order_id: NonEmptyStr }
-  | OrderRowDuplicated { order_id: NonEmptyStr, rows: Int }
-  | OrderAmbiguous { instance_id: NonEmptyStr, unexpired: Int }
-  | OrderForOtherInstance { order_id: NonEmptyStr, instance_id: NonEmptyStr }
-  | OrderForOtherNode { order_id: NonEmptyStr, node_id: NonEmptyStr }
-  | OrderNotAuthorized { order_id: NonEmptyStr, cause: AuthorizationRefusalCause }
-  | OrderFirstAttemptNotOrdered { node_id: NonEmptyStr, standing: FirstAttemptStanding }
+  = OrderClockUnreadable { detail: std.types.NonEmptyStr }
+  | OrderInstantUnorderable { detail: std.types.NonEmptyStr }
+  | OrderAbsent { order_id: std.types.NonEmptyStr }
+  | OrderRowDuplicated { order_id: std.types.NonEmptyStr, rows: Int }
+  | OrderAmbiguous { instance_id: std.types.NonEmptyStr, unexpired: Int }
+  | OrderForOtherInstance { order_id: std.types.NonEmptyStr, instance_id: std.types.NonEmptyStr }
+  | OrderForOtherNode { order_id: std.types.NonEmptyStr, node_id: std.types.NonEmptyStr }
+  | OrderNotAuthorized { order_id: std.types.NonEmptyStr, cause: std.scoped_authorization.AuthorizationRefusalCause }
+  | OrderFirstAttemptNotOrdered { node_id: std.types.NonEmptyStr, standing: FirstAttemptStanding }
 
 type OperatorOrderDecision
   = OrderHonoured { order: OperatorOrderRow }
@@ -163,7 +149,7 @@ fn operator_order_refusal_text(r: OperatorOrderRefusal) -> String {
     OrderAmbiguous { instance_id, unexpired } => join(["instance ", instance_id as String, " has ", to_string(value: unexpired), " unexpired operator orders; at most one is honoured"], "")
     OrderForOtherInstance { order_id, instance_id } => join(["operator order ", order_id as String, " names instance ", instance_id as String, ", not this one"], "")
     OrderForOtherNode { order_id, node_id } => join(["operator order ", order_id as String, " names node ", node_id as String, ", not this one"], "")
-    OrderNotAuthorized { order_id, cause } => join(["operator order ", order_id as String, " does not permit this start: ", authorization_refusal_reason(cause: cause)], "")
+    OrderNotAuthorized { order_id, cause } => join(["operator order ", order_id as String, " does not permit this start: ", std.scoped_authorization.authorization_refusal_reason(cause: cause)], "")
     OrderFirstAttemptNotOrdered { node_id, standing } => join(["node ", node_id as String, "'s first attempt slot does not name an operator order (", first_attempt_standing_label(s: standing), ")"], "")
   }
 }
@@ -171,22 +157,22 @@ fn operator_order_refusal_text(r: OperatorOrderRefusal) -> String {
 type OrderExpiryReading
   = OrderUnexpired
   | OrderExpired
-  | OrderExpiryUnorderable { detail: NonEmptyStr }
+  | OrderExpiryUnorderable { detail: std.types.NonEmptyStr }
 
-fn operator_order_expiry_at(order: OperatorOrderRow, at: Rfc3339Timestamp) -> OrderExpiryReading {
-  match rfc3339_compare(left: at, right: order.expires_at) {
-    Rfc3339Precedes => OrderUnexpired
-    Rfc3339Simultaneous => OrderUnexpired
-    Rfc3339Follows => OrderExpired
-    Rfc3339OrderUndecidable { cause } => OrderExpiryUnorderable { detail: cause }
+fn operator_order_expiry_at(order: OperatorOrderRow, at: extdeps.time.rfc3339.Rfc3339Timestamp) -> OrderExpiryReading {
+  match extdeps.time.rfc3339.rfc3339_compare(left: at, right: order.expires_at) {
+    extdeps.time.rfc3339.Rfc3339Precedes => OrderUnexpired
+    extdeps.time.rfc3339.Rfc3339Simultaneous => OrderUnexpired
+    extdeps.time.rfc3339.Rfc3339Follows => OrderExpired
+    extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause } => OrderExpiryUnorderable { detail: cause }
   }
 }
 
 type OrderUnexpiredCount
   = OrderUnexpiredCounted { count: Int }
-  | OrderUnexpiredUncountable { detail: NonEmptyStr }
+  | OrderUnexpiredUncountable { detail: std.types.NonEmptyStr }
 
-fn operator_orders_unexpired_for(instance_id: NonEmptyStr, orders: List<OperatorOrderRow>, at: Rfc3339Timestamp) -> OrderUnexpiredCount {
+fn operator_orders_unexpired_for(instance_id: std.types.NonEmptyStr, orders: std.types.List<OperatorOrderRow>, at: extdeps.time.rfc3339.Rfc3339Timestamp) -> OrderUnexpiredCount {
   fold(orders |> filter(o => o.instance_id == instance_id), init: OrderUnexpiredCounted { count: 0 }, f: fn(acc, o) {
     match acc {
       OrderUnexpiredUncountable { detail: _ } => acc
@@ -200,7 +186,7 @@ fn operator_orders_unexpired_for(instance_id: NonEmptyStr, orders: List<Operator
   })
 }
 
-fn operator_order_named(order_id: NonEmptyStr, orders: List<OperatorOrderRow>) -> OperatorOrderDecision {
+fn operator_order_named(order_id: std.types.NonEmptyStr, orders: std.types.List<OperatorOrderRow>) -> OperatorOrderDecision {
   let named = orders |> filter(o => o.order_id == order_id)
   if count(named) == 0 {
     OrderRefused { refusal: OrderAbsent { order_id: order_id } }
@@ -208,16 +194,16 @@ fn operator_order_named(order_id: NonEmptyStr, orders: List<OperatorOrderRow>) -
     OrderRefused { refusal: OrderRowDuplicated { order_id: order_id, rows: count(named) } }
   } else {
     match named.first() {
-      Present { value: order } => OrderHonoured { order: order }
-      Absent => OrderRefused { refusal: OrderAbsent { order_id: order_id } }
+      std.optional.Present { value: order } => OrderHonoured { order: order }
+      std.optional.Absent => OrderRefused { refusal: OrderAbsent { order_id: order_id } }
     }
   }
 }
 
-fn operator_order_authorize(order_id: NonEmptyStr, instance_id: NonEmptyStr, node_id: RoadmapNodeId, evidence: OperatorOrderEvidence) -> OperatorOrderDecision {
+fn operator_order_authorize(order_id: std.types.NonEmptyStr, instance_id: std.types.NonEmptyStr, node_id: gunbc.planning.piece.MintedIdentity, evidence: OperatorOrderEvidence) -> OperatorOrderDecision {
   match evidence.clock {
     GateClockUnreadable { detail } => OrderRefused { refusal: OrderClockUnreadable { detail: detail } }
-    GateClockNotRead => OrderRefused { refusal: OrderClockUnreadable { detail: gate_clock_not_read_detail as NonEmptyStr } }
+    GateClockNotRead => OrderRefused { refusal: OrderClockUnreadable { detail: gate_clock_not_read_detail as std.types.NonEmptyStr } }
     GateClockRead { at } =>
       match operator_order_named(order_id: order_id, orders: evidence.orders) {
         OrderRefused { refusal } => OrderRefused { refusal: refusal }
@@ -225,7 +211,7 @@ fn operator_order_authorize(order_id: NonEmptyStr, instance_id: NonEmptyStr, nod
           if order.instance_id != instance_id {
             OrderRefused { refusal: OrderForOtherInstance { order_id: order_id, instance_id: order.instance_id } }
           } else if (order.node_id as String) != (node_id as String) {
-            OrderRefused { refusal: OrderForOtherNode { order_id: order_id, node_id: order.node_id as NonEmptyStr } }
+            OrderRefused { refusal: OrderForOtherNode { order_id: order_id, node_id: order.node_id as std.types.NonEmptyStr } }
           } else {
             match operator_orders_unexpired_for(instance_id: instance_id, orders: evidence.orders, at: at) {
               OrderUnexpiredUncountable { detail } => OrderRefused { refusal: OrderInstantUnorderable { detail: detail } }
@@ -233,19 +219,19 @@ fn operator_order_authorize(order_id: NonEmptyStr, instance_id: NonEmptyStr, nod
                 if count > 1 {
                   OrderRefused { refusal: OrderAmbiguous { instance_id: instance_id, unexpired: count } }
                 } else {
-                  match rfc3339_compare(left: order.granted_at, right: at) {
-                    Rfc3339OrderUndecidable { cause } => OrderRefused { refusal: OrderInstantUnorderable { detail: cause } }
+                  match extdeps.time.rfc3339.rfc3339_compare(left: order.granted_at, right: at) {
+                    extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause } => OrderRefused { refusal: OrderInstantUnorderable { detail: cause } }
                     _ =>
                       match operator_order_expiry_at(order: order, at: at) {
                         OrderExpiryUnorderable { detail } => OrderRefused { refusal: OrderInstantUnorderable { detail: detail } }
                         _ =>
-                          match authorize_granted(
+                          match std.scoped_authorization.authorize_granted(
                             grant: operator_order_grant(order: order),
                             request: operator_order_request(order_id: order_id, subject: OperatorOrderSubject { instance_id: instance_id, node_id: node_id }),
                             observed_at: at as String,
                           ) {
-                            AuthorizationPermitted { grant: _ } => OrderHonoured { order: order }
-                            AuthorizationRefused { cause } => OrderRefused { refusal: OrderNotAuthorized { order_id: order_id, cause: cause } }
+                            std.scoped_authorization.AuthorizationPermitted { grant: _ } => OrderHonoured { order: order }
+                            std.scoped_authorization.AuthorizationRefused { cause } => OrderRefused { refusal: OrderNotAuthorized { order_id: order_id, cause: cause } }
                           }
                       }
                   }
@@ -256,7 +242,7 @@ fn operator_order_authorize(order_id: NonEmptyStr, instance_id: NonEmptyStr, nod
   }
 }
 
-fn operator_order_of_first_attempt(instance_id: NonEmptyStr, node_id: RoadmapNodeId, first_attempt: FirstAttemptStanding, orders: List<OperatorOrderRow>) -> OperatorOrderDecision {
+fn operator_order_of_first_attempt(instance_id: std.types.NonEmptyStr, node_id: gunbc.planning.piece.MintedIdentity, first_attempt: FirstAttemptStanding, orders: std.types.List<OperatorOrderRow>) -> OperatorOrderDecision {
   match first_attempt {
     FirstAttemptOrdered { order_id } =>
       match operator_order_named(order_id: order_id, orders: orders) {
@@ -265,11 +251,11 @@ fn operator_order_of_first_attempt(instance_id: NonEmptyStr, node_id: RoadmapNod
           if order.instance_id != instance_id {
             OrderRefused { refusal: OrderForOtherInstance { order_id: order_id, instance_id: order.instance_id } }
           } else if (order.node_id as String) != (node_id as String) {
-            OrderRefused { refusal: OrderForOtherNode { order_id: order_id, node_id: order.node_id as NonEmptyStr } }
+            OrderRefused { refusal: OrderForOtherNode { order_id: order_id, node_id: order.node_id as std.types.NonEmptyStr } }
           } else {
             OrderHonoured { order: order }
           }
       }
-    _ => OrderRefused { refusal: OrderFirstAttemptNotOrdered { node_id: node_id as NonEmptyStr, standing: first_attempt } }
+    _ => OrderRefused { refusal: OrderFirstAttemptNotOrdered { node_id: node_id as std.types.NonEmptyStr, standing: first_attempt } }
   }
 }

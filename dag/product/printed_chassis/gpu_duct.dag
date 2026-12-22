@@ -1,77 +1,29 @@
 module product.printed_chassis.gpu_duct
 
-import product.printed_chassis.duct_fit_policy { DuctFitPolicy, plug_and_flange_print_policy }
-import product.printed_chassis.card_end_interface {
-  CardEndInterface, EndCapInserts, FaceConnector, InsertThread, feature_value, missing_feature, a16_card_end, a16_end_cap_inserts, a16_face_connector,
-  insert_thread_standing_note, thread_designation,
-}
-import extdeps.iso.iso_273 {
-  IsoClearanceHoleRow, IsoClearanceSeries, CoarseSeries, IsoClearanceFound, IsoClearanceThreadNotPublished, iso_273_clearance_hole, iso_273_m2_5_coarse,
-}
-import std.optional { Optional, Present, Absent }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { Micrometer, micrometer, micrometer_count, rpm, milliampere_count, millilitre_per_second_count, pascal_count }
-import std.euclidean_geometry { Axis3Z }
-import extdeps.gpu.nvidia_a16 { a16_card_row }
-import extdeps.gpu.passive_card_row { CardRow }
-import extdeps.cited_field { row_field_value }
-import extdeps.standards.pcie_cem { cem_slot_envelope }
-import extdeps.fans.types {
-  FanMountingPattern, RadialBlowerEnvelope, fan_sound_pressure_at,
-  FanSoundPressurePublished, FanSoundPressureNotPublishedAtSpeed, FanSoundPressureUnderdetermined,
-}
-import extdeps.fans.noctua {
-  noctua_nf_a9_pwm_catalog, noctua_nf_a9_pwm_mounting_pattern, noctua_nf_a9_pwm_frame_depth,
-  noctua_nf_a9_pwm_figures_standing,
-}
-import extdeps.fans.delta {
-  delta_bfb1012m_envelope, delta_bfb1012m_envelope_standing, delta_bfb1012m_outlet, delta_bfb1012m_outlet_standing, delta_bfb1012m_outlet_stub_depth_standing, delta_bfb1012m_rating,
-  delta_bfb1012m_rating_standing, delta_bfb1012m_listing_current, delta_bfb1012m_current_reconciliation,
-  delta_bfb_series_datasheet_sha256,
-}
-import extdeps.units.iec_61672 { dba_tenths }
-import product.printed_chassis.coupon { OpThroughHole }
-import product.printed_chassis.fan_mount {
-  FanMountAdmission, FanMountAdmitted, FanMountBoreReachesMountingHoles, FanMountBoreNotEnclosedByPlate,
-  FanMountPlateSmallerThanPattern, admit_fan_mount, fan_mount_bore, fan_mount_mounting_holes,
-}
-import product.printed_chassis.assembly_geometry {
-  Primitive, AssemblyPart, MechanicalInterface, Printed, Purchased, Clearance, FixedFrame, LayOnXY,
-  FanSelfTappingScrew, FrictionFitPlug, FrictionFitSleeve, LocatingSleeveNoRetention, ScrewIntoCardInsert, Proposed, block, round, part, mechanical_interface,
-}
-import product.printed_chassis.board_mechanical_reference { cited_figure_json }
-import product.printed_chassis.printable_assembly { part_json, interface_json }
-import product.printed_chassis.assembly_review_checks { review_model_checks }
-import product.printed_chassis.chassis_clearances { plugged_head_worst_case_reach }
-import product.printed_chassis.print_preparation { deposited_path_edge_allowance_um }
-import product.printed_chassis.cadquery_realization { realize_review_parts, ReviewCadQueryEmitted, ReviewCadQueryRefused, review_program_source }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, serialize_json, json_object, json_kv, json_array, json_string, json_int, json_bool }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import std.process { ExitSuccess, exit_failure }
 
 type DuctCardMount = PlugAndFlange | SleeveOverCardEnd
 
 type DuctExtent = FullDuct | CardFitRing
 
 type EndFaceMeasurement {
-  source: NonEmptyStr
-  face_length: Micrometer
-  face_thickness: Micrometer
-  window_length: Micrometer
-  window_depth: Micrometer
-  window_from_top: Micrometer
-  window_from_back: Micrometer
-  fin_setback: Micrometer
-  insert_spacing: Micrometer
-  insert_near_edge_from_back: Micrometer
-  upper_insert_near_edge_from_top: Micrometer
-  lower_insert_near_edge_from_bottom: Micrometer
-  insert_thread: InsertThread
-  insert_screw_clearance: Micrometer
-  connector_from_top: Micrometer
+  source: std.types.NonEmptyStr
+  face_length: std.measure.Micrometer
+  face_thickness: std.measure.Micrometer
+  window_length: std.measure.Micrometer
+  window_depth: std.measure.Micrometer
+  window_from_top: std.measure.Micrometer
+  window_from_back: std.measure.Micrometer
+  fin_setback: std.measure.Micrometer
+  insert_spacing: std.measure.Micrometer
+  insert_near_edge_from_back: std.measure.Micrometer
+  upper_insert_near_edge_from_top: std.measure.Micrometer
+  lower_insert_near_edge_from_bottom: std.measure.Micrometer
+  insert_thread: product.printed_chassis.card_end_interface.InsertThread
+  insert_screw_clearance: std.measure.Micrometer
+  connector_from_top: std.measure.Micrometer
 }
 
-fn screwed_end_cap(i: CardEndInterface, inserts: EndCapInserts, connector: FaceConnector, screw_clearance: Micrometer) -> EndFaceMeasurement {
+fn screwed_end_cap(i: product.printed_chassis.card_end_interface.CardEndInterface, inserts: product.printed_chassis.card_end_interface.EndCapInserts, connector: product.printed_chassis.card_end_interface.FaceConnector, screw_clearance: std.measure.Micrometer) -> EndFaceMeasurement {
   EndFaceMeasurement {
     source: i.source,
     face_length: i.face_length,
@@ -93,55 +45,55 @@ fn screwed_end_cap(i: CardEndInterface, inserts: EndCapInserts, connector: FaceC
 
 type ScrewedEndCapView
   = ScrewedEndCap { face: EndFaceMeasurement }
-  | ScrewedEndCapMissing { features: List<String> }
+  | ScrewedEndCapMissing { features: std.types.List<String> }
 
-fn screwed_end_cap_of(i: CardEndInterface) -> ScrewedEndCapView {
-  match feature_value(f: i.inserts) {
-    Present { value: ins } => match feature_value(f: i.connector) {
-      Present { value: c } => match iso_273_clearance_hole(thread: ins.thread.thread, series: card_screw_clearance_series) {
-        IsoClearanceFound { diameter: hole, provenance: _ } => ScrewedEndCap { face: screwed_end_cap(i: i, inserts: ins, connector: c, screw_clearance: hole) }
-        IsoClearanceThreadNotPublished { requested: t, series: _ } => ScrewedEndCapMissing { features: [join(["end-cap insert thread ", thread_designation(t: t), ": ISO 273 (extdeps.iso.iso_273) publishes no clearance hole for it, so the flange's screw holes have no size"], "")] }
+fn screwed_end_cap_of(i: product.printed_chassis.card_end_interface.CardEndInterface) -> ScrewedEndCapView {
+  match product.printed_chassis.card_end_interface.feature_value(f: i.inserts) {
+    std.optional.Present { value: ins } => match product.printed_chassis.card_end_interface.feature_value(f: i.connector) {
+      std.optional.Present { value: c } => match extdeps.iso.iso_273.iso_273_clearance_hole(thread: ins.thread.thread, series: card_screw_clearance_series) {
+        extdeps.iso.iso_273.IsoClearanceFound { diameter: hole, provenance: _ } => ScrewedEndCap { face: screwed_end_cap(i: i, inserts: ins, connector: c, screw_clearance: hole) }
+        extdeps.iso.iso_273.IsoClearanceThreadNotPublished { requested: t, series: _ } => ScrewedEndCapMissing { features: [join(["end-cap insert thread ", product.printed_chassis.card_end_interface.thread_designation(t: t), ": ISO 273 (extdeps.iso.iso_273) publishes no clearance hole for it, so the flange's screw holes have no size"], "")] }
       }
-      Absent => ScrewedEndCapMissing { features: missing_feature(name: "end-face power header", f: i.connector) }
+      std.optional.Absent => ScrewedEndCapMissing { features: product.printed_chassis.card_end_interface.missing_feature(name: "end-face power header", f: i.connector) }
     }
-    Absent => ScrewedEndCapMissing { features: concat(missing_feature(name: "end-cap inserts", f: i.inserts), missing_feature(name: "end-face power header", f: i.connector)) }
+    std.optional.Absent => ScrewedEndCapMissing { features: concat(product.printed_chassis.card_end_interface.missing_feature(name: "end-cap inserts", f: i.inserts), product.printed_chassis.card_end_interface.missing_feature(name: "end-face power header", f: i.connector)) }
   }
 }
 
-data card_screw_clearance_series: IsoClearanceSeries = CoarseSeries
-data card_screw_length: Micrometer = micrometer(count: 4000)
+data card_screw_clearance_series: extdeps.iso.iso_273.IsoClearanceSeries = extdeps.iso.iso_273.CoarseSeries
+data card_screw_length: std.measure.Micrometer = std.measure.micrometer(count: 4000)
 
-data a16_insert_screw_clearance_row: IsoClearanceHoleRow = iso_273_m2_5_coarse
+data a16_insert_screw_clearance_row: extdeps.iso.iso_273.IsoClearanceHoleRow = extdeps.iso.iso_273.iso_273_m2_5_coarse
 
-data a16_end_face: EndFaceMeasurement = screwed_end_cap(i: a16_card_end, inserts: a16_end_cap_inserts, connector: a16_face_connector, screw_clearance: a16_insert_screw_clearance_row.diameter)
+data a16_end_face: EndFaceMeasurement = screwed_end_cap(i: product.printed_chassis.card_end_interface.a16_card_end, inserts: product.printed_chassis.card_end_interface.a16_end_cap_inserts, connector: product.printed_chassis.card_end_interface.a16_face_connector, screw_clearance: a16_insert_screw_clearance_row.diameter)
 
 fn mm_text(n: Int) -> String { join([to_string(value: n / 1000), ".", to_string(value: (n % 1000) / 100)], "") }
 
 fn card_screw_label(f: EndFaceMeasurement) -> String {
-  join([thread_designation(t: f.insert_thread.thread), " x ", to_string(value: um(m: card_screw_length) / 1000)], "")
+  join([product.printed_chassis.card_end_interface.thread_designation(t: f.insert_thread.thread), " x ", to_string(value: um(m: card_screw_length) / 1000)], "")
 }
 
-data insert_bore: Micrometer = micrometer(count: 3000)
-data insert_reading_tolerance: Micrometer = micrometer(count: 500)
+data insert_bore: std.measure.Micrometer = std.measure.micrometer(count: 3000)
+data insert_reading_tolerance: std.measure.Micrometer = std.measure.micrometer(count: 500)
 
 type GpuDuctDesign {
-  fan: FanMountingPattern
-  fan_depth: Micrometer
-  wall: Micrometer
-  plate_thickness: Micrometer
-  bore: Micrometer
-  plenum_depth: Micrometer
-  plug_clearance: Micrometer
-  fin_margin: Micrometer
-  flange_thickness: Micrometer
-  sleeve_clearance: Micrometer
-  sleeve_depth: Micrometer
-  connector_keepout_past_outer_pin: Micrometer
-  connector_keepout_depth: Micrometer
-  band_clearance: Micrometer
+  fan: extdeps.fans.types.FanMountingPattern
+  fan_depth: std.measure.Micrometer
+  wall: std.measure.Micrometer
+  plate_thickness: std.measure.Micrometer
+  bore: std.measure.Micrometer
+  plenum_depth: std.measure.Micrometer
+  plug_clearance: std.measure.Micrometer
+  fin_margin: std.measure.Micrometer
+  flange_thickness: std.measure.Micrometer
+  sleeve_clearance: std.measure.Micrometer
+  sleeve_depth: std.measure.Micrometer
+  connector_keepout_past_outer_pin: std.measure.Micrometer
+  connector_keepout_depth: std.measure.Micrometer
+  band_clearance: std.measure.Micrometer
 }
 
-fn duct_design(fan: FanMountingPattern, fan_depth: Micrometer, policy: DuctFitPolicy) -> GpuDuctDesign {
+fn duct_design(fan: extdeps.fans.types.FanMountingPattern, fan_depth: std.measure.Micrometer, policy: product.printed_chassis.duct_fit_policy.DuctFitPolicy) -> GpuDuctDesign {
   GpuDuctDesign {
     fan: fan,
     fan_depth: fan_depth,
@@ -160,19 +112,19 @@ fn duct_design(fan: FanMountingPattern, fan_depth: Micrometer, policy: DuctFitPo
   }
 }
 
-data a16_duct_design: GpuDuctDesign = duct_design(fan: noctua_nf_a9_pwm_mounting_pattern, fan_depth: noctua_nf_a9_pwm_frame_depth, policy: plug_and_flange_print_policy)
+data a16_duct_design: GpuDuctDesign = duct_design(fan: extdeps.fans.noctua.noctua_nf_a9_pwm_mounting_pattern, fan_depth: extdeps.fans.noctua.noctua_nf_a9_pwm_frame_depth, policy: product.printed_chassis.duct_fit_policy.plug_and_flange_print_policy)
 
 type GpuDuctAdmission
-  = GpuDuctAdmitted { parts: List<AssemblyPart>, interfaces: List<MechanicalInterface> }
-  | GpuDuctInsertReadingsDisagree { implied_face_length: Micrometer, face_length: Micrometer }
-  | GpuDuctFinsAtTheWindowFace { fin_setback: Micrometer, fin_margin: Micrometer }
-  | GpuDuctFanMountRefused { mount: FanMountAdmission }
-  | GpuDuctWindowDeeperThanFan { window_depth: Micrometer, fan_edge: Micrometer }
-  | GpuDuctPlugPassageClosed { plug_depth: Micrometer, wall: Micrometer }
+  = GpuDuctAdmitted { parts: std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>, interfaces: std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface> }
+  | GpuDuctInsertReadingsDisagree { implied_face_length: std.measure.Micrometer, face_length: std.measure.Micrometer }
+  | GpuDuctFinsAtTheWindowFace { fin_setback: std.measure.Micrometer, fin_margin: std.measure.Micrometer }
+  | GpuDuctFanMountRefused { mount: product.printed_chassis.fan_mount.FanMountAdmission }
+  | GpuDuctWindowDeeperThanFan { window_depth: std.measure.Micrometer, fan_edge: std.measure.Micrometer }
+  | GpuDuctPlugPassageClosed { plug_depth: std.measure.Micrometer, wall: std.measure.Micrometer }
 
-data minimum_plug_passage: Micrometer = micrometer(count: 4000)
+data minimum_plug_passage: std.measure.Micrometer = std.measure.micrometer(count: 4000)
 
-fn um(m: Micrometer) -> Int { micrometer_count(m: m) as Int }
+fn um(m: std.measure.Micrometer) -> Int { std.measure.micrometer_count(m: m) as Int }
 
 fn connector_keepout_length(f: EndFaceMeasurement, d: GpuDuctDesign) -> Int {
   um(m: f.connector_from_top) + um(m: d.connector_keepout_past_outer_pin)
@@ -192,22 +144,22 @@ fn admit_mount_interface(f: EndFaceMeasurement, d: GpuDuctDesign, mount: DuctCar
   match mount {
     PlugAndFlange => {
       let plug_h = um(m: f.window_depth) - 2 * um(m: d.plug_clearance)
-      if um(m: f.fin_setback) <= um(m: d.fin_margin) { Present { value: GpuDuctFinsAtTheWindowFace { fin_setback: f.fin_setback, fin_margin: d.fin_margin } } }
-      else { if plug_h - 2 * um(m: d.wall) < um(m: minimum_plug_passage) { Present { value: GpuDuctPlugPassageClosed { plug_depth: micrometer(count: plug_h), wall: d.wall } } }
+      if um(m: f.fin_setback) <= um(m: d.fin_margin) { std.optional.Present { value: GpuDuctFinsAtTheWindowFace { fin_setback: f.fin_setback, fin_margin: d.fin_margin } } }
+      else { if plug_h - 2 * um(m: d.wall) < um(m: minimum_plug_passage) { std.optional.Present { value: GpuDuctPlugPassageClosed { plug_depth: std.measure.micrometer(count: plug_h), wall: d.wall } } }
       else { none } }
     }
     SleeveOverCardEnd => none
   }
 }
 
-fn card_joints(f: EndFaceMeasurement, mount: DuctCardMount, printed_id: String) -> List<MechanicalInterface> {
+fn card_joints(f: EndFaceMeasurement, mount: DuctCardMount, printed_id: String) -> std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface> {
   [
-    mechanical_interface(id: "duct-to-card-inserts", members: [printed_id, "CARD"], fastener: ScrewIntoCardInsert, quantity: 2, status: Proposed,
-      requirement: join(["Two ", card_screw_label(f: f), " screws through the ", mm_text(n: um(m: f.insert_screw_clearance)), " mm flange holes (ISO 273 coarse clearance) into the end cap's threaded inserts. Thread ", insert_thread_standing_note(t: f.insert_thread), ". Insert positions are caliper readings; the fit ring checks them."], "")),
+    product.printed_chassis.assembly_geometry.mechanical_interface(id: "duct-to-card-inserts", members: [printed_id, "CARD"], fastener: product.printed_chassis.assembly_geometry.ScrewIntoCardInsert, quantity: 2, status: product.printed_chassis.assembly_geometry.Proposed,
+      requirement: join(["Two ", card_screw_label(f: f), " screws through the ", mm_text(n: um(m: f.insert_screw_clearance)), " mm flange holes (ISO 273 coarse clearance) into the end cap's threaded inserts. Thread ", product.printed_chassis.card_end_interface.insert_thread_standing_note(t: f.insert_thread), ". Insert positions are caliper readings; the fit ring checks them."], "")),
     match mount {
-      PlugAndFlange => mechanical_interface(id: "duct-to-card-locate", members: [printed_id, "CARD"], fastener: FrictionFitPlug, quantity: 1, status: Proposed,
+      PlugAndFlange => product.printed_chassis.assembly_geometry.mechanical_interface(id: "duct-to-card-locate", members: [printed_id, "CARD"], fastener: product.printed_chassis.assembly_geometry.FrictionFitPlug, quantity: 1, status: product.printed_chassis.assembly_geometry.Proposed,
         requirement: "Plug lip locates in the fin window, 0.2 mm under the tightest measured window per side, stopping short of the fins.")
-      SleeveOverCardEnd => mechanical_interface(id: "duct-to-card-locate", members: [printed_id, "CARD"], fastener: FrictionFitSleeve, quantity: 1, status: Proposed,
+      SleeveOverCardEnd => product.printed_chassis.assembly_geometry.mechanical_interface(id: "duct-to-card-locate", members: [printed_id, "CARD"], fastener: product.printed_chassis.assembly_geometry.FrictionFitSleeve, quantity: 1, status: product.printed_chassis.assembly_geometry.Proposed,
         requirement: "Sleeve locates over the card end, 0.3 mm over the measured outer face per side.")
     },
   ]
@@ -215,9 +167,9 @@ fn card_joints(f: EndFaceMeasurement, mount: DuctCardMount, printed_id: String) 
 
 fn admit_gpu_duct(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, mount: DuctCardMount, extent: DuctExtent) -> GpuDuctAdmission {
   if !insert_readings_agree(f: f) {
-    return GpuDuctInsertReadingsDisagree { implied_face_length: micrometer(count: implied_face_length(f: f)), face_length: f.face_length }
+    return GpuDuctInsertReadingsDisagree { implied_face_length: std.measure.micrometer(count: implied_face_length(f: f)), face_length: f.face_length }
   }
-  match admit_mount_interface(f: f, d: d, mount: mount) { Present { value: refused } => return refused Absent => {} }
+  match admit_mount_interface(f: f, d: d, mount: mount) { std.optional.Present { value: refused } => return refused std.optional.Absent => {} }
   match extent {
     CardFitRing => GpuDuctAdmitted {
       parts: duct_parts(f: f, card: card, d: d, mount: mount, extent: extent, fan_cuts: [], holes: []),
@@ -227,22 +179,22 @@ fn admit_gpu_duct(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, m
       if um(m: f.window_depth) + um(m: d.band_clearance) > um(m: d.fan.frame_edge) {
         return GpuDuctWindowDeeperThanFan { window_depth: f.window_depth, fan_edge: d.fan.frame_edge }
       }
-      let fan_mount = admit_fan_mount(pattern: d.fan, plate_edge: d.fan.frame_edge, plate_thickness: d.plate_thickness, bore_diameter: d.bore)
+      let fan_mount = product.printed_chassis.fan_mount.admit_fan_mount(pattern: d.fan, plate_edge: d.fan.frame_edge, plate_thickness: d.plate_thickness, bore_diameter: d.bore)
       match fan_mount {
-        FanMountAdmitted { geometry: g } => GpuDuctAdmitted {
-          parts: duct_parts(f: f, card: card, d: d, mount: mount, extent: extent, fan_cuts: concat([fan_mount_bore(g: g)], fan_mount_mounting_holes(g: g)), holes: fan_mount_mounting_holes(g: g)),
-          interfaces: concat([mechanical_interface(id: "fan-to-duct", members: ["FAN", "DUCT"], fastener: FanSelfTappingScrew, quantity: 4, status: Proposed,
+        product.printed_chassis.fan_mount.FanMountAdmitted { geometry: g } => GpuDuctAdmitted {
+          parts: duct_parts(f: f, card: card, d: d, mount: mount, extent: extent, fan_cuts: concat([product.printed_chassis.fan_mount.fan_mount_bore(g: g)], product.printed_chassis.fan_mount.fan_mount_mounting_holes(g: g)), holes: product.printed_chassis.fan_mount.fan_mount_mounting_holes(g: g)),
+          interfaces: concat([product.printed_chassis.assembly_geometry.mechanical_interface(id: "fan-to-duct", members: ["FAN", "DUCT"], fastener: product.printed_chassis.assembly_geometry.FanSelfTappingScrew, quantity: 4, status: product.printed_chassis.assembly_geometry.Proposed,
             requirement: "Four fan screws into the 4.3 mm plate holes. Thread engagement in printed plastic is unqualified.")], card_joints(f: f, mount: mount, printed_id: "DUCT")),
         }
-        FanMountBoreReachesMountingHoles { bore_radius: _, hole_center_distance: _ } => GpuDuctFanMountRefused { mount: fan_mount }
-        FanMountBoreNotEnclosedByPlate { bore_diameter: _, plate_edge: _ } => GpuDuctFanMountRefused { mount: fan_mount }
-        FanMountPlateSmallerThanPattern { plate_edge: _, required_edge: _ } => GpuDuctFanMountRefused { mount: fan_mount }
+        product.printed_chassis.fan_mount.FanMountBoreReachesMountingHoles { bore_radius: _, hole_center_distance: _ } => GpuDuctFanMountRefused { mount: fan_mount }
+        product.printed_chassis.fan_mount.FanMountBoreNotEnclosedByPlate { bore_diameter: _, plate_edge: _ } => GpuDuctFanMountRefused { mount: fan_mount }
+        product.printed_chassis.fan_mount.FanMountPlateSmallerThanPattern { plate_edge: _, required_edge: _ } => GpuDuctFanMountRefused { mount: fan_mount }
       }
     }
   }
 }
 
-fn duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, mount: DuctCardMount, extent: DuctExtent, fan_cuts: List<OpThroughHole>, holes: List<OpThroughHole>) -> List<AssemblyPart> {
+fn duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, mount: DuctCardMount, extent: DuctExtent, fan_cuts: std.types.List<product.printed_chassis.coupon.OpThroughHole>, holes: std.types.List<product.printed_chassis.coupon.OpThroughHole>) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
   let edge = um(m: d.fan.frame_edge)
   let wall = um(m: d.wall)
   let t = um(m: d.plate_thickness)
@@ -264,41 +216,41 @@ fn duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, mount
   let plenum_w = if plug_w + 2 * wall > edge { plug_w + 2 * wall } else { edge }
   let fan_stage_adds = match extent {
     FullDuct => [
-      block(w: plenum_w, h: edge, d: t, x: 0, y: fan_y, z: t / 2),
-      block(w: plenum_w, h: edge, d: p, x: 0, y: fan_y, z: t + p / 2),
+      product.printed_chassis.assembly_geometry.block(w: plenum_w, h: edge, d: t, x: 0, y: fan_y, z: t / 2),
+      product.printed_chassis.assembly_geometry.block(w: plenum_w, h: edge, d: p, x: 0, y: fan_y, z: t + p / 2),
     ]
     CardFitRing => []
   }
   let fan_stage_cuts = match extent {
     FullDuct => concat(map(fan_cuts, op => match op {
-      OpThroughHole { diameter: dd, center_x: cx, center_y: cy } =>
-        round(diameter: um(m: dd), length: t + 2000, axis: Axis3Z, x: um(m: cx) - edge / 2, y: fan_y + um(m: cy) - edge / 2, z: t / 2)
-    }), [block(w: plenum_w - 2 * wall, h: edge - 2 * wall, d: p - wall, x: 0, y: fan_y, z: t + (p - wall) / 2)])
+      product.printed_chassis.coupon.OpThroughHole { diameter: dd, center_x: cx, center_y: cy } =>
+        product.printed_chassis.assembly_geometry.round(diameter: um(m: dd), length: t + 2000, axis: std.euclidean_geometry.Axis3Z, x: um(m: cx) - edge / 2, y: fan_y + um(m: cy) - edge / 2, z: t / 2)
+    }), [product.printed_chassis.assembly_geometry.block(w: plenum_w - 2 * wall, h: edge - 2 * wall, d: p - wall, x: 0, y: fan_y, z: t + (p - wall) / 2)])
     CardFitRing => []
   }
   let fan_holes = map(holes, op => match op {
-    OpThroughHole { diameter: dd, center_x: cx, center_y: cy } =>
-      round(diameter: um(m: dd), length: um(m: d.fan_depth) + 2000, axis: Axis3Z, x: um(m: cx) - edge / 2, y: fan_y + um(m: cy) - edge / 2, z: 0 - um(m: d.fan_depth) / 2)
+    product.printed_chassis.coupon.OpThroughHole { diameter: dd, center_x: cx, center_y: cy } =>
+      product.printed_chassis.assembly_geometry.round(diameter: um(m: dd), length: um(m: d.fan_depth) + 2000, axis: std.euclidean_geometry.Axis3Z, x: um(m: cx) - edge / 2, y: fan_y + um(m: cy) - edge / 2, z: 0 - um(m: d.fan_depth) / 2)
   })
   let printed = match extent {
-    FullDuct => part(id: "DUCT", name: match mount { PlugAndFlange => "Inlet duct, 92 mm fan to fin window, plug lip and screw flange" SleeveOverCardEnd => "Inlet duct, 92 mm fan to fin window, sleeve over the card end" },
-      kind: Printed, scope: FixedFrame,
+    FullDuct => product.printed_chassis.assembly_geometry.part(id: "DUCT", name: match mount { PlugAndFlange => "Inlet duct, 92 mm fan to fin window, plug lip and screw flange" SleeveOverCardEnd => "Inlet duct, 92 mm fan to fin window, sleeve over the card end" },
+      kind: product.printed_chassis.assembly_geometry.Printed, scope: product.printed_chassis.assembly_geometry.FixedFrame,
       adds: concat(fan_stage_adds, interface.adds),
       cuts: concat(fan_stage_cuts, concat(interface.cuts, screw_holes)),
-      x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -60000, plane: LayOnXY,
+      x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -60000, plane: product.printed_chassis.assembly_geometry.LayOnXY,
       notes: join(["Print plate-down. PLA is admitted for an unpowered fit prototype only; service use needs PETG or ASA, and no powered A16 operation is admitted by a fit print. The plenum's front wall bridges the cavity and needs support. Two ", card_screw_label(f: f), " screws into the end cap's inserts; the 8-pin connector stays clear."], ""))
-    CardFitRing => part(id: "FIT-RING", name: match mount { PlugAndFlange => "Fit ring: plug lip and screw flange" SleeveOverCardEnd => "Fit ring: sleeve and screw end wall" },
-      kind: Printed, scope: FixedFrame,
+    CardFitRing => product.printed_chassis.assembly_geometry.part(id: "FIT-RING", name: match mount { PlugAndFlange => "Fit ring: plug lip and screw flange" SleeveOverCardEnd => "Fit ring: sleeve and screw end wall" },
+      kind: product.printed_chassis.assembly_geometry.Printed, scope: product.printed_chassis.assembly_geometry.FixedFrame,
       adds: interface.adds,
       cuts: concat(interface.cuts, screw_holes),
-      x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -30000, plane: LayOnXY,
+      x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -30000, plane: product.printed_chassis.assembly_geometry.LayOnXY,
       notes: join(["Print flange-down, support-free. Checks the card interface and insert positions before the full duct: it should seat without force and both ", card_screw_label(f: f), " screws should start by hand."], ""))
   }
   let fan_part = match extent {
-    FullDuct => [part(id: "FAN", name: "Noctua NF-A9 PWM envelope", kind: Purchased, scope: FixedFrame,
-      adds: [block(w: edge, h: edge, d: um(m: d.fan_depth), x: 0, y: fan_y, z: 0 - um(m: d.fan_depth) / 2)],
+    FullDuct => [product.printed_chassis.assembly_geometry.part(id: "FAN", name: "Noctua NF-A9 PWM envelope", kind: product.printed_chassis.assembly_geometry.Purchased, scope: product.printed_chassis.assembly_geometry.FixedFrame,
+      adds: [product.printed_chassis.assembly_geometry.block(w: edge, h: edge, d: um(m: d.fan_depth), x: 0, y: fan_y, z: 0 - um(m: d.fan_depth) / 2)],
       cuts: fan_holes,
-      x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -120000, plane: LayOnXY,
+      x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -120000, plane: product.printed_chassis.assembly_geometry.LayOnXY,
       notes: "Pushes into the duct. Frame and hole spacing are transcribed figures; see the fan standing.")]
     CardFitRing => []
   }
@@ -309,17 +261,17 @@ fn insert_y(f: EndFaceMeasurement) -> Int {
   um(m: f.window_from_back) - um(m: f.insert_near_edge_from_back) - um(m: insert_bore) / 2
 }
 
-fn insert_xs(f: EndFaceMeasurement) -> List<Int> {
+fn insert_xs(f: EndFaceMeasurement) -> std.types.List<Int> {
   let upper_x = um(m: f.face_length) / 2 - um(m: f.upper_insert_near_edge_from_top) - um(m: insert_bore) / 2
   [upper_x, upper_x - um(m: f.insert_spacing)]
 }
 
-fn card_screw_holes(f: EndFaceMeasurement, d: GpuDuctDesign, face_z: Int) -> List<Primitive> {
+fn card_screw_holes(f: EndFaceMeasurement, d: GpuDuctDesign, face_z: Int) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
   let fl = um(m: d.flange_thickness)
-  map(insert_xs(f: f), x => round(diameter: um(m: f.insert_screw_clearance), length: fl + 2000, axis: Axis3Z, x: x, y: insert_y(f: f), z: face_z - fl / 2))
+  map(insert_xs(f: f), x => product.printed_chassis.assembly_geometry.round(diameter: um(m: f.insert_screw_clearance), length: fl + 2000, axis: std.euclidean_geometry.Axis3Z, x: x, y: insert_y(f: f), z: face_z - fl / 2))
 }
 
-fn card_reference_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, face_z: Int) -> List<AssemblyPart> {
+fn card_reference_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, face_z: Int) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
   let len = um(m: f.face_length)
   let top = len / 2
   let band = um(m: f.window_from_back)
@@ -332,79 +284,79 @@ fn card_reference_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDes
   let fs = um(m: f.fin_setback)
   let card_length = um(m: card.length)
   [
-    part(id: "CARD", name: join([card.name, " envelope (measured end face, stated length)"], ""), kind: Purchased, scope: FixedFrame,
-      adds: [block(w: len, h: um(m: f.face_thickness), d: card_length, x: 0, y: card_y, z: face_z + card_length / 2)],
-      cuts: concat([block(w: wl, h: wd, d: fs, x: window_x, y: window_y, z: face_z + fs / 2)],
-        map(insert_xs(f: f), x => round(diameter: um(m: insert_bore), length: 2000, axis: Axis3Z, x: x, y: insert_y(f: f), z: face_z + 1000))),
-      x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: 60000, plane: LayOnXY,
-      notes: join(["Envelope only. The fin window is carried as a recess as deep as the measured fin setback; the inserts as 2 mm deep bores of the measured 3 mm opening, thread ", thread_designation(t: f.insert_thread.thread), "."], "")),
-    part(id: "POWER-KEEPOUT", name: "8-pin power plug and cable keep-out", kind: Clearance, scope: FixedFrame,
-      adds: [block(w: keep_len, h: band, d: um(m: d.connector_keepout_depth), x: top - keep_len / 2, y: band / 2, z: face_z - um(m: d.connector_keepout_depth) / 2)],
+    product.printed_chassis.assembly_geometry.part(id: "CARD", name: join([card.name, " envelope (measured end face, stated length)"], ""), kind: product.printed_chassis.assembly_geometry.Purchased, scope: product.printed_chassis.assembly_geometry.FixedFrame,
+      adds: [product.printed_chassis.assembly_geometry.block(w: len, h: um(m: f.face_thickness), d: card_length, x: 0, y: card_y, z: face_z + card_length / 2)],
+      cuts: concat([product.printed_chassis.assembly_geometry.block(w: wl, h: wd, d: fs, x: window_x, y: window_y, z: face_z + fs / 2)],
+        map(insert_xs(f: f), x => product.printed_chassis.assembly_geometry.round(diameter: um(m: insert_bore), length: 2000, axis: std.euclidean_geometry.Axis3Z, x: x, y: insert_y(f: f), z: face_z + 1000))),
+      x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: 60000, plane: product.printed_chassis.assembly_geometry.LayOnXY,
+      notes: join(["Envelope only. The fin window is carried as a recess as deep as the measured fin setback; the inserts as 2 mm deep bores of the measured 3 mm opening, thread ", product.printed_chassis.card_end_interface.thread_designation(t: f.insert_thread.thread), "."], "")),
+    product.printed_chassis.assembly_geometry.part(id: "POWER-KEEPOUT", name: "8-pin power plug and cable keep-out", kind: product.printed_chassis.assembly_geometry.Clearance, scope: product.printed_chassis.assembly_geometry.FixedFrame,
+      adds: [product.printed_chassis.assembly_geometry.block(w: keep_len, h: band, d: um(m: d.connector_keepout_depth), x: top - keep_len / 2, y: band / 2, z: face_z - um(m: d.connector_keepout_depth) / 2)],
       cuts: [],
-      x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: 0, plane: LayOnXY,
+      x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: 0, plane: product.printed_chassis.assembly_geometry.LayOnXY,
       notes: "Keep printed material out of this envelope in front of the 8-pin header. It runs from the top end past the measured outer pin by a design allowance; the depth is a design allowance."),
   ]
 }
 
 type BlowerDuctDesign {
-  blower: RadialBlowerEnvelope
-  outlet_edge: Optional<RadialBlowerHousingEdge>
-  socket_clearance: Micrometer
-  socket_depth: Micrometer
-  screw_tool_clearance_radius: Micrometer
+  blower: extdeps.fans.types.RadialBlowerEnvelope
+  outlet_edge: std.optional.Optional<RadialBlowerHousingEdge>
+  socket_clearance: std.measure.Micrometer
+  socket_depth: std.measure.Micrometer
+  screw_tool_clearance_radius: std.measure.Micrometer
   card_count: Int
-  slot_pitch: Micrometer
+  slot_pitch: std.measure.Micrometer
 }
 
-fn blower_duct_design(slot_pitch: Micrometer) -> BlowerDuctDesign {
+fn blower_duct_design(slot_pitch: std.measure.Micrometer) -> BlowerDuctDesign {
   BlowerDuctDesign {
-    blower: delta_bfb1012m_envelope,
-    outlet_edge: Present { value: delta_bfb1012m_outlet.edge },
-    socket_clearance: micrometer(count: 500),
-    socket_depth: micrometer(count: 10000),
-    screw_tool_clearance_radius: micrometer(count: 3500),
+    blower: extdeps.fans.delta.delta_bfb1012m_envelope,
+    outlet_edge: std.optional.Present { value: extdeps.fans.delta.delta_bfb1012m_outlet.edge },
+    socket_clearance: std.measure.micrometer(count: 500),
+    socket_depth: std.measure.micrometer(count: 10000),
+    screw_tool_clearance_radius: std.measure.micrometer(count: 3500),
     card_count: 1,
     slot_pitch: slot_pitch,
   }
 }
 
-fn card_slot_pitch(row: CardRow) -> Micrometer? {
-  match row_field_value(field: row.slot_count) {
-    Present { value: n } => Present { value: cem_slot_envelope(slot_count: n).value }
-    Absent => Absent
+fn card_slot_pitch(row: extdeps.gpu.passive_card_row.CardRow) -> std.measure.Micrometer? {
+  match extdeps.cited_field.row_field_value(field: row.slot_count) {
+    std.optional.Present { value: n } => std.optional.Present { value: extdeps.standards.pcie_cem.cem_slot_envelope(slot_count: n).value }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn blower_duct_design_of(row: CardRow) -> BlowerDuctDesign? {
-  match card_slot_pitch(row: row) { Present { value: p } => Present { value: blower_duct_design(slot_pitch: p) } Absent => Absent }
+fn blower_duct_design_of(row: extdeps.gpu.passive_card_row.CardRow) -> BlowerDuctDesign? {
+  match card_slot_pitch(row: row) { std.optional.Present { value: p } => std.optional.Present { value: blower_duct_design(slot_pitch: p) } std.optional.Absent => std.optional.Absent }
 }
 
-data a16_blower_duct_design: BlowerDuctDesign = blower_duct_design(slot_pitch: cem_slot_envelope(slot_count: 2).value)
+data a16_blower_duct_design: BlowerDuctDesign = blower_duct_design(slot_pitch: extdeps.standards.pcie_cem.cem_slot_envelope(slot_count: 2).value)
 
 fn larger_um(a: Int, b: Int) -> Int { if a > b { a } else { b } }
 fn smaller_um(a: Int, b: Int) -> Int { if a < b { a } else { b } }
 
 fn blower_cavity_edge(b: BlowerDuctDesign) -> Int {
   match b.outlet_edge {
-    Present { value: BlowerLengthEdge } => um(m: b.blower.housing_length)
-    Present { value: BlowerDepthEdge } => um(m: b.blower.housing_depth)
-    Absent => larger_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth))
+    std.optional.Present { value: BlowerLengthEdge } => um(m: b.blower.housing_length)
+    std.optional.Present { value: BlowerDepthEdge } => um(m: b.blower.housing_depth)
+    std.optional.Absent => larger_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth))
   }
 }
 
 fn blower_shortest_entering_edge(b: BlowerDuctDesign) -> Int {
   match b.outlet_edge {
-    Present { value: BlowerLengthEdge } => um(m: b.blower.housing_length)
-    Present { value: BlowerDepthEdge } => um(m: b.blower.housing_depth)
-    Absent => smaller_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth))
+    std.optional.Present { value: BlowerLengthEdge } => um(m: b.blower.housing_length)
+    std.optional.Present { value: BlowerDepthEdge } => um(m: b.blower.housing_depth)
+    std.optional.Absent => smaller_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth))
   }
 }
 
 fn blower_reach_behind(b: BlowerDuctDesign) -> Int {
   match b.outlet_edge {
-    Present { value: BlowerLengthEdge } => um(m: b.blower.housing_depth)
-    Present { value: BlowerDepthEdge } => um(m: b.blower.housing_length)
-    Absent => larger_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth))
+    std.optional.Present { value: BlowerLengthEdge } => um(m: b.blower.housing_depth)
+    std.optional.Present { value: BlowerDepthEdge } => um(m: b.blower.housing_length)
+    std.optional.Absent => larger_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth))
   }
 }
 
@@ -413,12 +365,12 @@ fn blower_face_clearance_loosest(b: BlowerDuctDesign) -> Int {
 }
 
 type BlowerDuctAdmission
-  = BlowerDuctAdmitted { parts: List<AssemblyPart>, interfaces: List<MechanicalInterface> }
+  = BlowerDuctAdmitted { parts: std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>, interfaces: std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface> }
   | BlowerDuctCardInterfaceRefused { refusal: GpuDuctAdmission }
-  | BlowerThickerThanCard { socket_thickness: Micrometer, face_thickness: Micrometer }
-  | BlowerPassageClosedByKeepout { passage_length: Micrometer, keepout_low: Micrometer }
-  | BlowerInsertNotReachable { insert_x: Micrometer, insert_y: Micrometer, passage_low: Micrometer, passage_high: Micrometer, tool_radius: Micrometer }
-  | BlowerCardCountUnsupported { card_count: Int, intake_gap: Micrometer }
+  | BlowerThickerThanCard { socket_thickness: std.measure.Micrometer, face_thickness: std.measure.Micrometer }
+  | BlowerPassageClosedByKeepout { passage_length: std.measure.Micrometer, keepout_low: std.measure.Micrometer }
+  | BlowerInsertNotReachable { insert_x: std.measure.Micrometer, insert_y: std.measure.Micrometer, passage_low: std.measure.Micrometer, passage_high: std.measure.Micrometer, tool_radius: std.measure.Micrometer }
+  | BlowerCardCountUnsupported { card_count: Int, intake_gap: std.measure.Micrometer }
 
 fn blower_passage_low(b: BlowerDuctDesign) -> Int {
   0 - blower_cavity_edge(b: b) / 2
@@ -432,9 +384,9 @@ fn blower_unreachable_insert(f: EndFaceMeasurement, d: GpuDuctDesign, b: BlowerD
   let half_open_y = um(m: b.blower.thickness) / 2 + um(m: b.socket_clearance)
   let y = insert_y(f: f)
   fold(insert_xs(f: f), init: none, f: (found, x) => match found {
-    Present { value: v } => Present { value: v }
-    Absent => if x - r < lo || x + r > hi || y - r < card_y - half_open_y || y + r > card_y + half_open_y {
-      Present { value: BlowerInsertNotReachable { insert_x: micrometer(count: x), insert_y: micrometer(count: y), passage_low: micrometer(count: lo), passage_high: micrometer(count: hi), tool_radius: b.screw_tool_clearance_radius } }
+    std.optional.Present { value: v } => std.optional.Present { value: v }
+    std.optional.Absent => if x - r < lo || x + r > hi || y - r < card_y - half_open_y || y + r > card_y + half_open_y {
+      std.optional.Present { value: BlowerInsertNotReachable { insert_x: std.measure.micrometer(count: x), insert_y: std.measure.micrometer(count: y), passage_low: std.measure.micrometer(count: lo), passage_high: std.measure.micrometer(count: hi), tool_radius: b.screw_tool_clearance_radius } }
     } else { none }
   })
 }
@@ -449,29 +401,29 @@ fn blower_socket_thickness(b: BlowerDuctDesign, d: GpuDuctDesign) -> Int {
 
 fn admit_blower_duct(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, b: BlowerDuctDesign) -> BlowerDuctAdmission {
   if b.card_count != 1 {
-    return BlowerCardCountUnsupported { card_count: b.card_count, intake_gap: micrometer(count: um(m: b.slot_pitch) - um(m: b.blower.thickness)) }
+    return BlowerCardCountUnsupported { card_count: b.card_count, intake_gap: std.measure.micrometer(count: um(m: b.slot_pitch) - um(m: b.blower.thickness)) }
   }
   if !insert_readings_agree(f: f) {
-    return BlowerDuctCardInterfaceRefused { refusal: GpuDuctInsertReadingsDisagree { implied_face_length: micrometer(count: implied_face_length(f: f)), face_length: f.face_length } }
+    return BlowerDuctCardInterfaceRefused { refusal: GpuDuctInsertReadingsDisagree { implied_face_length: std.measure.micrometer(count: implied_face_length(f: f)), face_length: f.face_length } }
   }
-  match admit_mount_interface(f: f, d: d, mount: PlugAndFlange) { Present { value: refused } => return BlowerDuctCardInterfaceRefused { refusal: refused } Absent => {} }
+  match admit_mount_interface(f: f, d: d, mount: PlugAndFlange) { std.optional.Present { value: refused } => return BlowerDuctCardInterfaceRefused { refusal: refused } std.optional.Absent => {} }
   if blower_socket_thickness(b: b, d: d) > um(m: f.face_thickness) {
-    return BlowerThickerThanCard { socket_thickness: micrometer(count: blower_socket_thickness(b: b, d: d)), face_thickness: f.face_thickness }
+    return BlowerThickerThanCard { socket_thickness: std.measure.micrometer(count: blower_socket_thickness(b: b, d: d)), face_thickness: f.face_thickness }
   }
   let passage = blower_passage_high(f: f, d: d, b: b) - blower_passage_low(b: b)
   if passage < um(m: minimum_plug_passage) {
-    return BlowerPassageClosedByKeepout { passage_length: micrometer(count: passage), keepout_low: micrometer(count: um(m: f.face_length) / 2 - connector_keepout_length(f: f, d: d)) }
+    return BlowerPassageClosedByKeepout { passage_length: std.measure.micrometer(count: passage), keepout_low: std.measure.micrometer(count: um(m: f.face_length) / 2 - connector_keepout_length(f: f, d: d)) }
   }
-  match blower_unreachable_insert(f: f, d: d, b: b) { Present { value: refused } => return refused Absent => {} }
+  match blower_unreachable_insert(f: f, d: d, b: b) { std.optional.Present { value: refused } => return refused std.optional.Absent => {} }
   BlowerDuctAdmitted {
     parts: blower_duct_parts(f: f, card: card, d: d, b: b),
-    interfaces: concat([mechanical_interface(id: "blower-to-duct", members: ["FAN", "DUCT"], fastener: LocatingSleeveNoRetention, quantity: 1, status: Proposed,
+    interfaces: concat([product.printed_chassis.assembly_geometry.mechanical_interface(id: "blower-to-duct", members: ["FAN", "DUCT"], fastener: product.printed_chassis.assembly_geometry.LocatingSleeveNoRetention, quantity: 1, status: product.printed_chassis.assembly_geometry.Proposed,
       requirement: join(["The blower's outlet end slides into the socket. Across the thickness it is a sleeve fit, ", to_string(value: um(m: b.socket_clearance)), " um over the cited 33.0 +/- 0.5 mm per side. Along the face the cavity takes the longest edge the outlet may be on, so the fit there is up to ", to_string(value: blower_face_clearance_loosest(b: b)), " um loose per side and the blower is located by hand against the bottom end, not held by the sleeve, until the outlet edge is read."], ""))],
       card_joints(f: f, mount: PlugAndFlange, printed_id: "DUCT")),
   }
 }
 
-fn blower_duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, b: BlowerDuctDesign) -> List<AssemblyPart> {
+fn blower_duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, b: BlowerDuctDesign) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
   let wall = um(m: d.wall)
   let bc = um(m: d.band_clearance)
   let fl = um(m: d.flange_thickness)
@@ -509,47 +461,47 @@ fn blower_duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign
   let interface = card_interface(f: f, d: d, mount: PlugAndFlange, face_z: face_z, window_x: window_x, window_y: window_y, card_y: card_y, top: top)
   let socket_w = hl + 2 * sc + 2 * wall
   let socket_h = th + 2 * sc + 2 * wall
-  let duct = part(id: "DUCT", name: "Inlet duct, BFB1012M radial blower to fin window, plug lip and screw flange",
-    kind: Printed, scope: FixedFrame,
+  let duct = product.printed_chassis.assembly_geometry.part(id: "DUCT", name: "Inlet duct, BFB1012M radial blower to fin window, plug lip and screw flange",
+    kind: product.printed_chassis.assembly_geometry.Printed, scope: product.printed_chassis.assembly_geometry.FixedFrame,
     adds: concat([
-      block(w: socket_w, h: socket_h, d: sd + wall, x: 0, y: card_y, z: (sd + wall) / 2),
-      block(w: plug_w, h: a_top - y_lo, d: chamber_d, x: window_x, y: (a_top + y_lo) / 2, z: chamber_mid_z),
-      block(w: b_hi_x - b_lo_x, h: b_top - y_lo, d: chamber_d, x: (b_hi_x + b_lo_x) / 2, y: (b_top + y_lo) / 2, z: chamber_mid_z),
+      product.printed_chassis.assembly_geometry.block(w: socket_w, h: socket_h, d: sd + wall, x: 0, y: card_y, z: (sd + wall) / 2),
+      product.printed_chassis.assembly_geometry.block(w: plug_w, h: a_top - y_lo, d: chamber_d, x: window_x, y: (a_top + y_lo) / 2, z: chamber_mid_z),
+      product.printed_chassis.assembly_geometry.block(w: b_hi_x - b_lo_x, h: b_top - y_lo, d: chamber_d, x: (b_hi_x + b_lo_x) / 2, y: (b_top + y_lo) / 2, z: chamber_mid_z),
     ], interface.adds),
     cuts: concat(concat([
-      block(w: hl + 2 * sc, h: th + 2 * sc, d: sd + 1000, x: 0, y: card_y, z: (sd - 1000) / 2),
-      block(w: o_hi - o_lo + 2 * sc, h: oh + 2 * sc, d: wall + 2000, x: (o_hi + o_lo) / 2, y: card_y, z: sd + wall / 2),
-      block(w: plug_w - 2 * wall, h: a_top - y_lo - 2 * wall, d: cut_d, x: window_x, y: (a_top + y_lo) / 2, z: cut_mid_z),
-      block(w: b_hi_x - b_lo_x - 2 * wall, h: b_top - y_lo - 2 * wall, d: cut_d, x: (b_hi_x + b_lo_x) / 2, y: (b_top + y_lo) / 2, z: cut_mid_z),
+      product.printed_chassis.assembly_geometry.block(w: hl + 2 * sc, h: th + 2 * sc, d: sd + 1000, x: 0, y: card_y, z: (sd - 1000) / 2),
+      product.printed_chassis.assembly_geometry.block(w: o_hi - o_lo + 2 * sc, h: oh + 2 * sc, d: wall + 2000, x: (o_hi + o_lo) / 2, y: card_y, z: sd + wall / 2),
+      product.printed_chassis.assembly_geometry.block(w: plug_w - 2 * wall, h: a_top - y_lo - 2 * wall, d: cut_d, x: window_x, y: (a_top + y_lo) / 2, z: cut_mid_z),
+      product.printed_chassis.assembly_geometry.block(w: b_hi_x - b_lo_x - 2 * wall, h: b_top - y_lo - 2 * wall, d: cut_d, x: (b_hi_x + b_lo_x) / 2, y: (b_top + y_lo) / 2, z: cut_mid_z),
     ], interface.cuts), card_screw_holes(f: f, d: d, face_z: face_z)),
-    x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -60000, plane: LayOnXY,
+    x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -60000, plane: product.printed_chassis.assembly_geometry.LayOnXY,
     notes: join(["Print socket-down; the socket floor and the flange bridge the chamber and need support. PLA is admitted for an unpowered fit prototype only; service use needs PETG or ASA. Drive both ", card_screw_label(f: f), " screws into the end cap through the open socket, then push the blower in, outlet toward the bottom end. The 8-pin connector stays clear."], ""))
-  let blower = part(id: "FAN", name: "Delta BFB1012M radial blower envelope", kind: Purchased, scope: FixedFrame,
-    adds: [block(w: hl, h: th, d: behind, x: 0, y: card_y, z: sd - behind / 2)],
+  let blower = product.printed_chassis.assembly_geometry.part(id: "FAN", name: "Delta BFB1012M radial blower envelope", kind: product.printed_chassis.assembly_geometry.Purchased, scope: product.printed_chassis.assembly_geometry.FixedFrame,
+    adds: [product.printed_chassis.assembly_geometry.block(w: hl, h: th, d: behind, x: 0, y: card_y, z: sd - behind / 2)],
     cuts: [],
-    x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -120000, plane: LayOnXY,
+    x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -120000, plane: product.printed_chassis.assembly_geometry.LayOnXY,
     notes: "Bounding envelope over both orientations this socket admits (the longer housing edge across the face and behind the socket). Outlet edge into the socket, outlet toward the bottom end; the broad intake face must stay open. Housing cited to Delta's BFB sheet; the outlet's edge is cited too (extdeps.fans.delta delta_bfb1012m_outlet, the 94.4 mm depth edge) and this socket bounds it rather than take it -- see a16_blower_duct_design's marker.")
   concat([duct, blower], card_reference_parts(f: f, card: card, d: d, face_z: face_z))
 }
 
-fn blower_presentation_members() -> List<JsonKeyValue> {
+fn blower_presentation_members() -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   [
-    json_kv(key: "axes", value: json_string(s: "Z along airflow, socket open end on the bed at Z = 0; X along the end face, 8-pin (top) end toward +X; Y = 0 at the fin window's back edge, power cap toward +Y")),
-    json_kv(key: "material_admission", value: json_string(s: "PLA admitted for an unpowered fit prototype only; PETG or ASA required for service; no powered A16 operation admitted")),
-    json_kv(key: "end_face", value: face_json(f: a16_end_face)),
-    json_kv(key: "blower_model", value: json_string(s: a16_blower_duct_design.blower.model as String)),
-    json_kv(key: "blower_housing_figures", value: cited_figure_json(standing: delta_bfb1012m_envelope_standing)),
-    json_kv(key: "blower_outlet_figures", value: cited_figure_json(standing: delta_bfb1012m_outlet_standing)),
-    json_kv(key: "blower_outlet_stub_depth_figure", value: cited_figure_json(standing: delta_bfb1012m_outlet_stub_depth_standing)),
-    json_kv(key: "blower_rating", value: json_object(members: [
-      json_kv(key: "standing", value: cited_figure_json(standing: delta_bfb1012m_rating_standing)),
-      json_kv(key: "datasheet_sha256", value: json_string(s: delta_bfb_series_datasheet_sha256 as String)),
-      json_kv(key: "rated_current_milliamperes", value: json_int(n: milliampere_count(i: delta_bfb1012m_rating.rated_current) as Int)),
-      json_kv(key: "listing_current_milliamperes", value: json_int(n: milliampere_count(i: delta_bfb1012m_listing_current) as Int)),
-      json_kv(key: "free_air_flow_millilitres_per_second", value: json_int(n: millilitre_per_second_count(f: delta_bfb1012m_rating.free_air_flow) as Int)),
-      json_kv(key: "zero_flow_pressure_pascals", value: json_int(n: pascal_count(p: delta_bfb1012m_rating.zero_flow_pressure) as Int)),
-      json_kv(key: "tenths_dba", value: json_int(n: dba_tenths(level: delta_bfb1012m_rating.sound_pressure))),
-      json_kv(key: "current_reconciliation", value: cited_figure_json(standing: delta_bfb1012m_current_reconciliation)),
+    extdeps.languages.json.emit.json_kv(key: "axes", value: extdeps.languages.json.emit.json_string(s: "Z along airflow, socket open end on the bed at Z = 0; X along the end face, 8-pin (top) end toward +X; Y = 0 at the fin window's back edge, power cap toward +Y")),
+    extdeps.languages.json.emit.json_kv(key: "material_admission", value: extdeps.languages.json.emit.json_string(s: "PLA admitted for an unpowered fit prototype only; PETG or ASA required for service; no powered A16 operation admitted")),
+    extdeps.languages.json.emit.json_kv(key: "end_face", value: face_json(f: a16_end_face)),
+    extdeps.languages.json.emit.json_kv(key: "blower_model", value: extdeps.languages.json.emit.json_string(s: a16_blower_duct_design.blower.model as String)),
+    extdeps.languages.json.emit.json_kv(key: "blower_housing_figures", value: product.printed_chassis.board_mechanical_reference.cited_figure_json(standing: extdeps.fans.delta.delta_bfb1012m_envelope_standing)),
+    extdeps.languages.json.emit.json_kv(key: "blower_outlet_figures", value: product.printed_chassis.board_mechanical_reference.cited_figure_json(standing: extdeps.fans.delta.delta_bfb1012m_outlet_standing)),
+    extdeps.languages.json.emit.json_kv(key: "blower_outlet_stub_depth_figure", value: product.printed_chassis.board_mechanical_reference.cited_figure_json(standing: extdeps.fans.delta.delta_bfb1012m_outlet_stub_depth_standing)),
+    extdeps.languages.json.emit.json_kv(key: "blower_rating", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "standing", value: product.printed_chassis.board_mechanical_reference.cited_figure_json(standing: extdeps.fans.delta.delta_bfb1012m_rating_standing)),
+      extdeps.languages.json.emit.json_kv(key: "datasheet_sha256", value: extdeps.languages.json.emit.json_string(s: extdeps.fans.delta.delta_bfb_series_datasheet_sha256 as String)),
+      extdeps.languages.json.emit.json_kv(key: "rated_current_milliamperes", value: extdeps.languages.json.emit.json_int(n: std.measure.milliampere_count(i: extdeps.fans.delta.delta_bfb1012m_rating.rated_current) as Int)),
+      extdeps.languages.json.emit.json_kv(key: "listing_current_milliamperes", value: extdeps.languages.json.emit.json_int(n: std.measure.milliampere_count(i: extdeps.fans.delta.delta_bfb1012m_listing_current) as Int)),
+      extdeps.languages.json.emit.json_kv(key: "free_air_flow_millilitres_per_second", value: extdeps.languages.json.emit.json_int(n: std.measure.millilitre_per_second_count(f: extdeps.fans.delta.delta_bfb1012m_rating.free_air_flow) as Int)),
+      extdeps.languages.json.emit.json_kv(key: "zero_flow_pressure_pascals", value: extdeps.languages.json.emit.json_int(n: std.measure.pascal_count(p: extdeps.fans.delta.delta_bfb1012m_rating.zero_flow_pressure) as Int)),
+      extdeps.languages.json.emit.json_kv(key: "tenths_dba", value: extdeps.languages.json.emit.json_int(n: extdeps.units.iec_61672.dba_tenths(level: extdeps.fans.delta.delta_bfb1012m_rating.sound_pressure))),
+      extdeps.languages.json.emit.json_kv(key: "current_reconciliation", value: product.printed_chassis.board_mechanical_reference.cited_figure_json(standing: extdeps.fans.delta.delta_bfb1012m_current_reconciliation)),
     ])),
   ]
 }
@@ -558,7 +510,7 @@ fn blower_readme() -> String {
   "A16 inlet duct for a Delta BFB1012M radial blower (plug lip and screw flange). Generated from product.printed_chassis.gpu_duct.\nEnd face from caliper readings on the held card; the blower's housing (97.2 x 94.4 x 33.0 mm) is cited to Delta's BFB sheet, and its outlet's edge is cited (the 94.4 mm depth edge, extdeps.fans.delta delta_bfb1012m_outlet) while its rotation in the socket is the builder's, so the socket is open over the housing end up to the 8-pin keep-out. Fit the blower outlet toward the bottom end. Read the received unit's label: the listing's 0.48 A disagrees with the sheet's 0.57 A.\nDUCT.stl prints socket-down and needs support under the socket floor and the flange.\n"
 }
 
-type CardInterface { adds: List<Primitive>, cuts: List<Primitive> }
+type CardInterface { adds: std.types.List<product.printed_chassis.assembly_geometry.Primitive>, cuts: std.types.List<product.printed_chassis.assembly_geometry.Primitive> }
 
 fn card_interface(f: EndFaceMeasurement, d: GpuDuctDesign, mount: DuctCardMount, face_z: Int, window_x: Int, window_y: Int, card_y: Int, top: Int) -> CardInterface {
   let wall = um(m: d.wall)
@@ -580,11 +532,11 @@ fn card_interface(f: EndFaceMeasurement, d: GpuDuctDesign, mount: DuctCardMount,
       let flange_lo_y = 0 - bc - wall
       CardInterface {
         adds: [
-          block(w: plug_w, h: plug_h, d: lip, x: window_x, y: window_y, z: face_z + lip / 2),
-          block(w: plug_w + 2 * wall, h: 0 - pc - lower_lo, d: fl, x: window_x, y: (lower_lo - pc) / 2, z: face_z - fl / 2),
-          block(w: flange_hi_x - flange_lo_x, h: band - flange_lo_y, d: fl, x: (flange_hi_x + flange_lo_x) / 2, y: (band + flange_lo_y) / 2, z: face_z - fl / 2),
+          product.printed_chassis.assembly_geometry.block(w: plug_w, h: plug_h, d: lip, x: window_x, y: window_y, z: face_z + lip / 2),
+          product.printed_chassis.assembly_geometry.block(w: plug_w + 2 * wall, h: 0 - pc - lower_lo, d: fl, x: window_x, y: (lower_lo - pc) / 2, z: face_z - fl / 2),
+          product.printed_chassis.assembly_geometry.block(w: flange_hi_x - flange_lo_x, h: band - flange_lo_y, d: fl, x: (flange_hi_x + flange_lo_x) / 2, y: (band + flange_lo_y) / 2, z: face_z - fl / 2),
         ],
-        cuts: [block(w: plug_w - 2 * wall, h: plug_h - 2 * wall, d: fl + lip + 2000, x: window_x, y: window_y, z: face_z + (lip - fl) / 2)],
+        cuts: [product.printed_chassis.assembly_geometry.block(w: plug_w - 2 * wall, h: plug_h - 2 * wall, d: fl + lip + 2000, x: window_x, y: window_y, z: face_z + (lip - fl) / 2)],
       }
     }
     SleeveOverCardEnd => {
@@ -600,85 +552,85 @@ fn card_interface(f: EndFaceMeasurement, d: GpuDuctDesign, mount: DuctCardMount,
       let notch_hi_y = band + sc + wall + 1000
       CardInterface {
         adds: [
-          block(w: outer_w, h: outer_h, d: sd, x: 0, y: card_y, z: face_z + sd / 2),
-          block(w: outer_w, h: outer_h, d: fl, x: 0, y: card_y, z: face_z - fl / 2),
+          product.printed_chassis.assembly_geometry.block(w: outer_w, h: outer_h, d: sd, x: 0, y: card_y, z: face_z + sd / 2),
+          product.printed_chassis.assembly_geometry.block(w: outer_w, h: outer_h, d: fl, x: 0, y: card_y, z: face_z - fl / 2),
         ],
         cuts: [
-          block(w: inner_w, h: inner_h, d: sd + 1000, x: 0, y: card_y, z: face_z + (sd + 1000) / 2),
-          block(w: wl, h: wd, d: fl + 200, x: window_x, y: window_y, z: face_z - fl / 2),
-          block(w: notch_hi_x - notch_lo_x, h: notch_hi_y - notch_lo_y, d: fl + sd + 2000, x: (notch_hi_x + notch_lo_x) / 2, y: (notch_hi_y + notch_lo_y) / 2, z: face_z + (sd - fl) / 2),
+          product.printed_chassis.assembly_geometry.block(w: inner_w, h: inner_h, d: sd + 1000, x: 0, y: card_y, z: face_z + (sd + 1000) / 2),
+          product.printed_chassis.assembly_geometry.block(w: wl, h: wd, d: fl + 200, x: window_x, y: window_y, z: face_z - fl / 2),
+          product.printed_chassis.assembly_geometry.block(w: notch_hi_x - notch_lo_x, h: notch_hi_y - notch_lo_y, d: fl + sd + 2000, x: (notch_hi_x + notch_lo_x) / 2, y: (notch_hi_y + notch_lo_y) / 2, z: face_z + (sd - fl) / 2),
         ],
       }
     }
   }
 }
 
-fn fan_acoustics_json() -> JsonValue {
-  match fan_sound_pressure_at(row: noctua_nf_a9_pwm_catalog, speed: rpm(2000)) {
-    FanSoundPressurePublished { level: v } => json_object(members: [json_kv(key: "standing", value: json_string(s: "published anchor")), json_kv(key: "tenths_dba_at_2000_rpm", value: json_int(n: dba_tenths(level: v)))])
-    FanSoundPressureNotPublishedAtSpeed { speed: _ } => json_object(members: [json_kv(key: "standing", value: json_string(s: "not published at this speed"))])
-    FanSoundPressureUnderdetermined { published_level_count: _ } => json_object(members: [json_kv(key: "standing", value: json_string(s: "underdetermined: one published level fixes no noise law"))])
+fn fan_acoustics_json() -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.fans.types.fan_sound_pressure_at(row: extdeps.fans.noctua.noctua_nf_a9_pwm_catalog, speed: std.measure.rpm(2000)) {
+    extdeps.fans.types.FanSoundPressurePublished { level: v } => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: "published anchor")), extdeps.languages.json.emit.json_kv(key: "tenths_dba_at_2000_rpm", value: extdeps.languages.json.emit.json_int(n: extdeps.units.iec_61672.dba_tenths(level: v)))])
+    extdeps.fans.types.FanSoundPressureNotPublishedAtSpeed { speed: _ } => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: "not published at this speed"))])
+    extdeps.fans.types.FanSoundPressureUnderdetermined { published_level_count: _ } => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: "underdetermined: one published level fixes no noise law"))])
   }
 }
 
-fn face_json(f: EndFaceMeasurement) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "standing", value: json_string(s: "caliper readings on the held card; window read at its tightest point")),
-    json_kv(key: "source", value: json_string(s: f.source as String)),
-    json_kv(key: "face_length_um", value: json_int(n: um(m: f.face_length))),
-    json_kv(key: "face_thickness_um", value: json_int(n: um(m: f.face_thickness))),
-    json_kv(key: "window_length_um", value: json_int(n: um(m: f.window_length))),
-    json_kv(key: "window_depth_um", value: json_int(n: um(m: f.window_depth))),
-    json_kv(key: "fin_setback_um", value: json_int(n: um(m: f.fin_setback))),
+fn face_json(f: EndFaceMeasurement) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: "caliper readings on the held card; window read at its tightest point")),
+    extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: f.source as String)),
+    extdeps.languages.json.emit.json_kv(key: "face_length_um", value: extdeps.languages.json.emit.json_int(n: um(m: f.face_length))),
+    extdeps.languages.json.emit.json_kv(key: "face_thickness_um", value: extdeps.languages.json.emit.json_int(n: um(m: f.face_thickness))),
+    extdeps.languages.json.emit.json_kv(key: "window_length_um", value: extdeps.languages.json.emit.json_int(n: um(m: f.window_length))),
+    extdeps.languages.json.emit.json_kv(key: "window_depth_um", value: extdeps.languages.json.emit.json_int(n: um(m: f.window_depth))),
+    extdeps.languages.json.emit.json_kv(key: "fin_setback_um", value: extdeps.languages.json.emit.json_int(n: um(m: f.fin_setback))),
   ])
 }
 
-type CardEnvelope { name: String, length: Micrometer }
+type CardEnvelope { name: String, length: std.measure.Micrometer }
 
-fn card_envelope_of(row: CardRow) -> CardEnvelope? {
-  match row_field_value(field: row.length) { Present { value: l } => Present { value: CardEnvelope { name: row.product as String, length: l.length } } Absent => Absent }
+fn card_envelope_of(row: extdeps.gpu.passive_card_row.CardRow) -> CardEnvelope? {
+  match extdeps.cited_field.row_field_value(field: row.length) { std.optional.Present { value: l } => std.optional.Present { value: CardEnvelope { name: row.product as String, length: l.length } } std.optional.Absent => std.optional.Absent }
 }
 
-fn main() -> CliWireResponse {
-  match card_envelope_of(row: a16_card_row) {
-    Present { value: card } => a16_duct_review(card: card)
-    Absent => CliWirePrintable { bytes: "", exit: exit_failure(reason: "The A16 card row states no length to draw the card envelope from") }
+fn main() -> gunbc.cli_wire.CliWireResponse {
+  match card_envelope_of(row: extdeps.gpu.nvidia_a16.a16_card_row) {
+    std.optional.Present { value: card } => a16_duct_review(card: card)
+    std.optional.Absent => gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: "The A16 card row states no length to draw the card envelope from") }
   }
 }
 
-fn a16_duct_review(card: CardEnvelope) -> CliWireResponse {
+fn a16_duct_review(card: CardEnvelope) -> gunbc.cli_wire.CliWireResponse {
   match admit_gpu_duct(f: a16_end_face, card: card, d: a16_duct_design, mount: PlugAndFlange, extent: FullDuct) {
-    GpuDuctAdmitted { parts: parts, interfaces: joints } => if !review_model_checks(parts: parts, interfaces: joints) {
-      CliWirePrintable { bytes: "", exit: exit_failure(reason: "GPU duct source-model review checks refused") }
-    } else { match realize_review_parts(parts: parts) {
-      ReviewCadQueryRefused { reason: r } => CliWirePrintable { bytes: r, exit: exit_failure(reason: "GPU duct review CAD refused") }
-      ReviewCadQueryEmitted { program: prog } => CliWirePrintable {
-        bytes: serialize_json(v: json_object(members: [
-          json_kv(key: "program", value: json_string(s: review_program_source(p: prog))),
-          json_kv(key: "parts", value: json_array(elements: map(parts, q => part_json(p: q)))),
-          json_kv(key: "interfaces", value: json_array(elements: map(joints, j => interface_json(i: j)))),
-          json_kv(key: "end_face", value: face_json(f: a16_end_face)),
-          json_kv(key: "fan_figures", value: cited_figure_json(standing: noctua_nf_a9_pwm_figures_standing)),
-          json_kv(key: "fan_acoustics", value: fan_acoustics_json()),
+    GpuDuctAdmitted { parts: parts, interfaces: joints } => if !product.printed_chassis.assembly_review_checks.review_model_checks(parts: parts, interfaces: joints) {
+      gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: "GPU duct source-model review checks refused") }
+    } else { match product.printed_chassis.cadquery_realization.realize_review_parts(parts: parts) {
+      product.printed_chassis.cadquery_realization.ReviewCadQueryRefused { reason: r } => gunbc.cli_wire.CliWirePrintable { bytes: r, exit: std.process.exit_failure(reason: "GPU duct review CAD refused") }
+      product.printed_chassis.cadquery_realization.ReviewCadQueryEmitted { program: prog } => gunbc.cli_wire.CliWirePrintable {
+        bytes: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+          extdeps.languages.json.emit.json_kv(key: "program", value: extdeps.languages.json.emit.json_string(s: product.printed_chassis.cadquery_realization.review_program_source(p: prog))),
+          extdeps.languages.json.emit.json_kv(key: "parts", value: extdeps.languages.json.emit.json_array(elements: map(parts, q => product.printed_chassis.printable_assembly.part_json(p: q)))),
+          extdeps.languages.json.emit.json_kv(key: "interfaces", value: extdeps.languages.json.emit.json_array(elements: map(joints, j => product.printed_chassis.printable_assembly.interface_json(i: j)))),
+          extdeps.languages.json.emit.json_kv(key: "end_face", value: face_json(f: a16_end_face)),
+          extdeps.languages.json.emit.json_kv(key: "fan_figures", value: product.printed_chassis.board_mechanical_reference.cited_figure_json(standing: extdeps.fans.noctua.noctua_nf_a9_pwm_figures_standing)),
+          extdeps.languages.json.emit.json_kv(key: "fan_acoustics", value: fan_acoustics_json()),
         ])),
-        exit: ExitSuccess,
+        exit: std.process.ExitSuccess,
       }
     } }
-    GpuDuctInsertReadingsDisagree { implied_face_length: _, face_length: _ } => CliWirePrintable { bytes: "", exit: exit_failure(reason: "End-cap insert readings do not close on the face length") }
-    GpuDuctFinsAtTheWindowFace { fin_setback: _, fin_margin: _ } => CliWirePrintable { bytes: "", exit: exit_failure(reason: "Fins too close to the window face for a plug lip") }
-    GpuDuctFanMountRefused { mount: _ } => CliWirePrintable { bytes: "", exit: exit_failure(reason: "Fan mount geometry refused") }
-    GpuDuctWindowDeeperThanFan { window_depth: _, fan_edge: _ } => CliWirePrintable { bytes: "", exit: exit_failure(reason: "Fin window deeper than the fan frame") }
-    GpuDuctPlugPassageClosed { plug_depth: _, wall: _ } => CliWirePrintable { bytes: "", exit: exit_failure(reason: "Plug walls close the air passage") }
+    GpuDuctInsertReadingsDisagree { implied_face_length: _, face_length: _ } => gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: "End-cap insert readings do not close on the face length") }
+    GpuDuctFinsAtTheWindowFace { fin_setback: _, fin_margin: _ } => gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: "Fins too close to the window face for a plug lip") }
+    GpuDuctFanMountRefused { mount: _ } => gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: "Fan mount geometry refused") }
+    GpuDuctWindowDeeperThanFan { window_depth: _, fan_edge: _ } => gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: "Fin window deeper than the fan frame") }
+    GpuDuctPlugPassageClosed { plug_depth: _, wall: _ } => gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: "Plug walls close the air passage") }
   }
 }
 
-fn duct_presentation_members() -> List<JsonKeyValue> {
+fn duct_presentation_members() -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   [
-    json_kv(key: "axes", value: json_string(s: "Z along airflow, fan plate on the bed at Z = 0; X along the end face, 8-pin (top) end toward +X; Y = 0 at the fin window's back edge, power cap toward +Y")),
-    json_kv(key: "material_admission", value: json_string(s: "PLA admitted for an unpowered fit prototype only; PETG or ASA required for service; no powered A16 operation admitted")),
-    json_kv(key: "end_face", value: face_json(f: a16_end_face)),
-    json_kv(key: "fan_figures", value: cited_figure_json(standing: noctua_nf_a9_pwm_figures_standing)),
-    json_kv(key: "fan_acoustics", value: fan_acoustics_json()),
+    extdeps.languages.json.emit.json_kv(key: "axes", value: extdeps.languages.json.emit.json_string(s: "Z along airflow, fan plate on the bed at Z = 0; X along the end face, 8-pin (top) end toward +X; Y = 0 at the fin window's back edge, power cap toward +Y")),
+    extdeps.languages.json.emit.json_kv(key: "material_admission", value: extdeps.languages.json.emit.json_string(s: "PLA admitted for an unpowered fit prototype only; PETG or ASA required for service; no powered A16 operation admitted")),
+    extdeps.languages.json.emit.json_kv(key: "end_face", value: face_json(f: a16_end_face)),
+    extdeps.languages.json.emit.json_kv(key: "fan_figures", value: product.printed_chassis.board_mechanical_reference.cited_figure_json(standing: extdeps.fans.noctua.noctua_nf_a9_pwm_figures_standing)),
+    extdeps.languages.json.emit.json_kv(key: "fan_acoustics", value: fan_acoustics_json()),
   ]
 }
 
@@ -691,32 +643,32 @@ fn duct_readme(mount: DuctCardMount, extent: DuctExtent) -> String {
 }
 
 
-fn plane_on_end_blower_bottom_standoff(d: GpuDuctDesign) -> Micrometer {
-  let head = um(m: plugged_head_worst_case_reach())
-  let seat = head + 2 * um(m: deposited_path_edge_allowance_um)
-  micrometer(count: if seat > 2 * um(m: d.wall) { seat } else { 2 * um(m: d.wall) })
+fn plane_on_end_blower_bottom_standoff(d: GpuDuctDesign) -> std.measure.Micrometer {
+  let head = um(m: product.printed_chassis.chassis_clearances.plugged_head_worst_case_reach())
+  let seat = head + 2 * um(m: product.printed_chassis.print_preparation.deposited_path_edge_allowance_um)
+  std.measure.micrometer(count: if seat > 2 * um(m: d.wall) { seat } else { 2 * um(m: d.wall) })
 }
 
-fn plane_on_end_blower_seat_lift(d: GpuDuctDesign) -> Micrometer {
-  micrometer(count: um(m: plane_on_end_blower_bottom_standoff(d: d)) - um(m: d.wall))
+fn plane_on_end_blower_seat_lift(d: GpuDuctDesign) -> std.measure.Micrometer {
+  std.measure.micrometer(count: um(m: plane_on_end_blower_bottom_standoff(d: d)) - um(m: d.wall))
 }
 
-fn plane_on_end_floor_behind_face(d: GpuDuctDesign) -> Micrometer {
+fn plane_on_end_floor_behind_face(d: GpuDuctDesign) -> std.measure.Micrometer {
   plane_on_end_blower_bottom_standoff(d: d)
 }
 
-fn plane_on_end_duct_run_back(b: BlowerDuctDesign, d: GpuDuctDesign) -> Micrometer {
-  micrometer(count: um(m: b.blower.thickness) + um(m: b.blower.thickness_tolerance) + um(m: plane_on_end_blower_bottom_standoff(d: d)))
+fn plane_on_end_duct_run_back(b: BlowerDuctDesign, d: GpuDuctDesign) -> std.measure.Micrometer {
+  std.measure.micrometer(count: um(m: b.blower.thickness) + um(m: b.blower.thickness_tolerance) + um(m: plane_on_end_blower_bottom_standoff(d: d)))
 }
 
-fn plane_on_end_keepout_crossing(f: EndFaceMeasurement, d: GpuDuctDesign, b: BlowerDuctDesign) -> Micrometer {
+fn plane_on_end_keepout_crossing(f: EndFaceMeasurement, d: GpuDuctDesign, b: BlowerDuctDesign) -> std.measure.Micrometer {
   let shoulder_top_x = smaller_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth)) / 2 + um(m: d.wall)
   let keepout_inner_x = um(m: f.face_length) / 2 - connector_keepout_length(f: f, d: d)
-  micrometer(count: shoulder_top_x - keepout_inner_x)
+  std.measure.micrometer(count: shoulder_top_x - keepout_inner_x)
 }
 
-fn plane_on_end_face_clear_of_keepout(f: EndFaceMeasurement, d: GpuDuctDesign) -> Micrometer {
-  micrometer(count: um(m: f.face_length) - connector_keepout_length(f: f, d: d))
+fn plane_on_end_face_clear_of_keepout(f: EndFaceMeasurement, d: GpuDuctDesign) -> std.measure.Micrometer {
+  std.measure.micrometer(count: um(m: f.face_length) - connector_keepout_length(f: f, d: d))
 }
 
 fn plane_on_end_housing_clears_keepout(b: BlowerDuctDesign, f: EndFaceMeasurement, d: GpuDuctDesign) -> Bool {
@@ -724,7 +676,7 @@ fn plane_on_end_housing_clears_keepout(b: BlowerDuctDesign, f: EndFaceMeasuremen
     <= um(m: plane_on_end_face_clear_of_keepout(f: f, d: d))
 }
 
-fn plane_on_end_connector_relief(f: EndFaceMeasurement, d: GpuDuctDesign, face_z: Int, floor_hi_z: Int, seat_z: Int) -> Primitive {
+fn plane_on_end_connector_relief(f: EndFaceMeasurement, d: GpuDuctDesign, face_z: Int, floor_hi_z: Int, seat_z: Int) -> product.printed_chassis.assembly_geometry.Primitive {
   let top = um(m: f.face_length) / 2
   let keep_len = connector_keepout_length(f: f, d: d)
   let band = um(m: f.window_from_back)
@@ -733,7 +685,7 @@ fn plane_on_end_connector_relief(f: EndFaceMeasurement, d: GpuDuctDesign, face_z
     z_hi: plane_on_end_flip_z(z: seat_z - um(m: plane_on_end_relief_front_reach(d: d)), face_z: face_z))
 }
 
-fn plane_on_end_keepout_relief(f: EndFaceMeasurement, d: GpuDuctDesign, b: BlowerDuctDesign, face_z: Int, seat_z: Int) -> Primitive {
+fn plane_on_end_keepout_relief(f: EndFaceMeasurement, d: GpuDuctDesign, b: BlowerDuctDesign, face_z: Int, seat_z: Int) -> product.printed_chassis.assembly_geometry.Primitive {
   let top = um(m: f.face_length) / 2
   let keep_len = connector_keepout_length(f: f, d: d)
   let band = um(m: f.window_from_back)
@@ -743,39 +695,39 @@ fn plane_on_end_keepout_relief(f: EndFaceMeasurement, d: GpuDuctDesign, b: Blowe
     z_hi: plane_on_end_flip_z(z: seat_z + um(m: plane_on_end_relief_back_reach(d: d)) - um(m: d.wall), face_z: face_z))
 }
 
-fn plane_on_end_connector_protrusion_admits(reach: Micrometer, b: BlowerDuctDesign, d: GpuDuctDesign, rear_bound: Micrometer) -> Bool {
+fn plane_on_end_connector_protrusion_admits(reach: std.measure.Micrometer, b: BlowerDuctDesign, d: GpuDuctDesign, rear_bound: std.measure.Micrometer) -> Bool {
   let floor = um(m: plane_on_end_floor_behind_face(d: d))
   let stack = um(m: plane_on_end_duct_run_back(b: b, d: d))
   let headroom = um(m: rear_bound) - stack
   um(m: reach) <= floor + headroom
 }
 
-fn plane_on_end_max_admissible_protrusion(b: BlowerDuctDesign, d: GpuDuctDesign, rear_bound: Micrometer) -> Micrometer {
-  micrometer(count: um(m: plane_on_end_floor_behind_face(d: d)) + um(m: rear_bound) - um(m: plane_on_end_duct_run_back(b: b, d: d)))
+fn plane_on_end_max_admissible_protrusion(b: BlowerDuctDesign, d: GpuDuctDesign, rear_bound: std.measure.Micrometer) -> std.measure.Micrometer {
+  std.measure.micrometer(count: um(m: plane_on_end_floor_behind_face(d: d)) + um(m: rear_bound) - um(m: plane_on_end_duct_run_back(b: b, d: d)))
 }
 
-fn plane_on_end_relief_inboard_x(f: EndFaceMeasurement, d: GpuDuctDesign) -> Micrometer {
-  micrometer(count: um(m: f.face_length) / 2 - connector_keepout_length(f: f, d: d))
+fn plane_on_end_relief_inboard_x(f: EndFaceMeasurement, d: GpuDuctDesign) -> std.measure.Micrometer {
+  std.measure.micrometer(count: um(m: f.face_length) / 2 - connector_keepout_length(f: f, d: d))
 }
 
-fn plane_on_end_flange_inboard_end_x(f: EndFaceMeasurement, d: GpuDuctDesign) -> Micrometer {
-  micrometer(count: um(m: f.face_length) / 2 - connector_keepout_length(f: f, d: d) - um(m: d.band_clearance))
+fn plane_on_end_flange_inboard_end_x(f: EndFaceMeasurement, d: GpuDuctDesign) -> std.measure.Micrometer {
+  std.measure.micrometer(count: um(m: f.face_length) / 2 - connector_keepout_length(f: f, d: d) - um(m: d.band_clearance))
 }
 
-fn plane_on_end_relief_front_reach(d: GpuDuctDesign) -> Micrometer {
-  micrometer(count: um(m: d.flange_thickness) + um(m: d.wall))
+fn plane_on_end_relief_front_reach(d: GpuDuctDesign) -> std.measure.Micrometer {
+  std.measure.micrometer(count: um(m: d.flange_thickness) + um(m: d.wall))
 }
 
-fn plane_on_end_relief_back_reach(d: GpuDuctDesign) -> Micrometer {
-  micrometer(count: um(m: plane_on_end_blower_bottom_standoff(d: d)) + 2 * um(m: d.wall))
+fn plane_on_end_relief_back_reach(d: GpuDuctDesign) -> std.measure.Micrometer {
+  std.measure.micrometer(count: um(m: plane_on_end_blower_bottom_standoff(d: d)) + 2 * um(m: d.wall))
 }
 
-fn plane_on_end_shoulder_top_x(f: EndFaceMeasurement, d: GpuDuctDesign, b: BlowerDuctDesign) -> Micrometer {
-  micrometer(count: smaller_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth)) / 2 + um(m: d.wall))
+fn plane_on_end_shoulder_top_x(f: EndFaceMeasurement, d: GpuDuctDesign, b: BlowerDuctDesign) -> std.measure.Micrometer {
+  std.measure.micrometer(count: smaller_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth)) / 2 + um(m: d.wall))
 }
 
-fn plane_on_end_slab(x_lo: Int, x_hi: Int, y_lo: Int, y_hi: Int, z_lo: Int, z_hi: Int) -> Primitive {
-  block(w: x_hi - x_lo, h: y_hi - y_lo, d: z_hi - z_lo, x: (x_lo + x_hi) / 2, y: (y_lo + y_hi) / 2, z: (z_lo + z_hi) / 2)
+fn plane_on_end_slab(x_lo: Int, x_hi: Int, y_lo: Int, y_hi: Int, z_lo: Int, z_hi: Int) -> product.printed_chassis.assembly_geometry.Primitive {
+  product.printed_chassis.assembly_geometry.block(w: x_hi - x_lo, h: y_hi - y_lo, d: z_hi - z_lo, x: (x_lo + x_hi) / 2, y: (y_lo + y_hi) / 2, z: (z_lo + z_hi) / 2)
 }
 
 fn plane_on_end_flip_z(z: Int, face_z: Int) -> Int {
@@ -783,7 +735,7 @@ fn plane_on_end_flip_z(z: Int, face_z: Int) -> Int {
   if flipped < 0 { 0 } else { flipped }
 }
 
-fn plane_on_end_duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, b: BlowerDuctDesign) -> List<AssemblyPart> {
+fn plane_on_end_duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, b: BlowerDuctDesign) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
   let wall = um(m: d.wall)
   let bc = um(m: d.band_clearance)
   let fl = um(m: d.flange_thickness)
@@ -818,8 +770,8 @@ fn plane_on_end_duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuct
   let collector_hi_y = window_y + wd / 2 + wall
   let collector_lo_x = window_x - plug_w / 2 - wall
   let collector_hi_x = window_x + plug_w / 2 + wall
-  let duct = part(id: "DUCT", name: "Inlet duct: BFB1012M flat on the plug end, open shoulder and turned collector into the fin window",
-    kind: Printed, scope: FixedFrame,
+  let duct = product.printed_chassis.assembly_geometry.part(id: "DUCT", name: "Inlet duct: BFB1012M flat on the plug end, open shoulder and turned collector into the fin window",
+    kind: product.printed_chassis.assembly_geometry.Printed, scope: product.printed_chassis.assembly_geometry.FixedFrame,
     adds: concat([
       plane_on_end_slab(x_lo: shoulder_lo_x, x_hi: shoulder_hi_x, y_lo: shoulder_lo_y, y_hi: shoulder_hi_y, z_lo: plane_on_end_flip_z(z: floor_hi_z, face_z: face_z), z_hi: plane_on_end_flip_z(z: seat_z, face_z: face_z)),
       plane_on_end_slab(x_lo: 0 - housing_x / 2, x_hi: 0 + housing_x / 2, y_lo: housing_lo_y, y_hi: housing_hi_y, z_lo: plane_on_end_flip_z(z: housing_lo_z, face_z: face_z), z_hi: plane_on_end_flip_z(z: floor_hi_z, face_z: face_z)),
@@ -838,43 +790,43 @@ fn plane_on_end_duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuct
       plane_on_end_connector_relief(f: f, d: d, face_z: face_z, floor_hi_z: floor_hi_z, seat_z: seat_z),
       plane_on_end_keepout_relief(f: f, d: d, b: b, face_z: face_z, seat_z: seat_z),
     ], interface.cuts), card_screw_holes(f: f, d: d, face_z: face_z)),
-    x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -60000, plane: LayOnXY,
+    x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -60000, plane: product.printed_chassis.assembly_geometry.LayOnXY,
     notes: join(["Print shoulder-down; the shoulder floor is solid, the housing pocket is open upward and open toward the card along the whole outlet band, and the collector's roof needs support. Drive both ", card_screw_label(f: f), " screws into the end cap's inserts through the flange BEFORE the blower goes down, then drop the housing into the pocket with its intake facing the rear chassis fan. The 8-pin connector keep-out is CROSSED by the shoulder's top-end corner (26.28 mm) and the operator admitted it; the floor over the connector's band is relieved away so the plugged header and its 3 mm latch sit in a cleared window -- fit-test it PLUGGED, and if anything protrudes behind the end more than 36.5 mm (plane_on_end_max_admissible_protrusion) the home refuses and the blower must move forward -- the latch is not cut (the operator's ruling is that the duct accommodates the plugged connector and its latch). PLA for an unpowered fit prototype only; PETG or ASA for service."], ""))
-  let blower = part(id: "FAN", name: "Delta BFB1012M radial blower envelope, flat on the plug end", kind: Purchased, scope: FixedFrame,
+  let blower = product.printed_chassis.assembly_geometry.part(id: "FAN", name: "Delta BFB1012M radial blower envelope, flat on the plug end", kind: product.printed_chassis.assembly_geometry.Purchased, scope: product.printed_chassis.assembly_geometry.FixedFrame,
     adds: [plane_on_end_slab(x_lo: 0 - housing_x / 2, x_hi: 0 + housing_x / 2, y_lo: card_y - housing_y / 2, y_hi: card_y + housing_y / 2, z_lo: plane_on_end_flip_z(z: housing_hi_z, face_z: face_z), z_hi: plane_on_end_flip_z(z: housing_lo_z, face_z: face_z))],
     cuts: [],
-    x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -120000, plane: LayOnXY,
+    x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -120000, plane: product.printed_chassis.assembly_geometry.LayOnXY,
     notes: "Bounding envelope only: the housing lies flat, 94.4 mm along the end face and 97.2 mm across the slot, 33 mm thick along the card's length with Delta's tolerance. Housing cited to Delta's BFB sheet (extdeps.fans.delta delta_bfb1012m_envelope_standing); the outlet's edge is cited (delta_bfb1012m_outlet: 29.3 by 53.9 mm on the 94.4 mm depth edge, flush to one corner) but nothing keys the blower's rotation in its pocket, which is why the collector is an open shoulder and not a spigot at one end.")
   concat([duct, blower], card_reference_parts(f: f, card: card, d: d, face_z: face_z))
 }
 
-fn plane_on_end_duct_joints(f: EndFaceMeasurement) -> List<MechanicalInterface> {
+fn plane_on_end_duct_joints(f: EndFaceMeasurement) -> std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface> {
   concat(card_joints(f: f, mount: PlugAndFlange, printed_id: "DUCT"), [
-    mechanical_interface(id: "blower-to-shoulder", members: ["FAN", "DUCT"], fastener: LocatingSleeveNoRetention, quantity: 1, status: Proposed,
+    product.printed_chassis.assembly_geometry.mechanical_interface(id: "blower-to-shoulder", members: ["FAN", "DUCT"], fastener: product.printed_chassis.assembly_geometry.LocatingSleeveNoRetention, quantity: 1, status: product.printed_chassis.assembly_geometry.Proposed,
       requirement: "The housing is dropped into the shoulder's pocket, which locates it on four sides; it is not fastened. Its intake faces the rear chassis fan and its outlet band faces the card. The fit print is what tests whether it stays put."),
   ])
 }
 
-fn plane_on_end_presentation_members() -> List<JsonKeyValue> {
+fn plane_on_end_presentation_members() -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   [
-    json_kv(key: "axes", value: json_string(s: "z along the card's length, increasing from the plug end toward the rear chassis fan; x along the end face, the 8-pin end toward +x; y across the card's thickness, which is the slot direction, with the card centred about card_y")),
-    json_kv(key: "home", value: json_string(s: "PlaneOnEnd: the blower lies flat behind the plug end with its intake facing the rear chassis fan, its 94.4 mm edge along the end face and its 97.2 mm edge across the slot")),
-    json_kv(key: "route_admission", value: json_string(s: "product.printed_chassis.card_cooling_route admit_home(home: PlaneOnEnd) == RouteAdmittedOnOperatorBound, on the operator's declared conservative bounds; the print is admitted on that ruling as a fit print, and gap_is_measured remains false for both gaps")),
-    json_kv(key: "run_back_um", value: json_int(n: um(m: plane_on_end_duct_run_back(b: a16_blower_duct_design, d: a16_duct_design)))),
-    json_kv(key: "overhang_per_side_um", value: json_int(n: (larger_um(a: um(m: a16_blower_duct_design.blower.housing_length), b: um(m: a16_blower_duct_design.blower.housing_depth)) - um(m: a16_blower_duct_design.slot_pitch)) / 2)),
-    json_kv(key: "material_admission", value: json_string(s: "PLA admitted for an unpowered fit prototype only; PETG or ASA for service; no powered A16 operation admitted")),
-    json_kv(key: "power_keepout_crossing_um", value: json_int(n: um(m: plane_on_end_keepout_crossing(f: a16_end_face, d: a16_duct_design, b: a16_blower_duct_design)))),
-    json_kv(key: "face_clear_of_power_keepout_um", value: json_int(n: um(m: plane_on_end_face_clear_of_keepout(f: a16_end_face, d: a16_duct_design)))),
-    json_kv(key: "housing_shorter_edge_um", value: json_int(n: smaller_um(a: um(m: a16_blower_duct_design.blower.housing_length), b: um(m: a16_blower_duct_design.blower.housing_depth)))),
-    json_kv(key: "bounding_rectangle_can_be_placed_clear_of_keepout", value: json_bool(b: plane_on_end_housing_clears_keepout(b: a16_blower_duct_design, f: a16_end_face, d: a16_duct_design))),
-    json_kv(key: "known_open_point", value: json_string(s: "the housing's bounding rectangle cannot be placed clear of the 8-pin POWER keep-out in EITHER orientation: the face leaves 71.84 mm clear and the rectangle is 94.4 mm on its shorter side. The housing is a rounded scroll whose curve Delta's drawing does not dimension, so whether its real outline clears the connector is not established. Decided by the kernel's POWER-KEEPOUT check, and by the operator if they overrule it -- not by this model.")),
-    json_kv(key: "end_face", value: face_json(f: a16_end_face)),
-    json_kv(key: "blower_model", value: json_string(s: a16_blower_duct_design.blower.model as String)),
-    json_kv(key: "blower_housing_figures", value: cited_figure_json(standing: delta_bfb1012m_envelope_standing)),
-    json_kv(key: "blower_outlet_figures", value: cited_figure_json(standing: delta_bfb1012m_outlet_standing)),
-    json_kv(key: "blower_outlet_stub_depth_figure", value: cited_figure_json(standing: delta_bfb1012m_outlet_stub_depth_standing)),
-    json_kv(key: "collector", value: json_string(s: "open shoulder, not a spigot: the outlet is cited on the 94.4 mm depth edge (extdeps.fans.delta delta_bfb1012m_outlet) but nothing keys the blower's rotation in its pocket, so the whole peripheral band facing the card is open and either rotation feeds the window")),
-    json_kv(key: "card_count", value: json_int(n: 1)),
+    extdeps.languages.json.emit.json_kv(key: "axes", value: extdeps.languages.json.emit.json_string(s: "z along the card's length, increasing from the plug end toward the rear chassis fan; x along the end face, the 8-pin end toward +x; y across the card's thickness, which is the slot direction, with the card centred about card_y")),
+    extdeps.languages.json.emit.json_kv(key: "home", value: extdeps.languages.json.emit.json_string(s: "PlaneOnEnd: the blower lies flat behind the plug end with its intake facing the rear chassis fan, its 94.4 mm edge along the end face and its 97.2 mm edge across the slot")),
+    extdeps.languages.json.emit.json_kv(key: "route_admission", value: extdeps.languages.json.emit.json_string(s: "product.printed_chassis.card_cooling_route admit_home(home: PlaneOnEnd) == RouteAdmittedOnOperatorBound, on the operator's declared conservative bounds; the print is admitted on that ruling as a fit print, and gap_is_measured remains false for both gaps")),
+    extdeps.languages.json.emit.json_kv(key: "run_back_um", value: extdeps.languages.json.emit.json_int(n: um(m: plane_on_end_duct_run_back(b: a16_blower_duct_design, d: a16_duct_design)))),
+    extdeps.languages.json.emit.json_kv(key: "overhang_per_side_um", value: extdeps.languages.json.emit.json_int(n: (larger_um(a: um(m: a16_blower_duct_design.blower.housing_length), b: um(m: a16_blower_duct_design.blower.housing_depth)) - um(m: a16_blower_duct_design.slot_pitch)) / 2)),
+    extdeps.languages.json.emit.json_kv(key: "material_admission", value: extdeps.languages.json.emit.json_string(s: "PLA admitted for an unpowered fit prototype only; PETG or ASA for service; no powered A16 operation admitted")),
+    extdeps.languages.json.emit.json_kv(key: "power_keepout_crossing_um", value: extdeps.languages.json.emit.json_int(n: um(m: plane_on_end_keepout_crossing(f: a16_end_face, d: a16_duct_design, b: a16_blower_duct_design)))),
+    extdeps.languages.json.emit.json_kv(key: "face_clear_of_power_keepout_um", value: extdeps.languages.json.emit.json_int(n: um(m: plane_on_end_face_clear_of_keepout(f: a16_end_face, d: a16_duct_design)))),
+    extdeps.languages.json.emit.json_kv(key: "housing_shorter_edge_um", value: extdeps.languages.json.emit.json_int(n: smaller_um(a: um(m: a16_blower_duct_design.blower.housing_length), b: um(m: a16_blower_duct_design.blower.housing_depth)))),
+    extdeps.languages.json.emit.json_kv(key: "bounding_rectangle_can_be_placed_clear_of_keepout", value: extdeps.languages.json.emit.json_bool(b: plane_on_end_housing_clears_keepout(b: a16_blower_duct_design, f: a16_end_face, d: a16_duct_design))),
+    extdeps.languages.json.emit.json_kv(key: "known_open_point", value: extdeps.languages.json.emit.json_string(s: "the housing's bounding rectangle cannot be placed clear of the 8-pin POWER keep-out in EITHER orientation: the face leaves 71.84 mm clear and the rectangle is 94.4 mm on its shorter side. The housing is a rounded scroll whose curve Delta's drawing does not dimension, so whether its real outline clears the connector is not established. Decided by the kernel's POWER-KEEPOUT check, and by the operator if they overrule it -- not by this model.")),
+    extdeps.languages.json.emit.json_kv(key: "end_face", value: face_json(f: a16_end_face)),
+    extdeps.languages.json.emit.json_kv(key: "blower_model", value: extdeps.languages.json.emit.json_string(s: a16_blower_duct_design.blower.model as String)),
+    extdeps.languages.json.emit.json_kv(key: "blower_housing_figures", value: product.printed_chassis.board_mechanical_reference.cited_figure_json(standing: extdeps.fans.delta.delta_bfb1012m_envelope_standing)),
+    extdeps.languages.json.emit.json_kv(key: "blower_outlet_figures", value: product.printed_chassis.board_mechanical_reference.cited_figure_json(standing: extdeps.fans.delta.delta_bfb1012m_outlet_standing)),
+    extdeps.languages.json.emit.json_kv(key: "blower_outlet_stub_depth_figure", value: product.printed_chassis.board_mechanical_reference.cited_figure_json(standing: extdeps.fans.delta.delta_bfb1012m_outlet_stub_depth_standing)),
+    extdeps.languages.json.emit.json_kv(key: "collector", value: extdeps.languages.json.emit.json_string(s: "open shoulder, not a spigot: the outlet is cited on the 94.4 mm depth edge (extdeps.fans.delta delta_bfb1012m_outlet) but nothing keys the blower's rotation in its pocket, so the whole peripheral band facing the card is open and either rotation feeds the window")),
+    extdeps.languages.json.emit.json_kv(key: "card_count", value: extdeps.languages.json.emit.json_int(n: 1)),
   ]
 }
 

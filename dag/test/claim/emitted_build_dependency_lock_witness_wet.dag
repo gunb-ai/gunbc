@@ -1,0 +1,186 @@
+module test.claim.emitted_build_dependency_lock_witness_wet
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data subject_fixture: String = "src/v2/test/fixture/native_test_realization_literal_probe.dag"
+
+data red_removed_package: String = "psm"
+
+data demanded_carried_packages: std.types.List<String> = ["libc", "serde_json", "stacker", "im"]
+
+data base_authority_path: String = "emitted-lock-authorities/base.Cargo.lock"
+
+data scratch_green: String = "/tmp/gunbc-emitted-build-dependency-lock-witness/green"
+
+data scratch_red: String = "/tmp/gunbc-emitted-build-dependency-lock-witness/red"
+
+data scratch_missing: String = "/tmp/gunbc-emitted-build-dependency-lock-witness/missing"
+
+fn sh_success(command: String) -> Bool {
+  extdeps.shell.shell.Sh.ReparseWith(shell: "sh" as std.types.NonEmptyStr, command: command as std.types.NonEmptyStr).success
+}
+
+fn sh_stdout(command: String) -> String {
+  extdeps.shell.shell.Sh.ReparseWith(shell: "sh" as std.types.NonEmptyStr, command: command as std.types.NonEmptyStr).stdout
+}
+
+fn first_nonempty(parts: std.types.List<String>) -> String {
+  std.algebra.fold_list(
+    xs: parts,
+    empty: "",
+    cons: fn(acc, part) {
+      if acc == "" {
+        part
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+fn checkout_root() -> String {
+  first_nonempty(parts: std.host_text.string_split_on(s: sh_stdout("pwd"), delimiter: "\n"))
+}
+
+fn gunbc_binary() -> String {
+  join([checkout_root(), "/target/release/gunbc"], "")
+}
+
+fn base_authority_text() -> String {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: base_authority_path)
+  if read.success {
+    read.content
+  } else {
+    ""
+  }
+}
+
+fn package_declaration(name: String) -> String {
+  join(["name = \"", name, "\""], "")
+}
+
+fn declares_package(lock: String, name: String) -> Bool {
+  std.algebra.string_contains(s: lock, pattern: package_declaration(name: name))
+}
+
+fn remove_committed_package_block(lock: String, name: String) -> String {
+  let parts = std.host_text.string_split_on(s: lock, delimiter: "[[package]]")
+  let header = first_nonempty(parts: parts)
+  std.algebra.fold_list(
+    xs: parts,
+    empty: header,
+    cons: fn(acc, part) {
+      if part == "" {
+        acc
+      } else if part == header {
+        acc
+      } else if std.algebra.string_contains(s: part, pattern: package_declaration(name: name)) {
+        acc
+      } else {
+        join([acc, "[[package]]", part], "")
+      }
+    }
+  )
+}
+
+fn scratch_init(scratch: String) -> Bool {
+  let root = checkout_root()
+  sh_success(join(["rm -rf ", scratch], ""))
+    && sh_success(join(["mkdir -p ", scratch, "/emitted-lock-authorities"], ""))
+    && sh_success(join(["git init -q ", scratch], ""))
+    && sh_success(
+      join(
+        [
+          "git -C ",
+          scratch,
+          " -c user.email=claim@gunbc.local -c user.name=gunbc-claim -c commit.gpgsign=false commit -q --allow-empty -m gunbc-claim-scratch"
+        ],
+        ""
+      )
+    )
+    && sh_success(join(["ln -sfn ", root, "/Cargo.toml ", scratch, "/Cargo.toml"], ""))
+    && sh_success(join(["ln -sfn ", root, "/dag ", scratch, "/dag"], ""))
+    && sh_success(join(["ln -sfn ", root, "/src ", scratch, "/src"], ""))
+}
+
+fn prepare_scratch(scratch: String, authority: String) -> Bool {
+  scratch_init(scratch: scratch)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(
+      path: join([scratch, "/emitted-lock-authorities/base.Cargo.lock"], ""),
+      content: authority
+    )
+    .success
+}
+
+fn compile_command(scratch: String) -> String {
+  join(
+    [
+      "cd ",
+      scratch,
+      " && ",
+      gunbc_binary(),
+      " compile --source-root dag --source-root src/v1 --source-root src/v2 --entry ",
+      subject_fixture,
+      " --target rust --output-dir out"
+    ],
+    ""
+  )
+}
+
+fn build_command(scratch: String) -> String {
+  join(["cd ", scratch, "/out && ", gunbc.repo.repo_self_emitted_build.repo_self_emitted_crate_build_command(cargo: "cargo")], "")
+}
+
+fn tracked_tree_is_clean() -> Bool {
+  first_nonempty(parts: std.host_text.string_split_on(s: sh_stdout("git status --porcelain"), delimiter: "\n")) == ""
+}
+
+fn emitted_lock_carries(scratch: String, packages: std.types.List<String>) -> Bool {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([scratch, "/out/Cargo.lock"], ""))
+  read.success
+    && std.algebra.string_contains(s: read.content, pattern: "[[package]]")
+    && std.algebra.for_all(xs: packages, predicate: fn(name) { declares_package(lock: read.content, name: name) })
+}
+
+fn compile_refuses(scratch: String, needles: std.types.List<String>) -> Bool {
+  let door = extdeps.shell.shell.Sh.ReparseWith(
+    shell: "sh" as std.types.NonEmptyStr,
+    command: compile_command(scratch: scratch) as std.types.NonEmptyStr
+  )
+  let observed = join([door.stdout, "\n", door.stderr], "")
+  !door.success
+    && std.algebra.for_all(xs: needles, predicate: fn(needle) { std.algebra.string_contains(s: observed, pattern: needle) })
+}
+
+test fn the_emitted_crate_builds_from_the_projected_committed_lock() -> Bool {
+  let authority = base_authority_text()
+  declares_package(lock: authority, name: "stacker")
+    && prepare_scratch(scratch: scratch_green, authority: authority)
+    && sh_success(compile_command(scratch: scratch_green))
+    && emitted_lock_carries(scratch: scratch_green, packages: demanded_carried_packages)
+    && sh_success(build_command(scratch: scratch_green))
+    && tracked_tree_is_clean()
+}
+
+test fn a_demanded_package_removed_from_the_authority_is_refused_before_cargo_resolves() -> Bool {
+  let authority = base_authority_text()
+  let red_authority = remove_committed_package_block(lock: authority, name: red_removed_package)
+  declares_package(lock: authority, name: red_removed_package)
+    && !declares_package(lock: red_authority, name: red_removed_package)
+    && prepare_scratch(scratch: scratch_red, authority: red_authority)
+    && compile_refuses(
+      scratch: scratch_red,
+      needles: ["EmittedDependencyUnlocked", red_removed_package, "the authority is incomplete"]
+    )
+    && tracked_tree_is_clean()
+}
+
+test fn a_configuration_whose_authority_is_absent_refuses_before_cargo_resolves() -> Bool {
+  scratch_init(scratch: scratch_missing)
+    && compile_refuses(
+      scratch: scratch_missing,
+      needles: ["EmittedLockAuthorityMissing", "no committed lock authority exists"]
+    )
+    && tracked_tree_is_clean()
+}

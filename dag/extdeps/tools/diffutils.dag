@@ -1,13 +1,9 @@
 module extdeps.tools.diffutils
 
-import std.types { FilePath, NonEmptyStr, Unit, Bool, String, List }
-import std.integer { Int }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/diffutils/manual/diffutils.html"
   }
 }
@@ -15,7 +11,7 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 service shell.Diff {
   operation Recursive {
     requires none
-    input { left: FilePath, right: FilePath }
+    input { left: std.types.FilePath, right: std.types.FilePath }
     output { identical: Bool from "exit_success", exit_code: Int from "exit_code" }
     readonly
     transport shell { argv: ["diff", "-r", "{left}", "{right}"] }
@@ -27,9 +23,9 @@ service shell.Diff {
   }
 }
 
-data diffutils_cmp_program: NonEmptyStr = "cmp"
-data diffutils_cmp_silent_flag: NonEmptyStr = "-s"
+data diffutils_cmp_program: std.types.NonEmptyStr = "cmp"
+data diffutils_cmp_silent_flag: std.types.NonEmptyStr = "-s"
 
-fn cmp_bytes_arguments(left: NonEmptyStr, right: NonEmptyStr) -> List<String> {
+fn cmp_bytes_arguments(left: std.types.NonEmptyStr, right: std.types.NonEmptyStr) -> std.types.List<String> {
   [left as String, right as String]
 }

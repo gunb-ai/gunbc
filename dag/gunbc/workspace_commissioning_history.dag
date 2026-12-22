@@ -1,26 +1,21 @@
 module gunbc.workspace_commissioning_history
 
-import std.types { String, NonEmptyStr }
-import std.algebra { trim }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
-import gunbc.runner.runner_microvm_slot_unit { MicrovmReceiptStoreReady, MicrovmReceiptStoreUnready, microvm_receipt_store, MicrovmReceiptHistoryRead, MicrovmReceiptHistoryRefused, microvm_receipt_history }
-import gunbc.host_state_root { host_state_tree }
 
 fn workspace_initial_receipt_refusal(content: String) -> String? {
-  let text = trim(s: content)
+  let text = std.algebra.trim(s: content)
   if starts_with(s: text, prefix: "refused: ReservationNotObserved ")
     || starts_with(s: text, prefix: "refused: WorkloadAdmissionRefused commissioning: ") {
     none
   } else { Present { value: "slot controller history is not an unstarted refusal; recover the recorded incarnation" } }
 }
 
-fn workspace_initial_controller_history_refusal(slot: RunnerSlotIdentity) -> String? {
-  match microvm_receipt_store(tree: host_state_tree()) {
-    MicrovmReceiptStoreUnready { detail } => Present { value: join(["slot controller history is absent, unreadable or outside root custody: ", detail], "") }
-    MicrovmReceiptStoreReady { store } =>
-      match microvm_receipt_history(store: store, instance: runner_slot_instance_name(slot: slot) as String) {
-        MicrovmReceiptHistoryRefused { detail } => Present { value: detail }
-        MicrovmReceiptHistoryRead { texts } =>
+fn workspace_initial_controller_history_refusal(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> String? {
+  match gunbc.runner.runner_microvm_slot_unit.microvm_receipt_store(tree: gunbc.host_state_root.host_state_tree()) {
+    gunbc.runner.runner_microvm_slot_unit.MicrovmReceiptStoreUnready { detail } => Present { value: join(["slot controller history is absent, unreadable or outside root custody: ", detail], "") }
+    gunbc.runner.runner_microvm_slot_unit.MicrovmReceiptStoreReady { store } =>
+      match gunbc.runner.runner_microvm_slot_unit.microvm_receipt_history(store: store, instance: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as String) {
+        gunbc.runner.runner_microvm_slot_unit.MicrovmReceiptHistoryRefused { detail } => Present { value: detail }
+        gunbc.runner.runner_microvm_slot_unit.MicrovmReceiptHistoryRead { texts } =>
           fold(texts, init: none, f: (prior, text) => match prior {
             Present { value: _ } => prior
             Absent => workspace_initial_receipt_refusal(content: text)

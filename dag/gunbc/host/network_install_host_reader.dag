@@ -1,41 +1,22 @@
 module gunbc.host.network_install_host_reader
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
-import std.optional { Optional, Absent, Present }
-import std.algebra { FreeSemigroup, length, list_append, string_contains, trim }
-import std.integer { int_to_decimal_string }
-import std.list { first_where }
-import extdeps.iproute2.ip_neigh { ip_program }
-import extdeps.iproute2.ip_show { ip_link_record, ip_oneline_records, ip_show_link_args }
-import extdeps.network.mac { Eui48Address, MacParsed, MacParseFailed, mac_addresses_are_equal, parse_mac_address_any_case }
-import extdeps.os.ubuntu_autoinstall { subiquity_installed_autoinstall_record_path }
-import extdeps.storage.device_identification { DeviceIdentificationAdmitted, DeviceIdentificationRefused, DeviceIdentificationToken, admit_device_identification_token, device_identification_token_text }
-import extdeps.tools.gnu_coreutils { cat_program }
-import extdeps.tools.stat { stat_program }
-import extdeps.tools.util_linux_lsblk { LsblkDeviceType, LsblkCrypt, LsblkDisk, LsblkLoop, LsblkLvm, LsblkOtherType, LsblkPart, LsblkRom, lsblk_program }
-import gunbc.host_command_binding { HostLeg, LegAnswered, LegNotDispatched, LegUnanswered, host_leg_of_typed_argv }
-import gunbc.fleet.fleet_known_hosts_anchor { FleetSshExecutionContext }
-import gunbc.runner.runner_host_file_converge { FleetHostFileSubject, LegElevated, run_fleet_host_leg }
-import gunbc.provisioning.install_target_disk { InstallTargetDisk, install_target_disk_pin }
-import gunbc.provisioning.network_install_receipt { ClientClassUnread, InstalledHostReading, InstalledHostInterfaceMacs, InterfaceMacsObserved, InterfaceMacsUnread, InstalledRootDevice, InstalledRootRead, InstalledRootReading, InstalledRootUnbacked, InstalledRootUnread, InstallerRecordAbsent, InstallerRecordRead, InstallerRecordReading, InstallerRecordUnread, NetworkInstallReadings }
-import gunbc.secure_boot_observation { SecureBootUnobserved }
 
 type InstalledHostRemoteLegs {
-  os_release: fn() -> HostLeg
-  machine_id: fn() -> HostLeg
-  link_list: fn() -> HostLeg
-  block_report: fn() -> HostLeg
-  installer_record: fn() -> HostLeg
-  root_created: fn() -> HostLeg
+  os_release: fn() -> gunbc.host_command_binding.HostLeg
+  machine_id: fn() -> gunbc.host_command_binding.HostLeg
+  link_list: fn() -> gunbc.host_command_binding.HostLeg
+  block_report: fn() -> gunbc.host_command_binding.HostLeg
+  installer_record: fn() -> gunbc.host_command_binding.HostLeg
+  root_created: fn() -> gunbc.host_command_binding.HostLeg
 }
 
 type InstalledHostEvidence {
-  os_release: HostLeg
-  machine_id: HostLeg
-  link_list: HostLeg
-  block_report: HostLeg
-  installer_record: HostLeg
-  root_created: HostLeg
+  os_release: gunbc.host_command_binding.HostLeg
+  machine_id: gunbc.host_command_binding.HostLeg
+  link_list: gunbc.host_command_binding.HostLeg
+  block_report: gunbc.host_command_binding.HostLeg
+  installer_record: gunbc.host_command_binding.HostLeg
+  root_created: gunbc.host_command_binding.HostLeg
 }
 
 type InstalledHostBlockRow {
@@ -50,53 +31,53 @@ type InstalledHostBlockRow {
 type InstalledHostRootChain {
   leaf: InstalledHostBlockRow
   disk: InstalledHostBlockRow
-  below_disk: List<InstalledHostBlockRow>
+  below_disk: std.types.List<InstalledHostBlockRow>
 }
 
 type InstalledHostRootReport
-  = InstalledHostRootFound { source: NonEmptyStr, chain: InstalledHostRootChain }
-  | InstalledHostRootNotMounted { why: NonEmptyStr }
-  | InstalledHostRootChainBroken { why: NonEmptyStr }
+  = InstalledHostRootFound { source: std.types.NonEmptyStr, chain: InstalledHostRootChain }
+  | InstalledHostRootNotMounted { why: std.types.NonEmptyStr }
+  | InstalledHostRootChainBroken { why: std.types.NonEmptyStr }
 
 type InstalledHostDiskIdentityReport
-  = InstalledHostDiskIdentityReported { serial: DeviceIdentificationToken, model: DeviceIdentificationToken }
-  | InstalledHostDiskIdentityUnreportable { why: NonEmptyStr }
+  = InstalledHostDiskIdentityReported { serial: extdeps.storage.device_identification.DeviceIdentificationToken, model: extdeps.storage.device_identification.DeviceIdentificationToken }
+  | InstalledHostDiskIdentityUnreportable { why: std.types.NonEmptyStr }
 
 type InstalledHostOsReport
-  = InstalledHostOsReported { evidence: NonEmptyStr }
-  | InstalledHostOsNotReported { why: NonEmptyStr }
+  = InstalledHostOsReported { evidence: std.types.NonEmptyStr }
+  | InstalledHostOsNotReported { why: std.types.NonEmptyStr }
 
-fn installed_host_os_release_argv() -> List<String> {
-  [cat_program().invocation as String, "/etc/os-release"]
+fn installed_host_os_release_argv() -> std.types.List<String> {
+  [extdeps.tools.gnu_coreutils.cat_program().invocation as String, "/etc/os-release"]
 }
 
-fn installed_host_machine_id_argv() -> List<String> {
-  [cat_program().invocation as String, "/etc/machine-id"]
+fn installed_host_machine_id_argv() -> std.types.List<String> {
+  [extdeps.tools.gnu_coreutils.cat_program().invocation as String, "/etc/machine-id"]
 }
 
-fn installed_host_link_list_argv() -> List<String> {
-  concat([ip_program().invocation as String], ip_show_link_args)
+fn installed_host_link_list_argv() -> std.types.List<String> {
+  concat([extdeps.iproute2.ip_neigh.ip_program().invocation as String], extdeps.iproute2.ip_show.ip_show_link_args)
 }
 
-fn installed_host_block_report_argv() -> List<String> {
+fn installed_host_block_report_argv() -> std.types.List<String> {
   concat(
-    [lsblk_program().invocation as String],
+    [extdeps.tools.util_linux_lsblk.lsblk_program().invocation as String],
     ["-p", "-P", "-o", "NAME,TYPE,SERIAL,MODEL,PKNAME,MOUNTPOINT"]
   )
 }
 
-fn installed_host_installer_record_argv() -> List<String> {
+fn installed_host_installer_record_argv() -> std.types.List<String> {
   [
-    stat_program().invocation as String,
+    extdeps.tools.stat.stat_program().invocation as String,
     "-c",
     "%Y",
     "--",
-    subiquity_installed_autoinstall_record_path as String
+    extdeps.os.ubuntu_autoinstall.subiquity_installed_autoinstall_record_path as String
   ]
 }
 
-fn installed_host_root_created_argv() -> List<String> {
-  [stat_program().invocation as String, "-c", "%W", "--", "/"]
+fn installed_host_root_created_argv() -> std.types.List<String> {
+  [extdeps.tools.stat.stat_program().invocation as String, "-c", "%W", "--", "/"]
 }
 
 fn network_install_host_evidence(legs: InstalledHostRemoteLegs) -> InstalledHostEvidence {
@@ -116,47 +97,47 @@ fn network_install_host_evidence(legs: InstalledHostRemoteLegs) -> InstalledHost
   }
 }
 
-fn installed_host_mac_set(link_list_raw: String) -> List<Eui48Address> {
-  installed_host_macs_at(words: ip_oneline_records(stdout: link_list_raw), at: 0, acc: [])
+fn installed_host_mac_set(link_list_raw: String) -> std.types.List<extdeps.network.mac.Eui48Address> {
+  installed_host_macs_at(words: extdeps.iproute2.ip_show.ip_oneline_records(stdout: link_list_raw), at: 0, acc: [])
 }
 
-fn installed_host_macs_at(words: List<List<String>>, at: Int, acc: List<Eui48Address>) -> List<Eui48Address> {
+fn installed_host_macs_at(words: std.types.List<std.types.List<String>>, at: Int, acc: std.types.List<extdeps.network.mac.Eui48Address>) -> std.types.List<extdeps.network.mac.Eui48Address> {
   match get(xs: words, index: at) {
-    Absent => acc
-    Present { value: record } => match installed_host_mac_of(words: record) {
-      Absent => installed_host_macs_at(words: words, at: at + 1, acc: acc)
-      Present { value: address } => installed_host_macs_at(words: words, at: at + 1, acc: list_append(acc, [address]))
+    std.optional.Absent => acc
+    std.optional.Present { value: record } => match installed_host_mac_of(words: record) {
+      std.optional.Absent => installed_host_macs_at(words: words, at: at + 1, acc: acc)
+      std.optional.Present { value: address } => installed_host_macs_at(words: words, at: at + 1, acc: std.algebra.list_append(acc, [address]))
     }
   }
 }
 
-fn installed_host_mac_of(words: List<String>) -> Optional<Eui48Address> {
-  match ip_link_record(words: words) {
-    Absent => Absent
-    Present { value: record } => match record.ether {
-      Absent => Absent
-      Present { value: spelling } => match parse_mac_address_any_case(text: trim(s: spelling)) {
-        MacParsed { address: address } => Present { value: address }
-        MacParseFailed { error: _ } => Absent
+fn installed_host_mac_of(words: std.types.List<String>) -> std.optional.Optional<extdeps.network.mac.Eui48Address> {
+  match extdeps.iproute2.ip_show.ip_link_record(words: words) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: record } => match record.ether {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: spelling } => match extdeps.network.mac.parse_mac_address_any_case(text: std.algebra.trim(s: spelling)) {
+        extdeps.network.mac.MacParsed { address: address } => std.optional.Present { value: address }
+        extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
       }
     }
   }
 }
 
-fn installed_host_carries_mac(mac_set: List<Eui48Address>, client: Eui48Address) -> Bool {
-  match first_where(xs: mac_set, keep: observed => mac_addresses_are_equal(left: observed, right: client)) {
-    Absent => false
-    Present { value: _ } => true
+fn installed_host_carries_mac(mac_set: std.types.List<extdeps.network.mac.Eui48Address>, client: extdeps.network.mac.Eui48Address) -> Bool {
+  match std.list.first_where(xs: mac_set, keep: observed => extdeps.network.mac.mac_addresses_are_equal(left: observed, right: client)) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
-fn installed_host_block_rows(block_report_raw: String) -> List<InstalledHostBlockRow> {
+fn installed_host_block_rows(block_report_raw: String) -> std.types.List<InstalledHostBlockRow> {
   map(
     filter(
       split(s: block_report_raw, delimiter: "\n"),
-      line => string_contains(s: trim(s: line), pattern: "NAME=\"")
+      line => std.algebra.string_contains(s: std.algebra.trim(s: line), pattern: "NAME=\"")
     ),
-    line => installed_host_block_row(line: trim(s: line))
+    line => installed_host_block_row(line: std.algebra.trim(s: line))
   )
 }
 
@@ -173,59 +154,59 @@ fn installed_host_block_row(line: String) -> InstalledHostBlockRow {
 
 fn installed_host_pair(line: String, key: String) -> String {
   match get(xs: split(s: line, delimiter: concat(key, "=\"")), index: 1) {
-    Absent => ""
-    Present { value: after_key } => match get(xs: split(s: after_key, delimiter: "\""), index: 0) {
-      Absent => ""
-      Present { value: value } => value
+    std.optional.Absent => ""
+    std.optional.Present { value: after_key } => match get(xs: split(s: after_key, delimiter: "\""), index: 0) {
+      std.optional.Absent => ""
+      std.optional.Present { value: value } => value
     }
   }
 }
 
-fn installed_host_block_kind(word: String) -> LsblkDeviceType {
-  if word == "disk" { LsblkDisk }
-  else if word == "part" { LsblkPart }
-  else if word == "lvm" { LsblkLvm }
-  else if word == "crypt" { LsblkCrypt }
-  else if word == "loop" { LsblkLoop }
-  else if word == "rom" { LsblkRom }
-  else { LsblkOtherType { word: word as NonEmptyStr } }
+fn installed_host_block_kind(word: String) -> extdeps.tools.util_linux_lsblk.LsblkDeviceType {
+  if word == "disk" { extdeps.tools.util_linux_lsblk.LsblkDisk }
+  else if word == "part" { extdeps.tools.util_linux_lsblk.LsblkPart }
+  else if word == "lvm" { extdeps.tools.util_linux_lsblk.LsblkLvm }
+  else if word == "crypt" { extdeps.tools.util_linux_lsblk.LsblkCrypt }
+  else if word == "loop" { extdeps.tools.util_linux_lsblk.LsblkLoop }
+  else if word == "rom" { extdeps.tools.util_linux_lsblk.LsblkRom }
+  else { extdeps.tools.util_linux_lsblk.LsblkOtherType { word: word as std.types.NonEmptyStr } }
 }
 
-fn installed_host_row_named(rows: List<InstalledHostBlockRow>, name: String) -> Optional<InstalledHostBlockRow> {
-  first_where(xs: rows, keep: row => row.name == name)
+fn installed_host_row_named(rows: std.types.List<InstalledHostBlockRow>, name: String) -> std.optional.Optional<InstalledHostBlockRow> {
+  std.list.first_where(xs: rows, keep: row => row.name == name)
 }
 
 fn installed_host_root_report(block_report_raw: String) -> InstalledHostRootReport {
   let rows = installed_host_block_rows(block_report_raw: block_report_raw)
   let mounted = filter(rows, row => row.mount_point == "/")
   match get(xs: mounted, index: 0) {
-    Absent => InstalledHostRootNotMounted {
-      why: "lsblk -p -P -o NAME,TYPE,SERIAL,MODEL,PKNAME,MOUNTPOINT printed no row mounted at /" as NonEmptyStr
+    std.optional.Absent => InstalledHostRootNotMounted {
+      why: "lsblk -p -P -o NAME,TYPE,SERIAL,MODEL,PKNAME,MOUNTPOINT printed no row mounted at /" as std.types.NonEmptyStr
     }
-    Present { value: leaf } =>
-      if length(xs: mounted) > 1 {
+    std.optional.Present { value: leaf } =>
+      if std.algebra.length(xs: mounted) > 1 {
         InstalledHostRootNotMounted {
-          why: concat("lsblk printed ", concat(int_to_decimal_string(value: length(xs: mounted)), " rows mounted at /; the root filesystem was not guessed from among them")) as NonEmptyStr
+          why: concat("lsblk printed ", concat(std.integer.int_to_decimal_string(value: std.algebra.length(xs: mounted)), " rows mounted at /; the root filesystem was not guessed from among them")) as std.types.NonEmptyStr
         }
-      } else if trim(s: leaf.name) == "" {
+      } else if std.algebra.trim(s: leaf.name) == "" {
         InstalledHostRootNotMounted {
-          why: "the row mounted at / printed no NAME" as NonEmptyStr
+          why: "the row mounted at / printed no NAME" as std.types.NonEmptyStr
         }
       } else {
       match installed_host_chain_up(rows: rows, current: leaf, leaf: leaf, below_disk: [], hops: 0) {
-        Absent => InstalledHostRootChainBroken {
-          why: concat("PKNAME left the devices lsblk reported, or the walk reached eight devices without a whole disk, starting at ", leaf.name) as NonEmptyStr
+        std.optional.Absent => InstalledHostRootChainBroken {
+          why: concat("PKNAME left the devices lsblk reported, or the walk reached eight devices without a whole disk, starting at ", leaf.name) as std.types.NonEmptyStr
         }
-        Present { value: chain } =>
-          if trim(s: chain.disk.serial) == "" {
+        std.optional.Present { value: chain } =>
+          if std.algebra.trim(s: chain.disk.serial) == "" {
             InstalledHostRootChainBroken {
               why: concat(
                 "the parent disk ",
                 concat(chain.disk.name, " reports no serial, so the model column was not read as if it were one")
-              ) as NonEmptyStr
+              ) as std.types.NonEmptyStr
             }
           } else {
-            InstalledHostRootFound { source: leaf.name as NonEmptyStr, chain: chain }
+            InstalledHostRootFound { source: leaf.name as std.types.NonEmptyStr, chain: chain }
           }
       }
     }
@@ -233,26 +214,26 @@ fn installed_host_root_report(block_report_raw: String) -> InstalledHostRootRepo
 }
 
 fn installed_host_chain_up(
-  rows: List<InstalledHostBlockRow>,
+  rows: std.types.List<InstalledHostBlockRow>,
   current: InstalledHostBlockRow,
   leaf: InstalledHostBlockRow,
-  below_disk: List<InstalledHostBlockRow>,
+  below_disk: std.types.List<InstalledHostBlockRow>,
   hops: Int
-) -> Optional<InstalledHostRootChain> {
+) -> std.optional.Optional<InstalledHostRootChain> {
   if current.kind_word == "disk" {
-    Present { value: InstalledHostRootChain { leaf: leaf, disk: current, below_disk: below_disk } }
+    std.optional.Present { value: InstalledHostRootChain { leaf: leaf, disk: current, below_disk: below_disk } }
   } else if hops >= 8 {
-    Absent
-  } else if trim(s: current.parent) == "" {
-    Absent
+    std.optional.Absent
+  } else if std.algebra.trim(s: current.parent) == "" {
+    std.optional.Absent
   } else {
     match installed_host_row_named(rows: rows, name: current.parent) {
-      Absent => Absent
-      Present { value: parent } => installed_host_chain_up(
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: parent } => installed_host_chain_up(
         rows: rows,
         current: parent,
         leaf: leaf,
-        below_disk: if parent.kind_word == "disk" { below_disk } else { list_append(below_disk, [parent]) },
+        below_disk: if parent.kind_word == "disk" { below_disk } else { std.algebra.list_append(below_disk, [parent]) },
         hops: hops + 1
       )
     }
@@ -261,51 +242,51 @@ fn installed_host_chain_up(
 
 fn installed_host_disk_identity(disk: InstalledHostBlockRow) -> InstalledHostDiskIdentityReport {
   match installed_host_token(spelling: disk.serial) {
-    Absent => InstalledHostDiskIdentityUnreportable {
-      why: concat("lsblk printed no admissible SERIAL for the parent disk ", disk.name) as NonEmptyStr
+    std.optional.Absent => InstalledHostDiskIdentityUnreportable {
+      why: concat("lsblk printed no admissible SERIAL for the parent disk ", disk.name) as std.types.NonEmptyStr
     }
-    Present { value: serial } => match installed_host_token(spelling: disk.model) {
-      Absent => InstalledHostDiskIdentityUnreportable {
-        why: concat("lsblk printed no admissible MODEL for the parent disk ", disk.name) as NonEmptyStr
+    std.optional.Present { value: serial } => match installed_host_token(spelling: disk.model) {
+      std.optional.Absent => InstalledHostDiskIdentityUnreportable {
+        why: concat("lsblk printed no admissible MODEL for the parent disk ", disk.name) as std.types.NonEmptyStr
       }
-      Present { value: model } => InstalledHostDiskIdentityReported { serial: serial, model: model }
+      std.optional.Present { value: model } => InstalledHostDiskIdentityReported { serial: serial, model: model }
     }
   }
 }
 
-fn installed_host_token(spelling: String) -> Optional<DeviceIdentificationToken> {
-  match admit_device_identification_token(spelling: trim(s: spelling)) {
-    DeviceIdentificationAdmitted { token: token } => Present { value: token }
-    DeviceIdentificationRefused { spelling: _, cause: _ } => Absent
+fn installed_host_token(spelling: String) -> std.optional.Optional<extdeps.storage.device_identification.DeviceIdentificationToken> {
+  match extdeps.storage.device_identification.admit_device_identification_token(spelling: std.algebra.trim(s: spelling)) {
+    extdeps.storage.device_identification.DeviceIdentificationAdmitted { token: token } => std.optional.Present { value: token }
+    extdeps.storage.device_identification.DeviceIdentificationRefused { spelling: _, cause: _ } => std.optional.Absent
   }
 }
 
-fn installed_host_tokens_agree(left: DeviceIdentificationToken, right: DeviceIdentificationToken) -> Bool {
-  device_identification_token_text(token: left) == device_identification_token_text(token: right)
+fn installed_host_tokens_agree(left: extdeps.storage.device_identification.DeviceIdentificationToken, right: extdeps.storage.device_identification.DeviceIdentificationToken) -> Bool {
+  extdeps.storage.device_identification.device_identification_token_text(token: left) == extdeps.storage.device_identification.device_identification_token_text(token: right)
 }
 
 fn installed_host_machine_id_provisioned(machine_id_raw: String) -> Bool {
-  let id = trim(s: machine_id_raw)
-  if length(xs: id) != 32 {
+  let id = std.algebra.trim(s: machine_id_raw)
+  if std.algebra.length(xs: id) != 32 {
     false
   } else {
-    length(xs: filter(split(s: id, delimiter: ""), digit => installed_host_is_hex(digit: digit))) == 32
+    std.algebra.length(xs: filter(split(s: id, delimiter: ""), digit => installed_host_is_hex(digit: digit))) == 32
   }
 }
 
 fn installed_host_is_hex(digit: String) -> Bool {
-  length(xs: digit) == 1 && string_contains(s: "0123456789abcdef", pattern: digit)
+  std.algebra.length(xs: digit) == 1 && std.algebra.string_contains(s: "0123456789abcdef", pattern: digit)
 }
 
 fn installed_host_os_report(os_release_raw: String) -> InstalledHostOsReport {
-  let text = trim(s: os_release_raw)
+  let text = std.algebra.trim(s: os_release_raw)
   if text == "" {
-    InstalledHostOsNotReported { why: "cat /etc/os-release printed no bytes" as NonEmptyStr }
+    InstalledHostOsNotReported { why: "cat /etc/os-release printed no bytes" as std.types.NonEmptyStr }
   } else if installed_host_os_release_has(text: text, key: "ID") && installed_host_os_release_named(text: text) {
     InstalledHostOsReported { evidence: installed_host_os_evidence(text: text) }
   } else {
     InstalledHostOsNotReported {
-      why: "/etc/os-release carried no ID= with a NAME= or PRETTY_NAME= to identify the installed system by" as NonEmptyStr
+      why: "/etc/os-release carried no ID= with a NAME= or PRETTY_NAME= to identify the installed system by" as std.types.NonEmptyStr
     }
   }
 }
@@ -315,69 +296,69 @@ fn installed_host_os_release_named(text: String) -> Bool {
 }
 
 fn installed_host_os_release_has(text: String, key: String) -> Bool {
-  trim(s: installed_host_os_release_value(text: text, key: key)) != ""
+  std.algebra.trim(s: installed_host_os_release_value(text: text, key: key)) != ""
 }
 
-fn installed_host_os_evidence(text: String) -> NonEmptyStr {
+fn installed_host_os_evidence(text: String) -> std.types.NonEmptyStr {
   let pretty = installed_host_os_release_value(text: text, key: "PRETTY_NAME")
   let name = installed_host_os_release_value(text: text, key: "NAME")
   let id = installed_host_os_release_value(text: text, key: "ID")
-  if trim(s: pretty) != "" { pretty as NonEmptyStr }
-  else if trim(s: name) != "" { name as NonEmptyStr }
-  else { id as NonEmptyStr }
+  if std.algebra.trim(s: pretty) != "" { pretty as std.types.NonEmptyStr }
+  else if std.algebra.trim(s: name) != "" { name as std.types.NonEmptyStr }
+  else { id as std.types.NonEmptyStr }
 }
 
 fn installed_host_os_release_value(text: String, key: String) -> String {
-  match first_where(
+  match std.list.first_where(
     xs: split(s: text, delimiter: "\n"),
-    keep: line => string_contains(s: trim(s: line), pattern: concat(key, "="))
+    keep: line => std.algebra.string_contains(s: std.algebra.trim(s: line), pattern: concat(key, "="))
   ) {
-    Absent => ""
-    Present { value: line } => match get(xs: split(s: trim(s: line), delimiter: "="), index: 1) {
-      Absent => ""
-      Present { value: rest } => trim(s: installed_host_unquote(value: rest))
+    std.optional.Absent => ""
+    std.optional.Present { value: line } => match get(xs: split(s: std.algebra.trim(s: line), delimiter: "="), index: 1) {
+      std.optional.Absent => ""
+      std.optional.Present { value: rest } => std.algebra.trim(s: installed_host_unquote(value: rest))
     }
   }
 }
 
 fn installed_host_unquote(value: String) -> String {
-  if string_contains(s: value, pattern: "\"") {
+  if std.algebra.string_contains(s: value, pattern: "\"") {
     match get(xs: split(s: value, delimiter: "\""), index: 1) {
-      Absent => value
-      Present { value: quoted } => quoted
+      std.optional.Absent => value
+      std.optional.Present { value: quoted } => quoted
     }
   } else {
     value
   }
 }
 
-fn installed_host_created_at(root_created_raw: String) -> Optional<EpochMs> {
-  match parse_int(s: trim(s: root_created_raw)) {
-    Absent => Absent
-    Present { value: seconds } => if seconds > 0 { Present { value: seconds * 1000 } } else { Absent }
+fn installed_host_created_at(root_created_raw: String) -> std.optional.Optional<std.types.EpochMs> {
+  match parse_int(s: std.algebra.trim(s: root_created_raw)) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: seconds } => if seconds > 0 { std.optional.Present { value: seconds * 1000 } } else { std.optional.Absent }
   }
 }
 
-fn installed_host_created_at_refusal(root_created_raw: String) -> NonEmptyStr {
-  let answer = trim(s: root_created_raw)
+fn installed_host_created_at_refusal(root_created_raw: String) -> std.types.NonEmptyStr {
+  let answer = std.algebra.trim(s: root_created_raw)
   if answer == "0" {
-    "stat -c %W on / answered 0 (birth time unsupported): a filesystem with no birth time can never complete an install under this fold, and the remedy is a different reading route for this host, not a retry of this one" as NonEmptyStr
+    "stat -c %W on / answered 0 (birth time unsupported): a filesystem with no birth time can never complete an install under this fold, and the remedy is a different reading route for this host, not a retry of this one" as std.types.NonEmptyStr
   } else if answer == "" {
-    "stat -c %W on / printed no bytes at all" as NonEmptyStr
+    "stat -c %W on / printed no bytes at all" as std.types.NonEmptyStr
   } else {
-    concat("stat -c %W on / answered \"", concat(answer, "\", which is not a creation time")) as NonEmptyStr
+    concat("stat -c %W on / answered \"", concat(answer, "\", which is not a creation time")) as std.types.NonEmptyStr
   }
 }
 
 fn network_install_host_readings(
-  target: InstallTargetDisk,
-  client: Eui48Address,
-  decided_at: EpochMs,
+  target: gunbc.provisioning.install_target_disk.InstallTargetDisk,
+  client: extdeps.network.mac.Eui48Address,
+  decided_at: std.types.EpochMs,
   evidence: InstalledHostEvidence
-) -> NetworkInstallReadings {
-  NetworkInstallReadings {
-    client_class: ClientClassUnread {
-      why: "the client class is measured at the edge, not on the host: this reader never mints InstallClientClassReading" as NonEmptyStr
+) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
+  gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
+    client_class: gunbc.provisioning.network_install_receipt.ClientClassUnread {
+      why: "the client class is measured at the edge, not on the host: this reader never mints InstallClientClassReading" as std.types.NonEmptyStr
     }
     fetches: []
     host: network_install_host_reading(target: target, client: client, decided_at: decided_at, evidence: evidence)
@@ -385,70 +366,70 @@ fn network_install_host_readings(
 }
 
 fn network_install_host_reading(
-  target: InstallTargetDisk,
-  client: Eui48Address,
-  decided_at: EpochMs,
+  target: gunbc.provisioning.install_target_disk.InstallTargetDisk,
+  client: extdeps.network.mac.Eui48Address,
+  decided_at: std.types.EpochMs,
   evidence: InstalledHostEvidence
-) -> InstalledHostReading {
+) -> gunbc.provisioning.network_install_receipt.InstalledHostReading {
   let macs = match evidence.link_list {
-    LegAnswered { exit_code: _, stdout: link_list_stdout, stderr: _ } => InterfaceMacsObserved { macs: installed_host_mac_set(link_list_raw: link_list_stdout) }
-    LegNotDispatched { reason: reason } => InterfaceMacsUnread { reason: reason as NonEmptyStr }
-    LegUnanswered { cause: c } => InterfaceMacsUnread { reason: join(["dispatched, no answer: ", c], "") as NonEmptyStr }
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: link_list_stdout, stderr: _ } => gunbc.provisioning.network_install_receipt.InterfaceMacsObserved { macs: installed_host_mac_set(link_list_raw: link_list_stdout) }
+    gunbc.host_command_binding.LegNotDispatched { reason: reason } => gunbc.provisioning.network_install_receipt.InterfaceMacsUnread { reason: reason as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => gunbc.provisioning.network_install_receipt.InterfaceMacsUnread { reason: join(["dispatched, no answer: ", c], "") as std.types.NonEmptyStr }
   }
-  InstalledHostReading {
+  gunbc.provisioning.network_install_receipt.InstalledHostReading {
     interface_macs: macs
     root: installed_host_root_reading(target: target, evidence: evidence)
     installer_record: installed_host_record_reading(evidence: evidence)
-    secure_boot: SecureBootUnobserved {
-      reason: "Secure Boot is a firmware read owned by gunbc.secure_boot_observation, not one of the six host reads this reader makes" as NonEmptyStr
+    secure_boot: gunbc.secure_boot_observation.SecureBootUnobserved {
+      reason: "Secure Boot is a firmware read owned by gunbc.secure_boot_observation, not one of the six host reads this reader makes" as std.types.NonEmptyStr
     }
     observed_at: decided_at
   }
 }
 
-fn installed_host_record_reading(evidence: InstalledHostEvidence) -> InstallerRecordReading {
+fn installed_host_record_reading(evidence: InstalledHostEvidence) -> gunbc.provisioning.network_install_receipt.InstallerRecordReading {
   match evidence.installer_record {
-    LegNotDispatched { reason: reason } => InstallerRecordUnread {
-      why: concat("stat on ", concat(subiquity_installed_autoinstall_record_path as String, concat(" was never dispatched: ", reason))) as NonEmptyStr
+    gunbc.host_command_binding.LegNotDispatched { reason: reason } => gunbc.provisioning.network_install_receipt.InstallerRecordUnread {
+      why: concat("stat on ", concat(extdeps.os.ubuntu_autoinstall.subiquity_installed_autoinstall_record_path as String, concat(" was never dispatched: ", reason))) as std.types.NonEmptyStr
     }
-    LegUnanswered { cause: c } => InstallerRecordUnread {
-      why: concat("stat on ", concat(subiquity_installed_autoinstall_record_path as String, concat(" was dispatched but got no answer: ", c))) as NonEmptyStr
+    gunbc.host_command_binding.LegUnanswered { cause: c } => gunbc.provisioning.network_install_receipt.InstallerRecordUnread {
+      why: concat("stat on ", concat(extdeps.os.ubuntu_autoinstall.subiquity_installed_autoinstall_record_path as String, concat(" was dispatched but got no answer: ", c))) as std.types.NonEmptyStr
     }
-    LegAnswered { exit_code: exit, stdout: record_out, stderr: _ } =>
+    gunbc.host_command_binding.LegAnswered { exit_code: exit, stdout: record_out, stderr: _ } =>
       if exit != 0 {
-        InstallerRecordAbsent
+        gunbc.provisioning.network_install_receipt.InstallerRecordAbsent
       } else {
-        match parse_int(s: trim(s: record_out)) {
-          Absent => InstallerRecordUnread {
-            why: concat("stat -c %Y on ", concat(subiquity_installed_autoinstall_record_path as String, concat(" answered \"", concat(trim(s: record_out), "\" which is no mtime")))) as NonEmptyStr
+        match parse_int(s: std.algebra.trim(s: record_out)) {
+          std.optional.Absent => gunbc.provisioning.network_install_receipt.InstallerRecordUnread {
+            why: concat("stat -c %Y on ", concat(extdeps.os.ubuntu_autoinstall.subiquity_installed_autoinstall_record_path as String, concat(" answered \"", concat(std.algebra.trim(s: record_out), "\" which is no mtime")))) as std.types.NonEmptyStr
           }
-          Present { value: seconds } => if seconds > 0 {
-            InstallerRecordRead { written_at: seconds * 1000 }
+          std.optional.Present { value: seconds } => if seconds > 0 {
+            gunbc.provisioning.network_install_receipt.InstallerRecordRead { written_at: seconds * 1000 }
           } else {
-            InstallerRecordAbsent
+            gunbc.provisioning.network_install_receipt.InstallerRecordAbsent
           }
         }
       }
   }
 }
 
-fn installed_host_root_reading(target: InstallTargetDisk, evidence: InstalledHostEvidence) -> InstalledRootReading {
+fn installed_host_root_reading(target: gunbc.provisioning.install_target_disk.InstallTargetDisk, evidence: InstalledHostEvidence) -> gunbc.provisioning.network_install_receipt.InstalledRootReading {
   match evidence.machine_id {
-    LegNotDispatched { reason: reason } => InstalledRootUnread { why: concat("the /etc/machine-id leg was never dispatched: ", reason) as NonEmptyStr }
-    LegUnanswered { cause: c } => InstalledRootUnread { why: concat("the /etc/machine-id leg was dispatched but got no answer: ", c) as NonEmptyStr }
-    LegAnswered { exit_code: _, stdout: machine_id_out, stderr: _ } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: reason } => gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: concat("the /etc/machine-id leg was never dispatched: ", reason) as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: concat("the /etc/machine-id leg was dispatched but got no answer: ", c) as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: machine_id_out, stderr: _ } =>
       if installed_host_machine_id_provisioned(machine_id_raw: machine_id_out) {
         match evidence.root_created {
-          LegNotDispatched { reason: reason } => InstalledRootUnread { why: concat("the root-creation-time leg was never dispatched: ", reason) as NonEmptyStr }
-          LegUnanswered { cause: c } => InstalledRootUnread { why: concat("the root-creation-time leg was dispatched but got no answer: ", c) as NonEmptyStr }
-          LegAnswered { exit_code: _, stdout: root_created_out, stderr: _ } =>
+          gunbc.host_command_binding.LegNotDispatched { reason: reason } => gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: concat("the root-creation-time leg was never dispatched: ", reason) as std.types.NonEmptyStr }
+          gunbc.host_command_binding.LegUnanswered { cause: c } => gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: concat("the root-creation-time leg was dispatched but got no answer: ", c) as std.types.NonEmptyStr }
+          gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: root_created_out, stderr: _ } =>
             match installed_host_created_at(root_created_raw: root_created_out) {
-              Absent => InstalledRootUnread { why: installed_host_created_at_refusal(root_created_raw: root_created_out) }
-              Present { value: created_at } =>
+              std.optional.Absent => gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: installed_host_created_at_refusal(root_created_raw: root_created_out) }
+              std.optional.Present { value: created_at } =>
                 match evidence.block_report {
-                  LegNotDispatched { reason: reason } => InstalledRootUnread { why: concat("the lsblk block-report leg was never dispatched: ", reason) as NonEmptyStr }
-                  LegUnanswered { cause: c } => InstalledRootUnread { why: concat("the lsblk block-report leg was dispatched but got no answer: ", c) as NonEmptyStr }
-                  LegAnswered { exit_code: _, stdout: block_report_out, stderr: _ } => installed_host_root_from_report(
+                  gunbc.host_command_binding.LegNotDispatched { reason: reason } => gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: concat("the lsblk block-report leg was never dispatched: ", reason) as std.types.NonEmptyStr }
+                  gunbc.host_command_binding.LegUnanswered { cause: c } => gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: concat("the lsblk block-report leg was dispatched but got no answer: ", c) as std.types.NonEmptyStr }
+                  gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: block_report_out, stderr: _ } => installed_host_root_from_report(
                     target: target,
                     report: installed_host_root_report(block_report_raw: block_report_out),
                     created_at: created_at
@@ -457,44 +438,44 @@ fn installed_host_root_reading(target: InstallTargetDisk, evidence: InstalledHos
             }
         }
       } else {
-        InstalledRootUnread {
-          why: "cat /etc/machine-id did not print a provisioned systemd machine id, so as far as its own identity goes this host has not been installed" as NonEmptyStr
+        gunbc.provisioning.network_install_receipt.InstalledRootUnread {
+          why: "cat /etc/machine-id did not print a provisioned systemd machine id, so as far as its own identity goes this host has not been installed" as std.types.NonEmptyStr
         }
       }
   }
 }
 
 fn installed_host_root_from_report(
-  target: InstallTargetDisk,
+  target: gunbc.provisioning.install_target_disk.InstallTargetDisk,
   report: InstalledHostRootReport,
-  created_at: EpochMs
-) -> InstalledRootReading {
+  created_at: std.types.EpochMs
+) -> gunbc.provisioning.network_install_receipt.InstalledRootReading {
   match report {
-    InstalledHostRootNotMounted { why: why } => InstalledRootUnread { why: why }
-    InstalledHostRootChainBroken { why: why } => InstalledRootUnread { why: why }
+    InstalledHostRootNotMounted { why: why } => gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why }
+    InstalledHostRootChainBroken { why: why } => gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why }
     InstalledHostRootFound { source: source, chain: chain } =>
       if chain.leaf.kind_word == "disk" {
-        InstalledRootUnbacked { source: source }
+        gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: source }
       } else {
       match installed_host_disk_identity(disk: chain.disk) {
-        InstalledHostDiskIdentityUnreportable { why: why } => InstalledRootUnread { why: why }
+        InstalledHostDiskIdentityUnreportable { why: why } => gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why }
         InstalledHostDiskIdentityReported { serial: serial, model: model } =>
           if installed_host_agrees_with_authorized(target: target, serial: serial, model: model) {
-            InstalledRootRead {
+            gunbc.provisioning.network_install_receipt.InstalledRootRead {
               source: source
               chain: installed_host_chain(chain: chain)
-              disk_serial: Present { value: device_identification_token_text(token: serial) as NonEmptyStr }
+              disk_serial: std.optional.Present { value: extdeps.storage.device_identification.device_identification_token_text(token: serial) as std.types.NonEmptyStr }
               created_at: created_at
             }
           } else {
-            InstalledRootUnread {
+            gunbc.provisioning.network_install_receipt.InstalledRootUnread {
               why: concat(
                 "the parent disk ",
                 concat(chain.disk.name, concat(" printed SERIAL \"",
-                  concat(device_identification_token_text(token: serial), concat("\" and MODEL \"",
-                    concat(device_identification_token_text(token: model),
+                  concat(extdeps.storage.device_identification.device_identification_token_text(token: serial), concat("\" and MODEL \"",
+                    concat(extdeps.storage.device_identification.device_identification_token_text(token: model),
                       "\", which is not the disk this run authorized")))))
-              ) as NonEmptyStr
+              ) as std.types.NonEmptyStr
             }
           }
       }
@@ -502,8 +483,8 @@ fn installed_host_root_from_report(
   }
 }
 
-fn installed_host_chain(chain: InstalledHostRootChain) -> FreeSemigroup<InstalledRootDevice> {
-  FreeSemigroup {
+fn installed_host_chain(chain: InstalledHostRootChain) -> std.algebra.FreeSemigroup<gunbc.provisioning.network_install_receipt.InstalledRootDevice> {
+  std.algebra.FreeSemigroup {
     head: installed_host_device(row: chain.leaf)
     tail: concat(
       map(chain.below_disk, row => installed_host_device(row: row)),
@@ -512,27 +493,27 @@ fn installed_host_chain(chain: InstalledHostRootChain) -> FreeSemigroup<Installe
   }
 }
 
-fn installed_host_device(row: InstalledHostBlockRow) -> InstalledRootDevice {
-  InstalledRootDevice { name: row.name as NonEmptyStr, kind: installed_host_block_kind(word: row.kind_word) }
+fn installed_host_device(row: InstalledHostBlockRow) -> gunbc.provisioning.network_install_receipt.InstalledRootDevice {
+  gunbc.provisioning.network_install_receipt.InstalledRootDevice { name: row.name as std.types.NonEmptyStr, kind: installed_host_block_kind(word: row.kind_word) }
 }
 
 fn installed_host_agrees_with_authorized(
-  target: InstallTargetDisk,
-  serial: DeviceIdentificationToken,
-  model: DeviceIdentificationToken
+  target: gunbc.provisioning.install_target_disk.InstallTargetDisk,
+  serial: extdeps.storage.device_identification.DeviceIdentificationToken,
+  model: extdeps.storage.device_identification.DeviceIdentificationToken
 ) -> Bool {
-  let pin = install_target_disk_pin(disk: target)
+  let pin = gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: target)
   if installed_host_tokens_agree(left: serial, right: pin.serial) {
     match pin.model {
-      Absent => true
-      Present { value: authorized_model } => installed_host_tokens_agree(left: model, right: authorized_model)
+      std.optional.Absent => true
+      std.optional.Present { value: authorized_model } => installed_host_tokens_agree(left: model, right: authorized_model)
     }
   } else {
     false
   }
 }
 
-fn network_install_host_legs(subject: FleetHostFileSubject, context: FleetSshExecutionContext) -> InstalledHostRemoteLegs {
+fn network_install_host_legs(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> InstalledHostRemoteLegs {
   InstalledHostRemoteLegs {
     os_release: fn() { network_install_host_leg(subject: subject, context: context, argv: installed_host_os_release_argv()) }
     machine_id: fn() { network_install_host_leg(subject: subject, context: context, argv: installed_host_machine_id_argv()) }
@@ -544,22 +525,22 @@ fn network_install_host_legs(subject: FleetHostFileSubject, context: FleetSshExe
 }
 
 fn network_install_host_leg(
-  subject: FleetHostFileSubject, context: FleetSshExecutionContext, argv: List<String>
-) -> HostLeg {
-  host_leg_of_typed_argv(
-    outcome: run_fleet_host_leg(subject: subject, context: context, leg: LegElevated { command: argv })
+  subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, argv: std.types.List<String>
+) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.host_leg_of_typed_argv(
+    outcome: gunbc.runner.runner_host_file_converge.run_fleet_host_leg(subject: subject, context: context, leg: gunbc.runner.runner_host_file_converge.LegElevated { command: argv })
   )
 }
 
-fn network_install_host_readings_unauthorized(decided_at: EpochMs) -> NetworkInstallReadings {
-  NetworkInstallReadings {
-    client_class: ClientClassUnread { why: "the fetch side of the edge is a declared gap of this workflow, not a reading this port withholds" as NonEmptyStr }
+fn network_install_host_readings_unauthorized(decided_at: std.types.EpochMs) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
+  gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
+    client_class: gunbc.provisioning.network_install_receipt.ClientClassUnread { why: "the fetch side of the edge is a declared gap of this workflow, not a reading this port withholds" as std.types.NonEmptyStr }
     fetches: []
-    host: InstalledHostReading {
-      interface_macs: InterfaceMacsUnread { reason: "no target disk was authorized for this run, so the host was never asked for its interfaces" as NonEmptyStr }
-      root: InstalledRootUnread { why: "no target disk was authorized for this run, so the root filesystem has no disk to be checked against" as NonEmptyStr }
-      installer_record: InstallerRecordUnread { why: "no target disk was authorized, so the installer record has nothing to be read beside" as NonEmptyStr }
-      secure_boot: SecureBootUnobserved { reason: "this reader reads the installed host, not its controller" as NonEmptyStr }
+    host: gunbc.provisioning.network_install_receipt.InstalledHostReading {
+      interface_macs: gunbc.provisioning.network_install_receipt.InterfaceMacsUnread { reason: "no target disk was authorized for this run, so the host was never asked for its interfaces" as std.types.NonEmptyStr }
+      root: gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: "no target disk was authorized for this run, so the root filesystem has no disk to be checked against" as std.types.NonEmptyStr }
+      installer_record: gunbc.provisioning.network_install_receipt.InstallerRecordUnread { why: "no target disk was authorized, so the installer record has nothing to be read beside" as std.types.NonEmptyStr }
+      secure_boot: gunbc.secure_boot_observation.SecureBootUnobserved { reason: "this reader reads the installed host, not its controller" as std.types.NonEmptyStr }
       observed_at: decided_at
     }
   }

@@ -1,76 +1,46 @@
 module test.claim.ci.ci_budget_tree_witness
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.session_reservation_policy { session_reservation_bytes, ReservationBytes, ReservationBytesNotApplicable, ReservationBytesUnestablished }
-import gunbc.ci.ci_runner_placement { resolve_session_slice, HostOverheadResolution, HostOverheadResolved, HostOverheadUnresolved }
-import gunbc.ci.ci_runner_target { FleetSelfHosted, ci_runner_target_ram_speed_budget }
-import gunbc.ci.ci_budget_tree {
-  HostBudgetBytes, HostBudgetBytesDerived, HostBudgetBytesRefused,
-  HostBudgetTreeStanding, HostBudgetTreeDerived, HostBudgetTreeRefused,
-  srv1_budget_tree,
-  srv2_budget_tree,
-  srv3_budget_tree,
-  srv1_gha_runner_pool_budget,
-  srv1_dashboard_session_pool_budget,
-  srv1_ci_run_container_hard_cap,
-  srv1_fixed_overhead_bytes,
-  srv1_floor_memory_budget,
-  srv1_host_ram,
-  host_overhead_bytes,
-  host_allocatable_bytes,
-  host_ram_of,
-  host_budget_tree_at,
-  budget_tree_gha_runner_pool_node,
-  budget_tree_dashboard_session_pool_node,
-  witness_floor_budget_equals_selected_target_budget,
-}
-import product.budget_tree { BudgetNode, budget_child_named, node_conserves }
-import gunbc.ci.ci_fleet { srv1_offer, srv2_offer, srv3_offer, srv4_offer, supermicro_h11ssl_unit3_offer }
-import gunbc.ci.ci_floor_measurement { gunbc_ci_runner_cgroup_memory_cap, gunbc_ci_runner_slot_memory_max_live }
-import gunbc.fleet.fleet_host_budget { gunbc_per_runner_memory_cap }
-import std.measure { byte_size, byte_size_count }
-import std.algebra { string_contains }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn bytes_of(b: HostBudgetBytes) -> Int {
+fn bytes_of(b: gunbc.ci.ci_budget_tree.HostBudgetBytes) -> Int {
   match b {
-    HostBudgetBytesDerived { bytes: n } => byte_size_count(b: n)
-    HostBudgetBytesRefused { reason: _ } => 0 - 1
+    gunbc.ci.ci_budget_tree.HostBudgetBytesDerived { bytes: n } => std.measure.byte_size_count(b: n)
+    gunbc.ci.ci_budget_tree.HostBudgetBytesRefused { reason: _ } => 0 - 1
   }
 }
 
-fn overhead_of(r: HostOverheadResolution) -> Int {
+fn overhead_of(r: gunbc.ci.ci_runner_placement.HostOverheadResolution) -> Int {
   match r {
-    HostOverheadResolved { bytes: n } => byte_size_count(b: n)
-    HostOverheadUnresolved { reason: _ } => 0 - 1
+    gunbc.ci.ci_runner_placement.HostOverheadResolved { bytes: n } => std.measure.byte_size_count(b: n)
+    gunbc.ci.ci_runner_placement.HostOverheadUnresolved { reason: _ } => 0 - 1
   }
 }
 
-fn conserves(s: HostBudgetTreeStanding) -> Bool {
+fn conserves(s: gunbc.ci.ci_budget_tree.HostBudgetTreeStanding) -> Bool {
   match s {
-    HostBudgetTreeDerived { tree: t } => node_conserves(node: t)
-    HostBudgetTreeRefused { reason: _ } => false
+    gunbc.ci.ci_budget_tree.HostBudgetTreeDerived { tree: t } => product.budget_tree.node_conserves(node: t)
+    gunbc.ci.ci_budget_tree.HostBudgetTreeRefused { reason: _ } => false
   }
 }
 
-fn gha_pool_of(s: HostBudgetTreeStanding) -> Int {
+fn gha_pool_of(s: gunbc.ci.ci_budget_tree.HostBudgetTreeStanding) -> Int {
   match s {
-    HostBudgetTreeDerived { tree: t } => match budget_tree_gha_runner_pool_node(tree: t) {
-      BudgetChildFound { node: n } => byte_size_count(b: n.appropriation.ceiling)
+    gunbc.ci.ci_budget_tree.HostBudgetTreeDerived { tree: t } => match gunbc.ci.ci_budget_tree.budget_tree_gha_runner_pool_node(tree: t) {
+      BudgetChildFound { node: n } => std.measure.byte_size_count(b: n.appropriation.ceiling)
       BudgetChildMissing => 0 - 1
     }
-    HostBudgetTreeRefused { reason: _ } => 0 - 1
+    gunbc.ci.ci_budget_tree.HostBudgetTreeRefused { reason: _ } => 0 - 1
   }
 }
 
-fn has_child(s: HostBudgetTreeStanding, name: String) -> Bool {
+fn has_child(s: gunbc.ci.ci_budget_tree.HostBudgetTreeStanding, name: String) -> Bool {
   match s {
-    HostBudgetTreeDerived { tree: t } => match budget_child_named(node: t, name: name) {
+    gunbc.ci.ci_budget_tree.HostBudgetTreeDerived { tree: t } => match product.budget_tree.budget_child_named(node: t, name: name) {
       BudgetChildFound { node: _ } => true
       BudgetChildMissing => false
     }
-    HostBudgetTreeRefused { reason: _ } => false
+    gunbc.ci.ci_budget_tree.HostBudgetTreeRefused { reason: _ } => false
   }
 }
 
@@ -79,112 +49,121 @@ fn fitting_slice() -> Int {
 }
 
 fn oversized_slice() -> Int {
-  bytes_of(b: host_allocatable_bytes(offer: srv1_offer)) + 1
+  bytes_of(b: gunbc.ci.ci_budget_tree.host_allocatable_bytes(offer: gunbc.ci.ci_fleet.srv1_offer)) + 1
 }
 
 test fn witness_live_trees_conserve() -> Bool {
-  conserves(s: srv1_budget_tree)
-    && conserves(s: srv2_budget_tree)
-    && conserves(s: srv3_budget_tree)
+  conserves(s: gunbc.ci.ci_budget_tree.host_budget_tree(offer: gunbc.ci.ci_fleet.srv1_offer))
+    && conserves(s: gunbc.ci.ci_budget_tree.host_budget_tree(offer: gunbc.ci.ci_fleet.srv2_offer))
+    && conserves(s: gunbc.ci.ci_budget_tree.host_budget_tree(offer: gunbc.ci.ci_fleet.srv3_offer))
 }
 
 test fn witness_an_unestablished_overhead_refuses_the_tree_instead_of_charging_zero() -> Bool {
-  overhead_of(r: host_overhead_bytes(offer: supermicro_h11ssl_unit3_offer)) == 0 - 1
-    && bytes_of(b: host_allocatable_bytes(offer: supermicro_h11ssl_unit3_offer)) == 0 - 1
-    && (match host_budget_tree_at(name: "h11ssl-unit3", offer: supermicro_h11ssl_unit3_offer, session_slice: byte_size(0)) {
-      HostBudgetTreeRefused { reason: why } => string_contains(s: why, pattern: "host is not classified")
-      HostBudgetTreeDerived { tree: _ } => false
+  overhead_of(r: gunbc.ci.ci_budget_tree.host_overhead_bytes(offer: gunbc.ci.ci_fleet.supermicro_h11ssl_unit3_offer)) == 0 - 1
+    && bytes_of(b: gunbc.ci.ci_budget_tree.host_allocatable_bytes(offer: gunbc.ci.ci_fleet.supermicro_h11ssl_unit3_offer)) == 0 - 1
+    && (match gunbc.ci.ci_budget_tree.host_budget_tree_at(offer: gunbc.ci.ci_fleet.supermicro_h11ssl_unit3_offer, session_slice: std.measure.byte_size(0)) {
+      gunbc.ci.ci_budget_tree.HostBudgetTreeRefused { reason: why } => std.algebra.string_contains(s: why, pattern: "host is not classified")
+      gunbc.ci.ci_budget_tree.HostBudgetTreeDerived { tree: _ } => false
     })
-    && overhead_of(r: host_overhead_bytes(offer: srv2_offer)) == 68719476736
+    && overhead_of(r: gunbc.ci.ci_budget_tree.host_overhead_bytes(offer: gunbc.ci.ci_fleet.srv2_offer)) == 68719476736
 }
 
 test fn witness_live_is_fail_closed() -> Bool {
-  let alloc = bytes_of(b: host_allocatable_bytes(offer: srv1_offer))
-  let gha = bytes_of(b: srv1_gha_runner_pool_budget())
-  let sess = bytes_of(b: srv1_dashboard_session_pool_budget())
-  match session_reservation_bytes(host: srv1_offer.supply.physical.identity) {
-    ReservationBytes { bytes: b } =>
-      sess == byte_size_count(b: b) && gha == alloc - byte_size_count(b: b) && gha > 0
-    ReservationBytesNotApplicable => sess == 0 && gha == alloc
-    ReservationBytesUnestablished { cause: _ } => gha == 0 && sess == alloc && alloc >= 0
+  let alloc = bytes_of(b: gunbc.ci.ci_budget_tree.host_allocatable_bytes(offer: gunbc.ci.ci_fleet.srv1_offer))
+  let gha = bytes_of(b: gunbc.ci.ci_budget_tree.srv1_gha_runner_pool_budget())
+  let sess = bytes_of(b: gunbc.ci.ci_budget_tree.srv1_dashboard_session_pool_budget())
+  match gunbc.session_reservation_policy.session_reservation_bytes(host: gunbc.ci.ci_fleet.srv1_offer.supply.physical.identity) {
+    gunbc.session_reservation_policy.ReservationBytes { bytes: b } =>
+      sess == std.measure.byte_size_count(b: b) && gha == alloc - std.measure.byte_size_count(b: b) && gha > 0
+    gunbc.session_reservation_policy.ReservationBytesNotApplicable => sess == 0 && gha == alloc
+    gunbc.session_reservation_policy.ReservationBytesUnestablished { cause: _ } => gha == 0 && sess == alloc && alloc >= 0
   }
 }
 
 test fn witness_measured_fixture_derives_positive_runner_pool() -> Bool {
-  let tree = host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(fitting_slice()))
+  let tree = gunbc.ci.ci_budget_tree.host_budget_tree_at(offer: gunbc.ci.ci_fleet.srv1_offer, session_slice: std.measure.byte_size(fitting_slice()))
   let runner_pool = gha_pool_of(s: tree)
-  let expected = bytes_of(b: host_allocatable_bytes(offer: srv1_offer)) - fitting_slice()
+  let expected = bytes_of(b: gunbc.ci.ci_budget_tree.host_allocatable_bytes(offer: gunbc.ci.ci_fleet.srv1_offer)) - fitting_slice()
   conserves(s: tree) && runner_pool > 0 && runner_pool == expected
 }
 
 test fn witness_overcommit_fails_conservation() -> Bool {
-  let tree = host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(oversized_slice()))
+  let tree = gunbc.ci.ci_budget_tree.host_budget_tree_at(offer: gunbc.ci.ci_fleet.srv1_offer, session_slice: std.measure.byte_size(oversized_slice()))
   gha_pool_of(s: tree) == 0
     && (match tree {
-      HostBudgetTreeDerived { tree: t } => !node_conserves(node: t)
-      HostBudgetTreeRefused { reason: _ } => false
+      gunbc.ci.ci_budget_tree.HostBudgetTreeDerived { tree: t } => !product.budget_tree.node_conserves(node: t)
+      gunbc.ci.ci_budget_tree.HostBudgetTreeRefused { reason: _ } => false
     })
 }
 
 test fn witness_three_way_conservation_live() -> Bool {
-  let overhead = overhead_of(r: srv1_fixed_overhead_bytes())
-  let gha = bytes_of(b: srv1_gha_runner_pool_budget())
-  let dash = bytes_of(b: srv1_dashboard_session_pool_budget())
-  overhead >= 0 && gha >= 0 && dash >= 0 && overhead + gha + dash <= byte_size_count(b: srv1_host_ram())
+  let overhead = overhead_of(r: gunbc.ci.ci_budget_tree.srv1_fixed_overhead_bytes())
+  let gha = bytes_of(b: gunbc.ci.ci_budget_tree.srv1_gha_runner_pool_budget())
+  let dash = bytes_of(b: gunbc.ci.ci_budget_tree.srv1_dashboard_session_pool_budget())
+  overhead >= 0 && gha >= 0 && dash >= 0 && overhead + gha + dash <= std.measure.byte_size_count(b: gunbc.ci.ci_budget_tree.srv1_host_ram())
 }
 
 test fn witness_two_pools_present() -> Bool {
-  has_child(s: srv1_budget_tree, name: "gha_runner_pool") && has_child(s: srv1_budget_tree, name: "dashboard_session_pool")
+  has_child(s: gunbc.ci.ci_budget_tree.host_budget_tree(offer: gunbc.ci.ci_fleet.srv1_offer), name: "gha_runner_pool") && has_child(s: gunbc.ci.ci_budget_tree.host_budget_tree(offer: gunbc.ci.ci_fleet.srv1_offer), name: "dashboard_session_pool")
 }
 
 test fn witness_unknown_child_is_absent() -> Bool {
-  (match srv1_budget_tree {
-    HostBudgetTreeDerived { tree: t } => match budget_child_named(node: t, name: "__no_such_child__") {
+  (match gunbc.ci.ci_budget_tree.host_budget_tree(offer: gunbc.ci.ci_fleet.srv1_offer) {
+    gunbc.ci.ci_budget_tree.HostBudgetTreeDerived { tree: t } => match product.budget_tree.budget_child_named(node: t, name: "__no_such_child__") {
       BudgetChildFound { node: _ } => false
       BudgetChildMissing => true
     }
-    HostBudgetTreeRefused { reason: _ } => false
+    gunbc.ci.ci_budget_tree.HostBudgetTreeRefused { reason: _ } => false
   })
 }
 
 test fn witness_spawn_width_budget_within_per_runner_cap() -> Bool {
-  let fleet_budget = byte_size_count(b: ci_runner_target_ram_speed_budget(target: FleetSelfHosted))
-  byte_size_count(b: srv1_floor_memory_budget()) > 0
-    && fleet_budget <= byte_size_count(b: gunbc_ci_runner_slot_memory_max_live)
-    && fleet_budget <= byte_size_count(b: gunbc_per_runner_memory_cap)
-    && fleet_budget < byte_size_count(b: srv1_host_ram())
+  let fleet_budget = std.measure.byte_size_count(b: gunbc.ci.ci_runner_target.ci_runner_target_ram_speed_budget(target: gunbc.ci.ci_runner_target.FleetSelfHosted))
+  std.measure.byte_size_count(b: gunbc.ci.ci_budget_tree.srv1_floor_memory_budget()) > 0
+    && fleet_budget <= std.measure.byte_size_count(b: gunbc.ci.ci_floor_measurement.gunbc_ci_runner_slot_memory_max_live)
+    && fleet_budget <= std.measure.byte_size_count(b: gunbc.fleet.fleet_host_budget.gunbc_per_runner_memory_cap)
+    && fleet_budget < std.measure.byte_size_count(b: gunbc.ci.ci_budget_tree.srv1_host_ram())
 }
 
 test fn witness_hard_cap_is_runner_cgroup_cap() -> Bool {
-  byte_size_count(b: srv1_ci_run_container_hard_cap()) == byte_size_count(b: gunbc_ci_runner_cgroup_memory_cap)
+  std.measure.byte_size_count(b: gunbc.ci.ci_budget_tree.srv1_ci_run_container_hard_cap()) == std.measure.byte_size_count(b: gunbc.ci.ci_floor_measurement.gunbc_ci_runner_cgroup_memory_cap)
 }
 
 test fn witness_floor_budget_equals_selected_target_budget_holds() -> Bool {
-  witness_floor_budget_equals_selected_target_budget()
+  gunbc.ci.ci_budget_tree.witness_floor_budget_equals_selected_target_budget()
 }
 
 test fn witness_srv3_outbudgets_srv1_by_exactly_the_overhead_gap() -> Bool {
-  let s1 = host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(fitting_slice()))
-  let s3 = host_budget_tree_at(name: "srv3", offer: srv3_offer, session_slice: byte_size(fitting_slice()))
+  let s1 = gunbc.ci.ci_budget_tree.host_budget_tree_at(offer: gunbc.ci.ci_fleet.srv1_offer, session_slice: std.measure.byte_size(fitting_slice()))
+  let s3 = gunbc.ci.ci_budget_tree.host_budget_tree_at(offer: gunbc.ci.ci_fleet.srv3_offer, session_slice: std.measure.byte_size(fitting_slice()))
   let p1 = gha_pool_of(s: s1)
   let p3 = gha_pool_of(s: s3)
-  let gap = overhead_of(r: host_overhead_bytes(offer: srv1_offer)) - overhead_of(r: host_overhead_bytes(offer: srv3_offer))
-  let ram_gap = byte_size_count(b: host_ram_of(offer: srv3_offer)) - byte_size_count(b: host_ram_of(offer: srv1_offer))
+  let gap = overhead_of(r: gunbc.ci.ci_budget_tree.host_overhead_bytes(offer: gunbc.ci.ci_fleet.srv1_offer)) - overhead_of(r: gunbc.ci.ci_budget_tree.host_overhead_bytes(offer: gunbc.ci.ci_fleet.srv3_offer))
+  let ram_gap = std.measure.byte_size_count(b: gunbc.ci.ci_budget_tree.host_ram_of(offer: gunbc.ci.ci_fleet.srv3_offer)) - std.measure.byte_size_count(b: gunbc.ci.ci_budget_tree.host_ram_of(offer: gunbc.ci.ci_fleet.srv1_offer))
   p3 > p1 && p3 > 0 && (p3 - p1) == gap + ram_gap && gap > 0
 }
 
 test fn witness_srv2_pool_follows_srv1s_rule_from_its_own_overhead() -> Bool {
-  let p1 = gha_pool_of(s: host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(fitting_slice())))
-  let p2 = gha_pool_of(s: host_budget_tree_at(name: "srv2", offer: srv2_offer, session_slice: byte_size(fitting_slice())))
-  let ram_gap = byte_size_count(b: host_ram_of(offer: srv1_offer)) - byte_size_count(b: host_ram_of(offer: srv2_offer))
-  let overhead_gap = overhead_of(r: host_overhead_bytes(offer: srv2_offer)) - overhead_of(r: host_overhead_bytes(offer: srv1_offer))
+  let p1 = gha_pool_of(s: gunbc.ci.ci_budget_tree.host_budget_tree_at(offer: gunbc.ci.ci_fleet.srv1_offer, session_slice: std.measure.byte_size(fitting_slice())))
+  let p2 = gha_pool_of(s: gunbc.ci.ci_budget_tree.host_budget_tree_at(offer: gunbc.ci.ci_fleet.srv2_offer, session_slice: std.measure.byte_size(fitting_slice())))
+  let ram_gap = std.measure.byte_size_count(b: gunbc.ci.ci_budget_tree.host_ram_of(offer: gunbc.ci.ci_fleet.srv1_offer)) - std.measure.byte_size_count(b: gunbc.ci.ci_budget_tree.host_ram_of(offer: gunbc.ci.ci_fleet.srv2_offer))
+  let overhead_gap = overhead_of(r: gunbc.ci.ci_budget_tree.host_overhead_bytes(offer: gunbc.ci.ci_fleet.srv2_offer)) - overhead_of(r: gunbc.ci.ci_budget_tree.host_overhead_bytes(offer: gunbc.ci.ci_fleet.srv1_offer))
   p1 > 0 && p2 > 0 && (p1 - p2) == ram_gap + overhead_gap
 }
 
 test fn witness_managed_hosts_share_one_overhead_srv1_keeps_the_allowance_and_srv2_its_reservations() -> Bool {
-  let legacy1 = overhead_of(r: host_overhead_bytes(offer: srv1_offer))
-  let reserved2 = overhead_of(r: host_overhead_bytes(offer: srv2_offer))
-  let managed3 = overhead_of(r: host_overhead_bytes(offer: srv3_offer))
-  let managed4 = overhead_of(r: host_overhead_bytes(offer: srv4_offer))
+  let legacy1 = overhead_of(r: gunbc.ci.ci_budget_tree.host_overhead_bytes(offer: gunbc.ci.ci_fleet.srv1_offer))
+  let reserved2 = overhead_of(r: gunbc.ci.ci_budget_tree.host_overhead_bytes(offer: gunbc.ci.ci_fleet.srv2_offer))
+  let managed3 = overhead_of(r: gunbc.ci.ci_budget_tree.host_overhead_bytes(offer: gunbc.ci.ci_fleet.srv3_offer))
+  let managed4 = overhead_of(r: gunbc.ci.ci_budget_tree.host_overhead_bytes(offer: gunbc.ci.ci_fleet.srv4_offer))
   legacy1 == 17179869184 && reserved2 == 68719476736 && managed3 == managed4 && managed3 > 0 && legacy1 > managed3
+}
+
+test fn the_budget_root_names_the_machine_that_supplies_the_offer() -> Bool {
+  match gunbc.ci.ci_budget_tree.host_budget_tree(offer: gunbc.ci.ci_fleet.srv1_offer) {
+    gunbc.ci.ci_budget_tree.HostBudgetTreeRefused { reason: _ } => false
+    gunbc.ci.ci_budget_tree.HostBudgetTreeDerived { tree: t } =>
+      gunbc.ci.ci_fleet.srv1_offer.supply.physical.identity == gunbc.hostname_allocation.fleet_machine_srv1.fleet_slot
+        && t.name == (gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_srv1) as String)
+  }
 }

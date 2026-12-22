@@ -1,69 +1,42 @@
 module gunbc.roadmap.roadmap_event_log
 
-import std.types { String, Int, Bool, List, NonEmptyStr, brand, CommitSha, commit_sha_text_holds }
-import std.nat { Nat }
-import std.integer { nat_to_int }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.algebra { trim, zip_eq }
-import std.content_hash { content_hash_atom, fnv1a64_structural_hex_digest, serialize_content_hash, Fnv1a64 }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, JsonKeyValue, json_array, json_object, json_kv, json_string, serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
-import extdeps.units.iso8601_calendar { Iso8601CivilDate, iso8601_two_digits, iso8601_utc_instant_parts_are_valid }
-import gunbc.roadmap.roadmap_status { red_observation_holds, red_observation_validate, red_kind_parse, RedKind, RedKindOutcome, KindNamed, KindUnrecognized, RedObsBuilt, RedObsRefused, RedObservationCause, RedAtAbsent, GreenAtAbsent, RedAtMalformed, GreenAtMalformed, RedAtEqualsGreenAt, MainNamesBase, MainNamesRef, ProbeNoBase, ProbeNoRef, RedBaseMalformed, RedBaseEqualsRedAt, ProbeRefMalformed, RedObservation, RedObservedOnMain, RedProbe }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId, RoadmapAcceptanceEvent, RoadmapAcceptanceRevocationFacts, RoadmapAcceptanceReceipt,
-  roadmap_acceptance_line_of_receipt, roadmap_acceptance_line_of_revocation, roadmap_node_ids_contain,
-  RedControlEvidence, RedControlNotRun, RedControlExecuted, RedControlTreeUnrecorded,
-  HandbackEvidence, HandbackNotDelivered, HandbackDelivered,
-  AcceptanceRevocationDisposition, AcceptanceNodeReopensActiveFrontier, AcceptanceNodeRemainsSuperseded,
-  revocation_reopens_active_frontier, replay_acceptance_history, LeafPath,
-  ClaimGrain, Pathless, AtPath,
-}
-import gunbc.principal_projection {
-  PrincipalRef, principal_ref_label, principal_ref_parse_label, principal_ref_eq, fabric_workflow_principal,
-}
-import gunbc.roadmap.roadmap_submission { SubmissionReadiness, SubmissionReady, SubmissionBlocked, SubmissionNeedsContext }
-import gunbc.roadmap.roadmap_supervisor { SupervisorVerdict, VerdictContinue, VerdictSteer, VerdictPlanDefect, VerdictStuck }
-import gunbc.roadmap.roadmap_review_role {
-  CriterionStanding, CriterionApproved, CriterionChangesRequested, CriterionCannotJudge,
-  CriterionUndecodable, CriterionUnreadable, CriterionReviewerRunning,
-  CriterionReviewerExitedWithoutVerdict, CriterionReviewerSignaledWithoutVerdict,
-  CriterionReviewerUnobserved, CriterionAwaitingReviewer,
-}
 
 
 data roadmap_event_schema: String = "roadmap-event/v3"
 data roadmap_event_schema_v2: String = "roadmap-event/v2"
 data roadmap_event_schema_v1: String = "roadmap-event/v1"
+data roadmap_event_identity_member: String = "identity"
+data roadmap_event_name_member: String = "node"
+data roadmap_event_leaf_member: String = "leaf"
+data roadmap_event_leaf_name_member: String = "item"
+data roadmap_event_receipt_member: String = "receipt"
+data roadmap_event_prior_receipt_member: String = "exact_prior_receipt"
 
 type EventPrincipal
-  = EventPrincipalAuthenticated { ref: PrincipalRef }
-  | LegacyEmailPrincipal { email: NonEmptyStr, authentication_unestablished: Bool }
+  = EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef }
+  | LegacyEmailPrincipal { email: std.types.NonEmptyStr, authentication_unestablished: Bool }
 
 fn event_principal_is_fabric(p: EventPrincipal) -> Bool {
   match p {
-    EventPrincipalAuthenticated { ref } => principal_ref_eq(a: ref, b: fabric_workflow_principal)
+    EventPrincipalAuthenticated { ref } => gunbc.principal_projection.principal_ref_eq(a: ref, b: gunbc.principal_projection.fabric_workflow_principal)
     LegacyEmailPrincipal { email: _, authentication_unestablished: _ } => false
   }
 }
 
 fn event_principal_label(p: EventPrincipal) -> String {
   match p {
-    EventPrincipalAuthenticated { ref } => principal_ref_label(p: ref)
+    EventPrincipalAuthenticated { ref } => gunbc.principal_projection.principal_ref_label(p: ref)
     LegacyEmailPrincipal { email, authentication_unestablished: _ } => email as String
   }
 }
 
-fn event_principal_authenticated(ref: PrincipalRef) -> EventPrincipal {
+fn event_principal_authenticated(ref: gunbc.principal_projection.PrincipalRef) -> EventPrincipal {
   EventPrincipalAuthenticated { ref: ref }
 }
 
-fn event_principal_decode(schema: String, s: NonEmptyStr) -> EventPrincipal? {
+fn event_principal_decode(schema: String, s: std.types.NonEmptyStr) -> EventPrincipal? {
   if schema == roadmap_event_schema {
-    match principal_ref_parse_label(s: s as String) {
+    match gunbc.principal_projection.principal_ref_parse_label(s: s as String) {
       Present { value: ref } => Present { value: EventPrincipalAuthenticated { ref: ref } }
       Absent => none
     }
@@ -72,29 +45,29 @@ fn event_principal_decode(schema: String, s: NonEmptyStr) -> EventPrincipal? {
   }
 }
 
-type RoadmapEventId = NonEmptyStr where brand("RoadmapEventId")
+type RoadmapEventId = std.types.NonEmptyStr where brand("RoadmapEventId")
 
 type RoadmapEventKind
-  = Claimed { assignee: EventPrincipal, return_to: EventPrincipal, grain: ClaimGrain }
+  = Claimed { assignee: EventPrincipal, return_to: EventPrincipal, grain: gunbc.roadmap.roadmap_model.ClaimGrain }
   | Released
-  | Progress { note: NonEmptyStr }
-  | Blocked { reason: NonEmptyStr }
-  | HandedBack { reason: NonEmptyStr }
-  | Retired { reason: NonEmptyStr }
-  | AcceptanceRecordedEvent { receipt: RoadmapAcceptanceReceipt, evidence: AcceptancePrEvidence }
-  | AcceptanceRevokedEvent { receipt: RoadmapAcceptanceReceipt, disposition: AcceptanceRevocationDisposition, revoked_by: NonEmptyStr, revoked_on: NonEmptyStr, reason: NonEmptyStr }
-  | ReceiptReferenced { obligation: NonEmptyStr, address: NonEmptyStr, verdict: NonEmptyStr }
-  | RedTreeRecorded { observation: RedObservation }
+  | Progress { note: std.types.NonEmptyStr }
+  | Blocked { reason: std.types.NonEmptyStr }
+  | HandedBack { reason: std.types.NonEmptyStr }
+  | Retired { reason: std.types.NonEmptyStr }
+  | AcceptanceRecordedEvent { receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, evidence: AcceptancePrEvidence }
+  | AcceptanceRevokedEvent { receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceRevocationDisposition, revoked_by: std.types.NonEmptyStr, revoked_on: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | ReceiptReferenced { obligation: std.types.NonEmptyStr, address: std.types.NonEmptyStr, verdict: std.types.NonEmptyStr }
+  | RedTreeRecorded { observation: gunbc.roadmap.roadmap_status.RedObservation }
   | PullRequestMergedEvent { merge: PullRequestMergeEvidence }
-  | CommentCreated { comment: NonEmptyStr, body: NonEmptyStr, visibility: NonEmptyStr, parent_comment: NonEmptyStr? }
-  | CommentEdited { comment: NonEmptyStr, body: NonEmptyStr }
-  | CommentDeleted { comment: NonEmptyStr }
-  | ResultReturned { attempt: NonEmptyStr, claim: RoadmapEventId, outcome: AttemptResultOutcome }
+  | CommentCreated { comment: std.types.NonEmptyStr, body: std.types.NonEmptyStr, visibility: std.types.NonEmptyStr, parent_comment: std.types.NonEmptyStr? }
+  | CommentEdited { comment: std.types.NonEmptyStr, body: std.types.NonEmptyStr }
+  | CommentDeleted { comment: std.types.NonEmptyStr }
+  | ResultReturned { attempt: std.types.NonEmptyStr, claim: RoadmapEventId, outcome: AttemptResultOutcome }
 
 type AttemptResultOutcome
-  = ResultPublished { pr: NonEmptyStr, head: NonEmptyStr }
-  | ResultVerificationFailed { head: NonEmptyStr, cause: NonEmptyStr }
-  | ResultHandedBack { reason: NonEmptyStr }
+  = ResultPublished { pr: std.types.NonEmptyStr, head: std.types.NonEmptyStr }
+  | ResultVerificationFailed { head: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | ResultHandedBack { reason: std.types.NonEmptyStr }
 
 fn attempt_result_outcome_word(o: AttemptResultOutcome) -> String {
   match o {
@@ -104,17 +77,17 @@ fn attempt_result_outcome_word(o: AttemptResultOutcome) -> String {
   }
 }
 
-fn attempt_result_outcome_members(o: AttemptResultOutcome) -> List<JsonKeyValue> {
+fn attempt_result_outcome_members(o: AttemptResultOutcome) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match o {
     ResultPublished { pr, head } => [
-      json_kv(key: "pr", value: json_string(s: pr as String)),
-      json_kv(key: "head", value: json_string(s: head as String)),
+      extdeps.languages.json.emit.json_kv(key: "pr", value: extdeps.languages.json.emit.json_string(s: pr as String)),
+      extdeps.languages.json.emit.json_kv(key: "head", value: extdeps.languages.json.emit.json_string(s: head as String)),
     ]
     ResultVerificationFailed { head, cause } => [
-      json_kv(key: "head", value: json_string(s: head as String)),
-      json_kv(key: "cause", value: json_string(s: cause as String)),
+      extdeps.languages.json.emit.json_kv(key: "head", value: extdeps.languages.json.emit.json_string(s: head as String)),
+      extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: cause as String)),
     ]
-    ResultHandedBack { reason } => [json_kv(key: "reason", value: json_string(s: reason as String))]
+    ResultHandedBack { reason } => [extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason as String))]
   }
 }
 
@@ -127,7 +100,7 @@ fn attempt_result_outcome_text(o: AttemptResultOutcome) -> String {
 }
 
 type RoadmapEvent {
-  node: RoadmapNodeId
+  identity: gunbc.planning.piece.MintedIdentity
   author: EventPrincipal
   parent: RoadmapEventId?
   kind: RoadmapEventKind
@@ -159,74 +132,74 @@ fn roadmap_event_kind_word(k: RoadmapEventKind) -> String {
   }
 }
 
-fn roadmap_event_kind_members_for(k: RoadmapEventKind, schema: String) -> List<JsonKeyValue> {
+fn roadmap_event_kind_members_for(k: RoadmapEventKind, schema: String) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match k {
     Claimed { assignee, return_to, grain } =>
       if schema == roadmap_event_schema_v1 { [] } else {
         concat([
-          json_kv(key: "assignee", value: json_string(s: event_principal_label(p: assignee))),
-          json_kv(key: "return_to", value: json_string(s: event_principal_label(p: return_to))),
+          extdeps.languages.json.emit.json_kv(key: "assignee", value: extdeps.languages.json.emit.json_string(s: event_principal_label(p: assignee))),
+          extdeps.languages.json.emit.json_kv(key: "return_to", value: extdeps.languages.json.emit.json_string(s: event_principal_label(p: return_to))),
         ], roadmap_claim_grain_members(grain: grain))
       }
     Released => []
-    Progress { note } => [json_kv(key: "note", value: json_string(s: note as String))]
-    Blocked { reason } => [json_kv(key: "reason", value: json_string(s: reason as String))]
-    HandedBack { reason } => [json_kv(key: "reason", value: json_string(s: reason as String))]
-    Retired { reason } => [json_kv(key: "reason", value: json_string(s: reason as String))]
+    Progress { note } => [extdeps.languages.json.emit.json_kv(key: "note", value: extdeps.languages.json.emit.json_string(s: note as String))]
+    Blocked { reason } => [extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason as String))]
+    HandedBack { reason } => [extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason as String))]
+    Retired { reason } => [extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason as String))]
     RedTreeRecorded { observation } => red_observation_members(o: observation)
     PullRequestMergedEvent { merge } => roadmap_pull_request_merge_evidence_members(merge: merge)
     ReceiptReferenced { obligation, address, verdict } => [
-      json_kv(key: "obligation", value: json_string(s: obligation as String)),
-      json_kv(key: "address", value: json_string(s: address as String)),
-      json_kv(key: "verdict", value: json_string(s: verdict as String)),
+      extdeps.languages.json.emit.json_kv(key: "obligation", value: extdeps.languages.json.emit.json_string(s: obligation as String)),
+      extdeps.languages.json.emit.json_kv(key: "address", value: extdeps.languages.json.emit.json_string(s: address as String)),
+      extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: verdict as String)),
     ]
     CommentCreated { comment, body, visibility, parent_comment } =>
       if schema == roadmap_event_schema_v2 { [
-        json_kv(key: "key", value: json_string(s: comment as String)),
-        json_kv(key: "body", value: json_string(s: body as String)),
-        json_kv(key: "visibility", value: json_string(s: visibility as String)),
+        extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: comment as String)),
+        extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.json_string(s: body as String)),
+        extdeps.languages.json.emit.json_kv(key: "visibility", value: extdeps.languages.json.emit.json_string(s: visibility as String)),
       ] } else { [
-        json_kv(key: "comment", value: json_string(s: comment as String)),
-        json_kv(key: "body", value: json_string(s: body as String)),
-        json_kv(key: "visibility", value: json_string(s: visibility as String)),
-        json_kv(key: "parent_comment", value: json_string(s: match parent_comment { Present { value: p } => p as String  Absent => "" })),
+        extdeps.languages.json.emit.json_kv(key: "comment", value: extdeps.languages.json.emit.json_string(s: comment as String)),
+        extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.json_string(s: body as String)),
+        extdeps.languages.json.emit.json_kv(key: "visibility", value: extdeps.languages.json.emit.json_string(s: visibility as String)),
+        extdeps.languages.json.emit.json_kv(key: "parent_comment", value: extdeps.languages.json.emit.json_string(s: match parent_comment { Present { value: p } => p as String  Absent => "" })),
       ] }
     CommentEdited { comment, body } =>
       if schema == roadmap_event_schema_v2 { [
-        json_kv(key: "key", value: json_string(s: comment as String)),
-        json_kv(key: "body", value: json_string(s: body as String)),
+        extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: comment as String)),
+        extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.json_string(s: body as String)),
       ] } else { [
-        json_kv(key: "comment", value: json_string(s: comment as String)),
-        json_kv(key: "body", value: json_string(s: body as String)),
+        extdeps.languages.json.emit.json_kv(key: "comment", value: extdeps.languages.json.emit.json_string(s: comment as String)),
+        extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.json_string(s: body as String)),
       ] }
     CommentDeleted { comment } =>
       if schema == roadmap_event_schema_v2 { [
-        json_kv(key: "key", value: json_string(s: comment as String)),
+        extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: comment as String)),
       ] } else { [
-        json_kv(key: "comment", value: json_string(s: comment as String)),
+        extdeps.languages.json.emit.json_kv(key: "comment", value: extdeps.languages.json.emit.json_string(s: comment as String)),
       ] }
     ResultReturned { attempt, claim, outcome } => concat([
-      json_kv(key: "attempt", value: json_string(s: attempt as String)),
-      json_kv(key: "claim", value: json_string(s: claim as String)),
-      json_kv(key: "outcome", value: json_string(s: attempt_result_outcome_word(o: outcome))),
+      extdeps.languages.json.emit.json_kv(key: "attempt", value: extdeps.languages.json.emit.json_string(s: attempt as String)),
+      extdeps.languages.json.emit.json_kv(key: "claim", value: extdeps.languages.json.emit.json_string(s: claim as String)),
+      extdeps.languages.json.emit.json_kv(key: "outcome", value: extdeps.languages.json.emit.json_string(s: attempt_result_outcome_word(o: outcome))),
     ], attempt_result_outcome_members(o: outcome))
     AcceptanceRecordedEvent { receipt, evidence } =>
       if schema == roadmap_event_schema {
-        concat([json_kv(key: "receipt", value: json_object(members: roadmap_acceptance_receipt_members(r: receipt)))],
+        concat([extdeps.languages.json.emit.json_kv(key: roadmap_event_receipt_member, value: extdeps.languages.json.emit.json_object(members: roadmap_acceptance_receipt_members(r: receipt)))],
           roadmap_acceptance_pr_evidence_members(evidence: evidence)) } else { [] }
     AcceptanceRevokedEvent { receipt, disposition, revoked_by, revoked_on, reason } =>
       if schema == roadmap_event_schema { [
-        json_kv(key: "exact_prior_receipt", value: json_object(members: roadmap_acceptance_receipt_members(r: receipt))),
-        json_kv(key: "disposition", value: json_object(members: [
-          json_kv(key: "variant", value: json_string(s: roadmap_acceptance_revocation_disposition_word(d: disposition)))])),
-        json_kv(key: "revoked_by", value: json_string(s: revoked_by)),
-        json_kv(key: "revoked_on", value: json_string(s: revoked_on)),
-        json_kv(key: "reason", value: json_string(s: reason)),
+        extdeps.languages.json.emit.json_kv(key: roadmap_event_prior_receipt_member, value: extdeps.languages.json.emit.json_object(members: roadmap_acceptance_receipt_members(r: receipt))),
+        extdeps.languages.json.emit.json_kv(key: "disposition", value: extdeps.languages.json.emit.json_object(members: [
+          extdeps.languages.json.emit.json_kv(key: "variant", value: extdeps.languages.json.emit.json_string(s: roadmap_acceptance_revocation_disposition_word(d: disposition)))])),
+        extdeps.languages.json.emit.json_kv(key: "revoked_by", value: extdeps.languages.json.emit.json_string(s: revoked_by)),
+        extdeps.languages.json.emit.json_kv(key: "revoked_on", value: extdeps.languages.json.emit.json_string(s: revoked_on)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ] } else { [] }
   }
 }
 
-fn roadmap_acceptance_day(text: String) -> Iso8601CivilDate? {
+fn roadmap_acceptance_day(text: String) -> extdeps.units.iso8601_calendar.Iso8601CivilDate? {
   if string_length(s: text) != 10 { none }
   else if substring(s: text, start: 4, end: 5) != "-" || substring(s: text, start: 7, end: 8) != "-" { none }
   else {
@@ -238,14 +211,14 @@ fn roadmap_acceptance_day(text: String) -> Iso8601CivilDate? {
           match parse_int(s: substring(s: text, start: 5, end: 7)) {
             Absent => none
             Present { value: month } =>
-              if iso8601_two_digits(n: month) != substring(s: text, start: 5, end: 7) { none }
+              if extdeps.units.iso8601_calendar.iso8601_two_digits(n: month) != substring(s: text, start: 5, end: 7) { none }
               else {
                 match parse_int(s: substring(s: text, start: 8, end: 10)) {
                   Absent => none
                   Present { value: day } =>
-                    if iso8601_two_digits(n: day) != substring(s: text, start: 8, end: 10) { none }
-                    else if !iso8601_utc_instant_parts_are_valid(year: year, month: month, day: day, hour: 0, minute: 0, second: 0) { none }
-                    else { Present { value: Iso8601CivilDate { year: year, month: month, day: day } } }
+                    if extdeps.units.iso8601_calendar.iso8601_two_digits(n: day) != substring(s: text, start: 8, end: 10) { none }
+                    else if !extdeps.units.iso8601_calendar.iso8601_utc_instant_parts_are_valid(year: year, month: month, day: day, hour: 0, minute: 0, second: 0) { none }
+                    else { Present { value: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: year, month: month, day: day } } }
                 }
               }
           }
@@ -257,41 +230,41 @@ fn roadmap_acceptance_day(text: String) -> Iso8601CivilDate? {
 
 type OptionalMemberRead
   = OptionalMemberAbsent
-  | OptionalMemberPresent { value: NonEmptyStr }
+  | OptionalMemberPresent { value: std.types.NonEmptyStr }
   | OptionalMemberRefused
 
-fn event_member_optional_nonempty(doc: JsonValue, key: String) -> OptionalMemberRead {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberAbsent => OptionalMemberAbsent
-    JsonMemberFound { value: JsonString { value: s } } =>
-      if s == "" { OptionalMemberRefused } else { OptionalMemberPresent { value: s as NonEmptyStr } }
-    JsonMemberFound { value: _ } => OptionalMemberRefused
-    JsonMemberDuplicated { count: _ } => OptionalMemberRefused
-    JsonMemberNotAnObject => OptionalMemberRefused
+fn event_member_optional_nonempty(doc: extdeps.languages.json.emit.JsonValue, key: String) -> OptionalMemberRead {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberAbsent => OptionalMemberAbsent
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } =>
+      if s == "" { OptionalMemberRefused } else { OptionalMemberPresent { value: s as std.types.NonEmptyStr } }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => OptionalMemberRefused
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => OptionalMemberRefused
+    extdeps.languages.json.parse.JsonMemberNotAnObject => OptionalMemberRefused
   }
 }
 
 type AcceptancePrEvidence
   = NoPullRequest
-  | AcceptedOnPullRequestHead { pr_url: NonEmptyStr, head_sha: NonEmptyStr }
-  | EarnedByPullRequest { pr_url: NonEmptyStr, merged_at: NonEmptyStr, head_sha: NonEmptyStr }
+  | AcceptedOnPullRequestHead { pr_url: std.types.NonEmptyStr, head_sha: std.types.NonEmptyStr }
+  | EarnedByPullRequest { pr_url: std.types.NonEmptyStr, merged_at: std.types.NonEmptyStr, head_sha: std.types.NonEmptyStr }
 
-fn roadmap_acceptance_pr_evidence_members(evidence: AcceptancePrEvidence) -> List<JsonKeyValue> {
+fn roadmap_acceptance_pr_evidence_members(evidence: AcceptancePrEvidence) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match evidence {
-    NoPullRequest => [] as List<JsonKeyValue>
+    NoPullRequest => [] as std.types.List<extdeps.languages.json.emit.JsonKeyValue>
     AcceptedOnPullRequestHead { pr_url, head_sha } => [
-      json_kv(key: "pr_url", value: json_string(s: pr_url)),
-      json_kv(key: "head_sha", value: json_string(s: head_sha)),
+      extdeps.languages.json.emit.json_kv(key: "pr_url", value: extdeps.languages.json.emit.json_string(s: pr_url)),
+      extdeps.languages.json.emit.json_kv(key: "head_sha", value: extdeps.languages.json.emit.json_string(s: head_sha)),
     ]
     EarnedByPullRequest { pr_url, merged_at, head_sha } => [
-      json_kv(key: "pr_url", value: json_string(s: pr_url)),
-      json_kv(key: "merged_at", value: json_string(s: merged_at)),
-      json_kv(key: "head_sha", value: json_string(s: head_sha)),
+      extdeps.languages.json.emit.json_kv(key: "pr_url", value: extdeps.languages.json.emit.json_string(s: pr_url)),
+      extdeps.languages.json.emit.json_kv(key: "merged_at", value: extdeps.languages.json.emit.json_string(s: merged_at)),
+      extdeps.languages.json.emit.json_kv(key: "head_sha", value: extdeps.languages.json.emit.json_string(s: head_sha)),
     ]
   }
 }
 
-fn roadmap_acceptance_pr_evidence_decode(doc: JsonValue) -> AcceptancePrEvidence? {
+fn roadmap_acceptance_pr_evidence_decode(doc: extdeps.languages.json.emit.JsonValue) -> AcceptancePrEvidence? {
   let url = event_member_optional_nonempty(doc: doc, key: "pr_url")
   let at = event_member_optional_nonempty(doc: doc, key: "merged_at")
   let sha = event_member_optional_nonempty(doc: doc, key: "head_sha")
@@ -321,13 +294,13 @@ fn roadmap_acceptance_pr_evidence_decode(doc: JsonValue) -> AcceptancePrEvidence
 }
 
 fn roadmap_acceptance_pr_evidence_from_args(url: String, sha: String) -> AcceptancePrEvidence? {
-  let url_seen = trim(s: url)
-  let sha_seen = trim(s: sha)
+  let url_seen = std.algebra.trim(s: url)
+  let sha_seen = std.algebra.trim(s: sha)
   let filled = count(filter([url_seen, sha_seen], v => v != ""))
   if filled == 2 {
-    if !commit_sha_text_holds(head: sha_seen) { Absent }
+    if !std.types.commit_sha_text_holds(head: sha_seen) { Absent }
     else { Present { value: AcceptedOnPullRequestHead {
-      pr_url: url_seen as NonEmptyStr, head_sha: sha_seen as NonEmptyStr } } }
+      pr_url: url_seen as std.types.NonEmptyStr, head_sha: sha_seen as std.types.NonEmptyStr } } }
   }
   else if filled == 0 { Present { value: NoPullRequest } }
   else { Absent }
@@ -358,35 +331,35 @@ fn roadmap_acceptance_pr_evidence_head_sha(evidence: AcceptancePrEvidence) -> St
 }
 
 type PullRequestMergeEvidence {
-  pr_url: NonEmptyStr
-  head_sha: NonEmptyStr
-  merged_at: NonEmptyStr
-  merge_sha: NonEmptyStr
+  pr_url: std.types.NonEmptyStr
+  head_sha: std.types.NonEmptyStr
+  merged_at: std.types.NonEmptyStr
+  merge_sha: std.types.NonEmptyStr
 }
 
-fn roadmap_pull_request_merge_evidence_members(merge: PullRequestMergeEvidence) -> List<JsonKeyValue> {
+fn roadmap_pull_request_merge_evidence_members(merge: PullRequestMergeEvidence) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   [
-    json_kv(key: "pr_url", value: json_string(s: merge.pr_url)),
-    json_kv(key: "head_sha", value: json_string(s: merge.head_sha)),
-    json_kv(key: "merged_at", value: json_string(s: merge.merged_at)),
-    json_kv(key: "merge_sha", value: json_string(s: merge.merge_sha)),
+    extdeps.languages.json.emit.json_kv(key: "pr_url", value: extdeps.languages.json.emit.json_string(s: merge.pr_url)),
+    extdeps.languages.json.emit.json_kv(key: "head_sha", value: extdeps.languages.json.emit.json_string(s: merge.head_sha)),
+    extdeps.languages.json.emit.json_kv(key: "merged_at", value: extdeps.languages.json.emit.json_string(s: merge.merged_at)),
+    extdeps.languages.json.emit.json_kv(key: "merge_sha", value: extdeps.languages.json.emit.json_string(s: merge.merge_sha)),
   ]
 }
 
-fn roadmap_pull_request_merge_evidence_decode(doc: JsonValue) -> PullRequestMergeEvidence? {
+fn roadmap_pull_request_merge_evidence_decode(doc: extdeps.languages.json.emit.JsonValue) -> PullRequestMergeEvidence? {
   match event_member_nonempty(doc: doc, key: "pr_url") {
     Absent => none
     Present { value: url } => match event_member_nonempty(doc: doc, key: "head_sha") {
       Absent => none
       Present { value: head } =>
-        if !commit_sha_text_holds(head: head as String) { none }
+        if !std.types.commit_sha_text_holds(head: head as String) { none }
         else {
           match event_member_nonempty(doc: doc, key: "merged_at") {
             Absent => none
             Present { value: at } => match event_member_nonempty(doc: doc, key: "merge_sha") {
               Absent => none
               Present { value: msha } =>
-                if !commit_sha_text_holds(head: msha as String) { none }
+                if !std.types.commit_sha_text_holds(head: msha as String) { none }
                 else { Present { value: PullRequestMergeEvidence {
                   pr_url: url, head_sha: head, merged_at: at, merge_sha: msha } } }
             }
@@ -397,45 +370,45 @@ fn roadmap_pull_request_merge_evidence_decode(doc: JsonValue) -> PullRequestMerg
 }
 
 fn roadmap_pull_request_merge_evidence_holds(merge: PullRequestMergeEvidence) -> Bool {
-  commit_sha_text_holds(head: merge.head_sha as String) && commit_sha_text_holds(head: merge.merge_sha as String)
+  std.types.commit_sha_text_holds(head: merge.head_sha as String) && std.types.commit_sha_text_holds(head: merge.merge_sha as String)
 }
 
 fn roadmap_pull_request_merge_evidence_from_args(
   url: String, head: String, at: String, merge_sha: String,
 ) -> Optional<PullRequestMergeEvidence> {
-  let url_seen = trim(s: url)
-  let head_seen = trim(s: head)
-  let at_seen = trim(s: at)
-  let merge_seen = trim(s: merge_sha)
+  let url_seen = std.algebra.trim(s: url)
+  let head_seen = std.algebra.trim(s: head)
+  let at_seen = std.algebra.trim(s: at)
+  let merge_seen = std.algebra.trim(s: merge_sha)
   let blank = count(filter([url_seen, head_seen, at_seen, merge_seen], v => v == ""))
   if blank > 0 { Absent }
-  else if !commit_sha_text_holds(head: head_seen) { Absent }
-  else if !commit_sha_text_holds(head: merge_seen) { Absent }
+  else if !std.types.commit_sha_text_holds(head: head_seen) { Absent }
+  else if !std.types.commit_sha_text_holds(head: merge_seen) { Absent }
   else {
     Present { value: PullRequestMergeEvidence {
-      pr_url: url_seen as NonEmptyStr, head_sha: head_seen as NonEmptyStr,
-      merged_at: at_seen as NonEmptyStr, merge_sha: merge_seen as NonEmptyStr } }
+      pr_url: url_seen as std.types.NonEmptyStr, head_sha: head_seen as std.types.NonEmptyStr,
+      merged_at: at_seen as std.types.NonEmptyStr, merge_sha: merge_seen as std.types.NonEmptyStr } }
   }
 }
 
 type PullRequestMergeAdmission
   = MergeAdmitted
-  | MergeRefused { rule: NonEmptyStr, detail: NonEmptyStr }
+  | MergeRefused { rule: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
 
 fn roadmap_pull_request_merge_admission(
-  envs: List<RoadmapEventEnvelope>, merge: PullRequestMergeEvidence,
+  envs: std.types.List<RoadmapEventEnvelope>, merge: PullRequestMergeEvidence,
 ) -> PullRequestMergeAdmission {
   if !roadmap_pull_request_merge_evidence_holds(merge: merge) {
-    MergeRefused { rule: "malformed-merge-evidence" as NonEmptyStr, detail: "a merge event names a pull request, the head that merged, the time it merged and the merge sha, and both shas are 40 hex digits" as NonEmptyStr }
+    MergeRefused { rule: "malformed-merge-evidence" as std.types.NonEmptyStr, detail: "a merge event names a pull request, the head that merged, the time it merged and the merge sha, and both shas are 40 hex digits" as std.types.NonEmptyStr }
   }
   else if roadmap_node_standing_key(s: roadmap_node_standing(envs: envs)) != "accepted" {
-    MergeRefused { rule: "no-live-acceptance" as NonEmptyStr, detail: "this node has no live acceptance to merge: the acceptance is recorded first, on the head that was accepted, and a merge event appends to it" as NonEmptyStr }
+    MergeRefused { rule: "no-live-acceptance" as std.types.NonEmptyStr, detail: "this node has no live acceptance to merge: the acceptance is recorded first, on the head that was accepted, and a merge event appends to it" as std.types.NonEmptyStr }
   }
   else {
     match roadmap_live_acceptance_evidence(envs: envs) {
-      Absent => MergeRefused { rule: "no-live-acceptance" as NonEmptyStr, detail: "this node's standing says accepted but its history states no acceptance event to merge against" as NonEmptyStr }
+      Absent => MergeRefused { rule: "no-live-acceptance" as std.types.NonEmptyStr, detail: "this node's standing says accepted but its history states no acceptance event to merge against" as std.types.NonEmptyStr }
       Present { value: evidence } => match evidence {
-        NoPullRequest => MergeRefused { rule: "no-accepted-thread" as NonEmptyStr, detail: "the acceptance on this node names no pull request, so there is no thread whose merge can be recorded" as NonEmptyStr }
+        NoPullRequest => MergeRefused { rule: "no-accepted-thread" as std.types.NonEmptyStr, detail: "the acceptance on this node names no pull request, so there is no thread whose merge can be recorded" as std.types.NonEmptyStr }
         AcceptedOnPullRequestHead { pr_url, head_sha } =>
           roadmap_merge_against_accepted_head(merge: merge, accepted_url: pr_url as String, accepted_head: head_sha as String, envs: envs)
         EarnedByPullRequest { pr_url, merged_at: _, head_sha } =>
@@ -446,36 +419,36 @@ fn roadmap_pull_request_merge_admission(
 }
 
 fn roadmap_merge_against_accepted_head(
-  merge: PullRequestMergeEvidence, accepted_url: String, accepted_head: String, envs: List<RoadmapEventEnvelope>,
+  merge: PullRequestMergeEvidence, accepted_url: String, accepted_head: String, envs: std.types.List<RoadmapEventEnvelope>,
 ) -> PullRequestMergeAdmission {
   if (merge.pr_url as String) != accepted_url {
-    MergeRefused { rule: "thread-mismatch" as NonEmptyStr, detail: join([
+    MergeRefused { rule: "thread-mismatch" as std.types.NonEmptyStr, detail: join([
       "the acceptance on this node was earned on ", accepted_url,
-      ", not on ", merge.pr_url as String, " — a merge event names the thread the acceptance names"], "") as NonEmptyStr }
+      ", not on ", merge.pr_url as String, " — a merge event names the thread the acceptance names"], "") as std.types.NonEmptyStr }
   }
   else if (merge.head_sha as String) != accepted_head {
-    MergeRefused { rule: "head-not-accepted" as NonEmptyStr, detail: join([
+    MergeRefused { rule: "head-not-accepted" as std.types.NonEmptyStr, detail: join([
       "the head that merged (", merge.head_sha as String, ") is not the head this node's acceptance accepted (",
-      accepted_head, ") — a new head needs a new acceptance, recorded before the merge it gates"], "") as NonEmptyStr }
+      accepted_head, ") — a new head needs a new acceptance, recorded before the merge it gates"], "") as std.types.NonEmptyStr }
   }
   else if roadmap_node_merge_landed_for(envs: envs, pr_url: accepted_url, head_sha: accepted_head) {
-    MergeRefused { rule: "already-merged" as NonEmptyStr, detail: join([
+    MergeRefused { rule: "already-merged" as std.types.NonEmptyStr, detail: join([
       "the live acceptance (", accepted_url, " @ ", accepted_head,
       ") already carries its merge event, and a merge lands once — an append-only log does not re-merge a head. ",
-      "A merge of a DIFFERENT head does not block this one: only this head's own merge is a duplicate"], "") as NonEmptyStr }
+      "A merge of a DIFFERENT head does not block this one: only this head's own merge is a duplicate"], "") as std.types.NonEmptyStr }
   }
   else { MergeAdmitted }
 }
 
 fn roadmap_live_acceptance_evidence(
-  envs: List<RoadmapEventEnvelope>,
+  envs: std.types.List<RoadmapEventEnvelope>,
 ) -> Optional<AcceptancePrEvidence> {
-  roadmap_live_acceptance_evidence_step(envs: envs, acc: [] as List<AcceptancePrEvidence>).first()
+  roadmap_live_acceptance_evidence_step(envs: envs, acc: [] as std.types.List<AcceptancePrEvidence>).first()
 }
 
 fn roadmap_live_acceptance_evidence_step(
-  envs: List<RoadmapEventEnvelope>, acc: List<AcceptancePrEvidence>,
-) -> List<AcceptancePrEvidence> {
+  envs: std.types.List<RoadmapEventEnvelope>, acc: std.types.List<AcceptancePrEvidence>,
+) -> std.types.List<AcceptancePrEvidence> {
   match envs.first() {
     Absent => acc
     Present { value: env } => match env.event.kind {
@@ -486,13 +459,13 @@ fn roadmap_live_acceptance_evidence_step(
   }
 }
 
-fn roadmap_node_merge_event(envs: List<RoadmapEventEnvelope>) -> Optional<RoadmapEventEnvelope> {
-  roadmap_node_merge_event_step(envs: envs, acc: [] as List<RoadmapEventEnvelope>).first()
+fn roadmap_node_merge_event(envs: std.types.List<RoadmapEventEnvelope>) -> Optional<RoadmapEventEnvelope> {
+  roadmap_node_merge_event_step(envs: envs, acc: [] as std.types.List<RoadmapEventEnvelope>).first()
 }
 
 fn roadmap_node_merge_event_step(
-  envs: List<RoadmapEventEnvelope>, acc: List<RoadmapEventEnvelope>,
-) -> List<RoadmapEventEnvelope> {
+  envs: std.types.List<RoadmapEventEnvelope>, acc: std.types.List<RoadmapEventEnvelope>,
+) -> std.types.List<RoadmapEventEnvelope> {
   match envs.first() {
     Absent => acc
     Present { value: env } => match env.event.kind {
@@ -503,14 +476,14 @@ fn roadmap_node_merge_event_step(
   }
 }
 
-fn roadmap_node_has_merge_event(envs: List<RoadmapEventEnvelope>) -> Bool {
+fn roadmap_node_has_merge_event(envs: std.types.List<RoadmapEventEnvelope>) -> Bool {
   match roadmap_node_merge_event(envs: envs) {
     Absent => false
     Present { value: _ } => true
   }
 }
 
-fn roadmap_node_merge_landed_for(envs: List<RoadmapEventEnvelope>, pr_url: String, head_sha: String) -> Bool {
+fn roadmap_node_merge_landed_for(envs: std.types.List<RoadmapEventEnvelope>, pr_url: String, head_sha: String) -> Bool {
   match envs.first() {
     Absent => false
     Present { value: env } => match env.event.kind {
@@ -526,14 +499,14 @@ fn roadmap_node_merge_landed_for(envs: List<RoadmapEventEnvelope>, pr_url: Strin
 }
 
 fn roadmap_merge_event_for(
-  envs: List<RoadmapEventEnvelope>, pr_url: String, head_sha: String,
+  envs: std.types.List<RoadmapEventEnvelope>, pr_url: String, head_sha: String,
 ) -> Optional<RoadmapEventEnvelope> {
-  roadmap_merge_event_for_step(envs: envs, pr_url: pr_url, head_sha: head_sha, acc: [] as List<RoadmapEventEnvelope>).first()
+  roadmap_merge_event_for_step(envs: envs, pr_url: pr_url, head_sha: head_sha, acc: [] as std.types.List<RoadmapEventEnvelope>).first()
 }
 
 fn roadmap_merge_event_for_step(
-  envs: List<RoadmapEventEnvelope>, pr_url: String, head_sha: String, acc: List<RoadmapEventEnvelope>,
-) -> List<RoadmapEventEnvelope> {
+  envs: std.types.List<RoadmapEventEnvelope>, pr_url: String, head_sha: String, acc: std.types.List<RoadmapEventEnvelope>,
+) -> std.types.List<RoadmapEventEnvelope> {
   match envs.first() {
     Absent => acc
     Present { value: env } => match env.event.kind {
@@ -548,57 +521,57 @@ fn roadmap_merge_event_for_step(
   }
 }
 
-fn roadmap_acceptance_receipt_members(r: RoadmapAcceptanceReceipt) -> List<JsonKeyValue> {
+fn roadmap_acceptance_receipt_members(r: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   let red_members = match r.red_control {
-    RedControlNotRun {} => [json_kv(key: "variant", value: json_string(s: "red_control_not_run"))]
-    RedControlExecuted { witness_module: wm, witness_fn: wf, executed_on: eo, observation: ob } => concat([
-      json_kv(key: "variant", value: json_string(s: "red_control_executed")),
-      json_kv(key: "witness_module", value: json_string(s: wm)),
-      json_kv(key: "witness_fn", value: json_string(s: wf)),
-      json_kv(key: "executed_on", value: json_string(s: eo)),
+    gunbc.roadmap.roadmap_status.RedControlNotRun {} => [extdeps.languages.json.emit.json_kv(key: "variant", value: extdeps.languages.json.emit.json_string(s: "red_control_not_run"))]
+    gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: wm, witness_fn: wf, executed_on: eo, observation: ob } => concat([
+      extdeps.languages.json.emit.json_kv(key: "variant", value: extdeps.languages.json.emit.json_string(s: "red_control_executed")),
+      extdeps.languages.json.emit.json_kv(key: "witness_module", value: extdeps.languages.json.emit.json_string(s: wm)),
+      extdeps.languages.json.emit.json_kv(key: "witness_fn", value: extdeps.languages.json.emit.json_string(s: wf)),
+      extdeps.languages.json.emit.json_kv(key: "executed_on", value: extdeps.languages.json.emit.json_string(s: eo)),
     ], red_observation_members(o: ob))
-    RedControlTreeUnrecorded { witness_module: wm, witness_fn: wf, executed_on: eo } => [
-      json_kv(key: "variant", value: json_string(s: "red_control_executed")),
-      json_kv(key: "witness_module", value: json_string(s: wm)),
-      json_kv(key: "witness_fn", value: json_string(s: wf)),
-      json_kv(key: "executed_on", value: json_string(s: eo)),
+    gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: wm, witness_fn: wf, executed_on: eo } => [
+      extdeps.languages.json.emit.json_kv(key: "variant", value: extdeps.languages.json.emit.json_string(s: "red_control_executed")),
+      extdeps.languages.json.emit.json_kv(key: "witness_module", value: extdeps.languages.json.emit.json_string(s: wm)),
+      extdeps.languages.json.emit.json_kv(key: "witness_fn", value: extdeps.languages.json.emit.json_string(s: wf)),
+      extdeps.languages.json.emit.json_kv(key: "executed_on", value: extdeps.languages.json.emit.json_string(s: eo)),
     ]
   }
   let handback_members = match r.handback {
-    HandbackNotDelivered {} => [json_kv(key: "variant", value: json_string(s: "handback_not_delivered"))]
-    HandbackDelivered { first_artifact: fa, further_artifacts: fas } => [
-      json_kv(key: "variant", value: json_string(s: "handback_delivered")),
-      json_kv(key: "first_artifact", value: json_string(s: fa)),
-      json_kv(key: "further_artifacts", value: json_array(elements: map(fas, f => json_string(s: f)))),
+    gunbc.roadmap.roadmap_status.HandbackNotDelivered {} => [extdeps.languages.json.emit.json_kv(key: "variant", value: extdeps.languages.json.emit.json_string(s: "handback_not_delivered"))]
+    gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: fa, further_artifacts: fas } => [
+      extdeps.languages.json.emit.json_kv(key: "variant", value: extdeps.languages.json.emit.json_string(s: "handback_delivered")),
+      extdeps.languages.json.emit.json_kv(key: "first_artifact", value: extdeps.languages.json.emit.json_string(s: fa)),
+      extdeps.languages.json.emit.json_kv(key: "further_artifacts", value: extdeps.languages.json.emit.json_array(elements: map(fas, f => extdeps.languages.json.emit.json_string(s: f)))),
     ]
   }
   [
-    json_kv(key: "node", value: json_string(s: r.node as String)),
-    json_kv(key: "criteria_digest", value: json_string(s: serialize_content_hash(hash: Fnv1a64(r.criteria_digest)) as String)),
-    json_kv(key: "red_control", value: json_object(members: red_members)),
-    json_kv(key: "handback", value: json_object(members: handback_members)),
-    json_kv(key: "accepted_by", value: json_string(s: r.accepted_by)),
-    json_kv(key: "accepted_on", value: json_string(s: r.accepted_on)),
+    extdeps.languages.json.emit.json_kv(key: roadmap_event_identity_member, value: extdeps.languages.json.emit.json_string(s: r.identity as String)),
+    extdeps.languages.json.emit.json_kv(key: "criteria_digest", value: extdeps.languages.json.emit.json_string(s: std.content_hash.serialize_content_hash(hash: std.content_hash.Fnv1a64(r.criteria_digest)) as String)),
+    extdeps.languages.json.emit.json_kv(key: "red_control", value: extdeps.languages.json.emit.json_object(members: red_members)),
+    extdeps.languages.json.emit.json_kv(key: "handback", value: extdeps.languages.json.emit.json_object(members: handback_members)),
+    extdeps.languages.json.emit.json_kv(key: "accepted_by", value: extdeps.languages.json.emit.json_string(s: r.accepted_by)),
+    extdeps.languages.json.emit.json_kv(key: "accepted_on", value: extdeps.languages.json.emit.json_string(s: r.accepted_on)),
   ]
 }
 
-fn roadmap_event_canonical_json_for(e: RoadmapEvent, schema: String) -> JsonValue {
-  json_object(members: concat([
-    json_kv(key: "schema", value: json_string(s: schema)),
-    json_kv(key: "node", value: json_string(s: e.node as String)),
-    json_kv(key: "author", value: json_string(s: event_principal_label(p: e.author))),
-    json_kv(key: "parent", value: json_string(s: match e.parent { Present { value: p } => p as String  Absent => "" })),
-    json_kv(key: "kind", value: json_string(s: roadmap_event_kind_word(k: e.kind))),
-    json_kv(key: "recorded_at", value: json_string(s: e.recorded_at)),
+fn roadmap_event_canonical_json_for(e: RoadmapEvent, schema: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat([
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: schema)),
+    extdeps.languages.json.emit.json_kv(key: roadmap_event_identity_member, value: extdeps.languages.json.emit.json_string(s: e.identity as String)),
+    extdeps.languages.json.emit.json_kv(key: "author", value: extdeps.languages.json.emit.json_string(s: event_principal_label(p: e.author))),
+    extdeps.languages.json.emit.json_kv(key: "parent", value: extdeps.languages.json.emit.json_string(s: match e.parent { Present { value: p } => p as String  Absent => "" })),
+    extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: roadmap_event_kind_word(k: e.kind))),
+    extdeps.languages.json.emit.json_kv(key: "recorded_at", value: extdeps.languages.json.emit.json_string(s: e.recorded_at)),
   ], roadmap_event_kind_members_for(k: e.kind, schema: schema)))
 }
 
-fn roadmap_event_canonical_json(e: RoadmapEvent) -> JsonValue {
+fn roadmap_event_canonical_json(e: RoadmapEvent) -> extdeps.languages.json.emit.JsonValue {
   roadmap_event_canonical_json_for(e: e, schema: roadmap_event_schema)
 }
 
 fn roadmap_event_canonical_text_for(e: RoadmapEvent, schema: String) -> String {
-  serialize_json(v: roadmap_event_canonical_json_for(e: e, schema: schema))
+  extdeps.languages.json.emit.serialize_json(v: roadmap_event_canonical_json_for(e: e, schema: schema))
 }
 
 fn roadmap_event_canonical_text(e: RoadmapEvent) -> String {
@@ -606,7 +579,7 @@ fn roadmap_event_canonical_text(e: RoadmapEvent) -> String {
 }
 
 fn roadmap_event_id_for(e: RoadmapEvent, schema: String) -> RoadmapEventId {
-  (content_hash_atom(value: roadmap_event_canonical_text_for(e: e, schema: schema) as NonEmptyStr)).digest as String as RoadmapEventId
+  (std.content_hash.content_hash_atom(value: roadmap_event_canonical_text_for(e: e, schema: schema) as std.types.NonEmptyStr)).digest as String as RoadmapEventId
 }
 
 fn roadmap_event_id(e: RoadmapEvent) -> RoadmapEventId {
@@ -618,9 +591,9 @@ fn roadmap_event_envelope(e: RoadmapEvent) -> RoadmapEventEnvelope {
 }
 
 fn roadmap_event_wire_text(env: RoadmapEventEnvelope) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "id", value: json_string(s: env.id as String)),
-    json_kv(key: "event", value: roadmap_event_canonical_json(e: env.event)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_string(s: env.id as String)),
+    extdeps.languages.json.emit.json_kv(key: "event", value: roadmap_event_canonical_json(e: env.event)),
   ]))
 }
 
@@ -628,28 +601,28 @@ type RoadmapEventDecode
   = RoadmapEventDecoded { envelope: RoadmapEventEnvelope }
   | RoadmapEventUndecodable { reason: String }
 
-fn event_member_string(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => Present { value: s }
-    JsonMemberFound { value: JsonNull } => none
-    JsonMemberFound { value: JsonBool { value: _ } } => none
-    JsonMemberFound { value: JsonNumber { lexeme: _ } } => none
-    JsonMemberFound { value: JsonArray { elements: _ } } => none
-    JsonMemberFound { value: JsonObject { members: _ } } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+fn event_member_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => Present { value: s }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn event_member_nonempty(doc: JsonValue, key: String) -> NonEmptyStr? {
+fn event_member_nonempty(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.NonEmptyStr? {
   match event_member_string(doc: doc, key: key) {
-    Present { value: s } => if s == "" { none } else { Present { value: s as NonEmptyStr } }
+    Present { value: s } => if s == "" { none } else { Present { value: s as std.types.NonEmptyStr } }
     Absent => none
   }
 }
 
-fn event_member_calendar_day(doc: JsonValue, key: String) -> NonEmptyStr? {
+fn event_member_calendar_day(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.NonEmptyStr? {
   match event_member_nonempty(doc: doc, key: key) {
     Absent => none
     Present { value: text } => match roadmap_acceptance_day(text: text as String) {
@@ -659,20 +632,20 @@ fn event_member_calendar_day(doc: JsonValue, key: String) -> NonEmptyStr? {
   }
 }
 
-fn roadmap_claim_grain_members(grain: ClaimGrain) -> List<JsonKeyValue> {
+fn roadmap_claim_grain_members(grain: gunbc.roadmap.roadmap_model.ClaimGrain) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match grain {
-    Pathless => []
-    AtPath { path } => [json_kv(key: "leaf", value: json_object(members: [
-      json_kv(key: "item", value: json_string(s: path.item as String)),
-      json_kv(key: "stage", value: JsonNumber { lexeme: to_string(value: nat_to_int(n: path.stage)) }),
-      json_kv(key: "piece", value: JsonNumber { lexeme: to_string(value: nat_to_int(n: path.piece)) }),
-      json_kv(key: "member", value: JsonNumber { lexeme: to_string(value: nat_to_int(n: path.member)) }),
+    gunbc.roadmap.roadmap_model.Pathless => []
+    gunbc.roadmap.roadmap_model.AtPath { path } => [extdeps.languages.json.emit.json_kv(key: roadmap_event_leaf_member, value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: roadmap_event_identity_member, value: extdeps.languages.json.emit.json_string(s: path.identity as String)),
+      extdeps.languages.json.emit.json_kv(key: "stage", value: extdeps.languages.json.emit.JsonNumber { lexeme: to_string(value: std.integer.nat_to_int(n: path.stage)) }),
+      extdeps.languages.json.emit.json_kv(key: "piece", value: extdeps.languages.json.emit.JsonNumber { lexeme: to_string(value: std.integer.nat_to_int(n: path.piece)) }),
+      extdeps.languages.json.emit.json_kv(key: "member", value: extdeps.languages.json.emit.JsonNumber { lexeme: to_string(value: std.integer.nat_to_int(n: path.member)) }),
     ]))]
   }
 }
 
 type LeafIndexParse
-  = Index { value: Nat }
+  = Index { value: std.nat.Nat }
   | Rejected { why: String }
 
 fn roadmap_leaf_index_parse(value: String) -> LeafIndexParse {
@@ -681,7 +654,7 @@ fn roadmap_leaf_index_parse(value: String) -> LeafIndexParse {
     Present { value: n } => if n < 0 {
       Rejected { why: "negative" }
     } else {
-      match checked_int_to_nat(n: n) {
+      match std.checked_arithmetic.checked_int_to_nat(n: n) {
         Present { value: k } => Index { value: k }
         Absent => Rejected { why: "out of range for a leaf index" }
       }
@@ -689,30 +662,30 @@ fn roadmap_leaf_index_parse(value: String) -> LeafIndexParse {
   }
 }
 
-fn roadmap_leaf_nat_member(obj: JsonValue, key: String) -> Nat? {
-  match json_object_unique_member(v: obj, key: key) {
-    JsonMemberFound { value: JsonNumber { lexeme: lex } } => match roadmap_leaf_index_parse(value: lex as String) {
+fn roadmap_leaf_nat_member(obj: extdeps.languages.json.emit.JsonValue, key: String) -> std.nat.Nat? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: obj, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: lex } } => match roadmap_leaf_index_parse(value: lex as String) {
       Index { value: k } => Present { value: k }
       Rejected { why: _ } => none
     }
-    JsonMemberFound { value: JsonString { value: _ } } => none
-    JsonMemberFound { value: JsonNull } => none
-    JsonMemberFound { value: JsonBool { value: _ } } => none
-    JsonMemberFound { value: JsonArray { elements: _ } } => none
-    JsonMemberFound { value: JsonObject { members: _ } } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn roadmap_claim_grain_decode(doc: JsonValue) -> ClaimGrain? {
-  match json_object_unique_member(v: doc, key: "leaf") {
-    JsonMemberFound { value: o } => match o {
-      JsonObject { members: _ } =>
-        match event_member_nonempty(doc: o, key: "item") {
+fn roadmap_claim_grain_decode(doc: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.roadmap_model.ClaimGrain? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: roadmap_event_leaf_member) {
+    extdeps.languages.json.parse.JsonMemberFound { value: o } => match o {
+      extdeps.languages.json.emit.JsonObject { members: _ } =>
+        match event_member_nonempty(doc: o, key: roadmap_event_identity_member) {
           Absent => none
-          Present { value: item } =>
+          Present { value: leaf_identity } =>
             match roadmap_leaf_nat_member(obj: o, key: "stage") {
               Absent => none
               Present { value: stage } =>
@@ -722,8 +695,8 @@ fn roadmap_claim_grain_decode(doc: JsonValue) -> ClaimGrain? {
                     match roadmap_leaf_nat_member(obj: o, key: "member") {
                       Absent => none
                       Present { value: member } =>
-                        Present { value: AtPath { path: LeafPath {
-                          item: (item as String) as NonEmptyStr as RoadmapNodeId,
+                        Present { value: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath {
+                          identity: (leaf_identity as String) as gunbc.planning.piece.MintedIdentity,
                           stage: stage,
                           piece: piece,
                           member: member,
@@ -732,25 +705,25 @@ fn roadmap_claim_grain_decode(doc: JsonValue) -> ClaimGrain? {
                 }
             }
         }
-      JsonNull => none
-      JsonBool { value: _ } => none
-      JsonNumber { lexeme: _ } => none
-      JsonString { value: _ } => none
-      JsonArray { elements: _ } => none
+      extdeps.languages.json.emit.JsonNull => none
+      extdeps.languages.json.emit.JsonBool { value: _ } => none
+      extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+      extdeps.languages.json.emit.JsonString { value: _ } => none
+      extdeps.languages.json.emit.JsonArray { elements: _ } => none
     }
-    JsonMemberAbsent => Present { value: Pathless }
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => Present { value: gunbc.roadmap.roadmap_model.Pathless }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
 type ClaimGrainParse
-  = Parsed { grain: ClaimGrain }
+  = Parsed { grain: gunbc.roadmap.roadmap_model.ClaimGrain }
   | Malformed { field: String, why: String }
 
-fn roadmap_claim_grain_parse(node: RoadmapNodeId, leaf_stage: String, leaf_piece: String, leaf_member: String) -> ClaimGrainParse {
+fn roadmap_claim_grain_parse(identity: gunbc.planning.piece.MintedIdentity, leaf_stage: String, leaf_piece: String, leaf_member: String) -> ClaimGrainParse {
   if leaf_stage == "" && leaf_piece == "" && leaf_member == "" {
-    Parsed { grain: Pathless }
+    Parsed { grain: gunbc.roadmap.roadmap_model.Pathless }
   } else if leaf_stage == "" {
     Malformed { field: "leaf_stage", why: "blank while the other leaf fields are set" }
   } else if leaf_piece == "" {
@@ -764,17 +737,17 @@ fn roadmap_claim_grain_parse(node: RoadmapNodeId, leaf_stage: String, leaf_piece
         Rejected { why } => Malformed { field: "leaf_piece", why: why }
         Index { value: p_n } => match roadmap_leaf_index_parse(value: leaf_member) {
           Rejected { why } => Malformed { field: "leaf_member", why: why }
-          Index { value: m_n } => Parsed { grain: AtPath { path: LeafPath { item: node, stage: s_n, piece: p_n, member: m_n } } }
+          Index { value: m_n } => Parsed { grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: identity, stage: s_n, piece: p_n, member: m_n } } }
         }
       }
     }
   }
 }
 
-fn roadmap_event_kind_decode(doc: JsonValue, word: String, schema: String, author: EventPrincipal, node: RoadmapNodeId) -> RoadmapEventKind? {
+fn roadmap_event_kind_decode(doc: extdeps.languages.json.emit.JsonValue, word: String, schema: String, author: EventPrincipal, identity: gunbc.planning.piece.MintedIdentity) -> RoadmapEventKind? {
   if word == "claimed" {
     if schema == roadmap_event_schema_v1 {
-      Present { value: Claimed { assignee: author, return_to: author, grain: Pathless } }
+      Present { value: Claimed { assignee: author, return_to: author, grain: gunbc.roadmap.roadmap_model.Pathless } }
     } else {
       match event_member_nonempty(doc: doc, key: "assignee") {
         Absent => none
@@ -845,7 +818,7 @@ fn roadmap_event_kind_decode(doc: JsonValue, word: String, schema: String, autho
                   Present { value: CommentCreated { comment: c, body: b, visibility: v, parent_comment: none } }
                 } else {
                   match event_member_string(doc: doc, key: "parent_comment") {
-                    Present { value: pc } => if pc == "" { Present { value: CommentCreated { comment: c, body: b, visibility: v, parent_comment: none } } } else { Present { value: CommentCreated { comment: c, body: b, visibility: v, parent_comment: Present { value: pc as NonEmptyStr } } } }
+                    Present { value: pc } => if pc == "" { Present { value: CommentCreated { comment: c, body: b, visibility: v, parent_comment: none } } } else { Present { value: CommentCreated { comment: c, body: b, visibility: v, parent_comment: Present { value: pc as std.types.NonEmptyStr } } } }
                     Absent => Present { value: CommentCreated { comment: c, body: b, visibility: v, parent_comment: none } }
                   }
                 }
@@ -881,7 +854,7 @@ fn roadmap_event_kind_decode(doc: JsonValue, word: String, schema: String, autho
   } else if word == "acceptance_recorded" {
     if schema != roadmap_event_schema { none }
     else {
-      match roadmap_acceptance_receipt_decode(node: node, doc: doc, key: "receipt") {
+      match roadmap_acceptance_receipt_decode(identity: identity, doc: doc, key: roadmap_event_receipt_member) {
         Absent => none
         Present { value: receipt } => match roadmap_acceptance_pr_evidence_decode(doc: doc) {
           Absent => none
@@ -892,7 +865,7 @@ fn roadmap_event_kind_decode(doc: JsonValue, word: String, schema: String, autho
   } else if word == "acceptance_revoked" {
     if schema != roadmap_event_schema { none }
     else {
-      match roadmap_acceptance_receipt_decode(node: node, doc: doc, key: "exact_prior_receipt") {
+      match roadmap_acceptance_receipt_decode(identity: identity, doc: doc, key: roadmap_event_prior_receipt_member) {
         Absent => none
         Present { value: receipt } => match event_member_object(doc: doc, key: "disposition") {
           Absent => none
@@ -922,7 +895,7 @@ fn roadmap_event_kind_decode(doc: JsonValue, word: String, schema: String, autho
   } else { none }
 }
 
-fn attempt_result_outcome_decode(doc: JsonValue) -> AttemptResultOutcome? {
+fn attempt_result_outcome_decode(doc: extdeps.languages.json.emit.JsonValue) -> AttemptResultOutcome? {
   match event_member_string(doc: doc, key: "outcome") {
     Absent => none
     Present { value: word } =>
@@ -950,56 +923,56 @@ fn attempt_result_outcome_decode(doc: JsonValue) -> AttemptResultOutcome? {
   }
 }
 
-fn event_member_object(doc: JsonValue, key: String) -> JsonValue? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: v } =>
+fn event_member_object(doc: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonObject { members: _ } => Present { value: v }
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonString { value: _ } => none
-        JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => Present { value: v }
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn event_member_string_list(doc: JsonValue, key: String) -> List<String>? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonArray { elements: es } } => event_member_string_elements(es: es, acc: [])
+fn event_member_string_list(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<String>? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: es } } => event_member_string_elements(es: es, acc: [])
     _ => none
   }
 }
 
-fn event_member_string_elements(es: List<JsonValue>, acc: List<String>) -> List<String>? {
+fn event_member_string_elements(es: std.types.List<extdeps.languages.json.emit.JsonValue>, acc: std.types.List<String>) -> std.types.List<String>? {
   match es.first() {
     Absent => Present { value: acc }
     Present { value: hd } => match hd {
-      JsonString { value: s } => event_member_string_elements(es: es.skip(n: 1), acc: concat(acc, [s]))
+      extdeps.languages.json.emit.JsonString { value: s } => event_member_string_elements(es: es.skip(n: 1), acc: concat(acc, [s]))
       _ => none
     }
   }
 }
 
-fn roadmap_acceptance_receipt_decode(node: RoadmapNodeId, doc: JsonValue, key: String) -> RoadmapAcceptanceReceipt? {
+fn roadmap_acceptance_receipt_decode(identity: gunbc.planning.piece.MintedIdentity, doc: extdeps.languages.json.emit.JsonValue, key: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt? {
   match event_member_object(doc: doc, key: key) {
     Absent => none
-    Present { value: held } => roadmap_acceptance_receipt_from_doc(node: node, doc: held)
+    Present { value: held } => roadmap_acceptance_receipt_from_doc(identity: identity, doc: held)
   }
 }
 
-fn roadmap_acceptance_receipt_from_doc(node: RoadmapNodeId, doc: JsonValue) -> RoadmapAcceptanceReceipt? {
-  match event_member_nonempty(doc: doc, key: "node") {
+fn roadmap_acceptance_receipt_from_doc(identity: gunbc.planning.piece.MintedIdentity, doc: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt? {
+  match event_member_nonempty(doc: doc, key: roadmap_event_identity_member) {
     Absent => none
-    Present { value: receipt_node } =>
-      if (receipt_node as String) != (node as String) { none }
+    Present { value: receipt_identity } =>
+      if (receipt_identity as String) != (identity as String) { none }
       else {
         match event_member_nonempty(doc: doc, key: "criteria_digest") {
           Absent => none
-          Present { value: digest } => match fnv1a64_structural_hex_digest(hex: digest as String) {
+          Present { value: digest } => match std.content_hash.fnv1a64_structural_hex_digest(hex: digest as String) {
             Absent => none
             Present { value: criteria_digest } =>
               match event_member_nonempty(doc: doc, key: "accepted_by") {
@@ -1023,8 +996,8 @@ fn roadmap_acceptance_receipt_from_doc(node: RoadmapNodeId, doc: JsonValue) -> R
                                     Present { value: handback_variant } =>
                                       match roadmap_handback_decode(handback: handback, variant: handback_variant) {
                                         Absent => none
-                                        Present { value: handback_evidence } => Present { value: RoadmapAcceptanceReceipt {
-                                          node: node,
+                                        Present { value: handback_evidence } => Present { value: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+                                          identity: identity,
                                           criteria_digest: criteria_digest,
                                           red_control: red_control,
                                           handback: handback_evidence,
@@ -1045,33 +1018,33 @@ fn roadmap_acceptance_receipt_from_doc(node: RoadmapNodeId, doc: JsonValue) -> R
   }
 }
 
-fn roadmap_acceptance_revocation_disposition_word(d: AcceptanceRevocationDisposition) -> String {
-  match d { AcceptanceNodeReopensActiveFrontier {} => "acceptance_node_reopens_active_frontier"  AcceptanceNodeRemainsSuperseded {} => "acceptance_node_remains_superseded" }
+fn roadmap_acceptance_revocation_disposition_word(d: gunbc.roadmap.roadmap_model.AcceptanceRevocationDisposition) -> String {
+  match d { gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier {} => "acceptance_node_reopens_active_frontier"  gunbc.roadmap.roadmap_model.AcceptanceNodeRemainsSuperseded {} => "acceptance_node_remains_superseded" }
 }
 
-fn roadmap_acceptance_revocation_disposition_decode(word: String) -> AcceptanceRevocationDisposition? {
-  if word == "acceptance_node_reopens_active_frontier" { Present { value: AcceptanceNodeReopensActiveFrontier {} } }
-  else if word == "acceptance_node_remains_superseded" { Present { value: AcceptanceNodeRemainsSuperseded {} } }
+fn roadmap_acceptance_revocation_disposition_decode(word: String) -> gunbc.roadmap.roadmap_model.AcceptanceRevocationDisposition? {
+  if word == "acceptance_node_reopens_active_frontier" { Present { value: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier {} } }
+  else if word == "acceptance_node_remains_superseded" { Present { value: gunbc.roadmap.roadmap_model.AcceptanceNodeRemainsSuperseded {} } }
   else { none }
 }
 
-fn red_observation_members(o: RedObservation) -> List<JsonKeyValue> {
+fn red_observation_members(o: gunbc.roadmap.roadmap_status.RedObservation) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match o {
-    RedObservedOnMain { red_at, green_at } => [
-      json_kv(key: "red_at", value: json_string(s: red_at)),
-      json_kv(key: "green_at", value: json_string(s: green_at)),
+    gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at, green_at } => [
+      extdeps.languages.json.emit.json_kv(key: "red_at", value: extdeps.languages.json.emit.json_string(s: red_at)),
+      extdeps.languages.json.emit.json_kv(key: "green_at", value: extdeps.languages.json.emit.json_string(s: green_at)),
     ]
-    RedProbe { red_at, red_base, green_at, probe_ref } => [
-      json_kv(key: "red_kind", value: json_string(s: "probe")),
-      json_kv(key: "red_at", value: json_string(s: red_at)),
-      json_kv(key: "red_base", value: json_string(s: red_base)),
-      json_kv(key: "green_at", value: json_string(s: green_at)),
-      json_kv(key: "probe_ref", value: json_string(s: probe_ref as String)),
+    gunbc.roadmap.roadmap_status.RedProbe { red_at, red_base, green_at, probe_ref } => [
+      extdeps.languages.json.emit.json_kv(key: "red_kind", value: extdeps.languages.json.emit.json_string(s: "probe")),
+      extdeps.languages.json.emit.json_kv(key: "red_at", value: extdeps.languages.json.emit.json_string(s: red_at)),
+      extdeps.languages.json.emit.json_kv(key: "red_base", value: extdeps.languages.json.emit.json_string(s: red_base)),
+      extdeps.languages.json.emit.json_kv(key: "green_at", value: extdeps.languages.json.emit.json_string(s: green_at)),
+      extdeps.languages.json.emit.json_kv(key: "probe_ref", value: extdeps.languages.json.emit.json_string(s: probe_ref as String)),
     ]
   }
 }
 
-fn red_observation_decode(doc: JsonValue) -> RedObservation? {
+fn red_observation_decode(doc: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.roadmap_status.RedObservation? {
   match red_observation_read(doc: doc) {
     ObservationRead { observation: ob } => Present { value: ob }
     ObservationUnrecordedStanding => none
@@ -1081,10 +1054,10 @@ fn red_observation_decode(doc: JsonValue) -> RedObservation? {
 
 type RedObservationRead
   = ObservationUnrecordedStanding
-  | ObservationRead { observation: RedObservation }
-  | ObservationRefused { detail: NonEmptyStr }
+  | ObservationRead { observation: gunbc.roadmap.roadmap_status.RedObservation }
+  | ObservationRefused { detail: std.types.NonEmptyStr }
 
-fn red_observation_read(doc: JsonValue) -> RedObservationRead {
+fn red_observation_read(doc: extdeps.languages.json.emit.JsonValue) -> RedObservationRead {
   match event_member_nonempty(doc: doc, key: "red_at") {
     Absent =>
       match event_member_nonempty(doc: doc, key: "green_at") {
@@ -1098,25 +1071,25 @@ fn red_observation_read(doc: JsonValue) -> RedObservationRead {
           match event_member_string(doc: doc, key: "red_kind") {
             Absent =>
               if red_observation_probe_members_named(doc: doc) { ObservationRefused { detail: "red_base and probe_ref belong to the probe arm; say red_kind=probe to name them" } }
-              else { match red_observation_validate(kind: OnMain, red_at: r as String, green_at: g as String, red_base: "", probe_ref: "") {
-                RedObsBuilt { observation: ob } => ObservationRead { observation: ob }
-                RedObsRefused { cause: c } => ObservationRefused { detail: reader_cause_words(cause: c) } } }
+              else { match gunbc.roadmap.roadmap_status.red_observation_validate(kind: OnMain, red_at: r as String, green_at: g as String, red_base: "", probe_ref: "") {
+                gunbc.roadmap.roadmap_status.RedObsBuilt { observation: ob } => ObservationRead { observation: ob }
+                gunbc.roadmap.roadmap_status.RedObsRefused { cause: c } => ObservationRefused { detail: reader_cause_words(cause: c) } } }
             Present { value: kind } =>
-              match red_kind_parse(word: kind as String) {
-                KindUnrecognized { given: gk } => ObservationRefused { detail: join(["red_kind is neither of the two standings the log spells (on_main, probe): ", gk], "") }
-                KindNamed { kind: k } =>
-                  match red_observation_validate(kind: k, red_at: r as String, green_at: g as String,
+              match gunbc.roadmap.roadmap_status.red_kind_parse(word: kind as String) {
+                gunbc.roadmap.roadmap_status.KindUnrecognized { given: gk } => ObservationRefused { detail: join(["red_kind is neither of the two standings the log spells (on_main, probe): ", gk], "") }
+                gunbc.roadmap.roadmap_status.KindNamed { kind: k } =>
+                  match gunbc.roadmap.roadmap_status.red_observation_validate(kind: k, red_at: r as String, green_at: g as String,
                     red_base: match event_member_nonempty(doc: doc, key: "red_base") { Present { value: b } => b as String  Absent => "" },
                     probe_ref: match event_member_nonempty(doc: doc, key: "probe_ref") { Present { value: p } => p as String  Absent => "" }) {
-                    RedObsBuilt { observation: ob } => ObservationRead { observation: ob }
-                    RedObsRefused { cause: c } => ObservationRefused { detail: reader_cause_words(cause: c) } }
+                    gunbc.roadmap.roadmap_status.RedObsBuilt { observation: ob } => ObservationRead { observation: ob }
+                    gunbc.roadmap.roadmap_status.RedObsRefused { cause: c } => ObservationRefused { detail: reader_cause_words(cause: c) } }
               }
           }
       }
   }
 }
 
-fn red_observation_probe_members_named(doc: JsonValue) -> Bool {
+fn red_observation_probe_members_named(doc: extdeps.languages.json.emit.JsonValue) -> Bool {
   match event_member_nonempty(doc: doc, key: "red_base") {
     Present { value: _ } => true
     Absent =>
@@ -1127,29 +1100,29 @@ fn red_observation_probe_members_named(doc: JsonValue) -> Bool {
   }
 }
 
-fn reader_cause_words(cause: RedObservationCause) -> String {
+fn reader_cause_words(cause: gunbc.roadmap.roadmap_status.RedObservationCause) -> String {
   match cause {
-    RedAtAbsent => "red_at names the commit the witness failed on; an observation names the commit it passed on too (green_at)"
-    GreenAtAbsent => "green_at names the commit the witness passed on; an observation names the commit it FAILED on too (red_at)"
-    RedAtMalformed => "red_at is malformed: a commit is 40 lowercase hex characters"
-    GreenAtMalformed => "green_at is malformed: a commit is 40 lowercase hex characters"
-    RedAtEqualsGreenAt => "red_at equals green_at: a witness observed failing and passing on one tree was not observed failing there"
-    MainNamesBase => "red_base and probe_ref belong to the probe arm; the on_main arm names none"
-    MainNamesRef => "red_base and probe_ref belong to the probe arm; the on_main arm names none"
-    ProbeNoBase => "the probe arm names no red_base: a probe names the main commit it breaks"
-    ProbeNoRef => "the probe arm names no probe_ref: it is the durable ref red-control/<row-id> that makes red_at fetchable"
-    RedBaseMalformed => "red_base is malformed: a commit is 40 lowercase hex characters"
-    RedBaseEqualsRedAt => "red_base equals red_at: a probe breaks its base, so it is a different commit"
-    ProbeRefMalformed => "probe_ref is malformed: it is spelled red-control/<row-id>"
+    gunbc.roadmap.roadmap_status.RedAtAbsent => "red_at names the commit the witness failed on; an observation names the commit it passed on too (green_at)"
+    gunbc.roadmap.roadmap_status.GreenAtAbsent => "green_at names the commit the witness passed on; an observation names the commit it FAILED on too (red_at)"
+    gunbc.roadmap.roadmap_status.RedAtMalformed => "red_at is malformed: a commit is 40 lowercase hex characters"
+    gunbc.roadmap.roadmap_status.GreenAtMalformed => "green_at is malformed: a commit is 40 lowercase hex characters"
+    gunbc.roadmap.roadmap_status.RedAtEqualsGreenAt => "red_at equals green_at: a witness observed failing and passing on one tree was not observed failing there"
+    gunbc.roadmap.roadmap_status.MainNamesBase => "red_base and probe_ref belong to the probe arm; the on_main arm names none"
+    gunbc.roadmap.roadmap_status.MainNamesRef => "red_base and probe_ref belong to the probe arm; the on_main arm names none"
+    gunbc.roadmap.roadmap_status.ProbeNoBase => "the probe arm names no red_base: a probe names the main commit it breaks"
+    gunbc.roadmap.roadmap_status.ProbeNoRef => "the probe arm names no probe_ref: it is the durable ref red-control/<row-id> that makes red_at fetchable"
+    gunbc.roadmap.roadmap_status.RedBaseMalformed => "red_base is malformed: a commit is 40 lowercase hex characters"
+    gunbc.roadmap.roadmap_status.RedBaseEqualsRedAt => "red_base equals red_at: a probe breaks its base, so it is a different commit"
+    gunbc.roadmap.roadmap_status.ProbeRefMalformed => "probe_ref is malformed: it is spelled red-control/<row-id>"
   }
 }
 
 type RoadmapRedControlRead
-  = RedControlReadValue { control: RedControlEvidence }
-  | RedControlReadRefused { detail: NonEmptyStr }
+  = RedControlReadValue { control: gunbc.roadmap.roadmap_status.RedControlEvidence }
+  | RedControlReadRefused { detail: std.types.NonEmptyStr }
 
-fn roadmap_red_control_read(red: JsonValue, variant: String) -> RoadmapRedControlRead {
-  if variant == "red_control_not_run" { RedControlReadValue { control: RedControlNotRun {} } }
+fn roadmap_red_control_read(red: extdeps.languages.json.emit.JsonValue, variant: String) -> RoadmapRedControlRead {
+  if variant == "red_control_not_run" { RedControlReadValue { control: gunbc.roadmap.roadmap_status.RedControlNotRun {} } }
   else if variant == "red_control_executed" {
     match event_member_nonempty(doc: red, key: "witness_module") {
       Absent => RedControlReadRefused { detail: "an executed red control names no witness module" }
@@ -1161,12 +1134,12 @@ fn roadmap_red_control_read(red: JsonValue, variant: String) -> RoadmapRedContro
               Absent => RedControlReadRefused { detail: "an executed red control names no executed_on day" }
               Present { value: executed_on } =>
                 match red_observation_read(doc: red) {
-                  ObservationUnrecordedStanding => RedControlReadValue { control: RedControlTreeUnrecorded {
+                  ObservationUnrecordedStanding => RedControlReadValue { control: gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded {
                     witness_module: witness_module as String,
                     witness_fn: witness_fn as String,
                     executed_on: executed_on as String,
                   } }
-                  ObservationRead { observation: ob } => RedControlReadValue { control: RedControlExecuted {
+                  ObservationRead { observation: ob } => RedControlReadValue { control: gunbc.roadmap.roadmap_status.RedControlExecuted {
                     witness_module: witness_module as String,
                     witness_fn: witness_fn as String,
                     executed_on: executed_on as String,
@@ -1180,22 +1153,22 @@ fn roadmap_red_control_read(red: JsonValue, variant: String) -> RoadmapRedContro
   } else { RedControlReadRefused { detail: join(["the red control's variant is not one of the two the log spells: ", variant]) } }
 }
 
-fn roadmap_red_control_decode(red: JsonValue, variant: String) -> RedControlEvidence? {
+fn roadmap_red_control_decode(red: extdeps.languages.json.emit.JsonValue, variant: String) -> gunbc.roadmap.roadmap_status.RedControlEvidence? {
   match roadmap_red_control_read(red: red, variant: variant) {
     RedControlReadValue { control: control } => Present { value: control }
     RedControlReadRefused { detail: _ } => none
   }
 }
 
-fn roadmap_handback_decode(handback: JsonValue, variant: String) -> HandbackEvidence? {
-  if variant == "handback_not_delivered" { Present { value: HandbackNotDelivered {} } }
+fn roadmap_handback_decode(handback: extdeps.languages.json.emit.JsonValue, variant: String) -> gunbc.roadmap.roadmap_status.HandbackEvidence? {
+  if variant == "handback_not_delivered" { Present { value: gunbc.roadmap.roadmap_status.HandbackNotDelivered {} } }
   else if variant == "handback_delivered" {
     match event_member_nonempty(doc: handback, key: "first_artifact") {
       Absent => none
       Present { value: first_artifact } =>
         match event_member_string_list(doc: handback, key: "further_artifacts") {
           Absent => none
-          Present { value: further_artifacts } => Present { value: HandbackDelivered {
+          Present { value: further_artifacts } => Present { value: gunbc.roadmap.roadmap_status.HandbackDelivered {
             first_artifact: first_artifact as String,
             further_artifacts: further_artifacts,
           } }
@@ -1205,31 +1178,77 @@ fn roadmap_handback_decode(handback: JsonValue, variant: String) -> HandbackEvid
 }
 
 fn roadmap_event_decode(text: String) -> RoadmapEventDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap } => RoadmapEventUndecodable { reason: join(["not JSON: ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match json_object_unique_member(v: doc, key: "event") {
-        JsonMemberFound { value: ev } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => RoadmapEventUndecodable { reason: join(["not JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "event") {
+        extdeps.languages.json.parse.JsonMemberFound { value: ev } =>
           match event_member_string(doc: doc, key: "id") {
             Absent => RoadmapEventUndecodable { reason: "no id member" }
             Present { value: claimed_id } => roadmap_event_decode_body(ev: ev, claimed_id: claimed_id)
           }
-        JsonMemberAbsent => RoadmapEventUndecodable { reason: "no event member" }
-        JsonMemberDuplicated { count: _ } => RoadmapEventUndecodable { reason: "no event member" }
-        JsonMemberNotAnObject => RoadmapEventUndecodable { reason: "no event member" }
+        extdeps.languages.json.parse.JsonMemberAbsent => RoadmapEventUndecodable { reason: "no event member" }
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => RoadmapEventUndecodable { reason: "no event member" }
+        extdeps.languages.json.parse.JsonMemberNotAnObject => RoadmapEventUndecodable { reason: "no event member" }
       }
   }
 }
 
-fn roadmap_event_decode_body(ev: JsonValue, claimed_id: String) -> RoadmapEventDecode {
+type RoadmapEventKeyRead
+  = EventKeyedByIdentity { identity: gunbc.planning.piece.MintedIdentity }
+  | EventKeyedByName { member: String }
+  | EventKeyAbsent
+
+fn roadmap_event_member_is_present(doc: extdeps.languages.json.emit.JsonValue, key: String) -> Bool {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberAbsent => false
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => true
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => true
+    extdeps.languages.json.parse.JsonMemberNotAnObject => false
+  }
+}
+
+fn roadmap_event_nested_name_member(ev: extdeps.languages.json.emit.JsonValue, holder: String, name_member: String) -> String? {
+  match event_member_object(doc: ev, key: holder) {
+    Absent => none
+    Present { value: held } =>
+      if roadmap_event_member_is_present(doc: held, key: name_member) { Present { value: join([holder, ".", name_member], "") } } else { none }
+  }
+}
+
+fn roadmap_event_name_keyed_member(ev: extdeps.languages.json.emit.JsonValue) -> String? {
+  if roadmap_event_member_is_present(doc: ev, key: roadmap_event_name_member) { Present { value: roadmap_event_name_member } }
+  else {
+    match roadmap_event_nested_name_member(ev: ev, holder: roadmap_event_leaf_member, name_member: roadmap_event_leaf_name_member) {
+      Present { value: member } => Present { value: member }
+      Absent => match roadmap_event_nested_name_member(ev: ev, holder: roadmap_event_receipt_member, name_member: roadmap_event_name_member) {
+        Present { value: member } => Present { value: member }
+        Absent => roadmap_event_nested_name_member(ev: ev, holder: roadmap_event_prior_receipt_member, name_member: roadmap_event_name_member)
+      }
+    }
+  }
+}
+
+fn roadmap_event_key_read(ev: extdeps.languages.json.emit.JsonValue) -> RoadmapEventKeyRead {
+  match roadmap_event_name_keyed_member(ev: ev) {
+    Present { value: member } => EventKeyedByName { member: member }
+    Absent => match event_member_nonempty(doc: ev, key: roadmap_event_identity_member) {
+      Present { value: identity } => EventKeyedByIdentity { identity: (identity as String) as gunbc.planning.piece.MintedIdentity }
+      Absent => EventKeyAbsent
+    }
+  }
+}
+
+fn roadmap_event_decode_body(ev: extdeps.languages.json.emit.JsonValue, claimed_id: String) -> RoadmapEventDecode {
   match event_member_string(doc: ev, key: "schema") {
     Absent => RoadmapEventUndecodable { reason: "event has no schema member" }
     Present { value: s } =>
       if s != roadmap_event_schema && s != roadmap_event_schema_v1 && s != roadmap_event_schema_v2 { RoadmapEventUndecodable { reason: join(["schema is ", s, ", expected ", roadmap_event_schema, ", ", roadmap_event_schema_v2, " or ", roadmap_event_schema_v1], "") } }
       else {
-        match event_member_nonempty(doc: ev, key: "node") {
-          Absent => RoadmapEventUndecodable { reason: "event has no node" }
-          Present { value: node } =>
+        match roadmap_event_key_read(ev: ev) {
+          EventKeyedByName { member } => RoadmapEventUndecodable { reason: join(["event ", claimed_id, " is keyed by name at member ", member, "; this log is keyed by identity"], "") }
+          EventKeyAbsent => RoadmapEventUndecodable { reason: join(["event ", claimed_id, " has no identity"], "") }
+          EventKeyedByIdentity { identity } =>
             match event_member_nonempty(doc: ev, key: "author") {
               Absent => RoadmapEventUndecodable { reason: "event has no author" }
               Present { value: author_string } =>
@@ -1239,7 +1258,7 @@ fn roadmap_event_decode_body(ev: JsonValue, claimed_id: String) -> RoadmapEventD
                 match event_member_string(doc: ev, key: "kind") {
                   Absent => RoadmapEventUndecodable { reason: "event has no kind" }
                   Present { value: word } =>
-                    match roadmap_event_kind_decode(doc: ev, word: word, schema: s, author: author, node: node as RoadmapNodeId) {
+                    match roadmap_event_kind_decode(doc: ev, word: word, schema: s, author: author, identity: identity) {
                       Absent => RoadmapEventUndecodable { reason: join(["kind ", word, " is unknown or missing its members"], "") }
                       Present { value: kind } => {
                         let parent = match event_member_string(doc: ev, key: "parent") {
@@ -1247,7 +1266,7 @@ fn roadmap_event_decode_body(ev: JsonValue, claimed_id: String) -> RoadmapEventD
                           Absent => none
                         }
                         let e = RoadmapEvent {
-                          node: node as String as RoadmapNodeId,
+                          identity: identity,
                           author: author,
                           parent: parent,
                           kind: kind,
@@ -1272,35 +1291,35 @@ fn roadmap_event_decode_body(ev: JsonValue, claimed_id: String) -> RoadmapEventD
 type RoadmapNodeStanding
   = NodeOpen
   | NodeClaimed { by: EventPrincipal, since: String }
-  | NodeInProgress { by: EventPrincipal, last_note: NonEmptyStr }
-  | NodeBlocked { by: EventPrincipal, reason: NonEmptyStr }
-  | NodeHandedBack { by: EventPrincipal, reason: NonEmptyStr }
-  | NodeReadyForReview { by: EventPrincipal, pr: NonEmptyStr, head: NonEmptyStr }
-  | NodeRetired { by: EventPrincipal, reason: NonEmptyStr }
-  | NodeAccepted { by: EventPrincipal, receipt: RoadmapAcceptanceReceipt }
-  | NodeForked { heads: List<RoadmapEventId> }
-  | NodeHistoryIncomplete { missing_parents: List<RoadmapEventId> }
+  | NodeInProgress { by: EventPrincipal, last_note: std.types.NonEmptyStr }
+  | NodeBlocked { by: EventPrincipal, reason: std.types.NonEmptyStr }
+  | NodeHandedBack { by: EventPrincipal, reason: std.types.NonEmptyStr }
+  | NodeReadyForReview { by: EventPrincipal, pr: std.types.NonEmptyStr, head: std.types.NonEmptyStr }
+  | NodeRetired { by: EventPrincipal, reason: std.types.NonEmptyStr }
+  | NodeAccepted { by: EventPrincipal, receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt }
+  | NodeForked { heads: std.types.List<RoadmapEventId> }
+  | NodeHistoryIncomplete { missing_parents: std.types.List<RoadmapEventId> }
 
-fn envelope_has_id(envs: List<RoadmapEventEnvelope>, id: RoadmapEventId) -> Bool {
+fn envelope_has_id(envs: std.types.List<RoadmapEventEnvelope>, id: RoadmapEventId) -> Bool {
   any(envs, e => (e.id as String) == (id as String))
 }
 
-fn envelope_is_parent_of_some(envs: List<RoadmapEventEnvelope>, id: RoadmapEventId) -> Bool {
+fn envelope_is_parent_of_some(envs: std.types.List<RoadmapEventEnvelope>, id: RoadmapEventId) -> Bool {
   any(envs, e => match e.event.parent { Present { value: p } => (p as String) == (id as String)  Absent => false })
 }
 
-fn roadmap_event_heads(envs: List<RoadmapEventEnvelope>) -> List<RoadmapEventEnvelope> {
+fn roadmap_event_heads(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<RoadmapEventEnvelope> {
   filter(envs, e => !envelope_is_parent_of_some(envs: envs, id: e.id))
 }
 
-fn roadmap_event_missing_parents(envs: List<RoadmapEventEnvelope>) -> List<RoadmapEventId> {
+fn roadmap_event_missing_parents(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<RoadmapEventId> {
   fold(envs, init: [], f: (acc, e) => match e.event.parent {
     Absent => acc
     Present { value: p } => if envelope_has_id(envs: envs, id: p) { acc } else { concat(acc, [p]) }
   })
 }
 
-fn roadmap_event_chain(envs: List<RoadmapEventEnvelope>, head: RoadmapEventEnvelope, budget: Int) -> List<RoadmapEventEnvelope> {
+fn roadmap_event_chain(envs: std.types.List<RoadmapEventEnvelope>, head: RoadmapEventEnvelope, budget: Int) -> std.types.List<RoadmapEventEnvelope> {
   if budget <= 0 {
     [head]
   } else {
@@ -1324,14 +1343,14 @@ fn roadmap_standing_acc_empty() -> RoadmapStandingAcc {
   RoadmapStandingAcc { standing: NodeOpen, assignment: roadmap_assignment_empty() }
 }
 
-fn roadmap_standing_step_acc(acc: RoadmapStandingAcc, env: RoadmapEventEnvelope, envs: List<RoadmapEventEnvelope>) -> RoadmapStandingAcc {
+fn roadmap_standing_step_acc(acc: RoadmapStandingAcc, env: RoadmapEventEnvelope, envs: std.types.List<RoadmapEventEnvelope>) -> RoadmapStandingAcc {
   let e = env.event
   if roadmap_standing_is_retired(standing: acc.standing) { acc }
   else if roadmap_standing_is_terminal(standing: acc.standing) {
     match e.kind {
       Retired { reason } => RoadmapStandingAcc { standing: NodeRetired { by: e.author, reason: reason }, assignment: acc.assignment }
       AcceptanceRevokedEvent { receipt: _, disposition, revoked_by: _, revoked_on: _, reason: _ } =>
-        if revocation_reopens_active_frontier(disposition: disposition) { roadmap_standing_acc_empty() } else { acc }
+        if gunbc.roadmap.roadmap_model.revocation_reopens_active_frontier(disposition: disposition) { roadmap_standing_acc_empty() } else { acc }
       _ => acc
     }
   }
@@ -1358,7 +1377,7 @@ fn roadmap_standing_step_acc(acc: RoadmapStandingAcc, env: RoadmapEventEnvelope,
       standing: NodeAccepted { by: e.author, receipt: receipt },
       assignment: acc.assignment }
     AcceptanceRevokedEvent { receipt: _, disposition, revoked_by: _, revoked_on: _, reason: _ } =>
-      if revocation_reopens_active_frontier(disposition: disposition) { roadmap_standing_acc_empty() } else { acc }
+      if gunbc.roadmap.roadmap_model.revocation_reopens_active_frontier(disposition: disposition) { roadmap_standing_acc_empty() } else { acc }
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => acc
     RedTreeRecorded { observation: _ } => acc
     PullRequestMergedEvent { merge: _ } => acc
@@ -1399,7 +1418,7 @@ fn roadmap_standing_is_terminal(standing: RoadmapNodeStanding) -> Bool {
   }
 }
 
-fn roadmap_issue_state(envs: List<RoadmapEventEnvelope>) -> RoadmapStandingAcc {
+fn roadmap_issue_state(envs: std.types.List<RoadmapEventEnvelope>) -> RoadmapStandingAcc {
   let missing = roadmap_event_missing_parents(envs: envs)
   if count(missing) > 0 {
     RoadmapStandingAcc { standing: NodeHistoryIncomplete { missing_parents: missing }, assignment: roadmap_assignment_empty() }
@@ -1419,34 +1438,34 @@ fn roadmap_issue_state(envs: List<RoadmapEventEnvelope>) -> RoadmapStandingAcc {
   }
 }
 
-fn roadmap_standing_acc_with_effective_red_control(acc: RoadmapStandingAcc, envs: List<RoadmapEventEnvelope>) -> RoadmapStandingAcc {
+fn roadmap_standing_acc_with_effective_red_control(acc: RoadmapStandingAcc, envs: std.types.List<RoadmapEventEnvelope>) -> RoadmapStandingAcc {
   match acc.standing {
     NodeAccepted { by: by, receipt: r } => RoadmapStandingAcc {
-      standing: NodeAccepted { by: by, receipt: RoadmapAcceptanceReceipt { node: r.node, criteria_digest: r.criteria_digest, red_control: roadmap_receipt_effective_red_control(receipt: r, envs: envs), handback: r.handback, accepted_by: r.accepted_by, accepted_on: r.accepted_on } },
+      standing: NodeAccepted { by: by, receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt { identity: r.identity, criteria_digest: r.criteria_digest, red_control: roadmap_receipt_effective_red_control(receipt: r, envs: envs), handback: r.handback, accepted_by: r.accepted_by, accepted_on: r.accepted_on } },
       assignment: acc.assignment }
     _ => acc
   }
 }
 
-fn roadmap_node_standing(envs: List<RoadmapEventEnvelope>) -> RoadmapNodeStanding {
+fn roadmap_node_standing(envs: std.types.List<RoadmapEventEnvelope>) -> RoadmapNodeStanding {
   roadmap_issue_state(envs: envs).standing
 }
 
 type NodeStandingRow {
-  node_id: String
+  identity: gunbc.planning.piece.MintedIdentity
   standing: RoadmapNodeStanding
   assignment: IssueAssignmentProjection
 }
 
 type RoadmapStandings
-  = StandingsObserved { rows: List<NodeStandingRow> }
+  = StandingsObserved { rows: std.types.List<NodeStandingRow> }
   | StandingsUnobserved { reason: String }
 
-fn standing_for_node(standings: RoadmapStandings, node_id: String) -> RoadmapNodeStanding? {
+fn standing_for_node(standings: RoadmapStandings, identity: gunbc.planning.piece.MintedIdentity) -> RoadmapNodeStanding? {
   match standings {
     StandingsUnobserved { reason: _ } => none
     StandingsObserved { rows } =>
-      match (filter(rows, r => r.node_id == node_id)).first() {
+      match (filter(rows, r => r.identity == identity)).first() {
         Present { value: r } => Present { value: r.standing }
         Absent => Present { value: NodeOpen }
       }
@@ -1487,7 +1506,7 @@ fn roadmap_node_standing_text_naming(s: RoadmapNodeStanding, name: fn(EventPrinc
   }
 }
 
-fn roadmap_recent_claimed_assignees(envs: List<RoadmapEventEnvelope>) -> List<EventPrincipal> {
+fn roadmap_recent_claimed_assignees(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<EventPrincipal> {
   let claimed = filter(envs, e => match e.event.kind {
     Claimed { assignee: _, return_to: _ } => true
     Released => false
@@ -1507,32 +1526,32 @@ fn roadmap_recent_claimed_assignees(envs: List<RoadmapEventEnvelope>) -> List<Ev
   })
   roadmap_event_principal_dedup(map(roadmap_events_newest_first(envs: claimed), e => match e.event.kind {
     Claimed { assignee, return_to: _ } => assignee
-    Released => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    Progress { note: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    Blocked { reason: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    HandedBack { reason: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    Retired { reason: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    AcceptanceRecordedEvent { receipt: _, evidence: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    ReceiptReferenced { obligation: _, address: _, verdict: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    RedTreeRecorded { observation: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    PullRequestMergedEvent { merge: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    CommentEdited { comment: _, body: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    CommentDeleted { comment: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
-    ResultReturned { attempt: _, claim: _, outcome: _ } => LegacyEmailPrincipal { email: "unused" as NonEmptyStr, authentication_unestablished: true }
+    Released => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    Progress { note: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    Blocked { reason: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    HandedBack { reason: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    Retired { reason: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    AcceptanceRecordedEvent { receipt: _, evidence: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    ReceiptReferenced { obligation: _, address: _, verdict: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    RedTreeRecorded { observation: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    PullRequestMergedEvent { merge: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    CommentEdited { comment: _, body: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    CommentDeleted { comment: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    ResultReturned { attempt: _, claim: _, outcome: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
   }))
 }
 
-fn roadmap_event_principal_dedup(xs: List<EventPrincipal>) -> List<EventPrincipal> {
+fn roadmap_event_principal_dedup(xs: std.types.List<EventPrincipal>) -> std.types.List<EventPrincipal> {
   fold(xs, init: [], f: (acc, x) => if any(acc, a => event_principal_label(p: a) == event_principal_label(p: x)) { acc } else { concat(acc, [x]) })
 }
 
-fn roadmap_events_newest_first(envs: List<RoadmapEventEnvelope>) -> List<RoadmapEventEnvelope> {
+fn roadmap_events_newest_first(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<RoadmapEventEnvelope> {
   fold(envs, init: [], f: (acc, env) => roadmap_event_insert_newest(sorted: acc, env: env))
 }
 
-fn roadmap_event_insert_newest(sorted: List<RoadmapEventEnvelope>, env: RoadmapEventEnvelope) -> List<RoadmapEventEnvelope> {
+fn roadmap_event_insert_newest(sorted: std.types.List<RoadmapEventEnvelope>, env: RoadmapEventEnvelope) -> std.types.List<RoadmapEventEnvelope> {
   match sorted.first() {
     Absent => [ env ]
     Present { value: head } =>
@@ -1553,14 +1572,14 @@ fn roadmap_assignment_empty() -> IssueAssignmentProjection {
   IssueAssignmentProjection { holder: none, return_to: none }
 }
 
-fn roadmap_issue_assignment(envs: List<RoadmapEventEnvelope>) -> IssueAssignmentProjection {
+fn roadmap_issue_assignment(envs: std.types.List<RoadmapEventEnvelope>) -> IssueAssignmentProjection {
   roadmap_issue_state(envs: envs).assignment
 }
 
-fn assignment_for_node(standings: RoadmapStandings, node_id: String) -> IssueAssignmentProjection? {
+fn assignment_for_node(standings: RoadmapStandings, identity: gunbc.planning.piece.MintedIdentity) -> IssueAssignmentProjection? {
   match standings {
     StandingsUnobserved { reason: _ } => none
-    StandingsObserved { rows } => match filter(rows, r => r.node_id == node_id).first() {
+    StandingsObserved { rows } => match filter(rows, r => r.identity == identity).first() {
       Present { value: row } => Present { value: row.assignment }
       Absent => none
     }
@@ -1569,17 +1588,17 @@ fn assignment_for_node(standings: RoadmapStandings, node_id: String) -> IssueAss
 
 type IssueComment {
   ordinal: Int
-  comment: NonEmptyStr
+  comment: std.types.NonEmptyStr
   author: EventPrincipal
   body: String
-  visibility: NonEmptyStr
-  parent_comment: NonEmptyStr?
+  visibility: std.types.NonEmptyStr
+  parent_comment: std.types.NonEmptyStr?
   created_at: String
   edited_at: String
   deleted: Bool
 }
 
-fn roadmap_issue_comments_of_chain(chain: List<RoadmapEventEnvelope>) -> List<IssueComment> {
+fn roadmap_issue_comments_of_chain(chain: std.types.List<RoadmapEventEnvelope>) -> std.types.List<IssueComment> {
   fold(chain, init: [], f: (acc, env) => match env.event.kind {
     CommentCreated { comment, body, visibility, parent_comment } => concat(acc, [IssueComment {
       ordinal: count(acc) + 1,
@@ -1619,7 +1638,7 @@ fn roadmap_issue_comments_of_chain(chain: List<RoadmapEventEnvelope>) -> List<Is
   })
 }
 
-fn roadmap_issue_comments(envs: List<RoadmapEventEnvelope>) -> List<IssueComment> {
+fn roadmap_issue_comments(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<IssueComment> {
   let missing = roadmap_event_missing_parents(envs: envs)
   if count(missing) > 0 {
     []
@@ -1637,7 +1656,7 @@ fn roadmap_issue_comments(envs: List<RoadmapEventEnvelope>) -> List<IssueComment
   }
 }
 
-fn roadmap_comment_created_key_present(envs: List<RoadmapEventEnvelope>, comment: NonEmptyStr) -> Bool {
+fn roadmap_comment_created_key_present(envs: std.types.List<RoadmapEventEnvelope>, comment: std.types.NonEmptyStr) -> Bool {
   any(envs, e => match e.event.kind {
     CommentCreated { comment: c, body: _, visibility: _, parent_comment: _ } => (c as String) == (comment as String)
     CommentEdited { comment: _, body: _ } => false
@@ -1657,7 +1676,7 @@ fn roadmap_comment_created_key_present(envs: List<RoadmapEventEnvelope>, comment
   })
 }
 
-fn roadmap_comment_retry_present(envs: List<RoadmapEventEnvelope>, author: EventPrincipal, body: NonEmptyStr, head: RoadmapEventId?) -> Bool {
+fn roadmap_comment_retry_present(envs: std.types.List<RoadmapEventEnvelope>, author: EventPrincipal, body: std.types.NonEmptyStr, head: RoadmapEventId?) -> Bool {
   any(envs, e => match e.event.kind {
     CommentCreated { comment: _, body: b, visibility: _, parent_comment: _ } =>
       event_principal_label(p: e.event.author) == event_principal_label(p: author)
@@ -1688,10 +1707,10 @@ fn issue_comment_anchor(ordinal: Int) -> String {
 }
 
 fn roadmap_result_returned_event(binding: RoadmapResultBinding, outcome: AttemptResultOutcome, author: EventPrincipal, parent: RoadmapEventId?, recorded_at: String) -> RoadmapEvent {
-  RoadmapEvent { node: binding.node, author: author, parent: parent, kind: roadmap_result_kind_for(binding: binding, outcome: outcome), recorded_at: recorded_at }
+  RoadmapEvent { identity: binding.identity, author: author, parent: parent, kind: roadmap_result_kind_for(binding: binding, outcome: outcome), recorded_at: recorded_at }
 }
 
-fn roadmap_results_for_attempt(envs: List<RoadmapEventEnvelope>, attempt: String) -> List<RoadmapEventEnvelope> {
+fn roadmap_results_for_attempt(envs: std.types.List<RoadmapEventEnvelope>, attempt: String) -> std.types.List<RoadmapEventEnvelope> {
   filter(envs, e => match e.event.kind {
     ResultReturned { attempt: a, claim: _, outcome: _ } => (a as String) == attempt
     Claimed { assignee: _, return_to: _ } => false
@@ -1711,7 +1730,7 @@ fn roadmap_results_for_attempt(envs: List<RoadmapEventEnvelope>, attempt: String
   })
 }
 
-fn roadmap_claim_return_to(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> EventPrincipal? {
+fn roadmap_claim_return_to(envs: std.types.List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> EventPrincipal? {
   match filter(envs, e => (e.id as String) == (claim as String)).first() {
     Absent => none
     Present { value: env } =>
@@ -1735,7 +1754,7 @@ fn roadmap_claim_return_to(envs: List<RoadmapEventEnvelope>, claim: RoadmapEvent
   }
 }
 
-fn roadmap_history_unordered_reason(envs: List<RoadmapEventEnvelope>) -> String? {
+fn roadmap_history_unordered_reason(envs: std.types.List<RoadmapEventEnvelope>) -> String? {
   let standing = roadmap_node_standing(envs: envs)
   match standing {
     NodeForked { heads: _ } => Present { value: roadmap_node_standing_text(s: standing) }
@@ -1751,12 +1770,12 @@ fn roadmap_history_unordered_reason(envs: List<RoadmapEventEnvelope>) -> String?
   }
 }
 
-fn roadmap_acceptance_receipt_is_the_same(a: RoadmapAcceptanceReceipt, b: RoadmapAcceptanceReceipt) -> Bool {
-  (a.node as String) == (b.node as String)
-    && serialize_content_hash(hash: Fnv1a64(a.criteria_digest)) == serialize_content_hash(hash: Fnv1a64(b.criteria_digest))
+fn roadmap_acceptance_receipt_is_the_same(a: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, b: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
+  a.identity == b.identity
+    && std.content_hash.serialize_content_hash(hash: std.content_hash.Fnv1a64(a.criteria_digest)) == std.content_hash.serialize_content_hash(hash: std.content_hash.Fnv1a64(b.criteria_digest))
 }
 
-fn roadmap_event_causal_chain(envs: List<RoadmapEventEnvelope>) -> List<RoadmapEventEnvelope>? {
+fn roadmap_event_causal_chain(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<RoadmapEventEnvelope>? {
   let tips = roadmap_event_tips(envs: envs)
   if count(tips) == 0 {
     if count(envs) == 0 { Present { value: [] } } else { none }
@@ -1774,42 +1793,42 @@ fn roadmap_event_causal_chain(envs: List<RoadmapEventEnvelope>) -> List<RoadmapE
   }
 }
 
-fn roadmap_event_tips(envs: List<RoadmapEventEnvelope>) -> List<RoadmapEventEnvelope> {
+fn roadmap_event_tips(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<RoadmapEventEnvelope> {
   filter(envs, e => !any(envs, o => match o.event.parent { Present { value: p } => (p as String) == (e.id as String)  Absent => false }))
 }
 
 type RoadmapAcceptanceEventRow {
   id: RoadmapEventId
   recorded_at: String
-  line: RoadmapAcceptanceEvent
+  line: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent
   pr_url: String
   merged_at: String
   head_sha: String
 }
 
-fn roadmap_acceptance_event_rows(envs: List<RoadmapEventEnvelope>) -> List<RoadmapAcceptanceEventRow>? {
+fn roadmap_acceptance_event_rows(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<RoadmapAcceptanceEventRow>? {
   match roadmap_event_causal_chain(envs: envs) {
     Absent => none
     Present { value: chain } => roadmap_acceptance_row_of_events(events: chain, acc: [])
   }
 }
 
-fn roadmap_acceptance_row_of_events(events: List<RoadmapEventEnvelope>, acc: List<RoadmapAcceptanceEventRow>) -> List<RoadmapAcceptanceEventRow>? {
+fn roadmap_acceptance_row_of_events(events: std.types.List<RoadmapEventEnvelope>, acc: std.types.List<RoadmapAcceptanceEventRow>) -> std.types.List<RoadmapAcceptanceEventRow>? {
   match events.first() {
     Absent => Present { value: acc }
     Present { value: hd } => match hd.event.kind {
       AcceptanceRecordedEvent { receipt, evidence } =>
         roadmap_acceptance_row_of_events(events: events.skip(n: 1), acc: concat(acc, [RoadmapAcceptanceEventRow {
-          id: hd.id, recorded_at: hd.event.recorded_at, line: roadmap_acceptance_line_of_receipt(receipt: receipt),
+          id: hd.id, recorded_at: hd.event.recorded_at, line: gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_receipt(receipt: receipt),
           pr_url: roadmap_acceptance_pr_evidence_url(evidence: evidence),
           merged_at: roadmap_acceptance_pr_evidence_merged_at(evidence: evidence),
           head_sha: roadmap_acceptance_pr_evidence_head_sha(evidence: evidence)}]))
       AcceptanceRevokedEvent { receipt, disposition, revoked_by, revoked_on, reason } =>
         roadmap_acceptance_row_of_events(events: events.skip(n: 1), acc: concat(acc, [RoadmapAcceptanceEventRow {
           id: hd.id, recorded_at: hd.event.recorded_at,
-          line: roadmap_acceptance_line_of_revocation(facts: RoadmapAcceptanceRevocationFacts {
-            receipt: receipt, disposition: disposition, reason: reason as NonEmptyStr,
-            revoked_by: revoked_by as NonEmptyStr, revoked_on: revoked_on as NonEmptyStr }),
+          line: gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_revocation(facts: gunbc.roadmap.roadmap_model.RoadmapAcceptanceRevocationFacts {
+            receipt: receipt, disposition: disposition, reason: reason as std.types.NonEmptyStr,
+            revoked_by: revoked_by as std.types.NonEmptyStr, revoked_on: revoked_on as std.types.NonEmptyStr }),
           pr_url: "", merged_at: "", head_sha: "" }]))
       Claimed { assignee: _, return_to: _ } => roadmap_acceptance_row_of_events(events: events.skip(n: 1), acc: acc)
       Released => roadmap_acceptance_row_of_events(events: events.skip(n: 1), acc: acc)
@@ -1828,56 +1847,56 @@ fn roadmap_acceptance_row_of_events(events: List<RoadmapEventEnvelope>, acc: Lis
   }
 }
 
-fn roadmap_event_node_ids(envs: List<RoadmapEventEnvelope>) -> List<RoadmapNodeId> {
-  roadmap_event_node_ids_step(envs: envs, acc: [])
+fn roadmap_event_identities(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<gunbc.planning.piece.MintedIdentity> {
+  roadmap_event_identities_step(envs: envs, acc: [])
 }
 
-fn roadmap_event_node_ids_step(envs: List<RoadmapEventEnvelope>, acc: List<RoadmapNodeId>) -> List<RoadmapNodeId> {
+fn roadmap_event_identities_step(envs: std.types.List<RoadmapEventEnvelope>, acc: std.types.List<gunbc.planning.piece.MintedIdentity>) -> std.types.List<gunbc.planning.piece.MintedIdentity> {
   match envs.first() {
     Absent => acc
     Present { value: hd } =>
-      if any(acc, a => (a as String) == (hd.event.node as String)) {
-        roadmap_event_node_ids_step(envs: envs.skip(n: 1), acc: acc)
+      if any(acc, a => a == hd.event.identity) {
+        roadmap_event_identities_step(envs: envs.skip(n: 1), acc: acc)
       } else {
-        roadmap_event_node_ids_step(envs: envs.skip(n: 1), acc: concat(acc, [hd.event.node]))
+        roadmap_event_identities_step(envs: envs.skip(n: 1), acc: concat(acc, [hd.event.identity]))
       }
   }
 }
 
-type RoadmapRetiredNodeIds
-  = RetiredNodeIdsLoaded { ids: List<RoadmapNodeId> }
-  | RetiredNodeIdsRefused { detail: NonEmptyStr }
+type RoadmapRetiredIdentities
+  = RetiredIdentitiesLoaded { identities: std.types.List<gunbc.planning.piece.MintedIdentity> }
+  | RetiredIdentitiesRefused { detail: std.types.NonEmptyStr }
 
-fn roadmap_retired_node_ids_of(envs: List<RoadmapEventEnvelope>) -> RoadmapRetiredNodeIds {
-  roadmap_retired_node_ids_step(
-    nodes: roadmap_event_node_ids(envs: envs),
+fn roadmap_retired_identities_of(envs: std.types.List<RoadmapEventEnvelope>) -> RoadmapRetiredIdentities {
+  roadmap_retired_identities_step(
+    identities: roadmap_event_identities(envs: envs),
     envs: envs,
-    acc: [] as List<RoadmapNodeId>)
+    acc: [] as std.types.List<gunbc.planning.piece.MintedIdentity>)
 }
 
-fn roadmap_retired_node_ids_step(
-  nodes: List<RoadmapNodeId>,
-  envs: List<RoadmapEventEnvelope>,
-  acc: List<RoadmapNodeId>
-) -> RoadmapRetiredNodeIds {
-  match nodes.first() {
-    Absent => RetiredNodeIdsLoaded { ids: acc }
+fn roadmap_retired_identities_step(
+  identities: std.types.List<gunbc.planning.piece.MintedIdentity>,
+  envs: std.types.List<RoadmapEventEnvelope>,
+  acc: std.types.List<gunbc.planning.piece.MintedIdentity>
+) -> RoadmapRetiredIdentities {
+  match identities.first() {
+    Absent => RetiredIdentitiesLoaded { identities: acc }
     Present { value: hd } => {
-      let mine = filter(envs, e => (e.event.node as String) == (hd as String))
+      let mine = filter(envs, e => e.event.identity == hd)
       match roadmap_history_unordered_reason(envs: mine) {
-        Present { value: why } => RetiredNodeIdsRefused { detail: join(["node '", hd as String, "' history cannot be ordered: ", why], "") as NonEmptyStr }
+        Present { value: why } => RetiredIdentitiesRefused { detail: join(["item '", hd as String, "' history cannot be ordered: ", why], "") as std.types.NonEmptyStr }
         Absent =>
           if roadmap_standing_is_retired(standing: roadmap_node_standing(envs: mine)) {
-            roadmap_retired_node_ids_step(nodes: nodes.skip(n: 1), envs: envs, acc: concat(acc, [hd]))
+            roadmap_retired_identities_step(identities: identities.skip(n: 1), envs: envs, acc: concat(acc, [hd]))
           } else {
-            roadmap_retired_node_ids_step(nodes: nodes.skip(n: 1), envs: envs, acc: acc)
+            roadmap_retired_identities_step(identities: identities.skip(n: 1), envs: envs, acc: acc)
           }
       }
     }
   }
 }
 
-fn roadmap_revocation_names_live_acceptance(envs: List<RoadmapEventEnvelope>, receipt: RoadmapAcceptanceReceipt) -> Bool {
+fn roadmap_revocation_names_live_acceptance(envs: std.types.List<RoadmapEventEnvelope>, receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
   match roadmap_node_standing(envs: envs) {
     NodeAccepted { by: _, receipt: live } => roadmap_acceptance_receipt_is_the_same(a: live, b: receipt)
     NodeRetired { by: _, reason: _ } => false
@@ -1892,13 +1911,13 @@ fn roadmap_revocation_names_live_acceptance(envs: List<RoadmapEventEnvelope>, re
   }
 }
 
-fn roadmap_node_accepted_without_red_tree(envs: List<RoadmapEventEnvelope>) -> Bool {
+fn roadmap_node_accepted_without_red_tree(envs: std.types.List<RoadmapEventEnvelope>) -> Bool {
   match roadmap_node_standing(envs: envs) {
     NodeAccepted { by: _, receipt: live } =>
       match live.red_control {
-        RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => true
-        RedControlNotRun => false
-        RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => false
+        gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => true
+        gunbc.roadmap.roadmap_status.RedControlNotRun => false
+        gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => false
       }
     NodeRetired { by: _, reason: _ } => false
     NodeOpen => false
@@ -1912,16 +1931,16 @@ fn roadmap_node_accepted_without_red_tree(envs: List<RoadmapEventEnvelope>) -> B
   }
 }
 
-fn roadmap_receipt_effective_red_control(receipt: RoadmapAcceptanceReceipt, envs: List<RoadmapEventEnvelope>) -> RedControlEvidence {
+fn roadmap_receipt_effective_red_control(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, envs: std.types.List<RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_status.RedControlEvidence {
   match receipt.red_control {
-    RedControlNotRun => receipt.red_control
-    RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => receipt.red_control
-    RedControlTreeUnrecorded { witness_module: wm, witness_fn: wf, executed_on: eo } =>
+    gunbc.roadmap.roadmap_status.RedControlNotRun => receipt.red_control
+    gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => receipt.red_control
+    gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: wm, witness_fn: wf, executed_on: eo } =>
       roadmap_red_control_upgraded(envs: envs, base: receipt.red_control, current: receipt.red_control, witness_module: wm, witness_fn: wf, executed_on: eo)
   }
 }
 
-fn roadmap_red_control_upgraded(envs: List<RoadmapEventEnvelope>, base: RedControlEvidence, current: RedControlEvidence, witness_module: NonEmptyStr, witness_fn: NonEmptyStr, executed_on: NonEmptyStr) -> RedControlEvidence {
+fn roadmap_red_control_upgraded(envs: std.types.List<RoadmapEventEnvelope>, base: gunbc.roadmap.roadmap_status.RedControlEvidence, current: gunbc.roadmap.roadmap_status.RedControlEvidence, witness_module: std.types.NonEmptyStr, witness_fn: std.types.NonEmptyStr, executed_on: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_status.RedControlEvidence {
   match envs.first() {
     Absent => current
     Present { value: hd } => {
@@ -1929,8 +1948,8 @@ fn roadmap_red_control_upgraded(envs: List<RoadmapEventEnvelope>, base: RedContr
         AcceptanceRecordedEvent { receipt: _, evidence: _ } => base
         AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => base
         RedTreeRecorded { observation: ob } =>
-          if red_observation_holds(o: ob) {
-            RedControlExecuted { witness_module: witness_module, witness_fn: witness_fn, executed_on: executed_on, observation: ob }
+          if gunbc.roadmap.roadmap_status.red_observation_holds(o: ob) {
+            gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: witness_module, witness_fn: witness_fn, executed_on: executed_on, observation: ob }
           } else { current }
         _ => current
       }
@@ -1939,7 +1958,7 @@ fn roadmap_red_control_upgraded(envs: List<RoadmapEventEnvelope>, base: RedContr
   }
 }
 
-fn roadmap_event_admitted_after(envs: List<RoadmapEventEnvelope>, event: RoadmapEvent) -> Bool {
+fn roadmap_event_admitted_after(envs: std.types.List<RoadmapEventEnvelope>, event: RoadmapEvent) -> Bool {
   match event.kind {
     ResultReturned { attempt: _, claim: _, outcome: _ } => false
     Claimed { assignee: _, return_to: _ } => true
@@ -1955,7 +1974,7 @@ fn roadmap_event_admitted_after(envs: List<RoadmapEventEnvelope>, event: Roadmap
     AcceptanceRevokedEvent { receipt, disposition: _, revoked_by: _, revoked_on: _, reason: _ } =>
       roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt)
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => true
-    RedTreeRecorded { observation: ob } => red_observation_holds(o: ob) && roadmap_node_accepted_without_red_tree(envs: envs)
+    RedTreeRecorded { observation: ob } => gunbc.roadmap.roadmap_status.red_observation_holds(o: ob) && roadmap_node_accepted_without_red_tree(envs: envs)
     PullRequestMergedEvent { merge } => match roadmap_pull_request_merge_admission(envs: envs, merge: merge) {
       MergeAdmitted => true
       MergeRefused { rule: _, detail: _ } => false
@@ -1967,8 +1986,8 @@ fn roadmap_event_admitted_after(envs: List<RoadmapEventEnvelope>, event: Roadmap
 }
 
 type RoadmapResultBinding {
-  node: RoadmapNodeId
-  attempt: NonEmptyStr
+  identity: gunbc.planning.piece.MintedIdentity
+  attempt: std.types.NonEmptyStr
   claim: RoadmapEventId
 }
 
@@ -1981,14 +2000,14 @@ type RoadmapResultAdmission
   | ResultAlreadyOnLog { id: RoadmapEventId }
   | ResultNotAdmitted { step: String, reason: String }
 
-fn roadmap_bound_result_admission(envs: List<RoadmapEventEnvelope>, binding: RoadmapResultBinding, outcome: AttemptResultOutcome) -> RoadmapResultAdmission {
+fn roadmap_bound_result_admission(envs: std.types.List<RoadmapEventEnvelope>, binding: RoadmapResultBinding, outcome: AttemptResultOutcome) -> RoadmapResultAdmission {
   let existing = roadmap_results_for_attempt(envs: envs, attempt: binding.attempt as String)
-  let elsewhere = filter(existing, e => (e.event.node as String) != (binding.node as String))
-  let here = filter(existing, e => (e.event.node as String) == (binding.node as String))
-  let node_envs = filter(envs, e => (e.event.node as String) == (binding.node as String))
+  let elsewhere = filter(existing, e => e.event.identity != binding.identity)
+  let here = filter(existing, e => e.event.identity == binding.identity)
+  let node_envs = filter(envs, e => e.event.identity == binding.identity)
   match elsewhere.first() {
     Present { value: other } =>
-      ResultNotAdmitted { step: "result-elsewhere", reason: join(["attempt ", binding.attempt as String, " already has a result on issue ", other.event.node as String, " (event ", other.id as String, "); a result for it is not written on issue ", binding.node as String], "") }
+      ResultNotAdmitted { step: "result-elsewhere", reason: join(["attempt ", binding.attempt as String, " already has a result on issue ", other.event.identity as String, " (event ", other.id as String, "); a result for it is not written on issue ", binding.identity as String], "") }
     Absent =>
       match here.first() {
         Present { value: prior } =>
@@ -1999,10 +2018,10 @@ fn roadmap_bound_result_admission(envs: List<RoadmapEventEnvelope>, binding: Roa
           }
         Absent =>
           match roadmap_history_unordered_reason(envs: node_envs) {
-            Present { value: why } => ResultNotAdmitted { step: "result-history", reason: join(["issue ", binding.node as String, " has no single head for a result to follow: ", why], "") }
+            Present { value: why } => ResultNotAdmitted { step: "result-history", reason: join(["issue ", binding.identity as String, " has no single head for a result to follow: ", why], "") }
             Absent =>
               match roadmap_claim_return_to(envs: node_envs, claim: binding.claim) {
-                Absent => ResultNotAdmitted { step: "result-claim", reason: join(["claim ", binding.claim as String, " is not a claim on issue ", binding.node as String, "'s history"], "") }
+                Absent => ResultNotAdmitted { step: "result-claim", reason: join(["claim ", binding.claim as String, " is not a claim on issue ", binding.identity as String, "'s history"], "") }
                 Present { value: _ } => ResultAdmitted { parent: match roadmap_event_heads(envs: node_envs).first() { Present { value: h } => Present { value: h.id }  Absent => none } }
               }
           }
@@ -2019,13 +2038,13 @@ type ClaimSettlement
   | ClaimHistoryUnestablished { reason: ClaimHistoryUnestablishedReason }
 
 type ClaimHistoryUnestablishedReason
-  = ClaimHistoryForked { heads: List<RoadmapEventId> }
-  | ClaimHistoryMissingAncestors { missing_parents: List<RoadmapEventId> }
+  = ClaimHistoryForked { heads: std.types.List<RoadmapEventId> }
+  | ClaimHistoryMissingAncestors { missing_parents: std.types.List<RoadmapEventId> }
   | ClaimHistoryNoSuchEntry { entry: RoadmapEventId }
   | ClaimHistoryEntryNotClaimed { entry: RoadmapEventId }
   | ClaimHistoryUnorderable {}
 
-fn claim_history_admission(envs: List<RoadmapEventEnvelope>) -> ClaimHistoryUnestablishedReason? {
+fn claim_history_admission(envs: std.types.List<RoadmapEventEnvelope>) -> ClaimHistoryUnestablishedReason? {
   let standing = roadmap_node_standing(envs: envs)
   match standing {
     NodeForked { heads } => Present { value: ClaimHistoryForked { heads: heads } }
@@ -2041,7 +2060,7 @@ fn claim_history_admission(envs: List<RoadmapEventEnvelope>) -> ClaimHistoryUnes
   }
 }
 
-fn claim_settlement(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> ClaimSettlement {
+fn claim_settlement(envs: std.types.List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> ClaimSettlement {
   match claim_history_admission(envs: envs) {
     Present { value: why } => ClaimHistoryUnestablished { reason: why }
     Absent => match roadmap_event_causal_chain(envs: envs) {
@@ -2075,7 +2094,7 @@ fn claim_settlement(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> 
   }
 }
 
-fn claim_answer_on_chain(chain: List<RoadmapEventEnvelope>, after_idx: Int, claim: RoadmapEventId) -> ClaimSettlement {
+fn claim_answer_on_chain(chain: std.types.List<RoadmapEventEnvelope>, after_idx: Int, claim: RoadmapEventId) -> ClaimSettlement {
   let after = chain.skip(n: after_idx)
   match first_applicable_on_chain(envs: after, claim: claim, superseded: false) {
     Present { value: e } =>
@@ -2100,7 +2119,7 @@ fn claim_answer_on_chain(chain: List<RoadmapEventEnvelope>, after_idx: Int, clai
   }
 }
 
-fn first_applicable_on_chain(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, superseded: Bool) -> RoadmapEventEnvelope? {
+fn first_applicable_on_chain(envs: std.types.List<RoadmapEventEnvelope>, claim: RoadmapEventId, superseded: Bool) -> RoadmapEventEnvelope? {
   match envs.first() {
     Absent => none
     Present { value: e } =>
@@ -2126,11 +2145,11 @@ fn first_applicable_on_chain(envs: List<RoadmapEventEnvelope>, claim: RoadmapEve
   }
 }
 
-fn find_index(envs: List<RoadmapEventEnvelope>, id: RoadmapEventId) -> Int? {
+fn find_index(envs: std.types.List<RoadmapEventEnvelope>, id: RoadmapEventId) -> Int? {
   find_index_from(envs: envs, id: id, idx: 0)
 }
 
-fn find_index_from(envs: List<RoadmapEventEnvelope>, id: RoadmapEventId, idx: Int) -> Int? {
+fn find_index_from(envs: std.types.List<RoadmapEventEnvelope>, id: RoadmapEventId, idx: Int) -> Int? {
   match envs.first() {
     Absent => none
     Present { value: e } =>
@@ -2139,7 +2158,7 @@ fn find_index_from(envs: List<RoadmapEventEnvelope>, id: RoadmapEventId, idx: In
   }
 }
 
-fn claim_is_settled(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool? {
+fn claim_is_settled(envs: std.types.List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool? {
   match claim_settlement(envs: envs, claim: claim) {
     ClaimSettledByResult { by: _ } => Present { value: true }
     ClaimClosedByRelease { by: _ } => Present { value: true }
@@ -2150,7 +2169,7 @@ fn claim_is_settled(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> 
   }
 }
 
-fn claim_is_open(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool? {
+fn claim_is_open(envs: std.types.List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool? {
   match claim_settlement(envs: envs, claim: claim) {
     ClaimNotSettled => Present { value: true }
     ClaimSettledByResult { by: _ } => Present { value: false }
@@ -2187,7 +2206,7 @@ fn roadmap_event_kind_is_claimed(kind: RoadmapEventKind) -> Bool {
   }
 }
 
-fn last_claimed_on_chain(chain: List<RoadmapEventEnvelope>) -> RoadmapEventEnvelope? {
+fn last_claimed_on_chain(chain: std.types.List<RoadmapEventEnvelope>) -> RoadmapEventEnvelope? {
   match chain.first() {
     Absent => none
     Present { value: e } => match last_claimed_on_chain(chain: chain.skip(n: 1)) {
@@ -2197,7 +2216,7 @@ fn last_claimed_on_chain(chain: List<RoadmapEventEnvelope>) -> RoadmapEventEnvel
   }
 }
 
-fn claim_reclaim_append_admission(envs: List<RoadmapEventEnvelope>) -> ReClaimAppendAdmission {
+fn claim_reclaim_append_admission(envs: std.types.List<RoadmapEventEnvelope>) -> ReClaimAppendAdmission {
   match claim_history_admission(envs: envs) {
     Present { value: why } => ReClaimRefusedUnestablished { latest: none, reason: why }
     Absent => match roadmap_event_causal_chain(envs: envs) {
@@ -2247,7 +2266,7 @@ fn re_claim_append_refusal_text(admission: ReClaimAppendAdmission) -> String {
   }
 }
 
-fn roadmap_issue_history_newest_first(envs: List<RoadmapEventEnvelope>) -> List<RoadmapEventEnvelope> {
+fn roadmap_issue_history_newest_first(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<RoadmapEventEnvelope> {
   let heads = roadmap_event_heads(envs: envs)
   if count(heads) != 1 || count(roadmap_event_missing_parents(envs: envs)) > 0 { envs }
   else { match heads.first() {
@@ -2256,47 +2275,47 @@ fn roadmap_issue_history_newest_first(envs: List<RoadmapEventEnvelope>) -> List<
   } }
 }
 
-fn roadmap_acceptance_migration_identity(e: RoadmapAcceptanceEvent) -> String {
+fn roadmap_acceptance_migration_identity(e: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent) -> String {
   match e {
     AcceptanceRecorded { receipt } =>
-      join(["acceptance|", serialize_json(v: json_object(roadmap_acceptance_receipt_members(r: receipt)))], "")
+      join(["acceptance|", extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(roadmap_acceptance_receipt_members(r: receipt)))], "")
     AcceptanceRevoked { exact_prior_receipt, disposition, reason, revoked_by, revoked_on } =>
       join(["revocation|",
-            if revocation_reopens_active_frontier(disposition: disposition) { "reopens" } else { "remains" },
+            if gunbc.roadmap.roadmap_model.revocation_reopens_active_frontier(disposition: disposition) { "reopens" } else { "remains" },
             "|", reason, "|", revoked_by, "|", revoked_on, "|",
-            serialize_json(v: json_object(roadmap_acceptance_receipt_members(r: exact_prior_receipt)))], "")
+            extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(roadmap_acceptance_receipt_members(r: exact_prior_receipt)))], "")
   }
 }
 
-fn roadmap_acceptance_migration_event_node(e: RoadmapAcceptanceEvent) -> String {
+fn roadmap_acceptance_migration_event_identity(e: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent) -> gunbc.planning.piece.MintedIdentity {
   match e {
-    AcceptanceRecorded { receipt } => receipt.node as String
+    AcceptanceRecorded { receipt } => receipt.identity
     AcceptanceRevoked { exact_prior_receipt, disposition: _, reason: _, revoked_by: _, revoked_on: _ } =>
-      exact_prior_receipt.node as String
+      exact_prior_receipt.identity
   }
 }
 
-fn roadmap_cutover_string_lists_agree(left: List<String>, right: List<String>) -> Bool {
-  zip_eq(a: left, b: right, eq: fn(l, r) { l == r })
+fn roadmap_cutover_string_lists_agree(left: std.types.List<String>, right: std.types.List<String>) -> Bool {
+  std.algebra.zip_eq(a: left, b: right, eq: fn(l, r) { l == r })
 }
 
 fn roadmap_acceptance_migration_problems(
-  wanted: List<RoadmapAcceptanceEvent>,
-  held: List<RoadmapAcceptanceEvent>,
-  closed_nodes: List<String>,
-  not_retired: List<String>,
-  migration_roster: List<String>,
-) -> List<String> {
+  wanted: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>,
+  held: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>,
+  closed_identities: std.types.List<gunbc.planning.piece.MintedIdentity>,
+  not_retired: std.types.List<gunbc.planning.piece.MintedIdentity>,
+  migration_roster: std.types.List<gunbc.planning.piece.MintedIdentity>,
+) -> std.types.List<String> {
   let wanted_facts = map(wanted, e => roadmap_acceptance_migration_identity(e: e))
   let spoken = fold(
-    concat(map(wanted, e => roadmap_acceptance_migration_event_node(e: e)), migration_roster),
-    init: [] as List<String>,
+    concat(map(wanted, e => roadmap_acceptance_migration_event_identity(e: e)), migration_roster),
+    init: [] as std.types.List<gunbc.planning.piece.MintedIdentity>,
     f: (acc, n) => if any(acc, a => a == n) { acc } else { concat(acc, [n]) })
   let held_in_scope = filter(
-    held, e => any(spoken, n => n == roadmap_acceptance_migration_event_node(e: e)))
-  let closed_in_scope = filter(closed_nodes, cn => any(spoken, n => n == cn))
+    held, e => any(spoken, n => n == roadmap_acceptance_migration_event_identity(e: e)))
+  let closed_in_scope = filter(closed_identities, cn => any(spoken, n => n == cn))
   let held_facts = map(held_in_scope, e => roadmap_acceptance_migration_identity(e: e))
-  let facts = fold(concat(wanted_facts, held_facts), init: [] as List<String>, f: (acc, x) =>
+  let facts = fold(concat(wanted_facts, held_facts), init: [] as std.types.List<String>, f: (acc, x) =>
     if any(acc, a => a == x) { acc } else { concat(acc, [x]) })
   let count_problems = filter(
     map(facts, fct => {
@@ -2309,69 +2328,69 @@ fn roadmap_acceptance_migration_problems(
       }
     }),
     pr => pr != "")
-  let replay_problems = match replay_acceptance_history(events: wanted) {
+  let replay_problems = match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: wanted) {
     Present { value: state } => {
-      let expected_closed = map(state.live, r => r.node as String)
+      let expected_closed = map(state.live, r => r.identity)
       concat(
-        map(filter(expected_closed, n => !any(closed_nodes, cn => cn == n)),
-          n => join(["the manifest leaves ", n, " closed on a live receipt; the log does not say so", ""], "")),
+        map(filter(expected_closed, n => !any(closed_identities, cn => cn == n)),
+          n => join(["the manifest leaves ", n as String, " closed on a live receipt; the log does not say so", ""], "")),
         map(filter(closed_in_scope, cn => !any(expected_closed, n => n == cn)),
-          cn => join(["the log calls ", cn, " closed on a live receipt the exported manifest never accepted", ""], "")))
+          cn => join(["the log calls ", cn as String, " closed on a live receipt the exported manifest never accepted", ""], "")))
     }
     Absent => ["the exported manifest does not replay as an acceptance history; nothing can be certified from it"]
   }
-  let retired_problems = map(not_retired, n => join(["the log does not hold ", n, " retired", ""], ""))
+  let retired_problems = map(not_retired, n => join(["the log does not hold ", n as String, " retired", ""], ""))
   concat(concat(count_problems, replay_problems), retired_problems)
 }
 
-fn roadmap_migration_retirement_ids() -> List<String> {
+fn roadmap_migration_retirement_identities() -> std.types.List<gunbc.planning.piece.MintedIdentity> {
   [
-    "entry-graph-union-construction",
-    "shell-dag-floor-peak-calibration-rows",
-    "shell-dag-ci-fmt-gate-line",
-    "shell-dag-ci-deploy-invoke-prelude",
-    "shell-dag-ci-heal-regen-invoke"
+    "rn_9WD4YB1TQK6RXA0PJM7N5GHVC2" as gunbc.planning.piece.MintedIdentity,
+    "rn_Q8F2R5L9BN4X7WPK3HJD6MCZTG" as gunbc.planning.piece.MintedIdentity,
+    "rn_T3W8P5K2RF6N9XQL4JHB7MZCD" as gunbc.planning.piece.MintedIdentity,
+    "rn_X9N4W7P3KQ6R2TF8JHL5MZCBD" as gunbc.planning.piece.MintedIdentity,
+    "rn_P2K8X5W9RQ3N7TF4JHL6MZCDB" as gunbc.planning.piece.MintedIdentity
   ]
 }
 
-fn roadmap_migration_retirement_authority(node: String) -> NonEmptyStr? {
-  if node == "entry-graph-union-construction" {
-    Present { value: "gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08" as NonEmptyStr }
+fn roadmap_migration_retirement_authority(identity: gunbc.planning.piece.MintedIdentity) -> std.types.NonEmptyStr? {
+  if (identity as String) == "rn_9WD4YB1TQK6RXA0PJM7N5GHVC2" {
+    Present { value: "gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08" as std.types.NonEmptyStr }
   }
-  else if node == "shell-dag-floor-peak-calibration-rows" {
-    Present { value: "gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08" as NonEmptyStr }
+  else if (identity as String) == "rn_Q8F2R5L9BN4X7WPK3HJD6MCZTG" {
+    Present { value: "gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08" as std.types.NonEmptyStr }
   }
-  else if node == "shell-dag-ci-fmt-gate-line" {
-    Present { value: "gunbc.plans.closure_consolidation P1" as NonEmptyStr }
+  else if (identity as String) == "rn_T3W8P5K2RF6N9XQL4JHB7MZCD" {
+    Present { value: "gunbc.plans.closure_consolidation P1" as std.types.NonEmptyStr }
   }
-  else if node == "shell-dag-ci-deploy-invoke-prelude" {
-    Present { value: "gunbc.plans.closure_consolidation P1" as NonEmptyStr }
+  else if (identity as String) == "rn_X9N4W7P3KQ6R2TF8JHL5MZCBD" {
+    Present { value: "gunbc.plans.closure_consolidation P1" as std.types.NonEmptyStr }
   }
-  else if node == "shell-dag-ci-heal-regen-invoke" {
-    Present { value: "gunbc.plans.closure_consolidation P1" as NonEmptyStr }
+  else if (identity as String) == "rn_P2K8X5W9RQ3N7TF4JHL6MZCDB" {
+    Present { value: "gunbc.plans.closure_consolidation P1" as std.types.NonEmptyStr }
   }
   else { none }
 }
 
-fn roadmap_migration_acceptance_identities() -> List<String> {
+fn roadmap_migration_acceptance_identities() -> std.types.List<String> {
   [
-    "acceptance|{\"node\": \"2-scm-git-upstream-model\", \"criteria_digest\": \"b3747b95baf099cc\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.manual.git_upstream_model_execution\", \"witness_fn\": \"witness_git_cli_fixture_hashes_projects_and_independently_reads_back\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/extdeps/git/object_store.dag\", \"further_artifacts\": [\"dag/test/claim/git_upstream_model_witness.dag\", \"dag/test/manual/git_upstream_model_execution.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
-    "acceptance|{\"node\": \"2-scm-mercurial-upstream-model\", \"criteria_digest\": \"c43b17d5134b111d\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.manual.mercurial_upstream_model_execution\", \"witness_fn\": \"witness_mercurial_cli_fixture_projects_and_independently_reads_back\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/extdeps/mercurial.dag\", \"further_artifacts\": [\"dag/test/claim/mercurial_upstream_model_witness.dag\", \"dag/test/manual/mercurial_upstream_model_execution.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
-    "acceptance|{\"node\": \"2-scm-pijul-upstream-model\", \"criteria_digest\": \"098c989bdc87dac7\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.manual.pijul_upstream_model_execution\", \"witness_fn\": \"witness_pijul_cli_fixture_reads_channel_sets_and_retained_conflict\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/extdeps/pijul.dag\", \"further_artifacts\": [\"dag/test/claim/pijul_upstream_model_witness.dag\", \"dag/test/manual/pijul_upstream_model_execution.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
-    "acceptance|{\"node\": \"2-claim-indexed-evidence\", \"criteria_digest\": \"2b81ac6aacf6a190\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.claim_indexed_evidence_witness\", \"witness_fn\": \"witness_claim_evidence_roles_are_externally_grounded\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/std/claim_evidence.dag\", \"further_artifacts\": [\"dag/gunbc/provider_readiness_claim_evidence.dag\", \"dag/gunbc/os_install_claim_evidence.dag\", \"dag/gunbc/source_integration_claim_evidence.dag\", \"dag/test/claim/claim_indexed_evidence_witness.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
-    "acceptance|{\"node\": \"2-scm-compatibility-shape\", \"criteria_digest\": \"f023bb4e862d9e27\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.scm.scm_compatibility_shape_witness\", \"witness_fn\": \"witness_r1_acceptance_contract_holds\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/gunbc/scm_compatibility_shape.dag\", \"further_artifacts\": [\"dag/gunbc/scm_compatibility/git.dag\", \"dag/gunbc/scm_compatibility/mercurial.dag\", \"dag/gunbc/scm_compatibility/pijul.dag\", \"dag/test/claim/scm_compatibility_shape_witness_test.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
-    "acceptance|{\"node\": \"2-scm-p0-landing-spine\", \"criteria_digest\": \"9d3aa951e0f5ffa3\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.source_integration_landing_spine_witness\", \"witness_fn\": \"witness_p0_roadmap_acceptance_contract_holds\", \"executed_on\": \"2026-08-01\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/gunbc/source_integration_landing_spine.dag\", \"further_artifacts\": [\"dag/gunbc/native_scm_interaction_contract.dag\", \"dag/test/claim/source_integration_landing_spine_witness.dag\", \"dag/test/claim/native_scm_interaction_contract_witness.dag\", \"dag/gunbc/scm_compatibility_shape.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-01\"}",
-    "acceptance|{\"node\": \"namespace-occurrence-transport\", \"criteria_digest\": \"d76cf14b12dbf4bf\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.namespace_occurrence_transport\", \"witness_fn\": \"namespace_occurrence_equal_text_mints_distinct_ids_holds\", \"executed_on\": \"2026-07-28\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/std/occurrence_identity.dag\", \"further_artifacts\": [\"dag/test/claim/namespace_occurrence_transport.dag\", \"src/v1/tests/claim/pattern_binder_declaration_node_test.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-28\"}",
-    "acceptance|{\"node\": \"namespace-binding-kernel\", \"criteria_digest\": \"2eba4715cdef42eb\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.occurrence_binding_resolve_witness\", \"witness_fn\": \"occurrence_binding_resolve_malformed_transport_refuses_holds\", \"executed_on\": \"2026-08-01\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/std/occurrence_binding_resolve.dag\", \"further_artifacts\": [\"dag/test/claim/occurrence_binding_resolve_witness.dag\", \"src/v1/04_occurrence_binding.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-01\"}",
-    "acceptance|{\"node\": \"entry-graph-union-construction\", \"criteria_digest\": \"3502539e920d9e40\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"v1-compiler-tests.union_resolve_receipts_test\", \"witness_fn\": \"shared_typecheck_distinct_compute_count_is_order_invariant\", \"executed_on\": \"2026-08-01\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"docs/plans/entry-graph-union-slice2-typecheck-attribution.md\", \"further_artifacts\": [\"docs/plans/receipts/entry-graph-union-slice2/receipt-broad-disjoint.json\", \"docs/plans/receipts/entry-graph-union-slice2/receipt-post-merge-representative-50.json\", \"docs/plans/per-entry-assembly-decomposition-measurement.md\", \"src/v1/tests/src/union_resolve_receipts_test.rs\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-01\"}",
-    "acceptance|{\"node\": \"pderive-typesafe-nullary-reflection\", \"criteria_digest\": \"dac83172a613e659\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"v2.test.claim.manual.coproduct_reflection_conformance\", \"witness_fn\": \"witness_nullary_reflection_rejects_requested_a_with_context_b\", \"executed_on\": \"2026-07-28\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"src/v2/std/node_query.dag\", \"further_artifacts\": [\"src/v2/test/claim/manual/coproduct_reflection_conformance.dag\", \"src/v1/stage0/src/coproduct_reflection.rs\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-28\"}",
-    "acceptance|{\"node\": \"pderive-static-supplemental-contract\", \"criteria_digest\": \"fa6378dabdb12432\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"v2.test.claim.emit.trait_derive_supplemental_generic_bound_contract\", \"witness_fn\": \"nested_generic_swap_red_rejects_swapped_slot_requirements\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/std/trait_derive_shape.dag\", \"further_artifacts\": [\"dag/extdeps/languages/rust/derive_contracts.dag\", \"src/v2/test/claim/emit/trait_derive_supplemental_generic_bound_contract.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
-    "acceptance|{\"node\": \"v1-test-hygiene-producer-retirement\", \"criteria_digest\": \"8f77a4b2e0ee3387\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.test_module_hygiene_hand_rust_equivalence_witness\", \"witness_fn\": \"test_module_hygiene_equivalence_unparsable_refuse_discriminator_holds\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/gunbc/test_module_hygiene.dag\", \"further_artifacts\": [\"dag/test/claim/test_module_hygiene_hand_rust_equivalence_witness.dag\", \"src/v1/stage0/src/cli_run/test_module_hygiene_bridge.rs\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
-    "acceptance|{\"node\": \"v1-interpreter-primitive-roster\", \"criteria_digest\": \"581758f45921b40a\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.v1_interpreter_primitive_surface_witness\", \"witness_fn\": \"shadow_detector_catches_a_planted_duplicate\", \"executed_on\": \"2026-08-02\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/gunbc/v1/v1_interpreter_primitive_surface.dag\", \"further_artifacts\": [\"dag/test/claim/v1_interpreter_primitive_surface_witness.dag\", \"dag/test/claim/primitive_identity_join_witness.dag\", \"src/v1/stage0/src/v1_interpreter.rs\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-02\"}",
-    "acceptance|{\"node\": \"ladder-measurement-schema\", \"criteria_digest\": \"74da4d8be7125c81\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.guarantee_measurement_witness\", \"witness_fn\": \"duplicate_class_id_reds_uniqueness\", \"executed_on\": \"2026-08-01\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/gunbc/guarantee_measurement.dag\", \"further_artifacts\": [\"dag/test/claim/guarantee_measurement_witness.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-01\"}",
-    "acceptance|{\"node\": \"v2-emitter-producer-provenance\", \"criteria_digest\": \"f1c76111c83a0a60\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"v2.test.claim.self_host.emitter_producer_provenance_witness_test\", \"witness_fn\": \"witness_restored_binding_without_executed_receipt_does_not_authorize_reds\", \"executed_on\": \"2026-08-02\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"src/v2/compiler/self_host/frontier.dag\", \"further_artifacts\": [\"src/v2/test/claim/self_host/emitter_producer_provenance_witness.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-02\"}",
-    "acceptance|{\"node\": \"v1-seed-honesty-decision\", \"criteria_digest\": \"1717cfe258d9afe1\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.seed_honesty_discharge_unavailable\", \"witness_fn\": \"seed_honesty_undecided_would_keep_closing_contract_red\", \"executed_on\": \"2026-08-02\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"src/v2/workflow/bootstrap.dag\", \"further_artifacts\": [\"dag/test/claim/seed_honesty_discharge_unavailable.dag\", \"dag/gunbc/ci/ci_layer_roots.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-02\"}",
-    "acceptance|{\"node\": \"namespace-structural-observations\", \"criteria_digest\": \"e112e32d5c07a970\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.namespace_structural_observations_acceptance\", \"witness_fn\": \"an_earlier_neighbour_that_stops_being_earlier_refuses_only_that_capability\", \"executed_on\": \"2026-10-11\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/test/claim/namespace_structural_observations_acceptance.dag\", \"further_artifacts\": [\"dag/gunbc/namespace_cut/namespace_structural_observations_contract.dag\", \"dag/gunbc/namespace_cut/namespace_structural_observations_production.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-10-11\"}",
+    "acceptance|{\"identity\": \"rn_44VKSHNX2ZNTDRCPGGNSFJWCWN\", \"criteria_digest\": \"b3747b95baf099cc\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.manual.git_upstream_model_execution\", \"witness_fn\": \"witness_git_cli_fixture_hashes_projects_and_independently_reads_back\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/extdeps/git/object_store.dag\", \"further_artifacts\": [\"dag/test/claim/git_upstream_model_witness.dag\", \"dag/test/manual/git_upstream_model_execution.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
+    "acceptance|{\"identity\": \"rn_5JX128MQ9XYR760B5CFC3VECTN\", \"criteria_digest\": \"c43b17d5134b111d\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.manual.mercurial_upstream_model_execution\", \"witness_fn\": \"witness_mercurial_cli_fixture_projects_and_independently_reads_back\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/extdeps/mercurial.dag\", \"further_artifacts\": [\"dag/test/claim/mercurial_upstream_model_witness.dag\", \"dag/test/manual/mercurial_upstream_model_execution.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
+    "acceptance|{\"identity\": \"rn_5MGS40RC9NE9HPFA4V5M2VVR19\", \"criteria_digest\": \"098c989bdc87dac7\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.manual.pijul_upstream_model_execution\", \"witness_fn\": \"witness_pijul_cli_fixture_reads_channel_sets_and_retained_conflict\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/extdeps/pijul.dag\", \"further_artifacts\": [\"dag/test/claim/pijul_upstream_model_witness.dag\", \"dag/test/manual/pijul_upstream_model_execution.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
+    "acceptance|{\"identity\": \"rn_629P2SF909R5C71V2HPCK4TJMD\", \"criteria_digest\": \"2b81ac6aacf6a190\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.claim_indexed_evidence_witness\", \"witness_fn\": \"witness_claim_evidence_roles_are_externally_grounded\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/std/claim_evidence.dag\", \"further_artifacts\": [\"dag/gunbc/provider_readiness_claim_evidence.dag\", \"dag/gunbc/os_install_claim_evidence.dag\", \"dag/gunbc/source_integration_claim_evidence.dag\", \"dag/test/claim/claim_indexed_evidence_witness.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
+    "acceptance|{\"identity\": \"rnfx_DQV1HD42VR40BA8WBP1Y\", \"criteria_digest\": \"f023bb4e862d9e27\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.scm.scm_compatibility_shape_witness\", \"witness_fn\": \"witness_r1_acceptance_contract_holds\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/gunbc/scm_compatibility_shape.dag\", \"further_artifacts\": [\"dag/gunbc/scm_compatibility/git.dag\", \"dag/gunbc/scm_compatibility/mercurial.dag\", \"dag/gunbc/scm_compatibility/pijul.dag\", \"dag/test/claim/scm_compatibility_shape_witness_test.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
+    "acceptance|{\"identity\": \"rn_026DCFC306A7B44B061483AA71\", \"criteria_digest\": \"9d3aa951e0f5ffa3\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.source_integration_landing_spine_witness\", \"witness_fn\": \"witness_p0_roadmap_acceptance_contract_holds\", \"executed_on\": \"2026-08-01\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/gunbc/source_integration_landing_spine.dag\", \"further_artifacts\": [\"dag/gunbc/native_scm_interaction_contract.dag\", \"dag/test/claim/source_integration_landing_spine_witness.dag\", \"dag/test/claim/native_scm_interaction_contract_witness.dag\", \"dag/gunbc/scm_compatibility_shape.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-01\"}",
+    "acceptance|{\"identity\": \"rn_52ZXVWC7S94RYF4YJHZCN00GCS\", \"criteria_digest\": \"d76cf14b12dbf4bf\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.namespace_occurrence_transport\", \"witness_fn\": \"namespace_occurrence_equal_text_mints_distinct_ids_holds\", \"executed_on\": \"2026-07-28\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/std/occurrence_identity.dag\", \"further_artifacts\": [\"dag/test/claim/namespace_occurrence_transport.dag\", \"src/v1/tests/claim/pattern_binder_declaration_node_test.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-28\"}",
+    "acceptance|{\"identity\": \"rn_KFQ7I41NISIGTPGPWND9NDJEML\", \"criteria_digest\": \"2eba4715cdef42eb\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.occurrence_binding_resolve_witness\", \"witness_fn\": \"occurrence_binding_resolve_malformed_transport_refuses_holds\", \"executed_on\": \"2026-08-01\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/std/occurrence_binding_resolve.dag\", \"further_artifacts\": [\"dag/test/claim/occurrence_binding_resolve_witness.dag\", \"src/v1/04_occurrence_binding.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-01\"}",
+    "acceptance|{\"identity\": \"rn_9WD4YB1TQK6RXA0PJM7N5GHVC2\", \"criteria_digest\": \"3502539e920d9e40\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"v1-compiler-tests.union_resolve_receipts_test\", \"witness_fn\": \"shared_typecheck_distinct_compute_count_is_order_invariant\", \"executed_on\": \"2026-08-01\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"docs/plans/entry-graph-union-slice2-typecheck-attribution.md\", \"further_artifacts\": [\"docs/plans/receipts/entry-graph-union-slice2/receipt-broad-disjoint.json\", \"docs/plans/receipts/entry-graph-union-slice2/receipt-post-merge-representative-50.json\", \"docs/plans/per-entry-assembly-decomposition-measurement.md\", \"src/v1/tests/src/union_resolve_receipts_test.rs\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-01\"}",
+    "acceptance|{\"identity\": \"rn_E414RDCS728VRFA9QZ0NX76SYN\", \"criteria_digest\": \"dac83172a613e659\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"v2.test.claim.manual.coproduct_reflection_conformance\", \"witness_fn\": \"witness_nullary_reflection_rejects_requested_a_with_context_b\", \"executed_on\": \"2026-07-28\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"src/v2/std/node_query.dag\", \"further_artifacts\": [\"src/v2/test/claim/manual/coproduct_reflection_conformance.dag\", \"src/v1/stage0/src/coproduct_reflection.rs\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-28\"}",
+    "acceptance|{\"identity\": \"rn_HVYDDT9844FY806ZKBDV5KVQDR\", \"criteria_digest\": \"fa6378dabdb12432\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"v2.test.claim.emit.trait_derive_supplemental_generic_bound_contract\", \"witness_fn\": \"nested_generic_swap_red_rejects_swapped_slot_requirements\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/std/trait_derive_shape.dag\", \"further_artifacts\": [\"dag/extdeps/languages/rust/derive_contracts.dag\", \"src/v2/test/claim/emit/trait_derive_supplemental_generic_bound_contract.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
+    "acceptance|{\"identity\": \"rn_SZKN5YRA7FH46J1Z6THGN080G1\", \"criteria_digest\": \"8f77a4b2e0ee3387\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.test_module_hygiene_hand_rust_equivalence_witness\", \"witness_fn\": \"test_module_hygiene_equivalence_unparsable_refuse_discriminator_holds\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/gunbc/test_module_hygiene.dag\", \"further_artifacts\": [\"dag/test/claim/test_module_hygiene_hand_rust_equivalence_witness.dag\", \"src/v1/stage0/src/cli_run/test_module_hygiene_bridge.rs\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
+    "acceptance|{\"identity\": \"rn_7QVX2K4M9NBTR6HDJ0FZ8SWCPE\", \"criteria_digest\": \"581758f45921b40a\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.v1_interpreter_primitive_surface_witness\", \"witness_fn\": \"shadow_detector_catches_a_planted_duplicate\", \"executed_on\": \"2026-08-02\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/gunbc/v1/v1_interpreter_primitive_surface.dag\", \"further_artifacts\": [\"dag/test/claim/v1_interpreter_primitive_surface_witness.dag\", \"dag/test/claim/primitive_identity_join_witness.dag\", \"src/v1/stage0/src/v1_interpreter.rs\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-02\"}",
+    "acceptance|{\"identity\": \"rn_RAVINFXPMNUT5RP5TAN2PXHATI\", \"criteria_digest\": \"74da4d8be7125c81\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.guarantee_measurement_witness\", \"witness_fn\": \"duplicate_class_id_reds_uniqueness\", \"executed_on\": \"2026-08-01\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/gunbc/guarantee_measurement.dag\", \"further_artifacts\": [\"dag/test/claim/guarantee_measurement_witness.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-01\"}",
+    "acceptance|{\"identity\": \"rn_KSJNTEDB15YG37HBQXP8P62XJ8\", \"criteria_digest\": \"f1c76111c83a0a60\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"v2.test.claim.self_host.emitter_producer_provenance_witness_test\", \"witness_fn\": \"witness_restored_binding_without_executed_receipt_does_not_authorize_reds\", \"executed_on\": \"2026-08-02\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"src/v2/compiler/self_host/frontier.dag\", \"further_artifacts\": [\"src/v2/test/claim/self_host/emitter_producer_provenance_witness.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-02\"}",
+    "acceptance|{\"identity\": \"rn_HZJEM68DT207HQH449FPR3VZPA\", \"criteria_digest\": \"1717cfe258d9afe1\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.seed_honesty_discharge_unavailable\", \"witness_fn\": \"seed_honesty_undecided_would_keep_closing_contract_red\", \"executed_on\": \"2026-08-02\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"src/v2/workflow/bootstrap.dag\", \"further_artifacts\": [\"dag/test/claim/seed_honesty_discharge_unavailable.dag\", \"dag/gunbc/ci/ci_layer_roots.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-08-02\"}",
+    "acceptance|{\"identity\": \"rn_7QF3M2KDX8VNAT6JWZR0PC5HY\", \"criteria_digest\": \"e112e32d5c07a970\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.namespace_structural_observations_acceptance\", \"witness_fn\": \"an_earlier_neighbour_that_stops_being_earlier_refuses_only_that_capability\", \"executed_on\": \"2026-10-11\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/test/claim/namespace_structural_observations_acceptance.dag\", \"further_artifacts\": [\"dag/gunbc/namespace_cut/namespace_structural_observations_contract.dag\", \"dag/gunbc/namespace_cut/namespace_structural_observations_production.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-10-11\"}",
   ]
 }
 
@@ -2380,7 +2399,7 @@ fn roadmap_migration_acceptance_identity_is_seeded(identity: String) -> Bool {
 }
 
 type LeafInFlightEntry {
-  leaf: LeafPath
+  leaf: gunbc.roadmap.roadmap_model.LeafPath
   claim: RoadmapEventId
   assignee: EventPrincipal
   return_to: EventPrincipal
@@ -2388,7 +2407,7 @@ type LeafInFlightEntry {
 }
 
 type LeafClosedByEntry {
-  leaf: LeafPath
+  leaf: gunbc.roadmap.roadmap_model.LeafPath
   closed_by: RoadmapEventId
   by_kind: String
 }
@@ -2396,21 +2415,21 @@ type LeafClosedByEntry {
 type LeafInFlightRefusal
   = InFlightClaimGrainUnreadable { line: Int, field: String }
   | InFlightLineUnreadable { line: Int, reason: String }
-  | InFlightEventOfAnotherItem { line: Int, event_node: RoadmapNodeId, asked: RoadmapNodeId }
-  | InFlightLeafOfAnotherItem { line: Int, leaf_item: RoadmapNodeId, asked: RoadmapNodeId }
+  | InFlightEventOfAnotherItem { line: Int, event_identity: gunbc.planning.piece.MintedIdentity, asked: gunbc.planning.piece.MintedIdentity }
+  | InFlightLeafOfAnotherItem { line: Int, leaf_identity: gunbc.planning.piece.MintedIdentity, asked: gunbc.planning.piece.MintedIdentity }
   | InFlightHistoryUnordered {}
 
 type LeafInFlightRead
   = InFlightLeaves {
-      leaves: List<LeafInFlightEntry>,
-      closed: List<LeafClosedByEntry>,
+      leaves: std.types.List<LeafInFlightEntry>,
+      closed: std.types.List<LeafClosedByEntry>,
       pathless_claims: Int,
       absorbed_claims: Int,
     }
   | InFlightRefused { cause: LeafInFlightRefusal }
 
-fn roadmap_leaf_in_flight_set(node: RoadmapNodeId, lines: List<String>) -> LeafInFlightRead {
-  match roadmap_leaf_in_flight_lines(node: node, lines: lines, line: 0) {
+fn roadmap_leaf_in_flight_set(identity: gunbc.planning.piece.MintedIdentity, lines: std.types.List<String>) -> LeafInFlightRead {
+  match roadmap_leaf_in_flight_lines(identity: identity, lines: lines, line: 0) {
     InFlightLinesRefused { cause } => InFlightRefused { cause: cause }
     InFlightLinesRead { envs } => match roadmap_event_causal_chain(envs: envs) {
       Absent => InFlightRefused { cause: InFlightHistoryUnordered {} }
@@ -2427,8 +2446,8 @@ fn roadmap_leaf_in_flight_set(node: RoadmapNodeId, lines: List<String>) -> LeafI
   }
 }
 
-fn roadmap_leaf_in_flight_from_envs(node: RoadmapNodeId, envs: List<RoadmapEventEnvelope>) -> LeafInFlightRead {
-  match roadmap_leaf_in_flight_envs_owned(node: node, envs: envs, index: 0) {
+fn roadmap_leaf_in_flight_from_envs(identity: gunbc.planning.piece.MintedIdentity, envs: std.types.List<RoadmapEventEnvelope>) -> LeafInFlightRead {
+  match roadmap_leaf_in_flight_envs_owned(identity: identity, envs: envs, index: 0) {
     InFlightLinesRefused { cause } => InFlightRefused { cause: cause }
     InFlightLinesRead { envs: owned } => match roadmap_event_causal_chain(envs: owned) {
       Absent => InFlightRefused { cause: InFlightHistoryUnordered {} }
@@ -2445,12 +2464,12 @@ fn roadmap_leaf_in_flight_from_envs(node: RoadmapNodeId, envs: List<RoadmapEvent
   }
 }
 
-fn roadmap_leaf_in_flight_envs_owned(node: RoadmapNodeId, envs: List<RoadmapEventEnvelope>, index: Int) -> LeafInFlightLines {
+fn roadmap_leaf_in_flight_envs_owned(identity: gunbc.planning.piece.MintedIdentity, envs: std.types.List<RoadmapEventEnvelope>, index: Int) -> LeafInFlightLines {
   match envs.first() {
     Absent => InFlightLinesRead { envs: [] }
-    Present { value: envelope } => match roadmap_leaf_in_flight_decoded(node: node, envelope: envelope, index: index) {
+    Present { value: envelope } => match roadmap_leaf_in_flight_decoded(identity: identity, envelope: envelope, index: index) {
       InFlightLineRefused { cause } => InFlightLinesRefused { cause: cause }
-      InFlightLineRead { envelope: ok } => match roadmap_leaf_in_flight_envs_owned(node: node, envs: envs.skip(n: 1), index: index + 1) {
+      InFlightLineRead { envelope: ok } => match roadmap_leaf_in_flight_envs_owned(identity: identity, envs: envs.skip(n: 1), index: index + 1) {
         InFlightLinesRefused { cause } => InFlightLinesRefused { cause: cause }
         InFlightLinesRead { envs: rest } => InFlightLinesRead { envs: concat([ok], rest) }
       }
@@ -2459,15 +2478,15 @@ fn roadmap_leaf_in_flight_envs_owned(node: RoadmapNodeId, envs: List<RoadmapEven
 }
 
 type LeafInFlightLines
-  = InFlightLinesRead { envs: List<RoadmapEventEnvelope> }
+  = InFlightLinesRead { envs: std.types.List<RoadmapEventEnvelope> }
   | InFlightLinesRefused { cause: LeafInFlightRefusal }
 
-fn roadmap_leaf_in_flight_lines(node: RoadmapNodeId, lines: List<String>, line: Int) -> LeafInFlightLines {
+fn roadmap_leaf_in_flight_lines(identity: gunbc.planning.piece.MintedIdentity, lines: std.types.List<String>, line: Int) -> LeafInFlightLines {
   match lines.first() {
     Absent => InFlightLinesRead { envs: [] }
-    Present { value: text } => match roadmap_leaf_in_flight_line(node: node, line: text, index: line) {
+    Present { value: text } => match roadmap_leaf_in_flight_line(identity: identity, line: text, index: line) {
       InFlightLineRefused { cause } => InFlightLinesRefused { cause: cause }
-      InFlightLineRead { envelope } => match roadmap_leaf_in_flight_lines(node: node, lines: lines.skip(n: 1), line: line + 1) {
+      InFlightLineRead { envelope } => match roadmap_leaf_in_flight_lines(identity: identity, lines: lines.skip(n: 1), line: line + 1) {
         InFlightLinesRefused { cause } => InFlightLinesRefused { cause: cause }
         InFlightLinesRead { envs } => InFlightLinesRead { envs: concat([envelope], envs) }
       }
@@ -2479,9 +2498,9 @@ type LeafInFlightLine
   = InFlightLineRead { envelope: RoadmapEventEnvelope }
   | InFlightLineRefused { cause: LeafInFlightRefusal }
 
-fn roadmap_leaf_in_flight_line(node: RoadmapNodeId, line: String, index: Int) -> LeafInFlightLine {
+fn roadmap_leaf_in_flight_line(identity: gunbc.planning.piece.MintedIdentity, line: String, index: Int) -> LeafInFlightLine {
   match roadmap_event_decode(text: line) {
-    RoadmapEventDecoded { envelope } => roadmap_leaf_in_flight_decoded(node: node, envelope: envelope, index: index)
+    RoadmapEventDecoded { envelope } => roadmap_leaf_in_flight_decoded(identity: identity, envelope: envelope, index: index)
     RoadmapEventUndecodable { reason } => match roadmap_claim_grain_defect(line: line) {
       Present { value: field } => InFlightLineRefused { cause: InFlightClaimGrainUnreadable { line: index, field: field } }
       Absent => InFlightLineRefused { cause: InFlightLineUnreadable { line: index, reason: reason } }
@@ -2489,67 +2508,67 @@ fn roadmap_leaf_in_flight_line(node: RoadmapNodeId, line: String, index: Int) ->
   }
 }
 
-fn roadmap_leaf_in_flight_decoded(node: RoadmapNodeId, envelope: RoadmapEventEnvelope, index: Int) -> LeafInFlightLine {
-  if (envelope.event.node as String) != (node as String) {
-    InFlightLineRefused { cause: InFlightEventOfAnotherItem { line: index, event_node: envelope.event.node, asked: node } }
+fn roadmap_leaf_in_flight_decoded(identity: gunbc.planning.piece.MintedIdentity, envelope: RoadmapEventEnvelope, index: Int) -> LeafInFlightLine {
+  if envelope.event.identity != identity {
+    InFlightLineRefused { cause: InFlightEventOfAnotherItem { line: index, event_identity: envelope.event.identity, asked: identity } }
   } else {
     match roadmap_leaf_in_flight_claimed_leaf(kind: envelope.event.kind) {
-      Present { value: path } => roadmap_leaf_in_flight_own_leaf(node: node, envelope: envelope, index: index, path: path)
+      Present { value: path } => roadmap_leaf_in_flight_own_leaf(identity: identity, envelope: envelope, index: index, path: path)
       Absent => InFlightLineRead { envelope: envelope }
     }
   }
 }
 
-fn roadmap_leaf_in_flight_claimed_leaf(kind: RoadmapEventKind) -> LeafPath? {
+fn roadmap_leaf_in_flight_claimed_leaf(kind: RoadmapEventKind) -> gunbc.roadmap.roadmap_model.LeafPath? {
   match kind {
     Claimed { assignee: _, return_to: _, grain: grain } => match grain {
-      AtPath { path } => Present { value: path }
-      Pathless => Absent
+      gunbc.roadmap.roadmap_model.AtPath { path } => Present { value: path }
+      gunbc.roadmap.roadmap_model.Pathless => Absent
     }
     _ => Absent
   }
 }
 
-fn roadmap_leaf_in_flight_own_leaf(node: RoadmapNodeId, envelope: RoadmapEventEnvelope, index: Int, path: LeafPath) -> LeafInFlightLine {
-  if (path.item as String) != (node as String) {
-    InFlightLineRefused { cause: InFlightLeafOfAnotherItem { line: index, leaf_item: path.item, asked: node } }
+fn roadmap_leaf_in_flight_own_leaf(identity: gunbc.planning.piece.MintedIdentity, envelope: RoadmapEventEnvelope, index: Int, path: gunbc.roadmap.roadmap_model.LeafPath) -> LeafInFlightLine {
+  if path.identity != identity {
+    InFlightLineRefused { cause: InFlightLeafOfAnotherItem { line: index, leaf_identity: path.identity, asked: identity } }
   } else {
     InFlightLineRead { envelope: envelope }
   }
 }
 
 fn roadmap_claim_grain_defect(line: String) -> String? {
-  match parse_json_document(s: line) {
-    JsonDocumentUnreadable { gap } => none
-    JsonDocumentParsed { value: v } => match json_object_unique_member(v: v, key: "event") {
-      JsonMemberFound { value: ev } => match event_member_string(doc: ev, key: "kind") {
+  match extdeps.languages.json.parse.parse_json_document(s: line) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "event") {
+      extdeps.languages.json.parse.JsonMemberFound { value: ev } => match event_member_string(doc: ev, key: "kind") {
         Absent => none
         Present { value: word } => roadmap_claimed_event_grain_defect(ev: ev, word: word)
       }
-      JsonMemberAbsent => none
-      JsonMemberDuplicated { count: _ } => none
-      JsonMemberNotAnObject => none
+      extdeps.languages.json.parse.JsonMemberAbsent => none
+      extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+      extdeps.languages.json.parse.JsonMemberNotAnObject => none
     }
   }
 }
 
-fn roadmap_claimed_event_grain_defect(ev: JsonValue, word: String) -> String? {
+fn roadmap_claimed_event_grain_defect(ev: extdeps.languages.json.emit.JsonValue, word: String) -> String? {
   if word != "claimed" {
     none
   } else {
-    match json_object_unique_member(v: ev, key: "leaf") {
-      JsonMemberAbsent => none
-      JsonMemberDuplicated { count: _ } => Present { value: "leaf member appears more than once" }
-      JsonMemberNotAnObject => Present { value: "event is not a json object, so it carries no leaf" }
-      JsonMemberFound { value: leaf } => roadmap_leaf_grain_defect(leaf: leaf)
+    match extdeps.languages.json.parse.json_object_unique_member(v: ev, key: roadmap_event_leaf_member) {
+      extdeps.languages.json.parse.JsonMemberAbsent => none
+      extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => Present { value: "leaf member appears more than once" }
+      extdeps.languages.json.parse.JsonMemberNotAnObject => Present { value: "event is not a json object, so it carries no leaf" }
+      extdeps.languages.json.parse.JsonMemberFound { value: leaf } => roadmap_leaf_grain_defect(leaf: leaf)
     }
   }
 }
 
-fn roadmap_leaf_grain_defect(leaf: JsonValue) -> String? {
+fn roadmap_leaf_grain_defect(leaf: extdeps.languages.json.emit.JsonValue) -> String? {
   match leaf {
-    JsonObject { members: _ } => match event_member_nonempty(doc: leaf, key: "item") {
-      Absent => Present { value: "leaf item is missing, empty or not a string" }
+    extdeps.languages.json.emit.JsonObject { members: _ } => match event_member_nonempty(doc: leaf, key: roadmap_event_identity_member) {
+      Absent => Present { value: "leaf identity is missing, empty or not a string" }
       Present { value: _ } => match roadmap_leaf_nat_member(obj: leaf, key: "stage") {
         Absent => Present { value: "leaf stage is not a decimal non-negative integer" }
         Present { value: _ } => match roadmap_leaf_nat_member(obj: leaf, key: "piece") {
@@ -2561,19 +2580,19 @@ fn roadmap_leaf_grain_defect(leaf: JsonValue) -> String? {
         }
       }
     }
-    JsonNull => Present { value: "leaf is null" }
-    JsonBool { value: _ } => Present { value: "leaf is a boolean, not an object" }
-    JsonNumber { lexeme: _ } => Present { value: "leaf is a number, not an object" }
-    JsonString { value: _ } => Present { value: "leaf is a string, not an object" }
-    JsonArray { elements: _ } => Present { value: "leaf is an array, not an object" }
+    extdeps.languages.json.emit.JsonNull => Present { value: "leaf is null" }
+    extdeps.languages.json.emit.JsonBool { value: _ } => Present { value: "leaf is a boolean, not an object" }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => Present { value: "leaf is a number, not an object" }
+    extdeps.languages.json.emit.JsonString { value: _ } => Present { value: "leaf is a string, not an object" }
+    extdeps.languages.json.emit.JsonArray { elements: _ } => Present { value: "leaf is an array, not an object" }
   }
 }
 
 fn roadmap_leaf_in_flight_fold(
-  chain: List<RoadmapEventEnvelope>,
-  envs: List<RoadmapEventEnvelope>,
-  held: List<LeafInFlightEntry>,
-  closed: List<LeafClosedByEntry>,
+  chain: std.types.List<RoadmapEventEnvelope>,
+  envs: std.types.List<RoadmapEventEnvelope>,
+  held: std.types.List<LeafInFlightEntry>,
+  closed: std.types.List<LeafClosedByEntry>,
   pathless_claims: Int,
   absorbed_claims: Int,
   acc: RoadmapStandingAcc
@@ -2600,10 +2619,10 @@ fn roadmap_leaf_in_flight_fold(
 
 fn roadmap_leaf_in_flight_step(
   event: RoadmapEventEnvelope,
-  rest: List<RoadmapEventEnvelope>,
-  envs: List<RoadmapEventEnvelope>,
-  held: List<LeafInFlightEntry>,
-  closed: List<LeafClosedByEntry>,
+  rest: std.types.List<RoadmapEventEnvelope>,
+  envs: std.types.List<RoadmapEventEnvelope>,
+  held: std.types.List<LeafInFlightEntry>,
+  closed: std.types.List<LeafClosedByEntry>,
   pathless_claims: Int,
   absorbed_claims: Int,
   acc: RoadmapStandingAcc
@@ -2613,7 +2632,7 @@ fn roadmap_leaf_in_flight_step(
   let retired_now: Bool = roadmap_standing_is_retired(standing: acc.standing)
   match event.event.kind {
     Claimed { assignee: holder, return_to: back_to, grain: grain } => match grain {
-      Pathless => roadmap_leaf_in_flight_fold(
+      gunbc.roadmap.roadmap_model.Pathless => roadmap_leaf_in_flight_fold(
         chain: rest,
         envs: envs,
         held: held,
@@ -2622,7 +2641,7 @@ fn roadmap_leaf_in_flight_step(
         absorbed_claims: absorbed_claims,
         acc: next,
       )
-      AtPath { path } =>
+      gunbc.roadmap.roadmap_model.AtPath { path } =>
         if terminal_now {
           roadmap_leaf_in_flight_fold(
             chain: rest,
@@ -2672,7 +2691,7 @@ fn roadmap_leaf_in_flight_step(
       roadmap_leaf_in_flight_closer(
         closing: event, rest: rest, envs: envs, held: held, closed: closed,
         pathless_claims: pathless_claims, absorbed_claims: absorbed_claims,
-        honoured: !retired_now && revocation_reopens_active_frontier(disposition: disposition), acc: next,
+        honoured: !retired_now && gunbc.roadmap.roadmap_model.revocation_reopens_active_frontier(disposition: disposition), acc: next,
       )
     _ => roadmap_leaf_in_flight_fold(
       chain: rest,
@@ -2688,10 +2707,10 @@ fn roadmap_leaf_in_flight_step(
 
 fn roadmap_leaf_in_flight_closer(
   closing: RoadmapEventEnvelope,
-  rest: List<RoadmapEventEnvelope>,
-  envs: List<RoadmapEventEnvelope>,
-  held: List<LeafInFlightEntry>,
-  closed: List<LeafClosedByEntry>,
+  rest: std.types.List<RoadmapEventEnvelope>,
+  envs: std.types.List<RoadmapEventEnvelope>,
+  held: std.types.List<LeafInFlightEntry>,
+  closed: std.types.List<LeafClosedByEntry>,
   pathless_claims: Int,
   absorbed_claims: Int,
   honoured: Bool,
@@ -2720,7 +2739,7 @@ fn roadmap_leaf_in_flight_closer(
   }
 }
 
-fn roadmap_leaf_in_flight_closed_entries(held: List<LeafInFlightEntry>, closing: RoadmapEventEnvelope) -> List<LeafClosedByEntry> {
+fn roadmap_leaf_in_flight_closed_entries(held: std.types.List<LeafInFlightEntry>, closing: RoadmapEventEnvelope) -> std.types.List<LeafClosedByEntry> {
   map(held, h => LeafClosedByEntry {
     leaf: h.leaf,
     closed_by: closing.id,
@@ -2728,7 +2747,7 @@ fn roadmap_leaf_in_flight_closed_entries(held: List<LeafInFlightEntry>, closing:
   })
 }
 
-fn roadmap_leaf_in_flight_entry(leaf: LeafPath, claim: RoadmapEventEnvelope, assignee: EventPrincipal, return_to: EventPrincipal) -> LeafInFlightEntry {
+fn roadmap_leaf_in_flight_entry(leaf: gunbc.roadmap.roadmap_model.LeafPath, claim: RoadmapEventEnvelope, assignee: EventPrincipal, return_to: EventPrincipal) -> LeafInFlightEntry {
   LeafInFlightEntry {
     leaf: leaf,
     claim: claim.id,
@@ -2738,12 +2757,12 @@ fn roadmap_leaf_in_flight_entry(leaf: LeafPath, claim: RoadmapEventEnvelope, ass
   }
 }
 
-fn roadmap_leaf_in_flight_hold(held: List<LeafInFlightEntry>, entry: LeafInFlightEntry) -> List<LeafInFlightEntry> {
+fn roadmap_leaf_in_flight_hold(held: std.types.List<LeafInFlightEntry>, entry: LeafInFlightEntry) -> std.types.List<LeafInFlightEntry> {
   concat(filter(held, h => !roadmap_leaf_paths_are_the_same(a: h.leaf, b: entry.leaf)), [entry])
 }
 
-fn roadmap_leaf_paths_are_the_same(a: LeafPath, b: LeafPath) -> Bool {
-  (a.item as String) == (b.item as String) && a.stage == b.stage && a.piece == b.piece && a.member == b.member
+fn roadmap_leaf_paths_are_the_same(a: gunbc.roadmap.roadmap_model.LeafPath, b: gunbc.roadmap.roadmap_model.LeafPath) -> Bool {
+  a.identity == b.identity && a.stage == b.stage && a.piece == b.piece && a.member == b.member
 }
 
 type ReplanCriterionCause
@@ -2777,42 +2796,42 @@ type ReplanCriterion
   | ReplanCriterionUnhandled { trigger: ReplanCriterionCause }
 
 type ReplanEscalation
-  = FromWorkerSubmission { readiness: SubmissionReadiness }
-  | FromSupervisorVerdict { verdict: SupervisorVerdict }
-  | FromGoalAudit { standing: CriterionStanding }
+  = FromWorkerSubmission { readiness: gunbc.roadmap.roadmap_submission.SubmissionReadiness }
+  | FromSupervisorVerdict { verdict: gunbc.roadmap.roadmap_supervisor.SupervisorVerdict }
+  | FromGoalAudit { standing: gunbc.roadmap.roadmap_review_role.CriterionStanding }
   | FromAttemptBudget
   | FromDisprovedPremise
   | FromClaimStanding { standing: ClaimStanding }
 
-fn replan_criterion_for_worker_submission(readiness: SubmissionReadiness) -> ReplanCriterion {
+fn replan_criterion_for_worker_submission(readiness: gunbc.roadmap.roadmap_submission.SubmissionReadiness) -> ReplanCriterion {
   match readiness {
-    SubmissionReady => DoesNotMeetReplanCriterion { cause: SubmissionDeclaresReady }
-    SubmissionBlocked => DoesNotMeetReplanCriterion { cause: SubmissionCauseCarriedOnlyAsProse }
-    SubmissionNeedsContext => DoesNotMeetReplanCriterion { cause: SubmissionCauseCarriedOnlyAsProse }
+    gunbc.roadmap.roadmap_submission.SubmissionReady => DoesNotMeetReplanCriterion { cause: SubmissionDeclaresReady }
+    gunbc.roadmap.roadmap_submission.SubmissionBlocked => DoesNotMeetReplanCriterion { cause: SubmissionCauseCarriedOnlyAsProse }
+    gunbc.roadmap.roadmap_submission.SubmissionNeedsContext => DoesNotMeetReplanCriterion { cause: SubmissionCauseCarriedOnlyAsProse }
   }
 }
 
-fn replan_criterion_for_supervisor_verdict(verdict: SupervisorVerdict) -> ReplanCriterion {
+fn replan_criterion_for_supervisor_verdict(verdict: gunbc.roadmap.roadmap_supervisor.SupervisorVerdict) -> ReplanCriterion {
   match verdict {
-    VerdictPlanDefect { defect: _ } => MeetsReplanCriterion { cause: TypedPlanDefectVerdict }
-    VerdictStuck { cause: _ } => DoesNotMeetReplanCriterion { cause: SupervisorVerdictNotAPlanDefect }
-    VerdictContinue { basis: _ } => DoesNotMeetReplanCriterion { cause: SupervisorVerdictNotAPlanDefect }
-    VerdictSteer { direction: _ } => DoesNotMeetReplanCriterion { cause: SupervisorVerdictNotAPlanDefect }
+    gunbc.roadmap.roadmap_supervisor.VerdictPlanDefect { defect: _ } => MeetsReplanCriterion { cause: TypedPlanDefectVerdict }
+    gunbc.roadmap.roadmap_supervisor.VerdictStuck { cause: _ } => DoesNotMeetReplanCriterion { cause: SupervisorVerdictNotAPlanDefect }
+    gunbc.roadmap.roadmap_supervisor.VerdictContinue { basis: _ } => DoesNotMeetReplanCriterion { cause: SupervisorVerdictNotAPlanDefect }
+    gunbc.roadmap.roadmap_supervisor.VerdictSteer { direction: _ } => DoesNotMeetReplanCriterion { cause: SupervisorVerdictNotAPlanDefect }
   }
 }
 
-fn replan_criterion_for_goal_audit(standing: CriterionStanding) -> ReplanCriterion {
+fn replan_criterion_for_goal_audit(standing: gunbc.roadmap.roadmap_review_role.CriterionStanding) -> ReplanCriterion {
   match standing {
-    CriterionChangesRequested { key: _, reasons: _ } => MeetsReplanCriterion { cause: GoalAuditFindingAdmitted }
-    CriterionApproved { key: _, summary: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditApproved }
-    CriterionCannotJudge { key: _, reason: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerCannotJudge }
-    CriterionReviewerExitedWithoutVerdict { key: _, exit_code: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerExitedWithoutVerdict }
-    CriterionReviewerSignaledWithoutVerdict { key: _, signal: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerSignaledWithoutVerdict }
-    CriterionReviewerUnobserved { key: _, reason: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerUnobserved }
-    CriterionReviewerRunning { key: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerRunningNoVerdict }
-    CriterionUndecodable { key: _, reason: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditVerdictUndecodable }
-    CriterionUnreadable { key: _, detail: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditVerdictUnreadable }
-    CriterionAwaitingReviewer { key: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditAwaitingReviewer }
+    gunbc.roadmap.roadmap_review_role.CriterionChangesRequested { key: _, reasons: _ } => MeetsReplanCriterion { cause: GoalAuditFindingAdmitted }
+    gunbc.roadmap.roadmap_review_role.CriterionApproved { key: _, summary: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditApproved }
+    gunbc.roadmap.roadmap_review_role.CriterionCannotJudge { key: _, reason: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerCannotJudge }
+    gunbc.roadmap.roadmap_review_role.CriterionReviewerExitedWithoutVerdict { key: _, exit_code: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerExitedWithoutVerdict }
+    gunbc.roadmap.roadmap_review_role.CriterionReviewerSignaledWithoutVerdict { key: _, signal: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerSignaledWithoutVerdict }
+    gunbc.roadmap.roadmap_review_role.CriterionReviewerUnobserved { key: _, reason: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerUnobserved }
+    gunbc.roadmap.roadmap_review_role.CriterionReviewerRunning { key: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerRunningNoVerdict }
+    gunbc.roadmap.roadmap_review_role.CriterionUndecodable { key: _, reason: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditVerdictUndecodable }
+    gunbc.roadmap.roadmap_review_role.CriterionUnreadable { key: _, detail: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditVerdictUnreadable }
+    gunbc.roadmap.roadmap_review_role.CriterionAwaitingReviewer { key: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditAwaitingReviewer }
   }
 }
 
@@ -2879,22 +2898,22 @@ fn replan_criterion_is_frontier(criterion: ReplanCriterion) -> Bool {
 }
 
 type ClaimDeadlineUndeclaredCause
-  = UndeclaredNoItemPlan { item: RoadmapNodeId, rows: Int }
-  | UndeclaredClaimedLeafPricesNoDays { leaf: LeafPath }
-  | UndeclaredItemPricesNoDays { item: RoadmapNodeId }
+  = UndeclaredNoItemPlan { identity: gunbc.planning.piece.MintedIdentity, rows: Int }
+  | UndeclaredClaimedLeafPricesNoDays { leaf: gunbc.roadmap.roadmap_model.LeafPath }
+  | UndeclaredItemPricesNoDays { identity: gunbc.planning.piece.MintedIdentity }
 
 type ClaimStanding
   = ClaimSilentPastDeadline {
       claim: RoadmapEventId,
-      claimed_on: Iso8601CivilDate,
-      read_on: Iso8601CivilDate,
+      claimed_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+      read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
       declared_working_days: Int,
       elapsed_working_days: Int,
     }
   | ClaimOpenWithinDeadline {
       claim: RoadmapEventId,
-      claimed_on: Iso8601CivilDate,
-      read_on: Iso8601CivilDate,
+      claimed_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+      read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
       declared_working_days: Int,
       elapsed_working_days: Int,
       remaining_working_days: Int,
@@ -2903,7 +2922,7 @@ type ClaimStanding
   | ClaimDeadlineUndeclared { claim: RoadmapEventId, cause: ClaimDeadlineUndeclaredCause }
   | ClaimStandingUnestablished { claim: RoadmapEventId, reason: ClaimHistoryUnestablishedReason }
   | ClaimClockUnreadable { claim: RoadmapEventId, recorded_at: String }
-  | ClaimDayAfterRead { claim: RoadmapEventId, claimed_on: Iso8601CivilDate, read_on: Iso8601CivilDate }
+  | ClaimDayAfterRead { claim: RoadmapEventId, claimed_on: extdeps.units.iso8601_calendar.Iso8601CivilDate, read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
 
 fn claim_standing_id(standing: ClaimStanding) -> RoadmapEventId {
   match standing {
@@ -2933,9 +2952,9 @@ fn claim_standing_key(standing: ClaimStanding) -> String {
 
 fn claim_deadline_undeclared_cause_word(cause: ClaimDeadlineUndeclaredCause) -> String {
   match cause {
-    UndeclaredNoItemPlan { item: _, rows: _ } => "no_item_plan_declared"
+    UndeclaredNoItemPlan { identity: _, rows: _ } => "no_item_plan_declared"
     UndeclaredClaimedLeafPricesNoDays { leaf: _ } => "claimed_leaf_prices_no_days"
-    UndeclaredItemPricesNoDays { item: _ } => "item_prices_no_days"
+    UndeclaredItemPricesNoDays { identity: _ } => "item_prices_no_days"
   }
 }
 

@@ -1,37 +1,40 @@
 module gunbc.host.host_kernel_dependency
 
-import std.types { String, NonEmptyStr, Bool, List, CommitSha }
-import std.algebra { trim }
-import std.upsert_decision { Noop, Apply, Refuse, UpsertDecision }
-import gunbc.ensure { ensure_decide, EnsureMayApply, EnsureObserved, EnsureInaccessible, EnsurePlanAvailable, EnsurePlanUnavailable }
-import extdeps.linux.kernel { LinuxKernelRelease }
-import extdeps.linux.tun_fdinfo { TunAttachedQueueRequirement, TunQueueReading, TunQueuesAttached, TunQueuesRefused, TunCensusQueueCountUnsupported, tun_census_refusal_text }
-import extdeps.package_managers.dpkg { dpkg_record_field, dpkg_query_status_verdict_of, DpkgPackageInstalled, DpkgPackageNotInstalled, DpkgPackageUnknown, DpkgQueryUndecidable }
-import extdeps.shell.exec { ProcessObservation }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 type UbuntuTunKernelProvider {
-  package: NonEmptyStr
-  version: NonEmptyStr
-  architecture: NonEmptyStr
-  kernel_release: LinuxKernelRelease
+  package: std.types.NonEmptyStr
+  version: std.types.NonEmptyStr
+  architecture: std.types.NonEmptyStr
+  kernel_release: extdeps.linux.kernel.LinuxKernelRelease
 }
 
-fn tun_kernel_provider_for_host(host: HostIdentity) -> UbuntuTunKernelProvider? {
-  if host == operator_host_srv1 { Present { value: UbuntuTunKernelProvider {
-    package: "linux-generic-hwe-24.04", version: "7.0.0-38.38~24.04.4",
-    architecture: "arm64", kernel_release: "7.0.0-38-generic" as LinuxKernelRelease,
-  } } } else { none }
+type TunKernelBinding {
+  host: product.host_identity.HostIdentity
+  provider: UbuntuTunKernelProvider
 }
 
-fn kernel_provider_package_names(provider: UbuntuTunKernelProvider) -> List<NonEmptyStr> {
-  [provider.package, concat("linux-image-", provider.kernel_release as String) as NonEmptyStr,
-    concat("linux-modules-", provider.kernel_release as String) as NonEmptyStr]
+data tun_kernel_bindings: std.types.List<TunKernelBinding> = [
+  TunKernelBinding {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    provider: UbuntuTunKernelProvider {
+      package: "linux-generic-hwe-24.04", version: "7.0.0-38.38~24.04.4",
+      architecture: "arm64", kernel_release: "7.0.0-38-generic" as extdeps.linux.kernel.LinuxKernelRelease,
+    },
+  },
+]
+
+fn tun_kernel_provider_for_host(host: product.host_identity.HostIdentity) -> UbuntuTunKernelProvider? {
+  let bindings = filter(tun_kernel_bindings, binding => binding.host == host)
+  if count(bindings) == 1 { map(bindings, binding => binding.provider).first() } else { none }
 }
 
-fn kernel_provider_selection(provider: UbuntuTunKernelProvider) -> NonEmptyStr {
-  concat(provider.package as String, concat("=", provider.version as String)) as NonEmptyStr
+fn kernel_provider_package_names(provider: UbuntuTunKernelProvider) -> std.types.List<std.types.NonEmptyStr> {
+  [provider.package, concat("linux-image-", provider.kernel_release as String) as std.types.NonEmptyStr,
+    concat("linux-modules-", provider.kernel_release as String) as std.types.NonEmptyStr]
+}
+
+fn kernel_provider_selection(provider: UbuntuTunKernelProvider) -> std.types.NonEmptyStr {
+  concat(provider.package as String, concat("=", provider.version as String)) as std.types.NonEmptyStr
 }
 
 type KernelPackageReading
@@ -39,17 +42,17 @@ type KernelPackageReading
   | KernelPackageNeedsInstall
   | KernelPackageReadRefused { reason: String }
 
-fn kernel_package_reading(package: NonEmptyStr, provider: UbuntuTunKernelProvider, reading: ProcessObservation) -> KernelPackageReading {
-  match dpkg_query_status_verdict_of(exit_code: reading.exit_code, stdout: reading.stdout, stderr: reading.stderr) {
-    DpkgQueryUndecidable { reason } => KernelPackageReadRefused { reason: reason }
-    DpkgPackageUnknown => KernelPackageNeedsInstall
-    DpkgPackageNotInstalled { status } => if starts_with(s: status, prefix: "Status: hold ") {
+fn kernel_package_reading(package: std.types.NonEmptyStr, provider: UbuntuTunKernelProvider, reading: extdeps.shell.exec.ProcessObservation) -> KernelPackageReading {
+  match extdeps.package_managers.dpkg.dpkg_query_status_verdict_of(exit_code: reading.exit_code, stdout: reading.stdout, stderr: reading.stderr) {
+    extdeps.package_managers.dpkg.DpkgQueryUndecidable { reason } => KernelPackageReadRefused { reason: reason }
+    extdeps.package_managers.dpkg.DpkgPackageUnknown => KernelPackageNeedsInstall
+    extdeps.package_managers.dpkg.DpkgPackageNotInstalled { status } => if starts_with(s: status, prefix: "Status: hold ") {
       KernelPackageReadRefused { reason: "selected kernel package is held and not installed" }
     } else { KernelPackageNeedsInstall }
-    DpkgPackageInstalled => {
-      let name = dpkg_record_field(record: reading.stdout, field: "Package")
-      let version = dpkg_record_field(record: reading.stdout, field: "Version")
-      let arch = dpkg_record_field(record: reading.stdout, field: "Architecture")
+    extdeps.package_managers.dpkg.DpkgPackageInstalled => {
+      let name = extdeps.package_managers.dpkg.dpkg_record_field(record: reading.stdout, field: "Package")
+      let version = extdeps.package_managers.dpkg.dpkg_record_field(record: reading.stdout, field: "Version")
+      let arch = extdeps.package_managers.dpkg.dpkg_record_field(record: reading.stdout, field: "Architecture")
       if name != Present { value: package as String } || arch != Present { value: provider.architecture as String }
         || version == none {
         KernelPackageReadRefused { reason: "kernel package identity or architecture is unreadable or different" }
@@ -59,7 +62,7 @@ fn kernel_package_reading(package: NonEmptyStr, provider: UbuntuTunKernelProvide
   }
 }
 
-fn kernel_package_readings_join(provider: UbuntuTunKernelProvider, readings: List<KernelPackageReading>) -> KernelPackageReading {
+fn kernel_package_readings_join(provider: UbuntuTunKernelProvider, readings: std.types.List<KernelPackageReading>) -> KernelPackageReading {
   if readings.count() != kernel_provider_package_names(provider: provider).count() { KernelPackageReadRefused { reason: "kernel provider package census is incomplete" } }
   else { fold(readings, init: KernelPackageExact, f: (acc, item) => match acc {
     KernelPackageReadRefused { reason: _ } => acc
@@ -76,11 +79,11 @@ type HostKernelRemedy
   | ActivateInstalledKernel
 
 type HostKernelDependencyPlan {
-  host: HostIdentity
-  source_revision: CommitSha
-  requirement: TunAttachedQueueRequirement
-  running_release: LinuxKernelRelease
-  boot_id: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  source_revision: std.types.CommitSha
+  requirement: extdeps.linux.tun_fdinfo.TunAttachedQueueRequirement
+  running_release: extdeps.linux.kernel.LinuxKernelRelease
+  boot_id: std.types.NonEmptyStr
   provider: UbuntuTunKernelProvider
   remedy: HostKernelRemedy
   package_simulation: String
@@ -91,27 +94,27 @@ type HostKernelDependencyResolution
   | HostKernelDependencyPlanned { plan: HostKernelDependencyPlan }
   | HostKernelDependencyRefused { reason: String }
 
-fn tun_kernel_capability_decision(requirement: TunAttachedQueueRequirement, reading: TunQueueReading) -> UpsertDecision<TunAttachedQueueRequirement> {
+fn tun_kernel_capability_decision(requirement: extdeps.linux.tun_fdinfo.TunAttachedQueueRequirement, reading: extdeps.linux.tun_fdinfo.TunQueueReading) -> std.upsert_decision.UpsertDecision<extdeps.linux.tun_fdinfo.TunAttachedQueueRequirement> {
   match reading {
-    TunQueuesAttached { count: _ } => ensure_decide(policy: EnsureMayApply,
-      observation: EnsureObserved { evidence: reading }, observation_satisfies: true,
-      mismatch_reason: "", plan: EnsurePlanUnavailable { reason: "no remedy is demanded" })
-    TunQueuesRefused { cause: TunCensusQueueCountUnsupported } => ensure_decide(policy: EnsureMayApply,
-      observation: EnsureObserved { evidence: reading }, observation_satisfies: false,
+    extdeps.linux.tun_fdinfo.TunQueuesAttached { count: _ } => gunbc.ensure.ensure_decide(policy: gunbc.ensure.EnsureMayApply,
+      observation: gunbc.ensure.EnsureObserved { evidence: reading }, observation_satisfies: true,
+      mismatch_reason: "", plan: gunbc.ensure.EnsurePlanUnavailable { reason: "no remedy is demanded" })
+    extdeps.linux.tun_fdinfo.TunQueuesRefused { cause: extdeps.linux.tun_fdinfo.TunCensusQueueCountUnsupported } => gunbc.ensure.ensure_decide(policy: gunbc.ensure.EnsureMayApply,
+      observation: gunbc.ensure.EnsureObserved { evidence: reading }, observation_satisfies: false,
       mismatch_reason: "running kernel does not support the selected TUN queue query",
-      plan: EnsurePlanAvailable { plan: requirement })
-    TunQueuesRefused { cause } => ensure_decide(policy: EnsureMayApply,
-      observation: EnsureInaccessible { reason: tun_census_refusal_text(cause: cause) }, observation_satisfies: false,
-      mismatch_reason: "", plan: EnsurePlanUnavailable { reason: "unreadable is not absent" })
+      plan: gunbc.ensure.EnsurePlanAvailable { plan: requirement })
+    extdeps.linux.tun_fdinfo.TunQueuesRefused { cause } => gunbc.ensure.ensure_decide(policy: gunbc.ensure.EnsureMayApply,
+      observation: gunbc.ensure.EnsureInaccessible { reason: extdeps.linux.tun_fdinfo.tun_census_refusal_text(cause: cause) }, observation_satisfies: false,
+      mismatch_reason: "", plan: gunbc.ensure.EnsurePlanUnavailable { reason: "unreadable is not absent" })
   }
 }
 
-fn host_kernel_dependency_plan(host: HostIdentity, revision: CommitSha, requirement: TunAttachedQueueRequirement,
-  running_release: LinuxKernelRelease, boot_id: NonEmptyStr, provider: UbuntuTunKernelProvider,
+fn host_kernel_dependency_plan(host: product.host_identity.HostIdentity, revision: std.types.CommitSha, requirement: extdeps.linux.tun_fdinfo.TunAttachedQueueRequirement,
+  running_release: extdeps.linux.kernel.LinuxKernelRelease, boot_id: std.types.NonEmptyStr, provider: UbuntuTunKernelProvider,
   packages: KernelPackageReading, simulation: String) -> HostKernelDependencyResolution {
   if running_release == provider.kernel_release {
     HostKernelDependencyRefused { reason: "the selected kernel is already running but the required query is unsupported; refuse a reboot loop" }
-  } else if (packages == KernelPackageNeedsInstall && trim(s: simulation) == "")
+  } else if (packages == KernelPackageNeedsInstall && std.algebra.trim(s: simulation) == "")
     || (packages == KernelPackageExact && simulation != "") {
     HostKernelDependencyRefused { reason: "kernel dependency plan lacks the simulation appropriate to its package state" }
   } else { match packages {
@@ -125,7 +128,7 @@ fn host_kernel_dependency_plan(host: HostIdentity, revision: CommitSha, requirem
   } }
 }
 
-fn host_kernel_dependency_action_lines(plan: HostKernelDependencyPlan) -> List<String> {
+fn host_kernel_dependency_action_lines(plan: HostKernelDependencyPlan) -> std.types.List<String> {
   let install = match plan.remedy {
     InstallKernelAndActivate => [concat("install-package:", kernel_provider_selection(provider: plan.provider) as String)]
     ActivateInstalledKernel => []

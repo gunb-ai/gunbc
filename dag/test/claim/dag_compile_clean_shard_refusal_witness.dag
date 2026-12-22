@@ -1,14 +1,11 @@
 module test.claim.dag_compile_clean_shard_refusal_witness
 
-import v2.std.subject_evidence { EvidenceInstrumentRefused, EvidenceSubjectCompleted, EvidenceSubjectUnreached }
-import gunbc.instruments.host_prelude { WitnessBinNotEnrolled }
-import gunbc.instruments.dag_compile_clean_shard_transport { run_shard_a_exemplar_compile_with_unenrolled_compiler }
 
 test fn shard_receipt_unready_compiler_surfaces_its_refusal() -> Bool {
-  match run_shard_a_exemplar_compile_with_unenrolled_compiler() {
-    EvidenceInstrumentRefused { cause: refusal } =>
-      refusal.bin_name == "no_such_witness_bin_zzz" && refusal.reason == WitnessBinNotEnrolled
-    EvidenceSubjectUnreached { cause: _ } => false
-    EvidenceSubjectCompleted { outcome: _ } => false
+  match gunbc.instruments.dag_compile_clean_shard_transport.run_shard_a_exemplar_compile_with_unenrolled_compiler() {
+    v2.std.subject_evidence.EvidenceInstrumentRefused { cause: refusal } =>
+      refusal.bin_name == "no_such_witness_bin_zzz" && refusal.reason == gunbc.instruments.host_prelude.WitnessBinNotEnrolled
+    v2.std.subject_evidence.EvidenceSubjectUnreached { cause: _ } => false
+    v2.std.subject_evidence.EvidenceSubjectCompleted { outcome: _ } => false
   }
 }

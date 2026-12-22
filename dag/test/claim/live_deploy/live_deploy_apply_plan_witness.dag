@@ -1,153 +1,75 @@
 module test.claim.live_deploy.live_deploy_apply_plan_witness
 
-import gunbc.live_deploy.apply_warrant { RouteHoldsApproval }
-import std.types { Bool, String, Int, NonEmptyStr, List }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.algebra { Cons, Empty, fold_list, list_append, list_map, non_empty_to_list }
-import std.optional { Optional, Present, Absent }
-import std.realization_reconcile { Converged, NotConverged }
-import std.content_hash { content_hash_atom }
-import gunbc.auth.tracker_web_oauth_client { tracker_web_test_console_readback_observed_at_epoch, tracker_web_test_console_readback_valid_until_epoch, tracker_web_test_oidc_config_file_name, tracker_web_oidc_config_path, tracker_web_test_oauth_client_secret_host_path }
-import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
-import gunbc.host.host_effect { HostEffectIntent, HostOs, SshShell, EmitArtifactThenThinRun, BootstrapFragment, ThinInvocation, LiveDeployRetract, host_effect_identity_evidence }
-import gunbc.fleet.fleet_intent { srv1_host }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
-import gunbc.host.host_effect_realize { realize_live_deploy_apply_on_host, deploy_apply_ports_on_host, deploy_apply_run_legs, DeployApplyPorts, ApplyRunOk, ApplyRunFailed }
-import gunbc.owned_directory { directory_acl_grant_set_words }
-import gunbc.live_deploy.apply_legs { ApplyLegAclGrant,
-  deploy_apply_belt_legs,
-  DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused,
-  ApplyLegCommand, ApplyLegInstallFile, FileSource, Payload, Staged, ApplyLegReport, ApplyLegEnsureDirectory, ApplyLegRepairDirectoryEntries,
-  ApplyLegBrokerStateDirectories, ApplyLegObjectSource, ApplyLegDigestVerify, ApplyLegDiagnosedCommand,
-  ApplyLegSystemctl, ApplyLegDiagnosedSystemctl, apply_systemctl_leg, systemctl_action_argv,
-  systemctl_leg_render_command, systemctl_leg_render_diagnosis, ApplyLegInstallDirectory,
-  ApplyLegRootHelperSnapshot, HelperSnapshotInstall, ApplyLegBrokerTree, ApplyLegRetract, ApplyLegDependency, ApplyLegDigestEnvFile, ApplyLegHostProvision, ApplyLegProvisionedReadback,
-  deploy_apply_plan_legs, deploy_apply_unit_plan, deploy_apply_leg_step, deploy_apply_oidc_plan, deploy_apply_step_plan,
-  deploy_artifact_closure_gate,
-  SystemctlAction, Restart, Enable, Reload,
-  gpu_cap_report_legs,
-  deploy_apply_git_worker_subtree_plan, deploy_apply_directories_plan, deploy_apply_chain,
-  deploy_apply_upsert_plan,
-}
-import gunbc.live_deploy.desired { deployment_spec_srv1, srv1_lab_desired_deployment, srv2_deploy_desired_deployment, selected_deployment_spec, DesiredDeployment }
-import gunbc.live_deploy.spec {
-  NotPairDelivered, PairDelivered, PairDelivery,
-  deployment_pair_delivery_unit_name, deployment_pair_delivery_unit_path,
-  deployment_pair_delivery_timer_unit_name, deployment_pair_delivery_timer_unit_path,
-}
-import gunbc.live_deploy.spec { DeploymentSpec, DeploymentArtifactStep, ArtifactStep, ComposeOwned, FleetConvergeTimerUnit, deployment_owns_the_host_approval_broker, Dependency, UpsertOwned, GunbcSourceTree, deployment_systemd_unit_path, gunbc_user_work_slice_unit_path, gunbc_service_uid, FabricStorageServeUnit, gunbc_approval_broker_unit_name, gunbc_device_crypto_sidecar_unit_name, deployment_spec_for, deployment_srv1_target, srv1_live_deployment_names, deployment_tree_remote_unit_name, deployment_fabric_storage_unit_name }
-import gunbc.live_deploy.member_identity { ReleaseEffectPlan, uniform_release_plan, KeepMember, InstallExecutable, RestartService, Executable, ServiceProcess, converged_effect_plan, ConvergedMember, PublishTree, WriteUnit, DaemonReload, CreateRoot, WriteOidcConfig, RegroupGitWorkerSubtree, AssertRepositorySharedPosture, UnitFile, OidcConfigFile, DirectoryRoot, TreePublication, UnitManager, GitWorkerSubtree, RepositorySharedPosture, AssertDrainPathUnit }
-import gunbc.live_deploy.spec { deployment_attempt_unit_drain_path_unit_path, tailscale_default_https_port, UpsertArtifactKind, AttemptUnitDrainPathUnit, ApprovalBrokerFrontDoor, deployment_attempt_unit_drain_path_unit_name }
-import gunbc.auth.approval_broker_endpoint { approval_broker_approve_front_door, approval_broker_listen_port }
-import extdeps.tailscale.serve { tailscale_serve_route_member_path }
-import gunbc.live_deploy.member_observe {
-  deployment_member_roster, desired_member_identity,
-  drain_path_unit_step_documents, DrainPathUnitStepDocuments, DrainStepDocumentsAt, DrainStepDocumentsUnavailable,
-  drain_path_unit_observation_of, serve_route_observation_of, CoveredReads, CoveredReadsStanding, AllReadsHeld,
-  drain_path_unit_covered_reads, serve_route_covered_reads, member_covered_reads,
-  MemberCoveredReadSet, MemberCoveredReadSetUnavailable, EntryKind, EntryKindUnobservable, entry_kind_reading_of_exit,
-}
-import gunbc.live_deploy.deploy_artifact_closure { DeclaredRead, ReadKind, OwnedArtifact, DirectoryExists, FileContent, TreeContent }
-import gunbc.live_deploy.member_identity {
-  derive_member_plan, EffectDerivation, EffectsDerived, EffectsRefused, effect_labels, ExecutableIdentity,
-  DrainPathUnit, ServeRoute, ReleaseTarget,
-}
-import gunbc.auth.approval_broker_cutover { approval_broker_front_door_endpoints }
-import extdeps.tailscale.serve { TailscaleServeEndpoint, tailscale_serve_mount_status_key, tailscale_serve_proxy_url }
-import gunbc.live_deploy.candidate_identity { CandidateRelease }
-import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_sudo_grants }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.sudo.elevation { sudo_program, sudo_non_interactive_flag }
-import gunbc.live_deploy.emit { device_crypto_sidecar_binary_path, path_parent_dir, install_file_owner_only_mode, install_file_shared_mode, approval_broker_unit_emission, BrokerUnitBound, BrokerUnitRefused, device_crypto_deployed_digest_env_file_path }
-import gunbc.roadmap.roadmap_dashboard_instance { macbook_local_dashboard_instance, prod_role_realization_in, ProdRoleHeldBy, dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown }
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, release_locus_binary_path, approval_broker_helper_root_principal, helper_locus_dir }
-import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
-import gunbc.roadmap.attempt_system_unit_launch { attempt_system_unit_launcher_helpers_root, attempt_system_unit_launcher_locus }
-import gunbc.host.host_layout { belt_spawn_workdir_env_var }
-import extdeps.systemd.systemctl { systemctl_user_daemon_reload_argv }
-import extdeps.tailscale.serve { tailscale_serve_enable_argv }
-import gunbc.live_deploy.retract_legs { RetractDisableIfLoaded, RetractRemoveForce, RetractDaemonReload, RetractUnitGoneReadback, DeployRetractLeg }
-import gunbc.live_deploy.srv1_serving_engine_unit { srv1_serving_engine_unit_name }
-import gunbc.live_deploy.srv1_gpu_power_cap_unit { srv1_gpu_power_cap_unit_name }
-import gunbc.serving.gpu_power_state_policy { GpuCapAdmission, GpuCapDevicePending }
-import gunbc.fleet.fleet_asset_identity { gpu_board_02 }
-import std.measure { watt }
-import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan, deploy_witness_release_target, deploy_witness_release_revision }
 
-import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance, dedicated_worker_probe_id }
 
-import gunbc.live_deploy.member_identity { full_install_plan }
 
-import gunbc.live_deploy.apply_legs { deploy_apply_git_worker_subtree_group, git_worker_subtree_demand_claimed }
 
-import gunbc.roadmap.roadmap_dashboard_instance { dashboard_git_worker_directory_children, dashboard_git_worker_subtree_path, dashboard_instance_worker_git_directories, HostDashboardInstance, srv1_lab_dashboard_instance }
 
-fn lab_spec() -> DeploymentSpec {
-  selected_deployment_spec(row: srv1_lab_desired_deployment())
+fn lab_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
 }
 
-fn plan_for(spec: DeploymentSpec, plan: ReleaseEffectPlan) -> DeployApplyPlan {
-  deploy_apply_plan_legs(spec: spec, plan: plan, source_root: "/src", oidc_now: claim_oidc_now_for(spec: spec))
+fn plan_for(spec: gunbc.live_deploy.spec.DeploymentSpec, plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
+  gunbc.live_deploy.apply_legs.deploy_apply_plan_legs(spec: spec, plan: plan, source_root: "/src", oidc_now: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec))
 }
 
-fn legs_of(p: DeployApplyPlan) -> List<DeployApplyLeg> {
+fn legs_of(p: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
   match p {
-    ApplyPlanReady { legs: ls } => ls
-    ApplyPlanRefused { step: _, reason: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: ls } => ls
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   }
 }
 
-fn full_legs(spec: DeploymentSpec) -> List<DeployApplyLeg> {
-  legs_of(p: plan_for(spec: spec, plan: deploy_witness_full_install_plan(spec: spec)))
+fn full_legs(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  legs_of(p: plan_for(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec)))
 }
 
-fn step_index_from(legs: List<DeployApplyLeg>, step: String, i: Int) -> Int {
+fn step_index_from(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, step: String, i: Int) -> Int {
   match legs {
-    Empty => 0 - 1
-    Cons { head: h, tail: rest } => if deploy_apply_leg_step(leg: h) == step { i } else { step_index_from(legs: rest, step: step, i: i + 1) }
+    std.algebra.Empty => 0 - 1
+    std.algebra.Cons { head: h, tail: rest } => if gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: h) == step { i } else { step_index_from(legs: rest, step: step, i: i + 1) }
   }
 }
 
-fn step_index(legs: List<DeployApplyLeg>, step: String) -> Int {
+fn step_index(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, step: String) -> Int {
   step_index_from(legs: legs, step: step, i: 0)
 }
 
-fn has_step(legs: List<DeployApplyLeg>, step: String) -> Bool {
+fn has_step(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, step: String) -> Bool {
   step_index(legs: legs, step: step) >= 0
 }
 
-fn the_intent() -> HostEffectIntent {
-  HostEffectIntent {
-    target: HostOs { node: srv1_host },
-    effect: LiveDeployRetract { spec: deployment_spec_srv1() },
-    evidence: host_effect_identity_evidence,
-    transport: SshShell { ssh_host: "srv-x" },
+fn the_intent() -> gunbc.host.host_effect.HostEffectIntent {
+  gunbc.host.host_effect.HostEffectIntent {
+    target: gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host },
+    effect: gunbc.host.host_effect.LiveDeployRetract { spec: gunbc.live_deploy.desired.deployment_spec_srv1() },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.SshShell { ssh_host: "srv-x" },
     privilege_denial: none,
   }
 }
 
 test fn the_real_apply_route_refuses_a_remote_locus_typed() -> Bool {
-  let spec = deployment_spec_srv1()
-  match realize_live_deploy_apply_on_host(
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  match gunbc.host.host_effect_realize.realize_live_deploy_apply_on_host(
     spec: spec,
-    candidate: CandidateRelease {
-      revision: deploy_witness_release_revision,
-      expected_surface_identity: content_hash_atom(value: "surface" as NonEmptyStr),
-    },
-    plan: deploy_witness_full_install_plan(spec: spec),
-    approval: RouteHoldsApproval { route: "plan witness", approval: "none needed: the locus refuses first" },
-    transport: SshShell { ssh_host: "srv-x" },
+    candidate: (gunbc.live_deploy.candidate_identity.CandidateRelease {
+      revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
+      expected_surface_identity: std.content_hash.content_hash_atom(value: "surface" as std.types.NonEmptyStr),
+    }),
+    plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec),
+    approval: (gunbc.live_deploy.apply_warrant.RouteHoldsApproval { route: "plan witness", approval: "none needed: the locus refuses first" }),
+    transport: (gunbc.host.host_effect.SshShell { ssh_host: "srv-x" }),
     intent: the_intent(),
-    access: ci_deploy_srv1_access,
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
   ) {
-    Converged { evidence: _, applied: _ } => false
-    NotConverged { reason: r, applied: _ } => string_contains(s: r, pattern: "live_deploy apply refused over ssh host=srv-x")
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } => string_contains(s: r, pattern: "live_deploy apply refused over ssh host=srv-x")
   }
 }
 
 test fn the_srv1_full_install_plan_is_ready_and_carries_every_family() -> Bool {
-  let legs = full_legs(spec: deployment_spec_srv1())
+  let legs = full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
   step_index(legs: legs, step: "object-source") == 0
     && has_step(legs: legs, step: "executable-install")
     && has_step(legs: legs, step: "tree-sync-restart")
@@ -157,72 +79,72 @@ test fn the_srv1_full_install_plan_is_ready_and_carries_every_family() -> Bool {
     && has_step(legs: legs, step: "serve-restart")
 }
 
-test fn the_srv1_full_plan_clears_the_deploy_artifact_gate() -> ProcessExit {
-  match plan_for(spec: deployment_spec_srv1(), plan: deploy_witness_full_install_plan(spec: deployment_spec_srv1())) {
-    ApplyPlanReady { legs: _ } => ExitSuccess
-    ApplyPlanRefused { step: step, reason: reason } => exit_failure(reason: join(["refused at step [", step, "]: ", reason], ""))
+test fn the_srv1_full_plan_clears_the_deploy_artifact_gate() -> std.process.ProcessExit {
+  match plan_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: gunbc.live_deploy.desired.deployment_spec_srv1())) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => std.process.ExitSuccess
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: step, reason: reason } => std.process.exit_failure(reason: join(["refused at step [", step, "]: ", reason], ""))
   }
 }
 
 test fn the_deploy_refuses_when_a_read_binary_is_not_installed() -> Bool {
-  let spec = deployment_spec_srv1()
-  let without = filter(xs: full_legs(spec: spec), predicate: fn(l) { deploy_apply_leg_step(leg: l) != "executable-install" })
-  match deploy_artifact_closure_gate(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), result: ApplyPlanReady { legs: without }) {
-    ApplyPlanRefused { step: step, reason: reason } => step == "deploy-artifact-gate" && string_contains(s: reason, pattern: "before any enable leg runs")
-    ApplyPlanReady { legs: _ } => false
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let without = filter(xs: full_legs(spec: spec), predicate: fn(l) { gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l) != "executable-install" })
+  match gunbc.live_deploy.apply_legs.deploy_artifact_closure_gate(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), result: (gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: without })) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: step, reason: reason } => step == "deploy-artifact-gate" && string_contains(s: reason, pattern: "before any enable leg runs")
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
   }
 }
 
 test fn the_deploy_refuses_when_the_tree_sync_publication_is_not_brought_up() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let without = filter(xs: full_legs(spec: spec), predicate: fn(l) {
     match l {
-      ApplyLegDiagnosedSystemctl { step: _, action: Restart, unit: u } => (u as String) != (spec.names.tree_sync_unit_name as String)
+      gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: _, action: gunbc.live_deploy.apply_legs.Restart, unit: u } => (u as String) != (spec.names.tree_sync_unit_name as String)
       _ => true
     }
   })
-  match deploy_artifact_closure_gate(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), result: ApplyPlanReady { legs: without }) {
-    ApplyPlanRefused { step: step, reason: reason } => step == "deploy-artifact-gate" && string_contains(s: reason, pattern: "before any enable leg runs")
-    ApplyPlanReady { legs: _ } => false
+  match gunbc.live_deploy.apply_legs.deploy_artifact_closure_gate(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), result: (gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: without })) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: step, reason: reason } => step == "deploy-artifact-gate" && string_contains(s: reason, pattern: "before any enable leg runs")
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
   }
 }
 
-fn rename_tree_sync_publication_leg(legs: List<DeployApplyLeg>, tree_sync_unit: String) -> List<DeployApplyLeg> {
-  fold_list(
+fn rename_tree_sync_publication_leg(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, tree_sync_unit: String) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  std.algebra.fold_list(
     xs: legs,
     empty: [],
     cons: fn(acc, l) {
       match l {
-        ApplyLegDiagnosedSystemctl { step: s, action: a, unit: u } =>
+        gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: s, action: a, unit: u } =>
           if (s == "tree-sync-restart" && (u as String) == tree_sync_unit) {
-            list_append(left: acc, right: [ApplyLegDiagnosedSystemctl { step: "totally-renamed-publication", action: a, unit: u }])
+            std.algebra.list_append(left: acc, right: [gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: "totally-renamed-publication", action: a, unit: u }])
           } else {
-            list_append(left: acc, right: [l])
+            std.algebra.list_append(left: acc, right: [l])
           }
-        _ => list_append(left: acc, right: [l])
+        _ => std.algebra.list_append(left: acc, right: [l])
       }
     }
   )
 }
 
 test fn the_tree_sync_publication_is_covered_despite_a_renamed_step() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let renamed = rename_tree_sync_publication_leg(legs: full_legs(spec: spec), tree_sync_unit: spec.names.tree_sync_unit_name as String)
   let actually_renamed = !has_step(legs: renamed, step: "tree-sync-restart")
     && has_step(legs: renamed, step: "totally-renamed-publication")
-  match deploy_artifact_closure_gate(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), result: ApplyPlanReady { legs: renamed }) {
-    ApplyPlanReady { legs: _ } => actually_renamed
-    ApplyPlanRefused { step: _, reason: _ } => false
+  match gunbc.live_deploy.apply_legs.deploy_artifact_closure_gate(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), result: (gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: renamed })) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => actually_renamed
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
   }
 }
 
 test fn the_tree_sync_publication_leg_carries_its_typed_systemctl_fields() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let tree_sync_unit = spec.names.tree_sync_unit_name as String
   let legs = full_legs(spec: spec)
   any(xs: legs, predicate: fn(l) {
     match l {
-      ApplyLegDiagnosedSystemctl { step: _, action: Restart, unit: u } => (u as String) == tree_sync_unit
+      gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: _, action: gunbc.live_deploy.apply_legs.Restart, unit: u } => (u as String) == tree_sync_unit
       _ => false
     }
   })
@@ -230,11 +152,11 @@ test fn the_tree_sync_publication_leg_carries_its_typed_systemctl_fields() -> Bo
 
 test fn the_systemctl_leg_renders_exactly_its_typed_action_and_unit() -> Bool {
   let unit = "gunbc-serve-test.service"
-  let restart_argv = systemctl_action_argv(action: Restart, unit: unit as NonEmptyStr)
-  let enable_argv = systemctl_action_argv(action: Enable, unit: unit as NonEmptyStr)
-  let reload_argv = systemctl_action_argv(action: Reload, unit: unit as NonEmptyStr)
-  match apply_systemctl_leg(step: "t-restart", action: Restart, unit: unit as NonEmptyStr) {
-    ApplyLegSystemctl { step: _, action: Restart, unit: u } =>
+  let restart_argv = gunbc.live_deploy.apply_legs.systemctl_action_argv(action: gunbc.live_deploy.apply_legs.Restart, unit: unit as std.types.NonEmptyStr)
+  let enable_argv = gunbc.live_deploy.apply_legs.systemctl_action_argv(action: gunbc.live_deploy.apply_legs.Enable, unit: unit as std.types.NonEmptyStr)
+  let reload_argv = gunbc.live_deploy.apply_legs.systemctl_action_argv(action: gunbc.live_deploy.apply_legs.Reload, unit: unit as std.types.NonEmptyStr)
+  match gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "t-restart", action: gunbc.live_deploy.apply_legs.Restart, unit: unit as std.types.NonEmptyStr) {
+    gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: _, action: gunbc.live_deploy.apply_legs.Restart, unit: u } =>
       any(xs: restart_argv, predicate: fn(w) { w == "restart" })
         && any(xs: restart_argv, predicate: fn(w) { w == unit })
         && any(xs: enable_argv, predicate: fn(w) { w == "enable" })
@@ -248,27 +170,27 @@ test fn the_systemctl_leg_renders_exactly_its_typed_action_and_unit() -> Bool {
 }
 
 test fn the_deploy_refuses_when_tree_remote_restarts_without_tree_sync_publication() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let without_tree_sync = filter(xs: full_legs(spec: spec), predicate: fn(l) {
     match l {
-      ApplyLegDiagnosedSystemctl { step: _, action: Restart, unit: u } => (u as String) != (spec.names.tree_sync_unit_name as String)
+      gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: _, action: gunbc.live_deploy.apply_legs.Restart, unit: u } => (u as String) != (spec.names.tree_sync_unit_name as String)
       _ => true
     }
   })
   let has_tree_remote = any(xs: without_tree_sync, predicate: fn(l) {
     match l {
-      ApplyLegSystemctl { step: _, action: Restart, unit: u } => (u as String) == (deployment_tree_remote_unit_name(names: spec.names) as String)
+      gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: _, action: gunbc.live_deploy.apply_legs.Restart, unit: u } => (u as String) == (gunbc.live_deploy.spec.deployment_tree_remote_unit_name(names: spec.names) as String)
       _ => false
     }
   })
-  match deploy_artifact_closure_gate(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), result: ApplyPlanReady { legs: without_tree_sync }) {
-    ApplyPlanRefused { step: step, reason: reason } => step == "deploy-artifact-gate" && string_contains(s: reason, pattern: "before any enable leg runs") && has_tree_remote
-    ApplyPlanReady { legs: _ } => false
+  match gunbc.live_deploy.apply_legs.deploy_artifact_closure_gate(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), result: (gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: without_tree_sync })) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: step, reason: reason } => step == "deploy-artifact-gate" && string_contains(s: reason, pattern: "before any enable leg runs") && has_tree_remote
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
   }
 }
 
 test fn the_board_function_converge_unit_is_installed_by_the_host_singleton_deployment_only() -> Bool {
-  let legs = full_legs(spec: deployment_spec_srv1())
+  let legs = full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
   let snapshot = step_index(legs: legs, step: "board-function-converge-helper-snapshot")
   let unit = step_index(legs: legs, step: "board-function-converge-unit")
   let gate = step_index(legs: legs, step: "board-function-converge-gate")
@@ -277,15 +199,15 @@ test fn the_board_function_converge_unit_is_installed_by_the_host_singleton_depl
   let run = step_index(legs: legs, step: "board-function-converge-run")
   let retire = step_index(legs: legs, step: "board-function-converge-helper-snapshot-retire")
   snapshot >= 0 && snapshot < unit && unit < gate && gate < disable && disable < remove && remove < run && run < retire
-    && length(filter(legs, l => deploy_apply_leg_step(leg: l) == "board-function-converge-gate")) == 3
+    && length(filter(legs, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l) == "board-function-converge-gate")) == 3
     && !has_step(legs: legs, step: "board-function-converge-restart")
     && !has_step(legs: full_legs(spec: lab_spec()), step: "board-function-converge-unit")
     && !has_step(legs: full_legs(spec: lab_spec()), step: "board-function-converge-helper-snapshot")
 }
 
 test fn the_converge_is_applied_when_the_serve_unit_is_unchanged() -> Bool {
-  let spec = deployment_spec_srv1()
-  let kept = legs_of(p: plan_for(spec: spec, plan: converged_effect_plan(roster: deployment_member_roster(spec: spec), target: deploy_witness_release_target(spec: spec))))
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let kept = legs_of(p: plan_for(spec: spec, plan: gunbc.live_deploy.member_identity.converged_effect_plan(roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec))))
   has_step(legs: kept, step: "board-function-converge-unit")
     && has_step(legs: kept, step: "board-function-converge-gate")
     && has_step(legs: kept, step: "board-function-converge-run")
@@ -293,56 +215,56 @@ test fn the_converge_is_applied_when_the_serve_unit_is_unchanged() -> Bool {
 }
 
 test fn the_all_kept_plan_clears_the_deploy_artifact_gate() -> Bool {
-  let spec = deployment_spec_srv1()
-  let plan = converged_effect_plan(roster: deployment_member_roster(spec: spec), target: deploy_witness_release_target(spec: spec))
-  match deploy_artifact_closure_gate(spec: spec, plan: plan, result: plan_for(spec: spec, plan: plan)) {
-    ApplyPlanReady { legs: _ } => true
-    ApplyPlanRefused { step: step, reason: reason } => exit_failure(reason: join(["all-kept plan must clear the deploy artifact gate but was refused at [", step, "]: ", reason], ""))
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let plan = gunbc.live_deploy.member_identity.converged_effect_plan(roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec))
+  match gunbc.live_deploy.apply_legs.deploy_artifact_closure_gate(spec: spec, plan: plan, result: plan_for(spec: spec, plan: plan)) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => true
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: step, reason: reason } => std.process.exit_failure(reason: join(["all-kept plan must clear the deploy artifact gate but was refused at [", step, "]: ", reason], ""))
   }
 }
 
 test fn a_retained_binary_is_covered_by_the_release_plan() -> Bool {
-  let spec = deployment_spec_srv1()
-  let mixed = uniform_release_plan(
-    roster: deployment_member_roster(spec: spec),
-    target: deploy_witness_release_target(spec: spec),
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let mixed = gunbc.live_deploy.member_identity.uniform_release_plan(
+    roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec),
+    target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec),
     mutation_for: m => match m {
-      Executable => KeepMember
+      gunbc.live_deploy.member_identity.Executable => gunbc.live_deploy.member_identity.KeepMember
       _ => match m {
-        Executable => InstallExecutable
-        TreePublication => PublishTree
-        UnitFile => WriteUnit
-        UnitManager => DaemonReload
-        ServiceProcess => RestartService
-        DirectoryRoot { path: _ } => CreateRoot
-        OidcConfigFile => WriteOidcConfig
-        GitWorkerSubtree { path: _, child: _ } => RegroupGitWorkerSubtree
-        RepositorySharedPosture { path: _ } => AssertRepositorySharedPosture
-        DrainPathUnit { path: _ } => AssertDrainPathUnit
-        ServeRoute { route: _ } => AssertServeRoute
+        gunbc.live_deploy.member_identity.Executable => gunbc.live_deploy.member_identity.InstallExecutable
+        gunbc.live_deploy.member_identity.TreePublication => gunbc.live_deploy.member_identity.PublishTree
+        gunbc.live_deploy.member_identity.UnitFile => gunbc.live_deploy.member_identity.WriteUnit
+        gunbc.live_deploy.member_identity.UnitManager => gunbc.live_deploy.member_identity.DaemonReload
+        gunbc.live_deploy.member_identity.ServiceProcess => gunbc.live_deploy.member_identity.RestartService
+        gunbc.live_deploy.member_identity.DirectoryRoot { path: _ } => gunbc.live_deploy.member_identity.CreateRoot
+        gunbc.live_deploy.member_identity.OidcConfigFile => gunbc.live_deploy.member_identity.WriteOidcConfig
+        gunbc.live_deploy.member_identity.GitWorkerSubtree { path: _, child: _ } => gunbc.live_deploy.member_identity.RegroupGitWorkerSubtree
+        gunbc.live_deploy.member_identity.RepositorySharedPosture { path: _ } => gunbc.live_deploy.member_identity.AssertRepositorySharedPosture
+        gunbc.live_deploy.member_identity.DrainPathUnit { path: _ } => gunbc.live_deploy.member_identity.AssertDrainPathUnit
+        gunbc.live_deploy.member_identity.ServeRoute { route: _ } => AssertServeRoute
       }
     }
   )
   let legs = legs_of(p: plan_for(spec: spec, plan: mixed))
-  match deploy_artifact_closure_gate(spec: spec, plan: mixed, result: ApplyPlanReady { legs: legs }) {
-    ApplyPlanReady { legs: _ } => !has_step(legs: legs, step: "executable-install") && has_step(legs: legs, step: "serve-unit")
-    ApplyPlanRefused { step: _, reason: _ } => false
+  match gunbc.live_deploy.apply_legs.deploy_artifact_closure_gate(spec: spec, plan: mixed, result: (gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs })) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => !has_step(legs: legs, step: "executable-install") && has_step(legs: legs, step: "serve-unit")
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
   }
 }
 
 test fn an_artifact_neither_retained_nor_written_halts_the_deploy() -> Bool {
-  let spec = deployment_spec_srv1()
-  let roster_without_binary = filter(xs: deployment_member_roster(spec: spec), predicate: fn(m) { match m { Executable => false _ => true } })
-  let plan = converged_effect_plan(roster: roster_without_binary, target: deploy_witness_release_target(spec: spec))
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let roster_without_binary = filter(xs: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), predicate: fn(m) { match m { gunbc.live_deploy.member_identity.Executable => false _ => true } })
+  let plan = gunbc.live_deploy.member_identity.converged_effect_plan(roster: roster_without_binary, target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec))
   let legs = legs_of(p: plan_for(spec: spec, plan: plan))
-  match deploy_artifact_closure_gate(spec: spec, plan: plan, result: ApplyPlanReady { legs: legs }) {
-    ApplyPlanRefused { step: step, reason: reason } => step == "deploy-artifact-gate" && string_contains(s: reason, pattern: fixed_serve_binary_path(binary: spec.service.serve_binary))
-    ApplyPlanReady { legs: _ } => false
+  match gunbc.live_deploy.apply_legs.deploy_artifact_closure_gate(spec: spec, plan: plan, result: (gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs })) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: step, reason: reason } => step == "deploy-artifact-gate" && string_contains(s: reason, pattern: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: spec.service.serve_binary))
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
   }
 }
 
 test fn the_full_plan_lands_its_members_in_the_deployments_order() -> Bool {
-  let legs = full_legs(spec: deployment_spec_srv1())
+  let legs = full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
   let installed = step_index(legs: legs, step: "executable-installed-digest")
   step_index(legs: legs, step: "executable-source-digest") < step_index(legs: legs, step: "executable-install")
     && step_index(legs: legs, step: "executable-install") < installed
@@ -351,59 +273,59 @@ test fn the_full_plan_lands_its_members_in_the_deployments_order() -> Bool {
 }
 
 fn granted(word: String) -> Bool {
-  any(fleet_posix_ci_runner_sudo_grants(), g =>
+  any(gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_sudo_grants(), g =>
     (g.command_path as String) == word || ends_with(s: g.command_path as String, suffix: join(["/", word], "")))
 }
 
-fn elevated_word(c: ArgvCommand) -> Optional<String> {
-  let sudo: String = sudo_program().invocation as String
+fn elevated_word(c: extdeps.exec.command.ArgvCommand) -> std.optional.Optional<String> {
+  let sudo: String = extdeps.sudo.elevation.sudo_program().invocation as String
   let prog: String = c.program.invocation as String
   if prog != sudo {
-    Absent
+    std.optional.Absent
   } else {
     match c.arguments {
-      Cons { head: _, tail: Cons { head: w, tail: _ } } => Present { value: w }
-      Cons { head: _, tail: Empty } => Present { value: "" }
-      Empty => Present { value: "" }
+      std.algebra.Cons { head: _, tail: std.algebra.Cons { head: w, tail: _ } } => std.optional.Present { value: w }
+      std.algebra.Cons { head: _, tail: std.algebra.Empty } => std.optional.Present { value: "" }
+      std.algebra.Empty => std.optional.Present { value: "" }
     }
   }
 }
 
-fn command_within_grants(c: ArgvCommand) -> Bool {
+fn command_within_grants(c: extdeps.exec.command.ArgvCommand) -> Bool {
   match elevated_word(c: c) {
-    Absent => true
-    Present { value: w } => granted(word: w) && !string_contains(s: w, pattern: "rsync") && !string_contains(s: w, pattern: "chown")
+    std.optional.Absent => true
+    std.optional.Present { value: w } => granted(word: w) && !string_contains(s: w, pattern: "rsync") && !string_contains(s: w, pattern: "chown")
   }
 }
 
-fn leg_within_grants(leg: DeployApplyLeg) -> Bool {
+fn leg_within_grants(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> Bool {
   match leg {
-    ApplyLegCommand { step: _, command: c } => command_within_grants(c: c)
-    ApplyLegInstallFile { step: _, command: c, dest: _, source: _ } => command_within_grants(c: c)
-    ApplyLegDiagnosedCommand { step: _, command: c, diagnosis: g } => command_within_grants(c: c) && command_within_grants(c: g)
-    ApplyLegRepairDirectoryEntries { command: c } => command_within_grants(c: c)
-    ApplyLegReport { step: _, line: _ } => true
-    ApplyLegEnsureDirectory { target: _ } => true
-    ApplyLegBrokerStateDirectories { revision: _ } => true
-    ApplyLegObjectSource => true
-    ApplyLegDigestVerify { step: _, path: _, digest: _ } => true
-    ApplyLegRootHelperSnapshot { locus: _, spine: _, revision: _, action: _ } => true
-    ApplyLegBrokerTree { revision: _ } => true
-    ApplyLegInstallDirectory { step: _, command: c, dest: _ } => command_within_grants(c: c)
-    ApplyLegSystemctl { step: _, action: a, unit: u } => command_within_grants(c: systemctl_leg_render_command(action: a, unit: u))
-    ApplyLegDiagnosedSystemctl { step: _, action: a, unit: u } => command_within_grants(c: systemctl_leg_render_command(action: a, unit: u)) && command_within_grants(c: systemctl_leg_render_diagnosis(unit: u))
-    ApplyLegRetract { step: _, leg: _ } => true
-    ApplyLegDependency { dep: _ } => true
-    ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => true
+    gunbc.live_deploy.apply_legs.ApplyLegCommand { step: _, command: c } => command_within_grants(c: c)
+    gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: _, command: c, dest: _, source: _ } => command_within_grants(c: c)
+    gunbc.live_deploy.apply_legs.ApplyLegDiagnosedCommand { step: _, command: c, diagnosis: g } => command_within_grants(c: c) && command_within_grants(c: g)
+    gunbc.live_deploy.apply_legs.ApplyLegRepairDirectoryEntries { command: c } => command_within_grants(c: c)
+    gunbc.live_deploy.apply_legs.ApplyLegReport { step: _, line: _ } => true
+    gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target: _ } => true
+    gunbc.live_deploy.apply_legs.ApplyLegBrokerStateDirectories { revision: _ } => true
+    gunbc.live_deploy.apply_legs.ApplyLegObjectSource => true
+    gunbc.live_deploy.apply_legs.ApplyLegDigestVerify { step: _, path: _, digest: _ } => true
+    gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: _, spine: _, revision: _, action: _ } => true
+    gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: _ } => true
+    gunbc.live_deploy.apply_legs.ApplyLegInstallDirectory { step: _, command: c, dest: _ } => command_within_grants(c: c)
+    gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: _, action: a, unit: u } => command_within_grants(c: gunbc.live_deploy.apply_legs.systemctl_leg_render_command(action: a, unit: u))
+    gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: _, action: a, unit: u } => command_within_grants(c: gunbc.live_deploy.apply_legs.systemctl_leg_render_command(action: a, unit: u)) && command_within_grants(c: gunbc.live_deploy.apply_legs.systemctl_leg_render_diagnosis(unit: u))
+    gunbc.live_deploy.apply_legs.ApplyLegRetract { step: _, leg: _ } => true
+    gunbc.live_deploy.apply_legs.ApplyLegDependency { dep: _ } => true
+    gunbc.live_deploy.apply_legs.ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => true
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => true
-    ApplyLegAclGrant { step: _, grant: _ } => true
-    ApplyLegHostProvision { fact: _, leg: inner } => leg_within_grants(leg: inner)
-    ApplyLegProvisionedReadback { step: _, fact: _ } => true
+    gunbc.live_deploy.apply_legs.ApplyLegAclGrant { step: _, grant: _ } => true
+    gunbc.live_deploy.apply_legs.ApplyLegHostProvision { fact: _, leg: inner } => leg_within_grants(leg: inner)
+    gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: _, fact: _ } => true
   }
 }
 
 test fn every_elevated_leg_stays_within_the_ci_runner_grants() -> Bool {
-  let legs = full_legs(spec: deployment_spec_srv1())
+  let legs = full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
   count(legs) > 0 && all(legs, l => leg_within_grants(leg: l))
 }
 
@@ -411,20 +333,20 @@ test fn a_leg_elevating_an_ungranted_program_is_outside_the_grants() -> Bool {
   !granted(word: "/usr/bin/rsync") && !granted(word: "/definitely/not/granted")
 }
 
-fn binary_only_plan(spec: DeploymentSpec) -> ReleaseEffectPlan {
-  uniform_release_plan(
-    roster: deployment_member_roster(spec: spec),
-    target: deploy_witness_release_target(spec: spec),
+fn binary_only_plan(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.member_identity.ReleaseEffectPlan {
+  gunbc.live_deploy.member_identity.uniform_release_plan(
+    roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec),
+    target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec),
     mutation_for: m => match m {
-      Executable => InstallExecutable
-      ServiceProcess => RestartService
-      _ => KeepMember
+      gunbc.live_deploy.member_identity.Executable => gunbc.live_deploy.member_identity.InstallExecutable
+      gunbc.live_deploy.member_identity.ServiceProcess => gunbc.live_deploy.member_identity.RestartService
+      _ => gunbc.live_deploy.member_identity.KeepMember
     },
   )
 }
 
 test fn a_binary_only_plan_installs_and_restarts_without_publishing_the_tree() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let legs = legs_of(p: plan_for(spec: spec, plan: binary_only_plan(spec: spec)))
   has_step(legs: legs, step: "executable-install")
     && has_step(legs: legs, step: "serve-restart")
@@ -433,11 +355,11 @@ test fn a_binary_only_plan_installs_and_restarts_without_publishing_the_tree() -
 }
 
 test fn a_zero_mutation_plan_installs_publishes_and_restarts_nothing_of_the_release() -> Bool {
-  let spec = deployment_spec_srv1()
-  let legs = legs_of(p: plan_for(spec: spec, plan: uniform_release_plan(
-    roster: deployment_member_roster(spec: spec),
-    target: deploy_witness_release_target(spec: spec),
-    mutation_for: m => KeepMember,
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let legs = legs_of(p: plan_for(spec: spec, plan: gunbc.live_deploy.member_identity.uniform_release_plan(
+    roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec),
+    target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec),
+    mutation_for: m => gunbc.live_deploy.member_identity.KeepMember,
   )))
   has_step(legs: legs, step: "object-source")
     && !has_step(legs: legs, step: "executable-install")
@@ -452,21 +374,21 @@ test fn a_twin_apply_neither_writes_nor_restarts_the_host_broker() -> Bool {
     && !has_step(legs: legs, step: "approval-broker-tree")
     && !has_step(legs: legs, step: "approval-broker-unit")
     && !has_step(legs: legs, step: "approval-broker-restart")
-    && !deployment_owns_the_host_approval_broker(spec: lab_spec())
+    && !gunbc.live_deploy.spec.deployment_owns_the_host_approval_broker(spec: lab_spec())
 }
 
-fn owned_broker_spec_on_unregistered_machine() -> DeploymentSpec {
-  let unregistered = macbook_local_dashboard_instance()
-  let realized = prod_role_realization_in(selection: ProdRoleHeldBy { deployment: unregistered.deployment }, instances: [unregistered])
-  deployment_spec_for(realization: realized, instance: unregistered, target: deployment_srv1_target(), names: srv1_live_deployment_names(instance: unregistered), pair_delivery: NotPairDelivered)
+fn owned_broker_spec_on_unregistered_machine() -> gunbc.live_deploy.spec.DeploymentSpec {
+  let unregistered = gunbc.roadmap.roadmap_dashboard_instance.macbook_local_dashboard_instance()
+  let realized = gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_in(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: unregistered.deployment }, instances: [unregistered])
+  gunbc.live_deploy.spec.deployment_spec_for(realization: realized, instance: unregistered, target: gunbc.live_deploy.spec.deployment_srv1_target(), names: gunbc.live_deploy.spec.srv1_live_deployment_names(instance: unregistered), pair_delivery: gunbc.live_deploy.spec.NotPairDelivered)
 }
 
 test fn an_owned_broker_on_an_unregistered_machine_refuses_the_whole_apply_plan() -> Bool {
   let spec = owned_broker_spec_on_unregistered_machine()
-  let p = deploy_apply_unit_plan(spec: spec, plan: binary_only_plan(spec: spec), oidc_now: claim_oidc_now_for(spec: spec))
+  let p = gunbc.live_deploy.apply_legs.deploy_apply_unit_plan(spec: spec, plan: binary_only_plan(spec: spec), oidc_now: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec))
   let legs = legs_of(p: p)
   match p {
-    ApplyPlanRefused { step: s, reason: _ } =>
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: _ } =>
       s == "approval-broker-unit"
         && count(legs) == 0
         && !has_step(legs: legs, step: "approval-broker-unit")
@@ -477,10 +399,10 @@ test fn an_owned_broker_on_an_unregistered_machine_refuses_the_whole_apply_plan(
 }
 
 test fn the_broker_address_gate_follows_the_registry() -> Bool {
-  match approval_broker_unit_emission(spec: deployment_spec_srv1()) {
-    BrokerUnitBound { url: _ } =>
-      match approval_broker_unit_emission(spec: owned_broker_spec_on_unregistered_machine()) {
-        BrokerUnitRefused { detail: _ } => true
+  match gunbc.live_deploy.emit.approval_broker_unit_emission(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) {
+    gunbc.live_deploy.emit.BrokerUnitBound { url: _ } =>
+      match gunbc.live_deploy.emit.approval_broker_unit_emission(spec: owned_broker_spec_on_unregistered_machine()) {
+        gunbc.live_deploy.emit.BrokerUnitRefused { detail: _ } => true
         _ => false
       }
     _ => false
@@ -488,100 +410,100 @@ test fn the_broker_address_gate_follows_the_registry() -> Bool {
 }
 
 test fn the_owning_apply_does_write_and_restart_the_host_broker() -> Bool {
-  let legs = full_legs(spec: deployment_spec_srv1())
-  deployment_owns_the_host_approval_broker(spec: deployment_spec_srv1())
+  let legs = full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
+  gunbc.live_deploy.spec.deployment_owns_the_host_approval_broker(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
     && step_index(legs: legs, step: "approval-broker-tree") < step_index(legs: legs, step: "approval-broker-unit")
     && step_index(legs: legs, step: "serve-restart") < step_index(legs: legs, step: "approval-broker-restart")
 }
 
-fn launcher_snapshot_base(legs: List<DeployApplyLeg>) -> String {
+fn launcher_snapshot_base(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> String {
   match legs {
-    Empty => ""
-    Cons { head: h, tail: rest } =>
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: h, tail: rest } =>
       match h {
-        ApplyLegRootHelperSnapshot { locus: l, spine: _, revision: _, action: HelperSnapshotInstall } => l.base
+        gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: l, spine: _, revision: _, action: gunbc.live_deploy.apply_legs.HelperSnapshotInstall } => l.base
         _ => launcher_snapshot_base(legs: rest)
       }
   }
 }
 
 test fn the_lab_and_production_applies_install_their_own_launcher_snapshots() -> Bool {
-  let prod = launcher_snapshot_base(legs: full_legs(spec: deployment_spec_srv1()))
+  let prod = launcher_snapshot_base(legs: full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1()))
   let lab = launcher_snapshot_base(legs: full_legs(spec: lab_spec()))
   prod != "" && lab != "" && prod != lab
-    && string_contains(s: prod, pattern: deployment_spec_srv1().instance_id as String)
+    && string_contains(s: prod, pattern: gunbc.live_deploy.desired.deployment_spec_srv1().instance_id as String)
     && string_contains(s: lab, pattern: lab_spec().instance_id as String)
 }
 
 test fn lab_apply_oidc_refuses_without_an_observer_clock() -> Bool {
   let spec = lab_spec()
-  match deploy_apply_oidc_plan(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), oidc_now: Absent) {
-    ApplyPlanRefused { step: s, reason: r } => s == "oidc-config" && string_contains(s: r, pattern: "observer clock unreadable")
-    ApplyPlanReady { legs: _ } => false
+  match gunbc.live_deploy.apply_legs.deploy_apply_oidc_plan(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), oidc_now: std.optional.Absent) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: r } => s == "oidc-config" && string_contains(s: r, pattern: "observer clock unreadable")
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
   }
 }
 
-fn timer_step(spec: DeploymentSpec) -> DeploymentArtifactStep {
-  DeploymentArtifactStep { kind: ComposeOwned { kind: FleetConvergeTimerUnit }, path: "/etc/systemd/system/ctrl-fleet-converge.timer" as NonEmptyStr }
+fn timer_step(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.spec.DeploymentArtifactStep {
+  gunbc.live_deploy.spec.DeploymentArtifactStep { kind: gunbc.live_deploy.spec.ComposeOwned { kind: gunbc.live_deploy.spec.FleetConvergeTimerUnit }, path: "/etc/systemd/system/ctrl-fleet-converge.timer" as std.types.NonEmptyStr }
 }
 
 test fn a_retired_fleet_converge_timer_step_refuses_the_plan() -> Bool {
-  let spec = deployment_spec_srv1()
-  match deploy_apply_step_plan(
-    step: ArtifactStep { step: timer_step(spec: spec) },
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  match gunbc.live_deploy.apply_legs.deploy_apply_step_plan(
+    step: (gunbc.live_deploy.spec.ArtifactStep { step: timer_step(spec: spec) }),
     effects: [],
     spec: spec,
-    plan: deploy_witness_full_install_plan(spec: spec),
+    plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec),
     source_root: "/src",
-    oidc_now: Absent,
+    oidc_now: std.optional.Absent,
   ) {
-    ApplyPlanRefused { step: s, reason: _ } => s == "fleet-converge-timer"
-    ApplyPlanReady { legs: _ } => false
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: _ } => s == "fleet-converge-timer"
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
   }
 }
 
-fn env_binary(legs: List<DeployApplyLeg>) -> String {
+fn env_binary(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> String {
   match legs {
-    Empty => ""
-    Cons { head: h, tail: rest } =>
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: h, tail: rest } =>
       match h {
-        ApplyLegDigestEnvFile { step: _, binary: b, env_name: _, dest: _, owner: _ } => b
+        gunbc.live_deploy.apply_legs.ApplyLegDigestEnvFile { step: _, binary: b, env_name: _, dest: _, owner: _ } => b
         ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => env_binary(legs: rest)
-        ApplyLegAclGrant { step: _, grant: _ } => env_binary(legs: rest)
-        ApplyLegHostProvision { fact: _, leg: inner } => env_binary(legs: Cons { head: inner, tail: rest })
-        ApplyLegProvisionedReadback { step: _, fact: _ } => env_binary(legs: rest)
-        ApplyLegCommand { step: _, command: _ } => env_binary(legs: rest)
-        ApplyLegInstallFile { step: _, command: _, dest: _, source: _ } => env_binary(legs: rest)
-        ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => env_binary(legs: rest)
-        ApplyLegRepairDirectoryEntries { command: _ } => env_binary(legs: rest)
-        ApplyLegReport { step: _, line: _ } => env_binary(legs: rest)
-        ApplyLegEnsureDirectory { target: _ } => env_binary(legs: rest)
-        ApplyLegBrokerStateDirectories { revision: _ } => env_binary(legs: rest)
-        ApplyLegObjectSource => env_binary(legs: rest)
-        ApplyLegDigestVerify { step: _, path: _, digest: _ } => env_binary(legs: rest)
-        ApplyLegRootHelperSnapshot { locus: _, spine: _, revision: _, action: _ } => env_binary(legs: rest)
-        ApplyLegBrokerTree { revision: _ } => env_binary(legs: rest)
-        ApplyLegInstallDirectory { step: _, command: _, dest: _ } => env_binary(legs: rest)
-        ApplyLegSystemctl { step: _, action: _, unit: _ } => env_binary(legs: rest)
-        ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => env_binary(legs: rest)
-        ApplyLegRetract { step: _, leg: _ } => env_binary(legs: rest)
-        ApplyLegDependency { dep: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegAclGrant { step: _, grant: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegHostProvision { fact: _, leg: inner } => env_binary(legs: std.algebra.Cons { head: inner, tail: rest })
+        gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: _, fact: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegCommand { step: _, command: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: _, command: _, dest: _, source: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegRepairDirectoryEntries { command: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegReport { step: _, line: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegBrokerStateDirectories { revision: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegObjectSource => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegDigestVerify { step: _, path: _, digest: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: _, spine: _, revision: _, action: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegInstallDirectory { step: _, command: _, dest: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: _, action: _, unit: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegRetract { step: _, leg: _ } => env_binary(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegDependency { dep: _ } => env_binary(legs: rest)
       }
   }
 }
 
 test fn the_sidecar_digest_env_reads_the_installed_sidecar_and_no_other() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let legs = full_legs(spec: spec)
-  let rev = RevisionBoundAtEmission { revision: deploy_witness_release_revision }
-  env_binary(legs: legs) == device_crypto_sidecar_binary_path(spec: spec, revision: rev)
-    && env_binary(legs: legs) != release_locus_binary_path(root: spec.approval_broker.repo_root as String, revision: rev)
+  let rev = gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision }
+  env_binary(legs: legs) == gunbc.live_deploy.emit.device_crypto_sidecar_binary_path(spec: spec, revision: rev)
+    && env_binary(legs: legs) != gunbc.live_deploy.release_locus.release_locus_binary_path(root: spec.approval_broker.repo_root as String, revision: rev)
     && step_index(legs: legs, step: "approval-broker-tree") < step_index(legs: legs, step: "device-crypto-digest-env")
     && step_index(legs: legs, step: "device-crypto-digest-env") < step_index(legs: legs, step: "device-crypto-sidecar-restart")
 }
 
 test fn the_sidecar_starts_before_the_broker_unit_is_swapped() -> Bool {
-  let legs = full_legs(spec: deployment_spec_srv1())
+  let legs = full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
   let restart = step_index(legs: legs, step: "device-crypto-sidecar-restart")
   all(["device-crypto-sidecar-unit", "device-crypto-sidecar-reload", "device-crypto-sidecar-enable", "device-crypto-sidecar-restart",
        "approval-broker-slice-unit", "approval-broker-unit", "approval-broker-restart"], st => has_step(legs: legs, step: st))
@@ -593,62 +515,62 @@ test fn the_sidecar_starts_before_the_broker_unit_is_swapped() -> Bool {
     && step_index(legs: legs, step: "approval-broker-unit") < step_index(legs: legs, step: "approval-broker-restart")
 }
 
-fn refusing_production_ports() -> DeployApplyPorts {
-  deploy_apply_ports_on_host(
-    spec: deployment_spec_srv1(),
-    principal: ci_deploy_srv1_access.principal,
+fn refusing_production_ports() -> gunbc.host.host_effect_realize.DeployApplyPorts {
+  gunbc.host.host_effect_realize.deploy_apply_ports_on_host(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    principal: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.principal,
     source_root: "/src",
-    transport: EmitArtifactThenThinRun {
-      bootstrap: BootstrapFragment { script: "true" },
-      invocation: ThinInvocation { argv: ["true"] },
+    transport: gunbc.host.host_effect.EmitArtifactThenThinRun {
+      bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "true" },
+      invocation: gunbc.host.host_effect.ThinInvocation { argv: ["true"] },
     },
     intent: the_intent(),
   )
 }
 
-fn first_ensure_directory_leg(legs: List<DeployApplyLeg>) -> List<DeployApplyLeg> {
+fn first_ensure_directory_leg(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
   match legs {
-    Empty => []
-    Cons { head: h, tail: rest } =>
+    std.algebra.Empty => []
+    std.algebra.Cons { head: h, tail: rest } =>
       match h {
-        ApplyLegEnsureDirectory { target: _ } => [h]
+        gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target: _ } => [h]
         _ => first_ensure_directory_leg(legs: rest)
       }
   }
 }
 
-fn first_retract_leg(legs: List<DeployApplyLeg>) -> List<DeployApplyLeg> {
+fn first_retract_leg(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
   match legs {
-    Empty => []
-    Cons { head: h, tail: rest } =>
+    std.algebra.Empty => []
+    std.algebra.Cons { head: h, tail: rest } =>
       match h {
-        ApplyLegRetract { step: _, leg: _ } => [h]
+        gunbc.live_deploy.apply_legs.ApplyLegRetract { step: _, leg: _ } => [h]
         _ => first_retract_leg(legs: rest)
       }
   }
 }
 
-fn stops_at_the_leg_with_the_transport_refusal(legs: List<DeployApplyLeg>) -> Bool {
-  let run = deploy_apply_run_legs(legs: legs, ports: refusing_production_ports())
+fn stops_at_the_leg_with_the_transport_refusal(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> Bool {
+  let run = gunbc.host.host_effect_realize.deploy_apply_run_legs(legs: legs, ports: refusing_production_ports())
   let refused = match run {
-    ApplyRunFailed { step: _, reason: r, legs_run: n } => n == 0 && string_contains(s: r, pattern: "EmitArtifactThenThinRun")
-    ApplyRunOk { legs_run: _, reports: _ } => false
+    gunbc.host.host_effect_realize.ApplyRunFailed { step: _, reason: r, legs_run: n } => n == 0 && string_contains(s: r, pattern: "EmitArtifactThenThinRun")
+    gunbc.host.host_effect_realize.ApplyRunOk { legs_run: _, reports: _ } => false
   }
   count(legs) == 1 && refused
 }
 
 test fn the_production_adapter_reaches_c1_and_the_typed_transport_refusal() -> Bool {
-  stops_at_the_leg_with_the_transport_refusal(legs: first_ensure_directory_leg(legs: full_legs(spec: deployment_spec_srv1())))
+  stops_at_the_leg_with_the_transport_refusal(legs: first_ensure_directory_leg(legs: full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())))
 }
 
 test fn the_production_adapter_reaches_c2_and_the_typed_transport_refusal() -> Bool {
-  stops_at_the_leg_with_the_transport_refusal(legs: first_retract_leg(legs: full_legs(spec: deployment_spec_srv1())))
+  stops_at_the_leg_with_the_transport_refusal(legs: first_retract_leg(legs: full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())))
 }
 
-fn dedicated_probe_row() -> HostDashboardInstance { dedicated_worker_probe_instance() }
+fn dedicated_probe_row() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance { test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance() }
 
-fn dedicated_dir_spec(base: DeploymentSpec) -> DeploymentSpec {
-  DeploymentSpec {
+fn dedicated_dir_spec(base: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.spec.DeploymentSpec {
     role_singletons: base.role_singletons,
     target: base.target,
     steps: base.steps,
@@ -656,42 +578,42 @@ fn dedicated_dir_spec(base: DeploymentSpec) -> DeploymentSpec {
     approval_broker: base.approval_broker,
     names: base.names,
     instance_id: base.instance_id,
-    directories: concat(base.directories, dashboard_instance_worker_git_directories(instance: dedicated_probe_row())),
+    directories: concat(base.directories, gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_git_directories(instance: dedicated_probe_row())),
   }
 }
 
-fn dedicated_group_legs(spec: DeploymentSpec) -> List<DeployApplyLeg> {
-  legs_of(p: deploy_apply_git_worker_subtree_group(
+fn dedicated_group_legs(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  legs_of(p: gunbc.live_deploy.apply_legs.deploy_apply_git_worker_subtree_group(
     spec: dedicated_dir_spec(base: spec),
-    plan: full_install_plan(
+    plan: gunbc.live_deploy.member_identity.full_install_plan(
       roster: concat(
-        deployment_member_roster(spec: dedicated_dir_spec(base: spec)),
+        gunbc.live_deploy.member_observe.deployment_member_roster(spec: dedicated_dir_spec(base: spec)),
         concat(
-          map(dashboard_git_worker_directory_children, child => GitWorkerSubtree {
-            path: dashboard_git_worker_subtree_path(instance: dedicated_probe_row(), child: child) as NonEmptyStr,
+          map(gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_directory_children, child => gunbc.live_deploy.member_identity.GitWorkerSubtree {
+            path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_path(instance: dedicated_probe_row(), child: child) as std.types.NonEmptyStr,
             child: child,
           }),
-          [RepositorySharedPosture { path: dedicated_probe_row().repo_root as NonEmptyStr }],
+          [gunbc.live_deploy.member_identity.RepositorySharedPosture { path: dedicated_probe_row().repo_root as std.types.NonEmptyStr }],
         ),
       ),
-      target: deploy_witness_release_target(spec: spec),
+      target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec),
     ),
     instance: dedicated_probe_row(),
   ))
 }
 
-fn subtree_legs_for(spec: DeploymentSpec) -> List<DeployApplyLeg> {
-  legs_of(p: deploy_apply_git_worker_subtree_plan(spec: spec, plan: deploy_witness_full_install_plan(spec: spec)))
+fn subtree_legs_for(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  legs_of(p: gunbc.live_deploy.apply_legs.deploy_apply_git_worker_subtree_plan(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec)))
 }
 
-fn standing_dir_legs_for(spec: DeploymentSpec) -> List<DeployApplyLeg> {
-  legs_of(p: deploy_apply_directories_plan(spec: spec, plan: deploy_witness_full_install_plan(spec: spec)))
+fn standing_dir_legs_for(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  legs_of(p: gunbc.live_deploy.apply_legs.deploy_apply_directories_plan(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec)))
 }
 
-fn count_ensure_legs(legs: List<DeployApplyLeg>) -> Int {
+fn count_ensure_legs(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> Int {
   match legs {
-    Empty => 0
-    Cons { head: h, tail: rest } => (if deploy_apply_leg_step(leg: h) == "ensure-owned-directory" { 1 } else { 0 }) + count_ensure_legs(legs: rest)
+    std.algebra.Empty => 0
+    std.algebra.Cons { head: h, tail: rest } => (if gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: h) == "ensure-owned-directory" { 1 } else { 0 }) + count_ensure_legs(legs: rest)
   }
 }
 
@@ -712,9 +634,9 @@ test fn the_git_worker_subtree_premise_leg_follows_the_convergence_readback_imme
 test fn the_git_worker_subtree_ensures_the_children_as_owned_directory_legs() -> Bool {
   let legs = dedicated_group_legs(spec: lab_spec())
   let n_ensure = count_ensure_legs(legs: legs)
-  let premise_is_diagnosed = any(legs, leg => match leg { ApplyLegDiagnosedCommand { step: st, command: _, diagnosis: _ } => st == "git-worker-subtree-premise"  _ => false })
+  let premise_is_diagnosed = any(legs, leg => match leg { gunbc.live_deploy.apply_legs.ApplyLegDiagnosedCommand { step: st, command: _, diagnosis: _ } => st == "git-worker-subtree-premise"  _ => false })
   let regroup_names_shared_group = any(legs, leg => match leg {
-    ApplyLegCommand { step: st, command: c } => string_contains(s: join(concat([st], c.arguments), " "), pattern: fleet_posix_worker_shared_group_name as String)
+    gunbc.live_deploy.apply_legs.ApplyLegCommand { step: st, command: c } => string_contains(s: join(concat([st], c.arguments), " "), pattern: gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name as String)
     _ => false
   })
   count(subtree_legs_for(spec: lab_spec())) == 0
@@ -731,12 +653,12 @@ test fn the_git_worker_subtree_ensures_the_children_as_owned_directory_legs() ->
 
 test fn a_spec_without_the_tree_step_keeps_the_git_demands_standing_and_emits_no_subtree_legs() -> Bool {
   let spec = dedicated_dir_spec(base: lab_spec())
-  let spec_no_tree = DeploymentSpec {
+  let spec_no_tree = gunbc.live_deploy.spec.DeploymentSpec {
     role_singletons: spec.role_singletons,
     target: spec.target,
     steps: filter(spec.steps, s => match s {
-      ArtifactStep { step: art } => art.kind != UpsertOwned { kind: GunbcSourceTree }
-      Dependency { step: _ } => true
+      gunbc.live_deploy.spec.ArtifactStep { step: art } => art.kind != gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.GunbcSourceTree }
+      gunbc.live_deploy.spec.Dependency { step: _ } => true
     }),
     service: spec.service,
     approval_broker: spec.approval_broker,
@@ -744,10 +666,10 @@ test fn a_spec_without_the_tree_step_keeps_the_git_demands_standing_and_emits_no
     instance_id: spec.instance_id,
     directories: spec.directories,
   }
-  let git_demands = dashboard_instance_worker_git_directories(instance: dedicated_probe_row())
+  let git_demands = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_git_directories(instance: dedicated_probe_row())
   count(git_demands) == 3
-    && all(git_demands, t => git_worker_subtree_demand_claimed(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), t: t))
-    && all(git_demands, t => !git_worker_subtree_demand_claimed(spec: spec_no_tree, plan: deploy_witness_full_install_plan(spec: spec_no_tree), t: t))
+    && all(git_demands, t => gunbc.live_deploy.apply_legs.git_worker_subtree_demand_claimed(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), t: t))
+    && all(git_demands, t => !gunbc.live_deploy.apply_legs.git_worker_subtree_demand_claimed(spec: spec_no_tree, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec_no_tree), t: t))
     && count(subtree_legs_for(spec: spec)) == 0
     && count(subtree_legs_for(spec: spec_no_tree)) == 0
     && count_ensure_legs(legs: standing_dir_legs_for(spec: spec_no_tree)) == count_ensure_legs(legs: standing_dir_legs_for(spec: spec)) + 3
@@ -755,161 +677,161 @@ test fn a_spec_without_the_tree_step_keeps_the_git_demands_standing_and_emits_no
 
 test fn an_unknown_instance_refuses_the_subtree_group_by_name() -> Bool {
   let spec = lab_spec()
-  let spec_unknown = DeploymentSpec {
+  let spec_unknown = gunbc.live_deploy.spec.DeploymentSpec {
     role_singletons: spec.role_singletons,
     target: spec.target,
     steps: spec.steps,
     service: spec.service,
     approval_broker: spec.approval_broker,
     names: spec.names,
-    instance_id: "no-such-dashboard-instance-for-the-refusal-claim" as NonEmptyStr,
+    instance_id: "no-such-dashboard-instance-for-the-refusal-claim" as std.types.NonEmptyStr,
     directories: spec.directories,
   }
-  let spec_unknown_probe = DeploymentSpec {
+  let spec_unknown_probe = gunbc.live_deploy.spec.DeploymentSpec {
     role_singletons: spec.role_singletons,
     target: spec.target,
     steps: spec.steps,
     service: spec.service,
     approval_broker: spec.approval_broker,
     names: spec.names,
-    instance_id: dedicated_worker_probe_id,
+    instance_id: test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_id,
     directories: spec.directories,
   }
-  match deploy_apply_git_worker_subtree_plan(spec: spec_unknown, plan: deploy_witness_full_install_plan(spec: spec_unknown)) {
-    ApplyPlanRefused { step: s, reason: r } => s == "git-worker-subtree-premise" && string_contains(s: r, pattern: "no repository root")
-    ApplyPlanReady { legs: _ } => false
+  match gunbc.live_deploy.apply_legs.deploy_apply_git_worker_subtree_plan(spec: spec_unknown, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec_unknown)) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: r } => s == "git-worker-subtree-premise" && string_contains(s: r, pattern: "no repository root")
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
   }
-    && match deploy_apply_git_worker_subtree_plan(spec: spec_unknown_probe, plan: deploy_witness_full_install_plan(spec: spec_unknown_probe)) {
-      ApplyPlanRefused { step: s, reason: r } => s == "git-worker-subtree-premise" && string_contains(s: r, pattern: "no repository root")
-      ApplyPlanReady { legs: _ } => false
+    && match gunbc.live_deploy.apply_legs.deploy_apply_git_worker_subtree_plan(spec: spec_unknown_probe, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec_unknown_probe)) {
+      gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: r } => s == "git-worker-subtree-premise" && string_contains(s: r, pattern: "no repository root")
+      gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
     }
 }
 
 test fn the_dedicated_worker_arm_is_the_only_source_of_subtree_legs() -> Bool {
-  count(subtree_legs_for(spec: deployment_spec_srv1())) == 0
+  count(subtree_legs_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1())) == 0
     && count(subtree_legs_for(spec: lab_spec())) == 0
     && count(dedicated_group_legs(spec: lab_spec())) > 0
-    && count(dashboard_instance_worker_git_directories(instance: srv1_lab_dashboard_instance())) == 0
-    && count(dashboard_instance_worker_git_directories(instance: dedicated_probe_row())) == count(dashboard_git_worker_directory_children)
+    && count(gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_git_directories(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())) == 0
+    && count(gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_git_directories(instance: dedicated_probe_row())) == count(gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_directory_children)
 }
 
 test fn the_realized_fold_stops_at_the_premise_leg_by_its_step_name() -> Bool {
   let legs = dedicated_group_legs(spec: lab_spec())
-  match deploy_apply_run_legs(legs: legs, ports: refusing_production_ports()) {
-    ApplyRunFailed { step: s, reason: r, legs_run: n } =>
+  match gunbc.host.host_effect_realize.deploy_apply_run_legs(legs: legs, ports: refusing_production_ports()) {
+    gunbc.host.host_effect_realize.ApplyRunFailed { step: s, reason: r, legs_run: n } =>
       n == 0 && s == "git-worker-subtree-premise" && string_contains(s: r, pattern: "EmitArtifactThenThinRun")
-    ApplyRunOk { legs_run: _, reports: _ } => false
+    gunbc.host.host_effect_realize.ApplyRunOk { legs_run: _, reports: _ } => false
   }
 }
 
-fn leg_at(legs: List<DeployApplyLeg>, step: String) -> Optional<DeployApplyLeg> {
+fn leg_at(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, step: String) -> std.optional.Optional<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
   match legs {
-    Empty => Absent
-    Cons { head: h, tail: rest } => if deploy_apply_leg_step(leg: h) == step { Present { value: h } } else { leg_at(legs: rest, step: step) }
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: h, tail: rest } => if gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: h) == step { std.optional.Present { value: h } } else { leg_at(legs: rest, step: step) }
   }
 }
 
-fn leg_argv_words(leg: DeployApplyLeg) -> List<String> {
+fn leg_argv_words(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> std.types.List<String> {
   match leg {
-    ApplyLegCommand { step: _, command: c } => argv_words(command: c)
-    ApplyLegInstallFile { step: _, command: c, dest: _, source: _ } => argv_words(command: c)
-    ApplyLegDiagnosedCommand { step: _, command: c, diagnosis: _ } => argv_words(command: c)
-    ApplyLegRepairDirectoryEntries { command: c } => argv_words(command: c)
-    ApplyLegReport { step: _, line: _ } => []
-    ApplyLegEnsureDirectory { target: _ } => []
-    ApplyLegBrokerStateDirectories { revision: _ } => []
-    ApplyLegObjectSource => []
-    ApplyLegDigestVerify { step: _, path: _, digest: _ } => []
-    ApplyLegRootHelperSnapshot { locus: _, spine: _, revision: _, action: _ } => []
-    ApplyLegBrokerTree { revision: _ } => []
-    ApplyLegInstallDirectory { step: _, command: c, dest: _ } => argv_words(command: c)
-    ApplyLegSystemctl { step: _, action: a, unit: u } => systemctl_leg_render_command(action: a, unit: u).arguments
-    ApplyLegDiagnosedSystemctl { step: _, action: a, unit: u } => systemctl_leg_render_command(action: a, unit: u).arguments
-    ApplyLegRetract { step: _, leg: _ } => []
-    ApplyLegDependency { dep: _ } => []
-    ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyLegCommand { step: _, command: c } => extdeps.exec.command.argv_words(command: c)
+    gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: _, command: c, dest: _, source: _ } => extdeps.exec.command.argv_words(command: c)
+    gunbc.live_deploy.apply_legs.ApplyLegDiagnosedCommand { step: _, command: c, diagnosis: _ } => extdeps.exec.command.argv_words(command: c)
+    gunbc.live_deploy.apply_legs.ApplyLegRepairDirectoryEntries { command: c } => extdeps.exec.command.argv_words(command: c)
+    gunbc.live_deploy.apply_legs.ApplyLegReport { step: _, line: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyLegBrokerStateDirectories { revision: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyLegObjectSource => []
+    gunbc.live_deploy.apply_legs.ApplyLegDigestVerify { step: _, path: _, digest: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: _, spine: _, revision: _, action: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyLegInstallDirectory { step: _, command: c, dest: _ } => extdeps.exec.command.argv_words(command: c)
+    gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: _, action: a, unit: u } => gunbc.live_deploy.apply_legs.systemctl_leg_render_command(action: a, unit: u).arguments
+    gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: _, action: a, unit: u } => gunbc.live_deploy.apply_legs.systemctl_leg_render_command(action: a, unit: u).arguments
+    gunbc.live_deploy.apply_legs.ApplyLegRetract { step: _, leg: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyLegDependency { dep: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => []
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => []
-    ApplyLegAclGrant { step: _, grant: g } => directory_acl_grant_set_words(g: g)
-    ApplyLegHostProvision { fact: _, leg: inner } => leg_argv_words(leg: inner)
-    ApplyLegProvisionedReadback { step: _, fact: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyLegAclGrant { step: _, grant: g } => gunbc.owned_directory.directory_acl_grant_set_words(g: g)
+    gunbc.live_deploy.apply_legs.ApplyLegHostProvision { fact: _, leg: inner } => leg_argv_words(leg: inner)
+    gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: _, fact: _ } => []
   }
 }
 
-fn leg_payload(leg: DeployApplyLeg) -> String {
+fn leg_payload(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> String {
   match leg {
-    ApplyLegInstallFile { step: _, command: _, dest: _, source: src } => match src { Payload { bytes: p } => p, Staged { source: _ } => "" }
-    ApplyLegCommand { step: _, command: _ } => ""
-    ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => ""
-    ApplyLegRepairDirectoryEntries { command: _ } => ""
-    ApplyLegReport { step: _, line: _ } => ""
-    ApplyLegEnsureDirectory { target: _ } => ""
-    ApplyLegBrokerStateDirectories { revision: _ } => ""
-    ApplyLegObjectSource => ""
-    ApplyLegDigestVerify { step: _, path: _, digest: _ } => ""
-    ApplyLegRootHelperSnapshot { locus: _, spine: _, revision: _, action: _ } => ""
-    ApplyLegBrokerTree { revision: _ } => ""
-    ApplyLegInstallDirectory { step: _, command: _, dest: _ } => ""
-    ApplyLegSystemctl { step: _, action: _, unit: _ } => ""
-    ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => ""
-    ApplyLegRetract { step: _, leg: _ } => ""
-    ApplyLegDependency { dep: _ } => ""
-    ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: _, command: _, dest: _, source: src } => match src { gunbc.live_deploy.apply_legs.Payload { bytes: p } => p, gunbc.live_deploy.apply_legs.Staged { source: _ } => "" }
+    gunbc.live_deploy.apply_legs.ApplyLegCommand { step: _, command: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegRepairDirectoryEntries { command: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegReport { step: _, line: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegBrokerStateDirectories { revision: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegObjectSource => ""
+    gunbc.live_deploy.apply_legs.ApplyLegDigestVerify { step: _, path: _, digest: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: _, spine: _, revision: _, action: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegInstallDirectory { step: _, command: _, dest: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: _, action: _, unit: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegRetract { step: _, leg: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegDependency { dep: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => ""
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => ""
-    ApplyLegAclGrant { step: _, grant: _ } => ""
-    ApplyLegHostProvision { fact: _, leg: inner } => leg_payload(leg: inner)
-    ApplyLegProvisionedReadback { step: _, fact: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegAclGrant { step: _, grant: _ } => ""
+    gunbc.live_deploy.apply_legs.ApplyLegHostProvision { fact: _, leg: inner } => leg_payload(leg: inner)
+    gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: _, fact: _ } => ""
   }
 }
 
-fn words_at(legs: List<DeployApplyLeg>, step: String) -> List<String> {
+fn words_at(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, step: String) -> std.types.List<String> {
   match leg_at(legs: legs, step: step) {
-    Absent => []
-    Present { value: l } => leg_argv_words(leg: l)
+    std.optional.Absent => []
+    std.optional.Present { value: l } => leg_argv_words(leg: l)
   }
 }
 
-fn payload_at(legs: List<DeployApplyLeg>, step: String) -> String {
+fn payload_at(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, step: String) -> String {
   match leg_at(legs: legs, step: step) {
-    Absent => ""
-    Present { value: l } => leg_payload(leg: l)
+    std.optional.Absent => ""
+    std.optional.Present { value: l } => leg_payload(leg: l)
   }
 }
 
-fn has_word(words: List<String>, w: String) -> Bool {
+fn has_word(words: std.types.List<String>, w: String) -> Bool {
   any(words, x => x == w)
 }
 
 test fn a_refusal_ahead_of_planned_legs_yields_no_leg() -> Bool {
-  match deploy_apply_chain(
-    first: ApplyPlanRefused { step: "refused-family", reason: "supplied refusal" },
-    rest: ApplyPlanReady { legs: [ApplyLegReport { step: "planted-later", line: "later" }] },
+  match gunbc.live_deploy.apply_legs.deploy_apply_chain(
+    first: (gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: "refused-family", reason: "supplied refusal" }),
+    rest: (gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: [(gunbc.live_deploy.apply_legs.ApplyLegReport { step: "planted-later", line: "later" })] }),
   ) {
-    ApplyPlanRefused { step: s, reason: _ } => s == "refused-family"
-    ApplyPlanReady { legs: _ } => false
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: _ } => s == "refused-family"
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
   }
 }
 
 test fn a_refusal_after_planned_legs_drops_them_from_the_plan() -> Bool {
-  match deploy_apply_chain(
-    first: ApplyPlanReady { legs: [ApplyLegReport { step: "planted-prior", line: "prior" }] },
-    rest: ApplyPlanRefused { step: "slice-control", reason: "supplied refusal" },
+  match gunbc.live_deploy.apply_legs.deploy_apply_chain(
+    first: (gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: [(gunbc.live_deploy.apply_legs.ApplyLegReport { step: "planted-prior", line: "prior" })] }),
+    rest: (gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: "slice-control", reason: "supplied refusal" }),
   ) {
-    ApplyPlanRefused { step: s, reason: _ } => s == "slice-control"
-    ApplyPlanReady { legs: _ } => false
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: _ } => s == "slice-control"
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
   }
 }
 
 test fn an_unreadable_oidc_clock_refuses_the_whole_lab_apply_plan() -> Bool {
   let spec = lab_spec()
   has_step(legs: full_legs(spec: spec), step: "serve-unit")
-    && match deploy_apply_plan_legs(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), source_root: "/src", oidc_now: Absent) {
-      ApplyPlanRefused { step: _, reason: r } => string_contains(s: r, pattern: "observer clock unreadable")
-      ApplyPlanReady { legs: _ } => false
+    && match gunbc.live_deploy.apply_legs.deploy_apply_plan_legs(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), source_root: "/src", oidc_now: std.optional.Absent) {
+      gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: r } => string_contains(s: r, pattern: "observer clock unreadable")
+      gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
     }
 }
 
 test fn the_tree_publication_converges_through_the_owner_entry_and_reads_back_separately() -> Bool {
-  let legs = full_legs(spec: deployment_spec_srv1())
+  let legs = full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
   let readback = words_at(legs: legs, step: "convergence-readback")
   string_contains(s: payload_at(legs: legs, step: "tree-sync-unit"), pattern: "--function repository_converge_owner_wet")
     && has_word(words: readback, w: "repository_convergence_readback_wet")
@@ -917,227 +839,227 @@ test fn the_tree_publication_converges_through_the_owner_entry_and_reads_back_se
 }
 
 test fn the_tree_plan_binds_the_plans_revision_and_reads_back_its_receipt() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let legs = full_legs(spec: spec)
   let unit = payload_at(legs: legs, step: "tree-sync-unit")
-  string_contains(s: unit, pattern: join(["--arg candidate=", deploy_witness_release_revision as String], ""))
+  string_contains(s: unit, pattern: join(["--arg candidate=", test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision as String], ""))
     && string_contains(s: unit, pattern: join(["--arg instance_id=", spec.instance_id as String], ""))
     && string_contains(s: join(words_at(legs: legs, step: "convergence-readback"), " "), pattern: "/opt/gunbc/receipts/repository-convergence.json")
-    && string_contains(s: join(words_at(legs: legs, step: "convergence-readback"), " "), pattern: join(["--arg candidate=", deploy_witness_release_revision as String], ""))
+    && string_contains(s: join(words_at(legs: legs, step: "convergence-readback"), " "), pattern: join(["--arg candidate=", test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision as String], ""))
 }
 
 test fn a_twin_apply_writes_neither_productions_tree_sync_env_nor_its_serve_unit() -> Bool {
-  let prod = deployment_spec_srv1()
+  let prod = gunbc.live_deploy.desired.deployment_spec_srv1()
   let legs = full_legs(spec: lab_spec())
   let env = words_at(legs: legs, step: "tree-sync-env")
   let unit = words_at(legs: legs, step: "serve-unit")
   env != []
     && !has_word(words: env, w: prod.names.tree_sync_env_path as String)
     && unit != []
-    && !has_word(words: unit, w: deployment_systemd_unit_path(names: prod.names) as String)
-    && string_contains(s: payload_at(legs: legs, step: "serve-unit"), pattern: join([" --arg handler=", lab_spec().service.serve_function as String, " "], ""))
+    && !has_word(words: unit, w: gunbc.live_deploy.spec.deployment_systemd_unit_path(names: prod.names) as String)
+    && string_contains(s: payload_at(legs: legs, step: "serve-unit"), pattern: join(["\"--arg\" \"handler=", lab_spec().service.serve_function as String, "\""], ""))
 }
 
 test fn the_production_apply_writes_its_own_tree_sync_env_and_names_its_own_handler() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let legs = full_legs(spec: spec)
   has_word(words: words_at(legs: legs, step: "tree-sync-env"), w: spec.names.tree_sync_env_path as String)
     && string_contains(s: payload_at(legs: legs, step: "serve-unit"), pattern: join([" --arg handler=", spec.service.serve_function as String, " "], ""))
 }
 
 test fn the_tree_sync_env_names_the_apply_source_root() -> Bool {
-  payload_at(legs: full_legs(spec: deployment_spec_srv1()), step: "tree-sync-env") == "GUNBC_TREE_SRC=/src\n"
+  payload_at(legs: full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1()), step: "tree-sync-env") == "GUNBC_TREE_SRC=/src\n"
 }
 
 test fn the_production_apply_creates_its_binary_parent_before_installing() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let legs = full_legs(spec: spec)
   let dir = step_index(legs: legs, step: "executable-dir")
   dir >= 0
     && dir < step_index(legs: legs, step: "executable-install")
-    && has_word(words: words_at(legs: legs, step: "executable-dir"), w: path_parent_dir(path: fixed_serve_binary_path(binary: spec.service.serve_binary)))
+    && has_word(words: words_at(legs: legs, step: "executable-dir"), w: gunbc.live_deploy.emit.path_parent_dir(path: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: spec.service.serve_binary)))
 }
 
 test fn a_twin_apply_creates_its_own_binary_parent_directory_and_not_productions() -> Bool {
   let twin = words_at(legs: full_legs(spec: lab_spec()), step: "executable-dir")
-  let twin_dir = path_parent_dir(path: fixed_serve_binary_path(binary: lab_spec().service.serve_binary))
-  let prod_dir = path_parent_dir(path: fixed_serve_binary_path(binary: deployment_spec_srv1().service.serve_binary))
+  let twin_dir = gunbc.live_deploy.emit.path_parent_dir(path: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: lab_spec().service.serve_binary))
+  let prod_dir = gunbc.live_deploy.emit.path_parent_dir(path: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: gunbc.live_deploy.desired.deployment_spec_srv1().service.serve_binary))
   twin_dir != prod_dir && has_word(words: twin, w: twin_dir) && !has_word(words: twin, w: prod_dir)
 }
 
 test fn the_user_work_slice_is_installed_into_the_user_unit_directory() -> Bool {
-  has_word(words: words_at(legs: full_legs(spec: deployment_spec_srv1()), step: "user-work-slice"), w: gunbc_user_work_slice_unit_path() as String)
+  has_word(words: words_at(legs: full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1()), step: "user-work-slice"), w: gunbc.live_deploy.spec.gunbc_user_work_slice_unit_path() as String)
 }
 
 test fn the_user_work_slice_install_reloads_the_user_manager() -> Bool {
-  let legs = full_legs(spec: deployment_spec_srv1())
+  let legs = full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
   step_index(legs: legs, step: "user-work-slice") < step_index(legs: legs, step: "user-work-slice-reload")
-    && string_contains(s: join(words_at(legs: legs, step: "user-work-slice-reload"), " "), pattern: join(systemctl_user_daemon_reload_argv(uid: gunbc_service_uid), " "))
+    && string_contains(s: join(words_at(legs: legs, step: "user-work-slice-reload"), " "), pattern: join(extdeps.systemd.systemctl.systemctl_user_daemon_reload_argv(uid: gunbc.live_deploy.spec.gunbc_service_uid), " "))
 }
 
 test fn a_twin_apply_serves_its_own_endpoint_and_not_productions() -> Bool {
   let twin = join(words_at(legs: full_legs(spec: lab_spec()), step: "tailscale-serve-mapping"), " ")
-  let own = join(tailscale_serve_enable_argv(endpoint: lab_spec().names.tailscale_serve_endpoint), " ")
-  let prod = join(tailscale_serve_enable_argv(endpoint: deployment_spec_srv1().names.tailscale_serve_endpoint), " ")
+  let own = join(extdeps.tailscale.serve.tailscale_serve_enable_argv(endpoint: lab_spec().names.tailscale_serve_endpoint), " ")
+  let prod = join(extdeps.tailscale.serve.tailscale_serve_enable_argv(endpoint: gunbc.live_deploy.desired.deployment_spec_srv1().names.tailscale_serve_endpoint), " ")
   own != prod && string_contains(s: twin, pattern: own) && !string_contains(s: twin, pattern: prod)
 }
 
 test fn a_twin_belt_unit_carries_the_twins_spawn_root_and_not_productions() -> Bool {
   let unit = payload_at(legs: full_legs(spec: lab_spec()), step: "belt-service-unit")
-  let env = join([belt_spawn_workdir_env_var as String, "="], "")
+  let env = join([gunbc.host.host_layout.belt_spawn_workdir_env_var as String, "="], "")
   let twin_root = lab_spec().service.repo_root as String
-  let prod_root = deployment_spec_srv1().service.repo_root as String
+  let prod_root = gunbc.live_deploy.desired.deployment_spec_srv1().service.repo_root as String
   twin_root != prod_root
     && string_contains(s: unit, pattern: join([env, twin_root], ""))
     && !string_contains(s: unit, pattern: join([env, prod_root], ""))
 }
 
 test fn the_lab_apply_writes_the_oidc_config_document_world_readable_at_its_deploy_owned_path() -> Bool {
-  match deploy_apply_oidc_plan(spec: lab_spec(), plan: deploy_witness_full_install_plan(spec: lab_spec()), oidc_now: tracker_web_test_console_readback_observed_at_epoch) {
-    ApplyPlanReady { legs: ls } =>
+  match gunbc.live_deploy.apply_legs.deploy_apply_oidc_plan(spec: lab_spec(), plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: lab_spec()), oidc_now: gunbc.auth.tracker_web_oauth_client.tracker_web_test_console_readback_observed_at_epoch) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: ls } =>
       let words = words_at(legs: ls, step: "oidc-config")
-      let path = tracker_web_oidc_config_path(instance_root: lab_spec().service.instance_root as String, file_name: tracker_web_test_oidc_config_file_name) as String
-      has_word(words: words, w: install_file_shared_mode as String)
-        && !has_word(words: words, w: install_file_owner_only_mode as String)
+      let path = gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_config_path(instance_root: lab_spec().service.instance_root as String, file_name: gunbc.auth.tracker_web_oauth_client.tracker_web_test_oidc_config_file_name) as String
+      has_word(words: words, w: gunbc.live_deploy.emit.install_file_shared_mode as String)
+        && !has_word(words: words, w: gunbc.live_deploy.emit.install_file_owner_only_mode as String)
         && has_word(words: words, w: path)
         && starts_with(s: path, prefix: join([lab_spec().service.instance_root as String, "/"], ""))
         && !string_contains(s: path, pattern: "/etc/gunbc-oidc")
-    ApplyPlanRefused { step: _, reason: _ } => false
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
   }
 }
 
 test fn no_oidc_apply_leg_names_the_operator_only_directory() -> Bool {
-  match deploy_apply_oidc_plan(spec: lab_spec(), plan: deploy_witness_full_install_plan(spec: lab_spec()), oidc_now: tracker_web_test_console_readback_observed_at_epoch) {
-    ApplyPlanReady { legs: ls } =>
+  match gunbc.live_deploy.apply_legs.deploy_apply_oidc_plan(spec: lab_spec(), plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: lab_spec()), oidc_now: gunbc.auth.tracker_web_oauth_client.tracker_web_test_console_readback_observed_at_epoch) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: ls } =>
       let dir_words = words_at(legs: ls, step: "oidc-config-dir")
       let file_words = words_at(legs: ls, step: "oidc-config")
       let payload = payload_at(legs: ls, step: "oidc-config")
       !any(xs: dir_words, predicate: fn(w) { string_contains(s: w, pattern: "/etc/gunbc-oidc") })
         && !any(xs: file_words, predicate: fn(w) { string_contains(s: w, pattern: "/etc/gunbc-oidc") })
         && string_contains(s: payload, pattern: "/etc/gunbc-oidc")
-    ApplyPlanRefused { step: _, reason: _ } => false
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
   }
 }
 
 test fn the_oidc_secret_stays_in_the_operator_only_directory_separate_from_the_document() -> Bool {
-  let secret = tracker_web_test_oauth_client_secret_host_path as String
-  let document = tracker_web_oidc_config_path(instance_root: lab_spec().service.instance_root as String, file_name: tracker_web_test_oidc_config_file_name) as String
+  let secret = gunbc.auth.tracker_web_oauth_client.tracker_web_test_oauth_client_secret_host_path as String
+  let document = gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_config_path(instance_root: lab_spec().service.instance_root as String, file_name: gunbc.auth.tracker_web_oauth_client.tracker_web_test_oidc_config_file_name) as String
   string_contains(s: secret, pattern: "/etc/gunbc-oidc")
     && !string_contains(s: document, pattern: "/etc/gunbc-oidc")
     && secret != document
 }
 
 test fn lab_apply_oidc_config_refuses_when_console_readback_expired() -> Bool {
-  match tracker_web_test_console_readback_valid_until_epoch {
-    Absent => false
-    Present { value: until } =>
-      match deploy_apply_oidc_plan(spec: lab_spec(), plan: deploy_witness_full_install_plan(spec: lab_spec()), oidc_now: Present { value: until }) {
-        ApplyPlanRefused { step: s, reason: _ } => s == "oidc-config"
-        ApplyPlanReady { legs: _ } => false
+  match gunbc.auth.tracker_web_oauth_client.tracker_web_test_console_readback_valid_until_epoch {
+    std.optional.Absent => false
+    std.optional.Present { value: until } =>
+      match gunbc.live_deploy.apply_legs.deploy_apply_oidc_plan(spec: lab_spec(), plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: lab_spec()), oidc_now: (std.optional.Present { value: until })) {
+        gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: _ } => s == "oidc-config"
+        gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
       }
   }
 }
 
 test fn the_production_apply_restarts_the_fabric_storage_unit() -> Bool {
-  let spec = deployment_spec_srv1()
-  has_word(words: words_at(legs: full_legs(spec: spec), step: "fabric-storage-restart"), w: deployment_fabric_storage_unit_name(names: spec.names) as String)
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  has_word(words: words_at(legs: full_legs(spec: spec), step: "fabric-storage-restart"), w: gunbc.live_deploy.spec.deployment_fabric_storage_unit_name(names: spec.names) as String)
 }
 
-fn fabric_storage_unit_step(spec: DeploymentSpec) -> DeploymentArtifactStep {
-  DeploymentArtifactStep { kind: ComposeOwned { kind: FabricStorageServeUnit }, path: "/etc/systemd/system/gunbc-roadmap-fabric-storage.service" as NonEmptyStr }
+fn fabric_storage_unit_step(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.spec.DeploymentArtifactStep {
+  gunbc.live_deploy.spec.DeploymentArtifactStep { kind: gunbc.live_deploy.spec.ComposeOwned { kind: gunbc.live_deploy.spec.FabricStorageServeUnit }, path: "/etc/systemd/system/gunbc-roadmap-fabric-storage.service" as std.types.NonEmptyStr }
 }
 
 test fn a_fabric_storage_unit_step_is_admitted_by_the_plan() -> Bool {
-  let spec = deployment_spec_srv1()
-  match deploy_apply_step_plan(
-    step: ArtifactStep { step: fabric_storage_unit_step(spec: spec) },
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  match gunbc.live_deploy.apply_legs.deploy_apply_step_plan(
+    step: (gunbc.live_deploy.spec.ArtifactStep { step: fabric_storage_unit_step(spec: spec) }),
     effects: [],
     spec: spec,
-    plan: deploy_witness_full_install_plan(spec: spec),
+    plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec),
     source_root: "/src",
-    oidc_now: Absent,
+    oidc_now: std.optional.Absent,
   ) {
-    ApplyPlanRefused { step: _, reason: _ } => false
-    ApplyPlanReady { legs: ls } => any(ls, l => any(leg_argv_words(leg: l), w => w == deployment_fabric_storage_unit_name(names: spec.names) as String))
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: ls } => any(ls, l => any(leg_argv_words(leg: l), w => w == gunbc.live_deploy.spec.deployment_fabric_storage_unit_name(names: spec.names) as String))
   }
 }
 
 test fn the_broker_lifecycle_restarts_the_broker_and_not_the_sidecar() -> Bool {
-  let words = words_at(legs: full_legs(spec: deployment_spec_srv1()), step: "approval-broker-restart")
-  has_word(words: words, w: gunbc_approval_broker_unit_name as String)
-    && !has_word(words: words, w: gunbc_device_crypto_sidecar_unit_name as String)
+  let words = words_at(legs: full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1()), step: "approval-broker-restart")
+  has_word(words: words, w: gunbc.live_deploy.spec.gunbc_approval_broker_unit_name as String)
+    && !has_word(words: words, w: gunbc.live_deploy.spec.gunbc_device_crypto_sidecar_unit_name as String)
 }
 
-fn launcher_snapshot_owner(legs: List<DeployApplyLeg>) -> String {
+fn launcher_snapshot_owner(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> String {
   match legs {
-    Empty => ""
-    Cons { head: h, tail: rest } =>
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: h, tail: rest } =>
       match h {
-        ApplyLegRootHelperSnapshot { locus: l, spine: _, revision: _, action: a } =>
+        gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: l, spine: _, revision: _, action: a } =>
           match a {
-            HelperSnapshotInstall => l.owner as String
+            gunbc.live_deploy.apply_legs.HelperSnapshotInstall => l.owner as String
             HelperSnapshotRetireSuperseded => launcher_snapshot_owner(legs: rest)
             HelperSnapshotVerify => launcher_snapshot_owner(legs: rest)
           }
-        ApplyLegCommand { step: _, command: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegInstallFile { step: _, command: _, dest: _, source: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegRepairDirectoryEntries { command: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegReport { step: _, line: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegEnsureDirectory { target: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegBrokerStateDirectories { revision: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegObjectSource => launcher_snapshot_owner(legs: rest)
-        ApplyLegDigestVerify { step: _, path: _, digest: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegBrokerTree { revision: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegInstallDirectory { step: _, command: _, dest: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegSystemctl { step: _, action: _, unit: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegRetract { step: _, leg: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegDependency { dep: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegCommand { step: _, command: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: _, command: _, dest: _, source: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegRepairDirectoryEntries { command: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegReport { step: _, line: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegBrokerStateDirectories { revision: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegObjectSource => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegDigestVerify { step: _, path: _, digest: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegInstallDirectory { step: _, command: _, dest: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: _, action: _, unit: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegRetract { step: _, leg: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegDependency { dep: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => launcher_snapshot_owner(legs: rest)
         ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegAclGrant { step: _, grant: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegHostProvision { fact: _, leg: inner } => launcher_snapshot_owner(legs: Cons { head: inner, tail: rest })
-        ApplyLegProvisionedReadback { step: _, fact: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegAclGrant { step: _, grant: _ } => launcher_snapshot_owner(legs: rest)
+        gunbc.live_deploy.apply_legs.ApplyLegHostProvision { fact: _, leg: inner } => launcher_snapshot_owner(legs: std.algebra.Cons { head: inner, tail: rest })
+        gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: _, fact: _ } => launcher_snapshot_owner(legs: rest)
       }
   }
 }
 
 test fn the_launcher_snapshot_is_root_owned_and_outside_the_service_release() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let legs = full_legs(spec: spec)
   let base = launcher_snapshot_base(legs: legs)
-  launcher_snapshot_owner(legs: legs) == (approval_broker_helper_root_principal as String)
-    && starts_with(s: base, prefix: attempt_system_unit_launcher_helpers_root)
+  launcher_snapshot_owner(legs: legs) == (gunbc.live_deploy.release_locus.approval_broker_helper_root_principal as String)
+    && starts_with(s: base, prefix: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_helpers_root)
     && !starts_with(s: base, prefix: spec.service.repo_root as String)
 }
 
-fn stops_the_hand_unit(leg: DeployApplyLeg) -> Bool {
+fn stops_the_hand_unit(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> Bool {
   match leg {
-    ApplyLegRetract { step: _, leg: r } => match r {
-      RetractDisableIfLoaded { unit: u } => (u as String) == "srv1-lil-serve.service"
+    gunbc.live_deploy.apply_legs.ApplyLegRetract { step: _, leg: r } => match r {
+      gunbc.live_deploy.retract_legs.RetractDisableIfLoaded { unit: u } => (u as String) == "srv1-lil-serve.service"
       _ => false
     }
     _ => false
   }
 }
 
-fn inner_argv_words(words: List<String>) -> List<String> {
+fn inner_argv_words(words: std.types.List<String>) -> std.types.List<String> {
   match words {
-    Cons { head: p, tail: r } => if p == (sudo_program().invocation as String) {
+    std.algebra.Cons { head: p, tail: r } => if p == (extdeps.sudo.elevation.sudo_program().invocation as String) {
       match r {
-        Cons { head: f, tail: rest } => if f == (sudo_non_interactive_flag as String) { rest } else { r }
-        Empty => []
+        std.algebra.Cons { head: f, tail: rest } => if f == (extdeps.sudo.elevation.sudo_non_interactive_flag as String) { rest } else { r }
+        std.algebra.Empty => []
       }
     } else { words }
-    Empty => []
+    std.algebra.Empty => []
   }
 }
 
 test fn the_serving_boot_path_retires_the_singleton_and_enables_the_replicas_never_starting() -> Bool {
-  let spec = deployment_spec_srv1()
-  let kept = legs_of(p: plan_for(spec: spec, plan: converged_effect_plan(roster: deployment_member_roster(spec: spec), target: deploy_witness_release_target(spec: spec))))
-  let unit = srv1_serving_engine_unit_name as String
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let kept = legs_of(p: plan_for(spec: spec, plan: gunbc.live_deploy.member_identity.converged_effect_plan(roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec))))
+  let unit = gunbc.live_deploy.srv1_serving_engine_unit.srv1_serving_engine_unit_name as String
   let install_gone = !has_step(legs: kept, step: "serving-engine-wrapper-dir")
     && !has_step(legs: kept, step: "serving-engine-wrapper")
     && !has_step(legs: kept, step: "serving-engine-unit")
@@ -1166,10 +1088,10 @@ test fn the_serving_boot_path_retires_the_singleton_and_enables_the_replicas_nev
 }
 
 test fn the_gpu_power_cap_is_installed_for_the_next_boot_before_the_engine_and_never_run() -> Bool {
-  let spec = deployment_spec_srv1()
-  let kept = legs_of(p: plan_for(spec: spec, plan: converged_effect_plan(roster: deployment_member_roster(spec: spec), target: deploy_witness_release_target(spec: spec))))
-  let unit = srv1_gpu_power_cap_unit_name as String
-  let text = match leg_at(legs: kept, step: "gpu-power-cap-unit") { Present { value: l } => leg_payload(leg: l) Absent => "" }
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let kept = legs_of(p: plan_for(spec: spec, plan: gunbc.live_deploy.member_identity.converged_effect_plan(roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec))))
+  let unit = gunbc.live_deploy.srv1_gpu_power_cap_unit.srv1_gpu_power_cap_unit_name as String
+  let text = match leg_at(legs: kept, step: "gpu-power-cap-unit") { std.optional.Present { value: l } => leg_payload(leg: l) std.optional.Absent => "" }
   contains(text, "gpu_power_cap_converge.dag")
     && contains(text, "gpu_power_cap_converge_cli")
     && contains(text, "Type=oneshot")
@@ -1177,7 +1099,7 @@ test fn the_gpu_power_cap_is_installed_for_the_next_boot_before_the_engine_and_n
     && step_index(legs: kept, step: "gpu-power-cap-unit") < step_index(legs: kept, step: "gpu-power-cap-reload")
     && step_index(legs: kept, step: "gpu-power-cap-reload") < step_index(legs: kept, step: "gpu-power-cap-enable")
     && step_index(legs: kept, step: "gpu-power-cap-enable") < step_index(legs: kept, step: "serving-engine-reload")
-    && any(leg_argv_words(leg: match leg_at(legs: kept, step: "gpu-power-cap-enable") { Present { value: l } => l Absent => ApplyLegReport { step: "", line: "" } }), w => w == unit)
+    && any(leg_argv_words(leg: match leg_at(legs: kept, step: "gpu-power-cap-enable") { std.optional.Present { value: l } => l std.optional.Absent => gunbc.live_deploy.apply_legs.ApplyLegReport { step: "", line: "" } }), w => w == unit)
     && !any(kept, l => {
       let words = leg_argv_words(leg: l)
       any(words, w => w == unit) && any(words, w => w == "start" || w == "restart" || w == "reload" || w == "reload-or-restart" || w == "try-restart" || w == "--now")
@@ -1185,30 +1107,30 @@ test fn the_gpu_power_cap_is_installed_for_the_next_boot_before_the_engine_and_n
 }
 
 test fn a_pending_card_is_a_report_leg_and_srv1_now_has_none() -> Bool {
-  let spec = deployment_spec_srv1()
-  let kept = legs_of(p: plan_for(spec: spec, plan: converged_effect_plan(roster: deployment_member_roster(spec: spec), target: deploy_witness_release_target(spec: spec))))
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let kept = legs_of(p: plan_for(spec: spec, plan: gunbc.live_deploy.member_identity.converged_effect_plan(roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec))))
   match leg_at(legs: kept, step: "gpu-power-cap-pending") {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
-    && match gpu_cap_report_legs(admissions: [GpuCapDevicePending {
-        board: gpu_board_02, cap: watt(count: 300),
-        read_obligation: "no device observation exists for this board" as NonEmptyStr,
-      }]).first() {
-      Absent => false
-      Present { value: leg } => match leg {
-        ApplyLegReport { step: step, line: line } => step == "gpu-power-cap-pending"
+    && match gunbc.live_deploy.apply_legs.gpu_cap_report_legs(admissions: [(gunbc.serving.gpu_power_state_policy.GpuCapDevicePending {
+        board: gunbc.fleet.fleet_asset_identity.gpu_board_02, cap: std.measure.watt(count: 300),
+        read_obligation: "no device observation exists for this board" as std.types.NonEmptyStr,
+      })]).first() {
+      std.optional.Absent => false
+      std.optional.Present { value: leg } => match leg {
+        gunbc.live_deploy.apply_legs.ApplyLegReport { step: step, line: line } => step == "gpu-power-cap-pending"
           && contains(line, "pending") && contains(line, "not a failure")
         _ => false
       }
     }
 }
 
-data pair_fixture_base_root: NonEmptyStr = "/srv/pair-fixture/releases"
+data pair_fixture_base_root: std.types.NonEmptyStr = "/srv/pair-fixture/releases"
 
-fn lab_spec_with(pair: PairDelivery) -> DeploymentSpec {
-  let lab = srv1_lab_desired_deployment()
-  selected_deployment_spec(row: DesiredDeployment {
+fn lab_spec_with(pair: gunbc.live_deploy.spec.PairDelivery) -> gunbc.live_deploy.spec.DeploymentSpec {
+  let lab = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.DesiredDeployment {
     instance: lab.instance,
     target: lab.target,
     names: lab.names,
@@ -1218,29 +1140,29 @@ fn lab_spec_with(pair: PairDelivery) -> DeploymentSpec {
   })
 }
 
-fn retire_legs_at(legs: List<DeployApplyLeg>, step: String) -> List<DeployRetractLeg> {
+fn retire_legs_at(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, step: String) -> std.types.List<gunbc.live_deploy.retract_legs.DeployRetractLeg> {
   match legs {
-    Empty => []
-    Cons { head: h, tail: rest } => match h {
-      ApplyLegRetract { step: st, leg: l } =>
-        if st == step { list_append(left: [l], right: retire_legs_at(legs: rest, step: step)) } else { retire_legs_at(legs: rest, step: step) }
+    std.algebra.Empty => []
+    std.algebra.Cons { head: h, tail: rest } => match h {
+      gunbc.live_deploy.apply_legs.ApplyLegRetract { step: st, leg: l } =>
+        if st == step { std.algebra.list_append(left: [l], right: retire_legs_at(legs: rest, step: step)) } else { retire_legs_at(legs: rest, step: step) }
       _ => retire_legs_at(legs: rest, step: step)
     }
   }
 }
 
-fn retire_leg_text(leg: DeployRetractLeg) -> String {
+fn retire_leg_text(leg: gunbc.live_deploy.retract_legs.DeployRetractLeg) -> String {
   match leg {
-    RetractDisableIfLoaded { unit: u } => join(["disable-if-loaded ", u as String], "")
-    RetractRemoveForce { paths: ps } => join(["remove-files ", join(list_map(xs: non_empty_to_list(xs: ps), f: p => p as String), " ")], "")
-    RetractDaemonReload => "daemon-reload"
-    RetractUnitGoneReadback { unit: u } => join(["unit-gone-readback ", u as String], "")
+    gunbc.live_deploy.retract_legs.RetractDisableIfLoaded { unit: u } => join(["disable-if-loaded ", u as String], "")
+    gunbc.live_deploy.retract_legs.RetractRemoveForce { paths: ps } => join(["remove-files ", join(std.algebra.list_map(xs: std.algebra.non_empty_to_list(xs: ps), f: p => p as String), " ")], "")
+    gunbc.live_deploy.retract_legs.RetractDaemonReload => "daemon-reload"
+    gunbc.live_deploy.retract_legs.RetractUnitGoneReadback { unit: u } => join(["unit-gone-readback ", u as String], "")
     _ => "other"
   }
 }
 
-fn retires_exactly(legs: List<DeployApplyLeg>, step: String, unit: NonEmptyStr, path: NonEmptyStr) -> Bool {
-  list_map(xs: retire_legs_at(legs: legs, step: step), f: l => retire_leg_text(leg: l)) == [
+fn retires_exactly(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, step: String, unit: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> Bool {
+  std.algebra.list_map(xs: retire_legs_at(legs: legs, step: step), f: l => retire_leg_text(leg: l)) == [
     join(["disable-if-loaded ", unit as String], ""),
     join(["remove-files ", path as String], ""),
     "daemon-reload",
@@ -1248,28 +1170,28 @@ fn retires_exactly(legs: List<DeployApplyLeg>, step: String, unit: NonEmptyStr, 
   ]
 }
 
-fn installs_no_pair(legs: List<DeployApplyLeg>) -> Bool {
+fn installs_no_pair(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> Bool {
   !has_step(legs: legs, step: "belt-pair-delivery-service")
     && !has_step(legs: legs, step: "belt-pair-delivery-timer")
     && !has_step(legs: legs, step: "belt-pair-delivery-timer-enable")
     && !has_step(legs: legs, step: "belt-pair-delivery-timer-restart")
 }
 
-fn retires_the_pair(spec: DeploymentSpec, legs: List<DeployApplyLeg>) -> Bool {
+fn retires_the_pair(spec: gunbc.live_deploy.spec.DeploymentSpec, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> Bool {
   let n = spec.names
   retires_exactly(legs: legs, step: "belt-pair-delivery-timer-retire",
-    unit: deployment_pair_delivery_timer_unit_name(names: n), path: deployment_pair_delivery_timer_unit_path(names: n))
+    unit: gunbc.live_deploy.spec.deployment_pair_delivery_timer_unit_name(names: n), path: gunbc.live_deploy.spec.deployment_pair_delivery_timer_unit_path(names: n))
     && retires_exactly(legs: legs, step: "belt-pair-delivery-service-retire",
-      unit: deployment_pair_delivery_unit_name(names: n), path: deployment_pair_delivery_unit_path(names: n))
+      unit: gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: n), path: gunbc.live_deploy.spec.deployment_pair_delivery_unit_path(names: n))
     && step_index(legs: legs, step: "belt-pair-delivery-timer-retire") < step_index(legs: legs, step: "belt-pair-delivery-service-retire")
 }
 
-test fn the_lab_plan_installs_no_pair_delivery_and_retires_both_units() -> Bool {
+test fn the_lab_uses_operator_admission_and_retires_both_automatic_delivery_units() -> Bool {
   let spec = lab_spec()
   let legs = full_legs(spec: spec)
-  match srv1_lab_desired_deployment().pair_delivery {
-    NotPairDelivered => true
-    PairDelivered { base_root: _ } => false
+  match gunbc.live_deploy.desired.srv1_lab_desired_deployment().pair_delivery {
+    gunbc.live_deploy.spec.OperatorAdmittedPair { base_root } => base_root == spec.service.instance_root
+    _ => false
   }
     && installs_no_pair(legs: legs)
     && retires_the_pair(spec: spec, legs: legs)
@@ -1278,7 +1200,7 @@ test fn the_lab_plan_installs_no_pair_delivery_and_retires_both_units() -> Bool 
 }
 
 test fn a_pair_delivered_instance_installs_and_enables_the_pair_and_retires_nothing() -> Bool {
-  let legs = full_legs(spec: lab_spec_with(pair: PairDelivered { base_root: pair_fixture_base_root }))
+  let legs = full_legs(spec: lab_spec_with(pair: gunbc.live_deploy.spec.PairDelivered { base_root: pair_fixture_base_root }))
   has_step(legs: legs, step: "instance-slice")
     && has_step(legs: legs, step: "serve-unit")
     && has_step(legs: legs, step: "belt-pair-delivery-service")
@@ -1292,66 +1214,66 @@ test fn a_pair_delivered_instance_installs_and_enables_the_pair_and_retires_noth
 }
 
 test fn a_non_pair_instance_gains_no_pair_delivery_leg() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let legs = full_legs(spec: spec)
   installs_no_pair(legs: legs) && retires_the_pair(spec: spec, legs: legs) && has_step(legs: legs, step: "serve-unit")
 }
 
 test fn srv2_deploy_gains_no_pair_delivery_leg() -> Bool {
-  let spec = selected_deployment_spec(row: srv2_deploy_desired_deployment())
-  let legs = deploy_apply_belt_legs(spec: spec, path: "/srv/belt-fixture/belt.path" as NonEmptyStr)
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv2_deploy_desired_deployment())
+  let legs = gunbc.live_deploy.apply_legs.deploy_apply_belt_legs(spec: spec, path: "/srv/belt-fixture/belt.path" as std.types.NonEmptyStr)
   count(legs) > 0 && installs_no_pair(legs: legs) && retires_the_pair(spec: spec, legs: legs)
 }
 
 type RosterRow
-  = RosterRowAt { member: ConvergedMember, key: String }
+  = RosterRowAt { member: gunbc.live_deploy.member_identity.ConvergedMember, key: String }
   | RosterRowAbsent { cause: String }
 
-fn drain_roster_row(spec: DeploymentSpec) -> RosterRow {
-  match filter(deployment_member_roster(spec: spec), m => match m {
-    DrainPathUnit { path: _ } => true
+fn drain_roster_row(spec: gunbc.live_deploy.spec.DeploymentSpec) -> RosterRow {
+  match filter(gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), m => match m {
+    gunbc.live_deploy.member_identity.DrainPathUnit { path: _ } => true
     _ => false
   }) {
-    Cons { head: m, tail: rest } => match m {
-      DrainPathUnit { path } =>
+    std.algebra.Cons { head: m, tail: rest } => match m {
+      gunbc.live_deploy.member_identity.DrainPathUnit { path } =>
         if count(rest) == 0 { RosterRowAt { member: m, key: path as String } }
         else { RosterRowAbsent { cause: "the production release roster carries the drain pair more than once" } }
       _ => RosterRowAbsent { cause: "the drain filter on the production roster yielded a member of another kind" }
     }
-    Empty => RosterRowAbsent { cause: "the production release roster carries no drain path unit member" }
+    std.algebra.Empty => RosterRowAbsent { cause: "the production release roster carries no drain path unit member" }
   }
 }
 
-fn serve_roster_row(spec: DeploymentSpec) -> RosterRow {
-  match filter(deployment_member_roster(spec: spec), m => match m {
-    ServeRoute { route: _ } => true
+fn serve_roster_row(spec: gunbc.live_deploy.spec.DeploymentSpec) -> RosterRow {
+  match filter(gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), m => match m {
+    gunbc.live_deploy.member_identity.ServeRoute { route: _ } => true
     _ => false
   }) {
-    Cons { head: m, tail: rest } => match m {
-      ServeRoute { route } =>
+    std.algebra.Cons { head: m, tail: rest } => match m {
+      gunbc.live_deploy.member_identity.ServeRoute { route } =>
         if count(rest) == 0 { RosterRowAt { member: m, key: route as String } }
         else { RosterRowAbsent { cause: "the production release roster carries the broker front door more than once" } }
       _ => RosterRowAbsent { cause: "the serve-route filter on the production roster yielded a member of another kind" }
     }
-    Empty => RosterRowAbsent { cause: "the production release roster carries no serve route member" }
+    std.algebra.Empty => RosterRowAbsent { cause: "the production release roster carries no serve route member" }
   }
 }
 
-fn witness_candidate() -> CandidateRelease {
-  CandidateRelease {
-    revision: deploy_witness_release_revision,
-    expected_surface_identity: content_hash_atom(value: "surface" as NonEmptyStr),
+fn witness_candidate() -> gunbc.live_deploy.candidate_identity.CandidateRelease {
+  gunbc.live_deploy.candidate_identity.CandidateRelease {
+    revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
+    expected_surface_identity: std.content_hash.content_hash_atom(value: "surface" as std.types.NonEmptyStr),
   }
 }
 
-fn witness_target(spec: DeploymentSpec) -> ReleaseTarget {
-  deploy_witness_release_target(spec: spec)
+fn witness_target(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.member_identity.ReleaseTarget {
+  test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec)
 }
 
-fn labels_of_derivation(d: EffectDerivation) -> List<String> {
+fn labels_of_derivation(d: gunbc.live_deploy.member_identity.EffectDerivation) -> std.types.List<String> {
   match d {
-    EffectsDerived { plan: p } => effect_labels(plan: p)
-    EffectsRefused { refusals: _ } => ["THE DERIVATION REFUSED"]
+    gunbc.live_deploy.member_identity.EffectsDerived { plan: p } => gunbc.live_deploy.member_identity.effect_labels(plan: p)
+    gunbc.live_deploy.member_identity.EffectsRefused { refusals: _ } => ["THE DERIVATION REFUSED"]
   }
 }
 
@@ -1363,7 +1285,7 @@ type HostRow {
 }
 
 type Planted
-  = PlantedAt { path: String, entry_type: NonEmptyStr }
+  = PlantedAt { path: String, entry_type: std.types.NonEmptyStr }
   | NothingPlanted
 
 fn planted_path(planted: Planted) -> String {
@@ -1384,15 +1306,15 @@ fn ls_entry_line(entry_type: String, path: String) -> String {
   join([entry_type, "--------- 1 0 0 4096 Jan  1  1970 ", path], "")
 }
 
-fn declared_type_letter(kind: ReadKind) -> String {
+fn declared_type_letter(kind: gunbc.live_deploy.deploy_artifact_closure.ReadKind) -> String {
   match kind {
-    DirectoryExists => "d"
-    TreeContent => "d"
-    FileContent => "-"
+    gunbc.live_deploy.deploy_artifact_closure.DirectoryExists => "d"
+    gunbc.live_deploy.deploy_artifact_closure.TreeContent => "d"
+    gunbc.live_deploy.deploy_artifact_closure.FileContent => "-"
   }
 }
 
-fn present_rows(reads: List<DeclaredRead>, planted: Planted) -> List<HostRow> {
+fn present_rows(reads: std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeclaredRead>, planted: Planted) -> std.types.List<HostRow> {
   map(reads, r => HostRow {
     path: r.path,
     exit_code: 0,
@@ -1404,42 +1326,42 @@ fn present_rows(reads: List<DeclaredRead>, planted: Planted) -> List<HostRow> {
   })
 }
 
-fn answer_at(rows: List<HostRow>, path: String) -> EntryKind {
+fn answer_at(rows: std.types.List<HostRow>, path: String) -> gunbc.live_deploy.member_observe.EntryKind {
   match filter(rows, r => r.path == path) {
-    Cons { head: r, tail: _ } => entry_kind_reading_of_exit(path: path, exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr)
-    Empty => EntryKindUnobservable { path: path, cause: "the witness prints no answer for this declared read" }
+    std.algebra.Cons { head: r, tail: _ } => gunbc.live_deploy.member_observe.entry_kind_reading_of_exit(path: path, exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr)
+    std.algebra.Empty => gunbc.live_deploy.member_observe.EntryKindUnobservable { path: path, cause: "the witness prints no answer for this declared read" }
   }
 }
 
-fn reads_of_record(spec: DeploymentSpec, member: ConvergedMember, kind: UpsertArtifactKind) -> List<DeclaredRead> {
-  match member_covered_reads(spec: spec, candidate: witness_candidate(), member: member, kind: kind) {
-    MemberCoveredReadSet { reads: reads } => reads
-    MemberCoveredReadSetUnavailable { cause: _ } => []
+fn reads_of_record(spec: gunbc.live_deploy.spec.DeploymentSpec, member: gunbc.live_deploy.member_identity.ConvergedMember, kind: gunbc.live_deploy.spec.UpsertArtifactKind) -> std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeclaredRead> {
+  match gunbc.live_deploy.member_observe.member_covered_reads(spec: spec, candidate: witness_candidate(), member: member, kind: kind) {
+    gunbc.live_deploy.member_observe.MemberCoveredReadSet { reads: reads } => reads
+    gunbc.live_deploy.member_observe.MemberCoveredReadSetUnavailable { cause: _ } => []
   }
 }
 
 fn drain_labels_at(
-  spec: DeploymentSpec,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
   row: RosterRow,
   unit_document: String,
   service_document: String,
   planted: Planted,
-) -> List<String> {
+) -> std.types.List<String> {
   match row {
     RosterRowAbsent { cause } => [join(["ROSTER: ", cause], "")]
     RosterRowAt { member: member, key: key } => {
-      let rows = present_rows(reads: reads_of_record(spec: spec, member: member, kind: AttemptUnitDrainPathUnit), planted: planted)
-      let covered = drain_path_unit_covered_reads(spec: spec, candidate: witness_candidate(), member: member, kind_of: q => answer_at(rows: rows, path: q))
-      labels_of_derivation(d: derive_member_plan(
+      let rows = present_rows(reads: reads_of_record(spec: spec, member: member, kind: gunbc.live_deploy.spec.AttemptUnitDrainPathUnit), planted: planted)
+      let covered = gunbc.live_deploy.member_observe.drain_path_unit_covered_reads(spec: spec, candidate: witness_candidate(), member: member, kind_of: q => answer_at(rows: rows, path: q))
+      labels_of_derivation(d: gunbc.live_deploy.member_identity.derive_member_plan(
         roster: [member],
-        desired: m => desired_member_identity(
+        desired: m => gunbc.live_deploy.member_observe.desired_member_identity(
           member: m,
           spec: spec,
           candidate: witness_candidate(),
-          desired_bin: ExecutableIdentity { digest: witness_target(spec: spec).executable },
-          now_epoch: Absent,
+          desired_bin: gunbc.live_deploy.member_identity.ExecutableIdentity { digest: witness_target(spec: spec).executable },
+          now_epoch: std.optional.Absent,
         ),
-        observed: m => drain_path_unit_observation_of(
+        observed: m => gunbc.live_deploy.member_observe.drain_path_unit_observation_of(
           member: m,
           path: key,
           document: unit_document,
@@ -1453,26 +1375,26 @@ fn drain_labels_at(
 }
 
 fn serve_labels_at(
-  spec: DeploymentSpec,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
   row: RosterRow,
-  target_of: fn(TailscaleServeEndpoint) -> String,
+  target_of: fn(extdeps.tailscale.serve.TailscaleServeEndpoint) -> String,
   planted: Planted,
-) -> List<String> {
+) -> std.types.List<String> {
   match row {
     RosterRowAbsent { cause } => [join(["ROSTER: ", cause], "")]
     RosterRowAt { member: member, key: key } => {
-      let rows = present_rows(reads: reads_of_record(spec: spec, member: member, kind: ApprovalBrokerFrontDoor), planted: planted)
-      let covered = serve_route_covered_reads(spec: spec, candidate: witness_candidate(), member: member, kind_of: q => answer_at(rows: rows, path: q))
-      labels_of_derivation(d: derive_member_plan(
+      let rows = present_rows(reads: reads_of_record(spec: spec, member: member, kind: gunbc.live_deploy.spec.ApprovalBrokerFrontDoor), planted: planted)
+      let covered = gunbc.live_deploy.member_observe.serve_route_covered_reads(spec: spec, candidate: witness_candidate(), member: member, kind_of: q => answer_at(rows: rows, path: q))
+      labels_of_derivation(d: gunbc.live_deploy.member_identity.derive_member_plan(
         roster: [member],
-        desired: m => desired_member_identity(
+        desired: m => gunbc.live_deploy.member_observe.desired_member_identity(
           member: m,
           spec: spec,
           candidate: witness_candidate(),
-          desired_bin: ExecutableIdentity { digest: witness_target(spec: spec).executable },
-          now_epoch: Absent,
+          desired_bin: gunbc.live_deploy.member_identity.ExecutableIdentity { digest: witness_target(spec: spec).executable },
+          now_epoch: std.optional.Absent,
         ),
-        observed: m => serve_route_observation_of(
+        observed: m => gunbc.live_deploy.member_observe.serve_route_observation_of(
           member: m,
           route: key,
           status: serve_status_json(target_of: target_of),
@@ -1484,27 +1406,27 @@ fn serve_labels_at(
   }
 }
 
-test fn the_drain_pair_keeps_when_the_host_holds_the_step_documents() -> ProcessExit {
-  let spec = deployment_spec_srv1()
+test fn the_drain_pair_keeps_when_the_host_holds_the_step_documents() -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let row = drain_roster_row(spec: spec)
-  match drain_path_unit_step_documents(spec: spec, candidate: witness_candidate()) {
-    DrainStepDocumentsUnavailable { cause } =>
-      exit_failure(reason: join(["the drain step cannot render its own documents: ", cause], ""))
-    DrainStepDocumentsAt { documents: docs } => {
+  match gunbc.live_deploy.member_observe.drain_path_unit_step_documents(spec: spec, candidate: witness_candidate()) {
+    gunbc.live_deploy.member_observe.DrainStepDocumentsUnavailable { cause } =>
+      std.process.exit_failure(reason: join(["the drain step cannot render its own documents: ", cause], ""))
+    gunbc.live_deploy.member_observe.DrainStepDocumentsAt { documents: docs } => {
       let labels = drain_labels_at(spec: spec, row: row, unit_document: docs.document, service_document: docs.service_document, planted: NothingPlanted)
-      if count(labels) == 0 { ExitSuccess }
-      else { exit_failure(reason: join(["a host holding the step's own unit documents must KEEP the drain pair; the derived plan said: ", join(labels, ", ")], "")) }
+      if count(labels) == 0 { std.process.ExitSuccess }
+      else { std.process.exit_failure(reason: join(["a host holding the step's own unit documents must KEEP the drain pair; the derived plan said: ", join(labels, ", ")], "")) }
     }
   }
 }
 
-test fn the_drain_pair_is_written_when_the_installed_unit_file_has_drifted() -> ProcessExit {
-  let spec = deployment_spec_srv1()
+test fn the_drain_pair_is_written_when_the_installed_unit_file_has_drifted() -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let row = drain_roster_row(spec: spec)
-  match drain_path_unit_step_documents(spec: spec, candidate: witness_candidate()) {
-    DrainStepDocumentsUnavailable { cause } =>
-      exit_failure(reason: join(["the drain step cannot render its own documents: ", cause], ""))
-    DrainStepDocumentsAt { documents: docs } => {
+  match gunbc.live_deploy.member_observe.drain_path_unit_step_documents(spec: spec, candidate: witness_candidate()) {
+    gunbc.live_deploy.member_observe.DrainStepDocumentsUnavailable { cause } =>
+      std.process.exit_failure(reason: join(["the drain step cannot render its own documents: ", cause], ""))
+    gunbc.live_deploy.member_observe.DrainStepDocumentsAt { documents: docs } => {
       let labels = drain_labels_at(
         spec: spec,
         row: row,
@@ -1513,19 +1435,19 @@ test fn the_drain_pair_is_written_when_the_installed_unit_file_has_drifted() -> 
         planted: NothingPlanted,
       )
       let expected = match row { RosterRowAt { key: key } => join(["assert-drain-path-unit drain-path-unit:", key], "")  RosterRowAbsent { cause: cause } => join(["ROSTER: ", cause], "") }
-      if count(labels) == 1 && join(labels, "") == expected { ExitSuccess }
-      else { exit_failure(reason: join(["a drifted .path unit must plan exactly one drain rewrite, and nothing else; the derived plan said: ", join(labels, ", ")], "")) }
+      if count(labels) == 1 && join(labels, "") == expected { std.process.ExitSuccess }
+      else { std.process.exit_failure(reason: join(["a drifted .path unit must plan exactly one drain rewrite, and nothing else; the derived plan said: ", join(labels, ", ")], "")) }
     }
   }
 }
 
-fn serve_status_json(target_of: fn(TailscaleServeEndpoint) -> String) -> String {
+fn serve_status_json(target_of: fn(extdeps.tailscale.serve.TailscaleServeEndpoint) -> String) -> String {
   let entries = map(
-    approval_broker_front_door_endpoints(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port),
+    gunbc.auth.approval_broker_cutover.approval_broker_front_door_endpoints(https_port: gunbc.live_deploy.spec.tailscale_default_https_port, backend_port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port),
     e => join(
       [
         "\"node.tailnet.ts.net:", to_string(e.https_port),
-        "\":{\"Handlers\":{\"", tailscale_serve_mount_status_key(mount: e.mount),
+        "\":{\"Handlers\":{\"", extdeps.tailscale.serve.tailscale_serve_mount_status_key(mount: e.mount),
         "\":{\"Proxy\":\"", target_of(e), "\"}}}",
       ],
       "",
@@ -1534,194 +1456,194 @@ fn serve_status_json(target_of: fn(TailscaleServeEndpoint) -> String) -> String 
   join(["{\"Web\":{", join(entries, ","), "}}"], "")
 }
 
-test fn the_broker_front_door_keeps_when_every_route_proxies_the_release() -> ProcessExit {
-  let spec = deployment_spec_srv1()
+test fn the_broker_front_door_keeps_when_every_route_proxies_the_release() -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let row = serve_roster_row(spec: spec)
-  let labels = serve_labels_at(spec: spec, row: row, target_of: e => tailscale_serve_proxy_url(endpoint: e), planted: NothingPlanted)
-  if count(labels) == 0 { ExitSuccess }
-  else { exit_failure(reason: join(["a front door serving the declared backend at every key must KEEP; the derived plan said: ", join(labels, ", ")], "")) }
+  let labels = serve_labels_at(spec: spec, row: row, target_of: e => extdeps.tailscale.serve.tailscale_serve_proxy_url(endpoint: e), planted: NothingPlanted)
+  if count(labels) == 0 { std.process.ExitSuccess }
+  else { std.process.exit_failure(reason: join(["a front door serving the declared backend at every key must KEEP; the derived plan said: ", join(labels, ", ")], "")) }
 }
 
-test fn the_broker_front_door_is_rewritten_when_a_route_serves_another_backend() -> ProcessExit {
-  let spec = deployment_spec_srv1()
+test fn the_broker_front_door_is_rewritten_when_a_route_serves_another_backend() -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let row = serve_roster_row(spec: spec)
   let labels = serve_labels_at(
     spec: spec,
     row: row,
     target_of: e => match row {
-      RosterRowAt { key: key } => if tailscale_serve_route_member_path(endpoint: e) == key { "http://127.0.0.1:1" } else { tailscale_serve_proxy_url(endpoint: e) }
-      RosterRowAbsent { cause: _ } => tailscale_serve_proxy_url(endpoint: e)
+      RosterRowAt { key: key } => if extdeps.tailscale.serve.tailscale_serve_route_member_path(endpoint: e) == key { "http://127.0.0.1:1" } else { extdeps.tailscale.serve.tailscale_serve_proxy_url(endpoint: e) }
+      RosterRowAbsent { cause: _ } => extdeps.tailscale.serve.tailscale_serve_proxy_url(endpoint: e)
     },
     planted: NothingPlanted,
   )
   let expected = match row { RosterRowAt { key: key } => join(["assert-serve-route serve-route:", key], "")  RosterRowAbsent { cause: cause } => join(["ROSTER: ", cause], "") }
-  if count(labels) == 1 && join(labels, "") == expected { ExitSuccess }
-  else { exit_failure(reason: join(["a front door serving another backend must plan exactly one route assertion, and nothing else; the derived plan said: ", join(labels, ", ")], "")) }
+  if count(labels) == 1 && join(labels, "") == expected { std.process.ExitSuccess }
+  else { std.process.exit_failure(reason: join(["a front door serving another backend must plan exactly one route assertion, and nothing else; the derived plan said: ", join(labels, ", ")], "")) }
 }
 
-test fn the_drain_pair_s_read_of_record_is_the_launcher_snapshot_the_step_installs() -> ProcessExit {
-  let spec = deployment_spec_srv1()
+test fn the_drain_pair_s_read_of_record_is_the_launcher_snapshot_the_step_installs() -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   match drain_roster_row(spec: spec) {
-    RosterRowAbsent { cause } => exit_failure(reason: join(["ROSTER: ", cause], ""))
+    RosterRowAbsent { cause } => std.process.exit_failure(reason: join(["ROSTER: ", cause], ""))
     RosterRowAt { member: member, key: _ } => match helper_snapshot_dir(spec: spec) {
-      Absent => exit_failure(reason: join(["the deployment's instance row for ", spec.instance_id as String, " is unknown, so the launcher snapshot has no locus to name"], ""))
-      Present { value: at } => {
-      let reads = reads_of_record(spec: spec, member: member, kind: AttemptUnitDrainPathUnit)
-      let expected = [OwnedArtifact { path: at, kind: DirectoryExists }]
+      std.optional.Absent => std.process.exit_failure(reason: join(["the deployment's instance row for ", spec.instance_id as String, " is unknown, so the launcher snapshot has no locus to name"], ""))
+      std.optional.Present { value: at } => {
+      let reads = reads_of_record(spec: spec, member: member, kind: gunbc.live_deploy.spec.AttemptUnitDrainPathUnit)
+      let expected = [gunbc.live_deploy.deploy_artifact_closure.OwnedArtifact { path: at, kind: gunbc.live_deploy.deploy_artifact_closure.DirectoryExists }]
       if count(reads) == 1 && reads_as_owned(reads: reads) == expected {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: join(["the drain pair must be kept on exactly the launcher snapshot its own step installs, ", join(owned_words(arts: expected), ", "), "; the deployment's read of record said: ", join(owned_words(arts: reads_as_owned(reads: reads)), ", ")], ""))
+        std.process.exit_failure(reason: join(["the drain pair must be kept on exactly the launcher snapshot its own step installs, ", join(owned_words(arts: expected), ", "), "; the deployment's read of record said: ", join(owned_words(arts: reads_as_owned(reads: reads)), ", ")], ""))
       }
       }
     }
   }
 }
 
-test fn the_broker_front_door_s_read_of_record_includes_its_digest_environment_file() -> ProcessExit {
-  let spec = deployment_spec_srv1()
+test fn the_broker_front_door_s_read_of_record_includes_its_digest_environment_file() -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   match serve_roster_row(spec: spec) {
-    RosterRowAbsent { cause } => exit_failure(reason: join(["ROSTER: ", cause], ""))
+    RosterRowAbsent { cause } => std.process.exit_failure(reason: join(["ROSTER: ", cause], ""))
     RosterRowAt { member: member, key: _ } => {
-      let reads = reads_of_record(spec: spec, member: member, kind: ApprovalBrokerFrontDoor)
-      let env = device_crypto_deployed_digest_env_file_path(root: spec.approval_broker.repo_root as String, revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision })
-      let held = filter(reads, r => r.path == env && r.kind == FileContent)
+      let reads = reads_of_record(spec: spec, member: member, kind: gunbc.live_deploy.spec.ApprovalBrokerFrontDoor)
+      let env = gunbc.live_deploy.emit.device_crypto_deployed_digest_env_file_path(root: spec.approval_broker.repo_root as String, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision })
+      let held = filter(reads, r => r.path == env && r.kind == gunbc.live_deploy.deploy_artifact_closure.FileContent)
       if count(held) == 1 {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: join(["the front door must be kept on a regular-file read of its own digest environment file at ", env, "; the deployment's read of record said: ", join(read_words(reads: reads), ", ")], ""))
+        std.process.exit_failure(reason: join(["the front door must be kept on a regular-file read of its own digest environment file at ", env, "; the deployment's read of record said: ", join(read_words(reads: reads), ", ")], ""))
       }
     }
   }
 }
 
-fn read_words(reads: List<DeclaredRead>) -> List<String> {
+fn read_words(reads: std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeclaredRead>) -> std.types.List<String> {
   map(reads, r => join([read_kind_word(kind: r.kind), " ", r.path], ""))
 }
 
-fn read_kind_word(kind: ReadKind) -> String {
+fn read_kind_word(kind: gunbc.live_deploy.deploy_artifact_closure.ReadKind) -> String {
   match kind {
-    DirectoryExists => "directory"
-    TreeContent => "tree"
-    FileContent => "file"
+    gunbc.live_deploy.deploy_artifact_closure.DirectoryExists => "directory"
+    gunbc.live_deploy.deploy_artifact_closure.TreeContent => "tree"
+    gunbc.live_deploy.deploy_artifact_closure.FileContent => "file"
   }
 }
 
-test fn a_file_where_the_drain_pair_declares_a_directory_refuses_the_member() -> ProcessExit {
-  let spec = deployment_spec_srv1()
+test fn a_file_where_the_drain_pair_declares_a_directory_refuses_the_member() -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let row = drain_roster_row(spec: spec)
-  match drain_path_unit_step_documents(spec: spec, candidate: witness_candidate()) {
-    DrainStepDocumentsUnavailable { cause } =>
-      exit_failure(reason: join(["the drain step cannot render its own documents: ", cause], ""))
-    DrainStepDocumentsAt { documents: docs } => match helper_snapshot_dir(spec: spec) {
-      Absent => exit_failure(reason: join(["the deployment's instance row for ", spec.instance_id as String, " is unknown, so the launcher snapshot has no locus to plant at"], ""))
-      Present { value: at } => {
+  match gunbc.live_deploy.member_observe.drain_path_unit_step_documents(spec: spec, candidate: witness_candidate()) {
+    gunbc.live_deploy.member_observe.DrainStepDocumentsUnavailable { cause } =>
+      std.process.exit_failure(reason: join(["the drain step cannot render its own documents: ", cause], ""))
+    gunbc.live_deploy.member_observe.DrainStepDocumentsAt { documents: docs } => match helper_snapshot_dir(spec: spec) {
+      std.optional.Absent => std.process.exit_failure(reason: join(["the deployment's instance row for ", spec.instance_id as String, " is unknown, so the launcher snapshot has no locus to plant at"], ""))
+      std.optional.Present { value: at } => {
       let labels = drain_labels_at(
         spec: spec,
         row: row,
         unit_document: docs.document,
         service_document: docs.service_document,
-        planted: PlantedAt { path: at, entry_type: "-" as NonEmptyStr },
+        planted: PlantedAt { path: at, entry_type: "-" as std.types.NonEmptyStr },
       )
       if count(labels) == 1 && join(labels, "") == "THE DERIVATION REFUSED" {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: join(["a file at the launcher snapshot directory's path must REFUSE the drain pair; the derived plan said: ", join(labels, ", ")], ""))
+        std.process.exit_failure(reason: join(["a file at the launcher snapshot directory's path must REFUSE the drain pair; the derived plan said: ", join(labels, ", ")], ""))
       }
       }
     }
   }
 }
 
-test fn a_directory_where_the_front_door_declares_a_file_refuses_the_member() -> ProcessExit {
-  let spec = deployment_spec_srv1()
+test fn a_directory_where_the_front_door_declares_a_file_refuses_the_member() -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let row = serve_roster_row(spec: spec)
-  let at = device_crypto_deployed_digest_env_file_path(root: spec.approval_broker.repo_root as String, revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision })
+  let at = gunbc.live_deploy.emit.device_crypto_deployed_digest_env_file_path(root: spec.approval_broker.repo_root as String, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision })
   let labels = serve_labels_at(
     spec: spec,
     row: row,
-    target_of: e => tailscale_serve_proxy_url(endpoint: e),
-    planted: PlantedAt { path: at, entry_type: "d" as NonEmptyStr },
+    target_of: e => extdeps.tailscale.serve.tailscale_serve_proxy_url(endpoint: e),
+    planted: PlantedAt { path: at, entry_type: "d" as std.types.NonEmptyStr },
   )
   if count(labels) == 1 && join(labels, "") == "THE DERIVATION REFUSED" {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: join(["a directory at the digest environment file's path must REFUSE the front door; the derived plan said: ", join(labels, ", ")], ""))
+    std.process.exit_failure(reason: join(["a directory at the digest environment file's path must REFUSE the front door; the derived plan said: ", join(labels, ", ")], ""))
   }
 }
 
-fn helper_snapshot_dir(spec: DeploymentSpec) -> Optional<String> {
-  match dashboard_instance_for_id(instance_id: spec.instance_id as String) {
-    DashboardInstanceForId { instance: instance } =>
-      Present { value: helper_locus_dir(locus: attempt_system_unit_launcher_locus(instance: instance), revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision }) }
-    DashboardInstanceIdUnknown { instance_id: _ } => Absent
+fn helper_snapshot_dir(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.optional.Optional<String> {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: spec.instance_id as String) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance: instance } =>
+      std.optional.Present { value: gunbc.live_deploy.release_locus.helper_locus_dir(locus: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: instance), revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision }) }
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: _ } => std.optional.Absent
   }
 }
 
-fn reads_as_owned(reads: List<DeclaredRead>) -> List<OwnedArtifact> {
-  map(reads, r => OwnedArtifact { path: r.path, kind: r.kind })
+fn reads_as_owned(reads: std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeclaredRead>) -> std.types.List<gunbc.live_deploy.deploy_artifact_closure.OwnedArtifact> {
+  map(reads, r => gunbc.live_deploy.deploy_artifact_closure.OwnedArtifact { path: r.path, kind: r.kind })
 }
 
-fn owned_words(arts: List<OwnedArtifact>) -> List<String> {
+fn owned_words(arts: std.types.List<gunbc.live_deploy.deploy_artifact_closure.OwnedArtifact>) -> std.types.List<String> {
   map(arts, a => join([owned_kind_word(kind: a.kind), " ", a.path], ""))
 }
 
-fn owned_kind_word(kind: ReadKind) -> String {
+fn owned_kind_word(kind: gunbc.live_deploy.deploy_artifact_closure.ReadKind) -> String {
   match kind {
-    DirectoryExists => "directory"
-    TreeContent => "tree"
-    FileContent => "file"
+    gunbc.live_deploy.deploy_artifact_closure.DirectoryExists => "directory"
+    gunbc.live_deploy.deploy_artifact_closure.TreeContent => "tree"
+    gunbc.live_deploy.deploy_artifact_closure.FileContent => "file"
   }
 }
 
-fn drain_upsert_legs(spec: DeploymentSpec, row: RosterRow, plan: ReleaseEffectPlan) -> List<DeployApplyLeg> {
+fn drain_upsert_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, row: RosterRow, plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
   match row {
     RosterRowAbsent { cause } => []
     RosterRowAt { member: _, key: key } =>
-      match deploy_apply_upsert_plan(kind: AttemptUnitDrainPathUnit, path: key as NonEmptyStr, spec: spec, plan: plan, source_root: "/src") {
-        ApplyPlanReady { legs: legs } => legs
-        ApplyPlanRefused { step: _, reason: _ } => []
+      match gunbc.live_deploy.apply_legs.deploy_apply_upsert_plan(kind: gunbc.live_deploy.spec.AttemptUnitDrainPathUnit, path: key as std.types.NonEmptyStr, spec: spec, plan: plan, source_root: "/src") {
+        gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } => legs
+        gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
       }
   }
 }
 
-fn drain_path_unit_lifecycle_forms(spec: DeploymentSpec) -> List<String> {
-  let path_unit = deployment_attempt_unit_drain_path_unit_name(names: spec.names) as String
+fn drain_path_unit_lifecycle_forms(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<String> {
+  let path_unit = gunbc.live_deploy.spec.deployment_attempt_unit_drain_path_unit_name(names: spec.names) as String
   [join(["attempt-unit-drain-enable/enable/", path_unit], ""), join(["attempt-unit-drain-restart/restart/", path_unit], "")]
 }
 
-fn drain_leg_forms(legs: List<DeployApplyLeg>) -> List<String> {
+fn drain_leg_forms(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> std.types.List<String> {
   map(legs, l => match l {
-    ApplyLegSystemctl { step: st, action: a, unit: u } => join([st, "/", systemctl_action_word(action: a), "/", u as String], "")
-    _ => join(["/", deploy_apply_leg_step(leg: l)], "")
+    gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: st, action: a, unit: u } => join([st, "/", systemctl_action_word(action: a), "/", u as String], "")
+    _ => join(["/", gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l)], "")
   })
 }
 
-fn systemctl_action_word(action: SystemctlAction) -> String {
+fn systemctl_action_word(action: gunbc.live_deploy.apply_legs.SystemctlAction) -> String {
   match action {
-    Enable => "enable"
-    Restart => "restart"
-    Reload => "reload"
+    gunbc.live_deploy.apply_legs.Enable => "enable"
+    gunbc.live_deploy.apply_legs.Restart => "restart"
+    gunbc.live_deploy.apply_legs.Reload => "reload"
   }
 }
 
-test fn the_kept_drain_pair_still_converges_the_path_unit_lifecycle() -> ProcessExit {
-  let spec = deployment_spec_srv1()
+test fn the_kept_drain_pair_still_converges_the_path_unit_lifecycle() -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let row = drain_roster_row(spec: spec)
-  let kept_plan = uniform_release_plan(roster: drain_member_only(row: row), target: witness_target(spec: spec), mutation_for: m => KeepMember)
+  let kept_plan = gunbc.live_deploy.member_identity.uniform_release_plan(roster: drain_member_only(row: row), target: witness_target(spec: spec), mutation_for: m => gunbc.live_deploy.member_identity.KeepMember)
   let forms = drain_leg_forms(legs: drain_upsert_legs(spec: spec, row: row, plan: kept_plan))
   let expected = drain_path_unit_lifecycle_forms(spec: spec)
   if forms == expected {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: join(["a kept drain pair must still enable and restart its `.path` unit -- and nothing else, least of all the oneshot `.service`, whose being idle is normal; expected ", join(expected, ", "), " and the kept plan laid: ", join(forms, ", ")], ""))
+    std.process.exit_failure(reason: join(["a kept drain pair must still enable and restart its `.path` unit -- and nothing else, least of all the oneshot `.service`, whose being idle is normal; expected ", join(expected, ", "), " and the kept plan laid: ", join(forms, ", ")], ""))
   }
 }
 
-test fn the_asserted_drain_pair_lays_its_writes_and_its_lifecycle() -> ProcessExit {
-  let spec = deployment_spec_srv1()
+test fn the_asserted_drain_pair_lays_its_writes_and_its_lifecycle() -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let row = drain_roster_row(spec: spec)
-  let asserted_plan = uniform_release_plan(roster: drain_member_only(row: row), target: witness_target(spec: spec), mutation_for: m => AssertDrainPathUnit)
+  let asserted_plan = gunbc.live_deploy.member_identity.uniform_release_plan(roster: drain_member_only(row: row), target: witness_target(spec: spec), mutation_for: m => gunbc.live_deploy.member_identity.AssertDrainPathUnit)
   let forms = drain_leg_forms(legs: drain_upsert_legs(spec: spec, row: row, plan: asserted_plan))
   let expected = [
     "/attempt-unit-drain-service-unit",
@@ -1731,13 +1653,13 @@ test fn the_asserted_drain_pair_lays_its_writes_and_its_lifecycle() -> ProcessEx
   ]
   let expected_all = concat(concat(expected, drain_path_unit_lifecycle_forms(spec: spec)), ["/attempt-unit-helper-snapshot-retire"])
   if forms == expected_all {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: join(["an asserted drain pair must lay its two unit writes, its daemon-reload and its snapshot verify, THEN the path unit's enable and restart, and the superseded-snapshot retire -- in that order; expected ", join(expected_all, ", "), " and the plan laid: ", join(forms, ", ")], ""))
+    std.process.exit_failure(reason: join(["an asserted drain pair must lay its two unit writes, its daemon-reload and its snapshot verify, THEN the path unit's enable and restart, and the superseded-snapshot retire -- in that order; expected ", join(expected_all, ", "), " and the plan laid: ", join(forms, ", ")], ""))
   }
 }
 
-fn drain_member_only(row: RosterRow) -> List<ConvergedMember> {
+fn drain_member_only(row: RosterRow) -> std.types.List<gunbc.live_deploy.member_identity.ConvergedMember> {
   match row {
     RosterRowAbsent { cause: _ } => []
     RosterRowAt { member: member, key: _ } => [member]

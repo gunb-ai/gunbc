@@ -1,37 +1,13 @@
 module v2.test.claim.body_lowering.string_template
 
-import std.types { List }
-import v2.compiler.body_lowering_fold { body_lower_string_template }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag {
-  dag_emit_terminals_text,
-  dag_language_model,
-  dag_lex,
-  dag_string_literal_node_from_lexeme,
-  dag_string_literal_value_optional,
-  dag_string_template_part_node_from_lexeme,
-  dag_string_template_part_value_optional,
-  string_template_optional,
-  StringTemplateSegment,
-  StringTemplateText
-}
-import std.occurrence_identity { OccurrenceSynthetic, NodeOccurrenceIdentity, OccurrenceId, OccurrencePending, node_occurrence_identity_minted }
 
-import std.algebra { Cons, Empty, FreeSemigroup, length, list_at_optional }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_subtree_nodes, Atom, ComputationNode, Conj, Edge, Node, Positional, Symbol, Transform, TypeNode, node_synthetic, node_with_occurrence_id, symbol_lexeme, NotADeclaration }
-import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_to_dotted_string }
-import v2.std.grammar { GrammarEmitTerminal, GrammarEmitClassTerminal, GrammarEmitLexemeTerminal, grammar_named_edge }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn st_classes(source: String) -> List<Symbol> {
-  match tokenize(text: source, file: ^string_template_file, rules: dag_language_model().lex) {
-    Rejected { diagnostics: d } => [diagnostics_fatal_reason(d: d)]
-    Accepted { value: ts, diagnostics: _ } => fold(ts.all, init: [], f: fn(acc, t) { concat(acc, [t.class]) })
+fn st_classes(source: String) -> std.types.List<v2.std.node.Symbol> {
+  match v2.compiler.tokenize.tokenize(text: source, file: ^string_template_file, rules: v2.extdeps.languages.dag.dag_language_model().lex) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => [v2.std.diagnostic.diagnostics_fatal_reason(d: d)]
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } => fold(ts.all, init: [], f: fn(acc, t) { concat(acc, [t.class]) })
   }
 }
 
@@ -86,14 +62,14 @@ test fn a_template_nests_inside_a_hole() -> Bool {
     ]
 }
 
-fn st_part_value(token_class: Symbol, lexeme: String) -> String {
-  match dag_string_template_part_node_from_lexeme(token_class: token_class, lexeme: lexeme, occurrence_id: OccurrenceSynthetic) {
-    Accepted { value: n, diagnostics: _ } =>
-      match dag_string_template_part_value_optional(node: n) {
-        Present { value: v } => v
-        Absent => "<no value payload>"
+fn st_part_value(token_class: v2.std.node.Symbol, lexeme: String) -> String {
+  match v2.extdeps.languages.dag.dag_string_template_part_node_from_lexeme(token_class: token_class, lexeme: lexeme, occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      match v2.extdeps.languages.dag.dag_string_template_part_value_optional(node: n) {
+        std.optional.Present { value: v } => v
+        std.optional.Absent => "<no value payload>"
       }
-    Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
   }
 }
 
@@ -108,129 +84,129 @@ test fn a_misframed_template_part_refuses() -> Bool {
   st_part_value(token_class: ^dag_token_string_template_tail, lexeme: "\"a\{") == "dag_string_literal_lexeme_unframed"
 }
 
-fn st_minted(n: Int) -> NodeOccurrenceIdentity {
-  node_occurrence_identity_minted(id: OccurrenceId { value: n })
+fn st_minted(n: Int) -> std.occurrence_identity.NodeOccurrenceIdentity {
+  std.occurrence_identity.node_occurrence_identity_minted(id: std.occurrence_identity.OccurrenceId { value: n })
 }
 
-fn st_production(emitted: Symbol, captured: Node, occurrence: NodeOccurrenceIdentity) -> Node {
-  node_with_occurrence_id(
-    kind: TypeNode { connective: Conj },
+fn st_production(emitted: v2.std.node.Symbol, captured: v2.std.node.Node, occurrence: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      grammar_named_edge(name: ^grammar_production_identity_node_projection, target: node_synthetic(kind: TypeNode { connective: Atom { identity: emitted } }, children: [])),
-      grammar_named_edge(name: ^grammar_production_captured_node_projection, target: captured)
+      v2.std.grammar.grammar_named_edge(name: ^grammar_production_identity_node_projection, target: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: emitted } }, children: [])),
+      v2.std.grammar.grammar_named_edge(name: ^grammar_production_captured_node_projection, target: captured)
     ],
     occurrence_id: occurrence
   )
 }
 
-fn st_part(token_class: Symbol, lexeme: String, occurrence: NodeOccurrenceIdentity) -> Node {
-  match dag_string_template_part_node_from_lexeme(token_class: token_class, lexeme: lexeme, occurrence_id: occurrence) {
-    Accepted { value: n, diagnostics: _ } => n
-    Rejected { diagnostics: _ } => node_synthetic(kind: TypeNode { connective: Atom { identity: ^st_part_refused } }, children: [])
+fn st_part(token_class: v2.std.node.Symbol, lexeme: String, occurrence: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.dag_string_template_part_node_from_lexeme(token_class: token_class, lexeme: lexeme, occurrence_id: occurrence) {
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => n
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^st_part_refused } }, children: [])
   }
 }
 
-fn st_hole() -> Node {
+fn st_hole() -> v2.std.node.Node {
   st_production(
     emitted: ^dag_surface_expr,
-    captured: node_with_occurrence_id(kind: TypeNode { connective: Atom { identity: ^a } }, children: [], occurrence_id: st_minted(n: 3)),
+    captured: v2.std.node.node_with_occurrence_id(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^a } }, children: [], occurrence_id: st_minted(n: 3)),
     occurrence: st_minted(n: 2)
   )
 }
 
-fn st_shell() -> Node {
+fn st_shell() -> v2.std.node.Node {
   st_production(
     emitted: ^dag_string_template,
-    captured: node_synthetic(
-      kind: TypeNode { connective: Conj },
+    captured: v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
-        Edge { label: Positional, target: st_part(token_class: ^dag_token_string_template_head, lexeme: "\"x\{", occurrence: st_minted(n: 1)), declaration: NotADeclaration },
-        Edge { label: Positional, target: st_hole(), declaration: NotADeclaration },
-        Edge { label: Positional, target: st_part(token_class: ^dag_token_string_template_tail, lexeme: "\}y\"", occurrence: st_minted(n: 4)), declaration: NotADeclaration }
+        v2.std.node.Edge { label: v2.std.node.Positional, target: st_part(token_class: ^dag_token_string_template_head, lexeme: "\"x\{", occurrence: st_minted(n: 1)), declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Positional, target: st_hole(), declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Positional, target: st_part(token_class: ^dag_token_string_template_tail, lexeme: "\}y\"", occurrence: st_minted(n: 4)), declaration: v2.std.node.NotADeclaration }
       ]
     ),
     occurrence: st_minted(n: 0)
   )
 }
 
-fn st_head_is(t: StringTemplateText, value: String) -> Bool { t.value == value }
+fn st_head_is(t: v2.extdeps.languages.dag.StringTemplateText, value: String) -> Bool { t.value == value }
 
-fn st_one_segment(segments: FreeSemigroup<StringTemplateSegment>, tail: String) -> Bool {
+fn st_one_segment(segments: std.algebra.FreeSemigroup<v2.extdeps.languages.dag.StringTemplateSegment>, tail: String) -> Bool {
   match segments.tail {
-    Empty => segments.head.text.value == tail
-    Cons { head: _, tail: _ } => false
+    std.algebra.Empty => segments.head.text.value == tail
+    std.algebra.Cons { head: _, tail: _ } => false
   }
 }
 
 test fn the_reader_yields_text_hole_text() -> Bool {
-  match string_template_optional(node: st_shell()) {
-    Present { value: t } => st_head_is(t: t.head, value: "x") && st_one_segment(segments: t.segments, tail: "y")
-    Absent => false
+  match v2.extdeps.languages.dag.string_template_optional(node: st_shell()) {
+    std.optional.Present { value: t } => st_head_is(t: t.head, value: "x") && st_one_segment(segments: t.segments, tail: "y")
+    std.optional.Absent => false
   }
 }
 
 test fn the_reader_is_absent_off_a_template() -> Bool {
-  match string_template_optional(node: st_hole()) {
-    Present { value: _ } => false
-    Absent => true
+  match v2.extdeps.languages.dag.string_template_optional(node: st_hole()) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn st_child(n: Node, index: Int) -> Optional<Node> {
-  match list_at_optional(xs: n.children, index: index) {
-    Present { value: e } => optional_present(value: e.target)
-    Absent => optional_absent()
+fn st_child(n: v2.std.node.Node, index: Int) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_at_optional(xs: n.children, index: index) {
+    std.optional.Present { value: e } => std.optional.optional_present(value: e.target)
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn st_names_roster_concat_row(op: Node) -> Bool {
-  match declaration_reference_path_optional(node: op) {
-    Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_concat_shape"
-    Absent => false
+fn st_names_roster_concat_row(op: v2.std.node.Node) -> Bool {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: op) {
+    std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_concat_shape"
+    std.optional.Absent => false
   }
 }
 
-fn st_is_concat_of(n: Node, cause: Int) -> Bool {
+fn st_is_concat_of(n: v2.std.node.Node, cause: Int) -> Bool {
   match n.kind {
-    ComputationNode { behavior: Transform } =>
-      (length(xs: n.children) == 3)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
+      (std.algebra.length(xs: n.children) == 3)
         && (match st_child(n: n, index: 0) {
-              Present { value: op } => st_names_roster_concat_row(op: op)
-              Absent => false
+              std.optional.Present { value: op } => st_names_roster_concat_row(op: op)
+              std.optional.Absent => false
             })
-        && (n.occurrence_id == OccurrencePending { caused_by: OccurrenceId { value: cause } })
+        && (n.occurrence_id == std.occurrence_identity.OccurrencePending { caused_by: std.occurrence_identity.OccurrenceId { value: cause } })
     _ => false
   }
 }
 
-fn st_text_is(n: Optional<Node>, value: String) -> Bool {
+fn st_text_is(n: std.optional.Optional<v2.std.node.Node>, value: String) -> Bool {
   match n {
-    Present { value: t } => dag_string_literal_value_optional(node: t) == optional_present(value: value)
-    Absent => false
+    std.optional.Present { value: t } => v2.extdeps.languages.dag.dag_string_literal_value_optional(node: t) == std.optional.optional_present(value: value)
+    std.optional.Absent => false
   }
 }
 
 test fn a_template_lowers_to_a_located_concat_chain() -> Bool {
-  match body_lower_string_template(shell: st_shell()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: outer, diagnostics: _ } =>
+  match v2.compiler.body_lowering_fold.body_lower_string_template(shell: st_shell()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: outer, diagnostics: _ } =>
       st_is_concat_of(n: outer, cause: 4)
         && st_text_is(n: st_child(n: outer, index: 2), value: "y")
         && (match st_child(n: outer, index: 1) {
-              Present { value: inner } => st_is_concat_of(n: inner, cause: 2) && st_text_is(n: st_child(n: inner, index: 1), value: "x")
-              Absent => false
+              std.optional.Present { value: inner } => st_is_concat_of(n: inner, cause: 2) && st_text_is(n: st_child(n: inner, index: 1), value: "x")
+              std.optional.Absent => false
             })
   }
 }
 
-fn st_holeless_shell() -> Node {
+fn st_holeless_shell() -> v2.std.node.Node {
   st_production(
     emitted: ^dag_string_template,
-    captured: node_synthetic(
-      kind: TypeNode { connective: Conj },
+    captured: v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
-        Edge { label: Positional, target: st_part(token_class: ^dag_token_string_template_head, lexeme: "\"x\{", occurrence: st_minted(n: 1)), declaration: NotADeclaration },
-        Edge { label: Positional, target: st_part(token_class: ^dag_token_string_template_tail, lexeme: "\}y\"", occurrence: st_minted(n: 4)), declaration: NotADeclaration }
+        v2.std.node.Edge { label: v2.std.node.Positional, target: st_part(token_class: ^dag_token_string_template_head, lexeme: "\"x\{", occurrence: st_minted(n: 1)), declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Positional, target: st_part(token_class: ^dag_token_string_template_tail, lexeme: "\}y\"", occurrence: st_minted(n: 4)), declaration: v2.std.node.NotADeclaration }
       ]
     ),
     occurrence: st_minted(n: 0)
@@ -238,30 +214,30 @@ fn st_holeless_shell() -> Node {
 }
 
 test fn a_template_whose_hole_was_lowered_away_is_unreadable_and_refuses() -> Bool {
-  (match string_template_optional(node: st_holeless_shell()) {
-    Present { value: _ } => false
-    Absent => true
+  (match v2.extdeps.languages.dag.string_template_optional(node: st_holeless_shell()) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   })
-    && (match body_lower_string_template(shell: st_holeless_shell()) {
-          Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == ^body_lowering_reason_string_template_unread
-          Accepted { value: _, diagnostics: _ } => false
+    && (match v2.compiler.body_lowering_fold.body_lower_string_template(shell: st_holeless_shell()) {
+          v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^body_lowering_reason_string_template_unread
+          v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
         })
 }
 
-fn st_terminals() -> List<GrammarEmitTerminal> {
+fn st_terminals() -> std.types.List<v2.std.grammar.GrammarEmitTerminal> {
   [
-    GrammarEmitClassTerminal { token_class: ^dag_token_string_template_head, captured: st_part(token_class: ^dag_token_string_template_head, lexeme: "\"a\{", occurrence: OccurrenceSynthetic) },
-    GrammarEmitLexemeTerminal { token_class: ^dag_token_ident, lexeme: ^x },
-    GrammarEmitClassTerminal { token_class: ^dag_token_string_template_middle, captured: st_part(token_class: ^dag_token_string_template_middle, lexeme: "\}b\{", occurrence: OccurrenceSynthetic) },
-    GrammarEmitLexemeTerminal { token_class: ^dag_token_ident, lexeme: ^y },
-    GrammarEmitClassTerminal { token_class: ^dag_token_string_template_tail, captured: st_part(token_class: ^dag_token_string_template_tail, lexeme: "\}c\"", occurrence: OccurrenceSynthetic) }
+    v2.std.grammar.GrammarEmitClassTerminal { token_class: ^dag_token_string_template_head, captured: st_part(token_class: ^dag_token_string_template_head, lexeme: "\"a\{", occurrence: std.occurrence_identity.OccurrenceSynthetic) },
+    v2.std.grammar.GrammarEmitLexemeTerminal { token_class: ^dag_token_ident, lexeme: ^x },
+    v2.std.grammar.GrammarEmitClassTerminal { token_class: ^dag_token_string_template_middle, captured: st_part(token_class: ^dag_token_string_template_middle, lexeme: "\}b\{", occurrence: std.occurrence_identity.OccurrenceSynthetic) },
+    v2.std.grammar.GrammarEmitLexemeTerminal { token_class: ^dag_token_ident, lexeme: ^y },
+    v2.std.grammar.GrammarEmitClassTerminal { token_class: ^dag_token_string_template_tail, captured: st_part(token_class: ^dag_token_string_template_tail, lexeme: "\}c\"", occurrence: std.occurrence_identity.OccurrenceSynthetic) }
   ]
 }
 
 test fn emitted_template_tokens_stay_adjacent_so_the_holes_survive_a_re_lex() -> Bool {
-  match dag_emit_terminals_text(lex: dag_lex(), terminals: st_terminals()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: text, diagnostics: _ } =>
+  match v2.extdeps.languages.dag.dag_emit_terminals_text(lex: v2.extdeps.languages.dag.dag_lex(), terminals: st_terminals()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } =>
       (text == "\"a\{x\}b\{y\}c\"")
         && (st_classes(source: text) == [^dag_token_string_template_head, ^dag_token_ident, ^dag_token_string_template_middle, ^dag_token_ident, ^dag_token_string_template_tail])
   }

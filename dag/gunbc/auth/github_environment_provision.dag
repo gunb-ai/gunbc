@@ -1,0 +1,300 @@
+module gunbc.auth.github_environment_provision
+
+
+type EnvironmentProvisionStep
+  = EnvironmentPut
+  | EnvironmentListPolicies
+  | EnvironmentCreatePolicy
+  | EnvironmentReadBack
+  | EnvironmentReadBackPolicies
+
+fn environment_provision_step_name(step: EnvironmentProvisionStep) -> String {
+  match step {
+    EnvironmentPut => "put-environment"
+    EnvironmentListPolicies => "list-branch-policies"
+    EnvironmentCreatePolicy => "create-branch-policy"
+    EnvironmentReadBack => "read-back-environment"
+    EnvironmentReadBackPolicies => "read-back-branch-policies"
+  }
+}
+
+type EnvironmentProvisionRefusal
+  = EnvironmentCreationNotPermitted { environment: std.types.NonEmptyStr }
+  | EnvironmentStepRefused { step: EnvironmentProvisionStep, cause: std.types.NonEmptyStr }
+  | EnvironmentProtectionDiverged { environment: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
+
+type EnvironmentProvisionReceipt {
+  environment: std.types.NonEmptyStr
+  environment_id: Int
+  branch_policies: std.types.List<String>
+  reviewer_ids: std.types.List<Int>
+}
+
+type EnvironmentProvisionOutcome
+  = EnvironmentProvisioned { receipt: EnvironmentProvisionReceipt }
+  | EnvironmentProvisionRefused { refusal: EnvironmentProvisionRefusal }
+
+fn reviewer_users(gate: gunbc.auth.github_deployment_environment.EnvironmentReviewerGate) -> std.types.List<extdeps.github.github.GitHubUser> {
+  match gate {
+    gunbc.auth.github_deployment_environment.ReviewersNotRequired => []
+    gunbc.auth.github_deployment_environment.ReviewersRequired { reviewers } => std.algebra.list_append(left: [reviewers.head], right: reviewers.tail)
+  }
+}
+
+fn arrival_environment_reviewer_wires(protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection) -> std.types.List<extdeps.github.deployment_environments.EnvironmentReviewerWire> {
+  map(reviewer_users(gate: protection.reviewers), u => extdeps.github.deployment_environments.EnvironmentReviewerWire { type: extdeps.github.deployment_environments.environment_reviewer_type_user, id: u.id })
+}
+
+data arrival_environment_branch_settings: extdeps.github.deployment_environments.DeploymentBranchPolicySettingsWire = extdeps.github.deployment_environments.DeploymentBranchPolicySettingsWire {
+  protected_branches: false,
+  custom_branch_policies: true,
+}
+
+fn policy_rule_type_wire(rule: extdeps.github.deployment_environments.DeploymentBranchPolicyRule) -> String {
+  match rule.ref_type {
+    extdeps.github.deployment_environments.PolicyRefBranch => extdeps.github.deployment_environments.deployment_branch_policy_type_branch
+    extdeps.github.deployment_environments.PolicyRefTag => "tag"
+  }
+}
+
+fn policy_matches_rule(policy: extdeps.github.deployment_environments.DeploymentBranchPolicyWire, rule: extdeps.github.deployment_environments.DeploymentBranchPolicyRule) -> Bool {
+  policy.name == rule.name
+    && match policy.type {
+      std.optional.Absent => deployment_rule_defaults_to_branch(rule: rule)
+      std.optional.Present { value: t } => t == policy_rule_type_wire(rule: rule)
+    }
+}
+
+fn deployment_rule_defaults_to_branch(rule: extdeps.github.deployment_environments.DeploymentBranchPolicyRule) -> Bool {
+  match rule.ref_type {
+    extdeps.github.deployment_environments.PolicyRefBranch => true
+    extdeps.github.deployment_environments.PolicyRefTag => false
+  }
+}
+
+fn arrival_policy_present(protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection, policies: std.types.List<extdeps.github.deployment_environments.DeploymentBranchPolicyWire>) -> Bool {
+  any(policies, p => policy_matches_rule(policy: p, rule: protection.branch_policy))
+}
+
+fn rule_reviewer_ids(rule: extdeps.github.deployment_environments.EnvironmentProtectionRuleWire) -> std.types.List<Int> {
+  if rule.type != extdeps.github.deployment_environments.environment_protection_rule_required_reviewers {
+    []
+  } else {
+    match rule.reviewers {
+      std.optional.Absent => []
+      std.optional.Present { value: entries } => map(filter(entries, e => e.type == extdeps.github.deployment_environments.environment_reviewer_type_user), e => e.reviewer.id)
+    }
+  }
+}
+
+fn rule_unmodeled_reviewer_types(rule: extdeps.github.deployment_environments.EnvironmentProtectionRuleWire) -> std.types.List<String> {
+  if rule.type != extdeps.github.deployment_environments.environment_protection_rule_required_reviewers {
+    []
+  } else {
+    match rule.reviewers {
+      std.optional.Absent => []
+      std.optional.Present { value: entries } => map(filter(entries, e => e.type != extdeps.github.deployment_environments.environment_reviewer_type_user), e => e.type)
+    }
+  }
+}
+
+fn observed_unmodeled_reviewer_types(env: extdeps.github.deployment_environments.EnvironmentWire) -> std.types.List<String> {
+  match env.protection_rules {
+    std.optional.Absent => []
+    std.optional.Present { value: rules } => flat_map(rules, r => rule_unmodeled_reviewer_types(rule: r))
+  }
+}
+
+fn observed_reviewer_ids(env: extdeps.github.deployment_environments.EnvironmentWire) -> std.types.List<Int> {
+  match env.protection_rules {
+    std.optional.Absent => []
+    std.optional.Present { value: rules } => flat_map(rules, r => rule_reviewer_ids(rule: r))
+  }
+}
+
+fn same_id_set(a: std.types.List<Int>, b: std.types.List<Int>) -> Bool {
+  count(a) == count(b) && all(a, x => any(b, y => y == x)) && all(b, y => any(a, x => x == y))
+}
+
+fn arrival_environment_divergence(
+  protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection,
+  env: extdeps.github.deployment_environments.EnvironmentWire,
+  policies: std.types.List<extdeps.github.deployment_environments.DeploymentBranchPolicyWire>,
+) -> std.optional.Optional<std.types.NonEmptyStr> {
+  let wanted_ids = map(reviewer_users(gate: protection.reviewers), u => u.id)
+  if env.name != (protection.environment as String) {
+    std.optional.Present { value: concat("the read-back names another environment: ", env.name) as std.types.NonEmptyStr }
+  } else {
+    match env.deployment_branch_policy {
+      std.optional.Absent => std.optional.Present { value: "the environment admits every branch and tag: deployment_branch_policy is null" as std.types.NonEmptyStr }
+      std.optional.Present { value: settings } =>
+        if settings.protected_branches || !settings.custom_branch_policies {
+          std.optional.Present { value: "deployment_branch_policy is not { protected_branches: false, custom_branch_policies: true }" as std.types.NonEmptyStr }
+        } else if count(policies) != 1 || !arrival_policy_present(protection: protection, policies: policies) {
+          std.optional.Present { value: concat("the custom branch policies are not exactly the one modeled rule: ", join(map(policies, p => p.name), ",")) as std.types.NonEmptyStr }
+        } else if count(observed_unmodeled_reviewer_types(env: env)) > 0 {
+          std.optional.Present { value: concat("the required reviewers include a reviewer type the protection does not model: ", join(observed_unmodeled_reviewer_types(env: env), ",")) as std.types.NonEmptyStr }
+        } else if !same_id_set(a: observed_reviewer_ids(env: env), b: wanted_ids) {
+          std.optional.Present { value: concat("the required reviewers are not the ruled set; observed ", join(map(observed_reviewer_ids(env: env), i => std.integer.int_to_decimal_string(value: i)), ",")) as std.types.NonEmptyStr }
+        } else {
+          std.optional.Absent
+        }
+    }
+  }
+}
+
+fn environment_rest_refusal(step: EnvironmentProvisionStep, refusal: extdeps.transports.rest.RestRefusal) -> EnvironmentProvisionRefusal {
+  match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+    extdeps.transports.rest.RestExchangeStatusRefused { status: _, body } => EnvironmentStepRefused { step: step, cause: concat("GitHub refused: ", body) as std.types.NonEmptyStr }
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } => EnvironmentStepRefused { step: step, cause: detail }
+    extdeps.transports.rest.RestExchangeUnreached { cause } => EnvironmentStepRefused { step: step, cause: cause }
+    extdeps.transports.rest.RestExchangeUndecodable { status: _, cause } => EnvironmentStepRefused { step: step, cause: cause }
+  }
+}
+
+fn arrival_environment_admission(protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection, decision: gunbc.auth.github_deployment_environment.ArrivalReviewerDecision) -> std.optional.Optional<EnvironmentProvisionRefusal> {
+  if gunbc.auth.github_deployment_environment.arrival_environment_creation_permitted(protection: protection, decision: decision) {
+    std.optional.Absent
+  } else {
+    std.optional.Present { value: EnvironmentCreationNotPermitted { environment: protection.environment } }
+  }
+}
+
+fn arrival_environment_readback_fold(
+  protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection,
+  env: extdeps.transports.rest.RestResult<extdeps.github.deployment_environments.EnvironmentWire>,
+  policies: extdeps.transports.rest.RestResult<std.types.List<extdeps.github.deployment_environments.DeploymentBranchPolicyWire>>,
+) -> EnvironmentProvisionOutcome {
+  match env {
+    extdeps.transports.rest.RestRefused { refusal } => EnvironmentProvisionRefused { refusal: environment_rest_refusal(step: EnvironmentReadBack, refusal: refusal) }
+    extdeps.transports.rest.RestAnswered { answer: e } =>
+      match policies {
+        extdeps.transports.rest.RestRefused { refusal } => EnvironmentProvisionRefused { refusal: environment_rest_refusal(step: EnvironmentReadBackPolicies, refusal: refusal) }
+        extdeps.transports.rest.RestAnswered { answer: ps } =>
+          match arrival_environment_divergence(protection: protection, env: e, policies: ps) {
+            std.optional.Present { value: detail } => EnvironmentProvisionRefused { refusal: EnvironmentProtectionDiverged { environment: protection.environment, detail: detail } }
+            std.optional.Absent => EnvironmentProvisioned {
+              receipt: EnvironmentProvisionReceipt {
+                environment: protection.environment,
+                environment_id: e.id,
+                branch_policies: map(ps, p => p.name),
+                reviewer_ids: observed_reviewer_ids(env: e),
+              },
+            }
+          }
+      }
+  }
+}
+
+fn environment_provision_line(outcome: EnvironmentProvisionOutcome) -> String {
+  match outcome {
+    EnvironmentProvisioned { receipt } => extdeps.languages.json.emit.serialize_json(
+      v: extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "environment", value: extdeps.languages.json.emit.json_string(s: receipt.environment as String)),
+        extdeps.languages.json.emit.json_kv(key: "environmentId", value: extdeps.languages.json.emit.json_string(s: std.integer.int_to_decimal_string(value: receipt.environment_id))),
+        extdeps.languages.json.emit.json_kv(key: "branchPolicies", value: extdeps.languages.json.emit.json_array(elements: map(receipt.branch_policies, n => extdeps.languages.json.emit.json_string(s: n)))),
+        extdeps.languages.json.emit.json_kv(key: "reviewerIds", value: extdeps.languages.json.emit.json_array(elements: map(receipt.reviewer_ids, i => extdeps.languages.json.emit.json_string(s: std.integer.int_to_decimal_string(value: i))))),
+      ])
+    )
+    EnvironmentProvisionRefused { refusal } => match refusal {
+      EnvironmentCreationNotPermitted { environment } => concat("environment creation is not permitted by the modeled gate: ", environment as String)
+      EnvironmentStepRefused { step, cause } => std.host_text.concat_separated(fields: [environment_provision_step_name(step: step), " refused: ", cause as String], separator: "")
+      EnvironmentProtectionDiverged { environment, detail } => std.host_text.concat_separated(fields: ["the protection read back from ", environment as String, " diverges from the model: ", detail as String], separator: "")
+    }
+  }
+}
+
+fn list_policies(protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection, token: Secret) -> extdeps.transports.rest.RestResult<std.types.List<extdeps.github.deployment_environments.DeploymentBranchPolicyWire>> {
+  match extdeps.github.deployment_environments.github.DeploymentEnvironments.ListDeploymentBranchPolicies(
+    auth_token: token,
+    owner: gunbc.repository.gunbc_repository.owner,
+    repo: gunbc.repository.gunbc_repository.name,
+    environment_name: protection.environment as String,
+  ) {
+    extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
+    extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.branch_policies }
+  }
+}
+
+fn read_back(protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection, token: Secret) -> EnvironmentProvisionOutcome {
+  arrival_environment_readback_fold(
+    protection: protection,
+    env: match extdeps.github.deployment_environments.github.DeploymentEnvironments.GetEnvironment(
+      auth_token: token,
+      owner: gunbc.repository.gunbc_repository.owner,
+      repo: gunbc.repository.gunbc_repository.name,
+      environment_name: protection.environment as String,
+    ) {
+      extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
+      extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: extdeps.github.deployment_environments.EnvironmentWire { id: answer.id, name: answer.name, protection_rules: answer.protection_rules, deployment_branch_policy: answer.deployment_branch_policy } }
+    },
+    policies: list_policies(protection: protection, token: token),
+  )
+}
+
+fn provision_arrival_environment(protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection, token: Secret) -> EnvironmentProvisionOutcome {
+  match extdeps.github.deployment_environments.github.DeploymentEnvironments.CreateOrUpdateEnvironment(
+    auth_token: token,
+    owner: gunbc.repository.gunbc_repository.owner,
+    repo: gunbc.repository.gunbc_repository.name,
+    environment_name: protection.environment as String,
+    reviewers: arrival_environment_reviewer_wires(protection: protection),
+    deployment_branch_policy: arrival_environment_branch_settings,
+  ) {
+    extdeps.transports.rest.RestRefused { refusal } => EnvironmentProvisionRefused { refusal: environment_rest_refusal(step: EnvironmentPut, refusal: refusal) }
+    extdeps.transports.rest.RestAnswered { answer: _ } =>
+      match list_policies(protection: protection, token: token) {
+        extdeps.transports.rest.RestRefused { refusal } => EnvironmentProvisionRefused { refusal: environment_rest_refusal(step: EnvironmentListPolicies, refusal: refusal) }
+        extdeps.transports.rest.RestAnswered { answer: policies } =>
+          if arrival_policy_present(protection: protection, policies: policies) {
+            read_back(protection: protection, token: token)
+          } else {
+            match extdeps.github.deployment_environments.github.DeploymentEnvironments.CreateDeploymentBranchPolicy(
+              auth_token: token,
+              owner: gunbc.repository.gunbc_repository.owner,
+              repo: gunbc.repository.gunbc_repository.name,
+              environment_name: protection.environment as String,
+              name: protection.branch_policy.name,
+              ref_type: policy_rule_type_wire(rule: protection.branch_policy),
+            ) {
+              extdeps.transports.rest.RestRefused { refusal } => EnvironmentProvisionRefused { refusal: environment_rest_refusal(step: EnvironmentCreatePolicy, refusal: refusal) }
+              extdeps.transports.rest.RestAnswered { answer: _ } => read_back(protection: protection, token: token)
+            }
+          }
+      }
+  }
+}
+
+fn environment_receipt_path(protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection) -> String {
+  concat(concat("target/github-environment-", protection.environment as String), "-receipt.json")
+}
+
+fn provision_arrival_environment_wet(protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection, decision: gunbc.auth.github_deployment_environment.ArrivalReviewerDecision) -> std.process.ProcessExit uses net: Network {
+  match arrival_environment_admission(protection: protection, decision: decision) {
+    std.optional.Present { value: refusal } => std.process.exit_failure(reason: environment_provision_line(outcome: EnvironmentProvisionRefused { refusal: refusal }))
+    std.optional.Absent =>
+      match gunbc.auth.access_token_source.resolve_github_access_token() {
+        gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan } => std.process.exit_failure(reason: concat("github-environment: no GitHub token: ", gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: plan)))
+        gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason } => std.process.exit_failure(reason: concat("github-environment: no GitHub token: ", reason as String))
+        gunbc.auth.access_token_source.AccessTokenReady { token } => {
+          let outcome = provision_arrival_environment(protection: protection, token: token)
+          let line = environment_provision_line(outcome: outcome)
+          match outcome {
+            EnvironmentProvisionRefused { refusal: _ } => std.process.exit_failure(reason: line)
+            EnvironmentProvisioned { receipt: _ } => {
+              let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: environment_receipt_path(protection: protection), content: line)
+              if !written.success {
+                std.process.exit_failure(reason: concat("github-environment: the protection read back as modeled but the receipt could not be written: ", written.error))
+              } else {
+                std.process.ExitSuccess
+              }
+            }
+          }
+        }
+      }
+  }
+}
+
+fn provision_host_021171_arrival_environment() -> std.process.ProcessExit uses net: Network {
+  provision_arrival_environment_wet(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, decision: gunbc.auth.github_deployment_environment.host_021171_arrival_reviewer_decision)
+}

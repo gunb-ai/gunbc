@@ -1,24 +1,15 @@
 module test.claim.scm.scm_wet_execution_receipt_witness
 
-import std.decl_ref { decl_ref }
-import std.types { Bool, Int, NonEmptyStr, String }
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
-import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
-import gunbc.scm.scm_wet_execution_receipt {
-  ScmWetExecutionAccepted,
-  ScmWetExecutionRefused,
-  scm_acceptance_wet_execution_receipt,
-}
-import gunbc.instruments.scm_acceptance { scm_acceptance }
+
 
 fn declared_nodes_carrying_identity(identity: String) -> Int {
-  declared_roadmap_nodes()
+  gunbc.roadmap.roadmap_authority.declared_roadmap_nodes()
     |> filter(n => (n.identity as String) == identity)
     |> count
 }
 
 test fn wet_receipt_subject_joins_exactly_one_declared_roadmap_node() -> Bool {
-  let receipt = scm_acceptance_wet_execution_receipt()
+  let receipt = gunbc.scm.scm_wet_execution_receipt.scm_acceptance_wet_execution_receipt()
   return declared_nodes_carrying_identity(
     identity: receipt.partial_evidence.node as String,
   ) == 1
@@ -29,23 +20,23 @@ test fn a_fabricated_wet_subject_identity_joins_no_declared_node() -> Bool {
 }
 
 test fn wet_receipt_cites_the_executed_instrument_symbol() -> Bool {
-  let receipt = scm_acceptance_wet_execution_receipt()
+  let receipt = gunbc.scm.scm_wet_execution_receipt.scm_acceptance_wet_execution_receipt()
   let cited = receipt.partial_evidence.executed_evidence
   return cited.module_path == "gunbc.instruments.scm_acceptance"
     && cited.decl_name == "scm_acceptance"
 }
 
 test fn the_recorded_invocation_names_the_executed_entry_and_function() -> Bool {
-  let receipt = scm_acceptance_wet_execution_receipt()
+  let receipt = gunbc.scm.scm_wet_execution_receipt.scm_acceptance_wet_execution_receipt()
   let command = receipt.provenance.canonical_command as String
   return contains(haystack: command, needle: "dag/gunbc/instruments/scm_acceptance.dag")
     && contains(haystack: command, needle: "--function scm_acceptance")
 }
 
 test fn the_recorded_wet_outcome_is_the_accepting_arm() -> Bool {
-  let receipt = scm_acceptance_wet_execution_receipt()
+  let receipt = gunbc.scm.scm_wet_execution_receipt.scm_acceptance_wet_execution_receipt()
   match receipt.provenance.outcome {
-    ScmWetExecutionAccepted => true
-    ScmWetExecutionRefused { exit_code: _ } => false
+    gunbc.scm.scm_wet_execution_receipt.ScmWetExecutionAccepted => true
+    gunbc.scm.scm_wet_execution_receipt.ScmWetExecutionRefused { exit_code: _ } => false
   }
 }

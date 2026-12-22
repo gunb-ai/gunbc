@@ -1,116 +1,63 @@
 module gunbc.host.host_memory_envelope_observe
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size, byte_size_count, kibibyte, kibibyte_to_byte_size }
-import std.algebra { list_snoc_item }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.optional { Present }
-import std.list { first_where }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_memory_observation { HostMemAvailableObservation, HostMemAvailableQuiescentRead }
-import gunbc.host.host_converge { runner_instance_glob }
-import gunbc.systemctl_list_units { systemctl_list_units_active_services, systemctl_list_units_active_of_type }
-import gunbc.systemctl_show_read {
-  systemctl_show_property_read,
-  SystemdPropertyCaptured,
-  SystemdPropertyBlank,
-  SystemdPropertyCaptureRefused,
-}
-import gunbc.host.host_effect { LocalShell }
-import gunbc.clock_read { clock_now_probed_at, probed_at_word }
-import gunbc.hostname_read { hostname_short_read, HostnameShortCaptured, HostnameShortCaptureRefused }
-import gunbc.hostname_allocation { observed_host_selector_join, observed_host_join_refusal_text, ObservedHostSelectorAgreed, ObservedHostSelectorJoinRefused }
-import gunbc.actions_run_binding {
-  actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_expected_host_env_name,
-  fleet_converge_subject_host_env_name,
-}
-import extdeps.linux.procfs
-import extdeps.linux.proc_meminfo { MeminfoRead, MeminfoParsed, MeminfoFieldAbsent, parse_proc_meminfo, ProcMeminfo }
-import gunbc.live_deploy.serving_child_observations { serving_child_slice_unit_name }
-import extdeps.systemd {
-  MemoryMax, MemoryHigh, MemoryCurrent, MemorySwapMax, MemoryEventsProperty, SystemdUnitProperty,
-  SystemdCgroupMemoryLimit, MemoryLimitBytes, MemoryLimitUnbounded, MemoryLimitAbsent,
-  parse_systemd_memory_limit_show, systemd_memory_limit_wire_label,
-  systemd_slice_cgroup_path, SliceCgroupPath, SliceNameNotASlice,
-  systemd_slice_ancestor_names, systemd_slice_suffix, systemd_root_slice_name,
-}
-import extdeps.linux.cgroup_v2_memory {
-  CgroupMemoryEventsReading, CgroupMemoryEventsUnreadable,
-  parse_cgroup_memory_events_systemd_property, cgroup_memory_events_wire,
-}
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.runner.runner_host_file_converge { administrator_ssh_target }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  SshTarget, FleetSshExecutionContext, SshTargetResolution, SshTargetResolved, SshTargetRefused,
-  FleetLegKind, ProbeLeg,
-}
-import gunbc.fleet.fleet_ssh_locus {
-  prepare_fleet_ssh_agent_context, FleetSshContextPreparation, FleetSshContextReady, FleetSshContextRefused,
-}
-import gunbc.typed_argv_exec {
-  typed_argv_exec_over_fleet_ssh, TypedArgvExecOutcome, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran,
-}
 
 data host_memory_envelope_receipt_path: String = "target/host-memory-envelope-observe.txt"
 
-fn host_memory_envelope_limit_label(limit: SystemdCgroupMemoryLimit) -> String {
-  let label = systemd_memory_limit_wire_label(lim: limit)
+fn host_memory_envelope_limit_label(limit: extdeps.systemd.SystemdCgroupMemoryLimit) -> String {
+  let label = extdeps.systemd.systemd_memory_limit_wire_label(lim: limit)
   if label == "" { "(absent)" } else { label }
 }
 
 type SliceMemoryReading {
-  slice_unit: NonEmptyStr
-  memory_current: ByteSize
-  memory_high: SystemdCgroupMemoryLimit
-  memory_max: SystemdCgroupMemoryLimit
-  memory_swap_max: SystemdCgroupMemoryLimit
-  memory_events: CgroupMemoryEventsReading
+  slice_unit: std.types.NonEmptyStr
+  memory_current: std.measure.ByteSize
+  memory_high: extdeps.systemd.SystemdCgroupMemoryLimit
+  memory_max: extdeps.systemd.SystemdCgroupMemoryLimit
+  memory_swap_max: extdeps.systemd.SystemdCgroupMemoryLimit
+  memory_events: extdeps.linux.cgroup_v2_memory.CgroupMemoryEventsReading
 }
 
 type HostMemoryEnvelopeObservation {
-  host: HostIdentity
-  probed_at: NonEmptyStr
-  mem_total: ByteSize
-  mem_available: ByteSize
-  swap_total: ByteSize
-  swap_free: ByteSize
+  host: product.host_identity.HostIdentity
+  probed_at: std.types.NonEmptyStr
+  mem_total: std.measure.ByteSize
+  mem_available: std.measure.ByteSize
+  swap_total: std.measure.ByteSize
+  swap_free: std.measure.ByteSize
   active_runner_unit_count: Int
-  slice_readings: List<SliceMemoryReading>
-  standing: CitedFigureStanding
+  slice_readings: std.types.List<SliceMemoryReading>
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type HostMemoryEnvelopeObserveResult
   = HostMemoryEnvelopeObserved { observation: HostMemoryEnvelopeObservation }
-  | HostMemoryEnvelopeRefused { host: HostIdentity, reason: String }
+  | HostMemoryEnvelopeRefused { host: product.host_identity.HostIdentity, reason: String }
 
-fn host_mem_available_projection(obs: HostMemoryEnvelopeObservation) -> HostMemAvailableObservation {
-  HostMemAvailableObservation {
+fn host_mem_available_projection(obs: HostMemoryEnvelopeObservation) -> gunbc.host.host_memory_observation.HostMemAvailableObservation {
+  gunbc.host.host_memory_observation.HostMemAvailableObservation {
     host: obs.host,
     run_id: obs.probed_at,
-    runner_unit: "host" as NonEmptyStr,
+    runner_unit: "host" as std.types.NonEmptyStr,
     host_total: obs.mem_total,
     mem_available: obs.mem_available,
   }
 }
 
 fn host_memory_envelope_from_meminfo(
-  host: HostIdentity,
-  probed_at: NonEmptyStr,
-  meminfo: ProcMeminfo,
+  host: product.host_identity.HostIdentity,
+  probed_at: std.types.NonEmptyStr,
+  meminfo: extdeps.linux.proc_meminfo.ProcMeminfo,
   active_runner_unit_count: Int,
-  slice_readings: List<SliceMemoryReading>,
-  standing: CitedFigureStanding,
+  slice_readings: std.types.List<SliceMemoryReading>,
+  standing: extdeps.external_authority.CitedFigureStanding,
 ) -> HostMemoryEnvelopeObservation {
   HostMemoryEnvelopeObservation {
     host: host,
     probed_at: probed_at,
-    mem_total: kibibyte_to_byte_size(k: meminfo.mem_total),
-    mem_available: kibibyte_to_byte_size(k: meminfo.mem_available),
-    swap_total: kibibyte_to_byte_size(k: meminfo.swap_total),
-    swap_free: kibibyte_to_byte_size(k: meminfo.swap_free),
+    mem_total: std.measure.kibibyte_to_byte_size(k: meminfo.mem_total),
+    mem_available: std.measure.kibibyte_to_byte_size(k: meminfo.mem_available),
+    swap_total: std.measure.kibibyte_to_byte_size(k: meminfo.swap_total),
+    swap_free: std.measure.kibibyte_to_byte_size(k: meminfo.swap_free),
     active_runner_unit_count: active_runner_unit_count,
     slice_readings: slice_readings,
     standing: standing,
@@ -118,20 +65,20 @@ fn host_memory_envelope_from_meminfo(
 }
 
 fn host_memory_envelope_from_meminfo_text(
-  host: HostIdentity,
-  probed_at: NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  probed_at: std.types.NonEmptyStr,
   meminfo_text: String,
   active_runner_unit_count: Int,
-  slice_readings: List<SliceMemoryReading>,
-  standing: CitedFigureStanding,
+  slice_readings: std.types.List<SliceMemoryReading>,
+  standing: extdeps.external_authority.CitedFigureStanding,
 ) -> HostMemoryEnvelopeObserveResult {
-  match parse_proc_meminfo(text: meminfo_text) {
-    MeminfoFieldAbsent { field: f } =>
+  match extdeps.linux.proc_meminfo.parse_proc_meminfo(text: meminfo_text) {
+    extdeps.linux.proc_meminfo.MeminfoFieldAbsent { field: f } =>
       HostMemoryEnvelopeRefused {
         host: host,
         reason: concat("host_memory_envelope_observe: /proc/meminfo field absent: ", f as String),
       }
-    MeminfoParsed { meminfo: m } =>
+    extdeps.linux.proc_meminfo.MeminfoParsed { meminfo: m } =>
       HostMemoryEnvelopeObserved {
         observation: host_memory_envelope_from_meminfo(
           host: host,
@@ -145,66 +92,66 @@ fn host_memory_envelope_from_meminfo_text(
   }
 }
 
-data runner_parent_slice_unit: NonEmptyStr = "system-actions-runner.slice" as NonEmptyStr
+data runner_parent_slice_unit: std.types.NonEmptyStr = "system-actions-runner.slice" as std.types.NonEmptyStr
 
-fn slice_hierarchy_depth(unit: NonEmptyStr) -> Nat? {
-  match systemd_slice_cgroup_path(mount_point: "/" as NonEmptyStr, slice: unit) {
-    SliceNameNotASlice { spelling: _ } => none
-    SliceCgroupPath { path: _ } =>
-      if (unit as String) == systemd_root_slice_name {
-        let empty: List<String> = []
-        Present { value: length(empty) }
+fn slice_hierarchy_depth(unit: std.types.NonEmptyStr) -> std.nat.Nat? {
+  match extdeps.systemd.systemd_slice_cgroup_path(mount_point: "/" as std.types.NonEmptyStr, slice: unit) {
+    extdeps.systemd.SliceNameNotASlice { spelling: _ } => none
+    extdeps.systemd.SliceCgroupPath { path: _ } =>
+      if (unit as String) == extdeps.systemd.systemd_root_slice_name {
+        let empty: std.types.List<String> = []
+        std.optional.Present { value: length(empty) }
       } else {
         let name = unit as String
-        let stem = substring(s: name, start: 0, end: length(name) - length(systemd_slice_suffix))
-        Present { value: length(systemd_slice_ancestor_names(stem: stem)) }
+        let stem = substring(s: name, start: 0, end: length(name) - length(extdeps.systemd.systemd_slice_suffix))
+        std.optional.Present { value: length(extdeps.systemd.systemd_slice_ancestor_names(stem: stem)) }
       }
   }
 }
 
-fn is_top_level_slice_unit(unit: NonEmptyStr) -> Bool {
+fn is_top_level_slice_unit(unit: std.types.NonEmptyStr) -> Bool {
   match slice_hierarchy_depth(unit: unit) {
-    Absent => false
-    Present { value: depth } =>
-      let one: List<String> = ["."]
+    std.optional.Absent => false
+    std.optional.Present { value: depth } =>
+      let one: std.types.List<String> = ["."]
       depth == length(one)
   }
 }
 
-fn host_memory_envelope_includes_slice(unit: NonEmptyStr) -> Bool {
+fn host_memory_envelope_includes_slice(unit: std.types.NonEmptyStr) -> Bool {
   is_top_level_slice_unit(unit: unit) || (unit as String) == (runner_parent_slice_unit as String)
 }
 
-fn slice_property_raw(unit: NonEmptyStr, property: SystemdUnitProperty) -> String? {
-  match systemctl_show_property_read(transport: LocalShell, unit: unit, property: property) {
-    SystemdPropertyCaptured { value: raw } => Present { value: raw }
-    SystemdPropertyBlank => Present { value: "" }
-    SystemdPropertyCaptureRefused { reason: _ } => none
+fn slice_property_raw(unit: std.types.NonEmptyStr, property: extdeps.systemd.SystemdUnitProperty) -> String? {
+  match gunbc.systemctl_show_read.systemctl_show_property_read(transport: gunbc.host.host_effect.LocalShell, unit: unit, property: property) {
+    gunbc.systemctl_show_read.SystemdPropertyCaptured { value: raw } => std.optional.Present { value: raw }
+    gunbc.systemctl_show_read.SystemdPropertyBlank => std.optional.Present { value: "" }
+    gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } => none
   }
 }
 
-fn slice_limit_bytes(n: Int) -> SystemdCgroupMemoryLimit {
-  MemoryLimitBytes { bytes: byte_size(count: n) }
+fn slice_limit_bytes(n: Int) -> extdeps.systemd.SystemdCgroupMemoryLimit {
+  extdeps.systemd.MemoryLimitBytes { bytes: std.measure.byte_size(count: n) }
 }
 
-fn slice_current_bytes(n: Int) -> ByteSize {
-  byte_size(count: n)
+fn slice_current_bytes(n: Int) -> std.measure.ByteSize {
+  std.measure.byte_size(count: n)
 }
 
-fn slice_limit_from_property(unit: NonEmptyStr, property: SystemdUnitProperty) -> SystemdCgroupMemoryLimit? {
+fn slice_limit_from_property(unit: std.types.NonEmptyStr, property: extdeps.systemd.SystemdUnitProperty) -> extdeps.systemd.SystemdCgroupMemoryLimit? {
   match slice_property_raw(unit: unit, property: property) {
-    Absent => none
-    Present { value: raw } => Present { value: parse_systemd_memory_limit_show(raw: raw) }
+    std.optional.Absent => none
+    std.optional.Present { value: raw } => std.optional.Present { value: extdeps.systemd.parse_systemd_memory_limit_show(raw: raw) }
   }
 }
 
 fn slice_memory_reading(
-  slice_unit: NonEmptyStr,
-  memory_current: ByteSize,
-  memory_high: SystemdCgroupMemoryLimit,
-  memory_max: SystemdCgroupMemoryLimit,
-  memory_swap_max: SystemdCgroupMemoryLimit,
-  memory_events: CgroupMemoryEventsReading,
+  slice_unit: std.types.NonEmptyStr,
+  memory_current: std.measure.ByteSize,
+  memory_high: extdeps.systemd.SystemdCgroupMemoryLimit,
+  memory_max: extdeps.systemd.SystemdCgroupMemoryLimit,
+  memory_swap_max: extdeps.systemd.SystemdCgroupMemoryLimit,
+  memory_events: extdeps.linux.cgroup_v2_memory.CgroupMemoryEventsReading,
 ) -> SliceMemoryReading {
   SliceMemoryReading {
     slice_unit: slice_unit,
@@ -216,41 +163,41 @@ fn slice_memory_reading(
   }
 }
 
-fn slice_current_bytes_from_unit(unit: NonEmptyStr) -> ByteSize? {
-  match slice_limit_from_property(unit: unit, property: MemoryCurrent) {
-    Absent => none
-    Present { value: current } =>
+fn slice_current_bytes_from_unit(unit: std.types.NonEmptyStr) -> std.measure.ByteSize? {
+  match slice_limit_from_property(unit: unit, property: extdeps.systemd.MemoryCurrent) {
+    std.optional.Absent => none
+    std.optional.Present { value: current } =>
       match current {
-        MemoryLimitBytes { bytes: b } => Present { value: b }
-        MemoryLimitUnbounded => none
-        MemoryLimitAbsent => none
+        extdeps.systemd.MemoryLimitBytes { bytes: b } => std.optional.Present { value: b }
+        extdeps.systemd.MemoryLimitUnbounded => none
+        extdeps.systemd.MemoryLimitAbsent => none
       }
   }
 }
 
-fn slice_memory_reading_from_unit(unit: NonEmptyStr) -> SliceMemoryReading? {
+fn slice_memory_reading_from_unit(unit: std.types.NonEmptyStr) -> SliceMemoryReading? {
   match slice_current_bytes_from_unit(unit: unit) {
-    Absent => none
-    Present { value: current } =>
-      match slice_limit_from_property(unit: unit, property: MemoryHigh) {
-        Absent => none
-        Present { value: high } =>
-          match slice_limit_from_property(unit: unit, property: MemoryMax) {
-            Absent => none
-            Present { value: max } =>
-              match slice_limit_from_property(unit: unit, property: MemorySwapMax) {
-                Absent => none
-                Present { value: swap } =>
-                  Present {
+    std.optional.Absent => none
+    std.optional.Present { value: current } =>
+      match slice_limit_from_property(unit: unit, property: extdeps.systemd.MemoryHigh) {
+        std.optional.Absent => none
+        std.optional.Present { value: high } =>
+          match slice_limit_from_property(unit: unit, property: extdeps.systemd.MemoryMax) {
+            std.optional.Absent => none
+            std.optional.Present { value: max } =>
+              match slice_limit_from_property(unit: unit, property: extdeps.systemd.MemorySwapMax) {
+                std.optional.Absent => none
+                std.optional.Present { value: swap } =>
+                  std.optional.Present {
                     value: slice_memory_reading(
                       slice_unit: unit,
                       memory_current: current,
                       memory_high: high,
                       memory_max: max,
                       memory_swap_max: swap,
-                      memory_events: match slice_property_raw(unit: unit, property: MemoryEventsProperty) {
-                        Absent => CgroupMemoryEventsUnreadable { detail: "the manager refused the MemoryEvents read" }
-                        Present { value: raw } => parse_cgroup_memory_events_systemd_property(raw: raw)
+                      memory_events: match slice_property_raw(unit: unit, property: extdeps.systemd.MemoryEventsProperty) {
+                        std.optional.Absent => extdeps.linux.cgroup_v2_memory.CgroupMemoryEventsUnreadable { detail: "the manager refused the MemoryEvents read" }
+                        std.optional.Present { value: raw } => extdeps.linux.cgroup_v2_memory.parse_cgroup_memory_events_systemd_property(raw: raw)
                       },
                     )
                   }
@@ -261,72 +208,72 @@ fn slice_memory_reading_from_unit(unit: NonEmptyStr) -> SliceMemoryReading? {
 }
 
 fn observed_slice_readings_accumulate(
-  acc: List<SliceMemoryReading>?,
-  unit: NonEmptyStr,
-) -> List<SliceMemoryReading>? {
+  acc: std.types.List<SliceMemoryReading>?,
+  unit: std.types.NonEmptyStr,
+) -> std.types.List<SliceMemoryReading>? {
   match acc {
-    Absent => none
-    Present { value: so_far } =>
+    std.optional.Absent => none
+    std.optional.Present { value: so_far } =>
       if !host_memory_envelope_includes_slice(unit: unit) {
-        Present { value: so_far }
+        std.optional.Present { value: so_far }
       } else {
         match slice_memory_reading_from_unit(unit: unit) {
-          Absent => none
-          Present { value: row } => Present { value: list_snoc_item(xs: so_far, item: row) }
+          std.optional.Absent => none
+          std.optional.Present { value: row } => std.optional.Present { value: std.algebra.list_snoc_item(xs: so_far, item: row) }
         }
       }
   }
 }
 
-fn host_memory_envelope_observed_slice_readings() -> List<SliceMemoryReading>? {
-  match systemctl_list_units_active_of_type(instance_glob: "*.slice" as NonEmptyStr, unit_type: "slice") {
-    Absent => none
-    Present { value: units } =>
-      let empty: List<SliceMemoryReading> = []
-      fold(units, init: Present { value: empty }, f: fn(acc, unit) {
+fn host_memory_envelope_observed_slice_readings() -> std.types.List<SliceMemoryReading>? {
+  match gunbc.systemctl_list_units.systemctl_list_units_active_of_type(instance_glob: "*.slice" as std.types.NonEmptyStr, unit_type: "slice") {
+    std.optional.Absent => none
+    std.optional.Present { value: units } =>
+      let empty: std.types.List<SliceMemoryReading> = []
+      fold(units, init: std.optional.Present { value: empty }, f: fn(acc, unit) {
         observed_slice_readings_accumulate(acc: acc, unit: unit)
       })
   }
 }
 
-fn host_memory_envelope_active_runner_count(host: HostIdentity) -> Int? {
-  match systemctl_list_units_active_services(instance_glob: runner_instance_glob(host: host) as NonEmptyStr) {
-    Absent => none
-    Present { value: units } => Present { value: length(units) }
+fn host_memory_envelope_active_runner_count(host: product.host_identity.HostIdentity) -> Int? {
+  match gunbc.systemctl_list_units.systemctl_list_units_active_services(instance_glob: gunbc.host.host_converge.runner_instance_glob(host: host) as std.types.NonEmptyStr) {
+    std.optional.Absent => none
+    std.optional.Present { value: units } => std.optional.Present { value: length(units) }
   }
 }
 
-fn host_memory_envelope_observe_local(host: HostIdentity) -> HostMemoryEnvelopeObserveResult {
-  let read = linux.Procfs.ReadMeminfo()
+fn host_memory_envelope_observe_local(host: product.host_identity.HostIdentity) -> HostMemoryEnvelopeObserveResult {
+  let read = extdeps.linux.procfs.linux.Procfs.ReadMeminfo()
   if !read.success {
     HostMemoryEnvelopeRefused { host: host, reason: "host_memory_envelope_observe: /proc/meminfo could not be read on this host" }
   } else {
     match host_memory_envelope_active_runner_count(host: host) {
-      Absent =>
+      std.optional.Absent =>
         HostMemoryEnvelopeRefused {
           host: host,
           reason: "host_memory_envelope_observe: actions-runner@* unit enumeration absent; fail-closed",
         }
-      Present { value: n } =>
+      std.optional.Present { value: n } =>
         match host_memory_envelope_observed_slice_readings() {
-          Absent =>
+          std.optional.Absent =>
             HostMemoryEnvelopeRefused {
               host: host,
               reason: "host_memory_envelope_observe: slice MemoryCurrent/High/Max/SwapMax read absent; fail-closed",
             }
-          Present { value: slices } =>
-            let probed = probed_at_word(reading: clock_now_probed_at())
+          std.optional.Present { value: slices } =>
+            let probed = gunbc.clock_read.probed_at_word(reading: gunbc.clock_read.clock_now_probed_at())
             host_memory_envelope_from_meminfo_text(
               host: host,
               probed_at: probed,
               meminfo_text: read.value,
               active_runner_unit_count: n,
               slice_readings: slices,
-              standing: TranscribedUncited {
+              standing: extdeps.external_authority.TranscribedUncited {
                 read_obligation: concat(
                   "host_memory_envelope_observe_local on this kernel at probed_at=",
                   probed as String,
-                ) as NonEmptyStr,
+                ) as std.types.NonEmptyStr,
               },
             )
         }
@@ -341,13 +288,13 @@ fn host_memory_envelope_receipt_text(obs: HostMemoryEnvelopeObservation) -> Stri
     " probed_at=",
     obs.probed_at as String,
     " mem_total=",
-    to_string(byte_size_count(b: obs.mem_total)),
+    to_string(std.measure.byte_size_count(b: obs.mem_total)),
     " mem_available=",
-    to_string(byte_size_count(b: obs.mem_available)),
+    to_string(std.measure.byte_size_count(b: obs.mem_available)),
     " swap_total=",
-    to_string(byte_size_count(b: obs.swap_total)),
+    to_string(std.measure.byte_size_count(b: obs.swap_total)),
     " swap_free=",
-    to_string(byte_size_count(b: obs.swap_free)),
+    to_string(std.measure.byte_size_count(b: obs.swap_free)),
     " active_runner_units=",
     to_string(obs.active_runner_unit_count),
     " slice_readings=",
@@ -355,52 +302,52 @@ fn host_memory_envelope_receipt_text(obs: HostMemoryEnvelopeObservation) -> Stri
     "\n",
     join(map(obs.slice_readings, r => join([
       "slice=", r.slice_unit as String,
-      " memory_current=", to_string(byte_size_count(b: r.memory_current)),
+      " memory_current=", to_string(std.measure.byte_size_count(b: r.memory_current)),
       " memory_high=", host_memory_envelope_limit_label(limit: r.memory_high),
       " memory_max=", host_memory_envelope_limit_label(limit: r.memory_max),
       " memory_swap_max=", host_memory_envelope_limit_label(limit: r.memory_swap_max),
-      " memory_events=", cgroup_memory_events_wire(reading: r.memory_events),
+      " memory_events=", extdeps.linux.cgroup_v2_memory.cgroup_memory_events_wire(reading: r.memory_events),
       "\n",
     ], "")), ""),
   ], "")
 }
 
 fn local_kernel_hostname() -> String {
-  match hostname_short_read(transport: LocalShell) {
-    HostnameShortCaptured { value: v } => v
-    HostnameShortCaptureRefused { reason: _ } => ""
+  match gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell) {
+    gunbc.hostname_read.HostnameShortCaptured { value: v } => v
+    gunbc.hostname_read.HostnameShortCaptureRefused { reason: _ } => ""
   }
 }
 
-fn host_memory_envelope_observe_self_wet() -> ProcessExit
+fn host_memory_envelope_observe_self_wet() -> std.process.ProcessExit
 {
-  let dispatched = match actions_variable_read(name: fleet_converge_expected_host_env_name) {
-    ActionsVariablePresent { value: v } => v
-    ActionsVariableAbsent { variable: _, detail: _ } => ""
+  let dispatched = match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: v } => v
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: _ } => ""
   }
   if dispatched == "" {
-    exit_failure(reason: concat(
+    std.process.exit_failure(reason: concat(
       "host_memory_envelope_observe: ",
-      fleet_converge_expected_host_env_name,
+      gunbc.actions_run_binding.fleet_converge_expected_host_env_name,
       " is unset; one host per run, named by the dispatch",
     ))
   } else {
     let kernel = local_kernel_hostname()
-    match observed_host_selector_join(expected: dispatched, observed: kernel) {
-      ObservedHostSelectorJoinRefused { cause: c } => exit_failure(reason: join([
+    match gunbc.hostname_allocation.observed_host_selector_join(expected: dispatched, observed: kernel) {
+      gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: c } => std.process.exit_failure(reason: join([
         "host_memory_envelope_observe: ",
-        observed_host_join_refusal_text(cause: c),
+        gunbc.hostname_allocation.observed_host_join_refusal_text(cause: c),
       ], ""))
-      ObservedHostSelectorAgreed { host: identity } =>
+      gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: identity } =>
         match host_memory_envelope_observe_local(host: identity) {
-          HostMemoryEnvelopeRefused { host: _, reason: why } => exit_failure(reason: why)
+          HostMemoryEnvelopeRefused { host: _, reason: why } => std.process.exit_failure(reason: why)
           HostMemoryEnvelopeObserved { observation: obs } => {
             let text = host_memory_envelope_receipt_text(obs: obs)
-            let w = Filesystem.Write(path: host_memory_envelope_receipt_path, content: text)
+            let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: host_memory_envelope_receipt_path, content: text)
             if w.success == false {
-              exit_failure(reason: join(["host_memory_envelope_observe: receipt write failed: ", w.error, "\n", text], ""))
+              std.process.exit_failure(reason: join(["host_memory_envelope_observe: receipt write failed: ", w.error, "\n", text], ""))
             } else {
-              ExitSuccess
+              std.process.ExitSuccess
             }
           }
         }
@@ -412,65 +359,65 @@ data host_memory_envelope_observe_attempt_raw: String = "host-memory-envelope-ob
 
 data host_memory_quiescent_receipt_path: String = "target/host-memory-quiescent-observe.txt"
 
-data host_memory_quiescent_peer_account: NonEmptyStr = "fleet-automation-peer-executor" as NonEmptyStr
+data host_memory_quiescent_peer_account: std.types.NonEmptyStr = "fleet-automation-peer-executor" as std.types.NonEmptyStr
 
 type HostMemQuiescentReadResult
-  = HostMemQuiescentReadObserved { read: HostMemAvailableQuiescentRead, user_work_slice: PeerSliceEventsRead }
-  | HostMemQuiescentReadRefused { host: HostIdentity, reason: String }
+  = HostMemQuiescentReadObserved { read: gunbc.host.host_memory_observation.HostMemAvailableQuiescentRead, user_work_slice: PeerSliceEventsRead }
+  | HostMemQuiescentReadRefused { host: product.host_identity.HostIdentity, reason: String }
 
 type PeerSliceEventsRead
   = PeerSliceObserved {
-      slice_unit: NonEmptyStr,
-      memory_max: SystemdCgroupMemoryLimit,
-      memory_current: ByteSize?,
-      memory_events: CgroupMemoryEventsReading
+      slice_unit: std.types.NonEmptyStr,
+      memory_max: extdeps.systemd.SystemdCgroupMemoryLimit,
+      memory_current: std.measure.ByteSize?,
+      memory_events: extdeps.linux.cgroup_v2_memory.CgroupMemoryEventsReading
     }
-  | PeerSliceUnreadable { slice_unit: NonEmptyStr, reason: String }
+  | PeerSliceUnreadable { slice_unit: std.types.NonEmptyStr, reason: String }
 
-fn peer_show_field(lines: List<String>, key: NonEmptyStr) -> String? {
-  match first_where(xs: lines, keep: ln => starts_with(s: ln, prefix: concat(key as String, "="))) {
-    Absent => none
-    Present { value: ln } => Present { value: substring(s: ln, start: length(key as String) + 1, end: length(ln)) }
+fn peer_show_field(lines: std.types.List<String>, key: std.types.NonEmptyStr) -> String? {
+  match std.list.first_where(xs: lines, keep: ln => starts_with(s: ln, prefix: concat(key as String, "="))) {
+    std.optional.Absent => none
+    std.optional.Present { value: ln } => std.optional.Present { value: substring(s: ln, start: length(key as String) + 1, end: length(ln)) }
   }
 }
 
 fn host_memory_quiescent_user_work_slice_over_ssh(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
 ) -> PeerSliceEventsRead {
-  match typed_argv_exec_over_fleet_ssh(
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(
     target: target,
     context: context,
-    argv: ["/bin/systemctl", "show", serving_child_slice_unit_name as String, "-p", "MemoryMax", "-p", "MemoryCurrent", "-p", "MemoryEvents"],
-    kind: ProbeLeg,
+    argv: ["/bin/systemctl", "show", gunbc.live_deploy.serving_child_observations.serving_child_slice_unit_name as String, "-p", "MemoryMax", "-p", "MemoryCurrent", "-p", "MemoryEvents"],
+    kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
   ) {
-    TypedArgvExecRefused { reason: why } =>
-      PeerSliceUnreadable { slice_unit: serving_child_slice_unit_name, reason: concat("the read leg was refused: ", why) }
-    TypedArgvExecOverran { deadline: _ } =>
-      PeerSliceUnreadable { slice_unit: serving_child_slice_unit_name, reason: "the read leg overran its ProbeLeg wall ceiling" }
-    TypedArgvExecConverged { result: r } =>
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
+      PeerSliceUnreadable { slice_unit: gunbc.live_deploy.serving_child_observations.serving_child_slice_unit_name, reason: concat("the read leg was refused: ", why) }
+    gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: _ } =>
+      PeerSliceUnreadable { slice_unit: gunbc.live_deploy.serving_child_observations.serving_child_slice_unit_name, reason: "the read leg overran its ProbeLeg wall ceiling" }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       if r.exit_code != 0 {
-        PeerSliceUnreadable { slice_unit: serving_child_slice_unit_name, reason: concat("systemctl show exited ", to_string(r.exit_code)) }
+        PeerSliceUnreadable { slice_unit: gunbc.live_deploy.serving_child_observations.serving_child_slice_unit_name, reason: concat("systemctl show exited ", to_string(r.exit_code)) }
       } else {
         let lines = map(split(s: r.stdout, delimiter: "\n"), ln => trim(ln))
         PeerSliceObserved {
-          slice_unit: serving_child_slice_unit_name,
-          memory_max: match peer_show_field(lines: lines, key: "MemoryMax" as NonEmptyStr) {
-            Absent => MemoryLimitAbsent
-            Present { value: raw } => parse_systemd_memory_limit_show(raw: raw)
+          slice_unit: gunbc.live_deploy.serving_child_observations.serving_child_slice_unit_name,
+          memory_max: match peer_show_field(lines: lines, key: "MemoryMax" as std.types.NonEmptyStr) {
+            std.optional.Absent => extdeps.systemd.MemoryLimitAbsent
+            std.optional.Present { value: raw } => extdeps.systemd.parse_systemd_memory_limit_show(raw: raw)
           },
-          memory_current: match peer_show_field(lines: lines, key: "MemoryCurrent" as NonEmptyStr) {
-            Absent => none
-            Present { value: raw } =>
-              match parse_systemd_memory_limit_show(raw: raw) {
-                MemoryLimitBytes { bytes: b } => Present { value: b }
-                MemoryLimitUnbounded => none
-                MemoryLimitAbsent => none
+          memory_current: match peer_show_field(lines: lines, key: "MemoryCurrent" as std.types.NonEmptyStr) {
+            std.optional.Absent => none
+            std.optional.Present { value: raw } =>
+              match extdeps.systemd.parse_systemd_memory_limit_show(raw: raw) {
+                extdeps.systemd.MemoryLimitBytes { bytes: b } => std.optional.Present { value: b }
+                extdeps.systemd.MemoryLimitUnbounded => none
+                extdeps.systemd.MemoryLimitAbsent => none
               }
           },
-          memory_events: match peer_show_field(lines: lines, key: "MemoryEvents" as NonEmptyStr) {
-            Absent => CgroupMemoryEventsUnreadable { detail: "the manager printed no MemoryEvents line" }
-            Present { value: raw } => parse_cgroup_memory_events_systemd_property(raw: raw)
+          memory_events: match peer_show_field(lines: lines, key: "MemoryEvents" as std.types.NonEmptyStr) {
+            std.optional.Absent => extdeps.linux.cgroup_v2_memory.CgroupMemoryEventsUnreadable { detail: "the manager printed no MemoryEvents line" }
+            std.optional.Present { value: raw } => extdeps.linux.cgroup_v2_memory.parse_cgroup_memory_events_systemd_property(raw: raw)
           },
         }
       }
@@ -478,48 +425,48 @@ fn host_memory_quiescent_user_work_slice_over_ssh(
 }
 
 fn host_memory_quiescent_read_over_ssh(
-  host: HostIdentity,
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  account: NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  account: std.types.NonEmptyStr,
 ) -> HostMemQuiescentReadResult {
-  match typed_argv_exec_over_fleet_ssh(
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(
     target: target,
     context: context,
     argv: ["/bin/cat", "/proc/meminfo"],
-    kind: ProbeLeg,
+    kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
   ) {
-    TypedArgvExecRefused { reason: why } =>
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
       HostMemQuiescentReadRefused {
         host: host,
         reason: concat("host_memory_envelope_observe: ", host as String, " is unreachable over ssh; refusing to report memory (never a zero or an absent figure): ", why),
       }
-    TypedArgvExecOverran { deadline: _ } =>
+    gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: _ } =>
       HostMemQuiescentReadRefused {
         host: host,
         reason: concat("host_memory_envelope_observe: the read leg on ", host as String, " overran its ProbeLeg wall ceiling; refusing to report memory (never a zero or an absent figure)"),
       }
-    TypedArgvExecConverged { result: r } =>
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       if r.exit_code != 0 {
         HostMemQuiescentReadRefused {
           host: host,
           reason: concat("host_memory_envelope_observe: cat /proc/meminfo on ", host as String, " exited ", to_string(r.exit_code), "; refusing to report memory (never a zero or an absent figure)"),
         }
       } else {
-        match parse_proc_meminfo(text: r.stdout) {
-          MeminfoFieldAbsent { field: f } =>
+        match extdeps.linux.proc_meminfo.parse_proc_meminfo(text: r.stdout) {
+          extdeps.linux.proc_meminfo.MeminfoFieldAbsent { field: f } =>
             HostMemQuiescentReadRefused {
               host: host,
               reason: concat("host_memory_envelope_observe: /proc/meminfo field absent on ", host as String, ": ", f as String),
             }
-          MeminfoParsed { meminfo: m } =>
+          extdeps.linux.proc_meminfo.MeminfoParsed { meminfo: m } =>
             HostMemQuiescentReadObserved {
-              read: HostMemAvailableQuiescentRead {
+              read: gunbc.host.host_memory_observation.HostMemAvailableQuiescentRead {
                 host: host,
                 account: account,
-                read_at: probed_at_word(reading: clock_now_probed_at()),
-                host_total: kibibyte_to_byte_size(k: m.mem_total),
-                mem_available: kibibyte_to_byte_size(k: m.mem_available),
+                read_at: gunbc.clock_read.probed_at_word(reading: gunbc.clock_read.clock_now_probed_at()),
+                host_total: std.measure.kibibyte_to_byte_size(k: m.mem_total),
+                mem_available: std.measure.kibibyte_to_byte_size(k: m.mem_available),
               },
               user_work_slice: host_memory_quiescent_user_work_slice_over_ssh(target: target, context: context),
             }
@@ -528,14 +475,14 @@ fn host_memory_quiescent_read_over_ssh(
   }
 }
 
-fn host_memory_quiescent_receipt_text(read: HostMemAvailableQuiescentRead, user_work_slice: PeerSliceEventsRead) -> String {
+fn host_memory_quiescent_receipt_text(read: gunbc.host.host_memory_observation.HostMemAvailableQuiescentRead, user_work_slice: PeerSliceEventsRead) -> String {
   let slice_part = match user_work_slice {
     PeerSliceObserved { slice_unit: unit, memory_max: max, memory_current: current, memory_events: events } =>
       join([
         "\nslice=", unit as String,
         " memory_max=", host_memory_envelope_limit_label(limit: max),
-        " memory_current=", match current { Present { value: b } => to_string(byte_size_count(b: b))  Absent => "unreadable(MemoryCurrent)" },
-        " memory_events=", cgroup_memory_events_wire(reading: events),
+        " memory_current=", match current { std.optional.Present { value: b } => to_string(std.measure.byte_size_count(b: b))  std.optional.Absent => "unreadable(MemoryCurrent)" },
+        " memory_events=", extdeps.linux.cgroup_v2_memory.cgroup_memory_events_wire(reading: events),
       ], "")
     PeerSliceUnreadable { slice_unit: unit, reason: why } =>
       join(["\nslice=", unit as String, " memory_events=unreadable(", why, ")"], "")
@@ -544,100 +491,106 @@ fn host_memory_quiescent_receipt_text(read: HostMemAvailableQuiescentRead, user_
     "host-memory-quiescent host=", read.host as String,
     " account=", read.account as String,
     " read_at=", read.read_at as String,
-    " host_total=", to_string(byte_size_count(b: read.host_total)),
-    " mem_available=", to_string(byte_size_count(b: read.mem_available)),
+    " host_total=", to_string(std.measure.byte_size_count(b: read.host_total)),
+    " mem_available=", to_string(std.measure.byte_size_count(b: read.mem_available)),
     slice_part,
     "\n",
   ], "")
 }
 
-fn host_memory_quiescent_read_for_subject(hi: HostIdentity) -> HostMemQuiescentReadResult {
-  match administrator_ssh_target(host: hi) {
-    SshTargetRefused { endpoint: e, refusal: _ } =>
+fn host_memory_quiescent_read_for_subject(hi: product.host_identity.HostIdentity) -> HostMemQuiescentReadResult {
+  match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: hi) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: _ } =>
       HostMemQuiescentReadRefused {
         host: hi,
         reason: concat("host_memory_envelope_observe: no anchored ssh target for subject ", e, "; refusing to read a host the anchor does not name"),
       }
-    SshTargetResolved { target: target } =>
-      match prepare_fleet_ssh_agent_context(attempt_raw: host_memory_envelope_observe_attempt_raw) {
-        FleetSshContextRefused { cause: c } => HostMemQuiescentReadRefused { host: hi, reason: c }
-        FleetSshContextReady { context: context, receipt: _ } =>
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
+      match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: host_memory_envelope_observe_attempt_raw) {
+        gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => HostMemQuiescentReadRefused { host: hi, reason: c }
+        gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
           host_memory_quiescent_read_over_ssh(host: hi, target: target, context: context, account: host_memory_quiescent_peer_account)
       }
   }
 }
 
-fn host_memory_envelope_observe_peer_wet(subject: String) -> ProcessExit {
-  let hi = subject as HostIdentity
+fn host_memory_envelope_observe_peer_wet(subject: String) -> std.process.ProcessExit {
+  match gunbc.hostname_allocation.registered_host_handle(raw: subject) {
+    std.optional.Absent => std.process.exit_failure(reason: "host_memory_envelope_observe: expected a registered machine handle\n")
+    std.optional.Present { value: hi } => host_memory_envelope_observe_peer_for(hi: hi)
+  }
+}
+
+fn host_memory_envelope_observe_peer_for(hi: product.host_identity.HostIdentity) -> std.process.ProcessExit {
   match host_memory_quiescent_read_for_subject(hi: hi) {
-    HostMemQuiescentReadRefused { host: _, reason: why } => exit_failure(reason: concat(why, "\n"))
+    HostMemQuiescentReadRefused { host: _, reason: why } => std.process.exit_failure(reason: concat(why, "\n"))
     HostMemQuiescentReadObserved { read: read, user_work_slice: slice } => {
       let text = host_memory_quiescent_receipt_text(read: read, user_work_slice: slice)
-      let w = Filesystem.Write(path: host_memory_quiescent_receipt_path, content: text)
-      let we = Filesystem.Write(path: host_memory_envelope_receipt_path, content: text)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: host_memory_quiescent_receipt_path, content: text)
+      let we = extdeps.filesystem.filesystem_io.Filesystem.Write(path: host_memory_envelope_receipt_path, content: text)
       if w.success == false {
-        exit_failure(reason: join(["host_memory_envelope_observe: quiescent receipt write failed: ", w.error, "\n", text], ""))
+        std.process.exit_failure(reason: join(["host_memory_envelope_observe: quiescent receipt write failed: ", w.error, "\n", text], ""))
       } else if we.success == false {
-        exit_failure(reason: join(["host_memory_envelope_observe: envelope receipt write failed: ", we.error, "\n", text], ""))
+        std.process.exit_failure(reason: join(["host_memory_envelope_observe: envelope receipt write failed: ", we.error, "\n", text], ""))
       } else {
-        ExitSuccess
+        std.process.ExitSuccess
       }
     }
   }
 }
 
-fn host_memory_envelope_observe_ci_wet() -> ProcessExit {
-  match actions_variable_read(name: fleet_converge_subject_host_env_name) {
-    ActionsVariablePresent { value: subject } =>
+fn host_memory_envelope_observe_ci_wet() -> std.process.ProcessExit {
+  match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_subject_host_env_name) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: subject } =>
       if subject == "" {
         host_memory_envelope_observe_self_wet()
       } else {
         host_memory_envelope_observe_peer_wet(subject: subject)
       }
-    ActionsVariableAbsent { variable: _, detail: _ } =>
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: _ } =>
       host_memory_envelope_observe_self_wet()
   }
 }
 
-data gunbc_srv1_memory_envelope_sleek_owl_397_first_probed_at: NonEmptyStr = "2026-10-14T00:10:39Z" as NonEmptyStr
+data gunbc_srv1_memory_envelope_sleek_owl_397_first_probed_at: std.types.NonEmptyStr = "2026-10-14T00:10:39Z" as std.types.NonEmptyStr
 
-data gunbc_srv1_sleek_owl_397_first_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "sleek-owl-397 sanctioned read-only /proc/meminfo and systemctl show MemoryCurrent/MemoryHigh/MemoryMax on srv1 at 2026-10-14T00:10:39Z" as NonEmptyStr
+data gunbc_srv1_sleek_owl_397_first_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "sleek-owl-397 sanctioned read-only /proc/meminfo and systemctl show MemoryCurrent/MemoryHigh/MemoryMax on srv1 at 2026-10-14T00:10:39Z" as std.types.NonEmptyStr
 }
 
 data gunbc_srv1_memory_envelope_sleek_owl_397_first: HostMemoryEnvelopeObservation = HostMemoryEnvelopeObservation {
-  host: operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
   probed_at: gunbc_srv1_memory_envelope_sleek_owl_397_first_probed_at,
-  mem_total: kibibyte_to_byte_size(k: kibibyte(count: 526641732)),
-  mem_available: kibibyte_to_byte_size(k: kibibyte(count: 168249292)),
-  swap_total: kibibyte_to_byte_size(k: kibibyte(count: 260046840)),
-  swap_free: kibibyte_to_byte_size(k: kibibyte(count: 248930848)),
+  mem_total: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 526641732)),
+  mem_available: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 168249292)),
+  swap_total: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 260046840)),
+  swap_free: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 248930848)),
   active_runner_unit_count: 11,
   slice_readings: [
-    slice_memory_reading(slice_unit: "gunbc.slice" as NonEmptyStr, memory_current: slice_current_bytes(n: 87153995776), memory_high: MemoryLimitAbsent, memory_max: MemoryLimitAbsent, memory_swap_max: MemoryLimitAbsent, memory_events: CgroupMemoryEventsUnreadable { detail: "this snapshot predates the MemoryEvents read" }),
-    slice_memory_reading(slice_unit: "sessions.slice" as NonEmptyStr, memory_current: slice_current_bytes(n: 29314482176), memory_high: slice_limit_bytes(n: 120259084288), memory_max: slice_limit_bytes(n: 137438953472), memory_swap_max: MemoryLimitAbsent, memory_events: CgroupMemoryEventsUnreadable { detail: "this snapshot predates the MemoryEvents read" }),
-    slice_memory_reading(slice_unit: "user.slice" as NonEmptyStr, memory_current: slice_current_bytes(n: 175093350400), memory_high: MemoryLimitUnbounded, memory_max: MemoryLimitUnbounded, memory_swap_max: MemoryLimitAbsent, memory_events: CgroupMemoryEventsUnreadable { detail: "this snapshot predates the MemoryEvents read" }),
-    slice_memory_reading(slice_unit: "system-actions-runner.slice" as NonEmptyStr, memory_current: slice_current_bytes(n: 129190301696), memory_high: MemoryLimitAbsent, memory_max: MemoryLimitAbsent, memory_swap_max: MemoryLimitAbsent, memory_events: CgroupMemoryEventsUnreadable { detail: "this snapshot predates the MemoryEvents read" }),
+    slice_memory_reading(slice_unit: "gunbc.slice" as std.types.NonEmptyStr, memory_current: slice_current_bytes(n: 87153995776), memory_high: extdeps.systemd.MemoryLimitAbsent, memory_max: extdeps.systemd.MemoryLimitAbsent, memory_swap_max: extdeps.systemd.MemoryLimitAbsent, memory_events: extdeps.linux.cgroup_v2_memory.CgroupMemoryEventsUnreadable { detail: "this snapshot predates the MemoryEvents read" }),
+    slice_memory_reading(slice_unit: "sessions.slice" as std.types.NonEmptyStr, memory_current: slice_current_bytes(n: 29314482176), memory_high: slice_limit_bytes(n: 120259084288), memory_max: slice_limit_bytes(n: 137438953472), memory_swap_max: extdeps.systemd.MemoryLimitAbsent, memory_events: extdeps.linux.cgroup_v2_memory.CgroupMemoryEventsUnreadable { detail: "this snapshot predates the MemoryEvents read" }),
+    slice_memory_reading(slice_unit: "user.slice" as std.types.NonEmptyStr, memory_current: slice_current_bytes(n: 175093350400), memory_high: extdeps.systemd.MemoryLimitUnbounded, memory_max: extdeps.systemd.MemoryLimitUnbounded, memory_swap_max: extdeps.systemd.MemoryLimitAbsent, memory_events: extdeps.linux.cgroup_v2_memory.CgroupMemoryEventsUnreadable { detail: "this snapshot predates the MemoryEvents read" }),
+    slice_memory_reading(slice_unit: "system-actions-runner.slice" as std.types.NonEmptyStr, memory_current: slice_current_bytes(n: 129190301696), memory_high: extdeps.systemd.MemoryLimitAbsent, memory_max: extdeps.systemd.MemoryLimitAbsent, memory_swap_max: extdeps.systemd.MemoryLimitAbsent, memory_events: extdeps.linux.cgroup_v2_memory.CgroupMemoryEventsUnreadable { detail: "this snapshot predates the MemoryEvents read" }),
   ],
   standing: gunbc_srv1_sleek_owl_397_first_standing,
 }
 
-fn hermetic_envelope_standing() -> CitedFigureStanding {
-  TranscribedUncited { read_obligation: "hermetic host_memory_envelope_observe control" as NonEmptyStr }
+fn hermetic_envelope_standing() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.TranscribedUncited { read_obligation: "hermetic host_memory_envelope_observe control" as std.types.NonEmptyStr }
 }
 
-fn slice_limit_is_bytes(lim: SystemdCgroupMemoryLimit, n: Int) -> Bool {
+fn slice_limit_is_bytes(lim: extdeps.systemd.SystemdCgroupMemoryLimit, n: Int) -> Bool {
   match lim {
-    MemoryLimitBytes { bytes: b } => byte_size_count(b: b) == n
-    MemoryLimitUnbounded => false
-    MemoryLimitAbsent => false
+    extdeps.systemd.MemoryLimitBytes { bytes: b } => std.measure.byte_size_count(b: b) == n
+    extdeps.systemd.MemoryLimitUnbounded => false
+    extdeps.systemd.MemoryLimitAbsent => false
   }
 }
 
-fn slice_limit_is_unbounded(lim: SystemdCgroupMemoryLimit) -> Bool {
+fn slice_limit_is_unbounded(lim: extdeps.systemd.SystemdCgroupMemoryLimit) -> Bool {
   match lim {
-    MemoryLimitUnbounded => true
-    MemoryLimitBytes { bytes: _ } => false
-    MemoryLimitAbsent => false
+    extdeps.systemd.MemoryLimitUnbounded => true
+    extdeps.systemd.MemoryLimitBytes { bytes: _ } => false
+    extdeps.systemd.MemoryLimitAbsent => false
   }
 }

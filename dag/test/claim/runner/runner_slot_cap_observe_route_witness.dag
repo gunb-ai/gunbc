@@ -1,93 +1,38 @@
 module test.claim.runner.runner_slot_cap_observe_route_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.algebra { string_contains, list_head, skip }
-import std.measure { ByteSize, Second, byte_size, byte_size_count, second }
-import std.materialization_ladder { Frame, SharedStateFrame }
-import std.effect_grant { Read, Write, ServiceOpTree, NamespacePosition, ModeledRealization, LifecycleByConstruction, Grant, Envelope }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.operation_argv { InputTextList }
-import v2.std.operation_realization {
-  OperationRealization, OperationBinding, OperationStep, OperationObserved, OperationCall,
-  ShellObserved, DispatchRecord, virtual_clock_origin,
-}
-import v2.std.witness_evaluation {
-  WitnessEvaluationFrame, WitnessReturned, WitnessRefused, WitnessInterrupted,
-  evaluate_in_witness_frame, witness_diagnostic_rendered_reason,
-}
-import extdeps.transports.shell { ShellExchangeObservation, ShellProcessExited }
-import gunbc.host_command_model { ssh_session_exec_portable_words_operation }
-import gunbc.fleet.fleet_known_hosts_anchor { FleetSshExecutionContext }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_host_file_converge {
-  HostHasNoDeploySlot,
-  RunnerHostFileSubject, RunnerHostFileSubjectAdmitted, RunnerHostFileSubjectRefused,
-  runner_host_file_subject,
-  FleetHostPrivilegeStanding, AdministratorPrivilegeAvailable,
-  RunnerSlotPopulation, SlotPopulationObserved, RunnerSlotUnitResult, SlotTeardownEffective,
-  SlotReloadNotPending,
-  RunnerHostFileRun, FleetHostFileResult, FleetHostFilePlanned, FleetHostFileObservation,
-  HostFileIdentical, PathsRootOnly, HostFileLeaveInPlace,
-  HostFileNotAppliedObserveOnly, ManagerReloadNotOwed, ActuationAdmitted, ResidueAlreadyAbsent,
-  runner_host_file_run_succeeded, runner_host_file_run_text, runner_host_cap_files,
-  RunnerHostCapPhase, CapPhaseWithheld, CapPhaseNotOwed, CapPhaseObserved, CapPhaseRan,
-  runner_host_cap_phase_settled, runner_host_cap_phase_text,
-  run_runner_host_cap_phase,
-  FleetHostFilesObserveOnly, FleetHostFilesApply, FleetHostFileConvergeMode,
-}
-import gunbc.runner.runner_slot_cap_converge {
-  SlotCapStanding, SlotCapsAtDesired, SlotCapsStopped, SlotCapsNeedRestart,
-  SlotCapsReadingsDisagree, SlotCapsUnread, SlotCapUnitStanding,
-  slot_cap_show_properties, slot_cap_cgroup_files,
-}
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, RunnerSlotDesired }
-import gunbc.runner.runner_slot_allocation {
-  committed_slot_identities, CommittedPopulationDerived, CommittedPopulationWidthUnresolved,
-  gunbc_runner_slot_desired_for,
-}
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.runner.runner_unit { runner_slot_unit_name }
-import gunbc.runner.runner_slot_retirement { retirement_cgroup_unescaped_root }
-import extdeps.systemd.systemctl { systemctl_show_properties_argv }
-import extdeps.tools.grep { grep_nonempty_lines_in_tree_argv }
-import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point }
-import test.claim.typed_remote_file_write_fleet_ssh_fixture {
-  fleet_ssh_execution_context_hermetic_witness_fixture,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn witness_fleet_desired() -> RunnerSlotDesired { gunbc_runner_slot_desired() }
+fn witness_fleet_desired() -> gunbc.runner.runner_slot_desired.RunnerSlotDesired { gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired() }
 
-fn cap_slot_of_unit(unit: NonEmptyStr) -> RunnerSlotIdentity? {
-  let members = match committed_slot_identities(host: cap_host()) {
-    CommittedPopulationDerived { members: ms } => ms
-    CommittedPopulationWidthUnresolved { host: _, cause: _ } => []
+fn cap_slot_of_unit(unit: std.types.NonEmptyStr) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity? {
+  let members = match gunbc.runner.runner_slot_allocation.committed_slot_identities(host: cap_host()) {
+    gunbc.runner.runner_slot_allocation.CommittedPopulationDerived { members: ms } => ms
+    gunbc.runner.runner_slot_allocation.CommittedPopulationWidthUnresolved { host: _, cause: _ } => []
   }
-  first(filter(members, m => (runner_slot_unit_name(slot: m) as String) == (unit as String)))
+  first(filter(members, m => (gunbc.runner.runner_unit.runner_slot_unit_name(slot: m) as String) == (unit as String)))
 }
 
-fn cap_desired_of_unit(unit: NonEmptyStr) -> RunnerSlotDesired {
+fn cap_desired_of_unit(unit: std.types.NonEmptyStr) -> gunbc.runner.runner_slot_desired.RunnerSlotDesired {
   match cap_slot_of_unit(unit: unit) {
-    Present { value: s } => gunbc_runner_slot_desired_for(slot: s)
-    Absent => witness_fleet_desired()
+    std.optional.Present { value: s } => gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: s)
+    std.optional.Absent => witness_fleet_desired()
   }
 }
 
-fn desired_memory_text_of(unit: NonEmptyStr) -> String {
+fn desired_memory_text_of(unit: std.types.NonEmptyStr) -> String {
   let d = cap_desired_of_unit(unit: unit)
-  to_string(byte_size_count(b: d.memory_max))
+  to_string(std.measure.byte_size_count(b: d.memory_max))
 }
-fn desired_swap_text_of(unit: NonEmptyStr) -> String {
+fn desired_swap_text_of(unit: std.types.NonEmptyStr) -> String {
   let d = cap_desired_of_unit(unit: unit)
-  to_string(byte_size_count(b: d.memory_swap_max))
+  to_string(std.measure.byte_size_count(b: d.memory_swap_max))
 }
-fn desired_high_text_of(unit: NonEmptyStr) -> String {
+fn desired_high_text_of(unit: std.types.NonEmptyStr) -> String {
   let d = cap_desired_of_unit(unit: unit)
-  to_string(byte_size_count(b: d.memory_high))
+  to_string(std.measure.byte_size_count(b: d.memory_high))
 }
-fn desired_tasks_text_of(unit: NonEmptyStr) -> String {
+fn desired_tasks_text_of(unit: std.types.NonEmptyStr) -> String {
   let d = cap_desired_of_unit(unit: unit)
   to_string(d.tasks_max)
 }
@@ -95,68 +40,68 @@ fn desired_tasks_text_of(unit: NonEmptyStr) -> String {
 data pre_fix_memory_text: String = "8589934592"
 data pre_fix_swap_text: String = "4294967296"
 
-fn cap_host() -> HostIdentity { "srv1" as HostIdentity }
+fn cap_host() -> product.host_identity.HostIdentity { gunbc.fleet.fleet_host_identity.operator_host_srv1 }
 
-fn cap_subject() -> RunnerHostFileSubject? {
-  match runner_host_file_subject(host: cap_host()) {
-    RunnerHostFileSubjectAdmitted { subject: s } => Present { value: s }
-    RunnerHostFileSubjectRefused { cause: _ } => none
+fn cap_subject() -> gunbc.runner.runner_host_file_converge.RunnerHostFileSubject? {
+  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: cap_host()) {
+    gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: s } => std.optional.Present { value: s }
+    gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectRefused { cause: _ } => none
   }
 }
 
-fn cap_featured_unit() -> NonEmptyStr? {
+fn cap_featured_unit() -> std.types.NonEmptyStr? {
   match cap_subject() {
-    Absent => none
-    Present { value: s } => match s.desired_units.first() { Present { value: u } => Present { value: u } Absent => none }
+    std.optional.Absent => none
+    std.optional.Present { value: s } => match s.desired_units.first() { std.optional.Present { value: u } => std.optional.Present { value: u } std.optional.Absent => none }
   }
 }
 
-fn cap_privilege() -> FleetHostPrivilegeStanding { AdministratorPrivilegeAvailable }
+fn cap_privilege() -> gunbc.runner.runner_host_file_converge.FleetHostPrivilegeStanding { gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable }
 
-fn host_at_desired_legs() -> List<ScriptedCommand> {
+fn host_at_desired_legs() -> std.types.List<ScriptedCommand> {
   match cap_subject() {
-    Absent => []
-    Present { value: s } => flat_map(s.desired_units, u => [
+    std.optional.Absent => []
+    std.optional.Present { value: s } => flat_map(s.desired_units, u => [
       show_leg(unit: u, memory_max: desired_memory_text_of(unit: u), swap_max: desired_swap_text_of(unit: u), high: desired_high_text_of(unit: u), tasks: desired_tasks_text_of(unit: u), control_group: cap_cgroup(unit: u)),
       grep_leg(unit: u, control_group: cap_cgroup(unit: u), memory_max: desired_memory_text_of(unit: u), swap_max: desired_swap_text_of(unit: u)),
     ])
   }
 }
 
-fn cap_population() -> RunnerSlotPopulation {
+fn cap_population() -> gunbc.runner.runner_host_file_converge.RunnerSlotPopulation {
   match cap_featured_unit() {
-    Absent => SlotPopulationObserved { units: [] }
-    Present { value: u } => SlotPopulationObserved {
-      units: [RunnerSlotUnitResult { unit: u, standing: SlotTeardownEffective, reload: SlotReloadNotPending, reach: ReachesLiveCgroup }],
+    std.optional.Absent => gunbc.runner.runner_host_file_converge.SlotPopulationObserved { units: [] }
+    std.optional.Present { value: u } => gunbc.runner.runner_host_file_converge.SlotPopulationObserved {
+      units: [gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult { unit: u, standing: gunbc.runner.runner_host_file_converge.SlotTeardownEffective, reload: gunbc.runner.runner_host_file_converge.SlotReloadNotPending, reach: ReachesLiveCgroup }],
     }
   }
 }
 
-fn cap_context() -> FleetSshExecutionContext? {
-  fleet_ssh_execution_context_hermetic_witness_fixture()
+fn cap_context() -> gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext? {
+  test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture()
 }
 
 type ScriptedCommand {
   remote_command: String
-  answer: ShellExchangeObservation
+  answer: extdeps.transports.shell.ShellExchangeObservation
 }
 
 type CapRun
-  = CapRunReturned { phase: RunnerHostCapPhase, legs: List<String> }
+  = CapRunReturned { phase: gunbc.runner.runner_host_file_converge.RunnerHostCapPhase, legs: std.types.List<String> }
   | CapRunEnded { cause: String }
 
-fn cap_identity() -> NonEmptyStr { "cap-route-witness" as NonEmptyStr }
+fn cap_identity() -> std.types.NonEmptyStr { "cap-route-witness" as std.types.NonEmptyStr }
 
-fn shell_ok(stdout: String) -> ShellExchangeObservation {
-  ShellProcessExited { exit_code: 0, stdout: stdout, stderr: "" }
+fn shell_ok(stdout: String) -> extdeps.transports.shell.ShellExchangeObservation {
+  extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: stdout, stderr: "" }
 }
 
-fn shell_failed(exit_code: Int, stderr: String) -> ShellExchangeObservation {
-  ShellProcessExited { exit_code: exit_code, stdout: "", stderr: stderr }
+fn shell_failed(exit_code: Int, stderr: String) -> extdeps.transports.shell.ShellExchangeObservation {
+  extdeps.transports.shell.ShellProcessExited { exit_code: exit_code, stdout: "", stderr: stderr }
 }
 
 
-fn remote_side_of(items: List<String>) -> String {
+fn remote_side_of(items: std.types.List<String>) -> String {
   let tail = skip_past(items: items, marker: "--")
   match any(tail, t => true) {
     true => join(tail, " ")
@@ -164,29 +109,29 @@ fn remote_side_of(items: List<String>) -> String {
   }
 }
 
-fn skip_past(items: List<String>, marker: String) -> List<String> {
-  match list_head(xs: items) {
-    Absent => []
-    Present { value: h } => if h == marker { skip(xs: items, n: 1) } else { skip_past(items: skip(xs: items, n: 1), marker: marker) }
+fn skip_past(items: std.types.List<String>, marker: String) -> std.types.List<String> {
+  match std.algebra.list_head(xs: items) {
+    std.optional.Absent => []
+    std.optional.Present { value: h } => if h == marker { std.algebra.skip(xs: items, n: 1) } else { skip_past(items: std.algebra.skip(xs: items, n: 1), marker: marker) }
   }
 }
 
-fn remote_command_of(call: OperationCall) -> String {
+fn remote_command_of(call: v2.std.operation_realization.OperationCall) -> String {
   match first(filter(call.invocation.bindings, b => (b.name as String) == "client_args")) {
-    Absent => ""
-    Present { value: b } => match b.value {
-      InputTextList { items: i } => remote_side_of(items: i)
+    std.optional.Absent => ""
+    std.optional.Present { value: b } => match b.value {
+      std.operation_argv.InputTextList { items: i } => remote_side_of(items: i)
       _ => ""
     }
   }
 }
 
-fn show_command(unit: NonEmptyStr) -> String {
-  join(systemctl_show_properties_argv(units: [unit], properties: slot_cap_show_properties), " ")
+fn show_command(unit: std.types.NonEmptyStr) -> String {
+  join(extdeps.systemd.systemctl.systemctl_show_properties_argv(units: [unit], properties: gunbc.runner.runner_slot_cap_converge.slot_cap_show_properties), " ")
 }
 
 fn grep_command(control_group: String) -> String {
-  join(grep_nonempty_lines_in_tree_argv(file_names: slot_cap_cgroup_files, root: retirement_cgroup_unescaped_root(control_group: control_group) as NonEmptyStr), " ")
+  join(extdeps.tools.grep.grep_nonempty_lines_in_tree_argv(file_names: gunbc.runner.runner_slot_cap_converge.slot_cap_cgroup_files, root: gunbc.runner.runner_slot_retirement.retirement_cgroup_unescaped_root(control_group: control_group) as std.types.NonEmptyStr), " ")
 }
 
 fn show_block(memory_max: String, swap_max: String, high: String, tasks: String, control_group: String) -> String {
@@ -200,73 +145,73 @@ fn show_block(memory_max: String, swap_max: String, high: String, tasks: String,
 }
 
 fn grep_rows(control_group: String, memory_max: String, swap_max: String) -> String {
-  let base = join([cgroup_v2_mount_point as String, control_group], "")
+  let base = join([extdeps.linux.cgroup_v2.cgroup_v2_mount_point as String, control_group], "")
   join([
     join([base, "/memory.max:", memory_max], ""),
     join([base, "/memory.swap.max:", swap_max], ""),
   ], "\n")
 }
 
-fn show_leg(unit: NonEmptyStr, memory_max: String, swap_max: String, high: String, tasks: String, control_group: String) -> ScriptedCommand {
+fn show_leg(unit: std.types.NonEmptyStr, memory_max: String, swap_max: String, high: String, tasks: String, control_group: String) -> ScriptedCommand {
   ScriptedCommand { remote_command: show_command(unit: unit), answer: shell_ok(stdout: show_block(memory_max: memory_max, swap_max: swap_max, high: high, tasks: tasks, control_group: control_group)) }
 }
 
-fn grep_leg(unit: NonEmptyStr, control_group: String, memory_max: String, swap_max: String) -> ScriptedCommand {
+fn grep_leg(unit: std.types.NonEmptyStr, control_group: String, memory_max: String, swap_max: String) -> ScriptedCommand {
   ScriptedCommand { remote_command: grep_command(control_group: control_group), answer: shell_ok(stdout: grep_rows(control_group: control_group, memory_max: memory_max, swap_max: swap_max)) }
 }
 
-fn cap_cgroup(unit: NonEmptyStr) -> String {
+fn cap_cgroup(unit: std.types.NonEmptyStr) -> String {
   join(["/system.slice/", unit as String], "")
 }
 
-fn at_desired_legs(unit: NonEmptyStr, control_group: String) -> List<ScriptedCommand> {
+fn at_desired_legs(unit: std.types.NonEmptyStr, control_group: String) -> std.types.List<ScriptedCommand> {
   [
     show_leg(unit: unit, memory_max: desired_memory_text_of(unit: unit), swap_max: desired_swap_text_of(unit: unit), high: desired_high_text_of(unit: unit), tasks: desired_tasks_text_of(unit: unit), control_group: control_group),
     grep_leg(unit: unit, control_group: control_group, memory_max: desired_memory_text_of(unit: unit), swap_max: desired_swap_text_of(unit: unit)),
   ]
 }
 
-fn owed_legs(unit: NonEmptyStr, control_group: String) -> List<ScriptedCommand> {
+fn owed_legs(unit: std.types.NonEmptyStr, control_group: String) -> std.types.List<ScriptedCommand> {
   [
     show_leg(unit: unit, memory_max: desired_memory_text_of(unit: unit), swap_max: desired_swap_text_of(unit: unit), high: desired_high_text_of(unit: unit), tasks: desired_tasks_text_of(unit: unit), control_group: control_group),
     grep_leg(unit: unit, control_group: control_group, memory_max: pre_fix_memory_text, swap_max: pre_fix_swap_text),
   ]
 }
 
-fn drifted_legs(unit: NonEmptyStr, control_group: String) -> List<ScriptedCommand> {
+fn drifted_legs(unit: std.types.NonEmptyStr, control_group: String) -> std.types.List<ScriptedCommand> {
   [
     show_leg(unit: unit, memory_max: pre_fix_memory_text, swap_max: pre_fix_swap_text, high: "max", tasks: desired_tasks_text_of(unit: unit), control_group: control_group),
     grep_leg(unit: unit, control_group: control_group, memory_max: desired_memory_text_of(unit: unit), swap_max: desired_swap_text_of(unit: unit)),
   ]
 }
 
-fn cap_realization(legs: List<ScriptedCommand>) -> OperationRealization<Int> {
-  OperationRealization {
+fn cap_realization(legs: std.types.List<ScriptedCommand>) -> v2.std.operation_realization.OperationRealization<Int> {
+  v2.std.operation_realization.OperationRealization {
     identity: cap_identity(),
     initial: 0,
-    epoch: virtual_clock_origin(),
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
     bindings: [
-      OperationBinding {
-        at: ssh_session_exec_portable_words_operation,
+      v2.std.operation_realization.OperationBinding {
+        at: gunbc.host_command_model.ssh_session_exec_portable_words_operation,
         handler: fn(state, call) {
           let cmd = remote_command_of(call: call)
           match first(filter(legs, l => l.remote_command == cmd)) {
-            Present { value: m } =>
-              OperationObserved {
-                observation: ShellObserved { observation: m.answer },
+            std.optional.Present { value: m } =>
+              v2.std.operation_realization.OperationObserved {
+                observation: v2.std.operation_realization.ShellObserved { observation: m.answer },
                 state: state + 1,
-                elapsed: second(count: 1),
+                elapsed: std.measure.second(count: 1),
               }
-            Absent => OperationObserved {
-              observation: ShellObserved {
-                observation: ShellProcessExited {
+            std.optional.Absent => v2.std.operation_realization.OperationObserved {
+              observation: v2.std.operation_realization.ShellObserved {
+                observation: extdeps.transports.shell.ShellProcessExited {
                   exit_code: 255,
                   stdout: "",
                   stderr: "the cap-route scenario has no answer for this command",
                 },
               },
               state: state + 1,
-              elapsed: second(count: 1),
+              elapsed: std.measure.second(count: 1),
             }
           }
         },
@@ -276,45 +221,45 @@ fn cap_realization(legs: List<ScriptedCommand>) -> OperationRealization<Int> {
   }
 }
 
-fn cap_grant(verb: std.effect_grant.Verb) -> Grant {
-  Grant {
+fn cap_grant(verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
     verb: verb,
-    root: NamespacePosition { tree: ServiceOpTree { service: "ssh.Session" as NonEmptyStr }, path: [] },
-    binding: ModeledRealization { realization: cap_identity() as String },
-    lifecycle: LifecycleByConstruction,
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "ssh.Session" as std.types.NonEmptyStr }, path: [] },
+    binding: std.effect_grant.ModeledRealization { realization: cap_identity() as String },
+    lifecycle: std.effect_grant.LifecycleByConstruction,
   }
 }
 
-fn cap_frame(legs: List<ScriptedCommand>) -> WitnessEvaluationFrame<Int> {
-  WitnessEvaluationFrame {
-    envelope: Envelope {
-      frame: Frame { name: "cap-route" as NonEmptyStr, kind: SharedStateFrame }
-      grants: [cap_grant(verb: Read), cap_grant(verb: Write)]
+fn cap_frame(legs: std.types.List<ScriptedCommand>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<Int> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "cap-route" as std.types.NonEmptyStr, kind: std.materialization_ladder.SharedStateFrame }
+      grants: [cap_grant(verb: std.effect_grant.Read), cap_grant(verb: std.effect_grant.Write)]
     }
     rest_fixtures: []
-    realization: Present { value: cap_realization(legs: legs) }
+    realization: std.optional.Present { value: cap_realization(legs: legs) }
   }
 }
 
-fn legs_of_route(route: List<DispatchRecord>) -> List<String> {
+fn legs_of_route(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> {
   map(route, r => match first(filter(r.invocation.bindings, b => (b.name as String) == "client_args")) {
-    Present { value: b } => match b.value {
-      InputTextList { items: i } => remote_side_of(items: i)
+    std.optional.Present { value: b } => match b.value {
+      std.operation_argv.InputTextList { items: i } => remote_side_of(items: i)
       _ => ""
     }
-    Absent => ""
+    std.optional.Absent => ""
   })
 }
 
-fn cap_run(mode: FleetHostFileConvergeMode, legs: List<ScriptedCommand>) -> CapRun {
+fn cap_run(mode: gunbc.runner.runner_host_file_converge.FleetHostFileConvergeMode, legs: std.types.List<ScriptedCommand>) -> CapRun {
   match cap_subject() {
-    Absent => CapRunEnded { cause: "srv1 is not an admitted runner host subject" }
-    Present { value: subject } => match cap_context() {
-      Absent => CapRunEnded { cause: "the fleet witness context could not be sealed" }
-      Present { value: context } => match evaluate_in_witness_frame(
+    std.optional.Absent => CapRunEnded { cause: "srv1 is not an admitted runner host subject" }
+    std.optional.Present { value: subject } => match cap_context() {
+      std.optional.Absent => CapRunEnded { cause: "the fleet witness context could not be sealed" }
+      std.optional.Present { value: context } => match v2.std.witness_evaluation.evaluate_in_witness_frame(
         frame: cap_frame(legs: legs),
         subject: fn(_scope) {
-          run_runner_host_cap_phase(
+          gunbc.runner.runner_host_file_converge.run_runner_host_cap_phase(
             subject: subject,
             context: context,
             mode: mode,
@@ -324,37 +269,37 @@ fn cap_run(mode: FleetHostFileConvergeMode, legs: List<ScriptedCommand>) -> CapR
           )
         },
       ) {
-        WitnessReturned { value: v, route: route, state: _ } => CapRunReturned { phase: v, legs: legs_of_route(route: route) }
-        WitnessRefused { diagnostic: d, route: _, state: _ } => CapRunEnded { cause: witness_diagnostic_rendered_reason(diagnostic: d) }
-        WitnessInterrupted { at: _, route: _, state: _, now: _ } => CapRunEnded { cause: "the cap-route worker was interrupted" }
+        v2.std.witness_evaluation.WitnessReturned { value: v, route: route, state: _ } => CapRunReturned { phase: v, legs: legs_of_route(route: route) }
+        v2.std.witness_evaluation.WitnessRefused { diagnostic: d, route: _, state: _ } => CapRunEnded { cause: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: d) }
+        v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => CapRunEnded { cause: "the cap-route worker was interrupted" }
       }
     }
   }
 }
 
-fn observe(legs: List<ScriptedCommand>) -> CapRun { cap_run(mode: FleetHostFilesObserveOnly, legs: legs) }
-fn apply_mode(legs: List<ScriptedCommand>) -> CapRun { cap_run(mode: FleetHostFilesApply, legs: legs) }
+fn observe(legs: std.types.List<ScriptedCommand>) -> CapRun { cap_run(mode: gunbc.runner.runner_host_file_converge.FleetHostFilesObserveOnly, legs: legs) }
+fn apply_mode(legs: std.types.List<ScriptedCommand>) -> CapRun { cap_run(mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, legs: legs) }
 
-fn phase_of(r: CapRun) -> RunnerHostCapPhase {
+fn phase_of(r: CapRun) -> gunbc.runner.runner_host_file_converge.RunnerHostCapPhase {
   match r {
     CapRunReturned { phase: p, legs: _ } => p
-    CapRunEnded { cause: _ } => CapPhaseWithheld { cause: "cap-route witness ended without a verdict" }
+    CapRunEnded { cause: _ } => gunbc.runner.runner_host_file_converge.CapPhaseWithheld { cause: "cap-route witness ended without a verdict" }
   }
 }
 
-fn legs_of(r: CapRun) -> List<String> {
+fn legs_of(r: CapRun) -> std.types.List<String> {
   match r {
     CapRunReturned { phase: _, legs: l } => l
     CapRunEnded { cause: _ } => []
   }
 }
 
-fn standing_of(r: CapRun, unit: NonEmptyStr) -> SlotCapStanding? {
+fn standing_of(r: CapRun, unit: std.types.NonEmptyStr) -> gunbc.runner.runner_slot_cap_converge.SlotCapStanding? {
   match phase_of(r: r) {
-    CapPhaseObserved { readings: rs } =>
+    gunbc.runner.runner_host_file_converge.CapPhaseObserved { readings: rs } =>
       match first(filter(rs, x => (x.unit as String) == (unit as String))) {
-        Present { value: u } => Present { value: u.standing }
-        Absent => none
+        std.optional.Present { value: u } => std.optional.Present { value: u.standing }
+        std.optional.Absent => none
       }
     _ => none
   }
@@ -363,34 +308,34 @@ fn standing_of(r: CapRun, unit: NonEmptyStr) -> SlotCapStanding? {
 fn is_show_leg(c: String) -> Bool { starts_with(s: c, prefix: "systemctl show ") }
 fn is_grep_leg(c: String) -> Bool { starts_with(s: c, prefix: "grep -r -H -E . ") }
 
-fn has_leg_containing(legs: List<String>, needle: String) -> Bool {
-  any(legs, c => string_contains(s: c, pattern: needle))
+fn has_leg_containing(legs: std.types.List<String>, needle: String) -> Bool {
+  any(legs, c => std.algebra.string_contains(s: c, pattern: needle))
 }
 
-fn every_leg_is_a_read(legs: List<String>) -> Bool {
+fn every_leg_is_a_read(legs: std.types.List<String>) -> Bool {
   all(legs, c => is_show_leg(c: c) || is_grep_leg(c: c))
 }
 
 test fn the_featured_unit_is_supplied_at_its_own_per_slot_desired() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let fleet = witness_fleet_desired()
       match cap_subject() {
-        Absent => false
-        Present { value: s } => all(s.desired_units, u => match cap_slot_of_unit(unit: u) {
-          Absent => false
-          Present { value: _ } => true
+        std.optional.Absent => false
+        std.optional.Present { value: s } => all(s.desired_units, u => match cap_slot_of_unit(unit: u) {
+          std.optional.Absent => false
+          std.optional.Present { value: _ } => true
         })
       }
         && match cap_slot_of_unit(unit: unit) {
-             Absent => false
-             Present { value: sl } =>
-               desired_memory_text_of(unit: unit) == to_string(byte_size_count(b: gunbc_runner_slot_desired_for(slot: sl).memory_max))
-                 && desired_swap_text_of(unit: unit) == to_string(byte_size_count(b: gunbc_runner_slot_desired_for(slot: sl).memory_swap_max))
-                 && desired_high_text_of(unit: unit) == to_string(byte_size_count(b: gunbc_runner_slot_desired_for(slot: sl).memory_high))
-                 && desired_tasks_text_of(unit: unit) == to_string(gunbc_runner_slot_desired_for(slot: sl).tasks_max)
-                 && desired_memory_text_of(unit: unit) != to_string(byte_size_count(b: fleet.memory_max))
+             std.optional.Absent => false
+             std.optional.Present { value: sl } =>
+               desired_memory_text_of(unit: unit) == to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: sl).memory_max))
+                 && desired_swap_text_of(unit: unit) == to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: sl).memory_swap_max))
+                 && desired_high_text_of(unit: unit) == to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: sl).memory_high))
+                 && desired_tasks_text_of(unit: unit) == to_string(gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: sl).tasks_max)
+                 && desired_memory_text_of(unit: unit) != to_string(std.measure.byte_size_count(b: fleet.memory_max))
            }
     }
   }
@@ -398,16 +343,16 @@ test fn the_featured_unit_is_supplied_at_its_own_per_slot_desired() -> Bool {
 
 test fn observe_mode_reads_the_cgroup_files_and_reports_at_desired() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let cg = cap_cgroup(unit: unit)
       let run = observe(legs: at_desired_legs(unit: unit, control_group: cg))
       match standing_of(r: run, unit: unit) {
-        Present { value: s } =>
-          s == SlotCapsAtDesired
+        std.optional.Present { value: s } =>
+          s == gunbc.runner.runner_slot_cap_converge.SlotCapsAtDesired
             && has_leg_containing(legs: legs_of(r: run), needle: show_command(unit: unit))
             && has_leg_containing(legs: legs_of(r: run), needle: grep_command(control_group: cg))
-        Absent => false
+        std.optional.Absent => false
       }
     }
   }
@@ -415,29 +360,29 @@ test fn observe_mode_reads_the_cgroup_files_and_reports_at_desired() -> Bool {
 
 test fn observe_mode_receipt_names_the_slot_and_the_desired_cap() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let cg = cap_cgroup(unit: unit)
-      let text = runner_host_cap_phase_text(phase: phase_of(r: observe(legs: owed_legs(unit: unit, control_group: cg))))
-      string_contains(s: text, pattern: unit as String)
-        && string_contains(s: text, pattern: "OBSERVED-OWED")
-        && string_contains(s: text, pattern: desired_memory_text_of(unit: unit))
+      let text = gunbc.runner.runner_host_file_converge.runner_host_cap_phase_text(phase: phase_of(r: observe(legs: owed_legs(unit: unit, control_group: cg))))
+      std.algebra.string_contains(s: text, pattern: unit as String)
+        && std.algebra.string_contains(s: text, pattern: "OBSERVED-OWED")
+        && std.algebra.string_contains(s: text, pattern: desired_memory_text_of(unit: unit))
     }
   }
 }
 
 test fn observe_mode_yields_owed_from_real_show_and_cgroup_text() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let cg = cap_cgroup(unit: unit)
       let run = observe(legs: owed_legs(unit: unit, control_group: cg))
       match standing_of(r: run, unit: unit) {
-        Present { value: s } => match s {
-          SlotCapsNeedRestart { detail: _ } => true
+        std.optional.Present { value: s } => match s {
+          gunbc.runner.runner_slot_cap_converge.SlotCapsNeedRestart { detail: _ } => true
           _ => false
         }
-        Absent => false
+        std.optional.Absent => false
       }
     }
   }
@@ -445,16 +390,16 @@ test fn observe_mode_yields_owed_from_real_show_and_cgroup_text() -> Bool {
 
 test fn observe_mode_yields_drifted_when_the_unit_and_the_cgroup_disagree() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let cg = cap_cgroup(unit: unit)
       let run = observe(legs: drifted_legs(unit: unit, control_group: cg))
       match standing_of(r: run, unit: unit) {
-        Present { value: s } => match s {
-          SlotCapsReadingsDisagree { detail: _ } => true
+        std.optional.Present { value: s } => match s {
+          gunbc.runner.runner_slot_cap_converge.SlotCapsReadingsDisagree { detail: _ } => true
           _ => false
         }
-        Absent => false
+        std.optional.Absent => false
       }
     }
   }
@@ -462,21 +407,21 @@ test fn observe_mode_yields_drifted_when_the_unit_and_the_cgroup_disagree() -> B
 
 test fn observe_mode_yields_unreadable_when_the_cgroup_files_are_missing() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let cg = cap_cgroup(unit: unit)
       let run = observe(legs: [
         show_leg(unit: unit, memory_max: desired_memory_text_of(unit: unit), swap_max: desired_swap_text_of(unit: unit), high: desired_high_text_of(unit: unit), tasks: desired_tasks_text_of(unit: unit), control_group: cg),
         ScriptedCommand { remote_command: grep_command(control_group: cg), answer: shell_failed(exit_code: 2, stderr: "grep: /sys/fs/cgroup/system.slice/actions-runner@srv1-1.service: No such file or directory\n") },
       ])
       match standing_of(r: run, unit: unit) {
-        Present { value: s } => match s {
-          SlotCapsUnread { cause: c } =>
-            (string_contains(s: c, pattern: "cgroup grep exit=2") || string_contains(s: c, pattern: "No such file or directory"))
-              && !string_contains(s: c, pattern: "cap-route scenario has no answer")
+        std.optional.Present { value: s } => match s {
+          gunbc.runner.runner_slot_cap_converge.SlotCapsUnread { cause: c } =>
+            (std.algebra.string_contains(s: c, pattern: "cgroup grep exit=2") || std.algebra.string_contains(s: c, pattern: "No such file or directory"))
+              && !std.algebra.string_contains(s: c, pattern: "cap-route scenario has no answer")
           _ => false
         }
-        Absent => false
+        std.optional.Absent => false
       }
     }
   }
@@ -484,19 +429,19 @@ test fn observe_mode_yields_unreadable_when_the_cgroup_files_are_missing() -> Bo
 
 test fn observe_mode_yields_unreadable_when_the_cgroup_value_is_malformed() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let cg = cap_cgroup(unit: unit)
       let run = observe(legs: [
         show_leg(unit: unit, memory_max: desired_memory_text_of(unit: unit), swap_max: desired_swap_text_of(unit: unit), high: desired_high_text_of(unit: unit), tasks: desired_tasks_text_of(unit: unit), control_group: cg),
         grep_leg(unit: unit, control_group: cg, memory_max: "not-a-byte-count", swap_max: desired_swap_text_of(unit: unit)),
       ])
       match standing_of(r: run, unit: unit) {
-        Present { value: s } => match s {
-          SlotCapsUnread { cause: c } => string_contains(s: c, pattern: "not-a-byte-count")
+        std.optional.Present { value: s } => match s {
+          gunbc.runner.runner_slot_cap_converge.SlotCapsUnread { cause: c } => std.algebra.string_contains(s: c, pattern: "not-a-byte-count")
           _ => false
         }
-        Absent => false
+        std.optional.Absent => false
       }
     }
   }
@@ -504,16 +449,16 @@ test fn observe_mode_yields_unreadable_when_the_cgroup_value_is_malformed() -> B
 
 test fn observe_mode_answers_an_unplanned_command_with_the_refusal() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let run = observe(legs: [])
       has_leg_containing(legs: legs_of(r: run), needle: show_command(unit: unit))
         && match standing_of(r: run, unit: unit) {
-             Present { value: s } => match s {
-               SlotCapsUnread { cause: c } => string_contains(s: c, pattern: "cap-route scenario has no answer")
+             std.optional.Present { value: s } => match s {
+               gunbc.runner.runner_slot_cap_converge.SlotCapsUnread { cause: c } => std.algebra.string_contains(s: c, pattern: "cap-route scenario has no answer")
                _ => false
              }
-             Absent => false
+             std.optional.Absent => false
            }
     }
   }
@@ -521,8 +466,8 @@ test fn observe_mode_answers_an_unplanned_command_with_the_refusal() -> Bool {
 
 test fn a_drifted_expected_argv_reds_the_missing_file_control() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let cg = cap_cgroup(unit: unit)
       let drifted_grep_key = concat(grep_command(control_group: cg), " --drifted")
       let run = observe(legs: [
@@ -530,13 +475,13 @@ test fn a_drifted_expected_argv_reds_the_missing_file_control() -> Bool {
         ScriptedCommand { remote_command: drifted_grep_key, answer: shell_failed(exit_code: 2, stderr: "grep: /sys/fs/cgroup: No such file or directory\n") },
       ])
       match standing_of(r: run, unit: unit) {
-        Present { value: s } => match s {
-          SlotCapsUnread { cause: c } =>
-            string_contains(s: c, pattern: "cap-route scenario has no answer")
-              && !string_contains(s: c, pattern: "No such file or directory")
+        std.optional.Present { value: s } => match s {
+          gunbc.runner.runner_slot_cap_converge.SlotCapsUnread { cause: c } =>
+            std.algebra.string_contains(s: c, pattern: "cap-route scenario has no answer")
+              && !std.algebra.string_contains(s: c, pattern: "No such file or directory")
           _ => false
         }
-        Absent => false
+        std.optional.Absent => false
       }
     }
   }
@@ -544,17 +489,17 @@ test fn a_drifted_expected_argv_reds_the_missing_file_control() -> Bool {
 
 test fn observe_mode_fires_no_cgroup_leg_for_a_stopped_slot() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let cg = cap_cgroup(unit: unit)
       let run = observe(legs: [
         show_leg(unit: unit, memory_max: desired_memory_text_of(unit: unit), swap_max: desired_swap_text_of(unit: unit), high: desired_high_text_of(unit: unit), tasks: desired_tasks_text_of(unit: unit), control_group: ""),
       ])
       match standing_of(r: run, unit: unit) {
-        Present { value: s } =>
-          s == SlotCapsStopped
+        std.optional.Present { value: s } =>
+          s == gunbc.runner.runner_slot_cap_converge.SlotCapsStopped
             && !has_leg_containing(legs: legs_of(r: run), needle: grep_command(control_group: cg))
-        Absent => false
+        std.optional.Absent => false
       }
     }
   }
@@ -562,8 +507,8 @@ test fn observe_mode_fires_no_cgroup_leg_for_a_stopped_slot() -> Bool {
 
 test fn observe_issues_read_legs_only() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let cg = cap_cgroup(unit: unit)
       let obs_legs = legs_of(r: observe(legs: at_desired_legs(unit: unit, control_group: cg)))
       every_leg_is_a_read(legs: obs_legs)
@@ -574,13 +519,13 @@ test fn observe_issues_read_legs_only() -> Bool {
 
 test fn observe_and_apply_reach_different_arms_through_one_route() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let cg = cap_cgroup(unit: unit)
       let legs = at_desired_legs(unit: unit, control_group: cg)
       match phase_of(r: observe(legs: legs)) {
-        CapPhaseObserved { readings: rs } => !is_empty(rs) && match phase_of(r: apply_mode(legs: legs)) {
-          CapPhaseWithheld { cause: _ } => true
+        gunbc.runner.runner_host_file_converge.CapPhaseObserved { readings: rs } => !is_empty(rs) && match phase_of(r: apply_mode(legs: legs)) {
+          gunbc.runner.runner_host_file_converge.CapPhaseWithheld { cause: _ } => true
           _ => false
         }
         _ => false
@@ -591,56 +536,56 @@ test fn observe_and_apply_reach_different_arms_through_one_route() -> Bool {
 
 test fn observe_never_answers_the_bare_not_owed_and_withheld_never_settles() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let cg = cap_cgroup(unit: unit)
       let owed_phase = phase_of(r: observe(legs: owed_legs(unit: unit, control_group: cg)))
-      owed_phase != CapPhaseNotOwed
-        && runner_host_cap_phase_settled(phase: phase_of(r: observe(legs: host_at_desired_legs())))
-        && !runner_host_cap_phase_settled(phase: CapPhaseWithheld { cause: "x" })
+      owed_phase != gunbc.runner.runner_host_file_converge.CapPhaseNotOwed
+        && gunbc.runner.runner_host_file_converge.runner_host_cap_phase_settled(phase: phase_of(r: observe(legs: host_at_desired_legs())))
+        && !gunbc.runner.runner_host_file_converge.runner_host_cap_phase_settled(phase: gunbc.runner.runner_host_file_converge.CapPhaseWithheld { cause: "x" })
     }
   }
 }
 
 test fn owed_and_drifted_render_distinct_words() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let cg = cap_cgroup(unit: unit)
-      let owed_text = runner_host_cap_phase_text(phase: phase_of(r: observe(legs: owed_legs(unit: unit, control_group: cg))))
-      let drifted_text = runner_host_cap_phase_text(phase: phase_of(r: observe(legs: drifted_legs(unit: unit, control_group: cg))))
-      string_contains(s: owed_text, pattern: "OBSERVED-OWED")
-        && string_contains(s: drifted_text, pattern: "OBSERVED-DISAGREE")
+      let owed_text = gunbc.runner.runner_host_file_converge.runner_host_cap_phase_text(phase: phase_of(r: observe(legs: owed_legs(unit: unit, control_group: cg))))
+      let drifted_text = gunbc.runner.runner_host_file_converge.runner_host_cap_phase_text(phase: phase_of(r: observe(legs: drifted_legs(unit: unit, control_group: cg))))
+      std.algebra.string_contains(s: owed_text, pattern: "OBSERVED-OWED")
+        && std.algebra.string_contains(s: drifted_text, pattern: "OBSERVED-DISAGREE")
         && owed_text != drifted_text
     }
   }
 }
 
-fn observe_run_of(phase: RunnerHostCapPhase) -> RunnerHostFileRun? {
+fn observe_run_of(phase: gunbc.runner.runner_host_file_converge.RunnerHostCapPhase) -> gunbc.runner.runner_host_file_converge.RunnerHostFileRun? {
   match cap_subject() {
-    Absent => none
-    Present { value: subject } => Present {
-      value: RunnerHostFileRun {
+    std.optional.Absent => none
+    std.optional.Present { value: subject } => std.optional.Present {
+      value: gunbc.runner.runner_host_file_converge.RunnerHostFileRun {
         subject: subject,
-        mode: FleetHostFilesObserveOnly,
-        privilege: AdministratorPrivilegeAvailable,
-        results: map(runner_host_cap_files(host: subject.host), f => FleetHostFileResult {
-          planned: FleetHostFilePlanned {
+        mode: gunbc.runner.runner_host_file_converge.FleetHostFilesObserveOnly,
+        privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable,
+        results: map(gunbc.runner.runner_host_file_converge.runner_host_cap_files(host: subject.host), f => gunbc.runner.runner_host_file_converge.FleetHostFileResult {
+          planned: gunbc.runner.runner_host_file_converge.FleetHostFilePlanned {
             file: f,
-            observation: FleetHostFileObservation { content: HostFileIdentical, file_metadata: PathsRootOnly, ancestors: PathsRootOnly, absent_ancestors: [] },
-            action: HostFileLeaveInPlace,
+            observation: gunbc.runner.runner_host_file_converge.FleetHostFileObservation { content: gunbc.runner.runner_host_file_converge.HostFileIdentical, file_metadata: gunbc.runner.runner_host_file_converge.PathsRootOnly, ancestors: gunbc.runner.runner_host_file_converge.PathsRootOnly, absent_ancestors: [] },
+            action: gunbc.runner.runner_host_file_converge.HostFileLeaveInPlace,
           },
-          outcome: HostFileNotAppliedObserveOnly,
+          outcome: gunbc.runner.runner_host_file_converge.HostFileNotAppliedObserveOnly,
         }),
         withheld: [],
-        pre_actuation_reload: ManagerReloadNotOwed,
-        actuation_admission: ActuationAdmitted,
+        pre_actuation_reload: gunbc.runner.runner_host_file_converge.ManagerReloadNotOwed,
+        actuation_admission: gunbc.runner.runner_host_file_converge.ActuationAdmitted,
         actuations: [],
-        residue: ResidueAlreadyAbsent,
-        reload: ManagerReloadNotOwed,
+        residue: gunbc.runner.runner_host_file_converge.ResidueAlreadyAbsent,
+        reload: gunbc.runner.runner_host_file_converge.ManagerReloadNotOwed,
         slots: cap_population(),
         cap_phase: phase,
-        deploy_account: HostHasNoDeploySlot,
+        deploy_account: gunbc.runner.runner_host_file_converge.HostHasNoDeploySlot,
         spec_accounts: [],
         slot_trees: [],
         superseded: [],
@@ -650,28 +595,28 @@ fn observe_run_of(phase: RunnerHostCapPhase) -> RunnerHostFileRun? {
   }
 }
 
-fn observe_run_succeeded(phase: RunnerHostCapPhase) -> Bool {
+fn observe_run_succeeded(phase: gunbc.runner.runner_host_file_converge.RunnerHostCapPhase) -> Bool {
   match observe_run_of(phase: phase) {
-    Absent => false
-    Present { value: r } => runner_host_file_run_succeeded(run: r)
+    std.optional.Absent => false
+    std.optional.Present { value: r } => gunbc.runner.runner_host_file_converge.runner_host_file_run_succeeded(run: r)
   }
 }
 
-fn observe_run_text(phase: RunnerHostCapPhase) -> String {
+fn observe_run_text(phase: gunbc.runner.runner_host_file_converge.RunnerHostCapPhase) -> String {
   match observe_run_of(phase: phase) {
-    Absent => ""
-    Present { value: r } => runner_host_file_run_text(run: r)
+    std.optional.Absent => ""
+    std.optional.Present { value: r } => gunbc.runner.runner_host_file_converge.runner_host_file_run_text(run: r)
   }
 }
 
-fn observed_cap_phase(legs: List<ScriptedCommand>) -> RunnerHostCapPhase {
+fn observed_cap_phase(legs: std.types.List<ScriptedCommand>) -> gunbc.runner.runner_host_file_converge.RunnerHostCapPhase {
   phase_of(r: observe(legs: legs))
 }
 
-fn host_legs_varying_featured(featured: NonEmptyStr, featured_grep_answer: ShellExchangeObservation) -> List<ScriptedCommand> {
+fn host_legs_varying_featured(featured: std.types.NonEmptyStr, featured_grep_answer: extdeps.transports.shell.ShellExchangeObservation) -> std.types.List<ScriptedCommand> {
   match cap_subject() {
-    Absent => []
-    Present { value: s } => flat_map(s.desired_units, u =>
+    std.optional.Absent => []
+    std.optional.Present { value: s } => flat_map(s.desired_units, u =>
       if (u as String) == (featured as String) {
         [
           show_leg(unit: u, memory_max: desired_memory_text_of(unit: u), swap_max: desired_swap_text_of(unit: u), high: desired_high_text_of(unit: u), tasks: desired_tasks_text_of(unit: u), control_group: cap_cgroup(unit: u)),
@@ -686,10 +631,10 @@ fn host_legs_varying_featured(featured: NonEmptyStr, featured_grep_answer: Shell
   }
 }
 
-fn host_legs_featuring(featured: NonEmptyStr, memory_max: String, swap_max: String) -> List<ScriptedCommand> {
+fn host_legs_featuring(featured: std.types.NonEmptyStr, memory_max: String, swap_max: String) -> std.types.List<ScriptedCommand> {
   match cap_subject() {
-    Absent => []
-    Present { value: s } => flat_map(s.desired_units, u =>
+    std.optional.Absent => []
+    std.optional.Present { value: s } => flat_map(s.desired_units, u =>
       if (u as String) == (featured as String) {
         [
           show_leg(unit: u, memory_max: desired_memory_text_of(unit: u), swap_max: desired_swap_text_of(unit: u), high: desired_high_text_of(unit: u), tasks: desired_tasks_text_of(unit: u), control_group: cap_cgroup(unit: u)),
@@ -704,10 +649,10 @@ fn host_legs_featuring(featured: NonEmptyStr, memory_max: String, swap_max: Stri
   }
 }
 
-fn host_drifted_legs(featured: NonEmptyStr) -> List<ScriptedCommand> {
+fn host_drifted_legs(featured: std.types.NonEmptyStr) -> std.types.List<ScriptedCommand> {
   match cap_subject() {
-    Absent => []
-    Present { value: s } => flat_map(s.desired_units, u =>
+    std.optional.Absent => []
+    std.optional.Present { value: s } => flat_map(s.desired_units, u =>
       if (u as String) == (featured as String) {
         [
           show_leg(unit: u, memory_max: pre_fix_memory_text, swap_max: pre_fix_swap_text, high: "max", tasks: desired_tasks_text_of(unit: u), control_group: cap_cgroup(unit: u)),
@@ -724,52 +669,52 @@ fn host_drifted_legs(featured: NonEmptyStr) -> List<ScriptedCommand> {
 
 test fn a_fully_read_observe_run_succeeds_and_the_receipt_agrees() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let phase = observed_cap_phase(legs: host_at_desired_legs())
       observe_run_succeeded(phase: phase)
-        && string_contains(s: observe_run_text(phase: phase), pattern: "terminal=succeeded")
+        && std.algebra.string_contains(s: observe_run_text(phase: phase), pattern: "terminal=succeeded")
     }
   }
 }
 
 test fn a_missing_cgroup_file_refuses_the_observe_run_with_its_own_cause() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let phase = observed_cap_phase(legs: host_legs_varying_featured(
         featured: unit,
         featured_grep_answer: shell_failed(exit_code: 2, stderr: "grep: /sys/fs/cgroup/system.slice/actions-runner@srv1-1.service: No such file or directory\n"),
       ))
       let text = observe_run_text(phase: phase)
       observe_run_succeeded(phase: phase) == false
-        && string_contains(s: text, pattern: "terminal=REFUSED")
-        && string_contains(s: text, pattern: "OBSERVED-UNREAD")
-        && string_contains(s: text, pattern: "No such file or directory")
-        && !string_contains(s: text, pattern: "cap-route scenario has no answer")
+        && std.algebra.string_contains(s: text, pattern: "terminal=REFUSED")
+        && std.algebra.string_contains(s: text, pattern: "OBSERVED-UNREAD")
+        && std.algebra.string_contains(s: text, pattern: "No such file or directory")
+        && !std.algebra.string_contains(s: text, pattern: "cap-route scenario has no answer")
     }
   }
 }
 
 test fn a_malformed_memory_max_refuses_the_observe_run_with_its_own_cause() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       let phase = observed_cap_phase(legs: host_legs_featuring(featured: unit, memory_max: "not-a-byte-count", swap_max: desired_swap_text_of(unit: unit)))
       let text = observe_run_text(phase: phase)
       observe_run_succeeded(phase: phase) == false
-        && string_contains(s: text, pattern: "terminal=REFUSED")
-        && string_contains(s: text, pattern: "OBSERVED-UNREAD")
-        && string_contains(s: text, pattern: "not-a-byte-count")
-        && !string_contains(s: text, pattern: "cap-route scenario has no answer")
+        && std.algebra.string_contains(s: text, pattern: "terminal=REFUSED")
+        && std.algebra.string_contains(s: text, pattern: "OBSERVED-UNREAD")
+        && std.algebra.string_contains(s: text, pattern: "not-a-byte-count")
+        && !std.algebra.string_contains(s: text, pattern: "cap-route scenario has no answer")
     }
   }
 }
 
 test fn a_fully_read_owed_or_drifted_observe_run_succeeds() -> Bool {
   match cap_featured_unit() {
-    Absent => false
-    Present { value: unit } => {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } => {
       observe_run_succeeded(phase: observed_cap_phase(legs: host_legs_featuring(featured: unit, memory_max: pre_fix_memory_text, swap_max: pre_fix_swap_text)))
         && observe_run_succeeded(phase: observed_cap_phase(legs: host_drifted_legs(featured: unit)))
     }
@@ -777,23 +722,23 @@ test fn a_fully_read_owed_or_drifted_observe_run_succeeds() -> Bool {
 }
 
 test fn a_withheld_cap_phase_refuses_the_observe_run_with_its_own_cause() -> Bool {
-  let phase = CapPhaseWithheld { cause: "fixture: the slot population could not be read" as NonEmptyStr }
+  let phase = gunbc.runner.runner_host_file_converge.CapPhaseWithheld { cause: "fixture: the slot population could not be read" as std.types.NonEmptyStr }
   let text = observe_run_text(phase: phase)
   observe_run_succeeded(phase: phase) == false
-    && string_contains(s: text, pattern: "terminal=REFUSED")
-    && string_contains(s: text, pattern: "fixture: the slot population could not be read")
-    && !string_contains(s: text, pattern: "cap-route scenario has no answer")
+    && std.algebra.string_contains(s: text, pattern: "terminal=REFUSED")
+    && std.algebra.string_contains(s: text, pattern: "fixture: the slot population could not be read")
+    && !std.algebra.string_contains(s: text, pattern: "cap-route scenario has no answer")
 }
 
 test fn a_hand_fabricated_not_owed_phase_refuses_the_observe_run() -> Bool {
-  observe_run_succeeded(phase: CapPhaseNotOwed) == false
-    && string_contains(s: observe_run_text(phase: CapPhaseNotOwed), pattern: "terminal=REFUSED")
+  observe_run_succeeded(phase: gunbc.runner.runner_host_file_converge.CapPhaseNotOwed) == false
+    && std.algebra.string_contains(s: observe_run_text(phase: gunbc.runner.runner_host_file_converge.CapPhaseNotOwed), pattern: "terminal=REFUSED")
 }
 
 test fn an_empty_observed_phase_refuses_the_observe_run() -> Bool {
-  observe_run_succeeded(phase: CapPhaseObserved { readings: [] }) == false
+  observe_run_succeeded(phase: gunbc.runner.runner_host_file_converge.CapPhaseObserved { readings: [] }) == false
 }
 
 test fn an_apply_phase_on_an_observe_record_refuses() -> Bool {
-  observe_run_succeeded(phase: CapPhaseRan { files: [], reload: ManagerReloadNotOwed, slots: [], certified: [] }) == false
+  observe_run_succeeded(phase: gunbc.runner.runner_host_file_converge.CapPhaseRan { files: [], reload: gunbc.runner.runner_host_file_converge.ManagerReloadNotOwed, slots: [], certified: [] }) == false
 }

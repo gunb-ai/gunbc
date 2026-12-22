@@ -1,9 +1,7 @@
 module list_key_evidence_suffix_walk
 
-import std.integer { Int }
-import std.types { List }
 
-fn suffix_walk(xs: List<Int>, acc: List<Int>) -> Int {
+fn suffix_walk(xs: std.types.List<Int>, acc: std.types.List<Int>) -> Int {
   match xs {
     std.algebra.Empty => std.algebra.length(xs: acc)
     std.algebra.Cons { head: h, tail: fewer } =>
@@ -15,35 +13,43 @@ fn suffix_walk(xs: List<Int>, acc: List<Int>) -> Int {
   }
 }
 
-fn suffix_sum(xs: List<Int>) -> Int {
+fn suffix_sum(xs: std.types.List<Int>) -> Int {
   list_key_evidence_suffix_walk.suffix_walk(xs: xs, acc: [])
 }
 
-fn suffix_sum_twice(xs: List<Int>) -> Int {
+fn suffix_sum_twice(xs: std.types.List<Int>) -> Int {
   let a = list_key_evidence_suffix_walk.suffix_sum(xs)
   let b = list_key_evidence_suffix_walk.suffix_sum(xs)
   a + b
 }
 
-fn tail_of(xs: List<Int>) -> List<Int> {
+fn tail_of(xs: std.types.List<Int>) -> std.types.List<Int> {
   match xs {
     std.algebra.Empty => []
     std.algebra.Cons { head: _, tail: t } => t
   }
 }
 
-fn dropped_front(xs: List<Int>, k: Int) -> List<Int> {
+fn dropped_front(xs: std.types.List<Int>, k: Int) -> std.types.List<Int> {
   std.algebra.skip(xs: xs, n: k)
 }
 
-fn kept_front(xs: List<Int>, k: Int) -> List<Int> {
+fn kept_front(xs: std.types.List<Int>, k: Int) -> std.types.List<Int> {
   xs.take(n: k)
 }
 
-fn ranged(xs: List<Int>, lo: Int, hi: Int) -> List<Int> {
+fn ranged(xs: std.types.List<Int>, lo: Int, hi: Int) -> std.types.List<Int> {
   xs[lo..hi]
 }
 
-fn joined(xs: List<Int>, ys: List<Int>) -> List<Int> {
+fn joined(xs: std.types.List<Int>, ys: std.types.List<Int>) -> std.types.List<Int> {
   std.algebra.list_append(left: xs, right: ys)
+}
+
+fn append_step(acc: std.types.List<Int>, h: Int) -> std.types.List<Int> {
+  append(acc, items: [h])
+}
+
+fn append_sum(xs: std.types.List<Int>) -> Int {
+  std.algebra.length(xs: fold(xs, init: [], f: (acc, h) => list_key_evidence_suffix_walk.append_step(acc: acc, h: h)))
 }

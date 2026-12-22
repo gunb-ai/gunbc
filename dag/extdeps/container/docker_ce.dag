@@ -1,30 +1,21 @@
 module extdeps.container.docker_ce
 
-import extdeps.sudo.elevation { sudo_elevate_argv }
-import extdeps.tools.gnu_coreutils { coreutils_install_directory_argv }
-import extdeps.access.posix { FileMode, PermissionBits }
-import extdeps.posix.shell_command_language { posix_single_quote }
 
-import std.dissolution { DissolutionCondition, dissolution_description, retires_dissolution, unbound_dissolution }
-import std.decl_ref { decl_ref, DeclarationRef, WholeDeclaration }
 
-import std.types { NonEmptyStr, String, List }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "docs.docker.com/engine/install/ubuntu/",
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.container.docker_ce",
       decl_name: "DockerCeAptRepo",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -32,13 +23,13 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type DockerCeAptRepo {
-  keyring_url: NonEmptyStr
-  keyring_path: NonEmptyStr
-  keyring_fingerprint: NonEmptyStr
-  repo_base: NonEmptyStr
-  suite: NonEmptyStr
-  component: NonEmptyStr
-  arch: NonEmptyStr
+  keyring_url: std.types.NonEmptyStr
+  keyring_path: std.types.NonEmptyStr
+  keyring_fingerprint: std.types.NonEmptyStr
+  repo_base: std.types.NonEmptyStr
+  suite: std.types.NonEmptyStr
+  component: std.types.NonEmptyStr
+  arch: std.types.NonEmptyStr
 }
 
 data docker_ce_apt_repo_noble_arm64: DockerCeAptRepo = DockerCeAptRepo {
@@ -51,9 +42,9 @@ data docker_ce_apt_repo_noble_arm64: DockerCeAptRepo = DockerCeAptRepo {
   arch: "arm64",
 }
 
-data docker_ce_rootless_prerequisite_packages: List<NonEmptyStr> = ["uidmap"]
+data docker_ce_rootless_prerequisite_packages: std.types.List<std.types.NonEmptyStr> = ["uidmap"]
 
-data docker_ce_engine_packages: List<NonEmptyStr> = [
+data docker_ce_engine_packages: std.types.List<std.types.NonEmptyStr> = [
   "docker-ce",
   "docker-ce-cli",
   "containerd.io",
@@ -62,7 +53,7 @@ data docker_ce_engine_packages: List<NonEmptyStr> = [
   "docker-ce-rootless-extras",
 ]
 
-data docker_ce_packages: List<NonEmptyStr> = append(docker_ce_engine_packages, items: docker_ce_rootless_prerequisite_packages)
+data docker_ce_packages: std.types.List<std.types.NonEmptyStr> = append(docker_ce_engine_packages, items: docker_ce_rootless_prerequisite_packages)
 
 fn docker_ce_apt_source_line(repo: DockerCeAptRepo) -> String {
   join(
@@ -74,57 +65,57 @@ fn docker_ce_apt_source_line(repo: DockerCeAptRepo) -> String {
   )
 }
 
-data docker_ce_keyrings_directory: NonEmptyStr = "/etc/apt/keyrings"
-data docker_ce_sources_list_path: NonEmptyStr = "/etc/apt/sources.list.d/docker.list"
+data docker_ce_keyrings_directory: std.types.NonEmptyStr = "/etc/apt/keyrings"
+data docker_ce_sources_list_path: std.types.NonEmptyStr = "/etc/apt/sources.list.d/docker.list"
 
-data docker_ce_install_dissolution_trigger: DissolutionCondition = retires_dissolution(
-  ref: decl_ref(
+data docker_ce_install_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.retires_dissolution(
+  ref: std.decl_ref.decl_ref(
     module_path: "extdeps.container.docker_ce",
     decl_name: "docker_ce_repo_install_script",
   )
 )
 
-data docker_ce_keyrings_directory_mode: FileMode = FileMode {
-  owner: PermissionBits { read: true, write: true, execute: true },
-  group: PermissionBits { read: true, write: false, execute: true },
-  other: PermissionBits { read: true, write: false, execute: true },
+data docker_ce_keyrings_directory_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
+  owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+  group: extdeps.access.posix.PermissionBits { read: true, write: false, execute: true },
+  other: extdeps.access.posix.PermissionBits { read: true, write: false, execute: true },
   setuid: false,
   setgid: false,
   sticky: false,
 }
 
-fn docker_ce_repo_install_script(repo: DockerCeAptRepo, packages: List<NonEmptyStr>) -> String {
+fn docker_ce_repo_install_script(repo: DockerCeAptRepo, packages: std.types.List<std.types.NonEmptyStr>) -> String {
   join(
     [
       "set -e",
       join(
         map(
-          sudo_elevate_argv(command: coreutils_install_directory_argv(mode: docker_ce_keyrings_directory_mode, path: docker_ce_keyrings_directory as String)),
-          w => posix_single_quote(spelling: w),
+          extdeps.sudo.elevation.sudo_elevate_argv(command: extdeps.tools.gnu_coreutils.coreutils_install_directory_argv(mode: docker_ce_keyrings_directory_mode, path: docker_ce_keyrings_directory as String)),
+          w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w),
         ),
         " ",
       ),
-      join(["curl -fsSL ", repo.keyring_url as String, " | ", join(map(sudo_elevate_argv(command: ["gpg", "--dearmor", "--yes", "-o", repo.keyring_path as String]), w => posix_single_quote(spelling: w)), " ")], ""),
+      join(["curl -fsSL ", repo.keyring_url as String, " | ", join(map(extdeps.sudo.elevation.sudo_elevate_argv(command: ["gpg", "--dearmor", "--yes", "-o", repo.keyring_path as String]), w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w)), " ")], ""),
       join(
         map(
-          sudo_elevate_argv(command: ["chmod", "a+r", repo.keyring_path as String]),
-          w => posix_single_quote(spelling: w),
+          extdeps.sudo.elevation.sudo_elevate_argv(command: ["chmod", "a+r", repo.keyring_path as String]),
+          w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w),
         ),
         " ",
       ),
       join(["gpg --show-keys --with-colons ", repo.keyring_path as String, " | grep -q ", repo.keyring_fingerprint as String, " || { echo 'DockerKeyringFingerprintRefusal: fetched key does not match pinned fingerprint ", repo.keyring_fingerprint as String, "' >&2; exit 1; }"], ""),
-      join(["echo '", docker_ce_apt_source_line(repo: repo), "' | ", join(map(sudo_elevate_argv(command: ["tee", docker_ce_sources_list_path as String]), w => posix_single_quote(spelling: w)), " "), " >/dev/null"], ""),
+      join(["echo '", docker_ce_apt_source_line(repo: repo), "' | ", join(map(extdeps.sudo.elevation.sudo_elevate_argv(command: ["tee", docker_ce_sources_list_path as String]), w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w)), " "), " >/dev/null"], ""),
       join(
         map(
-          sudo_elevate_argv(command: ["apt-get", "update", "-q"]),
-          w => posix_single_quote(spelling: w),
+          extdeps.sudo.elevation.sudo_elevate_argv(command: ["apt-get", "update", "-q"]),
+          w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w),
         ),
         " ",
       ),
       join(
         map(
-          sudo_elevate_argv(command: append(["apt-get", "install", "-y", "-q"], items: map(packages, p => p as String))),
-          w => posix_single_quote(spelling: w),
+          extdeps.sudo.elevation.sudo_elevate_argv(command: append(["apt-get", "install", "-y", "-q"], items: map(packages, p => p as String))),
+          w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w),
         ),
         " ",
       ),

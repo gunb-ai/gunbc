@@ -1,13 +1,7 @@
 module test.claim.namespace_reference_derived_closure_acceptance
 
-import gunbc.namespace_cut.namespace_reference_derived_closure_contract {
-  namespace_reference_derived_closure_acceptance_admissions,
-  reference_derived_closure_closing_contract_holds,
-}
-import std.types { Bool }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data acceptance_fixture_dir: String = "dag/test/fixture/reference_derived_graph"
 
@@ -138,7 +132,7 @@ fn acceptance_unrelated_admission_from(projection: List<std.types.FilePath>) -> 
 }
 
 fn acceptance_production_admissions() -> List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission> {
-  namespace_reference_derived_closure_acceptance_admissions(
+  gunbc.namespace_cut.namespace_reference_derived_closure_contract.namespace_reference_derived_closure_acceptance_admissions(
     same_file_neighbour: acceptance_sc_a_admission_established(),
     sibling_branch: acceptance_sc_b_admission_established(),
     later_declaration: acceptance_sc_c_admission_established(),
@@ -152,7 +146,7 @@ fn acceptance_admissions_with(
   repeated: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission,
   unrelated: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission
 ) -> List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission> {
-  namespace_reference_derived_closure_acceptance_admissions(
+  gunbc.namespace_cut.namespace_reference_derived_closure_contract.namespace_reference_derived_closure_acceptance_admissions(
     same_file_neighbour: acceptance_sc_a_admission_established(),
     sibling_branch: acceptance_sc_b_admission_established(),
     later_declaration: acceptance_sc_c_admission_established(),
@@ -255,7 +249,7 @@ fn acceptance_designed_unrelated_admission(
 }
 
 test fn witness_namespace_reference_derived_closure_closing_contract_holds() -> Bool {
-  reference_derived_closure_closing_contract_holds(admissions: acceptance_production_admissions())
+  gunbc.namespace_cut.namespace_reference_derived_closure_contract.reference_derived_closure_closing_contract_holds(admissions: acceptance_production_admissions())
 }
 
 test fn production_establishes_e_and_f_and_pool_perturbation_is_caught() -> Bool {
@@ -268,7 +262,7 @@ test fn production_establishes_e_and_f_and_pool_perturbation_is_caught() -> Bool
   let closed_admissions = acceptance_admissions_with(repeated: repeated, unrelated: unrelated)
   acceptance_is_established(admission: repeated)
     && acceptance_is_established(admission: unrelated)
-    && reference_derived_closure_closing_contract_holds(admissions: closed_admissions)
+    && gunbc.namespace_cut.namespace_reference_derived_closure_contract.reference_derived_closure_closing_contract_holds(admissions: closed_admissions)
     && any(xs: production, p => p == (acceptance_provider_module as std.types.FilePath))
     && !any(xs: production, p => p == (acceptance_unrelated_module as std.types.FilePath))
     && acceptance_same_string_set(

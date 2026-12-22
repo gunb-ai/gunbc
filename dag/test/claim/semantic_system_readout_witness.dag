@@ -1,80 +1,47 @@
 module test.claim.semantic_system_readout_witness
 
-import gunbc.demo.semantic_system_readout {
-  LiveVerdict,
-  MechanismNote,
-  NotClaimed,
-  ReadoutRefused,
-  ReadoutSection,
-  RecordedRunJoined,
-  any_line_fails,
-  line_fails,
-  live,
-  note,
-  open,
-  recorded,
-  refused,
-  render,
-  standing_tag,
-  workflow_line,
-  workflow_line_for,
-  workflow_line_text,
-}
-import gunbc.generated_artifact { Fci1BoundedExecutionContextArtifact, GitignoreArtifact, WitnessFloorYamlArtifact, artifact_directory }
-import gunbc.generated_artifact_observation {
-  observe_directory_listings,
-  observe_generated_artifact_with,
-}
-import gunbc.generated_artifact_assessment {
-  GeneratedArtifactCommittedAbsent,
-  GeneratedArtifactObservation,
-  GeneratedArtifactObservationRefused,
-  GeneratedArtifactObserved,
-}
-import std.types { List, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn section_of(first: Bool, joined: Bool) -> ReadoutSection {
-  ReadoutSection {
+fn section_of(first: Bool, joined: Bool) -> gunbc.demo.semantic_system_readout.ReadoutSection {
+  gunbc.demo.semantic_system_readout.ReadoutSection {
     title: "S",
     lines: [
-      live(text: "a", holds: first),
-      recorded(text: "b", joined: joined),
-      open(text: "c"),
-      note(text: "d"),
+      gunbc.demo.semantic_system_readout.live(text: "a", holds: first),
+      gunbc.demo.semantic_system_readout.recorded(text: "b", joined: joined),
+      gunbc.demo.semantic_system_readout.open(text: "c"),
+      gunbc.demo.semantic_system_readout.note(text: "d"),
     ],
   }
 }
 
 test fn w_a_failing_live_line_fails_the_readout() -> Bool {
-  any_line_fails(sections: [section_of(first: false, joined: true)])
+  gunbc.demo.semantic_system_readout.any_line_fails(sections: [section_of(first: false, joined: true)])
 }
 
 test fn w_a_stale_receipt_fails_the_readout() -> Bool {
-  any_line_fails(sections: [section_of(first: true, joined: false)])
+  gunbc.demo.semantic_system_readout.any_line_fails(sections: [section_of(first: true, joined: false)])
 }
 
 test fn w_open_and_note_lines_never_fail_the_readout() -> Bool {
-  !any_line_fails(sections: [section_of(first: true, joined: true)])
+  !gunbc.demo.semantic_system_readout.any_line_fails(sections: [section_of(first: true, joined: true)])
 }
 
 test fn w_the_observer_route_executes_and_reaches_a_live_verdict() -> Bool {
-  let a = Fci1BoundedExecutionContextArtifact
-  let rows = observe_directory_listings(directories: [artifact_directory(a: a)])
-  match workflow_line_for(observation: observe_generated_artifact_with(a: a, rows: rows)).standing {
-    LiveVerdict { holds: h } => h
-    ReadoutRefused { cause: _ } => false
-    RecordedRunJoined { inputs_match_today: _ } => false
-    NotClaimed => false
-    MechanismNote => false
+  let a = gunbc.generated_artifact.Fci1BoundedExecutionContextArtifact
+  let rows = gunbc.generated_artifact_observation.observe_directory_listings(directories: [gunbc.generated_artifact.artifact_directory(a: a)])
+  match gunbc.demo.semantic_system_readout.workflow_line_for(observation: gunbc.generated_artifact_observation.observe_generated_artifact_with(a: a, rows: rows)).standing {
+    gunbc.demo.semantic_system_readout.LiveVerdict { holds: h } => h
+    gunbc.demo.semantic_system_readout.ReadoutRefused { cause: _ } => false
+    gunbc.demo.semantic_system_readout.RecordedRunJoined { inputs_match_today: _ } => false
+    gunbc.demo.semantic_system_readout.NotClaimed => false
+    gunbc.demo.semantic_system_readout.MechanismNote => false
   }
 }
 
-fn observed(generated: String, committed: String) -> GeneratedArtifactObservation {
-  GeneratedArtifactObserved {
-    artifact: GitignoreArtifact,
+fn observed(generated: String, committed: String) -> gunbc.generated_artifact_assessment.GeneratedArtifactObservation {
+  gunbc.generated_artifact_assessment.GeneratedArtifactObserved {
+    artifact: gunbc.generated_artifact.GitignoreArtifact,
     path: "supplied/observation",
     generated_content: generated,
     committed_content: committed,
@@ -83,49 +50,49 @@ fn observed(generated: String, committed: String) -> GeneratedArtifactObservatio
 }
 
 test fn w_matching_content_is_a_live_pass() -> Bool {
-  let l = workflow_line_for(observation: observed(generated: "same", committed: "same"))
-  (l.text == workflow_line_text) && (standing_tag(s: l.standing) == "  PASS      ") && !line_fails(l: l)
+  let l = gunbc.demo.semantic_system_readout.workflow_line_for(observation: observed(generated: "same", committed: "same"))
+  (l.text == gunbc.demo.semantic_system_readout.workflow_line_text) && (gunbc.demo.semantic_system_readout.standing_tag(s: l.standing) == "  PASS      ") && !gunbc.demo.semantic_system_readout.line_fails(l: l)
 }
 
 test fn w_differing_content_is_a_live_fail_not_a_refusal() -> Bool {
-  let l = workflow_line_for(observation: observed(generated: "authority", committed: "hand edited"))
-  (standing_tag(s: l.standing) == "  FAIL      ") && line_fails(l: l)
+  let l = gunbc.demo.semantic_system_readout.workflow_line_for(observation: observed(generated: "authority", committed: "hand edited"))
+  (gunbc.demo.semantic_system_readout.standing_tag(s: l.standing) == "  FAIL      ") && gunbc.demo.semantic_system_readout.line_fails(l: l)
 }
 
 test fn w_an_absent_committed_artifact_refuses_and_names_the_path() -> Bool {
-  let l = workflow_line_for(observation: GeneratedArtifactCommittedAbsent {
-    artifact: WitnessFloorYamlArtifact,
+  let l = gunbc.demo.semantic_system_readout.workflow_line_for(observation: gunbc.generated_artifact_assessment.GeneratedArtifactCommittedAbsent {
+    artifact: gunbc.generated_artifact.WitnessFloorYamlArtifact,
     path: ".github/workflows/witnesses.yml",
     detail: "no such entry in the directory listing",
   })
-  (standing_tag(s: l.standing) == "  REFUSED   ")
-    && line_fails(l: l)
-    && string_contains(s: render(sections: [ReadoutSection { title: "S", lines: [l] }]), pattern: ".github/workflows/witnesses.yml")
+  (gunbc.demo.semantic_system_readout.standing_tag(s: l.standing) == "  REFUSED   ")
+    && gunbc.demo.semantic_system_readout.line_fails(l: l)
+    && string_contains(s: gunbc.demo.semantic_system_readout.render(sections: [gunbc.demo.semantic_system_readout.ReadoutSection { title: "S", lines: [l] }]), pattern: ".github/workflows/witnesses.yml")
 }
 
 test fn w_an_unreadable_artifact_refuses_rather_than_reporting_drift() -> Bool {
-  let l = workflow_line_for(observation: GeneratedArtifactObservationRefused {
-    artifact: WitnessFloorYamlArtifact,
+  let l = gunbc.demo.semantic_system_readout.workflow_line_for(observation: gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused {
+    artifact: gunbc.generated_artifact.WitnessFloorYamlArtifact,
     path: ".github/workflows/witnesses.yml",
     cause: "permission denied",
   })
-  (standing_tag(s: l.standing) == "  REFUSED   ")
-    && line_fails(l: l)
-    && !string_contains(s: render(sections: [ReadoutSection { title: "S", lines: [l] }]), pattern: "FAIL")
+  (gunbc.demo.semantic_system_readout.standing_tag(s: l.standing) == "  REFUSED   ")
+    && gunbc.demo.semantic_system_readout.line_fails(l: l)
+    && !string_contains(s: gunbc.demo.semantic_system_readout.render(sections: [gunbc.demo.semantic_system_readout.ReadoutSection { title: "S", lines: [l] }]), pattern: "FAIL")
 }
 
 test fn w_a_refused_line_fails_the_readout() -> Bool {
-  any_line_fails(sections: [
-    ReadoutSection { title: "S", lines: [refused(text: "a", cause: "host read refused")] }
+  gunbc.demo.semantic_system_readout.any_line_fails(sections: [
+    gunbc.demo.semantic_system_readout.ReadoutSection { title: "S", lines: [gunbc.demo.semantic_system_readout.refused(text: "a", cause: "host read refused")] }
   ])
 }
 
 test fn w_a_refusal_renders_under_its_own_tag_with_its_cause() -> Bool {
-  render(sections: [
-    ReadoutSection { title: "S", lines: [refused(text: "a", cause: "host read refused")] }
+  gunbc.demo.semantic_system_readout.render(sections: [
+    gunbc.demo.semantic_system_readout.ReadoutSection { title: "S", lines: [gunbc.demo.semantic_system_readout.refused(text: "a", cause: "host read refused")] }
   ]) == "ONE AUTHORITY, MANY REALIZATIONS\n\nS\n  REFUSED   a — host read refused\n\n"
 }
 
 test fn w_an_open_frontier_never_renders_as_pass() -> Bool {
-  render(sections: [ReadoutSection { title: "S", lines: [open(text: "c")] }]) == "ONE AUTHORITY, MANY REALIZATIONS\n\nS\n  OPEN      c\n\n"
+  gunbc.demo.semantic_system_readout.render(sections: [gunbc.demo.semantic_system_readout.ReadoutSection { title: "S", lines: [gunbc.demo.semantic_system_readout.open(text: "c")] }]) == "ONE AUTHORITY, MANY REALIZATIONS\n\nS\n  OPEN      c\n\n"
 }

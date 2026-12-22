@@ -1,9 +1,5 @@
 module v2.compiler.self_host.stage0_crate_layout
 
-import std.types { List }
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import std.disposition { RealizationDispatch }
-import v2.std.text { String }
 
 type SeedRetainedIntrinsicRegistration {
   basename: String
@@ -15,7 +11,7 @@ type SeedRetainedSupportDirRegistration {
   basename: String
 }
 
-data seed_retained_intrinsic_registrations: List<SeedRetainedIntrinsicRegistration> = [
+data seed_retained_intrinsic_registrations: std.types.List<SeedRetainedIntrinsicRegistration> = [
   SeedRetainedIntrinsicRegistration { basename: "v1_interpreter", has_pub_mod: true, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "bounded_shell_host_drain", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "shared_codec", has_pub_mod: false, is_dir: false },
@@ -26,7 +22,6 @@ data seed_retained_intrinsic_registrations: List<SeedRetainedIntrinsicRegistrati
   SeedRetainedIntrinsicRegistration { basename: "declaration_index", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "closure_identity", has_pub_mod: true, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "recorded_fixture", has_pub_mod: true, is_dir: false },
-  SeedRetainedIntrinsicRegistration { basename: "phase_profile", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "memory_governor", has_pub_mod: true, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "namespace_baseline", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "module_path_index", has_pub_mod: true, is_dir: true },
@@ -34,7 +29,6 @@ data seed_retained_intrinsic_registrations: List<SeedRetainedIntrinsicRegistrati
   SeedRetainedIntrinsicRegistration { basename: "required_regen_host", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "target_invocation_host", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "partition_crate_boundary_host", has_pub_mod: false, is_dir: false },
-  SeedRetainedIntrinsicRegistration { basename: "generated_artifact_boundary_host", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "emitted_closure_compile_host", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "evaluation_budget_consequence_falsifier_host", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "process_group", has_pub_mod: true, is_dir: false },
@@ -47,11 +41,11 @@ data data_initializer_identity_seed_retained_note: String = "SeedRetained hand-R
 
 data std_logic_seed_oracle_retention_note: String = "src/std_logic.rs is no longer a compile_stage0 compared member: dag/std/logic.dag left the stage0 emit closure when std.pareto (its only prior import in that closure) was deleted, so emitted_population.rs correctly omits it. The committed file remains because its BYTES are the seed oracle of gunbc.instruments.self_host_logic_behavioral_transport: the transport reads this file (slb_seed_mirror_rel) and compiles it as a module of the comparison driver against the emitted crate's runtime, without building the seed crate; the seed crate's own `pub mod std_logic` is no longer what the driver links. The bytes stay the last emitter-shaped body, including unused generated preamble and Copy `.clone()` matches; rustc unused_imports and clippy::clone_on_copy are admitted by inner attributes on this file because the splice `pub mod std_logic` is outside the generated `#[allow(clippy::all)]` graph block. Do not trim those uses or clones while the header still names the emitter — that would be a silent content flip the drift gate can no longer see. gunbc.design_argument::self_hosting: seed-retained, not a silent hatch. Dissolution: compile_stage0 again emits src/std_logic.rs (logic.dag back in the stage0 closure) and the file returns to the compared population (replacing these bytes with a fresh emit), or the behavioral driver no longer takes its seed oracle from these bytes and the file deletes; this note, the SeedRetainedIntrinsicRegistration row, and the seed_retention_frontier row delete together."
 
-data seed_retained_support_dir_registrations: List<SeedRetainedSupportDirRegistration> = [
+data seed_retained_support_dir_registrations: std.types.List<SeedRetainedSupportDirRegistration> = [
   SeedRetainedSupportDirRegistration { basename: "cli_run" }
 ]
 
-fn intrinsic_pub_mod_basename_from_row(row: SeedRetainedIntrinsicRegistration) -> List<String> {
+fn intrinsic_pub_mod_basename_from_row(row: SeedRetainedIntrinsicRegistration) -> std.types.List<String> {
   if row.has_pub_mod {
     [row.basename]
   } else {
@@ -59,7 +53,7 @@ fn intrinsic_pub_mod_basename_from_row(row: SeedRetainedIntrinsicRegistration) -
   }
 }
 
-fn intrinsic_stage0_filename_from_row(row: SeedRetainedIntrinsicRegistration) -> List<String> {
+fn intrinsic_stage0_filename_from_row(row: SeedRetainedIntrinsicRegistration) -> std.types.List<String> {
   if row.is_dir {
     []
   } else {
@@ -67,7 +61,7 @@ fn intrinsic_stage0_filename_from_row(row: SeedRetainedIntrinsicRegistration) ->
   }
 }
 
-fn intrinsic_stage0_dir_from_row(row: SeedRetainedIntrinsicRegistration) -> List<String> {
+fn intrinsic_stage0_dir_from_row(row: SeedRetainedIntrinsicRegistration) -> std.types.List<String> {
   if row.is_dir {
     [row.basename]
   } else {
@@ -75,7 +69,7 @@ fn intrinsic_stage0_dir_from_row(row: SeedRetainedIntrinsicRegistration) -> List
   }
 }
 
-fn seed_retained_intrinsic_pub_mod_basenames() -> List<String> {
+fn seed_retained_intrinsic_pub_mod_basenames() -> std.types.List<String> {
   fold(
     seed_retained_intrinsic_registrations,
     init: [],
@@ -85,7 +79,7 @@ fn seed_retained_intrinsic_pub_mod_basenames() -> List<String> {
   )
 }
 
-fn seed_retained_intrinsic_stage0_files() -> List<String> {
+fn seed_retained_intrinsic_stage0_files() -> std.types.List<String> {
   fold(
     seed_retained_intrinsic_registrations,
     init: [],
@@ -95,7 +89,7 @@ fn seed_retained_intrinsic_stage0_files() -> List<String> {
   )
 }
 
-fn seed_retained_support_stage0_dirs() -> List<String> {
+fn seed_retained_support_stage0_dirs() -> std.types.List<String> {
   fold(
     seed_retained_support_dir_registrations,
     init: [],
@@ -105,7 +99,7 @@ fn seed_retained_support_stage0_dirs() -> List<String> {
   )
 }
 
-fn hand_maintained_stage0_dirs() -> List<String> {
+fn hand_maintained_stage0_dirs() -> std.types.List<String> {
   concat(
     fold(
       seed_retained_intrinsic_registrations,
@@ -130,7 +124,7 @@ fn file_transport_generated_pub_mod_decl() -> String {
   "pub mod gunbc_file_transport_generated;"
 }
 
-fn pub_mod_decl_lines_for_basename(basename: String) -> List<String> {
+fn pub_mod_decl_lines_for_basename(basename: String) -> std.types.List<String> {
   if basename == "v1_interpreter" {
   [
     dispatch_generated_macro_use_pub_mod_decl(),
@@ -146,7 +140,7 @@ fn pub_mod_decl_lines_for_basename(basename: String) -> List<String> {
   }
 }
 
-fn format_pub_mod_declarations(basenames: List<String>) -> String {
+fn format_pub_mod_declarations(basenames: std.types.List<String>) -> String {
   let lines = basenames |> flat_map(basename => pub_mod_decl_lines_for_basename(basename: basename))
   concat("\n", lines |> join(separator: "\n"))
 }
@@ -155,15 +149,15 @@ fn basename_to_stage0_filename(basename: String) -> String {
   concat(basename, ".rs")
 }
 
-fn basenames_to_stage0_filenames(basenames: List<String>) -> List<String> {
+fn basenames_to_stage0_filenames(basenames: std.types.List<String>) -> std.types.List<String> {
   basenames |> map(basename_to_stage0_filename)
 }
 
-fn hand_maintained_pub_mod_basenames() -> List<String> {
+fn hand_maintained_pub_mod_basenames() -> std.types.List<String> {
   seed_retained_intrinsic_pub_mod_basenames()
 }
 
-fn stage0_plain_pub_mod_basenames() -> List<String> {
+fn stage0_plain_pub_mod_basenames() -> std.types.List<String> {
   concat(hand_maintained_pub_mod_basenames(), wet_actuator_plain_pub_mod_basenames())
 }
 
@@ -171,11 +165,11 @@ fn emit_stage0_lib_pub_mod_block() -> String {
   format_pub_mod_declarations(basenames: stage0_plain_pub_mod_basenames())
 }
 
-fn stage0_lib_declared_module_basenames() -> List<String> {
+fn stage0_lib_declared_module_basenames() -> std.types.List<String> {
   concat(hand_maintained_pub_mod_basenames(), wet_actuator_lib_module_basenames())
 }
 
-fn hand_maintained_stage0_filenames() -> List<String> {
+fn hand_maintained_stage0_filenames() -> std.types.List<String> {
   concat(
     concat(
       seed_retained_intrinsic_stage0_files(),
@@ -191,15 +185,15 @@ type EmitterProducedDivergentRegistration {
   restoration_trigger: String
 }
 
-data emitter_produced_divergent_registrations: List<EmitterProducedDivergentRegistration> = [
+data emitter_produced_divergent_registrations: std.types.List<EmitterProducedDivergentRegistration> = [
   EmitterProducedDivergentRegistration {
     basename: "main",
-    reason: "The complete shipped command grammar and realization selection now live in the ordinary generated gunbc_cli_dispatch_generated.rs carrier. main.rs retains only the host bodies behind CliDispatchHost and one generic delegation, plus bounded lifecycle instrumentation named here: the main-entry instant record at the top of main (cli_run::pre_entry_phase::record_invocation_start) and the compile receipt printing on the retained pre-exit paths (the compile handler's exit sites and Verdict::apply's _exit). These are retained host-body statements of the receipt instrument (Lane A, P0.1), not a new command population, verb-selection authority, or compile behavior. The instrumentation's eventual end state is the same as the host bodies': emitted, moved behind an emitted boundary, or removed — see the restoration trigger and dag/gunbc/bootstrap_operation_seed_growth.dag cli_dispatch_host_boundary_seed_growth_justification. AS OF THE stage0-verb BOUNDARY: stage0_verb is no longer a retained body — it is a one-line delegation to the emitted boundary function gunbc_cli_dispatch_host_generated::stage0_verb_host_body, in the emitted file gunbc_cli_dispatch_host_generated.rs, and main.rs carries the matching 'mod gunbc_cli_dispatch_host_generated;' declaration. The retained bodies remaining are retained_host_kernel, compiler_identity_verb, run_verb and invoke_bound_target_producer, each to move behind the same generated file by the same route.",
+    reason: "The complete shipped command grammar and realization selection now live in the ordinary generated gunbc_cli_dispatch_generated.rs carrier. main.rs retains only the host bodies behind CliDispatchHost and one generic delegation, plus bounded lifecycle instrumentation named here: the main-entry instant record at the top of main (cli_run::pre_entry_phase::record_invocation_start) and the compile receipt printing on the retained pre-exit paths (the compile handler's exit sites and Verdict::apply's _exit). These are retained host-body statements of the receipt instrument (Lane A, P0.1), not a new command population, verb-selection authority, or compile behavior. The instrumentation's eventual end state is the same as the host bodies': emitted, moved behind an emitted boundary, or removed — see the restoration trigger and dag/gunbc/bootstrap_operation_seed_growth.dag cli_dispatch_host_boundary_seed_growth_justification. AS OF THE stage0-verb BOUNDARY: stage0_verb is no longer a retained body — it is a one-line delegation to the emitted boundary function gunbc_cli_dispatch_host_generated::stage0_verb_host_body, in the emitted file gunbc_cli_dispatch_host_generated.rs, and main.rs carries the matching 'mod gunbc_cli_dispatch_host_generated;' declaration. AS OF THE run-verb BOUNDARY: run_verb is likewise no longer a retained body -- it is a one-line delegation to the emitted boundary function gunbc_cli_dispatch_host_generated::run_verb_host_body, rendered through the per-body template table cli_dispatch_host_boundary_template in src/v1/05_emit_rust.dag. AS OF THE identity-verb BOUNDARY: compiler_identity_verb and build_slice_identity_verb are likewise no longer retained bodies -- each is a one-line delegation to the boundary function of the same name with the _host_body suffix in gunbc_cli_dispatch_host_generated, and both are rendered by the ONE identity_verb template in cli_dispatch_host_boundary_template, because the two bodies share one shape (one derivation call; the Ok arm prints the value and exits 0; the Err arm prints REFUSED and exits 2) and differ only in the derivation it calls, the operands it hands it, and whether the print ends in a newline, each of which is a table in src/v1/05_emit_rust.dag. run_verb keeps its own renderer because its body ends in .apply() on the run Verdict, so the exit is the verdict's rather than a printed code, and it is the only boundary body that reads a host field. The retained bodies remaining are retained_host_kernel and invoke_bound_target_producer, each to move behind the same generated file by the same route. build_slice_identity_verb was named here for the first time in the stage0-verb round: it was a hand-written body behind CliDispatchHost (one operand, its body the one derivation cli_run::target_invocation_host::build_slice_identity_report) that the earlier inventory omitted. The restoration trigger reads 'every retained host body', so the inventory was corrected to agree with the trigger rather than the trigger narrowed to the inventory.",
     restoration_trigger: "Delete this row when every retained host body, INCLUDING the bounded lifecycle instrumentation above (emitted, moved behind an emitted boundary, or removed), is gone from the divergence AND the emitter candidate main.rs is byte-equal to the committed main.rs. Formatting differences do not satisfy or defer the trigger."
   }
 ]
 
-fn emitter_produced_divergent_stage0_files() -> List<String> {
+fn emitter_produced_divergent_stage0_files() -> std.types.List<String> {
   fold(
     emitter_produced_divergent_registrations,
     init: [],
@@ -218,16 +212,18 @@ type WetActuatorGeneratedRegistration {
   declaration_route: WetActuatorDeclarationRoute
 }
 
-data wet_actuator_generated_registrations: List<WetActuatorGeneratedRegistration> = [
+data wet_actuator_generated_registrations: std.types.List<WetActuatorGeneratedRegistration> = [
   WetActuatorGeneratedRegistration { basename: "v1_interpreter_dispatch_generated", declaration_route: MacroUsePubModSpliced },
   WetActuatorGeneratedRegistration { basename: "evaluation_budget_consequence_generated", declaration_route: PlainPubMod },
   WetActuatorGeneratedRegistration { basename: "gunbc_file_transport_generated", declaration_route: PlainPubMod },
   WetActuatorGeneratedRegistration { basename: "release_locus_seed_constants_generated", declaration_route: PlainPubMod },
   WetActuatorGeneratedRegistration { basename: "native_route_seed_boundary_generated", declaration_route: PlainPubMod },
+  WetActuatorGeneratedRegistration { basename: "citation_site_roster_seed_projection_generated", declaration_route: PlainPubMod },
+  WetActuatorGeneratedRegistration { basename: "source_layout_seed_projection_generated", declaration_route: PlainPubMod },
   WetActuatorGeneratedRegistration { basename: "instrument_registry_generated", declaration_route: PlainPubMod }
 ]
 
-fn wet_actuator_plain_pub_mod_basenames() -> List<String> {
+fn wet_actuator_plain_pub_mod_basenames() -> std.types.List<String> {
   fold(
     wet_actuator_generated_registrations,
     init: [],
@@ -240,14 +236,14 @@ fn wet_actuator_plain_pub_mod_basenames() -> List<String> {
   )
 }
 
-fn wet_actuator_lib_module_basenames() -> List<String> {
+fn wet_actuator_lib_module_basenames() -> std.types.List<String> {
   fold(wet_actuator_generated_registrations, init: [], f: fn(acc, row) { concat(acc, [row.basename]) })
 }
 
 data v1_interpreter_dispatch_generated_family_note: String = "MOVED here 2026-08-21 from the quarantine-scaffold registration list (deleted with its last members by #12376). It was never a quarantine scaffold: its own banner names its producer, dag/gunbc/v1/v1_interpreter_dispatch_emit.dag, a SECOND wet actuator with exactly the property this family exists to state — it reaches disk through main_wet and so structurally never appears in compile_stage0()'s emitted population, which is why it must stay in the filename exclusion. Verified NOT-EMITTED by execution 2026-08-21 alongside the other 34. The move is byte-neutral for the pub-mod block: pub_mod_decl_lines_for_basename returns the empty list for this basename because its declaration is spliced by the v1_interpreter row as a macro_use line, so leaving the scaffold family costs it no pub mod it previously had."
 
 
-fn wet_actuator_generated_stage0_files() -> List<String> {
+fn wet_actuator_generated_stage0_files() -> std.types.List<String> {
   fold(
     wet_actuator_generated_registrations,
     init: [],
@@ -257,6 +253,6 @@ fn wet_actuator_generated_stage0_files() -> List<String> {
   )
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: RealizationDispatch }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.RealizationDispatch }
 }

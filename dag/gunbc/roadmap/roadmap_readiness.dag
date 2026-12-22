@@ -1,25 +1,5 @@
 module gunbc.roadmap.roadmap_readiness
 
-import std.types { String, Int, Bool, List }
-import gunbc.roadmap.roadmap_model { RoadmapNode, NotDispatchable, Dispatchable }
-import gunbc.roadmap.roadmap_status { line_ticket, item_is_done }
-import gunbc.roadmap.roadmap_execution_contract {
-  NonAgentWorkMode,
-  contract_closure,
-  ContractDeclaresNoValidation,
-  ContractClosesNothing,
-  ContractCloses,
-  ContractNotAgentWork,
-  non_agent_work_mode_label,
-}
-import gunbc.roadmap.roadmap_lineage {
-  LineageWalk,
-  LineageRooted,
-  LineageNoParent,
-  LineageUndeclared,
-  LineageCyclic,
-  lineage_refusal_detail,
-}
 
 type ReadinessGap
   = GapInReview
@@ -27,45 +7,45 @@ type ReadinessGap
   | GapRoot { detail: String }
   | GapDispatch
   | GapContract { detail: String }
-  | GapNotAgentWork { mode: NonAgentWorkMode }
-  | GapDependencies { blockers: List<String> }
+  | GapNotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.NonAgentWorkMode }
+  | GapDependencies { blockers: std.types.List<String> }
   | GapAcceptanceReceiptMismatch
 
 type NodeReadiness
   = ReadyToDispatch
-  | NotReady { missing: List<ReadinessGap> }
+  | NotReady { missing: std.types.List<ReadinessGap> }
 
-fn readiness_state_gaps(node: RoadmapNode, merged: List<Int>) -> List<ReadinessGap> {
-  if item_is_done(item: node.line, merged: merged) { [GapInReview] } else { [] }
+fn readiness_state_gaps(node: gunbc.roadmap.roadmap_model.RoadmapNode, merged: std.types.List<Int>) -> std.types.List<ReadinessGap> {
+  if gunbc.roadmap.roadmap_status.item_is_done(item: node.line, merged: merged) { [GapInReview] } else { [] }
 }
 
-fn readiness_lineage_gaps(node: RoadmapNode, lineage: LineageWalk) -> List<ReadinessGap> {
+fn readiness_lineage_gaps(node: gunbc.roadmap.roadmap_model.RoadmapNode, lineage: gunbc.roadmap.roadmap_lineage.LineageWalk) -> std.types.List<ReadinessGap> {
   match node.parent {
     Absent => [GapParent]
     Present { value: _ } =>
       match lineage {
-        LineageRooted { ids: _ } => []
-        LineageNoParent { walked: _, at: _ } => [GapRoot { detail: lineage_refusal_detail(w: lineage) }]
-        LineageUndeclared { walked: _, node_id: _ } => [GapRoot { detail: lineage_refusal_detail(w: lineage) }]
-        LineageCyclic { node_id: _ } => [GapRoot { detail: lineage_refusal_detail(w: lineage) }]
+        gunbc.roadmap.roadmap_lineage.LineageRooted { ids: _ } => []
+        gunbc.roadmap.roadmap_lineage.LineageNoParent { walked: _, at: _ } => [GapRoot { detail: gunbc.roadmap.roadmap_lineage.lineage_refusal_detail(w: lineage) }]
+        gunbc.roadmap.roadmap_lineage.LineageUndeclared { walked: _, node_id: _ } => [GapRoot { detail: gunbc.roadmap.roadmap_lineage.lineage_refusal_detail(w: lineage) }]
+        gunbc.roadmap.roadmap_lineage.LineageCyclic { node_id: _ } => [GapRoot { detail: gunbc.roadmap.roadmap_lineage.lineage_refusal_detail(w: lineage) }]
       }
   }
 }
 
-fn readiness_dispatch_gaps(node: RoadmapNode) -> List<ReadinessGap> {
+fn readiness_dispatch_gaps(node: gunbc.roadmap.roadmap_model.RoadmapNode) -> std.types.List<ReadinessGap> {
   match node.dispatch {
-    NotDispatchable => [GapDispatch]
-    Dispatchable { repo: _, acceptance: _ } => []
+    gunbc.roadmap.roadmap_model.NotDispatchable => [GapDispatch]
+    gunbc.roadmap.roadmap_model.Dispatchable { repo: _, acceptance: _ } => []
   }
 }
 
-fn readiness_contract_gaps(node: RoadmapNode) -> List<ReadinessGap> {
-  match contract_closure(contract: node.execution) {
-    ContractDeclaresNoValidation => [GapContract { detail: "no execution contract names the validation that closes it" }]
-    ContractClosesNothing => [GapContract { detail: "the execution contract declares no validation operation, so it closes nothing" }]
-    ContractNotAgentWork { mode } => [GapNotAgentWork { mode: mode }]
-    ContractCloses { validations } =>
-      match line_ticket(item: node.line) {
+fn readiness_contract_gaps(node: gunbc.roadmap.roadmap_model.RoadmapNode) -> std.types.List<ReadinessGap> {
+  match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: node.execution) {
+    gunbc.roadmap.roadmap_execution_contract.ContractDeclaresNoValidation => [GapContract { detail: "no execution contract names the validation that closes it" }]
+    gunbc.roadmap.roadmap_execution_contract.ContractClosesNothing => [GapContract { detail: "the execution contract declares no validation operation, so it closes nothing" }]
+    gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode } => [GapNotAgentWork { mode: mode }]
+    gunbc.roadmap.roadmap_execution_contract.ContractCloses { validations } =>
+      match gunbc.roadmap.roadmap_status.line_ticket(item: node.line) {
         Absent => []
         Present { value: t } =>
           if count(t.checks) == 0 { [GapContract { detail: "the piece has no checks" }] }
@@ -75,11 +55,11 @@ fn readiness_contract_gaps(node: RoadmapNode) -> List<ReadinessGap> {
   }
 }
 
-fn readiness_dependency_gaps(unmet_parents: List<String>) -> List<ReadinessGap> {
+fn readiness_dependency_gaps(unmet_parents: std.types.List<String>) -> std.types.List<ReadinessGap> {
   if count(unmet_parents) == 0 { [] } else { [GapDependencies { blockers: unmet_parents }] }
 }
 
-fn node_readiness_gaps(node: RoadmapNode, lineage: LineageWalk, unmet_parents: List<String>, merged: List<Int>) -> List<ReadinessGap> {
+fn node_readiness_gaps(node: gunbc.roadmap.roadmap_model.RoadmapNode, lineage: gunbc.roadmap.roadmap_lineage.LineageWalk, unmet_parents: std.types.List<String>, merged: std.types.List<Int>) -> std.types.List<ReadinessGap> {
   concat(readiness_state_gaps(node: node, merged: merged),
     concat(readiness_lineage_gaps(node: node, lineage: lineage),
       concat(readiness_dispatch_gaps(node: node),
@@ -87,7 +67,7 @@ fn node_readiness_gaps(node: RoadmapNode, lineage: LineageWalk, unmet_parents: L
           readiness_dependency_gaps(unmet_parents: unmet_parents)))))
 }
 
-fn node_readiness(node: RoadmapNode, lineage: LineageWalk, unmet_parents: List<String>, merged: List<Int>) -> NodeReadiness {
+fn node_readiness(node: gunbc.roadmap.roadmap_model.RoadmapNode, lineage: gunbc.roadmap.roadmap_lineage.LineageWalk, unmet_parents: std.types.List<String>, merged: std.types.List<Int>) -> NodeReadiness {
   let gaps = node_readiness_gaps(node: node, lineage: lineage, unmet_parents: unmet_parents, merged: merged)
   if count(gaps) == 0 { ReadyToDispatch } else { NotReady { missing: gaps } }
 }
@@ -130,12 +110,12 @@ fn readiness_only_contract_missing(r: NodeReadiness) -> Bool {
   }
 }
 
-fn readiness_node_local_gaps(node: RoadmapNode, merged: List<Int>) -> List<ReadinessGap> {
+fn readiness_node_local_gaps(node: gunbc.roadmap.roadmap_model.RoadmapNode, merged: std.types.List<Int>) -> std.types.List<ReadinessGap> {
   concat(readiness_state_gaps(node: node, merged: merged),
     concat(readiness_dispatch_gaps(node: node), readiness_contract_gaps(node: node)))
 }
 
-fn readiness_may_be_only_contract_missing(node: RoadmapNode, merged: List<Int>) -> Bool {
+fn readiness_may_be_only_contract_missing(node: gunbc.roadmap.roadmap_model.RoadmapNode, merged: std.types.List<Int>) -> Bool {
   let gaps = readiness_node_local_gaps(node: node, merged: merged)
   count(gaps) == 1 && all(gaps, g => readiness_gap_is_contract(g: g))
 }
@@ -147,7 +127,7 @@ fn readiness_gap_label(g: ReadinessGap) -> String {
     GapRoot { detail: _ } => "root"
     GapDispatch => "dispatch binding"
     GapContract { detail: _ } => "contract"
-    GapNotAgentWork { mode } => join(["not agent work (", non_agent_work_mode_label(mode: mode), ")"], "")
+    GapNotAgentWork { mode } => join(["not agent work (", gunbc.roadmap.roadmap_execution_contract.non_agent_work_mode_label(mode: mode), ")"], "")
     GapDependencies { blockers: _ } => "dependencies"
     GapAcceptanceReceiptMismatch => "acceptance receipt matching its row"
   }
@@ -160,13 +140,13 @@ fn readiness_gap_reason(g: ReadinessGap) -> String {
     GapRoot { detail } => detail
     GapDispatch => "no dispatch binding: a launch needs the repository the work happens in and the acceptance evidence it must return"
     GapContract { detail } => detail
-    GapNotAgentWork { mode } => join([non_agent_work_mode_label(mode: mode), ": this work is not for an agent"], "")
+    GapNotAgentWork { mode } => join([gunbc.roadmap.roadmap_execution_contract.non_agent_work_mode_label(mode: mode), ": this work is not for an agent"], "")
     GapDependencies { blockers } => join(["prerequisites not closed: ", join(blockers, ", ")], "")
     GapAcceptanceReceiptMismatch => "a live acceptance receipt names this node but does not match its declared row, so its acceptance is undetermined: revoke the receipt or record one against the current row; the rest of the plan is unaffected"
   }
 }
 
-fn readiness_gap_blockers(g: ReadinessGap) -> List<String> {
+fn readiness_gap_blockers(g: ReadinessGap) -> std.types.List<String> {
   match g {
     GapDependencies { blockers } => blockers
     GapInReview => []
@@ -179,7 +159,7 @@ fn readiness_gap_blockers(g: ReadinessGap) -> List<String> {
   }
 }
 
-fn readiness_missing_labels(r: NodeReadiness) -> List<String> {
+fn readiness_missing_labels(r: NodeReadiness) -> std.types.List<String> {
   match r {
     ReadyToDispatch => []
     NotReady { missing } => missing |> map(g => readiness_gap_label(g: g))
@@ -199,18 +179,18 @@ fn readiness_gap_display(g: ReadinessGap) -> String {
   }
 }
 
-fn readiness_blocked_voice(b: String, retired: List<String>) -> String {
+fn readiness_blocked_voice(b: String, retired: std.types.List<String>) -> String {
   if any(retired, x => x == b) { join(["blocked by retired ", b], "") } else { b }
 }
 
-fn readiness_gap_display_with_retired(g: ReadinessGap, retired: List<String>) -> String {
+fn readiness_gap_display_with_retired(g: ReadinessGap, retired: std.types.List<String>) -> String {
   match g {
     GapDependencies { blockers } => join(["dependencies (", join(map(blockers, b => readiness_blocked_voice(b: b, retired: retired)), ", "), ")"], "")
     _ => readiness_gap_display(g: g)
   }
 }
 
-fn readiness_gap_reason_with_retired(g: ReadinessGap, retired: List<String>) -> String {
+fn readiness_gap_reason_with_retired(g: ReadinessGap, retired: std.types.List<String>) -> String {
   match g {
     GapDependencies { blockers } => join(["prerequisites not closed: ", join(map(blockers, b => readiness_blocked_voice(b: b, retired: retired)), ", ")], "")
     _ => readiness_gap_reason(g: g)
@@ -231,14 +211,14 @@ fn readiness_reason_text(r: NodeReadiness) -> String {
   }
 }
 
-fn readiness_text_with_retired(r: NodeReadiness, retired: List<String>) -> String {
+fn readiness_text_with_retired(r: NodeReadiness, retired: std.types.List<String>) -> String {
   match r {
     ReadyToDispatch => "ready"
     NotReady { missing } => concat("not ready: missing ", join(missing |> map(g => readiness_gap_display_with_retired(g: g, retired: retired)), ", "))
   }
 }
 
-fn readiness_reason_text_with_retired(r: NodeReadiness, retired: List<String>) -> String {
+fn readiness_reason_text_with_retired(r: NodeReadiness, retired: std.types.List<String>) -> String {
   match r {
     ReadyToDispatch => "every dispatch fact is present"
     NotReady { missing } => join(missing |> map(g => readiness_gap_reason_with_retired(g: g, retired: retired)), "; ")

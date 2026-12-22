@@ -1,66 +1,54 @@
 module v2.lens.reference_deps
 
-import std.optional { Present, Absent }
-import v2.std.node_query { find_labeled_child }
-import v2.extdeps.languages.dag { dag_language_model, qualified_name_from_module_node, dag_surface_edge_label, parse_qualified_name_segments_from_capture, parse_subtree_find_production_captured }
-import v2.compiler.tokenize { tokenize }
-import v2.compiler.parse { parse_module }
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_reverse }
-import v2.compiler.name_resolve { Admission, Import, ImportVisible, ResolutionSubject, resolve_diagnostics }
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected, diagnostics_fatal_reason, bind_outcome, outcome_accepted }
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import std.disposition { SingleAuthority }
-import v2.std.qualified_name { qualified_name_from_node }
 
-fn reference_deps_ingest_source_text(source_text: String, file: Symbol) -> Outcome<Node> {
-  let lm = dag_language_model()
-  bind_outcome(
-    o: tokenize(text: source_text, file: file, rules: lm.lex),
+fn reference_deps_ingest_source_text(source_text: String, file: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize(text: source_text, file: file, rules: lm.lex),
     f: fn(token_stream) {
-      bind_outcome(
-        o: parse_module(tokens: token_stream, grammar: lm.grammar),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.parse.parse_module(tokens: token_stream, grammar: lm.grammar),
         f: fn(artifact) {
-          outcome_accepted(value: artifact.tree)
+          v2.std.diagnostic.outcome_accepted(value: artifact.tree)
         }
       )
     }
   )
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }
 
-fn reference_qn_from_import_decl_strict(node: Node, module_root: Node) -> Outcome<QualifiedName> {
-  match parse_subtree_find_production_captured(
+fn reference_qn_from_import_decl_strict(node: v2.std.node.Node, module_root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.qualified_name.QualifiedName> {
+  match v2.extdeps.languages.dag.parse_subtree_find_production_captured(
     root: node,
     emitted: ^dag_surface_qualified_name
   ) {
     ParseSubtreeAbsent =>
-      match find_labeled_child(root: node, label: dag_surface_edge_label(edge: ^dag_surface_import_decl_qualified_name)) {
-        Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
-        Accepted { value: qn_node, diagnostics: _ } =>
-          qualified_name_from_node(root: qn_node)
+      match v2.std.node_query.find_labeled_child(root: node, label: v2.extdeps.languages.dag.dag_surface_edge_label(edge: ^dag_surface_import_decl_qualified_name)) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: qn_node, diagnostics: _ } =>
+          v2.std.qualified_name.qualified_name_from_node(root: qn_node)
       }
     ParseSubtreeFound { captured: qn_capture } =>
-      match parse_qualified_name_segments_from_capture(qn_capture: qn_capture, root: module_root) {
-        Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
-        Accepted { value: segments, diagnostics: _ } =>
+      match v2.extdeps.languages.dag.parse_qualified_name_segments_from_capture(qn_capture: qn_capture, root: module_root) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: segments, diagnostics: _ } =>
           v2.extdeps.languages.dag.qualified_name_from_symbol_segments(segments: segments, root: module_root)
       }
   }
 }
 
-fn collect_import_decl_nodes(n: Node, acc: FreeMonoid<Node>) -> FreeMonoid<Node> {
-  let here = match parse_production_emitted_identity_optional(node: n) {
-    Present { value: id } =>
+fn collect_import_decl_nodes(n: v2.std.node.Node, acc: std.algebra.FreeMonoid<v2.std.node.Node>) -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  let here = match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+    std.optional.Present { value: id } =>
       if id == ^dag_surface_import_decl {
-        Cons { head: n, tail: acc }
+        std.algebra.Cons { head: n, tail: acc }
       } else {
         acc
       }
-    Absent => acc
+    std.optional.Absent => acc
   }
   fold(n.children, init: here, f: fn(a, e) {
     collect_import_decl_nodes(n: e.target, acc: a)
@@ -68,23 +56,23 @@ fn collect_import_decl_nodes(n: Node, acc: FreeMonoid<Node>) -> FreeMonoid<Node>
 }
 
 type ImportRowsState
-  = ImportRowsFailed { reason: Symbol }
-  | ImportRowsOk { rows: List<Import> }
+  = ImportRowsFailed { reason: v2.std.node.Symbol }
+  | ImportRowsOk { rows: List<v2.compiler.name_resolve.Import> }
 
-fn import_rows_from_parsed_module(root: Node) -> ImportRowsState {
-  let gathered = fold_list(
-    xs: list_reverse(xs: collect_import_decl_nodes(n: root, acc: Empty)),
-    empty: ImportRowsOk { rows: Empty },
+fn import_rows_from_parsed_module(root: v2.std.node.Node) -> ImportRowsState {
+  let gathered = std.algebra.fold_list(
+    xs: std.algebra.list_reverse(xs: collect_import_decl_nodes(n: root, acc: std.algebra.Empty)),
+    empty: ImportRowsOk { rows: std.algebra.Empty },
     cons: fn(state, import_node) {
       match state {
         ImportRowsFailed { reason: r } => ImportRowsFailed { reason: r }
         ImportRowsOk { rows: prior } =>
           match reference_qn_from_import_decl_strict(node: import_node, module_root: root) {
-            Rejected { diagnostics: d } => ImportRowsFailed { reason: diagnostics_fatal_reason(d: d) }
-            Accepted { value: target_qn, diagnostics: _ } =>
+            v2.std.diagnostic.Rejected { diagnostics: d } => ImportRowsFailed { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+            v2.std.diagnostic.Accepted { value: target_qn, diagnostics: _ } =>
               ImportRowsOk {
-                rows: Cons {
-                  head: Import { target: target_qn, visibility: ImportVisible },
+                rows: std.algebra.Cons {
+                  head: v2.compiler.name_resolve.Import { target: target_qn, visibility: v2.compiler.name_resolve.ImportVisible },
                   tail: prior
                 }
               }
@@ -94,24 +82,24 @@ fn import_rows_from_parsed_module(root: Node) -> ImportRowsState {
   )
   match gathered {
     ImportRowsFailed { reason: r } => ImportRowsFailed { reason: r }
-    ImportRowsOk { rows: rev } => ImportRowsOk { rows: list_reverse(xs: rev) }
+    ImportRowsOk { rows: rev } => ImportRowsOk { rows: std.algebra.list_reverse(xs: rev) }
   }
 }
 
-fn admission_from_module_root(root: Node) -> Outcome<Admission> {
-  match qualified_name_from_module_node(root: root) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: subject_qn, diagnostics: _ } =>
+fn admission_from_module_root(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.name_resolve.Admission> {
+  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: root) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: subject_qn, diagnostics: _ } =>
       match import_rows_from_parsed_module(root: root) {
         ImportRowsFailed { reason: r } =>
-          Rejected { diagnostics: resolve_diagnostics(reason: r) }
+          v2.std.diagnostic.Rejected { diagnostics: v2.compiler.name_resolve.resolve_diagnostics(reason: r) }
         ImportRowsOk { rows: rows } =>
-          Accepted {
-            value: Admission {
-              subject: ResolutionSubject { name: subject_qn },
+          v2.std.diagnostic.Accepted {
+            value: v2.compiler.name_resolve.Admission {
+              subject: v2.compiler.name_resolve.ResolutionSubject { name: subject_qn },
               imports: rows
             },
-            diagnostics: None
+            diagnostics: v2.std.diagnostic.None
           }
       }
   }

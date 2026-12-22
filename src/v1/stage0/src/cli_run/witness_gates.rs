@@ -61,6 +61,7 @@ pub(crate) fn witness_layer_roots_from_source(content: &str) -> Vec<String> {
 // host-side source parse), together with WITNESS_EXCLUSION_CLASSIFICATIONS above; the
 // scaffold classification is carried at the model authority in
 // `gunbc.roster_registry.roster_registry_visibility_note`.
+#[cfg(test)]
 pub(crate) fn witness_exclusion_rows_from_module_source(
     module_rel_path: &str,
     content: &str,
@@ -163,14 +164,6 @@ pub(crate) fn witness_exclusion_rows_from_module_source(
     panic!("exclusion frontier reader: no `data {data_name}` def in {module_rel_path}")
 }
 
-/// Project the discovery-exclusion patterns out of the typed frontier rows.
-pub(crate) fn witness_exclusion_substrings_from_source(content: &str) -> Vec<String> {
-    witness_exclusion_rows_from_module_source(CI_LAYER_ROOTS_AUTHORITY_REL, content)
-        .into_iter()
-        .map(|r| r.pattern)
-        .collect()
-}
-
 /// The witness layer roots, read live from the single .dag authority and memoized.
 ///
 /// VISIBILITY WIDENED `pub(crate)` -> `pub` by the cli-run cut, and the reason is a gunbc.design_argument::single_authority one
@@ -187,27 +180,12 @@ pub fn witness_layer_roots() -> Vec<String> {
         .clone()
 }
 
-/// Floor discovery path exclusions — single authority `gunbc.ci.ci_layer_roots.witness_exclusion_substrings`.
-pub fn witness_exclusion_substrings() -> Vec<String> {
-    static EXCLUDES: OnceLock<Vec<String>> = OnceLock::new();
-    EXCLUDES
-        .get_or_init(
-            || witness_exclusion_substrings_from_source(ci_layer_roots_authority_content()),
-        )
-        .clone()
-}
-
+#[cfg(test)]
 pub(crate) fn witness_admission_manifest_key(entry: &str, function: &str) -> String {
     format!("{entry}::{function}")
 }
 
-/// INTERIM hand-Rust scaffold (`CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting).
-///
-/// Fail-closed in BOTH directions (gunbc.design_argument::fail_closed): every occurrence of a recognized row head either
-/// parses to a key, is a verified definition or non-literal pass-through site, or PANICS with
-/// its location — a mis-parse stops the line and never silently excuses an orphan; and a
-/// consumer expressed in an unrecognized form yields NO key, so its deferred row surfaces as
-/// a loud orphan rather than being absorbed.
+#[cfg(test)]
 pub(crate) fn witness_admission_entry_function_keys_from_source(
     source_label: &str,
     content: &str,
@@ -226,6 +204,7 @@ pub(crate) fn witness_admission_entry_function_keys_from_source(
     witness_admission_keys_for_heads(source_label, content, &heads)
 }
 
+#[cfg(test)]
 fn witness_admission_keys_for_heads(
     source_label: &str,
     content: &str,
@@ -342,45 +321,7 @@ fn witness_admission_keys_for_heads(
     keys
 }
 
-pub fn witness_admission_explicit_consumer_keys() -> Vec<String> {
-    static KEYS: OnceLock<Vec<String>> = OnceLock::new();
-    KEYS.get_or_init(|| {
-        let mut keys = witness_admission_entry_function_keys_from_source(
-            "dag/gunbc/ci/ci_layer_roots.dag",
-            ci_layer_roots_authority_content(),
-        );
-        let wet =
-            std::fs::read_to_string(workspace_root().join(WET_RECEIPT_ENROLLMENT_AUTHORITY_REL))
-                .unwrap_or_else(|e| {
-                    panic!(
-                        "witness admission: failed to read {}: {e}",
-                        WET_RECEIPT_ENROLLMENT_AUTHORITY_REL
-                    )
-                });
-        for key in witness_admission_entry_function_keys_from_source(
-            WET_RECEIPT_ENROLLMENT_AUTHORITY_REL,
-            &wet,
-        ) {
-            if !keys.iter().any(|k| k == &key) {
-                keys.push(key);
-            }
-        }
-        for key in explicit_witness_admission_keys().iter().cloned() {
-            if !keys.iter().any(|k| k == &key) {
-                keys.push(key);
-            }
-        }
-        for key in commit_roster_witness_claim_keys().iter().cloned() {
-            if !keys.iter().any(|k| k == &key) {
-                keys.push(key);
-            }
-        }
-        keys.sort();
-        keys
-    })
-    .clone()
-}
-
+#[cfg(test)]
 /// The occurrence's terminal outcome as a stable receipt token.
 ///
 /// EXHAUSTIVE ON PURPOSE -- there is no `_` arm. A new `ClaimOutcome` variant must fail to

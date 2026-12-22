@@ -1,108 +1,46 @@
 module gunbc.compute.remote_build_serve
 
-import std.types { String, Bool, List, NonEmptyStr, FilePath, EpochSecs }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.measure { second_count }
-import std.nat { nat_to_decimal_string }
-import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
-import extdeps.shell
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex }
-import gunbc.cli_wire { CliWireResponse }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.compute.host_capacity {
-  host_capacity_home_for_host, HostCapacityHomeFound, HostCapacityHomeUnknown,
-}
-import extdeps.git.bundle {
-  git_bundle_verify_args, git_bundle_list_heads_args, git_bundle_unbundle_args, git_bundle_head_of_line,
-  GitBundleHead, git_rev_list_objects_connected_args, git_set_ref_args,
-}
-import extdeps.filesystem.filesystem_io {
-  FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-}
-import gunbc.source_root_read { source_root_read_file }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonObject, json_object, json_kv, json_string, serialize_json }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject }
-import product.fabric.isolation { IsolationProfile }
-import product.fabric.work { isolation_material }
-import gunbc.compute.work_provider_local {
-  compute_select_realization, ComputeRealizationSelected, ComputeIsolationUnrealized, ComputeRealization, ComputeOnSharedOs, ComputeInDedicatedKernel,
-  ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec,
-  ProvideResult, ProvideFresh, ProvideAttached, provide_result_document,
-  provide_result_host_record, host_record_was_written, host_record_wire, provide_result_succeeded,
-}
-import extdeps.ssh.keys {
-  AuthorizedKeyEntry, AuthorizedKeyForcedCommand, authorized_key_forced_command, ForcedCommandOption, RestrictOption,
-}
-import gunbc.remote_shell_command { ShellSimpleCommand, ShellCommandInDirectory, emit_remote_shell_in_directory }
-import gunbc.compute.work_request { WorkOperation }
-import gunbc.compute.remote_build_wire {
-  RemoteBuildWall, remote_build_start_by,
-  remote_build_capacity_body, remote_build_capacity_retry_floor,
-  RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull,
-  ServeWorkInFlight, ServeHostCannotServe, ServeReady, remote_build_serve_exit_code,
-  remote_build_serve_header, remote_build_serve_answer,
-  remote_build_serve_front_door_run_words, RemoteBuildRenderedTimes,
-  remote_build_request_envelope, RemoteBuildRawEnvelope, RemoteBuildEnvelopeRefused,
-  remote_build_retained_snapshot_ref,
-}
-import product.host_identity { HostIdentity }
-import gunbc.compute.remote_build {
-  RemoteBuildWork,
-  remote_build_source_ref_name, remote_build_work_operations,
-  RemoteBuildSourceMatches, RemoteBuildSourceMoved, remote_build_admit_fetched_source,
-  RemoteBuildCandidate, remote_build_candidates, remote_build_measuring_candidates,
-  RemoteBuildClientKey, remote_build_admitted_client_keys,
-  remote_build_ending_of_outcome,
-}
-import std.process { ProcessExit }
-import extdeps.tools.base64 {
-  Base64FileTranscode,
-}
-import gunbc.compute.remote_build_serve_principal {
-  RemoteBuildServePrincipal,
-}
 
-fn remote_build_start_admitted(wall: RemoteBuildWall, launch_now: EpochSecs) -> Bool {
-  launch_now < remote_build_start_by(wall: wall)
+fn remote_build_start_admitted(wall: gunbc.compute.remote_build_wire.RemoteBuildWall, launch_now: std.types.EpochSecs) -> Bool {
+  launch_now < gunbc.compute.remote_build_wire.remote_build_leg_deadline(wall: wall)
 }
 
 type RemoteBuildLaunchClock
-  = LaunchClockAt { at: EpochSecs }
+  = LaunchClockAt { at: std.types.EpochSecs }
   | LaunchClockUnreadable { detail: String }
 
 fn remote_build_launch_clock() -> RemoteBuildLaunchClock {
-  match clock_unix_millis_read() {
-    ClockUnixMillisRefused { detail } => LaunchClockUnreadable { detail: detail }
-    ClockUnixMillisObserved { millis } => LaunchClockAt { at: epoch_secs_of_millis(millis: millis) }
+  match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail } => LaunchClockUnreadable { detail: detail }
+    extdeps.clock.ClockUnixMillisObserved { millis } => LaunchClockAt { at: extdeps.clock.epoch_secs_of_millis(millis: millis) }
   }
 }
 
-fn remote_build_clock_unreadable_refusal(detail: String) -> CliWireResponse {
-  remote_build_serve_answer(
-    ending: ServeHostCannotServe,
+fn remote_build_clock_unreadable_refusal(detail: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.compute.remote_build_wire.remote_build_serve_answer(
+    ending: gunbc.compute.remote_build_wire.ServeHostCannotServe,
     text: concat("remote-build: the serving host cannot read its clock to bound the request: ", detail),
   )
 }
 
-fn remote_build_wait_bound_refusal(wall: RemoteBuildWall) -> CliWireResponse {
-  remote_build_serve_answer(
-    ending: ServeHostFull,
-    text: remote_build_capacity_body(
-      retry_after: remote_build_capacity_retry_floor,
-      detail: join(["remote-build: the request waited past its ", nat_to_decimal_string(value: second_count(s: wall.ceiling)), "s pre-seat budget before its first unit could start; no seat is taken and the request moves on"], ""),
+fn remote_build_wait_bound_refusal(wall: gunbc.compute.remote_build_wire.RemoteBuildWall) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.compute.remote_build_wire.remote_build_serve_answer(
+    ending: gunbc.compute.remote_build_wire.ServeHostFull,
+    text: gunbc.compute.remote_build_wire.remote_build_capacity_body(
+      retry_after: gunbc.compute.remote_build_wire.remote_build_capacity_retry_floor,
+      detail: join(["remote-build: the request waited past its ", std.nat.nat_to_decimal_string(value: std.measure.second_count(s: wall.ceiling)), "s pre-seat budget before its first unit could start; no seat is taken and the request moves on"], ""),
     ),
   )
 }
 
 type RemoteBuildServeLedgerOwner
-  = ServeLedgerOwnerDeclared { service_user: NonEmptyStr }
+  = ServeLedgerOwnerDeclared { service_user: std.types.NonEmptyStr }
   | ServeLedgerOwnerUndeclared { host: String }
 
 fn remote_build_serve_ledger_owner(host: String) -> RemoteBuildServeLedgerOwner {
-  match host_capacity_home_for_host(host: host as NonEmptyStr) {
-    HostCapacityHomeUnknown { host: h } => ServeLedgerOwnerUndeclared { host: h as String }
-    HostCapacityHomeFound { home: home } => ServeLedgerOwnerDeclared { service_user: home.directory_owner.user }
+  match gunbc.compute.host_capacity.host_capacity_home_for_host(host: host as std.types.NonEmptyStr) {
+    gunbc.compute.host_capacity.HostCapacityHomeUnknown { host: h } => ServeLedgerOwnerUndeclared { host: h as String }
+    gunbc.compute.host_capacity.HostCapacityHomeFound { home: home } => ServeLedgerOwnerDeclared { service_user: home.directory_owner.user }
   }
 }
 
@@ -112,67 +50,67 @@ type RemoteBuildServingEnvelope {
 }
 
 fn remote_build_serving_envelope(command: String, staged_payload: String?) -> RemoteBuildServingEnvelope? {
-  match remote_build_request_envelope(command: command) {
-    RemoteBuildRawEnvelope { request, byte_count: _ } => match staged_payload {
-      Present { value: path } => Present { value: RemoteBuildServingEnvelope { request: request, payload_path: path } }
-      Absent => none
+  match gunbc.compute.remote_build_wire.remote_build_request_envelope(command: command) {
+    gunbc.compute.remote_build_wire.RemoteBuildRawEnvelope { request, byte_count: _ } => match staged_payload {
+      std.optional.Present { value: path } => std.optional.Present { value: RemoteBuildServingEnvelope { request: request, payload_path: path } }
+      std.optional.Absent => none
     }
-    RemoteBuildEnvelopeRefused => none
+    gunbc.compute.remote_build_wire.RemoteBuildEnvelopeRefused => none
   }
 }
 
-fn remote_build_candidate_for_host(host: String) -> RemoteBuildCandidate? {
-  match remote_build_candidates() |> filter(c => c.host as String == host) |> first {
-    Present { value: rostered } => Present { value: rostered }
-    Absent => remote_build_measuring_candidates(host: host as HostIdentity) |> first
+fn remote_build_candidate_for_host(host: String) -> gunbc.compute.remote_build.RemoteBuildCandidate? {
+  match gunbc.compute.remote_build.remote_build_candidates() |> filter(c => c.host as String == host) |> first {
+    std.optional.Present { value: rostered } => std.optional.Present { value: rostered }
+    std.optional.Absent => gunbc.compute.remote_build.remote_build_measuring_candidates(host: host as product.host_identity.HostIdentity) |> first
   }
 }
 
 
 type RemoteBuildServingGit {
   program: String
-  preamble: List<String>
+  preamble: std.types.List<String>
   repo: String
 }
 
-fn remote_build_serving_git_exec(git: RemoteBuildServingGit, args: List<String>) -> ComputeExec {
-  compute_exec(program: git.program, workdir: git.repo, args: concat(git.preamble, args))
+fn remote_build_serving_git_exec(git: RemoteBuildServingGit, args: std.types.List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
+  gunbc.compute.work_provider_local.compute_exec(program: git.program, workdir: git.repo, args: concat(git.preamble, args))
 }
 
 type RemoteBuildSourceDeliveryAdmission
   = SourceDelivered
-  | SourceDeliveryRefused { ending: RemoteBuildServeEnding, detail: String }
+  | SourceDeliveryRefused { ending: gunbc.compute.remote_build_wire.RemoteBuildServeEnding, detail: String }
 
 fn remote_build_delivery_refused_by_request(detail: String) -> RemoteBuildSourceDeliveryAdmission {
-  SourceDeliveryRefused { ending: ServeRequestRefused, detail: concat("remote-build: the delivered source is refused: ", detail) }
+  SourceDeliveryRefused { ending: gunbc.compute.remote_build_wire.ServeRequestRefused, detail: concat("remote-build: the delivered source is refused: ", detail) }
 }
 
 fn remote_build_delivery_refused_by_host(detail: String) -> RemoteBuildSourceDeliveryAdmission {
-  SourceDeliveryRefused { ending: ServeHostCannotServe, detail: concat("remote-build: this host cannot take the delivered source: ", detail) }
+  SourceDeliveryRefused { ending: gunbc.compute.remote_build_wire.ServeHostCannotServe, detail: concat("remote-build: this host cannot take the delivered source: ", detail) }
 }
 
-fn remote_build_verified_bundle_import(git: RemoteBuildServingGit, work: RemoteBuildWork, bundle_path: String) -> RemoteBuildSourceDeliveryAdmission {
-  match remote_build_serving_git_exec(git: git, args: git_bundle_verify_args(file: bundle_path as FilePath)) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+fn remote_build_verified_bundle_import(git: RemoteBuildServingGit, work: gunbc.compute.remote_build.RemoteBuildWork, bundle_path: String) -> RemoteBuildSourceDeliveryAdmission {
+  match remote_build_serving_git_exec(git: git, args: extdeps.git.bundle.git_bundle_verify_args(file: bundle_path as std.types.FilePath)) {
+    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
       remote_build_delivery_refused_by_request(detail: join(["git bundle verify exited ", to_string(value: exit_code), " (a damaged bundle, or a prerequisite this host does not have): ", stderr], ""))
-    ComputeExecOk { stdout: _, stderr: _ } =>
-      match remote_build_serving_git_exec(git: git, args: git_bundle_list_heads_args(file: bundle_path as FilePath)) {
-        ComputeExecFailed { exit_code, stdout: _, stderr } =>
+    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } =>
+      match remote_build_serving_git_exec(git: git, args: extdeps.git.bundle.git_bundle_list_heads_args(file: bundle_path as std.types.FilePath)) {
+        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
           remote_build_delivery_refused_by_request(detail: join(["git bundle list-heads exited ", to_string(value: exit_code), ": ", stderr], ""))
-        ComputeExecOk { stdout: heads, stderr: _ } =>
+        gunbc.compute.work_provider_local.ComputeExecOk { stdout: heads, stderr: _ } =>
           remote_build_bundle_import_head(git: git, work: work, bundle_path: bundle_path, heads: heads)
       }
   }
 }
 
 type RemoteBuildBundleHeadAdmission
-  = BundleHeadAdmitted { head: GitObjectId }
+  = BundleHeadAdmitted { head: extdeps.git.object_store.GitObjectId }
   | BundleHeadRefused { detail: String }
 
-fn remote_build_bundle_head_admission(work: RemoteBuildWork, heads: String, printed_by: String) -> RemoteBuildBundleHeadAdmission {
-  let lines = split(s: heads, delimiter: "\n") |> filter(l => trim(s: l) != "")
-  let parsed = lines |> flat_map(l => match git_bundle_head_of_line(line: l) { Present { value: h } => [h]  Absent => [] })
-  let source_name = remote_build_source_ref_name(r: work.source) as String
+fn remote_build_bundle_head_admission(work: gunbc.compute.remote_build.RemoteBuildWork, heads: String, printed_by: String) -> RemoteBuildBundleHeadAdmission {
+  let lines = split(s: heads, delimiter: "\n") |> filter(l => std.algebra.trim(s: l) != "")
+  let parsed = lines |> flat_map(l => match extdeps.git.bundle.git_bundle_head_of_line(line: l) { std.optional.Present { value: h } => [h]  std.optional.Absent => [] })
+  let source_name = gunbc.compute.remote_build.remote_build_source_ref_name(r: work.source) as String
   let named = parsed |> filter(h => h.ref_name as String == source_name)
   if count(parsed) != count(lines) {
     BundleHeadRefused { detail: join([printed_by, " printed a line that is not '<object> <ref>': ", heads], "") }
@@ -180,46 +118,46 @@ fn remote_build_bundle_head_admission(work: RemoteBuildWork, heads: String, prin
     BundleHeadRefused { detail: join(["the bundle records ", source_name, " ", to_string(value: count(named)), " times, not once"], "") }
   } else {
     match named |> first {
-      Absent => BundleHeadRefused { detail: concat("the bundle does not record ", source_name) }
-      Present { value: head } =>
-        match git_object_id_from_untagged_hex(hex: head.object as String) {
-          Absent => BundleHeadRefused { detail: concat("the bundle's head for the source ref is not an object id: ", head.object as String) }
-          Present { value: recorded } =>
-            match remote_build_admit_fetched_source(work: work, fetched: recorded) {
-              RemoteBuildSourceMoved { requested, fetched } =>
+      std.optional.Absent => BundleHeadRefused { detail: concat("the bundle does not record ", source_name) }
+      std.optional.Present { value: head } =>
+        match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: head.object as String) {
+          std.optional.Absent => BundleHeadRefused { detail: concat("the bundle's head for the source ref is not an object id: ", head.object as String) }
+          std.optional.Present { value: recorded } =>
+            match gunbc.compute.remote_build.remote_build_admit_fetched_source(work: work, fetched: recorded) {
+              gunbc.compute.remote_build.RemoteBuildSourceMoved { requested, fetched } =>
                 BundleHeadRefused { detail: join(["the bundle's snapshot is ", fetched as String, ", not the requested ", requested as String], "") }
-              RemoteBuildSourceMatches => BundleHeadAdmitted { head: recorded }
+              gunbc.compute.remote_build.RemoteBuildSourceMatches => BundleHeadAdmitted { head: recorded }
             }
         }
     }
   }
 }
 
-fn remote_build_bundle_import_head(git: RemoteBuildServingGit, work: RemoteBuildWork, bundle_path: String, heads: String) -> RemoteBuildSourceDeliveryAdmission {
+fn remote_build_bundle_import_head(git: RemoteBuildServingGit, work: gunbc.compute.remote_build.RemoteBuildWork, bundle_path: String, heads: String) -> RemoteBuildSourceDeliveryAdmission {
   match remote_build_bundle_head_admission(work: work, heads: heads, printed_by: "git bundle list-heads") {
     BundleHeadRefused { detail } => remote_build_delivery_refused_by_request(detail: detail)
     BundleHeadAdmitted { head: _ } => remote_build_bundle_unbundled(git: git, work: work, bundle_path: bundle_path)
   }
 }
 
-fn remote_build_bundle_unbundled(git: RemoteBuildServingGit, work: RemoteBuildWork, bundle_path: String) -> RemoteBuildSourceDeliveryAdmission {
-  match remote_build_serving_git_exec(git: git, args: git_bundle_unbundle_args(file: bundle_path as FilePath)) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+fn remote_build_bundle_unbundled(git: RemoteBuildServingGit, work: gunbc.compute.remote_build.RemoteBuildWork, bundle_path: String) -> RemoteBuildSourceDeliveryAdmission {
+  match remote_build_serving_git_exec(git: git, args: extdeps.git.bundle.git_bundle_unbundle_args(file: bundle_path as std.types.FilePath)) {
+    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
       remote_build_delivery_refused_by_request(detail: join(["git bundle unbundle exited ", to_string(value: exit_code), " (a damaged pack): ", stderr], ""))
-    ComputeExecOk { stdout: unbundled, stderr: _ } =>
+    gunbc.compute.work_provider_local.ComputeExecOk { stdout: unbundled, stderr: _ } =>
       match remote_build_bundle_head_admission(work: work, heads: unbundled, printed_by: "git bundle unbundle") {
         BundleHeadRefused { detail } => remote_build_delivery_refused_by_request(detail: detail)
         BundleHeadAdmitted { head } => {
-          let head_hex = git_object_id_wire_hex(oid: head) as String
-          match remote_build_serving_git_exec(git: git, args: git_rev_list_objects_connected_args(tip: head_hex as NonEmptyStr)) {
-            ComputeExecFailed { exit_code, stdout: _, stderr } =>
+          let head_hex = extdeps.git.object_store.git_object_id_wire_hex(oid: head) as String
+          match remote_build_serving_git_exec(git: git, args: extdeps.git.bundle.git_rev_list_objects_connected_args(tip: head_hex as std.types.NonEmptyStr)) {
+            gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
               remote_build_delivery_refused_by_request(detail: join(["the bundle does not carry every object its snapshot reaches (rev-list exited ", to_string(value: exit_code), "): ", stderr], ""))
-            ComputeExecOk { stdout: _, stderr: _ } => {
-              let retained = remote_build_retained_snapshot_ref(commit_hex: head_hex)
-              match remote_build_serving_git_exec(git: git, args: git_set_ref_args(ref_name: retained, object: head_hex as NonEmptyStr)) {
-                ComputeExecFailed { exit_code, stdout: _, stderr } =>
+            gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => {
+              let retained = gunbc.compute.remote_build_wire.remote_build_retained_snapshot_ref(commit_hex: head_hex)
+              match remote_build_serving_git_exec(git: git, args: extdeps.git.bundle.git_set_ref_args(ref_name: retained, object: head_hex as std.types.NonEmptyStr)) {
+                gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
                   remote_build_delivery_refused_by_host(detail: join(["the imported snapshot's ref could not be set (update-ref exited ", to_string(value: exit_code), "): ", stderr], ""))
-                ComputeExecOk { stdout: _, stderr: _ } => SourceDelivered
+                gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => SourceDelivered
               }
             }
           }
@@ -229,75 +167,75 @@ fn remote_build_bundle_unbundled(git: RemoteBuildServingGit, work: RemoteBuildWo
 }
 
 type RemoteBuildRealizationJoin {
-  isolation: IsolationProfile
-  realization: ComputeRealization?
+  isolation: product.fabric.isolation.IsolationProfile
+  realization: gunbc.compute.work_provider_local.ComputeRealization?
 }
 
-fn remote_build_operation_realization(op: WorkOperation, required: IsolationProfile) -> ComputeRealization? {
-  match compute_select_realization(op: op, required: required) {
-    ComputeRealizationSelected { realization } => Present { value: realization }
-    ComputeIsolationUnrealized { missing: _, reason: _ } => none
+fn remote_build_operation_realization(op: gunbc.compute.work_request.WorkOperation, required: product.fabric.isolation.IsolationProfile) -> gunbc.compute.work_provider_local.ComputeRealization? {
+  match gunbc.compute.work_provider_local.compute_select_realization(op: op, required: required) {
+    gunbc.compute.work_provider_local.ComputeRealizationSelected { realization } => std.optional.Present { value: realization }
+    gunbc.compute.work_provider_local.ComputeIsolationUnrealized { missing: _, reason: _ } => none
   }
 }
 
-fn remote_build_realization_join(work: RemoteBuildWork) -> RemoteBuildRealizationJoin {
-  let operations = remote_build_work_operations(op: work.operation)
+fn remote_build_realization_join(work: gunbc.compute.remote_build.RemoteBuildWork) -> RemoteBuildRealizationJoin {
+  let operations = gunbc.compute.remote_build.remote_build_work_operations(op: work.operation)
   let words = operations |> map(op => match remote_build_operation_realization(op: op, required: work.isolation) {
-    Present { value: r } => remote_build_realization_word(r: r)
-    Absent => ""
+    std.optional.Present { value: r } => remote_build_realization_word(r: r)
+    std.optional.Absent => ""
   })
   RemoteBuildRealizationJoin {
     isolation: work.isolation,
     realization: match operations |> first {
-      Absent => none
-      Present { value: op } =>
+      std.optional.Absent => none
+      std.optional.Present { value: op } =>
         match remote_build_operation_realization(op: op, required: work.isolation) {
-          Absent => none
-          Present { value: r } => if words |> any(w => w != remote_build_realization_word(r: r)) { none } else { Present { value: r } }
+          std.optional.Absent => none
+          std.optional.Present { value: r } => if words |> any(w => w != remote_build_realization_word(r: r)) { none } else { std.optional.Present { value: r } }
         }
     },
   }
 }
 
-fn remote_build_realization_word(r: ComputeRealization) -> String {
+fn remote_build_realization_word(r: gunbc.compute.work_provider_local.ComputeRealization) -> String {
   match r {
-    ComputeOnSharedOs => "shared-os"
-    ComputeInDedicatedKernel => "dedicated-kernel"
+    gunbc.compute.work_provider_local.ComputeOnSharedOs => "shared-os"
+    gunbc.compute.work_provider_local.ComputeInDedicatedKernel => "dedicated-kernel"
   }
 }
 
-fn remote_build_realization_members(join: RemoteBuildRealizationJoin) -> List<JsonKeyValue> {
-  [json_kv(key: "realization", value: json_object(members: [
-    json_kv(key: "isolation", value: json_string(s: isolation_material(profile: join.isolation) as String)),
-    json_kv(key: "realized_by", value: json_string(s: match join.realization { Present { value: r } => remote_build_realization_word(r: r)  Absent => "unrealized" })),
+fn remote_build_realization_members(join: RemoteBuildRealizationJoin) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  [extdeps.languages.json.emit.json_kv(key: "realization", value: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "isolation", value: extdeps.languages.json.emit.json_string(s: product.fabric.work.isolation_material(profile: join.isolation) as String)),
+    extdeps.languages.json.emit.json_kv(key: "realized_by", value: extdeps.languages.json.emit.json_string(s: match join.realization { std.optional.Present { value: r } => remote_build_realization_word(r: r)  std.optional.Absent => "unrealized" })),
   ]))]
 }
 
 fn remote_build_receipt_joined(document: String, join: RemoteBuildRealizationJoin) -> ServeReceiptAugment {
-  match parse_json_document(s: document) {
-    JsonDocumentUnreadable { gap: gap } => ReceiptRefused { cause: concat("receipt is not readable JSON: ", json_document_gap_text(gap: gap)) }
-    JsonDocumentParsed { value: doc } => match doc {
-      JsonObject { members: members } => ReceiptAugmented { document: serialize_json(v: json_object(members: concat(members, remote_build_realization_members(join: join)))) }
+  match extdeps.languages.json.parse.parse_json_document(s: document) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } => ReceiptRefused { cause: concat("receipt is not readable JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match doc {
+      extdeps.languages.json.emit.JsonObject { members: members } => ReceiptAugmented { document: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(members, remote_build_realization_members(join: join)))) }
       _ => ReceiptRefused { cause: "receipt is not a JSON object" }
     }
   }
 }
 
-fn remote_build_serve_settled(instance: HostDashboardInstance, result: ProvideResult, join: RemoteBuildRealizationJoin) -> CliWireResponse {
-  remote_build_serve_document_settled(instance: instance, ending: remote_build_ending_of_provide(r: result), document: provide_result_document(r: result), join: join)
+fn remote_build_serve_settled(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, result: gunbc.compute.work_provider_local.ProvideResult, join: RemoteBuildRealizationJoin) -> gunbc.cli_wire.CliWireResponse {
+  remote_build_serve_document_settled(instance: instance, ending: remote_build_ending_of_provide(r: result), document: gunbc.compute.work_provider_local.provide_result_document(r: result), join: join)
 }
 
-fn remote_build_serve_document_settled(instance: HostDashboardInstance, ending: RemoteBuildServeEnding, document: String, join: RemoteBuildRealizationJoin) -> CliWireResponse {
+fn remote_build_serve_document_settled(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, ending: gunbc.compute.remote_build_wire.RemoteBuildServeEnding, document: String, join: RemoteBuildRealizationJoin) -> gunbc.cli_wire.CliWireResponse {
   match ending {
-    ServeServed => match remote_build_receipt_joined(document: document, join: join) {
-      ReceiptRefused { cause } => remote_build_serve_answer(ending: ServeRequestRefused, text: concat("realization receipt: ", cause))
+    gunbc.compute.remote_build_wire.ServeServed => match remote_build_receipt_joined(document: document, join: join) {
+      ReceiptRefused { cause } => gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeRequestRefused, text: concat("realization receipt: ", cause))
       ReceiptAugmented { document: joined } => remote_build_serve_identity_answer(
-        ending: ServeServed,
+        ending: gunbc.compute.remote_build_wire.ServeServed,
         document: joined,
         identity: read_serve_binary_identity(serve_binary: instance.serve_binary as String),
       )
     }
-    _ => remote_build_serve_answer(ending: ending, text: document)
+    _ => gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: ending, text: document)
   }
 }
 type ServeBinaryIdentity
@@ -305,42 +243,42 @@ type ServeBinaryIdentity
   | ServeIdentityObserved { revision: String, sha256: String }
   | ServeIdentityRefused { cause: String }
 
-fn serve_identity_string_member(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => Present { value: s }
-    _ => Absent
+fn serve_identity_string_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: JsonString { value: s } } => std.optional.Present { value: s }
+    _ => std.optional.Absent
   }
 }
 
 fn serve_identity_document(revision: String, sha256: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "revision", value: json_string(s: revision)),
-    json_kv(key: "sha256", value: json_string(s: sha256)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_string(s: revision)),
+    extdeps.languages.json.emit.json_kv(key: "sha256", value: extdeps.languages.json.emit.json_string(s: sha256)),
   ]))
 }
 
 fn parse_serve_binary_identity(content: String) -> ServeBinaryIdentity {
-  match parse_json_document(s: content) {
-    JsonDocumentUnreadable { gap: gap } => ServeIdentityRefused { cause: concat("identity file is not readable JSON: ", json_document_gap_text(gap: gap)) }
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: content) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } => ServeIdentityRefused { cause: concat("identity file is not readable JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match serve_identity_string_member(doc: doc, key: "revision") {
-        Absent => ServeIdentityRefused { cause: "identity file carries no string `revision`" }
-        Present { value: revision } =>
+        std.optional.Absent => ServeIdentityRefused { cause: "identity file carries no string `revision`" }
+        std.optional.Present { value: revision } =>
           match serve_identity_string_member(doc: doc, key: "sha256") {
-            Absent => ServeIdentityRefused { cause: "identity file carries no string `sha256`" }
-            Present { value: sha256 } => ServeIdentityObserved { revision: revision, sha256: sha256 }
+            std.optional.Absent => ServeIdentityRefused { cause: "identity file carries no string `sha256`" }
+            std.optional.Present { value: sha256 } => ServeIdentityObserved { revision: revision, sha256: sha256 }
           }
       }
   }
 }
 
 fn read_serve_binary_identity(serve_binary: String) -> ServeBinaryIdentity {
-  match source_root_read_file(path: concat(serve_binary, ".identity")) {
-    FilesystemExactPathRead { path: _, content: content } => parse_serve_binary_identity(content: content)
-    FilesystemExactPathAbsent { path: _ } => ServeIdentityAbsent
-    FilesystemExactPathUnreadable { path: unreadable, kind: _, error: error } =>
+  match gunbc.source_root_read.source_root_read_file(path: concat(serve_binary, ".identity")) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: content } => parse_serve_binary_identity(content: content)
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => ServeIdentityAbsent
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: unreadable, kind: _, error: error } =>
       ServeIdentityRefused { cause: concat("identity file unreadable (", unreadable, "): ", error) }
-    FilesystemExactPathKindUnrecognized { path: unrecognized, observed: observed, error: error } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: unrecognized, observed: observed, error: error } =>
       ServeIdentityRefused { cause: concat("identity file is not a regular file (", unrecognized, " is ", observed, "): ", error) }
   }
 }
@@ -352,13 +290,13 @@ fn serve_receipt_with_identity(document: String, identity: ServeBinaryIdentity) 
     ServeIdentityAbsent => ReceiptAugmented { document: document }
     ServeIdentityRefused { cause: cause } => ReceiptRefused { cause: cause }
     ServeIdentityObserved { revision: revision, sha256: sha256 } =>
-      match parse_json_document(s: document) {
-        JsonDocumentUnreadable { gap: gap } => ReceiptRefused { cause: concat("receipt is not readable JSON: ", json_document_gap_text(gap: gap)) }
-        JsonDocumentParsed { value: doc } => match doc {
-          JsonObject { members: members } => ReceiptAugmented {
-            document: serialize_json(v: json_object(members: concat(members, [json_kv(key: "serve_binary", value: json_object(members: [
-              json_kv(key: "revision", value: json_string(s: revision)),
-              json_kv(key: "sha256", value: json_string(s: sha256)),
+      match extdeps.languages.json.parse.parse_json_document(s: document) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } => ReceiptRefused { cause: concat("receipt is not readable JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) }
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match doc {
+          extdeps.languages.json.emit.JsonObject { members: members } => ReceiptAugmented {
+            document: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(members, [extdeps.languages.json.emit.json_kv(key: "serve_binary", value: extdeps.languages.json.emit.json_object(members: [
+              extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_string(s: revision)),
+              extdeps.languages.json.emit.json_kv(key: "sha256", value: extdeps.languages.json.emit.json_string(s: sha256)),
             ]))]))),
           }
           _ => ReceiptRefused { cause: "receipt is not a JSON object" }
@@ -367,71 +305,71 @@ fn serve_receipt_with_identity(document: String, identity: ServeBinaryIdentity) 
   }
 }
 
-fn remote_build_serve_identity_answer(ending: RemoteBuildServeEnding, document: String, identity: ServeBinaryIdentity) -> CliWireResponse {
+fn remote_build_serve_identity_answer(ending: gunbc.compute.remote_build_wire.RemoteBuildServeEnding, document: String, identity: ServeBinaryIdentity) -> gunbc.cli_wire.CliWireResponse {
   match serve_receipt_with_identity(document: document, identity: identity) {
-    ReceiptAugmented { document: text } => remote_build_serve_answer(ending: ending, text: text)
-    ReceiptRefused { cause: cause } => remote_build_serve_answer(ending: ServeRequestRefused, text: concat("serve binary identity: ", cause))
+    ReceiptAugmented { document: text } => gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: ending, text: text)
+    ReceiptRefused { cause: cause } => gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeRequestRefused, text: concat("serve binary identity: ", cause))
   }
 }
 
-fn remote_build_ending_of_provide(r: ProvideResult) -> RemoteBuildServeEnding {
+fn remote_build_ending_of_provide(r: gunbc.compute.work_provider_local.ProvideResult) -> gunbc.compute.remote_build_wire.RemoteBuildServeEnding {
   let ending = match r {
-    ProvideFresh { outcome, document: _, host_record: _ } => remote_build_ending_of_outcome(o: outcome)
-    ProvideAttached { identity: _, ending: _, document: _, host_record: _ } =>
-      if provide_result_succeeded(r: r) { ServeServed } else { ServeWorkEndedUnsuccessfully }
+    gunbc.compute.work_provider_local.ProvideFresh { outcome, document: _, host_record: _ } => gunbc.compute.remote_build.remote_build_ending_of_outcome(o: outcome)
+    gunbc.compute.work_provider_local.ProvideAttached { identity: _, ending: _, document: _, host_record: _ } =>
+      if gunbc.compute.work_provider_local.provide_result_succeeded(r: r) { gunbc.compute.remote_build_wire.ServeServed } else { gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully }
   }
   match ending {
-    ServeServed => if host_record_was_written(h: provide_result_host_record(r: r)) { ServeServed } else { ServeWorkEndedUnsuccessfully }
+    gunbc.compute.remote_build_wire.ServeServed => if gunbc.compute.work_provider_local.host_record_was_written(h: gunbc.compute.work_provider_local.provide_result_host_record(r: r)) { gunbc.compute.remote_build_wire.ServeServed } else { gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully }
     _ => ending
   }
 }
 
-fn remote_build_forced_command_words(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> List<NonEmptyStr> {
-  remote_build_serve_front_door_run_words(
-    serve_binary: candidate.instance.serve_binary as NonEmptyStr,
-    repo_root: candidate.instance.repo_root as NonEmptyStr,
-    host: candidate.host as String,
-    leg_ceiling: nat_to_decimal_string(value: second_count(s: times.leg_ceiling)) as NonEmptyStr,
-    command_seconds: nat_to_decimal_string(value: times.command_seconds) as NonEmptyStr,
+fn remote_build_forced_command_words(candidate: gunbc.compute.remote_build.RemoteBuildCandidate, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes) -> std.types.List<std.types.NonEmptyStr> {
+  gunbc.compute.remote_build_wire.remote_build_serve_front_door_run_words(
+    serve_binary: candidate.instance.serve_binary as std.types.NonEmptyStr,
+    repo_root: candidate.instance.repo_root as std.types.NonEmptyStr,
+    host: gunbc.compute.installed_compute_identity.installed_compute_key(host: candidate.host as std.types.NonEmptyStr) as String,
+    leg_ceiling: std.nat.nat_to_decimal_string(value: std.measure.second_count(s: times.leg_ceiling)) as std.types.NonEmptyStr,
+    command_seconds: std.nat.nat_to_decimal_string(value: times.command_seconds) as std.types.NonEmptyStr,
   )
 }
 
-fn remote_build_forced_command_text(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> NonEmptyStr {
-  emit_remote_shell_in_directory(c: ShellCommandInDirectory {
-    directory: candidate.instance.repo_root as NonEmptyStr,
-    command: ShellSimpleCommand { words: remote_build_forced_command_words(candidate: candidate, times: times), redirections: [] },
+fn remote_build_forced_command_text(candidate: gunbc.compute.remote_build.RemoteBuildCandidate, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes) -> std.types.NonEmptyStr {
+  gunbc.remote_shell_command.emit_remote_shell_in_directory(c: gunbc.remote_shell_command.ShellCommandInDirectory {
+    directory: candidate.instance.repo_root as std.types.NonEmptyStr,
+    command: gunbc.remote_shell_command.ShellSimpleCommand { words: remote_build_forced_command_words(candidate: candidate, times: times), redirections: [] },
   })
 }
 
-fn remote_build_forced_command(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> AuthorizedKeyForcedCommand? {
-  authorized_key_forced_command(text: remote_build_forced_command_text(candidate: candidate, times: times) as String)
+fn remote_build_forced_command(candidate: gunbc.compute.remote_build.RemoteBuildCandidate, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes) -> extdeps.ssh.keys.AuthorizedKeyForcedCommand? {
+  extdeps.ssh.keys.authorized_key_forced_command(text: remote_build_forced_command_text(candidate: candidate, times: times) as String)
 }
 
-fn remote_build_authorized_entry(candidate: RemoteBuildCandidate, client_key: RemoteBuildClientKey, times: RemoteBuildRenderedTimes) -> AuthorizedKeyEntry? {
+fn remote_build_authorized_entry(candidate: gunbc.compute.remote_build.RemoteBuildCandidate, client_key: gunbc.compute.remote_build.RemoteBuildClientKey, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes) -> extdeps.ssh.keys.AuthorizedKeyEntry? {
   match remote_build_forced_command(candidate: candidate, times: times) {
-    Absent => none
-    Present { value: c } => Present { value: AuthorizedKeyEntry { options: [RestrictOption, ForcedCommandOption { command: c }], key: client_key.public_key } }
+    std.optional.Absent => none
+    std.optional.Present { value: c } => std.optional.Present { value: extdeps.ssh.keys.AuthorizedKeyEntry { options: [extdeps.ssh.keys.RestrictOption, extdeps.ssh.keys.ForcedCommandOption { command: c }], key: client_key.public_key } }
   }
 }
 
-fn remote_build_admitted_entries(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> Optional<List<AuthorizedKeyEntry>> {
+fn remote_build_admitted_entries(candidate: gunbc.compute.remote_build.RemoteBuildCandidate, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes) -> Optional<std.types.List<extdeps.ssh.keys.AuthorizedKeyEntry>> {
   match remote_build_forced_command(candidate: candidate, times: times) {
-    Absent => none
-    Present { value: _ } => {
-      let entries = map(remote_build_admitted_client_keys, k => remote_build_authorized_entry(candidate: candidate, client_key: k, times: times))
-      let rendered = flat_map(entries, e => match e { Absent => [], Present { value: v } => [v] })
-      Present { value: rendered }
+    std.optional.Absent => none
+    std.optional.Present { value: _ } => {
+      let entries = map(gunbc.compute.remote_build.remote_build_admitted_client_keys, k => remote_build_authorized_entry(candidate: candidate, client_key: k, times: times))
+      let rendered = flat_map(entries, e => match e { std.optional.Absent => [], std.optional.Present { value: v } => [v] })
+      std.optional.Present { value: rendered }
     }
   }
 }
 
 type RemoteBuildRenderedEntry
-  = RemoteBuildEntryRendered { candidate: RemoteBuildCandidate, entries: List<AuthorizedKeyEntry> }
-  | RemoteBuildEntryUnrenderable { candidate: RemoteBuildCandidate }
+  = RemoteBuildEntryRendered { candidate: gunbc.compute.remote_build.RemoteBuildCandidate, entries: std.types.List<extdeps.ssh.keys.AuthorizedKeyEntry> }
+  | RemoteBuildEntryUnrenderable { candidate: gunbc.compute.remote_build.RemoteBuildCandidate }
 
-fn remote_build_render_entry(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> RemoteBuildRenderedEntry {
+fn remote_build_render_entry(candidate: gunbc.compute.remote_build.RemoteBuildCandidate, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes) -> RemoteBuildRenderedEntry {
   match remote_build_admitted_entries(candidate: candidate, times: times) {
-    Absent => RemoteBuildEntryUnrenderable { candidate: candidate }
-    Present { value: es } => RemoteBuildEntryRendered { candidate: candidate, entries: es }
+    std.optional.Absent => RemoteBuildEntryUnrenderable { candidate: candidate }
+    std.optional.Present { value: es } => RemoteBuildEntryRendered { candidate: candidate, entries: es }
   }
 }

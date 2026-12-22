@@ -1,6 +1,5 @@
 module v1.compiler.expected_red_roster_join
 
-import v1.compiler.emit_core_support { to_string }
 
 type BudgetVerdictCompletion
   = Interrupted
@@ -113,10 +112,10 @@ fn classify_verdict(verdict: WitnessEvalVerdict) -> VerdictClassification {
       VerdictClassification {
         disposition: NotEvaluated { reason: "budget_refused" },
         detail: concat(
-          "exceeded ", kind, " budget ", to_string(budget_ms),
+          "exceeded ", kind, " budget ", v1.compiler.emit_core_support.to_string(budget_ms),
           "ms; cost=UNMEASURED — interrupted before ",
           "any verdict, so the cost is above the ",
-          "budget with no upper bound. interrupt_point=", to_string(elapsed_ms),
+          "budget with no upper bound. interrupt_point=", v1.compiler.emit_core_support.to_string(elapsed_ms),
           "ms is a property of the ceiling, not of this row"
         )
       },
@@ -124,8 +123,8 @@ fn classify_verdict(verdict: WitnessEvalVerdict) -> VerdictClassification {
       VerdictClassification {
         disposition: NowPasses,
         detail: concat(
-          "passed then exceeded ", kind, " budget ", to_string(budget_ms),
-          "ms; cost=", to_string(elapsed_ms),
+          "passed then exceeded ", kind, " budget ", v1.compiler.emit_core_support.to_string(budget_ms),
+          "ms; cost=", v1.compiler.emit_core_support.to_string(elapsed_ms),
           "ms EXACT — ran to completion. Stale roster ",
           "row: prune enrollment, cost debt is separate"
         )
@@ -133,7 +132,7 @@ fn classify_verdict(verdict: WitnessEvalVerdict) -> VerdictClassification {
     ExitFailure { code: code, reason: reason } =>
       VerdictClassification {
         disposition: StillRed,
-        detail: concat("exit ", to_string(code), ": ", reason)
+        detail: concat("exit ", v1.compiler.emit_core_support.to_string(code), ": ", reason)
       }
   }
 }

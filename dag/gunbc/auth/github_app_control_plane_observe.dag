@@ -1,170 +1,138 @@
 module gunbc.auth.github_app_control_plane_observe
 
-import std.types { String, NonEmptyStr, Int, List, EpochSecs, secret_of_text }
-import std.resources { Network }
-import extdeps.clock {
-  clock_unix_millis_read, ClockUnixMillisObserved, ClockUnixMillisRefused, epoch_secs_of_millis,
-}
-import extdeps.auth.jws { JwsSigningKeyRef }
-import extdeps.transports.rest {
-  RestResult, RestAnswered, RestRefused, RestRefusal, RestReadExchange, classify_rest_refusal,
-  RestExchangeStatusRefused, RestExchangeCommitAmbiguous,
-  RestExchangeUnreached, RestExchangeUndecodable,
-}
-import extdeps.github.app {
-  GitHubAppId, GitHubAppInstallationId, GitHubAppPermission,
-  GitHubAppPublicRecord, GitHubAppInstallationRecord,
-  installation_from_record, InstallationDecoded, InstallationSelectionUnreadable,
-  InstallationPermissionsUnreadable, InstallationSlugEmpty, InstallationHtmlUrlUnreadable,
-  observed_permissions_from_wire_map, ObservedPermissionsDecoded,
-  ObservedPermissionAccessUnreadable, ObservedPermissionKeyUnanswered,
-}
-import extdeps.github.app
-import gunbc.auth.github_apps {
-  DeclaredGitHubApp, GitHubAppControlPlaneState, app_control_plane_state,
-  SignerCustody, SignerCustodyObserved, SignerReadbackFailed, ObservedGitHubAppSigner,
-  SignerMaterialAvailabilityUnobserved, SignerMaterialAvailableForImport, SignerKeyGenerationRequired,
-  SignerKeyRejected, SignerReadbackNotReached,
-  SignerMaterialAvailabilityUnobserved, SignerMaterialAvailableForImport, SignerKeyGenerationRequired,
-  ObservedAppRegistration, AppRegistrationReadback, AppRegistrationReadbackUnavailable,
-  ObservedInstallation, InstallationReadback, InstallationReadbackUnavailable,
-  InstallationReadbackNotAttempted, InstallationReadbackFailed,
-}
-import gunbc.github_effect_perform { app_jwt_for, AppJwtSigned, AppJwtUnsigned }
-import std.optional { Absent, Present }
 
-fn rest_read_failure_detail(what: String, refusal: RestRefusal) -> String {
-  match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-    RestExchangeStatusRefused { status: s, body: b } =>
+fn rest_read_failure_detail(what: String, refusal: extdeps.transports.rest.RestRefusal) -> String {
+  match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+    extdeps.transports.rest.RestExchangeStatusRefused { status: s, body: b } =>
       concat(concat(concat(what, ": status "), to_string(s)), concat(" ", b))
-    RestExchangeCommitAmbiguous { detail: d } => concat(concat(what, ": "), d)
-    RestExchangeUnreached { cause: c } => concat(concat(what, ": unreached: "), c)
-    RestExchangeUndecodable { status: s, cause: c } =>
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: d } => concat(concat(what, ": "), d)
+    extdeps.transports.rest.RestExchangeUnreached { cause: c } => concat(concat(what, ": unreached: "), c)
+    extdeps.transports.rest.RestExchangeUndecodable { status: s, cause: c } =>
       concat(concat(concat(what, ": undecodable at status "), to_string(s)), concat(": ", c))
   }
 }
 
 fn signer_custody_of_app_read(
-  key: JwsSigningKeyRef,
-  observed_at: EpochSecs,
-  outcome: RestResult<GitHubAppPublicRecord>,
-) -> SignerCustody {
+  key: extdeps.auth.jws.JwsSigningKeyRef,
+  observed_at: std.types.EpochSecs,
+  outcome: extdeps.transports.rest.RestResult<extdeps.github.app.GitHubAppPublicRecord>,
+) -> gunbc.auth.github_apps.SignerCustody {
   match outcome {
-    RestAnswered { answer: record } =>
-      SignerCustodyObserved {
-        signer: ObservedGitHubAppSigner {
+    extdeps.transports.rest.RestAnswered { answer: record } =>
+      gunbc.auth.github_apps.SignerCustodyObserved {
+        signer: gunbc.auth.github_apps.ObservedGitHubAppSigner {
           key: key,
-          accepted_as: GitHubAppId { value: record.id },
+          accepted_as: extdeps.github.app.GitHubAppId { value: record.id },
           observed_at: observed_at,
         },
       }
-    RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-        RestExchangeStatusRefused { status: s, body: b } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
+      match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+        extdeps.transports.rest.RestExchangeStatusRefused { status: s, body: b } =>
           if s == 401 {
-            SignerReadbackFailed { cause: SignerKeyRejected { status: s, body: b } }
+            gunbc.auth.github_apps.SignerReadbackFailed { cause: gunbc.auth.github_apps.SignerKeyRejected { status: s, body: b } }
           } else {
-            SignerReadbackFailed { cause: SignerReadbackNotReached { detail: rest_read_failure_detail(what: "GET /app", refusal: refusal) } }
+            gunbc.auth.github_apps.SignerReadbackFailed { cause: gunbc.auth.github_apps.SignerReadbackNotReached { detail: rest_read_failure_detail(what: "GET /app", refusal: refusal) } }
           }
-        RestExchangeCommitAmbiguous { detail: _ } =>
-          SignerReadbackFailed { cause: SignerReadbackNotReached { detail: rest_read_failure_detail(what: "GET /app", refusal: refusal) } }
-        RestExchangeUnreached { cause: _ } =>
-          SignerReadbackFailed { cause: SignerReadbackNotReached { detail: rest_read_failure_detail(what: "GET /app", refusal: refusal) } }
-        RestExchangeUndecodable { status: _, cause: _ } =>
-          SignerReadbackFailed { cause: SignerReadbackNotReached { detail: rest_read_failure_detail(what: "GET /app", refusal: refusal) } }
+        extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: _ } =>
+          gunbc.auth.github_apps.SignerReadbackFailed { cause: gunbc.auth.github_apps.SignerReadbackNotReached { detail: rest_read_failure_detail(what: "GET /app", refusal: refusal) } }
+        extdeps.transports.rest.RestExchangeUnreached { cause: _ } =>
+          gunbc.auth.github_apps.SignerReadbackFailed { cause: gunbc.auth.github_apps.SignerReadbackNotReached { detail: rest_read_failure_detail(what: "GET /app", refusal: refusal) } }
+        extdeps.transports.rest.RestExchangeUndecodable { status: _, cause: _ } =>
+          gunbc.auth.github_apps.SignerReadbackFailed { cause: gunbc.auth.github_apps.SignerReadbackNotReached { detail: rest_read_failure_detail(what: "GET /app", refusal: refusal) } }
       }
   }
 }
 
-fn registration_of_app_read(outcome: RestResult<GitHubAppPublicRecord>) -> ObservedAppRegistration {
+fn registration_of_app_read(outcome: extdeps.transports.rest.RestResult<extdeps.github.app.GitHubAppPublicRecord>) -> gunbc.auth.github_apps.ObservedAppRegistration {
   match outcome {
-    RestAnswered { answer: record } =>
-      match observed_permissions_from_wire_map(m: record.permissions) {
-        ObservedPermissionsDecoded { permissions: perms } =>
-          AppRegistrationReadback { app_id: GitHubAppId { value: record.id }, requested_permissions: perms }
-        ObservedPermissionAccessUnreadable { wire_name: _, access: _ } => AppRegistrationReadbackUnavailable
-        ObservedPermissionKeyUnanswered { wire_name: _ } => AppRegistrationReadbackUnavailable
+    extdeps.transports.rest.RestAnswered { answer: record } =>
+      match extdeps.github.app.observed_permissions_from_wire_map(m: record.permissions) {
+        extdeps.github.app.ObservedPermissionsDecoded { permissions: perms } =>
+          gunbc.auth.github_apps.AppRegistrationReadback { app_id: extdeps.github.app.GitHubAppId { value: record.id }, requested_permissions: perms }
+        extdeps.github.app.ObservedPermissionAccessUnreadable { wire_name: _, access: _ } => gunbc.auth.github_apps.AppRegistrationReadbackUnavailable
+        extdeps.github.app.ObservedPermissionKeyUnanswered { wire_name: _ } => gunbc.auth.github_apps.AppRegistrationReadbackUnavailable
       }
-    RestRefused { refusal: _ } => AppRegistrationReadbackUnavailable
+    extdeps.transports.rest.RestRefused { refusal: _ } => gunbc.auth.github_apps.AppRegistrationReadbackUnavailable
   }
 }
 
-fn installation_failed(detail: String) -> ObservedInstallation {
-  InstallationReadbackUnavailable {
-    cause: InstallationReadbackFailed { detail: concat("GET /app/installations/\{id\}: ", detail) as NonEmptyStr },
+fn installation_failed(detail: String) -> gunbc.auth.github_apps.ObservedInstallation {
+  gunbc.auth.github_apps.InstallationReadbackUnavailable {
+    cause: gunbc.auth.github_apps.InstallationReadbackFailed { detail: concat("GET /app/installations/\{id\}: ", detail) as std.types.NonEmptyStr },
   }
 }
 
-fn installation_of_read(outcome: RestResult<GitHubAppInstallationRecord>) -> ObservedInstallation {
+fn installation_of_read(outcome: extdeps.transports.rest.RestResult<extdeps.github.app.GitHubAppInstallationRecord>) -> gunbc.auth.github_apps.ObservedInstallation {
   match outcome {
-    RestAnswered { answer: record } =>
-      match installation_from_record(record: record) {
-        InstallationDecoded { installation: i } => InstallationReadback { installation: i }
-        InstallationSelectionUnreadable { raw: r } => installation_failed(detail: concat("repository_selection unreadable: ", r))
-        InstallationPermissionsUnreadable { decode: _ } => installation_failed(detail: "permissions unreadable")
-        InstallationSlugEmpty => installation_failed(detail: "app_slug empty")
-        InstallationHtmlUrlUnreadable { raw: r } => installation_failed(detail: concat("html_url unreadable: ", r))
+    extdeps.transports.rest.RestAnswered { answer: record } =>
+      match extdeps.github.app.installation_from_record(record: record) {
+        extdeps.github.app.InstallationDecoded { installation: i } => gunbc.auth.github_apps.InstallationReadback { installation: i }
+        extdeps.github.app.InstallationSelectionUnreadable { raw: r } => installation_failed(detail: concat("repository_selection unreadable: ", r))
+        extdeps.github.app.InstallationPermissionsUnreadable { decode: _ } => installation_failed(detail: "permissions unreadable")
+        extdeps.github.app.InstallationSlugEmpty => installation_failed(detail: "app_slug empty")
+        extdeps.github.app.InstallationHtmlUrlUnreadable { raw: r } => installation_failed(detail: concat("html_url unreadable: ", r))
       }
-    RestRefused { refusal } => installation_failed(detail: rest_read_failure_detail(what: "read", refusal: refusal))
+    extdeps.transports.rest.RestRefused { refusal } => installation_failed(detail: rest_read_failure_detail(what: "read", refusal: refusal))
   }
 }
 
 fn control_plane_unreached(
-  app: DeclaredGitHubApp,
+  app: gunbc.auth.github_apps.DeclaredGitHubApp,
   detail: String,
-  required: List<GitHubAppPermission>,
-  reason: NonEmptyStr,
-) -> GitHubAppControlPlaneState {
-  app_control_plane_state(
+  required: std.types.List<extdeps.github.app.GitHubAppPermission>,
+  reason: std.types.NonEmptyStr,
+) -> gunbc.auth.github_apps.GitHubAppControlPlaneState {
+  gunbc.auth.github_apps.app_control_plane_state(
     app: app,
-    custody: SignerReadbackFailed { cause: SignerReadbackNotReached { detail: detail } },
-    registration: AppRegistrationReadbackUnavailable,
-    observed: InstallationReadbackUnavailable { cause: InstallationReadbackNotAttempted },
+    custody: gunbc.auth.github_apps.SignerReadbackFailed { cause: gunbc.auth.github_apps.SignerReadbackNotReached { detail: detail } },
+    registration: gunbc.auth.github_apps.AppRegistrationReadbackUnavailable,
+    observed: gunbc.auth.github_apps.InstallationReadbackUnavailable { cause: gunbc.auth.github_apps.InstallationReadbackNotAttempted },
     required: required,
     reason: reason,
   )
 }
 
 fn observe_github_app_control_plane(
-  app: DeclaredGitHubApp,
-  key: JwsSigningKeyRef,
-  installation: GitHubAppInstallationId,
-  required: List<GitHubAppPermission>,
-  reason: NonEmptyStr,
-) -> GitHubAppControlPlaneState uses net: Network {
-  match clock_unix_millis_read() {
-    ClockUnixMillisRefused { detail: d } =>
+  app: gunbc.auth.github_apps.DeclaredGitHubApp,
+  key: extdeps.auth.jws.JwsSigningKeyRef,
+  installation: extdeps.github.app.GitHubAppInstallationId,
+  required: std.types.List<extdeps.github.app.GitHubAppPermission>,
+  reason: std.types.NonEmptyStr,
+) -> gunbc.auth.github_apps.GitHubAppControlPlaneState uses net: Network {
+  match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail: d } =>
       control_plane_unreached(app: app, detail: concat("clock unread: ", d), required: required, reason: reason)
-    ClockUnixMillisObserved { millis: ms } => {
-      let now = epoch_secs_of_millis(millis: ms)
-      match app_jwt_for(dispatch_app_id: app.app_id.value, key: key, now_epoch_secs: now) {
-        AppJwtUnsigned { detail: d } =>
+    extdeps.clock.ClockUnixMillisObserved { millis: ms } => {
+      let now = extdeps.clock.epoch_secs_of_millis(millis: ms)
+      match gunbc.github_effect_perform.app_jwt_for(dispatch_app_id: app.app_id.value, key: key, now_epoch_secs: now) {
+        gunbc.github_effect_perform.AppJwtUnsigned { detail: d } =>
           control_plane_unreached(app: app, detail: concat("App JWT unsigned: ", d), required: required, reason: reason)
-        AppJwtSigned { jwt: jwt } => {
-          let read: RestResult<GitHubAppPublicRecord> = match github.AuthenticatedApp.GetAuthenticatedApp(app_jwt: secret_of_text(jwt as String)) {
-            RestAnswered { answer } => RestAnswered { answer: answer.result }
-            RestRefused { refusal } => RestRefused { refusal: refusal }
+        gunbc.github_effect_perform.AppJwtSigned { jwt: jwt } => {
+          let read: extdeps.transports.rest.RestResult<extdeps.github.app.GitHubAppPublicRecord> = match extdeps.github.app.github.AuthenticatedApp.GetAuthenticatedApp(app_jwt: std.types.secret_of_text(jwt as String)) {
+            extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+            extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
           }
           let custody = signer_custody_of_app_read(key: key, observed_at: now, outcome: read)
           let registration = registration_of_app_read(outcome: read)
           match custody {
-            SignerCustodyObserved { signer: _ } => {
-              app_control_plane_state(
+            gunbc.auth.github_apps.SignerCustodyObserved { signer: _ } => {
+              gunbc.auth.github_apps.app_control_plane_state(
                 app: app,
                 custody: custody,
                 registration: registration,
-                observed: installation_of_read(outcome: match github.AuthenticatedApp.GetAppInstallation(app_jwt: secret_of_text(jwt as String), installation_id: installation.value) {
-                  RestAnswered { answer } => RestAnswered { answer: answer.result }
-                  RestRefused { refusal } => RestRefused { refusal: refusal }
+                observed: installation_of_read(outcome: match extdeps.github.app.github.AuthenticatedApp.GetAppInstallation(app_jwt: std.types.secret_of_text(jwt as String), installation_id: installation.value) {
+                  extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+                  extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
                 }),
                 required: required,
                 reason: reason,
               )
             }
-            SignerMaterialAvailabilityUnobserved => control_plane_installation_not_attempted(app: app, custody: custody, registration: registration, required: required, reason: reason)
-            SignerMaterialAvailableForImport { source: _ } => control_plane_installation_not_attempted(app: app, custody: custody, registration: registration, required: required, reason: reason)
-            SignerKeyGenerationRequired => control_plane_installation_not_attempted(app: app, custody: custody, registration: registration, required: required, reason: reason)
-            SignerReadbackFailed { cause: _ } => control_plane_installation_not_attempted(app: app, custody: custody, registration: registration, required: required, reason: reason)
+            gunbc.auth.github_apps.SignerMaterialAvailabilityUnobserved => control_plane_installation_not_attempted(app: app, custody: custody, registration: registration, required: required, reason: reason)
+            gunbc.auth.github_apps.SignerMaterialAvailableForImport { source: _ } => control_plane_installation_not_attempted(app: app, custody: custody, registration: registration, required: required, reason: reason)
+            gunbc.auth.github_apps.SignerKeyGenerationRequired => control_plane_installation_not_attempted(app: app, custody: custody, registration: registration, required: required, reason: reason)
+            gunbc.auth.github_apps.SignerReadbackFailed { cause: _ } => control_plane_installation_not_attempted(app: app, custody: custody, registration: registration, required: required, reason: reason)
           }
         }
       }
@@ -172,12 +140,12 @@ fn observe_github_app_control_plane(
   }
 }
 
-fn control_plane_installation_not_attempted(app: DeclaredGitHubApp, custody: SignerCustody, registration: ObservedAppRegistration, required: List<GitHubAppPermission>, reason: NonEmptyStr) -> GitHubAppControlPlaneState {
-  app_control_plane_state(
+fn control_plane_installation_not_attempted(app: gunbc.auth.github_apps.DeclaredGitHubApp, custody: gunbc.auth.github_apps.SignerCustody, registration: gunbc.auth.github_apps.ObservedAppRegistration, required: std.types.List<extdeps.github.app.GitHubAppPermission>, reason: std.types.NonEmptyStr) -> gunbc.auth.github_apps.GitHubAppControlPlaneState {
+  gunbc.auth.github_apps.app_control_plane_state(
     app: app,
     custody: custody,
     registration: registration,
-    observed: InstallationReadbackUnavailable { cause: InstallationReadbackNotAttempted },
+    observed: gunbc.auth.github_apps.InstallationReadbackUnavailable { cause: gunbc.auth.github_apps.InstallationReadbackNotAttempted },
     required: required,
     reason: reason,
   )

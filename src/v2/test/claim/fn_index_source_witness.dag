@@ -1,145 +1,133 @@
 module v2.test.claim.fn_index_source_witness
 
-import std.algebra { Cons, Empty, fold_list, length, list_snoc_item }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.optional { Absent, Optional, Present }
-import std.types { List, String }
-import v2.compiler.fn_index_source { FnIndexBodyUnloweredRefusal, FnIndexDecls, FnIndexDeclsRead, FnIndexDeclRefused, FnIndexSourceRefusal, FnIndexSourceUnread, FnIndexSourceUnreadRefusal, fn_arrow_decls_of_census_members, fn_arrow_decls_of_source, fn_index_census_source_read, fn_index_source_of_home_read, fn_index_source_read }
-import v2.compiler.module_file_read { home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.lens.wiring_liveness { FnArrowDecl, wiring_fn_dead_wires }
-import v2.std.compilers.body_lowering { ApplicationHeadFound, ApplicationHeadRefused, AtomHead, NotApplicationHead, application_head_read }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Edge, Node, Symbol, node_equal_ignoring_provenance, symbol_lexeme }
-import v2.extdeps.languages.dag { dag_string_literal_value_symbol_optional }
 
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data fn_index_source_specimens_home: String = "v2.test.claim.fn_index_source_specimens"
 
-fn fn_index_source_subject() -> FnIndexDecls {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      fn_arrow_decls_of_source(
-        source: fn_index_source_of_home_read(
-          read: home_module_read(home: fn_index_source_specimens_home, prepared: prepared, lex: dag_prepared_lex())
+fn fn_index_source_subject() -> v2.compiler.fn_index_source.FnIndexDecls {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.compiler.fn_index_source.fn_arrow_decls_of_source(
+        source: v2.compiler.fn_index_source.fn_index_source_of_home_read(
+          read: v2.compiler.module_file_read.home_module_read(home: fn_index_source_specimens_home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
         )
       )
-    Rejected { diagnostics: _ } =>
-      FnIndexDeclRefused {
-        refusal: FnIndexSourceUnreadRefusal { home: fn_index_source_specimens_home, file: "src/v2/test/claim/fn_index_source_specimens.dag", cause: "the dag grammar could not be prepared" }
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      v2.compiler.fn_index_source.FnIndexDeclRefused {
+        refusal: v2.compiler.fn_index_source.FnIndexSourceUnreadRefusal { home: fn_index_source_specimens_home, file: "src/v2/test/claim/fn_index_source_specimens.dag", cause: "the dag grammar could not be prepared" }
       }
   }
 }
 
-fn fn_index_source_declared(decls: List<FnArrowDecl>, name: String) -> Optional<FnArrowDecl> {
+fn fn_index_source_declared(decls: std.types.List<v2.std.fn_index.FnArrowDecl>, name: String) -> std.optional.Optional<v2.std.fn_index.FnArrowDecl> {
   declared_from(decls: decls, name: name)
 }
 
-fn declared_from(decls: List<FnArrowDecl>, name: String) -> Optional<FnArrowDecl> {
+fn declared_from(decls: std.types.List<v2.std.fn_index.FnArrowDecl>, name: String) -> std.optional.Optional<v2.std.fn_index.FnArrowDecl> {
   match decls {
-    Empty => Absent
-    Cons { head: d, tail: rest } =>
-      if d.name == name { Present { value: d } } else { declared_from(decls: rest, name: name) }
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: d, tail: rest } =>
+      if d.name == name { std.optional.Present { value: d } } else { declared_from(decls: rest, name: name) }
   }
 }
 
-fn param_names(decl: FnArrowDecl) -> List<String> {
-  fold_list(
+fn param_names(decl: v2.std.fn_index.FnArrowDecl) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: decl.params,
     empty: [],
-    cons: fn(acc, p) { list_snoc_item(xs: acc, item: symbol_lexeme(sym: p.name)) }
+    cons: fn(acc, p) { std.algebra.list_snoc_item(xs: acc, item: v2.std.node.symbol_lexeme(sym: p.name)) }
   )
 }
 
-fn dead_wire_names(decl: FnArrowDecl) -> List<String> {
-  fold_list(
-    xs: wiring_fn_dead_wires(decl: decl),
+fn dead_wire_names(decl: v2.std.fn_index.FnArrowDecl) -> std.types.List<String> {
+  std.algebra.fold_list(
+    xs: v2.lens.wiring_liveness.wiring_fn_dead_wires(decl: decl),
     empty: [],
-    cons: fn(acc, w) { list_snoc_item(xs: acc, item: symbol_lexeme(sym: w.param)) }
+    cons: fn(acc, w) { std.algebra.list_snoc_item(xs: acc, item: v2.std.node.symbol_lexeme(sym: w.param)) }
   )
 }
 
-fn has_name(names: List<String>, wanted: String) -> Bool {
+fn has_name(names: std.types.List<String>, wanted: String) -> Bool {
   match names {
-    Empty => false
-    Cons { head: h, tail: rest } => if h == wanted { true } else { has_name(names: rest, wanted: wanted) }
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: rest } => if h == wanted { true } else { has_name(names: rest, wanted: wanted) }
   }
 }
 
 test fn an_eligible_but_unused_parameter_is_declared_and_reported_dead() -> Bool {
   match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_declared_and_dead") {
-    Present { value: decl } =>
+    std.optional.Present { value: decl } =>
       let names = param_names(decl: decl)
       has_name(names: names, wanted: "used")
         && has_name(names: names, wanted: "unused")
-        && (length(xs: names) == 2)
-        && (length(xs: dead_wire_names(decl: decl)) == 1)
+        && (std.algebra.length(xs: names) == 2)
+        && (std.algebra.length(xs: dead_wire_names(decl: decl)) == 1)
         && has_name(names: dead_wire_names(decl: decl), wanted: "unused")
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn an_underscore_prefixed_parameter_is_not_eligible() -> Bool {
   match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_underscore") {
-    Present { value: decl } =>
+    std.optional.Present { value: decl } =>
       let names = param_names(decl: decl)
-      (length(xs: names) == 1)
+      (std.algebra.length(xs: names) == 1)
         && has_name(names: names, wanted: "kept")
         && !has_name(names: names, wanted: "_dropped")
-        && (length(xs: dead_wire_names(decl: decl)) == 0)
-    Absent => false
+        && (std.algebra.length(xs: dead_wire_names(decl: decl)) == 0)
+    std.optional.Absent => false
   }
 }
 
 test fn a_type_parameter_is_not_eligible() -> Bool {
   match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_type_param") {
-    Present { value: decl } =>
+    std.optional.Present { value: decl } =>
       let names = param_names(decl: decl)
-      (length(xs: names) == 1)
+      (std.algebra.length(xs: names) == 1)
         && has_name(names: names, wanted: "items")
         && !has_name(names: names, wanted: "Element")
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_dead_let_drops_its_value_from_the_skeleton_only() -> Bool {
   match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_dead_let") {
-    Present { value: decl } =>
+    std.optional.Present { value: decl } =>
       let names = param_names(decl: decl)
-      (length(xs: names) == 1)
+      (std.algebra.length(xs: names) == 1)
         && has_name(names: names, wanted: "seed")
-        && (length(xs: dead_wire_names(decl: decl)) == 1)
+        && (std.algebra.length(xs: dead_wire_names(decl: decl)) == 1)
         && has_name(names: dead_wire_names(decl: decl), wanted: "seed")
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_named_call_in_the_real_skeleton_is_readable_through_application_head_read() -> Bool {
   match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_call") {
-    Present { value: decl } => skeleton_reads_the_declared_callee(node: decl.output)
-    Absent => false
+    std.optional.Present { value: decl } => skeleton_reads_the_declared_callee(node: decl.output)
+    std.optional.Absent => false
   }
 }
 
-fn fn_index_source_declared_of_subject() -> List<FnArrowDecl> {
+fn fn_index_source_declared_of_subject() -> std.types.List<v2.std.fn_index.FnArrowDecl> {
   match fn_index_source_subject() {
-    FnIndexDeclsRead { decls: decls } => decls
-    FnIndexDeclRefused { refusal: _ } => []
+    v2.compiler.fn_index_source.FnIndexDeclsRead { decls: decls } => decls
+    v2.compiler.fn_index_source.FnIndexDeclRefused { refusal: _ } => []
   }
 }
 
-fn skeleton_reads_the_declared_callee(node: Node) -> Bool {
-  match application_head_read(site: node) {
-    ApplicationHeadFound { head: _, head_identity: AtomHead { identity: id }, operands: _ } =>
-      symbol_lexeme(sym: id) == "fn_index_source_specimen_declared_and_dead"
+fn skeleton_reads_the_declared_callee(node: v2.std.node.Node) -> Bool {
+  match v2.std.compilers.body_lowering.application_head_read(site: node) {
+    v2.std.compilers.body_lowering.ApplicationHeadFound { head: _, head_identity: v2.std.compilers.body_lowering.AtomHead { identity: id }, operands: _ } =>
+      v2.std.node.symbol_lexeme(sym: id) == "fn_index_source_specimen_declared_and_dead"
     _ => any_child_reads_the_declared_callee(children: node.children)
   }
 }
 
-fn any_child_reads_the_declared_callee(children: List<Edge>) -> Bool {
-  fold_list(
+fn any_child_reads_the_declared_callee(children: std.types.List<v2.std.node.Edge>) -> Bool {
+  std.algebra.fold_list(
     xs: children,
     empty: false,
     cons: fn(acc, e) { acc || skeleton_reads_the_declared_callee(node: e.target) }
@@ -158,21 +146,21 @@ fn refusal_probe_absent_body_text() -> String {
   "module fn_index_source_lowering_refusal_specimen\n\nfn refusal_probe_unlowerable() -> Bool\n"
 }
 
-fn refusal_probe_readied(text: String) -> FnIndexDecls {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      fn_arrow_decls_of_source(
-        source: fn_index_source_read(home: refusal_probe_home, file: refusal_probe_file, text: text, prepared: prepared, lex: dag_prepared_lex())
+fn refusal_probe_readied(text: String) -> v2.compiler.fn_index_source.FnIndexDecls {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.compiler.fn_index_source.fn_arrow_decls_of_source(
+        source: v2.compiler.fn_index_source.fn_index_source_read(home: refusal_probe_home, file: refusal_probe_file, text: text, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
       )
-    Rejected { diagnostics: _ } =>
-      FnIndexDeclRefused { refusal: FnIndexSourceUnreadRefusal { home: refusal_probe_home, file: refusal_probe_file, cause: "the dag grammar could not be prepared" } }
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      v2.compiler.fn_index_source.FnIndexDeclRefused { refusal: v2.compiler.fn_index_source.FnIndexSourceUnreadRefusal { home: refusal_probe_home, file: refusal_probe_file, cause: "the dag grammar could not be prepared" } }
   }
 }
 
 fn refusal_probe_never_yields_a_skeleton(text: String) -> Bool {
   match refusal_probe_readied(text: text) {
-    FnIndexDeclsRead { decls: decls } => false
-    FnIndexDeclRefused { refusal: _ } => true
+    v2.compiler.fn_index_source.FnIndexDeclsRead { decls: decls } => false
+    v2.compiler.fn_index_source.FnIndexDeclRefused { refusal: _ } => true
   }
 }
 
@@ -181,63 +169,63 @@ test fn a_body_that_does_not_lower_yields_a_typed_refusal_and_never_a_skeleton()
     && refusal_probe_never_yields_a_skeleton(text: refusal_probe_absent_body_text())
 }
 
-fn literal_payloads(node: Node) -> List<String> {
-  match dag_string_literal_value_symbol_optional(node: node) {
-    Present { value: v } => literal_children(edges: node.children, acc: [ symbol_lexeme(sym: v) ])
-    Absent => literal_children(edges: node.children, acc: [])
+fn literal_payloads(node: v2.std.node.Node) -> std.types.List<String> {
+  match v2.extdeps.languages.dag.dag_string_literal_value_symbol_optional(node: node) {
+    std.optional.Present { value: v } => literal_children(edges: node.children, acc: [ v2.std.node.symbol_lexeme(sym: v) ])
+    std.optional.Absent => literal_children(edges: node.children, acc: [])
   }
 }
 
-fn literal_children(edges: List<Edge>, acc: List<String>) -> List<String> {
+fn literal_children(edges: std.types.List<v2.std.node.Edge>, acc: std.types.List<String>) -> std.types.List<String> {
   match edges {
-    Empty => acc
-    Cons { head: e, tail: rest } => literal_children(edges: rest, acc: append_texts(xs: payloads_of(e: e), acc: acc))
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: e, tail: rest } => literal_children(edges: rest, acc: append_texts(xs: payloads_of(e: e), acc: acc))
   }
 }
 
-fn payloads_of(e: Edge) -> List<String> {
+fn payloads_of(e: v2.std.node.Edge) -> std.types.List<String> {
   literal_payloads(node: child_of(e: e))
 }
 
-fn child_of(e: Edge) -> Node { e.target }
+fn child_of(e: v2.std.node.Edge) -> v2.std.node.Node { e.target }
 
-fn append_texts(xs: List<String>, acc: List<String>) -> List<String> {
+fn append_texts(xs: std.types.List<String>, acc: std.types.List<String>) -> std.types.List<String> {
   match xs {
-    Empty => acc
-    Cons { head: h, tail: rest } => append_texts(xs: rest, acc: list_snoc_item(xs: acc, item: h))
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: h, tail: rest } => append_texts(xs: rest, acc: std.algebra.list_snoc_item(xs: acc, item: h))
   }
 }
 
 test fn two_string_literals_in_the_real_skeleton_stay_apart() -> Bool {
-  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  let decls: std.types.List<v2.std.fn_index.FnArrowDecl> = fn_index_source_declared_of_subject()
   match declared_from(decls: decls, name: "fn_index_source_specimen_literal_alpha") {
-    Present { value: a } =>
+    std.optional.Present { value: a } =>
       match declared_from(decls: decls, name: "fn_index_source_specimen_literal_beta") {
-        Present { value: b } =>
+        std.optional.Present { value: b } =>
           has_name(names: literal_payloads(node: a.output), wanted: "alpha")
             && has_name(names: literal_payloads(node: b.output), wanted: "beta")
             && !has_name(names: literal_payloads(node: a.output), wanted: "beta")
             && !has_name(names: literal_payloads(node: b.output), wanted: "alpha")
-            && !node_equal_ignoring_provenance(a: a.output, b: b.output)
-        Absent => false
+            && !v2.std.node.node_equal_ignoring_provenance(a: a.output, b: b.output)
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_lambda_that_captures_the_outer_parameter_keeps_it_live() -> Bool {
-  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  let decls: std.types.List<v2.std.fn_index.FnArrowDecl> = fn_index_source_declared_of_subject()
   match declared_from(decls: decls, name: "fn_index_source_specimen_lambda_capture") {
-    Present { value: d } => !has_name(names: dead_wire_names(decl: d), wanted: "captured")
-    Absent => false
+    std.optional.Present { value: d } => !has_name(names: dead_wire_names(decl: d), wanted: "captured")
+    std.optional.Absent => false
   }
 }
 
 test fn a_same_spelled_lambda_local_binding_does_not_keep_the_outer_parameter_live() -> Bool {
-  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  let decls: std.types.List<v2.std.fn_index.FnArrowDecl> = fn_index_source_declared_of_subject()
   match declared_from(decls: decls, name: "fn_index_source_specimen_lambda_shadow") {
-    Present { value: d } => has_name(names: dead_wire_names(decl: d), wanted: "shadowed")
-    Absent => false
+    std.optional.Present { value: d } => has_name(names: dead_wire_names(decl: d), wanted: "shadowed")
+    std.optional.Absent => false
   }
 }
 
@@ -247,54 +235,54 @@ fn refusal_probe_plain_body_text() -> String {
   "module fn_index_source_lowering_refusal_specimen\n\nfn refusal_probe_plain_member(flag: Bool) -> Bool {\n  true\n}\n"
 }
 
-fn census_probe_decls() -> FnIndexDecls {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      fn_arrow_decls_of_census_members(
-        source: fn_index_census_source_read(
+fn census_probe_decls() -> v2.compiler.fn_index_source.FnIndexDecls {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.compiler.fn_index_source.fn_arrow_decls_of_census_members(
+        source: v2.compiler.fn_index_source.fn_index_census_source_read(
           home: refusal_probe_home,
           file: refusal_probe_file,
           text: refusal_probe_plain_body_text(),
           prepared: prepared,
-          lex: dag_prepared_lex()
+          lex: v2.compiler.program_assembly.dag_prepared_lex()
         ),
         names: [census_probe_member]
       )
-    Rejected { diagnostics: _ } =>
-      FnIndexDeclRefused { refusal: FnIndexSourceUnreadRefusal { home: refusal_probe_home, file: refusal_probe_file, cause: "the dag grammar could not be prepared" } }
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      v2.compiler.fn_index_source.FnIndexDeclRefused { refusal: v2.compiler.fn_index_source.FnIndexSourceUnreadRefusal { home: refusal_probe_home, file: refusal_probe_file, cause: "the dag grammar could not be prepared" } }
   }
 }
 
 fn census_bodyless_is_the_typed_body_refusal() -> Bool {
   match census_probe_decls() {
-    FnIndexDeclsRead { decls: _ } => false
-    FnIndexDeclRefused { refusal: FnIndexBodyUnloweredRefusal { home: h, file: f, name: n, cause: c } } =>
+    v2.compiler.fn_index_source.FnIndexDeclsRead { decls: _ } => false
+    v2.compiler.fn_index_source.FnIndexDeclRefused { refusal: v2.compiler.fn_index_source.FnIndexBodyUnloweredRefusal { home: h, file: f, name: n, cause: c } } =>
       h == refusal_probe_home && f == refusal_probe_file && n == census_probe_member
         && c == "the lowered Arrow carries no ArrowBodyEdge"
-    FnIndexDeclRefused { refusal: _ } => false
+    v2.compiler.fn_index_source.FnIndexDeclRefused { refusal: _ } => false
   }
 }
 
 fn full_door_declares_the_same_member() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      match fn_arrow_decls_of_source(
-        source: fn_index_source_read(
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.fn_index_source.fn_arrow_decls_of_source(
+        source: v2.compiler.fn_index_source.fn_index_source_read(
           home: refusal_probe_home,
           file: refusal_probe_file,
           text: refusal_probe_plain_body_text(),
           prepared: prepared,
-          lex: dag_prepared_lex()
+          lex: v2.compiler.program_assembly.dag_prepared_lex()
         )
       ) {
-        FnIndexDeclsRead { decls: decls } =>
+        v2.compiler.fn_index_source.FnIndexDeclsRead { decls: decls } =>
           match declared_from(decls: decls, name: census_probe_member) {
-            Present { value: d } => length(xs: d.params) == 1 && has_name(names: param_names(decl: d), wanted: "flag")
-            Absent => false
+            std.optional.Present { value: d } => std.algebra.length(xs: d.params) == 1 && has_name(names: param_names(decl: d), wanted: "flag")
+            std.optional.Absent => false
           }
-        FnIndexDeclRefused { refusal: _ } => false
+        v2.compiler.fn_index_source.FnIndexDeclRefused { refusal: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -303,55 +291,55 @@ test fn a_census_member_whose_body_is_never_lowered_yields_a_typed_refusal_and_n
 }
 
 test fn an_unread_module_is_a_carried_refusal_not_an_empty_index() -> Bool {
-  match fn_arrow_decls_of_source(
-    source: FnIndexSourceUnread { home: refusal_probe_home, file: refusal_probe_file, cause: "planted" }
+  match v2.compiler.fn_index_source.fn_arrow_decls_of_source(
+    source: (v2.compiler.fn_index_source.FnIndexSourceUnread { home: refusal_probe_home, file: refusal_probe_file, cause: "planted" })
   ) {
-    FnIndexDeclsRead { decls: _ } => false
-    FnIndexDeclRefused { refusal: _ } => true
+    v2.compiler.fn_index_source.FnIndexDeclsRead { decls: _ } => false
+    v2.compiler.fn_index_source.FnIndexDeclRefused { refusal: _ } => true
   }
 }
 
 test fn a_named_call_inside_a_lambda_keeps_a_readable_head() -> Bool {
   match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_lambda_call") {
-    Present { value: decl } => skeleton_reads_head(node: decl.output, wanted: "fn_index_source_specimen_helper")
-    Absent => false
+    std.optional.Present { value: decl } => skeleton_reads_head(node: decl.output, wanted: "fn_index_source_specimen_helper")
+    std.optional.Absent => false
   }
 }
 
 test fn a_lambda_bound_call_head_is_readable_and_leaves_the_outer_parameter_dead() -> Bool {
   match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_lambda_local_head") {
-    Present { value: decl } =>
+    std.optional.Present { value: decl } =>
       skeleton_reads_head(node: decl.output, wanted: "helper")
         && has_name(names: param_names(decl: decl), wanted: "helper")
         && has_name(names: dead_wire_names(decl: decl), wanted: "helper")
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn the_same_name_reached_outside_the_lambda_still_wires_the_parameter() -> Bool {
   match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_lambda_local_head_outer") {
-    Present { value: decl } =>
+    std.optional.Present { value: decl } =>
       has_name(names: dead_wire_names(decl: decl), wanted: "helper") == false
         && has_name(names: param_names(decl: decl), wanted: "helper")
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn only_function_declarations_are_projected_and_marks_survive_their_kind() -> Bool {
   let decls = fn_index_source_declared_of_subject()
   match fn_index_source_declared(decls: decls, name: "fn_index_source_specimen_marked_data") {
-    Present { value: _ } => false
-    Absent =>
+    std.optional.Present { value: _ } => false
+    std.optional.Absent =>
       match fn_index_source_declared(decls: decls, name: "fn_index_source_specimen_plain_data") {
-        Present { value: _ } => false
-        Absent =>
+        std.optional.Present { value: _ } => false
+        std.optional.Absent =>
           match fn_index_source_declared(decls: decls, name: "fn_index_source_specimen_marked_fn") {
-            Absent => false
-            Present { value: marked_fn } =>
+            std.optional.Absent => false
+            std.optional.Present { value: marked_fn } =>
               if marked_fn.test_marked {
                 match fn_index_source_declared(decls: decls, name: "fn_index_source_specimen_helper") {
-                  Absent => false
-                  Present { value: plain_fn } => plain_fn.test_marked == false
+                  std.optional.Absent => false
+                  std.optional.Present { value: plain_fn } => plain_fn.test_marked == false
                 }
               } else {
                 false
@@ -361,16 +349,16 @@ test fn only_function_declarations_are_projected_and_marks_survive_their_kind() 
   }
 }
 
-fn skeleton_reads_head(node: Node, wanted: String) -> Bool {
-  match application_head_read(site: node) {
-    ApplicationHeadFound { head: _, head_identity: AtomHead { identity: id }, operands: _ } =>
-      symbol_lexeme(sym: id) == wanted
+fn skeleton_reads_head(node: v2.std.node.Node, wanted: String) -> Bool {
+  match v2.std.compilers.body_lowering.application_head_read(site: node) {
+    v2.std.compilers.body_lowering.ApplicationHeadFound { head: _, head_identity: v2.std.compilers.body_lowering.AtomHead { identity: id }, operands: _ } =>
+      v2.std.node.symbol_lexeme(sym: id) == wanted
     _ => any_child_reads_head(children: node.children, wanted: wanted)
   }
 }
 
-fn any_child_reads_head(children: List<Edge>, wanted: String) -> Bool {
-  fold_list(
+fn any_child_reads_head(children: std.types.List<v2.std.node.Edge>, wanted: String) -> Bool {
+  std.algebra.fold_list(
     xs: children,
     empty: false,
     cons: fn(acc, e) { acc || skeleton_reads_head(node: e.target, wanted: wanted) }
@@ -378,41 +366,91 @@ fn any_child_reads_head(children: List<Edge>, wanted: String) -> Bool {
 }
 
 test fn an_inner_let_rebinding_a_lambda_local_keeps_its_initializer_wired() -> Bool {
-  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  let decls: std.types.List<v2.std.fn_index.FnArrowDecl> = fn_index_source_declared_of_subject()
   match declared_from(decls: decls, name: "fn_index_source_specimen_keep_seed") {
-    Present { value: d } =>
+    std.optional.Present { value: d } =>
       has_name(names: param_names(decl: d), wanted: "seed")
         && !has_name(names: dead_wire_names(decl: d), wanted: "seed")
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_let_binding_shadowing_a_parameter_does_not_credit_it() -> Bool {
-  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  let decls: std.types.List<v2.std.fn_index.FnArrowDecl> = fn_index_source_declared_of_subject()
   match declared_from(decls: decls, name: "fn_index_source_specimen_shadow_param") {
-    Present { value: d } =>
+    std.optional.Present { value: d } =>
       has_name(names: param_names(decl: d), wanted: "x")
         && has_name(names: dead_wire_names(decl: d), wanted: "x")
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_shadowing_let_whose_initializer_reads_the_parameter_keeps_it_wired() -> Bool {
-  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  let decls: std.types.List<v2.std.fn_index.FnArrowDecl> = fn_index_source_declared_of_subject()
   match declared_from(decls: decls, name: "fn_index_source_specimen_shadow_param_init") {
-    Present { value: d } =>
+    std.optional.Present { value: d } =>
       has_name(names: param_names(decl: d), wanted: "p")
         && !has_name(names: dead_wire_names(decl: d), wanted: "p")
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_chained_shadowing_initializer_keeps_the_parameter_wired() -> Bool {
-  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  let decls: std.types.List<v2.std.fn_index.FnArrowDecl> = fn_index_source_declared_of_subject()
   match declared_from(decls: decls, name: "fn_index_source_specimen_keep_p") {
-    Present { value: d } =>
+    std.optional.Present { value: d } =>
       has_name(names: param_names(decl: d), wanted: "p")
         && !has_name(names: dead_wire_names(decl: d), wanted: "p")
-    Absent => false
+    std.optional.Absent => false
+  }
+}
+
+fn liveness_rule_repeated_label_text() -> String {
+  "module fn_index_source_lowering_refusal_specimen\n\nfn liveness_rule_repeated_label(flag: Bool, flag: Bool) -> Bool { flag }\n"
+}
+
+data liveness_rule_repeated_label_cause_text: String =
+  "normalize src/v2/test/claim/fn_index_source_lowering_refusal_specimen.dag: body_lowering_reason_arrow_domain_param_binding_repeated"
+
+fn liveness_rule_repeated_label_cause(refusal: v2.compiler.fn_index_source.FnIndexSourceRefusal) -> Bool {
+  match refusal {
+    v2.compiler.fn_index_source.FnIndexSourceUnreadRefusal { home: h, file: f, cause: c } =>
+      h == refusal_probe_home
+        && f == refusal_probe_file
+        && c == liveness_rule_repeated_label_cause_text
+    v2.compiler.fn_index_source.FnIndexBodyUnloweredRefusal { home: _, file: _, name: _, cause: _ } => false
+    v2.compiler.fn_index_source.FnIndexSignatureRefusal { home: _, file: _, name: _, cause: _ } => false
+    v2.compiler.fn_index_source.FnIndexProvenanceRefusal { home: _, file: _, name: _, cause: _ } => false
+  }
+}
+
+fn liveness_rule_repeated_label_is_a_typed_refusal() -> Bool {
+  match refusal_probe_readied(text: liveness_rule_repeated_label_text()) {
+    v2.compiler.fn_index_source.FnIndexDeclsRead { decls: _ } => false
+    v2.compiler.fn_index_source.FnIndexDeclRefused { refusal: r } => liveness_rule_repeated_label_cause(refusal: r)
+  }
+}
+
+test fn the_parameter_liveness_rule_drops_an_anonymous_slot_minted_from_a_bare_underscore() -> Bool {
+  let decls: std.types.List<v2.std.fn_index.FnArrowDecl> = fn_index_source_declared_of_subject()
+  match declared_from(decls: decls, name: "fn_index_source_specimen_param_liveness_anonymous") {
+    std.optional.Present { value: d } =>
+      let names = param_names(decl: d)
+      let deads = dead_wire_names(decl: d)
+      names == [ "seed" ] && deads == []
+    std.optional.Absent => false
+  }
+}
+
+test fn the_parameter_liveness_rule_drops_underscore_prefixed_and_type_parameters_keeps_declared_order_and_refuses_repeated_labels() -> Bool {
+  let decls: std.types.List<v2.std.fn_index.FnArrowDecl> = fn_index_source_declared_of_subject()
+  match declared_from(decls: decls, name: "fn_index_source_specimen_param_liveness_rule") {
+    std.optional.Present { value: d } =>
+      let names = param_names(decl: d)
+      let deads = dead_wire_names(decl: d)
+      names == [ "seed", "kept", "tail" ]
+        && deads == [ "kept", "tail" ]
+        && liveness_rule_repeated_label_is_a_typed_refusal()
+    std.optional.Absent => false
   }
 }

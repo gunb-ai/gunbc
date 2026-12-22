@@ -1,45 +1,18 @@
 module test.claim.typed_remote_file_write_fleet_ssh_fixture
 
-import std.types { NonEmptyStr, Bool, String }
-import std.content_hash { content_hash_of_value }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  FleetSshAttemptIdentity,
-  FleetSshExecutionContext,
-  FleetOpenSshTrustPolicy,
-  KnownHostsAnchor,
-  fleet_ssh_attempt_identity,
-  fleet_known_hosts_anchor_path,
-  fleet_known_hosts_registry_identity,
-  known_hosts_anchor_path,
-  known_hosts_anchor_seal,
-  fleet_openssh_trust_policy_seal,
-  fleet_ssh_execution_context_seal,
-  FleetSshMultiplexDirectory,
-  fleet_ssh_multiplex_directory_seal,
-}
-import extdeps.ssh.keys { SshPublicKey, Ed25519 }
-import gunbc.fleet.fleet_ssh_credential_verify {
-  FleetSshCredentialVerification,
-  FleetSshCredentialVerified,
-  FleetSshCredentialIdentityMismatch,
-  FleetSshCredentialDerivationRefused,
-  FleetSshCredentialAdmissionEmpty,
-  expected_public_key_line,
-  classify_derived_public_key_line_any,
-}
 
 data fixture_attempt_raw: String = "typed-remote-file-write-witness"
 
-fn fixture_attempt() -> FleetSshAttemptIdentity? {
-  fleet_ssh_attempt_identity(raw: fixture_attempt_raw)
+fn fixture_attempt() -> gunbc.fleet.fleet_known_hosts_anchor.FleetSshAttemptIdentity? {
+  gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: fixture_attempt_raw)
 }
 
 fn known_hosts_anchor_hermetic_witness_fixture(
-  attempt: FleetSshAttemptIdentity,
-) -> KnownHostsAnchor {
-  let registry_identity = fleet_known_hosts_registry_identity()
-  known_hosts_anchor_seal(
-    path: fleet_known_hosts_anchor_path(attempt: attempt),
+  attempt: gunbc.fleet.fleet_known_hosts_anchor.FleetSshAttemptIdentity,
+) -> gunbc.fleet.fleet_known_hosts_anchor.KnownHostsAnchor {
+  let registry_identity = gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_registry_identity()
+  gunbc.fleet.fleet_known_hosts_anchor.known_hosts_anchor_seal(
+    path: gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_anchor_path(attempt: attempt),
     registry_identity: registry_identity,
     materialized_content_identity: registry_identity,
     attempt: attempt,
@@ -47,11 +20,11 @@ fn known_hosts_anchor_hermetic_witness_fixture(
 }
 
 fn rental_known_hosts_anchor_hermetic_witness_fixture(
-  attempt: FleetSshAttemptIdentity,
-) -> KnownHostsAnchor {
-  let registry_identity = content_hash_of_value(value: "rental-registry-witness" as NonEmptyStr)
-  known_hosts_anchor_seal(
-    path: known_hosts_anchor_path(attempt: attempt, registry_identity: registry_identity),
+  attempt: gunbc.fleet.fleet_known_hosts_anchor.FleetSshAttemptIdentity,
+) -> gunbc.fleet.fleet_known_hosts_anchor.KnownHostsAnchor {
+  let registry_identity = std.content_hash.content_hash_of_value(value: "rental-registry-witness" as std.types.NonEmptyStr)
+  gunbc.fleet.fleet_known_hosts_anchor.known_hosts_anchor_seal(
+    path: gunbc.fleet.fleet_known_hosts_anchor.known_hosts_anchor_path(attempt: attempt, registry_identity: registry_identity),
     registry_identity: registry_identity,
     materialized_content_identity: registry_identity,
     attempt: attempt,
@@ -59,30 +32,30 @@ fn rental_known_hosts_anchor_hermetic_witness_fixture(
 }
 
 fn fleet_openssh_trust_policy_hermetic_witness_fixture(
-  anchor: KnownHostsAnchor,
-) -> FleetOpenSshTrustPolicy {
-  fleet_openssh_trust_policy_seal(anchor: anchor)
+  anchor: gunbc.fleet.fleet_known_hosts_anchor.KnownHostsAnchor,
+) -> gunbc.fleet.fleet_known_hosts_anchor.FleetOpenSshTrustPolicy {
+  gunbc.fleet.fleet_known_hosts_anchor.fleet_openssh_trust_policy_seal(anchor: anchor)
 }
 
-data fixture_identity_file: NonEmptyStr = "/tmp/gunbc-trfw-witness-key"
+data fixture_identity_file: std.types.NonEmptyStr = "/tmp/gunbc-trfw-witness-key"
 
-data fixture_public_key: SshPublicKey = SshPublicKey {
-  algorithm: Ed25519,
-  material: "AAAAC3NzaC1lZDI1NTE5AAAAIHERMETICWITNESSFIXTUREKEYMATERIAL0" as NonEmptyStr,
+data fixture_public_key: extdeps.ssh.keys.SshPublicKey = extdeps.ssh.keys.SshPublicKey {
+  algorithm: extdeps.ssh.keys.Ed25519,
+  material: "AAAAC3NzaC1lZDI1NTE5AAAAIHERMETICWITNESSFIXTUREKEYMATERIAL0" as std.types.NonEmptyStr,
   comment: "typed-remote-file-write-witness",
 }
 
-fn fixture_credential_verification() -> FleetSshCredentialVerification {
-  classify_derived_public_key_line_any(
+fn fixture_credential_verification() -> gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialVerification {
+  gunbc.fleet.fleet_ssh_credential_verify.classify_derived_public_key_line_any(
     identity_file: fixture_identity_file,
     admitted_keys: [fixture_public_key],
     derivation_succeeded: true,
-    derivation_stdout: expected_public_key_line(key: fixture_public_key),
+    derivation_stdout: gunbc.fleet.fleet_ssh_credential_verify.expected_public_key_line(key: fixture_public_key),
     derivation_stderr: "",
   )
 }
 
-fn fleet_ssh_execution_context_hermetic_witness_fixture() -> FleetSshExecutionContext?
+fn fleet_ssh_execution_context_hermetic_witness_fixture() -> gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext?
   admit_callers: [
     decl_ref(module_path: "test.claim.typed_remote_file_write_witness", decl_name: "w_over_fleet_ssh_hermetic_mock_exec_accepted"),
     decl_ref(module_path: "test.claim.typed_remote_file_converge_witness", decl_name: "the_converge_route_yields_a_receipt_naming_the_exact_write_and_target"),
@@ -91,6 +64,7 @@ fn fleet_ssh_execution_context_hermetic_witness_fixture() -> FleetSshExecutionCo
     decl_ref(module_path: "test.claim.fleet.fleet_ssh_target_address_witness", decl_name: "w_key_argv"),
     decl_ref(module_path: "test.claim.fleet.fleet_ssh_target_address_witness", decl_name: "w_password_argv"),
     decl_ref(module_path: "test.claim.fleet.fleet_ssh_target_address_witness", decl_name: "w_renders_over"),
+    decl_ref(module_path: "test.claim.fleet.fleet_ssh_target_address_witness", decl_name: "distinct_authentication_argv"),
     decl_ref(module_path: "test.claim.fleet.fleet_ssh_target_address_witness", decl_name: "w_pin_upon_the_live_digests"),
     decl_ref(module_path: "test.claim.host.verified_archive_install_transport_witness", decl_name: "fleet_ssh_transport"),
     decl_ref(module_path: "test.claim.host.verified_archive_install_transport_witness", decl_name: "over_fleet_ssh_an_npm_pin_is_unverifiable_and_installs_nothing"),
@@ -115,17 +89,17 @@ fn fleet_ssh_execution_context_hermetic_witness_fixture() -> FleetSshExecutionCo
     Present { value: attempt } => {
       let anchor = known_hosts_anchor_hermetic_witness_fixture(attempt: attempt)
       match fixture_credential_verification() {
-        FleetSshCredentialVerified { binding: binding } => Present {
-          value: fleet_ssh_execution_context_seal(
+        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialVerified { binding: binding } => Present {
+          value: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_execution_context_seal(
             attempt: attempt,
             trust: fleet_openssh_trust_policy_hermetic_witness_fixture(anchor: anchor),
             credential: binding,
             multiplex: fleet_ssh_multiplex_directory_witness_fixture(),
           ),
         }
-        FleetSshCredentialIdentityMismatch { expected_line: _, observed_line: _ } => none
-        FleetSshCredentialDerivationRefused { cause: _ } => none
-        FleetSshCredentialAdmissionEmpty { observed_line: _ } => none
+        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: _, observed_line: _ } => none
+        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused { cause: _ } => none
+        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty { observed_line: _ } => none
       }
     }
   }
@@ -135,13 +109,13 @@ fn fleet_ssh_execution_context_at_witness_fixture(
   attempt_raw: String,
   rental: Bool,
   content_salt: String,
-  key_material: NonEmptyStr,
-) -> FleetSshExecutionContext?
+  key_material: std.types.NonEmptyStr,
+) -> gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext?
   admit_callers: [
     decl_ref(module_path: "test.claim.fleet.fleet_ssh_multiplexing_witness", decl_name: "context_at"),
   ]
 {
-  match fleet_ssh_attempt_identity(raw: attempt_raw) {
+  match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: attempt_raw) {
     Absent => none
     Present { value: attempt } => {
       let base = if rental {
@@ -150,39 +124,39 @@ fn fleet_ssh_execution_context_at_witness_fixture(
         known_hosts_anchor_hermetic_witness_fixture(attempt: attempt)
       }
       let anchor = if content_salt == "" { base } else {
-        known_hosts_anchor_seal(
+        gunbc.fleet.fleet_known_hosts_anchor.known_hosts_anchor_seal(
           path: base.path,
           registry_identity: base.registry_identity,
-          materialized_content_identity: content_hash_of_value(value: content_salt as NonEmptyStr),
+          materialized_content_identity: std.content_hash.content_hash_of_value(value: content_salt as std.types.NonEmptyStr),
           attempt: attempt,
         )
       }
-      let key = SshPublicKey { algorithm: Ed25519, material: key_material, comment: "typed-remote-file-write-witness" }
-      match classify_derived_public_key_line_any(
+      let key = extdeps.ssh.keys.SshPublicKey { algorithm: extdeps.ssh.keys.Ed25519, material: key_material, comment: "typed-remote-file-write-witness" }
+      match gunbc.fleet.fleet_ssh_credential_verify.classify_derived_public_key_line_any(
         identity_file: fixture_identity_file,
         admitted_keys: [key],
         derivation_succeeded: true,
-        derivation_stdout: expected_public_key_line(key: key),
+        derivation_stdout: gunbc.fleet.fleet_ssh_credential_verify.expected_public_key_line(key: key),
         derivation_stderr: "",
       ) {
-        FleetSshCredentialVerified { binding: binding } => Present {
-          value: fleet_ssh_execution_context_seal(
+        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialVerified { binding: binding } => Present {
+          value: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_execution_context_seal(
             attempt: attempt,
             trust: fleet_openssh_trust_policy_hermetic_witness_fixture(anchor: anchor),
             credential: binding,
             multiplex: fleet_ssh_multiplex_directory_witness_fixture(),
           ),
         }
-        FleetSshCredentialIdentityMismatch { expected_line: _, observed_line: _ } => none
-        FleetSshCredentialDerivationRefused { cause: _ } => none
-        FleetSshCredentialAdmissionEmpty { observed_line: _ } => none
+        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: _, observed_line: _ } => none
+        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused { cause: _ } => none
+        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty { observed_line: _ } => none
       }
     }
   }
 }
 
-data fixture_multiplex_directory_path: NonEmptyStr = "/home/runner/work/_temp/fleet-ssh-mux"
+data fixture_multiplex_directory_path: std.types.NonEmptyStr = "/home/runner/work/_temp/fleet-ssh-mux"
 
-fn fleet_ssh_multiplex_directory_witness_fixture() -> FleetSshMultiplexDirectory {
-  fleet_ssh_multiplex_directory_seal(path: fixture_multiplex_directory_path)
+fn fleet_ssh_multiplex_directory_witness_fixture() -> gunbc.fleet.fleet_known_hosts_anchor.FleetSshMultiplexDirectory {
+  gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_seal(path: fixture_multiplex_directory_path)
 }

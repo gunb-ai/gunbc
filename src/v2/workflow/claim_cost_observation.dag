@@ -1,22 +1,17 @@
 module v2.workflow.claim_cost_observation
 
-import std.types { List }
-import v2.std.integer { Int }
-import v2.std.text { String }
-import std.measure { Millisecond }
-import std.algebra { Cons, Empty }
 
 type ExactCompletionCost {
   witness_identity: String
-  exact_cpu_ms: Millisecond
-  exact_wall_ms: Millisecond
+  exact_cpu_ms: std.measure.Millisecond
+  exact_wall_ms: std.measure.Millisecond
 }
 
 type RightCensoredCost {
   witness_identity: String
-  cpu_lower_bound_ms: Millisecond
-  wall_lower_bound_ms: Millisecond
-  censoring_ceiling_ms: Millisecond
+  cpu_lower_bound_ms: std.measure.Millisecond
+  wall_lower_bound_ms: std.measure.Millisecond
+  censoring_ceiling_ms: std.measure.Millisecond
 }
 
 type ClaimCostObservation
@@ -25,7 +20,7 @@ type ClaimCostObservation
   | CostObservationUnavailable { witness_identity: String, cause: String }
 
 type ExactCompletionPopulationAdmission
-  = ExactCompletionPopulationAdmitted { exact: List<ExactCompletionCost> }
+  = ExactCompletionPopulationAdmitted { exact: std.types.List<ExactCompletionCost> }
   | ExactCompletionPopulationRefused {
       population: Int
       exact: Int
@@ -35,21 +30,21 @@ type ExactCompletionPopulationAdmission
     }
 
 fn exact_completion_population_loop(
-  remaining: List<ClaimCostObservation>,
-  exact: List<ExactCompletionCost>,
+  remaining: std.types.List<ClaimCostObservation>,
+  exact: std.types.List<ExactCompletionCost>,
   population: Int,
   exact_count: Int,
   censored_count: Int,
   unavailable_count: Int,
 ) -> ExactCompletionPopulationAdmission {
   match remaining {
-    Empty {} => ExactCompletionPopulationAdmitted { exact: exact }
-    Cons { head: observation, tail: tail } =>
+    std.algebra.Empty {} => ExactCompletionPopulationAdmitted { exact: exact }
+    std.algebra.Cons { head: observation, tail: tail } =>
       match observation {
         ExactCompletionCostObserved { exact: completed } =>
           exact_completion_population_loop(
             remaining: tail,
-            exact: Cons { head: completed, tail: exact },
+            exact: std.algebra.Cons { head: completed, tail: exact },
             population: population + 1,
             exact_count: exact_count + 1,
             censored_count: censored_count,
@@ -76,11 +71,11 @@ fn exact_completion_population_loop(
 }
 
 fn exact_completion_population(
-  observations: List<ClaimCostObservation>,
+  observations: std.types.List<ClaimCostObservation>,
 ) -> ExactCompletionPopulationAdmission {
   exact_completion_population_loop(
     remaining: observations,
-    exact: Empty {},
+    exact: std.algebra.Empty {},
     population: 0,
     exact_count: 0,
     censored_count: 0,
@@ -88,8 +83,8 @@ fn exact_completion_population(
   )
 }
 
-type RemedyPartition { exact: List<ExactCompletionCost> }
+type RemedyPartition { exact: std.types.List<ExactCompletionCost> }
 
-fn remedy_partition(exact: List<ExactCompletionCost>) -> RemedyPartition {
+fn remedy_partition(exact: std.types.List<ExactCompletionCost>) -> RemedyPartition {
   RemedyPartition { exact: exact }
 }

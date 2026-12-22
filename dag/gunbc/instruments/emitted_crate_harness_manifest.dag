@@ -1,8 +1,5 @@
 module gunbc.instruments.emitted_crate_harness_manifest
 
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemEstablishedAbsence, FilesystemFileObservation }
-import gunbc.filesystem_file_observe { filesystem_file_observation_of_path }
-import v2.std.text { String }
 
 type HarnessCrateTarget = WitnessBinTarget | ProbeLibTarget
 
@@ -12,10 +9,10 @@ type HarnessSeedLinkage
 
 type HarnessEmittedManifestObservation
   = HarnessEmittedManifestRead { content: String }
-  | HarnessEmittedManifestAbsent(FilesystemEstablishedAbsence)
+  | HarnessEmittedManifestAbsent(extdeps.filesystem.filesystem_io.FilesystemEstablishedAbsence)
   | HarnessEmittedManifestUnobservable { cause: String }
 
-fn harness_emitted_manifest_observation_of(o: FilesystemFileObservation) -> HarnessEmittedManifestObservation {
+fn harness_emitted_manifest_observation_of(o: extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> HarnessEmittedManifestObservation {
   match o {
     FilesystemFileRead { path: _, content: content } =>
       HarnessEmittedManifestRead { content: content }
@@ -33,7 +30,7 @@ fn harness_emitted_manifest_observation_of(o: FilesystemFileObservation) -> Harn
 type HarnessManifestDerivation
   = HarnessManifestDerived { content: String }
   | EmittedManifestNotUsable { path: String }
-  | EmittedManifestAbsent { path: String, established: FilesystemEstablishedAbsence }
+  | EmittedManifestAbsent { path: String, established: extdeps.filesystem.filesystem_io.FilesystemEstablishedAbsence }
   | EmittedManifestUnobservable { path: String, cause: String }
   | HarnessManifestWriteFailed { path: String }
 
@@ -68,7 +65,7 @@ fn harness_manifest_over_emitted(emitted: String, target: HarnessCrateTarget, li
 type HarnessManifestPlan
   = HarnessManifestPlanned { content: String }
   | PlanEmittedNotUsable
-  | PlanEmittedAbsentConfirmed(FilesystemEstablishedAbsence)
+  | PlanEmittedAbsentConfirmed(extdeps.filesystem.filesystem_io.FilesystemEstablishedAbsence)
   | PlanEmittedUnobservable { cause: String }
 
 fn plan_harness_manifest(
@@ -98,13 +95,13 @@ fn derive_harness_manifest_in_place(
   linkage: HarnessSeedLinkage
 ) -> HarnessManifestDerivation {
   let path = concat(crate_dir, "/Cargo.toml")
-  let observed = harness_emitted_manifest_observation_of(o: filesystem_file_observation_of_path(path: path))
+  let observed = harness_emitted_manifest_observation_of(o: gunbc.filesystem_file_observe.filesystem_file_observation_of_path(path: path))
   match plan_harness_manifest(emitted: observed, target: target, linkage: linkage) {
     PlanEmittedNotUsable => EmittedManifestNotUsable { path: path }
     PlanEmittedAbsentConfirmed(e) => EmittedManifestAbsent { path: path, established: e }
     PlanEmittedUnobservable { cause: c } => EmittedManifestUnobservable { path: path, cause: c }
     HarnessManifestPlanned { content: content } => {
-      let written = Filesystem.Write(path: path, content: content)
+      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
       if written.success {
         HarnessManifestDerived { content: content }
       } else {

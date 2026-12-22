@@ -1,51 +1,35 @@
 module test.claim.ssh_client_options_witness
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.measure { second }
-import extdeps.ssh.client_options {
-  SshClientOption,
-  StrictHostKeyChecking,
-  UserKnownHostsFile,
-  BatchMode,
-  ConnectTimeout,
-  StrictHostKeyCheckingValue,
-  StrictYes,
-  StrictNo,
-  StrictAcceptNew,
-  serialize_ssh_client_option,
-  serialize_ssh_client_options,
-  openssh_exclusive_known_hosts_trust_options,
-}
 
 test fn w_strict_yes_serializes_to_exact_pair() -> Bool {
-  serialize_ssh_client_option(option: StrictHostKeyChecking { value: StrictYes }) == ["-o", "StrictHostKeyChecking=yes"]
+  extdeps.ssh.client_options.serialize_ssh_client_option(option: extdeps.ssh.client_options.StrictHostKeyChecking { value: extdeps.ssh.client_options.StrictYes }) == ["-o", "StrictHostKeyChecking=yes"]
 }
 
 test fn w_known_hosts_path_serializes_to_exact_pair() -> Bool {
-  serialize_ssh_client_option(option: UserKnownHostsFile { path: "/home/ghrunner/.ssh/anchor" as NonEmptyStr }) == ["-o", "UserKnownHostsFile=/home/ghrunner/.ssh/anchor"]
+  extdeps.ssh.client_options.serialize_ssh_client_option(option: extdeps.ssh.client_options.UserKnownHostsFile { path: "/home/ghrunner/.ssh/anchor" as std.types.NonEmptyStr }) == ["-o", "UserKnownHostsFile=/home/ghrunner/.ssh/anchor"]
 }
 
 test fn w_strict_no_is_a_different_value_not_a_different_spelling() -> Bool {
-  serialize_ssh_client_option(option: StrictHostKeyChecking { value: StrictNo }) == ["-o", "StrictHostKeyChecking=no"] && serialize_ssh_client_option(option: StrictHostKeyChecking { value: StrictNo }) != serialize_ssh_client_option(option: StrictHostKeyChecking { value: StrictYes })
+  extdeps.ssh.client_options.serialize_ssh_client_option(option: extdeps.ssh.client_options.StrictHostKeyChecking { value: extdeps.ssh.client_options.StrictNo }) == ["-o", "StrictHostKeyChecking=no"] && extdeps.ssh.client_options.serialize_ssh_client_option(option: extdeps.ssh.client_options.StrictHostKeyChecking { value: extdeps.ssh.client_options.StrictNo }) != extdeps.ssh.client_options.serialize_ssh_client_option(option: extdeps.ssh.client_options.StrictHostKeyChecking { value: extdeps.ssh.client_options.StrictYes })
 }
 
 test fn w_accept_new_keeps_its_upstream_hyphenated_spelling() -> Bool {
-  serialize_ssh_client_option(option: StrictHostKeyChecking { value: StrictAcceptNew }) == ["-o", "StrictHostKeyChecking=accept-new"]
+  extdeps.ssh.client_options.serialize_ssh_client_option(option: extdeps.ssh.client_options.StrictHostKeyChecking { value: extdeps.ssh.client_options.StrictAcceptNew }) == ["-o", "StrictHostKeyChecking=accept-new"]
 }
 
 test fn w_bool_and_int_domains_serialize_without_a_second_enum() -> Bool {
-  serialize_ssh_client_option(option: BatchMode { enabled: true }) == ["-o", "BatchMode=yes"] && serialize_ssh_client_option(option: ConnectTimeout { seconds: second(count: 5) }) == ["-o", "ConnectTimeout=5"]
+  extdeps.ssh.client_options.serialize_ssh_client_option(option: extdeps.ssh.client_options.BatchMode { enabled: true }) == ["-o", "BatchMode=yes"] && extdeps.ssh.client_options.serialize_ssh_client_option(option: extdeps.ssh.client_options.ConnectTimeout { seconds: std.measure.second(count: 5) }) == ["-o", "ConnectTimeout=5"]
 }
 
 test fn w_options_flatten_into_one_argv_run() -> Bool {
-  serialize_ssh_client_options(options: [
-    StrictHostKeyChecking { value: StrictYes },
-    UserKnownHostsFile { path: "/tmp/anchor" as NonEmptyStr },
+  extdeps.ssh.client_options.serialize_ssh_client_options(options: [
+    extdeps.ssh.client_options.StrictHostKeyChecking { value: extdeps.ssh.client_options.StrictYes },
+    extdeps.ssh.client_options.UserKnownHostsFile { path: "/tmp/anchor" as std.types.NonEmptyStr },
   ]) == ["-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=/tmp/anchor"]
 }
 
 test fn w_trust_posture_excludes_every_other_host_key_source() -> Bool {
-  serialize_ssh_client_options(options: openssh_exclusive_known_hosts_trust_options(known_hosts: "/tmp/a" as NonEmptyStr)) == [
+  extdeps.ssh.client_options.serialize_ssh_client_options(options: extdeps.ssh.client_options.openssh_exclusive_known_hosts_trust_options(known_hosts: "/tmp/a" as std.types.NonEmptyStr)) == [
     "-o", "StrictHostKeyChecking=yes",
     "-o", "UserKnownHostsFile=/tmp/a",
     "-o", "GlobalKnownHostsFile=/dev/null",
@@ -56,5 +40,5 @@ test fn w_trust_posture_excludes_every_other_host_key_source() -> Bool {
 }
 
 test fn red_control_wrong_serialization_is_rejected() -> Bool {
-  serialize_ssh_client_option(option: StrictHostKeyChecking { value: StrictYes }) != ["-o", "StrictHostKeyChecking=no"]
+  extdeps.ssh.client_options.serialize_ssh_client_option(option: extdeps.ssh.client_options.StrictHostKeyChecking { value: extdeps.ssh.client_options.StrictYes }) != ["-o", "StrictHostKeyChecking=no"]
 }

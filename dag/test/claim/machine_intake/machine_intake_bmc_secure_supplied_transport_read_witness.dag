@@ -1,92 +1,60 @@
 module test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import extdeps.bmc.endpoint { OpenBmc, BmcControllerEndpoint }
-import extdeps.bmc.types { AccountRoleAdministrator }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_of_wire }
-import extdeps.bmc.ipmi_channel {
-  IpmiControllerChannelCensus, IpmiMedium8023Lan, IpmiPrivilegeAdministrator, IpmiUserId, IpmiChannelNumber,
-  ipmi_controller_channel_census, ipmi_lan_channel_member, ipmi_user_channel_access,
-  IpmiLanBadPasswordThresholdVerdict, IpmiLanBadPasswordThresholdRead, IpmiLanBadPasswordThresholdNotAvailable,
-  IpmiLanBadPasswordThresholdReadFailed, IpmiLanBadPasswordThreshold, ipmi_lan_bad_password_threshold_served,
-}
-import extdeps.network.ipv4 { ipv4_address }
-import extdeps.cloud.gcp.secret_ref { HashPending, SecretRef }
-import extdeps.board_authority { BoardAuthorityRef }
-import gunbc.machine_intake.subject {
-  AssemblyManifest, ComponentIdentity, DimmComponent, FirmwareEntry, FirmwareManifest, IntakeAttemptId,
-  MachineIntakeSubject, UnitKey, qualification_subject_of,
-}
-import std.scoped_authorization { AttemptIdentity }
-import gunbc.machine_intake.bmc_credential_policy { CredentialSurface, RedfishBasicOrSession, BmcCredentialPolicyKey, asrock_altrad8ud_openbmc_3_22_00_key }
-import gunbc.machine_intake.bmc_secure {
-  BmcAccountStateObservation, BmcSuppliedAccountStateTransport, BmcSuppliedResponse, BmcBreakGlassReading,
-  BreakGlassTested, BreakGlassUnmaterializable, BmcSuppliedAccountStateReadOutcome, SuppliedTransportMinted, SuppliedTransportRefused,
-  BmcSuppliedReadRefusal, ResponseNotCommitted, PublishedRetirementPolicyUngrounded, supplied_transport_read_bmc_account_state,
-  ManagedCredentialReference, PublishedAccountKind, PublishedAccountRetired, managed_reference_same,
-  PublishedCredentialRetiredOnTheManagedAccount, PublishedCredentialProbed,
-  ObservedCredentialAccepted, ObservedCredentialRejected, ObservedCredentialUnestablished,
-  BmcRedfishAccountCensusReading, BmcRedfishAccountCensusEntry, BmcRedfishCensusServed,
-}
-import extdeps.bmc.redfish { RedfishAccountServiceLockoutVerdict, RedfishAccountServiceLockoutPropertiesRead, redfish_account_service_lockout_served }
-import std.content_hash { content_hash_of_value }
-import gunbc.machine_intake.receipt { EvidenceRef }
 
-data lab_unit: UnitKey = UnitKey { kind: BoardUnitKey, value: "LAB-ROOT-0001" }
+data lab_unit: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: "LAB-ROOT-0001" }
 
-data lab_assembly: AssemblyManifest = AssemblyManifest {
+data lab_assembly: gunbc.machine_intake.subject.AssemblyManifest = gunbc.machine_intake.subject.AssemblyManifest {
   chassis_part_number: "CH-LAB-ROOT",
-  components: [ComponentIdentity { kind: DimmComponent, slot: "dimm0", identity: "SPD-LAB-ROOT-0" }],
+  components: [gunbc.machine_intake.subject.ComponentIdentity { kind: gunbc.machine_intake.subject.DimmComponent, slot: "dimm0", identity: "SPD-LAB-ROOT-0" }],
 }
 
-data lab_firmware_manifest: FirmwareManifest = FirmwareManifest {
-  entries: [FirmwareEntry { component: "bmc", version: "3.22.00" }],
+data lab_firmware_manifest: gunbc.machine_intake.subject.FirmwareManifest = gunbc.machine_intake.subject.FirmwareManifest {
+  entries: [gunbc.machine_intake.subject.FirmwareEntry { component: "bmc", version: "3.22.00" }],
   configuration_digests: [],
 }
 
-fn lab_subject() -> MachineIntakeSubject {
-  MachineIntakeSubject {
-    subject: qualification_subject_of(unit_key: lab_unit, assembly: lab_assembly, firmware: lab_firmware_manifest),
-    attempt_id: "intake-20261029-bobo" as IntakeAttemptId,
+fn lab_subject() -> gunbc.machine_intake.subject.MachineIntakeSubject {
+  gunbc.machine_intake.subject.MachineIntakeSubject {
+    subject: gunbc.machine_intake.subject.qualification_subject_of(unit_key: lab_unit, assembly: lab_assembly, firmware: lab_firmware_manifest),
+    attempt_id: "intake-20261029-bobo" as gunbc.machine_intake.subject.IntakeAttemptId,
   }
 }
 
-data lab_endpoint: BmcControllerEndpoint = BmcControllerEndpoint { host: "192.168.1.248" }
+data lab_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.168.1.248" }
 
-fn lab_firmware() -> BmcFirmwareReleaseIdentity {
-  bmc_firmware_release_identity_of_wire(family: OpenBmc, wire: "3.22.00" as NonEmptyStr)
+fn lab_firmware() -> extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+  extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.OpenBmc, wire: "3.22.00" as std.types.NonEmptyStr)
 }
 
-fn lab_board() -> BoardAuthorityRef? {
-  Present { value: asrock_altrad8ud_openbmc_3_22_00_key().board }
+fn lab_board() -> extdeps.board_authority.BoardAuthorityRef? {
+  Present { value: gunbc.machine_intake.bmc_credential_policy.asrock_altrad8ud_openbmc_3_22_00_key().board }
 }
 
-data root_user: IpmiUserId = 1
+data root_user: extdeps.bmc.ipmi_channel.IpmiUserId = 1
 
-fn root_ref() -> ManagedCredentialReference {
-  ManagedCredentialReference {
+fn root_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
     account: "root",
-    role: AccountRoleAdministrator,
-    secret: SecretRef { project: "gunbai-secrets", secret: "bmc-srv15-admin", version: "1", hash_state: HashPending },
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret, version: "1", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
     credential_epoch: 1,
   }
 }
 
-fn census() -> IpmiControllerChannelCensus {
-  ipmi_controller_channel_census(
-    members: [ipmi_lan_channel_member(channel: 1, medium: IpmiMedium8023Lan, address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 248))],
-    user_access: [ipmi_user_channel_access(channel: 1, user: root_user, privilege: IpmiPrivilegeAdministrator)],
+fn census() -> extdeps.bmc.ipmi_channel.IpmiControllerChannelCensus {
+  extdeps.bmc.ipmi_channel.ipmi_controller_channel_census(
+    members: [extdeps.bmc.ipmi_channel.ipmi_lan_channel_member(channel: 1, medium: extdeps.bmc.ipmi_channel.IpmiMedium8023Lan, address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 248))],
+    user_access: [extdeps.bmc.ipmi_channel.ipmi_user_channel_access(channel: 1, user: root_user, privilege: extdeps.bmc.ipmi_channel.IpmiPrivilegeAdministrator)],
   )
 }
 
-fn redfish_census_value() -> BmcRedfishAccountCensusReading {
-  BmcRedfishCensusServed { accounts: [BmcRedfishAccountCensusEntry { name: "root", enabled: true, is_managed_account: true }] }
+fn redfish_census_value() -> gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusReading {
+  gunbc.machine_intake.bmc_secure.BmcRedfishCensusServed { accounts: [gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusEntry { name: "root", enabled: true, is_managed_account: true }] }
 }
 
-fn account_service_served() -> RedfishAccountServiceLockoutVerdict {
-  RedfishAccountServiceLockoutPropertiesRead {
-    served: redfish_account_service_lockout_served(
+fn account_service_served() -> extdeps.bmc.redfish.RedfishAccountServiceLockoutVerdict {
+  extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead {
+    served: extdeps.bmc.redfish.redfish_account_service_lockout_served(
       account_lockout_threshold: 20,
       account_lockout_duration: Present { value: 30 },
       account_lockout_counter_reset_after: Present { value: 30 },
@@ -95,37 +63,37 @@ fn account_service_served() -> RedfishAccountServiceLockoutVerdict {
   }
 }
 
-fn lan_threshold_served() -> IpmiLanBadPasswordThresholdVerdict {
-  IpmiLanBadPasswordThresholdRead {
+fn lan_threshold_served() -> extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdVerdict {
+  extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdRead {
     channel: 1,
-    served: ipmi_lan_bad_password_threshold_served(
+    served: extdeps.bmc.ipmi_channel.ipmi_lan_bad_password_threshold_served(
       invalid_password_disable: true, bad_password_threshold: 20,
       attempt_count_reset_secs: 0, user_lockout_interval_secs: 0,
     ),
   }
 }
 
-fn committed(read: NonEmptyStr, response: NonEmptyStr) -> BmcSuppliedResponse {
-  BmcSuppliedResponse {
+fn committed(read: std.types.NonEmptyStr, response: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_secure.BmcSuppliedResponse {
+  gunbc.machine_intake.bmc_secure.BmcSuppliedResponse {
     read: read,
     response: response,
-    evidence: EvidenceRef { label: read, digest: content_hash_of_value(value: response) },
+    evidence: gunbc.machine_intake.receipt.EvidenceRef { label: read, digest: std.content_hash.content_hash_of_value(value: response) },
   }
 }
 
-fn uncommitted(read: NonEmptyStr, response: NonEmptyStr) -> BmcSuppliedResponse {
-  BmcSuppliedResponse {
+fn uncommitted(read: std.types.NonEmptyStr, response: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_secure.BmcSuppliedResponse {
+  gunbc.machine_intake.bmc_secure.BmcSuppliedResponse {
     read: read,
     response: response,
-    evidence: EvidenceRef {
+    evidence: gunbc.machine_intake.receipt.EvidenceRef {
       label: read,
-      digest: content_hash_of_value(value: join([response, "~never-written"], "") as NonEmptyStr),
+      digest: std.content_hash.content_hash_of_value(value: join([response, "~never-written"], "") as std.types.NonEmptyStr),
     },
   }
 }
 
-fn faithful_transport() -> BmcSuppliedAccountStateTransport {
-  BmcSuppliedAccountStateTransport {
+fn faithful_transport() -> gunbc.machine_intake.bmc_secure.BmcSuppliedAccountStateTransport {
+  gunbc.machine_intake.bmc_secure.BmcSuppliedAccountStateTransport {
     managed_accepted: true,
     managed_answer: committed("ipmi-user-test-managed", "check-password: ok"),
     census: census(),
@@ -138,68 +106,68 @@ fn faithful_transport() -> BmcSuppliedAccountStateTransport {
     account_service_answer: committed("redfish-account-service", "{\"AccountLockoutThreshold\":20}"),
     lan_threshold: lan_threshold_served(),
     lan_threshold_answer: committed("ipmi-get-lan-config", "Bad Password Threshold : 20"),
-    break_glass: BreakGlassTested { accepted: true, answer: committed("ipmi-user-test-break-glass", "check-password: ok") },
+    break_glass: gunbc.machine_intake.bmc_secure.BreakGlassTested { accepted: true, answer: committed("ipmi-user-test-break-glass", "check-password: ok") },
   }
 }
 
-fn policy_row() -> BmcCredentialPolicyKey? {
-  Present { value: asrock_altrad8ud_openbmc_3_22_00_key() }
+fn policy_row() -> gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey? {
+  Present { value: gunbc.machine_intake.bmc_credential_policy.asrock_altrad8ud_openbmc_3_22_00_key() }
 }
 
-data served_surfaces: List<CredentialSurface> = [RedfishBasicOrSession]
+data served_surfaces: std.types.List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface> = [gunbc.machine_intake.bmc_credential_policy.RedfishBasicOrSession]
 
-fn supplied_transport_read_of(transport: BmcSuppliedAccountStateTransport, break_glass: ManagedCredentialReference, policy: BmcCredentialPolicyKey?, served: List<CredentialSurface>) -> BmcSuppliedAccountStateReadOutcome
+fn supplied_transport_read_of(transport: gunbc.machine_intake.bmc_secure.BmcSuppliedAccountStateTransport, break_glass: gunbc.machine_intake.bmc_secure.ManagedCredentialReference, policy: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey?, served: std.types.List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface>) -> gunbc.machine_intake.bmc_secure.BmcSuppliedAccountStateReadOutcome
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "the_supplied_transport_read_mints_the_dry_observation"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "the_goal_reference_is_never_the_unit_reference"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "an_uncommitted_response_refuses"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "an_ungrounded_policy_refuses_without_a_published_probe"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "the_supplied_transport_read_never_sets_a_controller_clock"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "a_derivation_refusal_keeps_its_own_cause_not_the_missing_policy_diagnosis"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "a_break_glass_answer_must_be_committed"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "the_supplied_transport_read_mints_the_dry_observation"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "the_goal_reference_is_never_the_unit_reference"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "an_uncommitted_response_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "an_ungrounded_policy_refuses_without_a_published_probe"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "the_supplied_transport_read_never_sets_a_controller_clock"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "a_derivation_refusal_keeps_its_own_cause_not_the_missing_policy_diagnosis"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "a_break_glass_answer_must_be_committed"),
   ]
 {
-  supplied_transport_read_bmc_account_state(
+  gunbc.machine_intake.bmc_secure.supplied_transport_read_bmc_account_state(
     transport: transport, subject: lab_subject(), endpoint: lab_endpoint,
     board: lab_board(), firmware: lab_firmware(),
     managed: root_ref(), break_glass: break_glass,
     managed_user: root_user, published_user: root_user,
-    published_account: "root", published_account_kind: PublishedAccountRetired,
+    published_account: "root", published_account_kind: gunbc.machine_intake.bmc_secure.PublishedAccountRetired,
     policy: policy, published_generation_is_password: false,
     served_surfaces: served,
-    attempt: "attempt-1" as AttemptIdentity,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity,
     read_at_millis: 1730000000000,
   )
 }
 
-fn minted(outcome: BmcSuppliedAccountStateReadOutcome) -> BmcAccountStateObservation? {
+fn minted(outcome: gunbc.machine_intake.bmc_secure.BmcSuppliedAccountStateReadOutcome) -> gunbc.machine_intake.bmc_secure.BmcAccountStateObservation? {
   match outcome {
-    SuppliedTransportMinted { observation: obs } => Present { value: obs }
-    SuppliedTransportRefused { cause: _ } => none
+    gunbc.machine_intake.bmc_secure.SuppliedTransportMinted { observation: obs } => Present { value: obs }
+    gunbc.machine_intake.bmc_secure.SuppliedTransportRefused { cause: _ } => none
   }
 }
 
-fn published_is_derived(obs: BmcAccountStateObservation) -> Bool {
+fn published_is_derived(obs: gunbc.machine_intake.bmc_secure.BmcAccountStateObservation) -> Bool {
   match obs.published_credential {
-    PublishedCredentialRetiredOnTheManagedAccount { derivation: _ } => true
-    PublishedCredentialProbed { probes: _ } => false
+    gunbc.machine_intake.bmc_secure.PublishedCredentialRetiredOnTheManagedAccount { derivation: _ } => true
+    gunbc.machine_intake.bmc_secure.PublishedCredentialProbed { probes: _ } => false
   }
 }
 
-fn managed_is_accepted(obs: BmcAccountStateObservation) -> Bool {
+fn managed_is_accepted(obs: gunbc.machine_intake.bmc_secure.BmcAccountStateObservation) -> Bool {
   match obs.managed_probe {
-    ObservedCredentialAccepted { reading: _ } => true
-    ObservedCredentialRejected { reading: _ } => false
-    ObservedCredentialUnestablished { detail: _ } => false
+    gunbc.machine_intake.bmc_secure.ObservedCredentialAccepted { reading: _ } => true
+    gunbc.machine_intake.bmc_secure.ObservedCredentialRejected { reading: _ } => false
+    gunbc.machine_intake.bmc_secure.ObservedCredentialUnestablished { detail: _ } => false
   }
 }
 
-fn break_glass_is_goal_generation(obs: BmcAccountStateObservation, goal: ManagedCredentialReference) -> Bool {
-  managed_reference_same(a: obs.break_glass, b: goal)
+fn break_glass_is_goal_generation(obs: gunbc.machine_intake.bmc_secure.BmcAccountStateObservation, goal: gunbc.machine_intake.bmc_secure.ManagedCredentialReference) -> Bool {
+  gunbc.machine_intake.bmc_secure.managed_reference_same(a: obs.break_glass, b: goal)
     && match obs.break_glass_probe {
-      ObservedCredentialAccepted { reading: _ } => true
-      ObservedCredentialRejected { reading: _ } => false
-      ObservedCredentialUnestablished { detail: _ } => false
+      gunbc.machine_intake.bmc_secure.ObservedCredentialAccepted { reading: _ } => true
+      gunbc.machine_intake.bmc_secure.ObservedCredentialRejected { reading: _ } => false
+      gunbc.machine_intake.bmc_secure.ObservedCredentialUnestablished { detail: _ } => false
     }
 }
 
@@ -214,7 +182,7 @@ test fn the_supplied_transport_read_mints_the_dry_observation() -> Bool {
   }
 }
 
-fn carries_no_controller_clock(o: BmcAccountStateObservation) -> Bool {
+fn carries_no_controller_clock(o: gunbc.machine_intake.bmc_secure.BmcAccountStateObservation) -> Bool {
   match o.controller_clock {
     Absent => true
     Present { value: _ } => false
@@ -223,7 +191,7 @@ fn carries_no_controller_clock(o: BmcAccountStateObservation) -> Bool {
 
 test fn an_uncommitted_response_refuses() -> Bool {
   let t = faithful_transport()
-  let broken = BmcSuppliedAccountStateTransport {
+  let broken = gunbc.machine_intake.bmc_secure.BmcSuppliedAccountStateTransport {
     managed_accepted: t.managed_accepted, managed_answer: t.managed_answer, census: t.census,
     census_answer: uncommitted("ipmi-channel-getaccess", "1 root false false false ADMINISTRATOR"),
     redfish_census: t.redfish_census, redfish_census_answer: t.redfish_census_answer,
@@ -233,22 +201,22 @@ test fn an_uncommitted_response_refuses() -> Bool {
     break_glass: t.break_glass,
   }
   match supplied_transport_read_of(transport: broken, break_glass: root_ref(), policy: policy_row(), served: served_surfaces) {
-    SuppliedTransportRefused { cause: ResponseNotCommitted { read: _ } } => true
+    gunbc.machine_intake.bmc_secure.SuppliedTransportRefused { cause: gunbc.machine_intake.bmc_secure.ResponseNotCommitted { read: _ } } => true
     _ => false
   }
 }
 
 test fn an_ungrounded_policy_refuses_without_a_published_probe() -> Bool {
   match supplied_transport_read_of(transport: faithful_transport(), break_glass: root_ref(), policy: none, served: served_surfaces) {
-    SuppliedTransportRefused { cause: PublishedRetirementPolicyUngrounded { detail: _ } } => true
+    gunbc.machine_intake.bmc_secure.SuppliedTransportRefused { cause: gunbc.machine_intake.bmc_secure.PublishedRetirementPolicyUngrounded { detail: _ } } => true
     _ => false
   }
 }
 
 test fn a_derivation_refusal_keeps_its_own_cause_not_the_missing_policy_diagnosis() -> Bool {
   match supplied_transport_read_of(transport: faithful_transport(), break_glass: root_ref(), policy: policy_row(), served: []) {
-    SuppliedTransportRefused { cause: PublishedRetirementDerivationRefused { cause: RetirementServedSurfacesUnknown } } => true
-    SuppliedTransportRefused { cause: PublishedRetirementPolicyUngrounded { detail: _ } } => false
+    gunbc.machine_intake.bmc_secure.SuppliedTransportRefused { cause: PublishedRetirementDerivationRefused { cause: RetirementServedSurfacesUnknown } } => true
+    gunbc.machine_intake.bmc_secure.SuppliedTransportRefused { cause: gunbc.machine_intake.bmc_secure.PublishedRetirementPolicyUngrounded { detail: _ } } => false
     _ => false
   }
 }
@@ -262,47 +230,47 @@ test fn the_supplied_transport_read_never_sets_a_controller_clock() -> Bool {
 
 test fn a_break_glass_answer_must_be_committed() -> Bool {
   let t = faithful_transport()
-  let broken = BmcSuppliedAccountStateTransport {
+  let broken = gunbc.machine_intake.bmc_secure.BmcSuppliedAccountStateTransport {
     managed_accepted: t.managed_accepted, managed_answer: t.managed_answer, census: t.census,
     census_answer: t.census_answer,
     redfish_census: t.redfish_census, redfish_census_answer: t.redfish_census_answer,
     redfish_surface_served: t.redfish_surface_served, redfish_surface_answer: t.redfish_surface_answer,
     account_service: t.account_service, account_service_answer: t.account_service_answer,
     lan_threshold: t.lan_threshold, lan_threshold_answer: t.lan_threshold_answer,
-    break_glass: BreakGlassTested { accepted: true, answer: uncommitted("ipmi-user-test-break-glass", "check-password: ok") },
+    break_glass: gunbc.machine_intake.bmc_secure.BreakGlassTested { accepted: true, answer: uncommitted("ipmi-user-test-break-glass", "check-password: ok") },
   }
   match supplied_transport_read_of(transport: broken, break_glass: root_ref(), policy: policy_row(), served: served_surfaces) {
-    SuppliedTransportRefused { cause: ResponseNotCommitted { read: _ } } => true
+    gunbc.machine_intake.bmc_secure.SuppliedTransportRefused { cause: gunbc.machine_intake.bmc_secure.ResponseNotCommitted { read: _ } } => true
     _ => false
   }
 }
 
 test fn the_goal_reference_is_never_the_unit_reference() -> Bool {
-  let goal_generation = ManagedCredentialReference {
+  let goal_generation = gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
     account: "breakglass",
-    role: AccountRoleAdministrator,
-    secret: SecretRef { project: "gunbai-secrets", secret: "bmc-lab-break-glass", version: "2", hash_state: HashPending },
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: "bmc-lab-break-glass", version: "2", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
     credential_epoch: 2,
   }
   let t = faithful_transport()
-  let unmaterializable = BmcSuppliedAccountStateTransport {
+  let unmaterializable = gunbc.machine_intake.bmc_secure.BmcSuppliedAccountStateTransport {
     managed_accepted: t.managed_accepted, managed_answer: t.managed_answer, census: t.census,
     census_answer: t.census_answer,
     redfish_census: t.redfish_census, redfish_census_answer: t.redfish_census_answer,
     redfish_surface_served: t.redfish_surface_served, redfish_surface_answer: t.redfish_surface_answer,
     account_service: t.account_service, account_service_answer: t.account_service_answer,
     lan_threshold: t.lan_threshold, lan_threshold_answer: t.lan_threshold_answer,
-    break_glass: BreakGlassUnmaterializable { detail: "secret store refused the goal's break-glass generation" },
+    break_glass: gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: "secret store refused the goal's break-glass generation" },
   }
   match minted(supplied_transport_read_of(transport: unmaterializable, break_glass: goal_generation, policy: policy_row(), served: served_surfaces)) {
     Absent => false
     Present { value: obs } =>
-      managed_reference_same(a: obs.break_glass, b: goal_generation)
-        && !managed_reference_same(a: obs.break_glass, b: root_ref())
+      gunbc.machine_intake.bmc_secure.managed_reference_same(a: obs.break_glass, b: goal_generation)
+        && !gunbc.machine_intake.bmc_secure.managed_reference_same(a: obs.break_glass, b: root_ref())
         && match obs.break_glass_probe {
-          ObservedCredentialUnestablished { detail: _ } => true
-          ObservedCredentialAccepted { reading: _ } => false
-          ObservedCredentialRejected { reading: _ } => false
+          gunbc.machine_intake.bmc_secure.ObservedCredentialUnestablished { detail: _ } => true
+          gunbc.machine_intake.bmc_secure.ObservedCredentialAccepted { reading: _ } => false
+          gunbc.machine_intake.bmc_secure.ObservedCredentialRejected { reading: _ } => false
         }
   }
 }

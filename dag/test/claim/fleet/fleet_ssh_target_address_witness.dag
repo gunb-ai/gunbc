@@ -1,55 +1,34 @@
 module test.claim.fleet.fleet_ssh_target_address_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr, Port }
-import std.optional { Present, Absent, Optional }
-import std.measure { second_count }
-import std.content_hash { serialize_content_hash }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
-import extdeps.network.endpoint { SocketAddress, socket_address, host_by_ipv4, NetworkHostNameMalformed, NetworkHostIpv4Malformed }
-import extdeps.network.ipv4 { ipv4_address }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  FleetRemoteLeg,
-  ProbeLeg,
-  SshTarget, SshTargetResolution, SshTargetResolved, SshTargetRefused, SshTargetRefusal, TargetEndpointUnparseable,
-  fleet_ssh_target_at_standard_port, ssh_target_wire, portable_remote_words,
-  FleetBareWordLeg, shape_fleet_ssh_exec, shape_fleet_ssh_password_exec_trusting,
-  FleetLegKind, ProbeLeg, ActuationLeg, RepositoryConvergenceLeg, ProvisioningLeg,
-  fleet_remote_leg_wall_deadline,
-  fleet_known_hosts_registry_identity, fleet_ssh_multiplex_control_path,
-}
-import gunbc.fleet.fleet_ssh_locus { fleet_locus_ssh_target, fleet_automation_principal_login }
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for, fleet_reach_probe_targets }
-import test.claim.typed_remote_file_write_fleet_ssh_fixture { fleet_ssh_execution_context_hermetic_witness_fixture }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_rental(port: Port) -> SshTarget {
-  SshTarget { address: socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: 7)), port: port), principal: "root" as NonEmptyStr }
+fn w_rental(port: std.types.Port) -> gunbc.fleet.fleet_known_hosts_anchor.SshTarget {
+  gunbc.fleet.fleet_known_hosts_anchor.SshTarget { address: extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_ipv4(addr: extdeps.network.ipv4.ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: 7)), port: port), principal: "root" as std.types.NonEmptyStr }
 }
 
-fn w_words_of(argv: List<String>) -> String {
+fn w_words_of(argv: std.types.List<String>) -> String {
   join(["", join(argv, "\n"), ""], "\n")
 }
 
-fn w_key_argv(target: SshTarget) -> String {
-  match fleet_ssh_execution_context_hermetic_witness_fixture() {
-    Absent => ""
-    Present { value: ctx } =>
-      match portable_remote_words(raws: ["hostname"]) {
-        Absent => ""
-        Present { value: words } => w_words_of(argv: shape_fleet_ssh_exec(context: ctx, leg: FleetBareWordLeg { target: target, words: words, kind: ProbeLeg }))
+fn w_key_argv(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget) -> String {
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => ""
+    std.optional.Present { value: ctx } =>
+      match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["hostname"]) {
+        std.optional.Absent => ""
+        std.optional.Present { value: words } => w_words_of(argv: gunbc.fleet.fleet_known_hosts_anchor.shape_fleet_ssh_exec(context: ctx, leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: target, words: words, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg }))
       }
   }
 }
 
-fn w_password_argv(target: SshTarget) -> String {
-  match fleet_ssh_execution_context_hermetic_witness_fixture() {
-    Absent => ""
-    Present { value: ctx } =>
-      match portable_remote_words(raws: ["hostname"]) {
-        Absent => ""
-        Present { value: words } => w_words_of(argv: shape_fleet_ssh_password_exec_trusting(trust: ctx.trust, leg: FleetBareWordLeg { target: target, words: words, kind: ProbeLeg }))
+fn w_password_argv(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget) -> String {
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => ""
+    std.optional.Present { value: ctx } =>
+      match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["hostname"]) {
+        std.optional.Absent => ""
+        std.optional.Present { value: words } => w_words_of(argv: gunbc.fleet.fleet_known_hosts_anchor.shape_fleet_ssh_password_exec_trusting(trust: ctx.trust, leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: target, words: words, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg }))
       }
   }
 }
@@ -61,7 +40,7 @@ test fn a_rental_on_another_port_emits_the_port_option_and_the_bracketed_wire() 
   string_contains(s: key, pattern: "\n-o\nPort=11055\n") && string_contains(s: key, pattern: "\n203.0.113.7\n--\nhostname\n")
     && string_contains(s: pw, pattern: "\n-o\nPort=11055\n") && string_contains(s: pw, pattern: "\n203.0.113.7\n--\nhostname\n")
     && !string_contains(s: key, pattern: "[203.0.113.7]") && !string_contains(s: pw, pattern: "[203.0.113.7]")
-    && (ssh_target_wire(target: t) as String) == "[203.0.113.7]:11055"
+    && (gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: t) as String) == "[203.0.113.7]:11055"
 }
 
 test fn the_same_host_at_port_22_emits_no_port_option_and_a_bare_wire() -> Bool {
@@ -69,24 +48,24 @@ test fn the_same_host_at_port_22_emits_no_port_option_and_a_bare_wire() -> Bool 
   let key = w_key_argv(target: t)
   key != "" && !string_contains(s: key, pattern: "Port=") && !string_contains(s: w_password_argv(target: t), pattern: "Port=")
     && string_contains(s: key, pattern: "\n203.0.113.7\n--\nhostname\n")
-    && (ssh_target_wire(target: t) as String) == "203.0.113.7"
+    && (gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: t) as String) == "203.0.113.7"
 }
 
 test fn endpoint_text_that_is_not_a_host_refuses_at_the_crossing() -> Bool {
-  (match fleet_ssh_target_at_standard_port(endpoint: "srv 1", principal: fleet_automation_principal_login) {
-    SshTargetRefused { endpoint: e, refusal: why } => e == "srv 1" && match why { TargetEndpointUnparseable { reason: NetworkHostNameMalformed { raw: _, error: _ } } => true  _ => false }
-    SshTargetResolved { target: _ } => false
+  (match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: "srv 1", principal: gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_login) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => e == "srv 1" && match why { gunbc.fleet.fleet_known_hosts_anchor.TargetEndpointUnparseable { reason: extdeps.network.endpoint.NetworkHostNameMalformed { raw: _, error: _ } } => true  _ => false }
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: _ } => false
   })
-    && (match fleet_ssh_target_at_standard_port(endpoint: "10.0.0.256", principal: fleet_automation_principal_login) {
-      SshTargetRefused { endpoint: _, refusal: why } => match why { TargetEndpointUnparseable { reason: NetworkHostIpv4Malformed { raw: _, error: _ } } => true  _ => false }
-      SshTargetResolved { target: _ } => false
+    && (match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: "10.0.0.256", principal: gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_login) {
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: why } => match why { gunbc.fleet.fleet_known_hosts_anchor.TargetEndpointUnparseable { reason: extdeps.network.endpoint.NetworkHostIpv4Malformed { raw: _, error: _ } } => true  _ => false }
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: _ } => false
     })
 }
 
 test fn an_enrolled_fleet_host_resolves_at_port_22_through_the_real_producer() -> Bool {
-  match fleet_locus_ssh_target(host: "srv1" as HostIdentity) {
-    SshTargetResolved { target: t } => (ssh_target_wire(target: t) as String) == "srv1.tailecbe08.ts.net" && t.address.port == 22
-    SshTargetRefused { endpoint: _, refusal: _ } => false
+  match gunbc.fleet.fleet_ssh_locus.fleet_locus_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } => (gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: t) as String) == "srv1.tailecbe08.ts.net" && t.address.port == 22
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => false
   }
 }
 
@@ -97,7 +76,7 @@ type WRecordedHost {
   endpoint: String
 }
 
-data w_recorded_hosts: List<WRecordedHost> = [
+data w_recorded_hosts: std.types.List<WRecordedHost> = [
   WRecordedHost { host: "srv1", endpoint: "srv1.tailecbe08.ts.net" },
   WRecordedHost { host: "srv2", endpoint: "srv2.tailecbe08.ts.net" },
   WRecordedHost { host: "srv3", endpoint: "srv3.tailecbe08.ts.net" },
@@ -106,21 +85,21 @@ data w_recorded_hosts: List<WRecordedHost> = [
   WRecordedHost { host: "host-3dde7f", endpoint: "62.238.115.145" },
 ]
 
-fn w_renders_over(hosts: List<WRecordedHost>) -> String {
-  match fleet_ssh_execution_context_hermetic_witness_fixture() {
-    Absent => "NO-CONTEXT"
-    Present { value: ctx } =>
-      match portable_remote_words(raws: ["hostname"]) {
-        Absent => "NO-WORDS"
-        Present { value: words } =>
+fn w_renders_over(hosts: std.types.List<WRecordedHost>) -> String {
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => "NO-CONTEXT"
+    std.optional.Present { value: ctx } =>
+      match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["hostname"]) {
+        std.optional.Absent => "NO-WORDS"
+        std.optional.Present { value: words } =>
           join(map(hosts, r =>
-            match fleet_ssh_target_at_standard_port(endpoint: r.endpoint, principal: fleet_automation_principal_login) {
-              SshTargetRefused { endpoint: e, refusal: _ } => join(["host=", r.host, " REFUSED ", e, "\n"], "")
-              SshTargetResolved { target: t } =>
+            match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: r.endpoint, principal: gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_login) {
+              gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: _ } => join(["host=", r.host, " REFUSED ", e, "\n"], "")
+              gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
                 join([
-                  "host=", r.host, " wire=", ssh_target_wire(target: t) as String, "\n",
-                  "key=", join(shape_fleet_ssh_exec(context: ctx, leg: FleetBareWordLeg { target: t, words: words, kind: ProbeLeg }), "\n  | "), "\n",
-                  "pw=", join(shape_fleet_ssh_password_exec_trusting(trust: ctx.trust, leg: FleetBareWordLeg { target: t, words: words, kind: ProbeLeg }), "\n  | "), "\n",
+                  "host=", r.host, " wire=", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: t) as String, "\n",
+                  "key=", join(gunbc.fleet.fleet_known_hosts_anchor.shape_fleet_ssh_exec(context: ctx, leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: t, words: words, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg }), "\n  | "), "\n",
+                  "pw=", join(gunbc.fleet.fleet_known_hosts_anchor.shape_fleet_ssh_password_exec_trusting(trust: ctx.trust, leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: t, words: words, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg }), "\n  | "), "\n",
                 ], "")
             }), "")
       }
@@ -134,7 +113,7 @@ type WRecordedControlPath {
   path: String
 }
 
-data w_recorded_control_paths: List<WRecordedControlPath> = [
+data w_recorded_control_paths: std.types.List<WRecordedControlPath> = [
   WRecordedControlPath { host: "srv1", path: "/home/runner/work/_temp/fleet-ssh-mux/eb0b0dbbd808d028d7daf428b9d5368a" },
   WRecordedControlPath { host: "srv2", path: "/home/runner/work/_temp/fleet-ssh-mux/ccebbf5867e51ff3fb19cf7d75168db8" },
   WRecordedControlPath { host: "srv3", path: "/home/runner/work/_temp/fleet-ssh-mux/73754080fa6f7443daa4f3db4e0a69b8" },
@@ -151,36 +130,36 @@ fn w_occurrences(haystack: String, needle: String) -> Int {
   split(s: haystack, delimiter: needle).count() - 1
 }
 
-fn w_pin_upon_the_live_digests() -> Optional<String> {
-  match fleet_ssh_execution_context_hermetic_witness_fixture() {
-    Absent => Absent
-    Present { value: ctx } =>
+fn w_pin_upon_the_live_digests() -> std.optional.Optional<String> {
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: ctx } =>
       if w_occurrences(haystack: w_recorded_port_22_renders, needle: w_recorded_registry_digest) != 2 * w_recorded_hosts.count() {
-        Absent
+        std.optional.Absent
       } else {
         let carried = w_replace(
           haystack: w_recorded_port_22_renders,
           from: w_recorded_registry_digest,
-          to: serialize_content_hash(hash: fleet_known_hosts_registry_identity()) as String,
+          to: std.content_hash.serialize_content_hash(hash: gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_registry_identity()) as String,
         )
-        fold(w_recorded_control_paths, init: Present { value: carried }, f: fn(acc, rec) {
+        fold(w_recorded_control_paths, init: std.optional.Present { value: carried }, f: fn(acc, rec) {
           match acc {
-            Absent => Absent
-            Present { value: b } =>
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: b } =>
               if w_occurrences(haystack: b, needle: rec.path) != 1 {
-                Absent
+                std.optional.Absent
               } else {
                 let owners = filter(w_recorded_hosts, r => r.host == rec.host)
                 if owners.count() != 1 {
-                  Absent
+                  std.optional.Absent
                 } else {
                   match owners.first() {
-                    Absent => Absent
-                    Present { value: r } =>
-                      match fleet_ssh_target_at_standard_port(endpoint: r.endpoint, principal: fleet_automation_principal_login) {
-                        SshTargetRefused { endpoint: _, refusal: _ } => Absent
-                        SshTargetResolved { target: t } =>
-                          Present { value: w_replace(haystack: b, from: rec.path, to: fleet_ssh_multiplex_control_path(context: ctx, target: t) as String) }
+                    std.optional.Absent => std.optional.Absent
+                    std.optional.Present { value: r } =>
+                      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: r.endpoint, principal: gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_login) {
+                        gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => std.optional.Absent
+                        gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
+                          std.optional.Present { value: w_replace(haystack: b, from: rec.path, to: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_control_path(context: ctx, target: t) as String) }
                       }
                   }
                 }
@@ -193,58 +172,87 @@ fn w_pin_upon_the_live_digests() -> Optional<String> {
 
 test fn every_recorded_host_renders_byte_identically_at_port_22() -> Bool {
   match w_pin_upon_the_live_digests() {
-    Absent => false
-    Present { value: expected } => w_renders_over(hosts: w_recorded_hosts) == expected
+    std.optional.Absent => false
+    std.optional.Present { value: expected } => w_renders_over(hosts: w_recorded_hosts) == expected
   }
 }
 
 test fn red_a_perturbed_non_digest_word_is_refused() -> Bool {
   match w_pin_upon_the_live_digests() {
-    Absent => false
-    Present { value: expected } => {
+    std.optional.Absent => false
+    std.optional.Present { value: expected } => {
+      let rendered = w_renders_over(hosts: w_recorded_hosts)
       let batch = w_replace(haystack: expected, from: "BatchMode=yes", to: "BatchMode=no")
       let user = w_replace(haystack: expected, from: "User=gunbc-automation", to: "User=gunbc-automation-x")
       w_occurrences(haystack: expected, needle: "BatchMode=yes") == w_recorded_hosts.count()
         && w_occurrences(haystack: expected, needle: "User=gunbc-automation") == 2 * w_recorded_hosts.count()
-        && w_renders_over(hosts: w_recorded_hosts) != batch
-        && w_renders_over(hosts: w_recorded_hosts) != user
+        && rendered != batch
+        && rendered != user
     }
   }
 }
 
 test fn every_recorded_host_is_enrolled_at_its_recorded_endpoint() -> Bool {
-  all(w_recorded_hosts, r => any(fleet_reach_probe_targets, h => h == r.host) && fleet_probe_endpoint_for(host: r.host) == r.endpoint)
+  all(w_recorded_hosts, r => any(gunbc.fleet.fleet_reach_endpoint.fleet_reach_probe_targets, h => (h as String) == r.host) && gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: r.host) == r.endpoint)
 }
 
-test fn the_key_and_password_argv_differ_for_every_enrolled_host() -> Bool {
-  all(fleet_reach_probe_targets, h =>
-    match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: h), principal: fleet_automation_principal_login) {
-      SshTargetResolved { target: t } => w_key_argv(target: t) != "" && w_key_argv(target: t) != w_password_argv(target: t)
-      SshTargetRefused { endpoint: _, refusal: _ } => false
-    })
+fn uses_drawn_name(host: product.host_identity.HostIdentity) -> Bool {
+  any(gunbc.hostname_allocation.fleet_machine_registry, row => row.fleet_slot == host && (match row.name {
+    gunbc.hostname_allocation.DrawnHumanName { name: _, draw: _ } => true
+    gunbc.hostname_allocation.LegacyHostname { label: _ } => false
+  }))
 }
 
-fn w_leg_ceiling_seconds(leg: FleetRemoteLeg) -> Int {
-  match fleet_remote_leg_wall_deadline(leg: leg) {
-    Absent => -1
-    Present { value: s } => second_count(s: s)
+test fn key_and_password_argv_differ_for_enrolled_drawn_names() -> Bool {
+  distinct_authentication_argv(hosts: filter(gunbc.fleet.fleet_reach_endpoint.fleet_reach_probe_targets, host => uses_drawn_name(host: host)))
+}
+
+test fn key_and_password_argv_differ_for_remaining_enrolled_hosts() -> Bool {
+  distinct_authentication_argv(hosts: filter(gunbc.fleet.fleet_reach_endpoint.fleet_reach_probe_targets, host => !uses_drawn_name(host: host)))
+}
+
+fn distinct_authentication_argv(hosts: std.types.List<product.host_identity.HostIdentity>) -> Bool {
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => false
+    std.optional.Present { value: ctx } =>
+      match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["hostname"]) {
+        std.optional.Absent => false
+        std.optional.Present { value: words } =>
+          count(hosts) > 0 && all(hosts, host =>
+            match gunbc.fleet.fleet_ssh_locus.fleet_locus_ssh_target(host: host) {
+              gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } => {
+                let leg = gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: target, words: words, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg }
+                let key = gunbc.fleet.fleet_known_hosts_anchor.shape_fleet_ssh_exec(context: ctx, leg: leg)
+                let password = gunbc.fleet.fleet_known_hosts_anchor.shape_fleet_ssh_password_exec_trusting(trust: ctx.trust, leg: leg)
+                count(key) > 0 && count(password) > 0 && key != password
+              }
+              gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => false
+            })
+      }
+  }
+}
+
+fn w_leg_ceiling_seconds(leg: gunbc.fleet.fleet_known_hosts_anchor.FleetRemoteLeg) -> Int {
+  match gunbc.fleet.fleet_known_hosts_anchor.fleet_remote_leg_wall_deadline(leg: leg) {
+    std.optional.Absent => -1
+    std.optional.Present { value: s } => std.measure.second_count(s: s)
   }
 }
 
 test fn the_ceiling_is_read_off_the_leg_for_every_kind() -> Bool {
-  match portable_remote_words(raws: ["hostname"]) {
-    Absent => false
-    Present { value: words } =>
-      w_leg_ceiling_seconds(leg: FleetBareWordLeg { target: w_rental(port: 22), words: words, kind: ProbeLeg })
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["hostname"]) {
+    std.optional.Absent => false
+    std.optional.Present { value: words } =>
+      w_leg_ceiling_seconds(leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: w_rental(port: 22), words: words, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg })
         == 15
         && w_leg_ceiling_seconds(
-          leg: FleetBareWordLeg { target: w_rental(port: 22), words: words, kind: ActuationLeg },
+          leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: w_rental(port: 22), words: words, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg },
         ) == 60
         && w_leg_ceiling_seconds(
-          leg: FleetBareWordLeg { target: w_rental(port: 22), words: words, kind: RepositoryConvergenceLeg },
+          leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: w_rental(port: 22), words: words, kind: gunbc.fleet.fleet_known_hosts_anchor.RepositoryConvergenceLeg },
         ) == 300
         && w_leg_ceiling_seconds(
-          leg: FleetBareWordLeg { target: w_rental(port: 22), words: words, kind: ProvisioningLeg },
+          leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: w_rental(port: 22), words: words, kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg },
         ) == 900
   }
 }

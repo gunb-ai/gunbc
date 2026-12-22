@@ -1,98 +1,78 @@
 module test.claim.shell.shell_dag_live_deploy_install_owned_witness
 
-import std.types { Bool, String, List, NonEmptyStr, FilePath }
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.posix.identity { PosixOwnerNames }
-import gunbc.ensure {
-  EnsureAbsent,
-  EnsureObservation,
-  EnsureObserved,
-  EnsurePlanAvailable,
-  EnsurePlanUnavailable,
-}
-import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, declared_directory_mode }
-import gunbc.owned_directory {
-  OwnedDirectoryTarget,
-  OwnedDirectoryDeclared,
-  OwnedDirectoryReading,
-  ForeignOwnershipRefuses,
-  owned_directory_plan,
-  owned_directory_install_argv,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data shell_control_words: List<String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
+data shell_control_words: std.types.List<String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
 
-data prose_control_sequences: List<String> = ["set -e", "||", "&&", "2>/dev/null"]
+data prose_control_sequences: std.types.List<String> = ["set -e", "||", "&&", "2>/dev/null"]
 
-fn deploy_leaf(path: String) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
-    member: "attempt-state" as NonEmptyStr,
-    path: path as FilePath,
-    owner: PosixOwnerNames {
-      user: deployment_spec_srv1().service.service_user,
-      group: deployment_spec_srv1().service.service_user,
+fn deploy_leaf(path: String) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: "attempt-state" as std.types.NonEmptyStr,
+    path: path as std.types.FilePath,
+    owner: extdeps.posix.identity.PosixOwnerNames {
+      user: gunbc.live_deploy.desired.deployment_spec_srv1().service.service_user,
+      group: gunbc.live_deploy.desired.deployment_spec_srv1().service.service_user,
     },
-    mode: DirectoryOwnerAllEveryoneTraverse,
-    group_adoption: ForeignOwnershipRefuses,
+    mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }
 
-fn leaf_read(user: String, group: String) -> EnsureObservation<OwnedDirectoryReading> {
-  EnsureObserved {
-    evidence: OwnedDirectoryReading {
+fn leaf_read(user: String, group: String) -> gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading> {
+  gunbc.ensure.EnsureObserved {
+    evidence: gunbc.owned_directory.OwnedDirectoryReading {
       is_directory: true,
-      owner: PosixOwnerNames {
-        user: user as NonEmptyStr,
-        group: group as NonEmptyStr,
+      owner: extdeps.posix.identity.PosixOwnerNames {
+        user: user as std.types.NonEmptyStr,
+        group: group as std.types.NonEmptyStr,
       },
-      mode: declared_directory_mode(m: DirectoryOwnerAllEveryoneTraverse),
+      mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
     },
   }
 }
 
 test fn adversarial_install_path_renders_no_shell_control_word() -> Bool {
-  match owned_directory_plan(
+  match gunbc.owned_directory.owned_directory_plan(
     t: deploy_leaf(path: "/opt/gunbc/attempt-state"),
     o: leaf_read(user: "svc-foreign-owner", group: "svc-foreign-owner"),
   ) {
-    EnsurePlanUnavailable { reason } =>
+    gunbc.ensure.EnsurePlanUnavailable { reason } =>
       string_contains(s: reason as String, pattern: "svc-foreign-owner")
         && string_contains(s: reason as String, pattern: "/opt/gunbc/attempt-state")
         && !any(prose_control_sequences, w => string_contains(s: reason as String, pattern: w))
-    EnsurePlanAvailable { plan } => false
+    gunbc.ensure.EnsurePlanAvailable { plan } => false
   }
 }
 
 test fn benign_install_line_renders_no_shell_control_word() -> Bool {
-  match owned_directory_plan(
+  match gunbc.owned_directory.owned_directory_plan(
     t: deploy_leaf(path: "/opt/gunbc/attempt-state"),
-    o: EnsureAbsent { reason: "hermetic witness: the supplied leaf read reports the path absent" },
+    o: (gunbc.ensure.EnsureAbsent { reason: "hermetic witness: the supplied leaf read reports the path absent" }),
   ) {
-    EnsurePlanUnavailable { reason } => false
-    EnsurePlanAvailable { plan } =>
+    gunbc.ensure.EnsurePlanUnavailable { reason } => false
+    gunbc.ensure.EnsurePlanAvailable { plan } =>
       !any(
-        owned_directory_install_argv(plan: plan),
+        gunbc.owned_directory.owned_directory_install_argv(plan: plan),
         word => any(shell_control_words, w => string_contains(s: word, pattern: w)),
       )
   }
 }
 
 test fn install_line_realizes_the_declared_path_and_principal() -> Bool {
-  match owned_directory_plan(
+  match gunbc.owned_directory.owned_directory_plan(
     t: deploy_leaf(path: "/opt/gunbc/attempt-state"),
-    o: EnsureAbsent { reason: "hermetic witness: the supplied leaf read reports the path absent" },
+    o: (gunbc.ensure.EnsureAbsent { reason: "hermetic witness: the supplied leaf read reports the path absent" }),
   ) {
-    EnsurePlanUnavailable { reason } => false
-    EnsurePlanAvailable { plan } =>
-      any(owned_directory_install_argv(plan: plan), word => word == "/opt/gunbc/attempt-state")
-        && any(owned_directory_install_argv(plan: plan), word => word == "-o")
-        && any(owned_directory_install_argv(plan: plan), word => word == "-g")
+    gunbc.ensure.EnsurePlanUnavailable { reason } => false
+    gunbc.ensure.EnsurePlanAvailable { plan } =>
+      any(gunbc.owned_directory.owned_directory_install_argv(plan: plan), word => word == "/opt/gunbc/attempt-state")
+        && any(gunbc.owned_directory.owned_directory_install_argv(plan: plan), word => word == "-o")
+        && any(gunbc.owned_directory.owned_directory_install_argv(plan: plan), word => word == "-g")
         && any(
-          owned_directory_install_argv(plan: plan),
-          word => word == (deployment_spec_srv1().service.service_user as String),
+          gunbc.owned_directory.owned_directory_install_argv(plan: plan),
+          word => word == (gunbc.live_deploy.desired.deployment_spec_srv1().service.service_user as String),
         )
   }
 }

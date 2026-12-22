@@ -1,30 +1,30 @@
 module gunbc.fleet.fleet_tailnet
 
-import std.types { NonEmptyStr, String, Port }
-import extdeps.dns.domain_name { DnsLabel }
-import product.host_identity { HostIdentity }
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot, allocated_canonical_hostname, HostnameAllocation }
 
-data fleet_tailnet_zone_labels: List<DnsLabel> = ["tailecbe08" as DnsLabel, "ts" as DnsLabel, "net" as DnsLabel]
-data fleet_tailnet_domain: NonEmptyStr? = Present { value: join(map(fleet_tailnet_zone_labels, label => (label as String)), ".") as NonEmptyStr }
+data fleet_tailnet_zone_labels: List<extdeps.dns.domain_name.DnsLabel> = ["tailecbe08" as extdeps.dns.domain_name.DnsLabel, "ts" as extdeps.dns.domain_name.DnsLabel, "net" as extdeps.dns.domain_name.DnsLabel]
+data fleet_tailnet_domain: std.types.NonEmptyStr? = Present { value: join(map(fleet_tailnet_zone_labels, label => (label as String)), ".") as std.types.NonEmptyStr }
 
-fn tailnet_host_labels(name: DnsLabel) -> List<DnsLabel> {
+fn tailnet_host_labels(name: extdeps.dns.domain_name.DnsLabel) -> List<extdeps.dns.domain_name.DnsLabel> {
   concat([name], fleet_tailnet_zone_labels)
 }
 
-fn fleet_tailnet_name(machine: HostnameAllocation) -> List<DnsLabel> {
-  tailnet_host_labels(name: allocated_canonical_hostname(allocation: machine))
+fn fleet_tailnet_name(machine: gunbc.hostname_allocation.HostnameAllocation) -> List<extdeps.dns.domain_name.DnsLabel> {
+  tailnet_host_labels(name: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: machine))
 }
 
-fn tailnet_host_from(machine: HostIdentity) -> NonEmptyStr? {
-  match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
+fn tailnet_host_of_name(name: extdeps.dns.domain_name.DnsLabel) -> std.types.NonEmptyStr {
+  join(map(tailnet_host_labels(name: name), label => (label as String)), ".") as std.types.NonEmptyStr
+}
+
+fn tailnet_host_from(machine: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: machine) {
     Absent => Absent
     Present { value: name } =>
-      Present { value: join(map(tailnet_host_labels(name: name), label => (label as String)), ".") as NonEmptyStr }
+      Present { value: tailnet_host_of_name(name: name) }
   }
 }
 
-fn tailnet_base_url_from(machine: HostIdentity, port: Port?) -> NonEmptyStr? {
+fn tailnet_base_url_from(machine: product.host_identity.HostIdentity, port: std.types.Port?) -> std.types.NonEmptyStr? {
   match tailnet_host_from(machine: machine) {
     Present { value: h } =>
       Present {
@@ -32,7 +32,7 @@ fn tailnet_base_url_from(machine: HostIdentity, port: Port?) -> NonEmptyStr? {
           "https://",
           h as String,
           match port { Present { value: p } => concat(":", to_string(p))  Absent => "" },
-        ], "") as NonEmptyStr
+        ], "") as std.types.NonEmptyStr
       }
     Absent => Absent
   }

@@ -1,0 +1,86 @@
+module test.claim.host.gunbc_client_install_witness
+
+
+data w_revision: std.types.NonEmptyStr = "02057eba9ab007044fed41e3bc2942ff8be04b8b"
+
+data w_staging: String = "/tmp/gunbc-client.Ab3dE6gH9j"
+
+data w_hex: String = "4d6b4b5ce8e4f667ffc77a7362817e713ded23946ea996529429202e9c46261b"
+
+fn w_address() -> std.fabric_blob.FabricBlobAddress {
+  std.fabric_blob.FabricBlobAddress { key: std.content_hash.Sha256Digest { hex: w_hex } }
+}
+
+test fn the_client_is_installed_at_one_derived_path_and_keyed_by_its_digest() -> Bool {
+  (gunbc.host.gunbc_client_install.gunbc_client_install_path as String) == "/opt/gunbc/client/bin/gunbc"
+    && (gunbc.host.gunbc_client_install.gunbc_client_object_key(address: w_address()) as String) == concat("client/sha256/", w_hex)
+}
+
+test fn the_host_converge_provenance_reads_the_one_client_pin() -> Bool {
+  gunbc.host.host_converge.gunbc_pinned_binary_provenance_policy().steady == gunbc.host.host_converge.FabricClientPull { pin: gunbc.host.gunbc_client_install.gunbc_client_pin }
+}
+
+test fn the_install_mode_admits_srv1_and_srv2_only() -> Bool {
+  gunbc.host.gunbc_client_install_run.gunbc_client_install_subject_admitted(raw: "srv1") != std.optional.Absent
+    && gunbc.host.gunbc_client_install_run.gunbc_client_install_subject_admitted(raw: "srv2") != std.optional.Absent
+    && gunbc.host.gunbc_client_install_run.gunbc_client_install_subject_admitted(raw: "srv3") == std.optional.Absent
+    && gunbc.host.gunbc_client_install_run.gunbc_client_install_subject_admitted(raw: "butch") == std.optional.Absent
+}
+
+test fn an_unadmitted_subject_refuses_before_any_effect() -> Bool {
+  match gunbc.host.gunbc_client_install_run.gunbc_client_install_for(raw: "butch", pin: (gunbc.host.gunbc_client_install.GunbcClientPinPublished { target: gunbc.host.gunbc_client_install.gunbc_client_fleet_target, archive: w_address(), revision: w_revision })).outcome {
+    gunbc.host.gunbc_client_install_run.GunbcClientInstallRefused { stage: s, cause: c } => s == "subject" && std.algebra.string_contains(s: c, pattern: "admits srv1, srv2 only; got butch")
+    gunbc.host.gunbc_client_install_run.GunbcClientInstalled { digest_hex: _ } => false
+  }
+}
+
+test fn an_unpublished_pin_refuses_rather_than_installing_anything() -> Bool {
+  match gunbc.host.gunbc_client_install_run.gunbc_client_install_for(raw: "srv2", pin: (gunbc.host.gunbc_client_install.GunbcClientPinUnpublished { target: gunbc.host.gunbc_client_install.gunbc_client_fleet_target })).outcome {
+    gunbc.host.gunbc_client_install_run.GunbcClientInstallRefused { stage: s, cause: c } => s == "pin" && std.algebra.string_contains(s: c, pattern: "gunbc_client_pin is unpublished")
+    gunbc.host.gunbc_client_install_run.GunbcClientInstalled { digest_hex: _ } => false
+  }
+}
+
+test fn the_install_plan_stages_privately_and_verifies_the_pinned_digest() -> Bool {
+  let p = gunbc.host.gunbc_client_install_run.gunbc_client_install_params(address: w_address(), staging: w_staging)
+  gunbc.host.gunbc_client_install_run.gunbc_client_staging_argv() == ["mktemp", "-d", "/tmp/gunbc-client.XXXXXXXXXX"]
+    && gunbc.host.gunbc_client_install_run.gunbc_client_staging_of(stdout: concat(w_staging, "\n")) == std.optional.Present { value: w_staging }
+    && gunbc.host.gunbc_client_install_run.gunbc_client_staging_of(stdout: "/tmp/gunbc-client-shared\n") == std.optional.Absent
+    && gunbc.host.gunbc_client_install_run.gunbc_client_staging_of(stdout: "") == std.optional.Absent
+    && (p.download_path as String) == concat(w_staging, "/gunbc-client.tar")
+    && p.extract_root == w_staging
+    && p.archive_member == "gunbc"
+    && p.dest_path == gunbc.host.gunbc_client_install.gunbc_client_install_path
+    && (p.digest.hex as String) == w_hex
+    && p.elevated
+}
+
+test fn the_install_readback_asks_the_installed_client_for_its_revision() -> Bool {
+  gunbc.host.gunbc_client_install_run.gunbc_client_version_argv() == ["/opt/gunbc/client/bin/gunbc", "--version"]
+    && gunbc.host.gunbc_client_install.gunbc_client_version_names_revision(stdout: concat(concat("gunbc ", w_revision as String), "\n"), revision: w_revision)
+    && !gunbc.host.gunbc_client_install.gunbc_client_version_names_revision(stdout: "gunbc 9c1b2ea670e0000000000000000000000000000\n", revision: w_revision)
+    && gunbc.host.gunbc_client_install.gunbc_client_revision_of_version(stdout: concat(concat("gunbc ", w_revision as String), "\n")) == std.optional.Present { value: w_revision }
+    && gunbc.host.gunbc_client_install.gunbc_client_revision_of_version(stdout: "gunbc\n") == std.optional.Absent
+}
+
+test fn publishing_refuses_a_runner_that_is_not_the_pinned_architecture() -> Bool {
+  gunbc.host.gunbc_client_publish.gunbc_client_architecture_of(spelling: "aarch64", wanted: extdeps.toolchain.types.Aarch64) == gunbc.host.gunbc_client_publish.GunbcClientArchitectureMatches
+    && match gunbc.host.gunbc_client_publish.gunbc_client_architecture_of(spelling: "x86_64", wanted: extdeps.toolchain.types.Aarch64) {
+      gunbc.host.gunbc_client_publish.GunbcClientArchitectureRefused { why: w } => std.algebra.string_contains(s: w, pattern: "x86_64")
+      gunbc.host.gunbc_client_publish.GunbcClientArchitectureMatches => false
+    }
+    && gunbc.host.gunbc_client_publish.gunbc_client_architecture_of(spelling: "x86_64", wanted: gunbc.host.gunbc_client_install.gunbc_client_fleet_target.arch) != gunbc.host.gunbc_client_publish.GunbcClientArchitectureMatches
+}
+
+fn w_endpoint_is_pinned(endpoint: String) -> Bool {
+  endpoint != "" && any(gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows(), k => gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: k) == endpoint)
+}
+
+test fn every_install_subject_is_pinned_at_the_endpoint_the_install_reaches() -> Bool {
+  count(gunbc.host.gunbc_client_install_run.gunbc_client_install_subjects) > 0
+    && fold(gunbc.host.gunbc_client_install_run.gunbc_client_install_subjects, init: true, f: (acc, h) => acc && w_endpoint_is_pinned(endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: h as String)))
+    && match gunbc.fleet.fleet_known_hosts_anchor.known_hosts_endpoint_conflict(rows: gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows()) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    }
+}

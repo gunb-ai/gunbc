@@ -1,182 +1,119 @@
 module gunbc.host.host_assimilation_program
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import gunbc.host.host_standup {
-  HostStandupStep,
-  HostStandupPhase,
-  Prefix,
-  Assimilation,
-  HostStandupPrefixPhase,
-  HostStandupAssimilationPhase,
-  BmcCredentialConverge,
-  OsInstallMechanismResolved,
-  OsInstallActuated,
-  ProviderGuestAdopted,
-  HostConvergePolicyDerived,
-  HostIdentityConverge,
-  ReachSecretsNetwork,
-  RunnerDeploySlot,
-  BuildCacheProvision,
-  CodexRuntimeProvision,
-  ComputeFabricEnroll,
-  GreenPlaceReadiness,
-  SessionPlacementEnrollment,
-  InferenceServingProvision,
-  StandupAssimilationComplete,
-  host_standup_spine,
-  AssimilationCompleteInput,
-  NodeRegistered,
-  ResourcesPresent,
-  GreenPlacePinCoherent,
-  RunnerSlotHealthy,
-  AssimilationInputWitness,
-  InputSatisfied,
-  InputGap,
-  AssimilationObligation,
-  AssimilationCompleteGate,
-  AssimilationCompleteVerdict,
-  AssimilationIncomplete,
-  AssimilationComplete,
-  host_standup_p3_green_place_input_witness,
-  assimilation_input_witness_from_green_place,
-  assimilation_complete,
-  host_standup_p3_gunbc_pinned_tree_landed,
-  assimilation_input_is_required,
-  host_standup_install_route,
-  host_standup_install_phase_owed,
-  ResolvedInstallRoute,
-  NoInstallPhaseOwed,
-}
-import gunbc.fleet.fleet_host_backing {
-  HostBacking, OwnedMachine, OwnedOsDelivery, Bmc, NoOutOfBand, InstalledViaVirtualMedia, ApplianceImage, RamImageBoot,
-  ProviderGuest, owned_provisioning_control, owned_provisioning_delivery,
-}
-import gunbc.fleet.fleet_enrollment {
-  FleetParticipation,
-  CiRunnerParticipation,
-  InferenceServingParticipation,
-  InteractiveSessionParticipation,
-  RemoteBuildServingParticipation,
-  HostEnrollmentIntent,
-  fleet_participation_label,
-  participation_list_contains,
-  ci_runner_enrollment_participation,
-}
-import std.algebra { fold_list }
 
-fn prefix_phase_applies(p: HostStandupPrefixPhase, backing: HostBacking) -> Bool {
+fn prefix_phase_applies(p: gunbc.host.host_standup.HostStandupPrefixPhase, backing: gunbc.fleet.fleet_host_backing.HostBacking) -> Bool {
   match backing {
-    OwnedMachine { provisioning: provisioning, unit: _ } => match p {
-      BmcCredentialConverge => match owned_provisioning_control(provisioning: provisioning) {
-        Bmc => true
-        NoOutOfBand => false
+    gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: provisioning } => match p {
+      gunbc.host.host_standup.BmcCredentialConverge => match gunbc.fleet.fleet_host_backing.owned_provisioning_control(provisioning: provisioning) {
+        gunbc.fleet.fleet_host_backing.Bmc => true
+        gunbc.fleet.fleet_host_backing.NoOutOfBand => false
       }
-      OsInstallMechanismResolved => delivery_owes_install(d: owned_provisioning_delivery(provisioning: provisioning))
-      OsInstallActuated => delivery_owes_install(d: owned_provisioning_delivery(provisioning: provisioning))
-      ProviderGuestAdopted => false
-      HostConvergePolicyDerived => delivery_owes_install(d: owned_provisioning_delivery(provisioning: provisioning))
+      gunbc.host.host_standup.OsInstallMechanismResolved => delivery_owes_install(d: gunbc.fleet.fleet_host_backing.owned_provisioning_delivery(provisioning: provisioning))
+      gunbc.host.host_standup.OsInstallActuated => delivery_owes_install(d: gunbc.fleet.fleet_host_backing.owned_provisioning_delivery(provisioning: provisioning))
+      gunbc.host.host_standup.ProviderGuestAdopted => false
+      gunbc.host.host_standup.HostConvergePolicyDerived => delivery_owes_install(d: gunbc.fleet.fleet_host_backing.owned_provisioning_delivery(provisioning: provisioning))
     }
-    ProviderGuest { route: _, entitlement: _, resource: _ } => match p {
-      BmcCredentialConverge => false
-      OsInstallMechanismResolved => false
-      OsInstallActuated => false
-      ProviderGuestAdopted => true
-      HostConvergePolicyDerived => false
+    gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: _, resource: _ } => match p {
+      gunbc.host.host_standup.BmcCredentialConverge => false
+      gunbc.host.host_standup.OsInstallMechanismResolved => false
+      gunbc.host.host_standup.OsInstallActuated => false
+      gunbc.host.host_standup.ProviderGuestAdopted => true
+      gunbc.host.host_standup.HostConvergePolicyDerived => false
     }
   }
 }
 
-fn delivery_owes_install(d: OwnedOsDelivery) -> Bool {
-  host_standup_install_phase_owed(delivery: d)
+fn delivery_owes_install(d: gunbc.fleet.fleet_host_backing.OwnedOsDelivery) -> Bool {
+  gunbc.host.host_standup.host_standup_install_phase_owed(delivery: d)
 }
 
-fn assimilation_phase_participations(p: HostStandupAssimilationPhase) -> List<FleetParticipation> {
+fn assimilation_phase_participations(p: gunbc.host.host_standup.HostStandupAssimilationPhase) -> std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation> {
   match p {
-    HostIdentityConverge => [CiRunnerParticipation, InferenceServingParticipation, RemoteBuildServingParticipation]
-    ReachSecretsNetwork => [CiRunnerParticipation, InferenceServingParticipation, RemoteBuildServingParticipation]
-    RunnerDeploySlot => [CiRunnerParticipation]
-    BuildCacheProvision => [CiRunnerParticipation]
-    CodexRuntimeProvision => [CiRunnerParticipation]
-    ComputeFabricEnroll => [CiRunnerParticipation, InferenceServingParticipation]
-    GreenPlaceReadiness => [CiRunnerParticipation]
-    SessionPlacementEnrollment => [InteractiveSessionParticipation]
-    InferenceServingProvision => [InferenceServingParticipation]
-    StandupAssimilationComplete => [CiRunnerParticipation, InferenceServingParticipation, RemoteBuildServingParticipation]
+    gunbc.host.host_standup.HostIdentityConverge => [gunbc.fleet.fleet_enrollment.CiRunnerParticipation, gunbc.fleet.fleet_enrollment.InferenceServingParticipation, gunbc.fleet.fleet_enrollment.RemoteBuildServingParticipation]
+    gunbc.host.host_standup.ReachSecretsNetwork => [gunbc.fleet.fleet_enrollment.CiRunnerParticipation, gunbc.fleet.fleet_enrollment.InferenceServingParticipation, gunbc.fleet.fleet_enrollment.RemoteBuildServingParticipation]
+    gunbc.host.host_standup.RunnerDeploySlot => [gunbc.fleet.fleet_enrollment.CiRunnerParticipation]
+    gunbc.host.host_standup.BuildCacheProvision => [gunbc.fleet.fleet_enrollment.CiRunnerParticipation]
+    gunbc.host.host_standup.CodexRuntimeProvision => [gunbc.fleet.fleet_enrollment.CiRunnerParticipation]
+    gunbc.host.host_standup.ComputeFabricEnroll => [gunbc.fleet.fleet_enrollment.CiRunnerParticipation, gunbc.fleet.fleet_enrollment.InferenceServingParticipation]
+    gunbc.host.host_standup.GreenPlaceReadiness => [gunbc.fleet.fleet_enrollment.CiRunnerParticipation]
+    gunbc.host.host_standup.SessionPlacementEnrollment => [gunbc.fleet.fleet_enrollment.InteractiveSessionParticipation]
+    gunbc.host.host_standup.InferenceServingProvision => [gunbc.fleet.fleet_enrollment.InferenceServingParticipation]
+    gunbc.host.host_standup.StandupAssimilationComplete => [gunbc.fleet.fleet_enrollment.CiRunnerParticipation, gunbc.fleet.fleet_enrollment.InferenceServingParticipation, gunbc.fleet.fleet_enrollment.RemoteBuildServingParticipation]
   }
 }
 
-fn step_serves_participation(step: HostStandupStep, wanted: FleetParticipation) -> Bool {
+fn step_serves_participation(step: gunbc.host.host_standup.HostStandupStep, wanted: gunbc.fleet.fleet_enrollment.FleetParticipation) -> Bool {
   match step.phase {
-    Prefix { phase: _ } => false
-    Assimilation { phase: p } => participation_list_contains(ps: assimilation_phase_participations(p: p), wanted: wanted)
+    gunbc.host.host_standup.Prefix { phase: _ } => false
+    gunbc.host.host_standup.Assimilation { phase: p } => gunbc.fleet.fleet_enrollment.participation_list_contains(ps: assimilation_phase_participations(p: p), wanted: wanted)
   }
 }
 
-fn step_serves_any(step: HostStandupStep, wanted: List<FleetParticipation>) -> Bool {
-  fold_list(
+fn step_serves_any(step: gunbc.host.host_standup.HostStandupStep, wanted: std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation>) -> Bool {
+  std.algebra.fold_list(
     xs: wanted,
     empty: false,
     cons: fn(acc, w) { if acc { true } else { step_serves_participation(step: step, wanted: w) } }
   )
 }
 
-fn step_in_program(step: HostStandupStep, intent: HostEnrollmentIntent) -> Bool {
+fn step_in_program(step: gunbc.host.host_standup.HostStandupStep, intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> Bool {
   match step.phase {
-    Prefix { phase: p } => prefix_phase_applies(p: p, backing: intent.backing)
-    Assimilation { phase: _ } => step_serves_any(step: step, wanted: intent.participation)
+    gunbc.host.host_standup.Prefix { phase: p } => prefix_phase_applies(p: p, backing: intent.backing)
+    gunbc.host.host_standup.Assimilation { phase: _ } => step_serves_any(step: step, wanted: intent.participation)
   }
 }
 
-data phases_awaiting_a_real_enrollment: List<HostStandupAssimilationPhase> = []
+data phases_awaiting_a_real_enrollment: std.types.List<gunbc.host.host_standup.HostStandupAssimilationPhase> = []
 
-fn step_phase_awaits_a_real_enrollment(step: HostStandupStep, awaiting: List<HostStandupAssimilationPhase>) -> Bool {
+fn step_phase_awaits_a_real_enrollment(step: gunbc.host.host_standup.HostStandupStep, awaiting: std.types.List<gunbc.host.host_standup.HostStandupAssimilationPhase>) -> Bool {
   match step.phase {
-    Prefix { phase: _ } => false
-    Assimilation { phase: p } => any(awaiting, q => q == p)
+    gunbc.host.host_standup.Prefix { phase: _ } => false
+    gunbc.host.host_standup.Assimilation { phase: p } => any(awaiting, q => q == p)
   }
 }
 
 type HostAssimilationProgram {
-  identity: NonEmptyStr
-  steps: List<HostStandupStep>
+  identity: std.types.NonEmptyStr
+  steps: std.types.List<gunbc.host.host_standup.HostStandupStep>
 }
 
-fn assimilation_program_for(intent: HostEnrollmentIntent) -> HostAssimilationProgram {
+fn assimilation_program_for(intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> HostAssimilationProgram {
   HostAssimilationProgram {
     identity: host_enrollment_program_identity(intent: intent),
-    steps: filter(host_standup_spine, s => step_in_program(step: s, intent: intent)),
+    steps: filter(gunbc.host.host_standup.host_standup_spine, s => step_in_program(step: s, intent: intent)),
   }
 }
 
-data fleet_participation_canonical_roster: List<FleetParticipation> = [
-  CiRunnerParticipation,
-  InferenceServingParticipation,
-  InteractiveSessionParticipation,
-  RemoteBuildServingParticipation,
+data fleet_participation_canonical_roster: std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation> = [
+  gunbc.fleet.fleet_enrollment.CiRunnerParticipation,
+  gunbc.fleet.fleet_enrollment.InferenceServingParticipation,
+  gunbc.fleet.fleet_enrollment.InteractiveSessionParticipation,
+  gunbc.fleet.fleet_enrollment.RemoteBuildServingParticipation,
 ]
 
-fn fleet_participation_in_canonical_roster(p: FleetParticipation) -> Bool {
+fn fleet_participation_in_canonical_roster(p: gunbc.fleet.fleet_enrollment.FleetParticipation) -> Bool {
   match p {
-    CiRunnerParticipation =>
-      participation_list_contains(ps: fleet_participation_canonical_roster, wanted: CiRunnerParticipation)
-    InferenceServingParticipation =>
-      participation_list_contains(ps: fleet_participation_canonical_roster, wanted: InferenceServingParticipation)
-    InteractiveSessionParticipation =>
-      participation_list_contains(ps: fleet_participation_canonical_roster, wanted: InteractiveSessionParticipation)
-    RemoteBuildServingParticipation =>
-      participation_list_contains(ps: fleet_participation_canonical_roster, wanted: RemoteBuildServingParticipation)
+    gunbc.fleet.fleet_enrollment.CiRunnerParticipation =>
+      gunbc.fleet.fleet_enrollment.participation_list_contains(ps: fleet_participation_canonical_roster, wanted: gunbc.fleet.fleet_enrollment.CiRunnerParticipation)
+    gunbc.fleet.fleet_enrollment.InferenceServingParticipation =>
+      gunbc.fleet.fleet_enrollment.participation_list_contains(ps: fleet_participation_canonical_roster, wanted: gunbc.fleet.fleet_enrollment.InferenceServingParticipation)
+    gunbc.fleet.fleet_enrollment.InteractiveSessionParticipation =>
+      gunbc.fleet.fleet_enrollment.participation_list_contains(ps: fleet_participation_canonical_roster, wanted: gunbc.fleet.fleet_enrollment.InteractiveSessionParticipation)
+    gunbc.fleet.fleet_enrollment.RemoteBuildServingParticipation =>
+      gunbc.fleet.fleet_enrollment.participation_list_contains(ps: fleet_participation_canonical_roster, wanted: gunbc.fleet.fleet_enrollment.RemoteBuildServingParticipation)
   }
 }
 
-fn canonical_participation(ps: List<FleetParticipation>) -> List<FleetParticipation> {
-  filter(fleet_participation_canonical_roster, c => participation_list_contains(ps: ps, wanted: c))
+fn canonical_participation(ps: std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation>) -> std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation> {
+  filter(fleet_participation_canonical_roster, c => gunbc.fleet.fleet_enrollment.participation_list_contains(ps: ps, wanted: c))
 }
 
-fn host_enrollment_program_identity(intent: HostEnrollmentIntent) -> NonEmptyStr {
+fn host_enrollment_program_identity(intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> std.types.NonEmptyStr {
   join(
-    map(canonical_participation(ps: intent.participation), p => fleet_participation_label(p: p)),
+    map(canonical_participation(ps: intent.participation), p => gunbc.fleet.fleet_enrollment.fleet_participation_label(p: p)),
     "+"
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 fn program_step_count(program: HostAssimilationProgram) -> Int {
@@ -184,10 +121,10 @@ fn program_step_count(program: HostAssimilationProgram) -> Int {
 }
 
 fn assimilation_completion_input_list_contains(
-  inputs: List<AssimilationCompleteInput>,
-  wanted: AssimilationCompleteInput,
+  inputs: std.types.List<gunbc.host.host_standup.AssimilationCompleteInput>,
+  wanted: gunbc.host.host_standup.AssimilationCompleteInput,
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: inputs,
     empty: false,
     cons: fn(acc, r) {
@@ -201,9 +138,9 @@ fn assimilation_completion_input_list_contains(
 }
 
 fn assimilation_completion_input_append_unique(
-  inputs: List<AssimilationCompleteInput>,
-  wanted_input: AssimilationCompleteInput,
-) -> List<AssimilationCompleteInput> {
+  inputs: std.types.List<gunbc.host.host_standup.AssimilationCompleteInput>,
+  wanted_input: gunbc.host.host_standup.AssimilationCompleteInput,
+) -> std.types.List<gunbc.host.host_standup.AssimilationCompleteInput> {
   if assimilation_completion_input_list_contains(inputs: inputs, wanted: wanted_input) {
     inputs
   } else {
@@ -212,10 +149,10 @@ fn assimilation_completion_input_append_unique(
 }
 
 fn assimilation_completion_inputs_union(
-  a: List<AssimilationCompleteInput>,
-  b: List<AssimilationCompleteInput>,
-) -> List<AssimilationCompleteInput> {
-  fold_list(
+  a: std.types.List<gunbc.host.host_standup.AssimilationCompleteInput>,
+  b: std.types.List<gunbc.host.host_standup.AssimilationCompleteInput>,
+) -> std.types.List<gunbc.host.host_standup.AssimilationCompleteInput> {
+  std.algebra.fold_list(
     xs: b,
     empty: a,
     cons: fn(acc, wanted_input) {
@@ -224,33 +161,33 @@ fn assimilation_completion_inputs_union(
   )
 }
 
-data shared_completion_inputs: List<AssimilationCompleteInput> = [
-  NodeRegistered,
-  ResourcesPresent,
+data shared_completion_inputs: std.types.List<gunbc.host.host_standup.AssimilationCompleteInput> = [
+  gunbc.host.host_standup.NodeRegistered,
+  gunbc.host.host_standup.ResourcesPresent,
 ]
 
-data ci_runner_only_completion_inputs: List<AssimilationCompleteInput> = [
-  GreenPlacePinCoherent,
-  RunnerSlotHealthy,
+data ci_runner_only_completion_inputs: std.types.List<gunbc.host.host_standup.AssimilationCompleteInput> = [
+  gunbc.host.host_standup.GreenPlacePinCoherent,
+  gunbc.host.host_standup.RunnerSlotHealthy,
 ]
 
-fn assimilation_completion_inputs_for_one(p: FleetParticipation) -> List<AssimilationCompleteInput> {
+fn assimilation_completion_inputs_for_one(p: gunbc.fleet.fleet_enrollment.FleetParticipation) -> std.types.List<gunbc.host.host_standup.AssimilationCompleteInput> {
   match p {
-    CiRunnerParticipation =>
+    gunbc.fleet.fleet_enrollment.CiRunnerParticipation =>
       append(shared_completion_inputs, items: ci_runner_only_completion_inputs)
-    InferenceServingParticipation =>
+    gunbc.fleet.fleet_enrollment.InferenceServingParticipation =>
       shared_completion_inputs
-    InteractiveSessionParticipation =>
+    gunbc.fleet.fleet_enrollment.InteractiveSessionParticipation =>
       shared_completion_inputs
-    RemoteBuildServingParticipation =>
+    gunbc.fleet.fleet_enrollment.RemoteBuildServingParticipation =>
       shared_completion_inputs
   }
 }
 
-data empty_assimilation_complete_input_list: List<AssimilationCompleteInput> = []
+data empty_assimilation_complete_input_list: std.types.List<gunbc.host.host_standup.AssimilationCompleteInput> = []
 
-fn assimilation_completion_inputs_for(participation: List<FleetParticipation>) -> List<AssimilationCompleteInput> {
-  fold_list(
+fn assimilation_completion_inputs_for(participation: std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation>) -> std.types.List<gunbc.host.host_standup.AssimilationCompleteInput> {
+  std.algebra.fold_list(
     xs: participation,
     empty: empty_assimilation_complete_input_list,
     cons: fn(acc, p) {
@@ -262,25 +199,25 @@ fn assimilation_completion_inputs_for(participation: List<FleetParticipation>) -
   )
 }
 
-fn default_unsatisfied_witness_for_input(input: AssimilationCompleteInput) -> AssimilationInputWitness {
+fn default_unsatisfied_witness_for_input(input: gunbc.host.host_standup.AssimilationCompleteInput) -> gunbc.host.host_standup.AssimilationInputWitness {
   match input {
-    NodeRegistered =>
-      InputGap { input: NodeRegistered, interim_realization: "ctrl:node_registry.mjs" }
-    ResourcesPresent =>
-      InputGap { input: ResourcesPresent, interim_realization: "ctrl:resources-present-unmodeled" }
-    GreenPlacePinCoherent =>
-      assimilation_input_witness_from_green_place(w: host_standup_p3_green_place_input_witness())
-    RunnerSlotHealthy =>
-      InputGap { input: RunnerSlotHealthy, interim_realization: "gunbc.runner.runner_slot_enforcement until P1 converged" }
+    gunbc.host.host_standup.NodeRegistered =>
+      gunbc.host.host_standup.InputGap { input: gunbc.host.host_standup.NodeRegistered, interim_realization: "ctrl:node_registry.mjs" }
+    gunbc.host.host_standup.ResourcesPresent =>
+      gunbc.host.host_standup.InputGap { input: gunbc.host.host_standup.ResourcesPresent, interim_realization: "ctrl:resources-present-unmodeled" }
+    gunbc.host.host_standup.GreenPlacePinCoherent =>
+      gunbc.host.host_standup.assimilation_input_witness_from_green_place(w: gunbc.host.host_standup.host_standup_p3_green_place_input_witness())
+    gunbc.host.host_standup.RunnerSlotHealthy =>
+      gunbc.host.host_standup.InputGap { input: gunbc.host.host_standup.RunnerSlotHealthy, interim_realization: "gunbc.runner.runner_slot_enforcement until P1 converged" }
   }
 }
 
-fn assimilation_gate_unsatisfied_for_participation(participation: List<FleetParticipation>) -> AssimilationCompleteGate {
-  AssimilationCompleteGate {
+fn assimilation_gate_unsatisfied_for_participation(participation: std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation>) -> gunbc.host.host_standup.AssimilationCompleteGate {
+  gunbc.host.host_standup.AssimilationCompleteGate {
     obligations: map(
       assimilation_completion_inputs_for(participation: participation),
       fn(wanted_input) {
-        AssimilationObligation {
+        gunbc.host.host_standup.AssimilationObligation {
           input: wanted_input,
           witness: default_unsatisfied_witness_for_input(input: wanted_input),
         }
@@ -289,19 +226,19 @@ fn assimilation_gate_unsatisfied_for_participation(participation: List<FleetPart
   }
 }
 
-fn host_standup_default_assimilation_gate_unsatisfied() -> AssimilationCompleteGate {
-  assimilation_gate_unsatisfied_for_participation(participation: ci_runner_enrollment_participation)
+fn host_standup_default_assimilation_gate_unsatisfied() -> gunbc.host.host_standup.AssimilationCompleteGate {
+  assimilation_gate_unsatisfied_for_participation(participation: gunbc.fleet.fleet_enrollment.ci_runner_enrollment_participation)
 }
 
 fn host_standup_p3_fail_closed_blocks_complete() -> Bool {
-  !host_standup_p3_gunbc_pinned_tree_landed
-    && match assimilation_complete(
+  !gunbc.host.host_standup.host_standup_p3_gunbc_pinned_tree_landed
+    && match gunbc.host.host_standup.assimilation_complete(
       gate: host_standup_default_assimilation_gate_unsatisfied(),
-      required: assimilation_completion_inputs_for(participation: ci_runner_enrollment_participation),
+      required: assimilation_completion_inputs_for(participation: gunbc.fleet.fleet_enrollment.ci_runner_enrollment_participation),
     ) {
-      AssimilationIncomplete { input: GreenPlacePinCoherent, reason: r } =>
+      gunbc.host.host_standup.AssimilationIncomplete { input: gunbc.host.host_standup.GreenPlacePinCoherent, reason: r } =>
         string_contains(s: r, pattern: "#5948")
-      AssimilationComplete => false
-      AssimilationIncomplete { input: _, reason: _ } => true
+      gunbc.host.host_standup.AssimilationComplete => false
+      gunbc.host.host_standup.AssimilationIncomplete { input: _, reason: _ } => true
     }
 }

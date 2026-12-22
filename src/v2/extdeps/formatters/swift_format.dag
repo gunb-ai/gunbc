@@ -1,18 +1,9 @@
 module v2.extdeps.formatters.swift_format
 
-import std.types { List }
-import v2.std.diagnostic { Outcome }
-import v2.std.patch { ConfigPatchRecord, config_patch_layer }
-import v2.std.refinement {
-  ExactOneInt,
-  exact_one_int_authoritative_literal,
-  non_negative_int_authoritative_literal,
-  positive_int_authoritative_literal,
-}
 
 type SwiftFormatIndentation
-  = SwiftFormatSpaces { count: Outcome<v2.std.refinement.AtLeastOneInt> }
-  | SwiftFormatTabs { count: Outcome<v2.std.refinement.AtLeastOneInt> }
+  = SwiftFormatSpaces { count: v2.std.diagnostic.Outcome<v2.std.refinement.AtLeastOneInt> }
+  | SwiftFormatTabs { count: v2.std.diagnostic.Outcome<v2.std.refinement.AtLeastOneInt> }
 
 type SwiftFormatFileScopedAccessLevel
   = SwiftFormatPrivate
@@ -33,7 +24,7 @@ type SwiftFormatMultilineStringReflow
   | SwiftFormatReflowAlways
 
 type SwiftFormatNoAssignmentInExpressions {
-  allowed_functions: List<String>,
+  allowed_functions: std.types.List<String>,
 }
 
 type SwiftFormatOrderedImports {
@@ -42,12 +33,12 @@ type SwiftFormatOrderedImports {
 }
 
 type SwiftFormatConfig {
-  version: Outcome<ExactOneInt>
-  line_length: Outcome<v2.std.refinement.AtLeastOneInt>
+  version: v2.std.diagnostic.Outcome<v2.std.refinement.ExactOneInt>
+  line_length: v2.std.diagnostic.Outcome<v2.std.refinement.AtLeastOneInt>
   indentation: SwiftFormatIndentation,
-  tab_width: Outcome<v2.std.refinement.AtLeastOneInt>
-  maximum_blank_lines: Outcome<v2.std.refinement.AtLeastZeroInt>
-  spaces_before_end_of_line_comments: Outcome<v2.std.refinement.AtLeastZeroInt>
+  tab_width: v2.std.diagnostic.Outcome<v2.std.refinement.AtLeastOneInt>
+  maximum_blank_lines: v2.std.diagnostic.Outcome<v2.std.refinement.AtLeastZeroInt>
+  spaces_before_end_of_line_comments: v2.std.diagnostic.Outcome<v2.std.refinement.AtLeastZeroInt>
   respects_existing_line_breaks: Bool,
   line_break_before_control_flow_keywords: Bool,
   line_break_before_each_argument: Bool,
@@ -68,12 +59,12 @@ type SwiftFormatConfig {
 }
 
 data swift_format_defaults: SwiftFormatConfig = SwiftFormatConfig {
-  version: exact_one_int_authoritative_literal(value: 1),
-  line_length: positive_int_authoritative_literal(value: 100),
-  indentation: SwiftFormatSpaces { count: positive_int_authoritative_literal(value: 2) },
-  tab_width: positive_int_authoritative_literal(value: 8),
-  maximum_blank_lines: non_negative_int_authoritative_literal(value: 1),
-  spaces_before_end_of_line_comments: non_negative_int_authoritative_literal(value: 2),
+  version: v2.std.refinement.exact_one_int_authoritative_literal(value: 1),
+  line_length: v2.std.refinement.positive_int_authoritative_literal(value: 100),
+  indentation: SwiftFormatSpaces { count: v2.std.refinement.positive_int_authoritative_literal(value: 2) },
+  tab_width: v2.std.refinement.positive_int_authoritative_literal(value: 8),
+  maximum_blank_lines: v2.std.refinement.non_negative_int_authoritative_literal(value: 1),
+  spaces_before_end_of_line_comments: v2.std.refinement.non_negative_int_authoritative_literal(value: 2),
   respects_existing_line_breaks: true,
   line_break_before_control_flow_keywords: false,
   line_break_before_each_argument: false,
@@ -100,6 +91,6 @@ data swift_format_defaults: SwiftFormatConfig = SwiftFormatConfig {
   },
 }
 
-fn swift_format_layer(base: SwiftFormatConfig, patch: ConfigPatchRecord<SwiftFormatConfig>) -> SwiftFormatConfig {
-  config_patch_layer(base: base, patch: patch)
+fn swift_format_layer(base: SwiftFormatConfig, patch: v2.std.patch.ConfigPatchRecord<SwiftFormatConfig>) -> SwiftFormatConfig {
+  v2.std.patch.config_patch_layer(base: base, patch: patch)
 }

@@ -1,58 +1,34 @@
 module gunbc.workspace_commissioning_admission_observe
 
-import std.types { String, NonEmptyStr }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
-import gunbc.workspace_slot_mutation { workspace_commissioning_mutation_held }
-import gunbc.workspace_commissioning {
-  WorkspaceCommissioningAdmission, WorkspaceCommissioningReady, WorkspaceCommissioningRefused,
-  workspace_commissioning_admit, WorkspaceCommissioningAuthorizedPlan, WorkspacePriorPurposeWithdrawn,
-}
-import gunbc.workspace_commissioning_transaction { WorkspaceCommissioningProvenance, WorkspaceCommissioningRecordAbsent, WorkspaceCommissioningRecordRead, WorkspaceCommissioningRecordUnreadable }
-import gunbc.workspace_commissioning_runtime { workspace_commissioning_runtime_refusal }
-import gunbc.workspace_commissioning_history { workspace_initial_controller_history_refusal }
-import gunbc.workspace_commissioning_observe { workspace_observe_allocation_obligations }
-import gunbc.workspace_commissioning_store {
-  workspace_commissioning_store_root, workspace_commissioning_store_observe, workspace_commissioning_store_restore_admission,
-  WorkspaceCommissioningStoreObserved, WorkspaceCommissioningStoreRefused,
-}
-import gunbc.workspace_initial_sanitation { workspace_observe_initial_sanitation, WorkspaceInitialSanitationReadback, WorkspaceInitialSanitationUnavailable }
-import gunbc.runner.runner_microvm_network { SlotNetworkSanitationSubject }
-import gunbc.fabric.fabric_control_plane { fabric_cell_allocation_key }
-import gunbc.fabric.fabric_allocation_store { fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready, fabric_allocation_observe_hold, fabric_allocation_custody }
-import gunbc.host_state_root { host_state_tree }
-import std.durable_exclusive_hold { HoldSlotAbsent, HoldObservationUnavailable, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable }
-import gunbc.runner.runner_microvm_cell_readiness { StoreRootOwned, StoreNotRootOwned }
-import gunbc.runner.runner_microvm_cell_readiness_store { OwnershipRead, OwnershipUnread }
-import gunbc.fleet.fleet_host_budget { HostAllocationConserves }
 
-fn workspace_observe_commissioning_admission(provenance: WorkspaceCommissioningProvenance,
-  release_dir: NonEmptyStr, login: NonEmptyStr, network: SlotNetworkSanitationSubject) -> WorkspaceCommissioningAdmission {
-  if !workspace_commissioning_mutation_held(slot_key: runner_slot_instance_name(slot: provenance.slot), plan_hash: provenance.plan_hash) {
-    WorkspaceCommissioningRefused { reason: "the enclosing commissioning mutation does not hold this slot" }
+fn workspace_observe_commissioning_admission(provenance: gunbc.workspace_commissioning_transaction.WorkspaceCommissioningProvenance,
+  release_dir: std.types.NonEmptyStr, login: std.types.NonEmptyStr, network: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject) -> gunbc.workspace_commissioning.WorkspaceCommissioningAdmission {
+  if !gunbc.workspace_slot_mutation.workspace_commissioning_mutation_held(slot_key: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: provenance.slot), plan_hash: provenance.plan_hash) {
+    gunbc.workspace_commissioning.WorkspaceCommissioningRefused { reason: "the enclosing commissioning mutation does not hold this slot" }
   } else {
-  match workspace_commissioning_runtime_refusal(provenance: provenance, release_dir: release_dir, login: login) {
-    Present { value: reason } => WorkspaceCommissioningRefused { reason: reason }
+  match gunbc.workspace_commissioning_runtime.workspace_commissioning_runtime_refusal(provenance: provenance, release_dir: release_dir, login: login) {
+    Present { value: reason } => gunbc.workspace_commissioning.WorkspaceCommissioningRefused { reason: reason }
     Absent => match workspace_commissioning_no_hold_refusal(provenance: provenance) {
-      Present { value: reason } => WorkspaceCommissioningRefused { reason: reason }
-      Absent => match workspace_observe_initial_sanitation(subject: network) {
-        WorkspaceInitialSanitationUnavailable { reason } => WorkspaceCommissioningRefused { reason: reason }
-        WorkspaceInitialSanitationReadback { observation } => if observation.slot != provenance.slot
+      Present { value: reason } => gunbc.workspace_commissioning.WorkspaceCommissioningRefused { reason: reason }
+      Absent => match gunbc.workspace_initial_sanitation.workspace_observe_initial_sanitation(subject: network) {
+        gunbc.workspace_initial_sanitation.WorkspaceInitialSanitationUnavailable { reason } => gunbc.workspace_commissioning.WorkspaceCommissioningRefused { reason: reason }
+        gunbc.workspace_initial_sanitation.WorkspaceInitialSanitationReadback { observation } => if observation.slot != provenance.slot
           || observation.observation_identity != provenance.sanitation_observation {
-          WorkspaceCommissioningRefused { reason: "fresh sanitation does not match the reviewed slot subject" }
-        } else { match workspace_commissioning_store_observe(root: workspace_commissioning_store_root, provenance: provenance) {
-          WorkspaceCommissioningStoreRefused { reason } => WorkspaceCommissioningRefused { reason: reason }
-          WorkspaceCommissioningStoreObserved { snapshot } => match snapshot.reading {
-            WorkspaceCommissioningRecordAbsent => match workspace_initial_controller_history_refusal(slot: provenance.slot) {
-              Present { value: reason } => WorkspaceCommissioningRefused { reason: reason }
-              Absent => workspace_commissioning_admit(slot: provenance.slot,
-                authority: WorkspaceCommissioningAuthorizedPlan { slot: provenance.slot, plan_hash: provenance.plan_hash },
-                budget: HostAllocationConserves, cpu_budget: provenance.cpu_budget, attempt_envelope: provenance.attempt_envelope,
-                prior_purpose: WorkspacePriorPurposeWithdrawn,
-                obligations: workspace_observe_allocation_obligations(slot: provenance.slot),
+          gunbc.workspace_commissioning.WorkspaceCommissioningRefused { reason: "fresh sanitation does not match the reviewed slot subject" }
+        } else { match gunbc.workspace_commissioning_store.workspace_commissioning_store_observe(root: gunbc.workspace_commissioning_store.workspace_commissioning_store_root, provenance: provenance) {
+          gunbc.workspace_commissioning_store.WorkspaceCommissioningStoreRefused { reason } => gunbc.workspace_commissioning.WorkspaceCommissioningRefused { reason: reason }
+          gunbc.workspace_commissioning_store.WorkspaceCommissioningStoreObserved { snapshot } => match snapshot.reading {
+            gunbc.workspace_commissioning_transaction.WorkspaceCommissioningRecordAbsent => match gunbc.workspace_commissioning_history.workspace_initial_controller_history_refusal(slot: provenance.slot) {
+              Present { value: reason } => gunbc.workspace_commissioning.WorkspaceCommissioningRefused { reason: reason }
+              Absent => gunbc.workspace_commissioning.workspace_commissioning_admit(slot: provenance.slot,
+                authority: gunbc.workspace_commissioning.WorkspaceCommissioningAuthorizedPlan { slot: provenance.slot, plan_hash: provenance.plan_hash },
+                budget: gunbc.fleet.fleet_host_budget.HostAllocationConserves, cpu_budget: provenance.cpu_budget, attempt_envelope: provenance.attempt_envelope,
+                prior_purpose: gunbc.workspace_commissioning.WorkspacePriorPurposeWithdrawn,
+                obligations: gunbc.workspace_commissioning_observe.workspace_observe_allocation_obligations(slot: provenance.slot),
                 sanitation: observation.observations)
             }
-            WorkspaceCommissioningRecordRead { record: _ } => workspace_commissioning_store_restore_admission(snapshot: snapshot)
-            WorkspaceCommissioningRecordUnreadable { reason: _ } => WorkspaceCommissioningRefused { reason: "commissioning history is unreadable" }
+            gunbc.workspace_commissioning_transaction.WorkspaceCommissioningRecordRead { record: _ } => gunbc.workspace_commissioning_store.workspace_commissioning_store_restore_admission(snapshot: snapshot)
+            gunbc.workspace_commissioning_transaction.WorkspaceCommissioningRecordUnreadable { reason: _ } => gunbc.workspace_commissioning.WorkspaceCommissioningRefused { reason: "commissioning history is unreadable" }
           }
         } }
       }
@@ -62,19 +38,19 @@ fn workspace_observe_commissioning_admission(provenance: WorkspaceCommissioningP
 
 }
 
-fn workspace_commissioning_no_hold_refusal(provenance: WorkspaceCommissioningProvenance) -> String? {
-  match fabric_allocation_store(tree: host_state_tree()) {
-  FabricAllocationStoreUnready { detail: _ } => Present { value: "allocation history root is missing, unreadable or outside root custody" }
-  FabricAllocationStoreReady { store: allocation } => match fabric_allocation_custody(store: allocation) {
-    OwnershipRead { ownership: StoreRootOwned } => match fabric_allocation_observe_hold(store: allocation, key: fabric_cell_allocation_key(slot: provenance.slot)) {
-      HoldSlotAbsent => none
-      HoldSlotFree { generation: _, released_by: _ } => Present { value: "slot has held, released or unreadable allocation history; initial commissioning cannot reset it" }
-      HoldSlotHeld { generation: _, owner: _ } => Present { value: "slot has held, released or unreadable allocation history; initial commissioning cannot reset it" }
-      HoldSlotUndecodable { generation: _, detail: _ } => Present { value: "slot has held, released or unreadable allocation history; initial commissioning cannot reset it" }
-      HoldObservationUnavailable { cause: _ } => Present { value: "slot has held, released or unreadable allocation history; initial commissioning cannot reset it" }
+fn workspace_commissioning_no_hold_refusal(provenance: gunbc.workspace_commissioning_transaction.WorkspaceCommissioningProvenance) -> String? {
+  match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.host_state_tree()) {
+  gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail: _ } => Present { value: "allocation history root is missing, unreadable or outside root custody" }
+  gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: allocation } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_custody(store: allocation) {
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_observe_hold(store: allocation, key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: provenance.slot)) {
+      std.durable_exclusive_hold.HoldSlotAbsent => none
+      std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => Present { value: "slot has held, released or unreadable allocation history; initial commissioning cannot reset it" }
+      std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner: _ } => Present { value: "slot has held, released or unreadable allocation history; initial commissioning cannot reset it" }
+      std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => Present { value: "slot has held, released or unreadable allocation history; initial commissioning cannot reset it" }
+      std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => Present { value: "slot has held, released or unreadable allocation history; initial commissioning cannot reset it" }
     }
-    OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => Present { value: "allocation history root is missing, unreadable or outside root custody" }
-    OwnershipUnread { reason: _ } => Present { value: "allocation history root is missing, unreadable or outside root custody" }
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => Present { value: "allocation history root is missing, unreadable or outside root custody" }
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => Present { value: "allocation history root is missing, unreadable or outside root custody" }
   }
   }
 }

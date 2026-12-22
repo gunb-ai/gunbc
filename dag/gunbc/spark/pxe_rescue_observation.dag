@@ -1,45 +1,32 @@
 module gunbc.spark.pxe_rescue_observation
 
-import extdeps.pci.identity { PciVendorId, PciDeviceId }
 
-import std.types { NonEmptyStr, Bool }
-import std.nat { Nat }
-import std.measure { Second, second }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.provisioning.network_boot { DhcpBootDirection, NativeDhcpBootOptions }
-import extdeps.systems.nvidia_dgx_spark_pxe {
-  spark_pxe_bootloader_filename,
-}
-import gunbc.spark.dgx_pxe_boot {
-  PxeNetworkIsolation,
-  IsolatedProvisioningSegment,
-}
 
 type SparkBootOrder
   = PxeFirst
   | UbuntuFirst
 
-data pxe_rescue_observation_timestamp: Rfc3339Timestamp = "2026-09-05T14:30:00Z" as Rfc3339Timestamp
+data pxe_rescue_observation_timestamp: extdeps.time.rfc3339.Rfc3339Timestamp = "2026-09-05T14:30:00Z" as extdeps.time.rfc3339.Rfc3339Timestamp
 
-data spark_2196_pci_vendor: PciVendorId = "10ec" as PciVendorId
+data spark_2196_pci_vendor: extdeps.pci.identity.PciVendorId = "10ec" as extdeps.pci.identity.PciVendorId
 
-data spark_2196_pci_device: PciDeviceId = "8127" as PciDeviceId
+data spark_2196_pci_device: extdeps.pci.identity.PciDeviceId = "8127" as extdeps.pci.identity.PciDeviceId
 
-data spark_2196_nic_kernel_module: NonEmptyStr = "r8169" as NonEmptyStr
+data spark_2196_nic_kernel_module: std.types.NonEmptyStr = "r8169" as std.types.NonEmptyStr
 
-data spark_2196_generic_distro_reset_observation_count: Nat = 3
+data spark_2196_generic_distro_reset_observation_count: std.nat.Nat = 3
 
-data spark_2196_generic_distro_reset_duration: Second = second(count: 90)
+data spark_2196_generic_distro_reset_duration: std.measure.Second = std.measure.second(count: 90)
 
-data spark_2196_pxe_bootloader_filename_observed: NonEmptyStr = "bootaa64.efi" as NonEmptyStr
+data spark_2196_pxe_bootloader_filename_observed: std.types.NonEmptyStr = "bootaa64.efi" as std.types.NonEmptyStr
 
-data spark_2196_pxe_bootloader_filename_documented: NonEmptyStr = spark_pxe_bootloader_filename
+data spark_2196_pxe_bootloader_filename_documented: std.types.NonEmptyStr = extdeps.systems.nvidia_dgx_spark_pxe.spark_pxe_bootloader_filename
 
 data spark_2196_boot_order: SparkBootOrder = UbuntuFirst
 
 type FleetBootOrderSurvey {
-  pxe_first_count: Nat
-  ubuntu_first_count: Nat
+  pxe_first_count: std.nat.Nat
+  ubuntu_first_count: std.nat.Nat
 }
 
 data fleet_boot_order_survey: FleetBootOrderSurvey = FleetBootOrderSurvey {
@@ -47,21 +34,21 @@ data fleet_boot_order_survey: FleetBootOrderSurvey = FleetBootOrderSurvey {
   ubuntu_first_count: 1,
 }
 
-data spark_2196_pxe_isolation: PxeNetworkIsolation = IsolatedProvisioningSegment
+data spark_2196_pxe_isolation: gunbc.spark.dgx_pxe_boot.PxeNetworkIsolation = gunbc.spark.dgx_pxe_boot.IsolatedProvisioningSegment
 
-data spark_2196_pxe_dhcp_direction: DhcpBootDirection = NativeDhcpBootOptions
+data spark_2196_pxe_dhcp_direction: extdeps.provisioning.network_boot.DhcpBootDirection = extdeps.provisioning.network_boot.NativeDhcpBootOptions
 
 type InstalledKernelObservation {
-  version_label: NonEmptyStr
+  version_label: std.types.NonEmptyStr
   has_initramfs: Bool
 }
 
 data spark_2196_broken_kernel: InstalledKernelObservation = InstalledKernelObservation {
-  version_label: "6.17.0-1032-nvidia" as NonEmptyStr,
+  version_label: "6.17.0-1032-nvidia" as std.types.NonEmptyStr,
   has_initramfs: false,
 }
 
 data spark_2196_recovery_kernel: InstalledKernelObservation = InstalledKernelObservation {
-  version_label: "6.11.0-1014-nvidia" as NonEmptyStr,
+  version_label: "6.11.0-1014-nvidia" as std.types.NonEmptyStr,
   has_initramfs: true,
 }

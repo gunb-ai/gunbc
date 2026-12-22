@@ -1,24 +1,5 @@
 module gunbc.compute.test_selection
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra { trim, skip }
-import extdeps.bazel.label { Label, PackageName, RootPackage, PackagePath, TargetName, render_label }
-import extdeps.bazel.target_pattern {
-  TargetPattern, SingleTarget, PackageTargets, SubtreeTargets, TargetPatternRefusal,
-  target_pattern_matches, target_pattern_within, target_pattern_package, render_target_pattern, target_pattern_refusal_text,
-}
-import gunbc.target_invocation {
-  TestOperandAdmission, TestOperandExactTarget, TestOperandNativeRoute, TestOperandClaimRoute, TestOperandSetForm, TestOperandRefused,
-  admit_test_operand,
-}
-import gunbc.native_route_universe { native_route_default_pattern }
-import gunbc.discovery_census { claim_route_universe, claim_label, SiteLabelParsed, SiteLabelParseRefused }
-import gunbc.source_layout { layout_module_storage_path, layout_tree_directory, layout_default_tree }
-import v2.workflow.required_floor {
-  ModulePrefixMatch, ModulePrefixMatched, ModulePrefixUnmatched, first_module_prefix_match, long_home_prefixes, fixture_home_prefixes,
-}
-import v2.workflow.floor_cost_debt { floor_cost_debt_holds }
 
 fn text_has_prefix(text: String, prefix: String) -> Bool {
   text.length() >= prefix.length() && text.substring(start: 0, end: prefix.length()) == prefix
@@ -31,55 +12,55 @@ fn text_has_suffix(text: String, suffix: String) -> Bool {
 data dag_source_suffix: String = ".dag"
 
 type ClaimPatternRefusal
-  = ClaimPatternMalformed { cause: TargetPatternRefusal }
-  | ClaimPatternOnNativeRoute { pattern: TargetPattern }
-  | ClaimPatternOutsideClaimUniverse { pattern: TargetPattern, module_form: String? }
+  = ClaimPatternMalformed { cause: extdeps.bazel.target_pattern.TargetPatternRefusal }
+  | ClaimPatternOnNativeRoute { pattern: extdeps.bazel.target_pattern.TargetPattern }
+  | ClaimPatternOutsideClaimUniverse { pattern: extdeps.bazel.target_pattern.TargetPattern, module_form: String? }
 
 type ClaimPatternAdmission
-  = ClaimPatternAdmitted { pattern: TargetPattern }
+  = ClaimPatternAdmitted { pattern: extdeps.bazel.target_pattern.TargetPattern }
   | ClaimPatternRefused { operand: String, cause: ClaimPatternRefusal }
 
 fn admit_claim_pattern(operand: String) -> ClaimPatternAdmission {
-  match admit_test_operand(operand: operand, native_universe: native_route_default_pattern(), claim_universe: claim_route_universe()) {
-    TestOperandClaimRoute { pattern } => ClaimPatternAdmitted { pattern: pattern }
-    TestOperandNativeRoute { pattern } => ClaimPatternRefused { operand: operand, cause: ClaimPatternOnNativeRoute { pattern: pattern } }
-    TestOperandExactTarget { label } =>
-      ClaimPatternRefused { operand: operand, cause: ClaimPatternOutsideClaimUniverse { pattern: SingleTarget { label: label }, module_form: storage_spelling_module_form(pattern: SingleTarget { label: label }) } }
-    TestOperandSetForm { pattern } =>
+  match gunbc.test_operands.admit_test_operand(operand: operand, native_universe: gunbc.native_route_universe.native_route_default_pattern(), claim_universe: gunbc.target_invocation.claim_route_universe()) {
+    gunbc.test_operands.TestOperandClaimRoute { pattern } => ClaimPatternAdmitted { pattern: pattern }
+    gunbc.test_operands.TestOperandNativeRoute { pattern } => ClaimPatternRefused { operand: operand, cause: ClaimPatternOnNativeRoute { pattern: pattern } }
+    gunbc.test_operands.TestOperandExactTarget { label } =>
+      ClaimPatternRefused { operand: operand, cause: ClaimPatternOutsideClaimUniverse { pattern: extdeps.bazel.target_pattern.SingleTarget { label: label }, module_form: storage_spelling_module_form(pattern: extdeps.bazel.target_pattern.SingleTarget { label: label }) } }
+    gunbc.test_operands.TestOperandSetForm { pattern } =>
       ClaimPatternRefused { operand: operand, cause: ClaimPatternOutsideClaimUniverse { pattern: pattern, module_form: storage_spelling_module_form(pattern: pattern) } }
-    TestOperandRefused { operand: _, cause } => ClaimPatternRefused { operand: operand, cause: ClaimPatternMalformed { cause: cause } }
+    gunbc.test_operands.TestOperandRefused { operand: _, cause } => ClaimPatternRefused { operand: operand, cause: ClaimPatternMalformed { cause: cause } }
   }
 }
 
-fn storage_spelling_module_form(pattern: TargetPattern) -> String? {
-  let tree = layout_tree_directory(tree: layout_default_tree())
-  let segments = match target_pattern_package(pattern: pattern) { RootPackage => [] as List<String>  PackagePath { segments } => map(segments, s => s as String) }
+fn storage_spelling_module_form(pattern: extdeps.bazel.target_pattern.TargetPattern) -> String? {
+  let tree = gunbc.source_layout.layout_tree_directory(tree: gunbc.source_layout.layout_default_tree())
+  let segments = match extdeps.bazel.target_pattern.target_pattern_package(pattern: pattern) { extdeps.bazel.label.RootPackage => [] as std.types.List<String>  extdeps.bazel.label.PackagePath { segments } => map(segments, s => s as String) }
   if count(segments) < 2 || first_or_empty(xs: segments) != tree {
     none
   } else {
     let rest = segments |> skip(n: 1)
-    let package = PackagePath { segments: map(rest, s => s as NonEmptyStr) }
+    let package = extdeps.bazel.label.PackagePath { segments: map(rest, s => s as std.types.NonEmptyStr) }
     let module_form = match pattern {
-      SingleTarget { label } => PackageTargets { package: PackagePath { segments: map(concat(rest, [label.target.name as String]), s => s as NonEmptyStr) } }
-      PackageTargets { package: _ } => SubtreeTargets { package: package }
-      SubtreeTargets { package: _ } => SubtreeTargets { package: package }
+      extdeps.bazel.target_pattern.SingleTarget { label } => extdeps.bazel.target_pattern.PackageTargets { package: extdeps.bazel.label.PackagePath { segments: map(concat(rest, [label.target.name as String]), s => s as std.types.NonEmptyStr) } }
+      extdeps.bazel.target_pattern.PackageTargets { package: _ } => extdeps.bazel.target_pattern.SubtreeTargets { package: package }
+      extdeps.bazel.target_pattern.SubtreeTargets { package: _ } => extdeps.bazel.target_pattern.SubtreeTargets { package: package }
     }
-    if target_pattern_within(inner: module_form, outer: claim_route_universe()) { Present { value: render_target_pattern(pattern: module_form) } } else { none }
+    if extdeps.bazel.target_pattern.target_pattern_within(inner: module_form, outer: gunbc.target_invocation.claim_route_universe()) { std.optional.Present { value: extdeps.bazel.target_pattern.render_target_pattern(pattern: module_form) } } else { none }
   }
 }
 
-fn first_or_empty(xs: List<String>) -> String {
-  match xs.first() { Present { value: x } => x  Absent => "" }
+fn first_or_empty(xs: std.types.List<String>) -> String {
+  match xs.first() { std.optional.Present { value: x } => x  std.optional.Absent => "" }
 }
 
 fn claim_pattern_refusal_reason(operand: String, cause: ClaimPatternRefusal) -> String {
   match cause {
-    ClaimPatternMalformed { cause: c } => target_pattern_refusal_text(r: c)
+    ClaimPatternMalformed { cause: c } => extdeps.bazel.target_pattern.target_pattern_refusal_text(r: c)
     ClaimPatternOnNativeRoute { pattern } =>
-      join([render_target_pattern(pattern: pattern), " is on `gunbc test`'s native route (", render_target_pattern(pattern: native_route_default_pattern()), "), which this route does not execute; it runs claims under ", render_target_pattern(pattern: claim_route_universe())], "")
+      join([extdeps.bazel.target_pattern.render_target_pattern(pattern: pattern), " is on `gunbc test`'s native route (", extdeps.bazel.target_pattern.render_target_pattern(pattern: gunbc.native_route_universe.native_route_default_pattern()), "), which this route does not execute; it runs claims under ", extdeps.bazel.target_pattern.render_target_pattern(pattern: gunbc.target_invocation.claim_route_universe())], "")
     ClaimPatternOutsideClaimUniverse { pattern: _, module_form: _ } =>
       join([
-        operand, " is outside the claim universe ", render_target_pattern(pattern: claim_route_universe()),
+        operand, " is outside the claim universe ", extdeps.bazel.target_pattern.render_target_pattern(pattern: gunbc.target_invocation.claim_route_universe()),
         ": a claim label is the declared module path and the test fn, as for `gunbc test` (gunbc.discovery_census claim_label), not the storage path",
       ], "")
   }
@@ -99,45 +80,45 @@ type LabelRemedy
 
 fn claim_pattern_refusal_remedy(cause: ClaimPatternRefusal) -> LabelRemedy {
   match cause {
-    ClaimPatternOutsideClaimUniverse { pattern: _, module_form: Present { value: m } } => LabelRemedyRelabel { pattern: m }
-    ClaimPatternOutsideClaimUniverse { pattern: _, module_form: Absent } => LabelRemedyLabelForms
+    ClaimPatternOutsideClaimUniverse { pattern: _, module_form: std.optional.Present { value: m } } => LabelRemedyRelabel { pattern: m }
+    ClaimPatternOutsideClaimUniverse { pattern: _, module_form: std.optional.Absent } => LabelRemedyLabelForms
     ClaimPatternOnNativeRoute { pattern: _ } => LabelRemedyLabelForms
     ClaimPatternMalformed { cause: _ } => LabelRemedyLabelForms
   }
 }
 
-fn module_pattern(module_path: String) -> TargetPattern {
-  PackageTargets { package: PackagePath { segments: map(module_path.split(sep: "."), s => s as NonEmptyStr) } }
+fn module_pattern(module_path: String) -> extdeps.bazel.target_pattern.TargetPattern {
+  extdeps.bazel.target_pattern.PackageTargets { package: extdeps.bazel.label.PackagePath { segments: map(module_path.split(sep: "."), s => s as std.types.NonEmptyStr) } }
 }
 
-fn package_module_name(package: PackageName) -> String {
-  match package { RootPackage => ""  PackagePath { segments } => join(map(segments, s => s as String), ".") }
+fn package_module_name(package: extdeps.bazel.label.PackageName) -> String {
+  match package { extdeps.bazel.label.RootPackage => ""  extdeps.bazel.label.PackagePath { segments } => join(map(segments, s => s as String), ".") }
 }
 
-fn pattern_storage_path(pattern: TargetPattern) -> String {
-  match layout_module_storage_path(module: package_module_name(package: target_pattern_package(pattern: pattern))) {
-    Present { value: p } => p
-    Absent => ""
+fn pattern_storage_path(pattern: extdeps.bazel.target_pattern.TargetPattern) -> String {
+  match gunbc.source_layout.layout_module_storage_path(module: package_module_name(package: extdeps.bazel.target_pattern.target_pattern_package(pattern: pattern))) {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
   }
 }
 
-fn claim_candidate_paths(pattern: TargetPattern, paths: List<String>) -> List<String> {
+fn claim_candidate_paths(pattern: extdeps.bazel.target_pattern.TargetPattern, paths: std.types.List<String>) -> std.types.List<String> {
   let at = pattern_storage_path(pattern: pattern)
   if at == "" {
     []
   } else {
     let under = concat(at.substring(start: 0, end: at.length() - dag_source_suffix.length()), "/")
     match pattern {
-      SubtreeTargets { package: _ } => filter(paths, p => p == at || (text_has_prefix(text: p, prefix: under) && text_has_suffix(text: p, suffix: dag_source_suffix)))
-      PackageTargets { package: _ } => filter(paths, p => p == at)
-      SingleTarget { label: _ } => filter(paths, p => p == at)
+      extdeps.bazel.target_pattern.SubtreeTargets { package: _ } => filter(paths, p => p == at || (text_has_prefix(text: p, prefix: under) && text_has_suffix(text: p, suffix: dag_source_suffix)))
+      extdeps.bazel.target_pattern.PackageTargets { package: _ } => filter(paths, p => p == at)
+      extdeps.bazel.target_pattern.SingleTarget { label: _ } => filter(paths, p => p == at)
     }
   }
 }
 
-fn test_declaration_names(content: String) -> List<String> {
+fn test_declaration_names(content: String) -> std.types.List<String> {
   flat_map(content.split(sep: "\n"), line => {
-    let t = trim(s: line)
+    let t = std.algebra.trim(s: line)
     if text_has_prefix(text: t, prefix: "test fn ") {
       first_token_name(rest: t.substring(start: 8, end: t.length()), stop: "(")
     } else if text_has_prefix(text: t, prefix: "test data ") {
@@ -148,35 +129,35 @@ fn test_declaration_names(content: String) -> List<String> {
   })
 }
 
-fn first_token_name(rest: String, stop: String) -> List<String> {
-  let name = trim(s: fold(rest.split(sep: stop), init: "", f: (acc, part) => if acc == "" { part } else { acc }))
+fn first_token_name(rest: String, stop: String) -> std.types.List<String> {
+  let name = std.algebra.trim(s: fold(rest.split(sep: stop), init: "", f: (acc, part) => if acc == "" { part } else { acc }))
   if name == "" { [] } else { [name] }
 }
 
 fn module_path_of(content: String) -> String? {
   fold(content.split(sep: "\n"), init: none, f: (acc, line) =>
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent => {
-        let t = trim(s: line)
-        if text_has_prefix(text: t, prefix: "module ") { Present { value: trim(s: t.substring(start: 7, end: t.length())) } } else { none }
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent => {
+        let t = std.algebra.trim(s: line)
+        if text_has_prefix(text: t, prefix: "module ") { std.optional.Present { value: std.algebra.trim(s: t.substring(start: 7, end: t.length())) } } else { none }
       }
     })
 }
 
 type ClaimCandidate
-  = CandidateModule { path: String, module_path: String, functions: List<String> }
+  = CandidateModule { path: String, module_path: String, functions: std.types.List<String> }
   | CandidateOffStoragePath { path: String, module_path: String, storage_path: String }
   | CandidateNotAModule { path: String }
 
 fn classify_claim_candidate(path: String, content: String) -> ClaimCandidate {
   match module_path_of(content: content) {
-    Absent => CandidateNotAModule { path: path }
-    Present { value: m } =>
-      match layout_module_storage_path(module: m) {
-        Present { value: stored } =>
+    std.optional.Absent => CandidateNotAModule { path: path }
+    std.optional.Present { value: m } =>
+      match gunbc.source_layout.layout_module_storage_path(module: m) {
+        std.optional.Present { value: stored } =>
           if stored == path { CandidateModule { path: path, module_path: m, functions: test_declaration_names(content: content) } } else { CandidateOffStoragePath { path: path, module_path: m, storage_path: stored } }
-        Absent => CandidateOffStoragePath { path: path, module_path: m, storage_path: "" }
+        std.optional.Absent => CandidateOffStoragePath { path: path, module_path: m, storage_path: "" }
       }
   }
 }
@@ -199,13 +180,13 @@ type WitnessStanding
   | WitnessDeclined { function: String, policy: HomePolicyDecline }
 
 fn witness_standing(module_path: String, function: String) -> WitnessStanding {
-  match first_module_prefix_match(module_path: module_path, prefixes: long_home_prefixes()) {
-    ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedLongHome { prefix: prefix } }
-    ModulePrefixUnmatched =>
-      match first_module_prefix_match(module_path: module_path, prefixes: fixture_home_prefixes()) {
-        ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedFixtureHome { prefix: prefix } }
-        ModulePrefixUnmatched =>
-          if floor_cost_debt_holds(name: join([module_path, ".", function], "")) {
+  match v2.workflow.required_floor.first_module_prefix_match(module_path: module_path, prefixes: v2.workflow.required_floor.long_home_prefixes()) {
+    v2.workflow.required_floor.ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedLongHome { prefix: prefix } }
+    v2.workflow.required_floor.ModulePrefixUnmatched =>
+      match v2.workflow.required_floor.first_module_prefix_match(module_path: module_path, prefixes: v2.workflow.required_floor.fixture_home_prefixes()) {
+        v2.workflow.required_floor.ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedFixtureHome { prefix: prefix } }
+        v2.workflow.required_floor.ModulePrefixUnmatched =>
+          if v2.workflow.floor_cost_debt.floor_cost_debt_holds(name: join([module_path, ".", function], "")) {
             WitnessDeclined { function: function, policy: DeclinedCostDebt }
           } else {
             WitnessPlanned { function: function }
@@ -217,33 +198,33 @@ fn witness_standing(module_path: String, function: String) -> WitnessStanding {
 type ClaimModuleMatch {
   path: String
   module_path: String
-  planned: List<String>
-  declined: List<WitnessStanding>
+  planned: std.types.List<String>
+  declined: std.types.List<WitnessStanding>
 }
 
 type TestSelectionRefusal
   = SelectionNoModule { pattern: String, storage_path: String, nearest_namespace: String? }
-  | SelectionNoTestFunction { pattern: String, modules: List<String>, paths: List<String>, testing_modules: List<String> }
-  | SelectionAllDeclined { pattern: String, long_home: Int, fixture_home: Int, cost_debt: Int, declined: List<String> }
+  | SelectionNoTestFunction { pattern: String, modules: std.types.List<String>, paths: std.types.List<String>, testing_modules: std.types.List<String> }
+  | SelectionAllDeclined { pattern: String, long_home: Int, fixture_home: Int, cost_debt: Int, declined: std.types.List<String> }
   | SelectionModuleOffStoragePath { path: String, module_path: String, storage_path: String }
 
 type TestSelection
-  = TestSelectionMade { modules: List<ClaimModuleMatch> }
+  = TestSelectionMade { modules: std.types.List<ClaimModuleMatch> }
   | TestSelectionRefused { cause: TestSelectionRefusal }
 
-fn claim_label_matches(pattern: TargetPattern, module_path: String, function: String) -> Bool {
-  match claim_label(module_path: module_path, function: function) {
-    SiteLabelParsed { label } => target_pattern_matches(pattern: pattern, target: label)
-    SiteLabelParseRefused { cause: _ } => false
+fn claim_label_matches(pattern: extdeps.bazel.target_pattern.TargetPattern, module_path: String, function: String) -> Bool {
+  match gunbc.discovery_census.claim_label(module_path: module_path, function: function) {
+    gunbc.discovery_census.SiteLabelParsed { label } => extdeps.bazel.target_pattern.target_pattern_matches(pattern: pattern, target: label)
+    gunbc.discovery_census.SiteLabelParseRefused { cause: _ } => false
   }
 }
 
-fn module_in_scope(pattern: TargetPattern, module_path: String) -> Bool {
-  let root = package_module_name(package: target_pattern_package(pattern: pattern))
+fn module_in_scope(pattern: extdeps.bazel.target_pattern.TargetPattern, module_path: String) -> Bool {
+  let root = package_module_name(package: extdeps.bazel.target_pattern.target_pattern_package(pattern: pattern))
   match pattern {
-    SubtreeTargets { package: _ } => module_path == root || text_has_prefix(text: module_path, prefix: concat(root, "."))
-    PackageTargets { package: _ } => module_path == root
-    SingleTarget { label: _ } => module_path == root
+    extdeps.bazel.target_pattern.SubtreeTargets { package: _ } => module_path == root || text_has_prefix(text: module_path, prefix: concat(root, "."))
+    extdeps.bazel.target_pattern.PackageTargets { package: _ } => module_path == root
+    extdeps.bazel.target_pattern.SingleTarget { label: _ } => module_path == root
   }
 }
 
@@ -251,41 +232,41 @@ fn standing_is_planned(s: WitnessStanding) -> Bool {
   match s { WitnessPlanned { function: _ } => true  WitnessDeclined { function: _, policy: _ } => false }
 }
 
-fn count_declined(declined: List<WitnessStanding>, f: fn(HomePolicyDecline) -> Bool) -> Int {
+fn count_declined(declined: std.types.List<WitnessStanding>, f: fn(HomePolicyDecline) -> Bool) -> Int {
   count(filter(declined, s => match s { WitnessDeclined { function: _, policy } => f(policy)  WitnessPlanned { function: _ } => false }))
 }
 
-fn nearest_namespace(pattern: TargetPattern, paths: List<String>) -> String? {
-  let segments = match target_pattern_package(pattern: pattern) { RootPackage => [] as List<String>  PackagePath { segments } => map(segments, s => s as String) }
+fn nearest_namespace(pattern: extdeps.bazel.target_pattern.TargetPattern, paths: std.types.List<String>) -> String? {
+  let segments = match extdeps.bazel.target_pattern.target_pattern_package(pattern: pattern) { extdeps.bazel.label.RootPackage => [] as std.types.List<String>  extdeps.bazel.label.PackagePath { segments } => map(segments, s => s as String) }
   fold(segments, init: NamespaceWalk { prefix: [], nearest: none }, f: (acc, seg) => {
     let here = concat(acc.prefix, [seg])
     let name = join(here, ".")
-    let holds = count(here) < count(segments) && match layout_module_storage_path(module: name) {
-      Present { value: stored } => {
+    let holds = count(here) < count(segments) && match gunbc.source_layout.layout_module_storage_path(module: name) {
+      std.optional.Present { value: stored } => {
         let dir = concat(stored.substring(start: 0, end: stored.length() - dag_source_suffix.length()), "/")
         any(paths, p => text_has_prefix(text: p, prefix: dir) && text_has_suffix(text: p, suffix: dag_source_suffix))
       }
-      Absent => false
+      std.optional.Absent => false
     }
-    NamespaceWalk { prefix: here, nearest: if holds { Present { value: name } } else { acc.nearest } }
+    NamespaceWalk { prefix: here, nearest: if holds { std.optional.Present { value: name } } else { acc.nearest } }
   }).nearest
 }
 
 type NamespaceWalk {
-  prefix: List<String>
+  prefix: std.types.List<String>
   nearest: String?
 }
 
-fn select_test_claims(pattern: TargetPattern, paths: List<String>, candidates: List<ClaimCandidate>) -> TestSelection {
-  let rendered = render_target_pattern(pattern: pattern)
+fn select_test_claims(pattern: extdeps.bazel.target_pattern.TargetPattern, paths: std.types.List<String>, candidates: std.types.List<ClaimCandidate>) -> TestSelection {
+  let rendered = extdeps.bazel.target_pattern.render_target_pattern(pattern: pattern)
   let off = flat_map(candidates, c => match c {
     CandidateOffStoragePath { path, module_path, storage_path } => if module_in_scope(pattern: pattern, module_path: module_path) { [SelectionModuleOffStoragePath { path: path, module_path: module_path, storage_path: storage_path }] } else { [] }
     CandidateModule { path: _, module_path: _, functions: _ } => []
     CandidateNotAModule { path: _ } => []
   })
   match off.first() {
-    Present { value: cause } => TestSelectionRefused { cause: cause }
-    Absent => {
+    std.optional.Present { value: cause } => TestSelectionRefused { cause: cause }
+    std.optional.Absent => {
       let in_scope = filter(candidates, c => match c {
         CandidateModule { path: _, module_path, functions: _ } => module_in_scope(pattern: pattern, module_path: module_path)
         CandidateOffStoragePath { path: _, module_path: _, storage_path: _ } => false
@@ -343,10 +324,10 @@ fn test_selection_refusal_text(cause: TestSelectionRefusal) -> String {
     SelectionNoModule { pattern, storage_path, nearest_namespace } =>
       join([
         "no-module: ", pattern, " names no module in the subject tree; its module would be stored at ", storage_path, " (gunbc.source_layout layout_module_storage_path)",
-        match nearest_namespace { Present { value: n } => join(["; the nearest namespace holding modules is ", n], "")  Absent => "" },
+        match nearest_namespace { std.optional.Present { value: n } => join(["; the nearest namespace holding modules is ", n], "")  std.optional.Absent => "" },
       ], "")
     SelectionNoTestFunction { pattern, modules, paths, testing_modules: _ } =>
-      join(["no-test-fn: ", pattern, " reaches ", to_string(value: count(modules)), " module(s) (", join(paths, ", "), ") but none declares a test fn or test data it names; their claims are ", join(map(modules, m => render_target_pattern(pattern: module_pattern(module_path: m))), ", ")], "")
+      join(["no-test-fn: ", pattern, " reaches ", to_string(value: count(modules)), " module(s) (", join(paths, ", "), ") but none declares a test fn or test data it names; their claims are ", join(map(modules, m => extdeps.bazel.target_pattern.render_target_pattern(pattern: module_pattern(module_path: m))), ", ")], "")
     SelectionAllDeclined { pattern, long_home, fixture_home, cost_debt, declined } =>
       join([
         "all-declined: the floor's home policy (v2.workflow.required_floor, v2.workflow.floor_cost_debt) declines every claim ", pattern, " names -- ",
@@ -364,8 +345,8 @@ fn test_selection_refusal_remedy(cause: TestSelectionRefusal) -> LabelRemedy {
     SelectionNoTestFunction { pattern: _, modules: _, paths: _, testing_modules } =>
       if count(testing_modules) == 1 {
         match testing_modules.first() {
-          Present { value: m } => LabelRemedyRelabel { pattern: render_target_pattern(pattern: module_pattern(module_path: m)) }
-          Absent => LabelRemedyLabelForms
+          std.optional.Present { value: m } => LabelRemedyRelabel { pattern: extdeps.bazel.target_pattern.render_target_pattern(pattern: module_pattern(module_path: m)) }
+          std.optional.Absent => LabelRemedyLabelForms
         }
       } else {
         LabelRemedyLabelForms

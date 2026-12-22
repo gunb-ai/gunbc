@@ -1,211 +1,166 @@
 module test.claim.compute.remote_build_serve_witness
 
-import std.types { String, Bool, List, NonEmptyStr, EpochSecs }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity }
-import std.process { ExitSuccess, ExitFailure }
-import std.measure { Kibibyte, kibibyte, second, second_count }
-import std.nat { nat_to_decimal_string }
-import std.retry_law { RetryHintDelay }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
-import gunbc.compute.remote_build_client { remote_build_answer_word }
-import gunbc.compute.work_request {
-  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure,
-  ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ToolchainMismatchRefused, DependencyNotSucceeded,
-}
-import gunbc.compute.remote_build_serving_identity {
-  remote_build_serving_instance,
-}
-import gunbc.compute.remote_build_wire {
-  RemoteBuildWall, remote_build_start_by,
-  remote_build_capacity_retry_floor,
-  RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull,
-  ServeWorkInFlight, ServeHostCannotServe, ServeReady, remote_build_serve_exit_code,
-  remote_build_serve_header, remote_build_serve_answer, RemoteBuildRenderedTimes,
-}
-import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteCompileEntry, remote_build_source_ref, remote_build_shared_os_isolation, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, RequestWordNotPortable, remote_build_decode_request, remote_build_answer_from_exit, remote_build_ending_of_outcome, remote_build_answer_moves_on, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostWorkInFlight, HostCapacityFull, HostCannotServe, HostUnreachable, HostUnknown, HostRefusedRequest, HostOutcomeUnknown, RemoteBuildProbe, ProbeReady, ProbeUnreachable, ProbeCannotServe, ProbeUnrecognized, remote_build_probe_from_exit, remote_build_probe_answer, RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step, RemoteBuildCandidate, remote_build_candidates, remote_build_ssh_key, remote_build_ssh_key_fingerprint, RemoteBuildClientKey, remote_build_admitted_client_keys, remote_build_admitted_public_keys, remote_build_client_key_session,
-  remote_build_reattach_opens, remote_build_reattach_reading, remote_build_delivery_of, ReattachSettled,
-}
-import gunbc.compute.remote_build_serve { ServeBinaryIdentity, ServeReceiptAugment,
-  remote_build_authorized_entry, remote_build_ending_of_provide, RemoteBuildServingGit,
-  RemoteBuildSourceDeliveryAdmission, SourceDelivered, SourceDeliveryRefused, remote_build_bundle_import_head,
-  remote_build_render_entry, RemoteBuildEntryRendered, RemoteBuildEntryUnrenderable, ServeIdentityAbsent,
-  ServeIdentityObserved, ServeIdentityRefused, parse_serve_binary_identity, read_serve_binary_identity,
-  serve_receipt_with_identity, ReceiptAugmented, ReceiptRefused, remote_build_receipt_joined,
-  remote_build_realization_join, remote_build_start_admitted, remote_build_wait_bound_refusal,
-  remote_build_clock_unreadable_refusal, remote_build_forced_command_words,
-}
-import gunbc.compute.unit_bounds { compute_unit_lease_margin, compute_grant_unit_properties, compute_unit_lease_bound_at, compute_unit_lease_properties, ComputeUnitLeasePropertiesRendered, ComputeUnitLeasePropertiesRefused }
-import extdeps.systemd { RuntimeMaxSecProperty }
-import extdeps.systemd.systemd_run { NamedUnitSetting, SystemdRunProperty }
-import extdeps.languages.json.emit { JsonString, JsonValue }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
-import gunbc.compute.work_provider_local { ProvideAttached, ProvideFresh, HostRecordWritten, provide_result_document }
-import gunbc.compute.compute_seat_term { compute_seat_term, compute_seat_term_deadline, compute_reservation_term_seconds }
-import extdeps.ssh.keys { ssh_key_blob_sha256_fingerprint, authorized_key_entry_line }
 
 data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
 
 test fn a_doubled_space_refuses_as_an_empty_word() -> Bool {
-  match remote_build_decode_request(text: concat("remote-build-v2  ", w_commit_hex, " id bundle shared-os compile dag/x.dag")) {
-    RemoteBuildRequestRefused { cause: RequestWordNotPortable { word } } => word == ""
+  match gunbc.compute.remote_build.remote_build_decode_request(text: concat("remote-build-v2  ", w_commit_hex, " id bundle shared-os compile dag/x.dag")) {
+    gunbc.compute.remote_build.RemoteBuildRequestRefused { cause: gunbc.compute.remote_build.RequestWordNotPortable { word } } => word == ""
     _ => false
   }
 }
 
-fn w_answer_of(e: RemoteBuildServeEnding) -> RemoteBuildHostAnswer {
-  remote_build_answer_from_exit(exit_code: remote_build_serve_exit_code(e: e), stdout: concat(remote_build_serve_header(e: e), "\ndoc"), stderr: "")
+fn w_answer_of(e: gunbc.compute.remote_build_wire.RemoteBuildServeEnding) -> gunbc.compute.remote_build.RemoteBuildHostAnswer {
+  gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: e), stdout: concat(gunbc.compute.remote_build_wire.remote_build_serve_header(e: e), "\ndoc"), stderr: "")
 }
 
 test fn every_ending_reads_back_as_its_own_answer() -> Bool {
-  match w_answer_of(e: ServeServed) { HostServed { receipt } => receipt == "doc"  _ => false }
-    && match w_answer_of(e: ServeWorkEndedUnsuccessfully) { HostWorkFailed { receipt } => receipt == "doc"  _ => false }
-    && match w_answer_of(e: ServeRequestRefused) { HostRefusedRequest { detail: _ } => true  _ => false }
-    && match w_answer_of(e: ServeHostFull) { HostCapacityFull { detail: _, retry: _ } => true  _ => false }
-    && match w_answer_of(e: ServeWorkInFlight) { HostWorkInFlight { receipt: _ } => true  _ => false }
-    && match w_answer_of(e: ServeHostCannotServe) { HostCannotServe { detail: _ } => true  _ => false }
-    && match w_answer_of(e: ServeReady) { HostOutcomeUnknown { detail: _ } => true  _ => false }
+  match w_answer_of(e: gunbc.compute.remote_build_wire.ServeServed) { gunbc.compute.remote_build.HostServed { receipt } => receipt == "doc"  _ => false }
+    && match w_answer_of(e: gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully) { gunbc.compute.remote_build.HostWorkFailed { receipt } => receipt == "doc"  _ => false }
+    && match w_answer_of(e: gunbc.compute.remote_build_wire.ServeRequestRefused) { gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => true  _ => false }
+    && match w_answer_of(e: gunbc.compute.remote_build_wire.ServeHostFull) { gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => true  _ => false }
+    && match w_answer_of(e: gunbc.compute.remote_build_wire.ServeWorkInFlight) { gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => true  _ => false }
+    && match w_answer_of(e: gunbc.compute.remote_build_wire.ServeHostCannotServe) { gunbc.compute.remote_build.HostCannotServe { detail: _ } => true  _ => false }
+    && match w_answer_of(e: gunbc.compute.remote_build_wire.ServeReady) { gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => true  _ => false }
 }
 
 test fn only_a_full_or_unready_host_moves_the_request_on() -> Bool {
-  remote_build_answer_moves_on(a: w_answer_of(e: ServeHostFull))
-    && remote_build_answer_moves_on(a: w_answer_of(e: ServeHostCannotServe))
-    && !remote_build_answer_moves_on(a: w_answer_of(e: ServeServed))
-    && !remote_build_answer_moves_on(a: w_answer_of(e: ServeWorkEndedUnsuccessfully))
-    && !remote_build_answer_moves_on(a: w_answer_of(e: ServeRequestRefused))
-    && !remote_build_answer_moves_on(a: w_answer_of(e: ServeWorkInFlight))
+  gunbc.compute.remote_build.remote_build_answer_moves_on(a: w_answer_of(e: gunbc.compute.remote_build_wire.ServeHostFull))
+    && gunbc.compute.remote_build.remote_build_answer_moves_on(a: w_answer_of(e: gunbc.compute.remote_build_wire.ServeHostCannotServe))
+    && !gunbc.compute.remote_build.remote_build_answer_moves_on(a: w_answer_of(e: gunbc.compute.remote_build_wire.ServeServed))
+    && !gunbc.compute.remote_build.remote_build_answer_moves_on(a: w_answer_of(e: gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully))
+    && !gunbc.compute.remote_build.remote_build_answer_moves_on(a: w_answer_of(e: gunbc.compute.remote_build_wire.ServeRequestRefused))
+    && !gunbc.compute.remote_build.remote_build_answer_moves_on(a: w_answer_of(e: gunbc.compute.remote_build_wire.ServeWorkInFlight))
 }
 
 test fn at_the_probe_the_binarys_own_exit_1_and_2_are_a_host_that_cannot_serve() -> Bool {
-  match remote_build_probe_from_exit(exit_code: 2, stdout: "", stderr: "REFUSED: could not read /opt/gunbc/gunbc/dag") { ProbeCannotServe { detail: _ } => true  _ => false }
-    && match remote_build_probe_from_exit(exit_code: 1, stdout: "", stderr: "error: resolve failed") { ProbeCannotServe { detail: _ } => true  _ => false }
-    && match remote_build_probe_answer(p: remote_build_probe_from_exit(exit_code: 1, stdout: "", stderr: "")) {
-      Present { value: a } => remote_build_answer_moves_on(a: a)
-      Absent => false
+  match gunbc.compute.remote_build.remote_build_probe_from_exit(exit_code: 2, stdout: "", stderr: "REFUSED: could not read /opt/gunbc/gunbc/dag") { gunbc.compute.remote_build.ProbeCannotServe { detail: _ } => true  _ => false }
+    && match gunbc.compute.remote_build.remote_build_probe_from_exit(exit_code: 1, stdout: "", stderr: "error: resolve failed") { gunbc.compute.remote_build.ProbeCannotServe { detail: _ } => true  _ => false }
+    && match gunbc.compute.remote_build.remote_build_probe_answer(p: gunbc.compute.remote_build.remote_build_probe_from_exit(exit_code: 1, stdout: "", stderr: "")) {
+      std.optional.Present { value: a } => gunbc.compute.remote_build.remote_build_answer_moves_on(a: a)
+      std.optional.Absent => false
     }
 }
 
 test fn a_probe_answered_ready_sends_the_request_and_255_is_unreachable() -> Bool {
-  match remote_build_probe_from_exit(exit_code: remote_build_serve_exit_code(e: ServeReady), stdout: concat(remote_build_serve_header(e: ServeReady), "\nready"), stderr: "") { ProbeReady => true  _ => false }
-    && match remote_build_probe_from_exit(exit_code: 255, stdout: "", stderr: "Connection refused") { ProbeUnreachable { detail } => detail == "Connection refused"  _ => false }
-    && match remote_build_probe_from_exit(exit_code: 127, stdout: "", stderr: "gunbc: not found") { ProbeUnrecognized { exit_code: e, detail: _ } => e == 127  _ => false }
+  match gunbc.compute.remote_build.remote_build_probe_from_exit(exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeReady), stdout: concat(gunbc.compute.remote_build_wire.remote_build_serve_header(e: gunbc.compute.remote_build_wire.ServeReady), "\nready"), stderr: "") { gunbc.compute.remote_build.ProbeReady => true  _ => false }
+    && match gunbc.compute.remote_build.remote_build_probe_from_exit(exit_code: 255, stdout: "", stderr: "Connection refused") { gunbc.compute.remote_build.ProbeUnreachable { detail } => detail == "Connection refused"  _ => false }
+    && match gunbc.compute.remote_build.remote_build_probe_from_exit(exit_code: 127, stdout: "", stderr: "gunbc: not found") { gunbc.compute.remote_build.ProbeUnrecognized { exit_code: e, detail: _ } => e == 127  _ => false }
 }
 
 test fn an_unread_probe_exit_is_an_unknown_host_never_a_cannot_serve() -> Bool {
-  match remote_build_probe_from_exit(exit_code: 6, stdout: "", stderr: "user_work_scope: observed-bound arm did not admit (chain-unbounded)") {
-    ProbeUnrecognized { exit_code: e, detail: _ } => e == 6
+  match gunbc.compute.remote_build.remote_build_probe_from_exit(exit_code: 6, stdout: "", stderr: "user_work_scope: observed-bound arm did not admit (chain-unbounded)") {
+    gunbc.compute.remote_build.ProbeUnrecognized { exit_code: e, detail: _ } => e == 6
     _ => false
   }
-    && match remote_build_probe_answer(p: remote_build_probe_from_exit(exit_code: 6, stdout: "", stderr: "")) {
-      Present { value: a } =>
+    && match gunbc.compute.remote_build.remote_build_probe_answer(p: gunbc.compute.remote_build.remote_build_probe_from_exit(exit_code: 6, stdout: "", stderr: "")) {
+      std.optional.Present { value: a } =>
         match a {
-          HostCannotServe { detail: _ } => false
-          HostUnreachable { detail: _ } => false
-          HostUnknown { exit_code: e, detail: _ } =>
-            e == 6 && remote_build_answer_moves_on(a: a) && remote_build_answer_word(a: a) == "probe-unanswered"
+          gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+          gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+          gunbc.compute.remote_build.HostUnknown { exit_code: e, detail: _ } =>
+            e == 6 && gunbc.compute.remote_build.remote_build_answer_moves_on(a: a) && gunbc.compute.remote_build_client.remote_build_answer_word(a: a) == "probe-unanswered"
           _ => false
         }
-      Absent => false
+      std.optional.Absent => false
     }
-    && match remote_build_probe_answer(p: remote_build_probe_from_exit(exit_code: 126, stdout: "", stderr: "command not executable")) {
-      Present { value: a } => match a { HostUnknown { exit_code: e, detail: _ } => e == 126  _ => false }
-      Absent => false
+    && match gunbc.compute.remote_build.remote_build_probe_answer(p: gunbc.compute.remote_build.remote_build_probe_from_exit(exit_code: 126, stdout: "", stderr: "command not executable")) {
+      std.optional.Present { value: a } => match a { gunbc.compute.remote_build.HostUnknown { exit_code: e, detail: _ } => e == 126  _ => false }
+      std.optional.Absent => false
     }
-    && match remote_build_probe_from_exit(exit_code: remote_build_serve_exit_code(e: ServeReady), stdout: concat(remote_build_serve_header(e: ServeReady), "\nready"), stderr: "user_work_scope: observed-bound arm did not admit (chain-unbounded)") {
-      ProbeReady => true
+    && match gunbc.compute.remote_build.remote_build_probe_from_exit(exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeReady), stdout: concat(gunbc.compute.remote_build_wire.remote_build_serve_header(e: gunbc.compute.remote_build_wire.ServeReady), "\nready"), stderr: "user_work_scope: observed-bound arm did not admit (chain-unbounded)") {
+      gunbc.compute.remote_build.ProbeReady => true
       _ => false
     }
 }
 
 test fn after_dispatch_a_lost_or_inconsistent_answer_is_unknown_and_does_not_advance() -> Bool {
-  let in_flight_lost = remote_build_answer_from_exit(exit_code: 255, stdout: concat(remote_build_serve_header(e: ServeWorkInFlight), "\ndoc"), stderr: "")
-  let bare_255 = remote_build_answer_from_exit(exit_code: 255, stdout: "", stderr: "Connection reset")
-  let bare_1 = remote_build_answer_from_exit(exit_code: 1, stdout: "", stderr: "")
-  match in_flight_lost { HostOutcomeUnknown { detail: _ } => true  _ => false }
-    && match bare_255 { HostOutcomeUnknown { detail: _ } => true  _ => false }
-    && match bare_1 { HostOutcomeUnknown { detail: _ } => true  _ => false }
-    && !remote_build_answer_moves_on(a: in_flight_lost)
-    && match remote_build_next_step(candidates: w_two_candidates(), attempts: [RemoteBuildAttempt { host: "srv1" as NonEmptyStr, answer: in_flight_lost }]) {
-      RemoteBuildAnswered { host: _, answer: HostOutcomeUnknown { detail: _ } } => true
+  let in_flight_lost = gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: 255, stdout: concat(gunbc.compute.remote_build_wire.remote_build_serve_header(e: gunbc.compute.remote_build_wire.ServeWorkInFlight), "\ndoc"), stderr: "")
+  let bare_255 = gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: 255, stdout: "", stderr: "Connection reset")
+  let bare_1 = gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: 1, stdout: "", stderr: "")
+  match in_flight_lost { gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => true  _ => false }
+    && match bare_255 { gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => true  _ => false }
+    && match bare_1 { gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => true  _ => false }
+    && !gunbc.compute.remote_build.remote_build_answer_moves_on(a: in_flight_lost)
+    && match gunbc.compute.remote_build.remote_build_next_step(candidates: w_two_candidates(), attempts: [(gunbc.compute.remote_build.RemoteBuildAttempt { host: "srv1" as std.types.NonEmptyStr, answer: in_flight_lost })]) {
+      gunbc.compute.remote_build.RemoteBuildAnswered { host: _, answer: gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } } => true
       _ => false
     }
 }
 
-fn w_two_candidates() -> List<RemoteBuildCandidate> {
+fn w_two_candidates() -> std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate> {
   [
-    RemoteBuildCandidate { host: "srv1" as HostIdentity, instance: remote_build_serving_instance(host: "srv1" as HostIdentity) },
-    RemoteBuildCandidate { host: "srv-b" as HostIdentity, instance: remote_build_serving_instance(host: "srv-b" as HostIdentity) },
+    gunbc.compute.remote_build.RemoteBuildCandidate { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) },
+    gunbc.compute.remote_build.RemoteBuildCandidate { host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrvB), instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrvB)) },
   ]
 }
 
 test fn a_header_whose_code_disagrees_is_not_an_answer() -> Bool {
-  match remote_build_answer_from_exit(exit_code: 1, stdout: concat(remote_build_serve_header(e: ServeServed), "\ndoc"), stderr: "") {
-    HostOutcomeUnknown { detail: _ } => true
+  match gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: 1, stdout: concat(gunbc.compute.remote_build_wire.remote_build_serve_header(e: gunbc.compute.remote_build_wire.ServeServed), "\ndoc"), stderr: "") {
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => true
     _ => false
   }
 }
 
 test fn the_exit_codes_are_distinct() -> Bool {
-  let codes = [ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeWorkInFlight, ServeHostCannotServe, ServeReady]
-    |> map(e => remote_build_serve_exit_code(e: e))
+  let codes = [gunbc.compute.remote_build_wire.ServeServed, gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully, gunbc.compute.remote_build_wire.ServeRequestRefused, gunbc.compute.remote_build_wire.ServeHostFull, gunbc.compute.remote_build_wire.ServeWorkInFlight, gunbc.compute.remote_build_wire.ServeHostCannotServe, gunbc.compute.remote_build_wire.ServeReady]
+    |> map(e => gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: e))
   codes |> all(c => count(codes |> filter(d => d == c)) == 1) && !(codes |> any(c => c == 255))
 }
 
 test fn a_full_pool_and_a_low_host_are_host_full() -> Bool {
-  remote_build_ending_of_outcome(o: WorkRefusedByInfrastructure { identity: "i", cause: HostComputeCapacityFull { wire: "2/2" } }) == ServeHostFull
-    && remote_build_ending_of_outcome(o: WorkRefusedByInfrastructure { identity: "i", cause: HostBelowMemoryFloor { requested: kibibyte(count: 1), available: kibibyte(count: 0) } }) == ServeHostFull
+  gunbc.compute.remote_build.remote_build_ending_of_outcome(o: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "i", cause: gunbc.compute.work_request.HostComputeCapacityFull { wire: "2/2" } }) == gunbc.compute.remote_build_wire.ServeHostFull
+    && gunbc.compute.remote_build.remote_build_ending_of_outcome(o: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "i", cause: gunbc.compute.work_request.HostBelowMemoryFloor { requested: std.measure.kibibyte(count: 1), available: std.measure.kibibyte(count: 0) } }) == gunbc.compute.remote_build_wire.ServeHostFull
 }
 
 test fn work_in_flight_is_answered_where_it_runs() -> Bool {
-  remote_build_ending_of_outcome(o: WorkRefusedByInfrastructure { identity: "i", cause: ProducerInFlight { lease_path: "/l" } }) == ServeWorkInFlight
+  gunbc.compute.remote_build.remote_build_ending_of_outcome(o: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "i", cause: gunbc.compute.work_request.ProducerInFlight { lease_path: "/l" } }) == gunbc.compute.remote_build_wire.ServeWorkInFlight
 }
 
 test fn a_toolchain_mismatch_is_the_host_not_the_work() -> Bool {
-  remote_build_ending_of_outcome(o: WorkRefusedByInfrastructure { identity: "i", cause: ToolchainMismatchRefused { field: "channel", declared: "1.93.0", observed: "1.90.0" } }) == ServeHostCannotServe
+  gunbc.compute.remote_build.remote_build_ending_of_outcome(o: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "i", cause: gunbc.compute.work_request.ToolchainMismatchRefused { field: "channel", declared: "1.93.0", observed: "1.90.0" } }) == gunbc.compute.remote_build_wire.ServeHostCannotServe
 }
 
-fn w_fresh(o: WorkOutcome) -> RemoteBuildServeEnding {
-  remote_build_ending_of_provide(r: ProvideFresh { outcome: o, document: "{}", host_record: HostRecordWritten })
+fn w_fresh(o: gunbc.compute.work_request.WorkOutcome) -> gunbc.compute.remote_build_wire.RemoteBuildServeEnding {
+  gunbc.compute.remote_build_serve.remote_build_ending_of_provide(r: gunbc.compute.work_provider_local.ProvideFresh { outcome: o, document: "{}", host_record: gunbc.compute.work_provider_local.HostRecordWritten })
 }
 
 test fn the_builds_own_outcome_decides_and_a_later_dependency_refusal_is_the_host() -> Bool {
-  w_fresh(o: WorkRefusedByInfrastructure { identity: "build", cause: HostComputeCapacityFull { wire: "2/2" } }) == ServeHostFull
-    && w_fresh(o: WorkRefusedByInfrastructure { identity: "build", cause: ProducerInFlight { lease_path: "/l" } }) == ServeWorkInFlight
-    && w_fresh(o: WorkFailed { identity: "build", exit_code: 101, log_path: "" }) == ServeWorkEndedUnsuccessfully
-    && w_fresh(o: WorkRefusedByInfrastructure { identity: "op", cause: DependencyNotSucceeded { dependency_identity: "build", ending: "succeeded, but unreadable" } }) == ServeHostCannotServe
-    && w_fresh(o: WorkSucceeded { identity: "op", outputs: [], log_path: "" }) == ServeServed
+  w_fresh(o: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "build", cause: gunbc.compute.work_request.HostComputeCapacityFull { wire: "2/2" } }) == gunbc.compute.remote_build_wire.ServeHostFull
+    && w_fresh(o: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "build", cause: gunbc.compute.work_request.ProducerInFlight { lease_path: "/l" } }) == gunbc.compute.remote_build_wire.ServeWorkInFlight
+    && w_fresh(o: gunbc.compute.work_request.WorkFailed { identity: "build", exit_code: 101, log_path: "" }) == gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    && w_fresh(o: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "op", cause: gunbc.compute.work_request.DependencyNotSucceeded { dependency_identity: "build", ending: "succeeded, but unreadable" } }) == gunbc.compute.remote_build_wire.ServeHostCannotServe
+    && w_fresh(o: gunbc.compute.work_request.WorkSucceeded { identity: "op", outputs: [], log_path: "" }) == gunbc.compute.remote_build_wire.ServeServed
 }
 
-data w_no_git: RemoteBuildServingGit = RemoteBuildServingGit { program: "/nonexistent/git", preamble: [], repo: "/nonexistent/repo" }
+data w_no_git: gunbc.compute.remote_build_serve.RemoteBuildServingGit = gunbc.compute.remote_build_serve.RemoteBuildServingGit { program: "/nonexistent/git", preamble: [], repo: "/nonexistent/repo" }
 data w_other_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
 
-fn w_bundle_work() -> RemoteBuildWork? {
-  match remote_build_source_ref(id: "probe.1") {
-    Absent => none
-    Present { value: source } =>
-      match git_object_id_from_untagged_hex(hex: w_commit_hex) {
-        Absent => none
-        Present { value: commit } => Present { value: RemoteBuildWork { commit: commit, source: source, isolation: remote_build_shared_os_isolation, operation: RemoteCompileEntry { entry: "dag/x.dag" } } }
+fn w_bundle_work() -> gunbc.compute.remote_build.RemoteBuildWork? {
+  match gunbc.compute.remote_build.remote_build_source_ref(id: "probe.1") {
+    std.optional.Absent => none
+    std.optional.Present { value: source } =>
+      match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: w_commit_hex) {
+        std.optional.Absent => none
+        std.optional.Present { value: commit } => std.optional.Present { value: gunbc.compute.remote_build.RemoteBuildWork { commit: commit, source: source, isolation: gunbc.compute.remote_build.remote_build_shared_os_isolation, operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/x.dag" } } }
       }
   }
 }
 
-fn w_refused_as(a: RemoteBuildSourceDeliveryAdmission, ending: RemoteBuildServeEnding, fragment: String) -> Bool {
+fn w_refused_as(a: gunbc.compute.remote_build_serve.RemoteBuildSourceDeliveryAdmission, ending: gunbc.compute.remote_build_wire.RemoteBuildServeEnding, fragment: String) -> Bool {
   match a {
-    SourceDeliveryRefused { ending: e, detail } => e == ending && detail.contains(fragment)
-    SourceDelivered => false
+    gunbc.compute.remote_build_serve.SourceDeliveryRefused { ending: e, detail } => e == ending && detail.contains(fragment)
+    gunbc.compute.remote_build_serve.SourceDelivered => false
   }
 }
 
 test fn a_bundle_recording_another_commit_is_refused_before_it_is_fetched() -> Bool {
   match w_bundle_work() {
-    Absent => false
-    Present { value: work } =>
+    std.optional.Absent => false
+    std.optional.Present { value: work } =>
       w_refused_as(
-        a: remote_build_bundle_import_head(git: w_no_git, work: work, bundle_path: "/nonexistent/b", heads: concat(w_other_hex, " refs/remote-build/probe.1\n")),
-        ending: ServeRequestRefused,
+        a: gunbc.compute.remote_build_serve.remote_build_bundle_import_head(git: w_no_git, work: work, bundle_path: "/nonexistent/b", heads: concat(w_other_hex, " refs/remote-build/probe.1\n")),
+        ending: gunbc.compute.remote_build_wire.ServeRequestRefused,
         fragment: join(["the bundle's snapshot is ", w_other_hex, ", not the requested ", w_commit_hex], ""),
       )
   }
@@ -213,34 +168,34 @@ test fn a_bundle_recording_another_commit_is_refused_before_it_is_fetched() -> B
 
 test fn a_bundle_that_does_not_record_the_source_ref_is_refused() -> Bool {
   match w_bundle_work() {
-    Absent => false
-    Present { value: work } =>
+    std.optional.Absent => false
+    std.optional.Present { value: work } =>
       w_refused_as(
-        a: remote_build_bundle_import_head(git: w_no_git, work: work, bundle_path: "/nonexistent/b", heads: concat(w_commit_hex, " refs/remote-build/another.1\n")),
-        ending: ServeRequestRefused,
+        a: gunbc.compute.remote_build_serve.remote_build_bundle_import_head(git: w_no_git, work: work, bundle_path: "/nonexistent/b", heads: concat(w_commit_hex, " refs/remote-build/another.1\n")),
+        ending: gunbc.compute.remote_build_wire.ServeRequestRefused,
         fragment: "the bundle records refs/remote-build/probe.1 0 times, not once",
       )
         && w_refused_as(
-          a: remote_build_bundle_import_head(git: w_no_git, work: work, bundle_path: "/nonexistent/b", heads: "not a head line at all\n"),
-          ending: ServeRequestRefused,
+          a: gunbc.compute.remote_build_serve.remote_build_bundle_import_head(git: w_no_git, work: work, bundle_path: "/nonexistent/b", heads: "not a head line at all\n"),
+          ending: gunbc.compute.remote_build_wire.ServeRequestRefused,
           fragment: "is not '<object> <ref>'",
         )
   }
 }
 
 test fn a_shared_os_receipt_names_its_realization_and_no_dependency_build() -> Bool {
-  match remote_build_decode_request(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag")) {
-    RemoteBuildRequestRefused { cause: _ } => false
-    RemoteBuildWorkDecoded { work } =>
-      match remote_build_receipt_joined(document: "{\"ending\":\"succeeded\"}", join: remote_build_realization_join(work: work)) {
-        ReceiptRefused { cause: _ } => false
-        ReceiptAugmented { document } => match parse_json_document(s: document) {
-          JsonDocumentUnreadable { gap: _ } => false
-          JsonDocumentParsed { value: doc } =>
+  match gunbc.compute.remote_build.remote_build_decode_request(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag")) {
+    gunbc.compute.remote_build.RemoteBuildRequestRefused { cause: _ } => false
+    gunbc.compute.remote_build.RemoteBuildWorkDecoded { work } =>
+      match gunbc.compute.remote_build_serve.remote_build_receipt_joined(document: "{\"ending\":\"succeeded\"}", join: gunbc.compute.remote_build_serve.remote_build_realization_join(work: work)) {
+        gunbc.compute.remote_build_serve.ReceiptRefused { cause: _ } => false
+        gunbc.compute.remote_build_serve.ReceiptAugmented { document } => match extdeps.languages.json.parse.parse_json_document(s: document) {
+          extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+          extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
             w_member_string_is(doc: doc, outer: "realization", inner: "isolation", expected: "isolation:fresh-writable-root")
               && w_member_string_is(doc: doc, outer: "realization", inner: "realized_by", expected: "shared-os")
-              && match json_object_unique_member(v: doc, key: "dependency_build") {
-                JsonMemberFound { value: _ } => false
+              && match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "dependency_build") {
+                extdeps.languages.json.parse.JsonMemberFound { value: _ } => false
                 _ => true
               }
         }
@@ -248,10 +203,10 @@ test fn a_shared_os_receipt_names_its_realization_and_no_dependency_build() -> B
   }
 }
 
-fn w_member_string_is(doc: JsonValue, outer: String, inner: String, expected: String) -> Bool {
-  match json_object_unique_member(v: doc, key: outer) {
-    JsonMemberFound { value: o } => match json_object_unique_member(v: o, key: inner) {
-      JsonMemberFound { value: JsonString { value: s } } => s == expected
+fn w_member_string_is(doc: extdeps.languages.json.emit.JsonValue, outer: String, inner: String, expected: String) -> Bool {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: outer) {
+    extdeps.languages.json.parse.JsonMemberFound { value: o } => match extdeps.languages.json.parse.json_object_unique_member(v: o, key: inner) {
+      extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => s == expected
       _ => false
     }
     _ => false
@@ -259,46 +214,46 @@ fn w_member_string_is(doc: JsonValue, outer: String, inner: String, expected: St
 }
 
 test fn the_answer_carries_the_document_and_the_endings_code() -> Bool {
-  match remote_build_serve_answer(ending: ServeHostFull, text: "{}") {
-    CliWirePrintable { bytes, exit: ExitFailure { code, reason: _ } } => bytes == "remote-build-v2 ending=host-full\n{}\n" && code == 3
+  match gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeHostFull, text: "{}") {
+    gunbc.cli_wire.CliWirePrintable { bytes, exit: std.process.ExitFailure { code, reason: _ } } => bytes == "remote-build-v2 ending=host-full\n{}\n" && code == 3
     _ => false
   }
-    && match remote_build_serve_answer(ending: ServeServed, text: "{}") {
-      CliWirePrintable { bytes: _, exit: ExitSuccess } => true
+    && match gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeServed, text: "{}") {
+      gunbc.cli_wire.CliWirePrintable { bytes: _, exit: std.process.ExitSuccess } => true
       _ => false
     }
 }
 
 test fn the_recorded_key_has_the_relayed_fingerprint() -> Bool {
-  match ssh_key_blob_sha256_fingerprint(material: remote_build_ssh_key.material) {
-    Absent => false
-    Present { value: f } => f == remote_build_ssh_key_fingerprint as String
+  match extdeps.ssh.keys.ssh_key_blob_sha256_fingerprint(material: gunbc.compute.remote_build.remote_build_ssh_key.material) {
+    std.optional.Absent => false
+    std.optional.Present { value: f } => f == gunbc.compute.remote_build.remote_build_ssh_key_fingerprint as String
   }
 }
 
 test fn the_session_key_has_the_relayed_fingerprint() -> Bool {
-  match ssh_key_blob_sha256_fingerprint(material: remote_build_client_key_session.public_key.material) {
-    Absent => false
-    Present { value: f } => f == remote_build_client_key_session.fingerprint as String
+  match extdeps.ssh.keys.ssh_key_blob_sha256_fingerprint(material: gunbc.compute.remote_build.remote_build_client_key_session.public_key.material) {
+    std.optional.Absent => false
+    std.optional.Present { value: f } => f == gunbc.compute.remote_build.remote_build_client_key_session.fingerprint as String
   }
 }
 
 test fn every_roster_host_has_a_restricted_forced_entry() -> Bool {
-  count(remote_build_candidates()) > 0
-    && remote_build_candidates() |> all(c => all(remote_build_admitted_client_keys, k => w_entry_is_restricted_and_forced(candidate: c, client_key: k)))
+  count(gunbc.compute.remote_build.remote_build_candidates()) > 0
+    && gunbc.compute.remote_build.remote_build_candidates() |> all(c => all(gunbc.compute.remote_build.remote_build_admitted_client_keys, k => w_entry_is_restricted_and_forced(candidate: c, client_key: k)))
 }
 
-data w_times: RemoteBuildRenderedTimes = RemoteBuildRenderedTimes { leg_ceiling: second(count: 2135), command_seconds: 932 }
+data w_times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes = gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes { leg_ceiling: std.measure.second(count: 2135), command_seconds: 932 }
 
-fn w_entry_is_restricted_and_forced(candidate: RemoteBuildCandidate, client_key: RemoteBuildClientKey) -> Bool {
-  match remote_build_authorized_entry(candidate: candidate, client_key: client_key, times: w_times) {
-    Absent => false
-    Present { value: e } => {
-      let line = authorized_key_entry_line(e: e)
+fn w_entry_is_restricted_and_forced(candidate: gunbc.compute.remote_build.RemoteBuildCandidate, client_key: gunbc.compute.remote_build.RemoteBuildClientKey) -> Bool {
+  match gunbc.compute.remote_build_serve.remote_build_authorized_entry(candidate: candidate, client_key: client_key, times: w_times) {
+    std.optional.Absent => false
+    std.optional.Present { value: e } => {
+      let line = extdeps.ssh.keys.authorized_key_entry_line(e: e)
       starts_with(s: line, prefix: join(["restrict,command=\"cd -- '", candidate.instance.repo_root as String, "' && exec '", candidate.instance.serve_binary as String, "' 'run' "], ""))
         && line.contains("'--function' 'remote_build_serve_front_door_cli'")
         && line.contains(join(["'--entry' '", candidate.instance.repo_root as String, "/dag/gunbc/compute/remote_build_serve_front_door.dag'"], ""))
-        && line.contains(join(["'--arg' 'host=", candidate.host as String, "'"], ""))
+        && line.contains(join(["'--arg' 'host=", gunbc.compute.installed_compute_identity.installed_compute_key(host: candidate.host as std.types.NonEmptyStr) as String, "'"], ""))
         && line.contains(join(["'--arg' 'serve_binary=", candidate.instance.serve_binary as String, "'"], ""))
         && line.contains(join(["'--arg' 'repo_root=", candidate.instance.repo_root as String, "'"], ""))
         && line.contains("'--arg' 'leg_ceiling=2135'")
@@ -309,20 +264,20 @@ fn w_entry_is_restricted_and_forced(candidate: RemoteBuildCandidate, client_key:
 }
 
 test fn an_attached_success_serves_and_an_attached_failure_is_the_answer() -> Bool {
-  remote_build_ending_of_provide(r: ProvideAttached { identity: "i", ending: "succeeded", document: "{}", host_record: HostRecordWritten }) == ServeServed
-    && remote_build_ending_of_provide(r: ProvideAttached { identity: "i", ending: "failed", document: "{}", host_record: HostRecordWritten }) == ServeWorkEndedUnsuccessfully
+  gunbc.compute.remote_build_serve.remote_build_ending_of_provide(r: gunbc.compute.work_provider_local.ProvideAttached { identity: "i", ending: "succeeded", document: "{}", host_record: gunbc.compute.work_provider_local.HostRecordWritten }) == gunbc.compute.remote_build_wire.ServeServed
+    && gunbc.compute.remote_build_serve.remote_build_ending_of_provide(r: gunbc.compute.work_provider_local.ProvideAttached { identity: "i", ending: "failed", document: "{}", host_record: gunbc.compute.work_provider_local.HostRecordWritten }) == gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
 }
 
 test fn the_closed_list_renders_only_admitted_keys() -> Bool {
-  match first(remote_build_candidates()) {
-    Absent => false
-    Present { value: c } => match remote_build_render_entry(candidate: c, times: w_times) {
-      RemoteBuildEntryUnrenderable { candidate: _ } => false
-      RemoteBuildEntryRendered { candidate: _, entries } => {
-        let lines = map(entries, e => authorized_key_entry_line(e: e))
-        let admitted_materials = map(remote_build_admitted_client_keys, k => k.public_key.material as String)
+  match first(gunbc.compute.remote_build.remote_build_candidates()) {
+    std.optional.Absent => false
+    std.optional.Present { value: c } => match gunbc.compute.remote_build_serve.remote_build_render_entry(candidate: c, times: w_times) {
+      gunbc.compute.remote_build_serve.RemoteBuildEntryUnrenderable { candidate: _ } => false
+      gunbc.compute.remote_build_serve.RemoteBuildEntryRendered { candidate: _, entries } => {
+        let lines = map(entries, e => extdeps.ssh.keys.authorized_key_entry_line(e: e))
+        let admitted_materials = map(gunbc.compute.remote_build.remote_build_admitted_client_keys, k => k.public_key.material as String)
         let foreign_material = "AAAAC3NzaC1lZDI1NTE5AAAAIForeignKeyMaterialThatIsNotAdmitted"
-        count(lines) == count(remote_build_admitted_client_keys)
+        count(lines) == count(gunbc.compute.remote_build.remote_build_admitted_client_keys)
           && (lines |> all(l => any(admitted_materials, m => l.contains(m))))
           && !(lines |> any(l => l.contains(foreign_material)))
       }
@@ -335,23 +290,23 @@ data w_identity_sha256: String = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b93
 data w_receipt_document: String = "{\"subject\":\"build\",\"ending\":\"served\"}"
 
 test fn an_absent_identity_leaves_the_receipt_without_a_serve_binary_member() -> Bool {
-  match serve_receipt_with_identity(document: w_receipt_document, identity: ServeIdentityAbsent) {
-    ReceiptRefused { cause: _ } => false
-    ReceiptAugmented { document: d } => d == w_receipt_document && !(d.contains("\"serve_binary\""))
+  match gunbc.compute.remote_build_serve.serve_receipt_with_identity(document: w_receipt_document, identity: gunbc.compute.remote_build_serve.ServeIdentityAbsent) {
+    gunbc.compute.remote_build_serve.ReceiptRefused { cause: _ } => false
+    gunbc.compute.remote_build_serve.ReceiptAugmented { document: d } => d == w_receipt_document && !(d.contains("\"serve_binary\""))
   }
 }
 
 test fn an_observed_identity_folds_revision_and_sha256_into_the_receipt() -> Bool {
-  let identity = ServeIdentityObserved { revision: w_identity_revision, sha256: w_identity_sha256 }
-  match serve_receipt_with_identity(document: w_receipt_document, identity: identity) {
-    ReceiptRefused { cause: _ } => false
-    ReceiptAugmented { document: d } => match parse_json_document(s: d) {
-      JsonDocumentUnreadable { gap: _ } => false
-      JsonDocumentParsed { value: doc } => match json_object_unique_member(v: doc, key: "serve_binary") {
-        JsonMemberFound { value: sb } => match json_object_unique_member(v: sb, key: "revision") {
-          JsonMemberFound { value: JsonString { value: r } } => r == w_identity_revision &&
-            match json_object_unique_member(v: sb, key: "sha256") {
-              JsonMemberFound { value: JsonString { value: s } } => s == w_identity_sha256
+  let identity = gunbc.compute.remote_build_serve.ServeIdentityObserved { revision: w_identity_revision, sha256: w_identity_sha256 }
+  match gunbc.compute.remote_build_serve.serve_receipt_with_identity(document: w_receipt_document, identity: identity) {
+    gunbc.compute.remote_build_serve.ReceiptRefused { cause: _ } => false
+    gunbc.compute.remote_build_serve.ReceiptAugmented { document: d } => match extdeps.languages.json.parse.parse_json_document(s: d) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+      extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "serve_binary") {
+        extdeps.languages.json.parse.JsonMemberFound { value: sb } => match extdeps.languages.json.parse.json_object_unique_member(v: sb, key: "revision") {
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: r } } => r == w_identity_revision &&
+            match extdeps.languages.json.parse.json_object_unique_member(v: sb, key: "sha256") {
+              extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => s == w_identity_sha256
               _ => false
             }
           _ => false
@@ -363,120 +318,120 @@ test fn an_observed_identity_folds_revision_and_sha256_into_the_receipt() -> Boo
 }
 
 test fn a_malformed_identity_file_refuses_rather_than_reading_as_absent() -> Bool {
-  let partial = match parse_serve_binary_identity(content: "{\"revision\":\"abc\"}") {
-    ServeIdentityRefused { cause: _ } => true
+  let partial = match gunbc.compute.remote_build_serve.parse_serve_binary_identity(content: "{\"revision\":\"abc\"}") {
+    gunbc.compute.remote_build_serve.ServeIdentityRefused { cause: _ } => true
     _ => false
   }
-  let not_json = match parse_serve_binary_identity(content: "not identity bytes at all") {
-    ServeIdentityRefused { cause: _ } => true
+  let not_json = match gunbc.compute.remote_build_serve.parse_serve_binary_identity(content: "not identity bytes at all") {
+    gunbc.compute.remote_build_serve.ServeIdentityRefused { cause: _ } => true
     _ => false
   }
   partial && not_json
 }
 
 test fn a_refused_identity_refuses_the_whole_receipt() -> Bool {
-  match serve_receipt_with_identity(document: w_receipt_document, identity: ServeIdentityRefused { cause: "unreadable" }) {
-    ReceiptRefused { cause: _ } => true
-    ReceiptAugmented { document: _ } => false
+  match gunbc.compute.remote_build_serve.serve_receipt_with_identity(document: w_receipt_document, identity: (gunbc.compute.remote_build_serve.ServeIdentityRefused { cause: "unreadable" })) {
+    gunbc.compute.remote_build_serve.ReceiptRefused { cause: _ } => true
+    gunbc.compute.remote_build_serve.ReceiptAugmented { document: _ } => false
   }
 }
 
 test fn the_real_read_route_reads_a_preplaced_identity_file() -> Bool {
-  match read_serve_binary_identity(serve_binary: "dag/test/claim/compute/serve_identity_inhabitant") {
-    ServeIdentityObserved { revision: revision, sha256: sha256 } => revision == w_identity_revision && sha256 == w_identity_sha256
+  match gunbc.compute.remote_build_serve.read_serve_binary_identity(serve_binary: "dag/test/claim/compute/serve_identity_inhabitant") {
+    gunbc.compute.remote_build_serve.ServeIdentityObserved { revision: revision, sha256: sha256 } => revision == w_identity_revision && sha256 == w_identity_sha256
     _ => false
   }
 }
 
 
 test fn a_request_that_waited_past_its_pre_seat_budget_refuses_to_start() -> Bool {
-  let wall = RemoteBuildWall { ceiling: second(count: 900), accepted_at: 1000 }
-  !remote_build_start_admitted(wall: wall, launch_now: 1900)
-    && !remote_build_start_admitted(wall: wall, launch_now: 2000)
-    && remote_build_start_admitted(wall: wall, launch_now: 1800)
+  let wall = gunbc.compute.remote_build_wire.RemoteBuildWall { ceiling: std.measure.second(count: 900), accepted_at: 1000 }
+  !gunbc.compute.remote_build_serve.remote_build_start_admitted(wall: wall, launch_now: 1900)
+    && !gunbc.compute.remote_build_serve.remote_build_start_admitted(wall: wall, launch_now: 2000)
+    && gunbc.compute.remote_build_serve.remote_build_start_admitted(wall: wall, launch_now: 1800)
 }
 
 test fn a_remote_build_unit_whose_client_left_survives_until_its_term() -> Bool {
-  let now: EpochSecs = 5000
-  let wall = RemoteBuildWall { ceiling: w_times.leg_ceiling, accepted_at: now - 100 }
-  let expires_at = compute_seat_term(now: now)
-  expires_at == now + compute_reservation_term_seconds + compute_unit_lease_margin()
-    && expires_at > remote_build_start_by(wall: wall) + compute_unit_lease_margin()
-    && match compute_seat_term_deadline(expires_at: expires_at) {
-      Absent => false
-      Present { value: work_deadline } =>
+  let now: std.types.EpochSecs = 5000
+  let wall = gunbc.compute.remote_build_wire.RemoteBuildWall { ceiling: w_times.leg_ceiling, accepted_at: now - 100 }
+  let expires_at = gunbc.compute.compute_seat_term.compute_seat_term(now: now)
+  expires_at == now + gunbc.compute.compute_seat_term.compute_reservation_term_seconds + gunbc.compute.unit_bounds.compute_unit_lease_margin()
+    && expires_at > gunbc.compute.remote_build_wire.remote_build_leg_deadline(wall: wall) + gunbc.compute.unit_bounds.compute_unit_lease_margin()
+    && match gunbc.compute.compute_seat_term.compute_seat_term_deadline(expires_at: expires_at) {
+      std.optional.Absent => false
+      std.optional.Present { value: work_deadline } =>
         leased_properties_at(work_deadline: work_deadline, now: now)
-          |> any(p => match p { NamedUnitSetting { property: RuntimeMaxSecProperty, value: v } => v == nat_to_decimal_string(value: compute_reservation_term_seconds)  _ => false })
+          |> any(p => match p { extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.RuntimeMaxSecProperty, value: v } => v == std.nat.nat_to_decimal_string(value: gunbc.compute.compute_seat_term.compute_reservation_term_seconds)  _ => false })
     }
 }
 
 test fn a_resend_attaches_to_its_stored_success_and_settles_the_window() -> Bool {
-  let attached = ProvideAttached { identity: "i", ending: "succeeded", document: "{}", host_record: HostRecordWritten }
-  let ending = remote_build_ending_of_provide(r: attached)
-  let bytes = match remote_build_serve_answer(ending: ending, text: provide_result_document(r: attached)) {
-    CliWirePrintable { bytes: b, exit: _ } => b
+  let attached = gunbc.compute.work_provider_local.ProvideAttached { identity: "i", ending: "succeeded", document: "{}", host_record: gunbc.compute.work_provider_local.HostRecordWritten }
+  let ending = gunbc.compute.remote_build_serve.remote_build_ending_of_provide(r: attached)
+  let bytes = match gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: ending, text: gunbc.compute.work_provider_local.provide_result_document(r: attached)) {
+    gunbc.cli_wire.CliWirePrintable { bytes: b, exit: _ } => b
     _ => ""
   }
-  let answer = remote_build_answer_from_exit(exit_code: remote_build_serve_exit_code(e: ending), stdout: bytes, stderr: "")
-  let settles = match remote_build_reattach_reading(open: remote_build_delivery_of(a: HostOutcomeUnknown { detail: "lost" }), a: answer).reading { ReattachSettled => true  _ => false }
-  let served = match answer { HostServed { receipt: _ } => true  _ => false }
+  let answer = gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: ending), stdout: bytes, stderr: "")
+  let settles = match gunbc.compute.remote_build.remote_build_reattach_reading(open: gunbc.compute.remote_build.remote_build_delivery_of(a: (gunbc.compute.remote_build.HostOutcomeUnknown { detail: "lost" })), a: answer).reading { gunbc.compute.remote_build.ReattachSettled => true  _ => false }
+  let served = match answer { gunbc.compute.remote_build.HostServed { receipt: _ } => true  _ => false }
   served && settles
-    && !remote_build_reattach_opens(a: answer)
-    && remote_build_reattach_opens(a: HostOutcomeUnknown { detail: "the request leg overran" })
+    && !gunbc.compute.remote_build.remote_build_reattach_opens(a: answer)
+    && gunbc.compute.remote_build.remote_build_reattach_opens(a: gunbc.compute.remote_build.HostOutcomeUnknown { detail: "the request leg overran" })
 }
 
 test fn an_unreadable_host_clock_is_a_cannot_serve_answer_not_a_wait_refusal() -> Bool {
-  let bytes = match remote_build_clock_unreadable_refusal(detail: "clock: realtime clock unavailable") {
-    CliWirePrintable { bytes: b, exit: _ } => b
+  let bytes = match gunbc.compute.remote_build_serve.remote_build_clock_unreadable_refusal(detail: "clock: realtime clock unavailable") {
+    gunbc.cli_wire.CliWirePrintable { bytes: b, exit: _ } => b
     _ => ""
   }
   let honest_cause = bytes.contains("cannot read its clock") && !bytes.contains("waited past") && !bytes.contains("retry_after")
-  let answer = remote_build_answer_from_exit(exit_code: remote_build_serve_exit_code(e: ServeHostCannotServe), stdout: bytes, stderr: "")
+  let answer = gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeHostCannotServe), stdout: bytes, stderr: "")
   match answer {
-    HostCannotServe { detail: _ } => honest_cause && remote_build_answer_moves_on(a: answer)
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => honest_cause && gunbc.compute.remote_build.remote_build_answer_moves_on(a: answer)
     _ => false
   }
 }
 
 test fn a_wait_bound_refusal_is_capacity_limited_and_retry_allowed() -> Bool {
-  let wall = RemoteBuildWall { ceiling: second(count: 900), accepted_at: 1000 }
-  let bytes = match remote_build_wait_bound_refusal(wall: wall) {
-    CliWirePrintable { bytes: b, exit: _ } => b
+  let wall = gunbc.compute.remote_build_wire.RemoteBuildWall { ceiling: std.measure.second(count: 900), accepted_at: 1000 }
+  let bytes = match gunbc.compute.remote_build_serve.remote_build_wait_bound_refusal(wall: wall) {
+    gunbc.cli_wire.CliWirePrintable { bytes: b, exit: _ } => b
     _ => ""
   }
-  let answer = remote_build_answer_from_exit(exit_code: remote_build_serve_exit_code(e: ServeHostFull), stdout: bytes, stderr: "")
+  let answer = gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeHostFull), stdout: bytes, stderr: "")
   match answer {
-    HostCapacityFull { detail: _, retry: RetryHintDelay { delay: d } } =>
-      second_count(s: d) == second_count(s: remote_build_capacity_retry_floor)
-        && remote_build_answer_moves_on(a: answer)
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: std.retry_law.RetryHintDelay { delay: d } } =>
+      std.measure.second_count(s: d) == std.measure.second_count(s: gunbc.compute.remote_build_wire.remote_build_capacity_retry_floor)
+        && gunbc.compute.remote_build.remote_build_answer_moves_on(a: answer)
     _ => false
   }
 }
 
-fn leased_properties_at(work_deadline: EpochSecs, now: EpochSecs) -> List<SystemdRunProperty> {
-  match compute_unit_lease_bound_at(work_deadline: work_deadline, now: now) {
-    Absent => []
-    Present { value: b } => match compute_unit_lease_properties(bound: b) {
-      ComputeUnitLeasePropertiesRendered { properties, setenv: _ } => properties
-      ComputeUnitLeasePropertiesRefused { cause: _ } => []
+fn leased_properties_at(work_deadline: std.types.EpochSecs, now: std.types.EpochSecs) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
+  match gunbc.compute.unit_bounds.compute_unit_lease_bound_at(work_deadline: work_deadline, now: now) {
+    std.optional.Absent => []
+    std.optional.Present { value: b } => match gunbc.compute.unit_bounds.compute_unit_lease_properties(bound: b) {
+      gunbc.compute.unit_bounds.ComputeUnitLeasePropertiesRendered { properties, setenv: _ } => properties
+      gunbc.compute.unit_bounds.ComputeUnitLeasePropertiesRefused { cause: _ } => []
     }
   }
 }
 
 test fn the_granted_unit_carries_its_lease_as_its_run_bound() -> Bool {
   let bounded = leased_properties_at(work_deadline: 5900, now: 5000)
-  let unbounded = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: Absent)
-  bounded |> any(p => match p { NamedUnitSetting { property: RuntimeMaxSecProperty, value: v } => v == "900"  _ => false })
-    && !(unbounded |> any(p => match p { NamedUnitSetting { property: RuntimeMaxSecProperty, value: _ } => true  _ => false }))
+  let unbounded = gunbc.compute.unit_bounds.compute_grant_unit_properties(granted: std.measure.kibibyte(count: 1024), working_directory: "/tmp", process_bounds: std.optional.Absent)
+  bounded |> any(p => match p { extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.RuntimeMaxSecProperty, value: v } => v == "900"  _ => false })
+    && !(unbounded |> any(p => match p { extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.RuntimeMaxSecProperty, value: _ } => true  _ => false }))
 }
 
 test fn the_run_bound_is_on_the_granted_unit_not_the_answer_printer() -> Bool {
-  match remote_build_candidates() |> first {
-    Present { value: c } =>
-      let words = join(map(remote_build_forced_command_words(candidate: c, times: w_times), w => w as String), " ")
+  match gunbc.compute.remote_build.remote_build_candidates() |> first {
+    std.optional.Present { value: c } =>
+      let words = join(map(gunbc.compute.remote_build_serve.remote_build_forced_command_words(candidate: c, times: w_times), w => w as String), " ")
       !words.contains("RuntimeMaxSec")
         && (leased_properties_at(work_deadline: 5900, now: 5000)
-            |> any(p => match p { NamedUnitSetting { property: RuntimeMaxSecProperty, value: _ } => true  _ => false }))
-    Absent => false
+            |> any(p => match p { extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.RuntimeMaxSecProperty, value: _ } => true  _ => false }))
+    std.optional.Absent => false
   }
 }

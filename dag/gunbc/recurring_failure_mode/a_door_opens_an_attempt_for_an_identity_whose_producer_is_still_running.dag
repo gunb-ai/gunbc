@@ -1,0 +1,34 @@
+module gunbc.recurring_failure_mode.a_door_opens_an_attempt_for_an_identity_whose_producer_is_still_running
+
+
+data a_door_opens_an_attempt_for_an_identity_whose_producer_is_still_running: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_door_opens_an_attempt_for_an_identity_whose_producer_is_still_running" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+      trigger_capability: "an attempt opener whose capacity reservation and unit launch take the identity's ComputeProducerHold as an argument, SUFFICIENT FOR no production path under gunbc.compute to launch a unit for an identity without holding that identity's producer lease. A lease taken by each door separately is not sufficient: a door that skips it still type-checks.",
+    },
+  },
+
+  receipts: [
+    "**a door opens a second attempt for an identity whose first attempt is still producing** (INVALID STATE: two units produce one computation identity at once on one host. HARM: the second build repeats the first's work, holds a second build seat for the same answer, and the client that sent it learns nothing about the first. No answer is wrong, because both store under the same key; the cost is the duplicated work of DESIGN section 2, and a waiting client cannot read back the first attempt without paying for the second.)",
+    "INSTANCE, found by reading the source at efead1d9084 after a srv1 lane reported on gunbc#18219 that an open remote request (attach tree 634589320132, reattach window spent with 0 re-sends) could not be read back without sending a second build. gunbc.compute.restricted_compile_serve restricted_compile_seated opened each attempt through restricted_compile_attempt, which appends one generation to the identity's consumption slot and reserves a seat whatever the slot's head says, and restricted_compile_transfer_unit names the unit by that generation, so a second request for the same identity got a fresh unit name and ran beside the first whenever a seat was free. The client's re-send (gunbc.compute.remote_build_client remote_build_reattach_loop through remote_build_try_host) sends the whole request again, and a re-run of the same command does the same, so both reached that path. gunbc.compute.work_provider_local compute_provide_produce already refused this state with ProducerInFlight through gunbc.compute.compute_producer_lease; the restricted door never took that lease.",
+    "REPAIR: restricted_compile_seated takes the identity's producer lease (compute_producer_lease_acquire, term equal to the reservation's restricted_compile_transfer_seconds) before it opens an attempt. An occupied lease answers ServeWorkInFlight, which the client reads as HostWorkInFlight and keeps re-attaching to; the lease is released when the build is confirmed over, and kept to its term with the reservation when it is not.",
+    "DISTINGUISHING FACTS: [[a_reading_taken_before_a_build_keys_the_result_stored_after_it]] is about which key a result is stored under; here the key is right and the work is done twice. An absorbing fallback widens an answer; this narrows nothing, it repeats the production. The race left open by the repair is narrower: a producer that stores and releases between a request's store lookup and its lease acquire lets that request build once more.",
+    "RECOGNITION RULE: for every path that launches a unit for a computation identity, find the hold that excludes a second producer of that identity. If the path can reach a launch without it, the path is this class. A control has a second request for an identity whose producer lease is held; it is red if that request is admitted to build.",
+    "RUNG FOUND AT: mitigatable, since nothing wrong is served and the duplicate is bounded by seats. CURRENT: mitigatable; the lease is a runtime exclusion that each opener must remember to take, and test.claim.compute.restricted_compile_in_flight_witness covers the door's decision, not the call. CEILING: structurally guaranteed once an opener cannot be written without the hold.",
+    "CONSUMPTION: the derived gunbc.recurring_failure_mode.roster recurring_failure_mode_roster includes this record.",
+  ],
+
+  evidence: [
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_seated"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_producer"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_attempt"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.compute_producer_lease", decl_name: "compute_producer_lease_acquire"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_reattach_loop"),
+  ],
+}

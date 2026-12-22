@@ -1,66 +1,52 @@
 module test.claim.cpu_l2_l3_cache_geometry_witness
 
-import extdeps.cpu.ampere {
-  altra_max_m12830_catalog,
-  altra_q6430_catalog,
-  ampere_altra_classic_l3_cache_geometry,
-  ampere_altra_classic_rev_a1_datasheet_authority,
-  ampere_altra_l2_cache_citations,
-  ampere_altra_l2_cache_geometry,
-  ampere_altra_max_l3_cache_geometry,
-  ampere_altra_max_rev_a1_datasheet_authority,
-}
-import std.nat { Nat }
-import std.measure { byte_size_count }
-import std.algebra { length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data ampere_altra_l2_mebibytes_per_core: Nat = 1
-data ampere_altra_l2_line_bytes: Nat = 64
-data ampere_altra_max_l3_mebibytes: Nat = 16
-data ampere_altra_classic_l3_mebibytes: Nat = 32
-data ampere_altra_l3_line_bytes: Nat = 64
+data ampere_altra_l2_mebibytes_per_core: std.nat.Nat = 1
+data ampere_altra_l2_line_bytes: std.nat.Nat = 64
+data ampere_altra_max_l3_mebibytes: std.nat.Nat = 16
+data ampere_altra_classic_l3_mebibytes: std.nat.Nat = 32
+data ampere_altra_l3_line_bytes: std.nat.Nat = 64
 
 test fn w_ampere_l2_geometry_matches_datasheet() -> Bool {
-  let g = ampere_altra_l2_cache_geometry
-  byte_size_count(b: g.capacity_per_core) == ampere_altra_l2_mebibytes_per_core * 1024 * 1024
-    && byte_size_count(b: g.line_size) == ampere_altra_l2_line_bytes
+  let g = extdeps.cpu.ampere.ampere_altra_l2_cache_geometry
+  std.measure.byte_size_count(b: g.capacity_per_core) == ampere_altra_l2_mebibytes_per_core * 1024 * 1024
+    && std.measure.byte_size_count(b: g.line_size) == ampere_altra_l2_line_bytes
 }
 
 test fn w_ampere_catalog_rows_share_cited_l2_geometry() -> Bool {
-  altra_max_m12830_catalog.l2_cache == ampere_altra_l2_cache_geometry
-    && altra_q6430_catalog.l2_cache == ampere_altra_l2_cache_geometry
+  extdeps.cpu.ampere.altra_max_m12830_catalog.l2_cache == extdeps.cpu.ampere.ampere_altra_l2_cache_geometry
+    && extdeps.cpu.ampere.altra_q6430_catalog.l2_cache == extdeps.cpu.ampere.ampere_altra_l2_cache_geometry
 }
 
 test fn w_ampere_l2_citations_cover_all_fields() -> Bool {
-  let citations = ampere_altra_l2_cache_citations
-  length(xs: citations) == 2
+  let citations = extdeps.cpu.ampere.ampere_altra_l2_cache_citations
+  std.algebra.length(xs: citations) == 2
     && match citations.first() {
-         Present { value: e } => e.authority == ampere_altra_max_rev_a1_datasheet_authority
+         Present { value: e } => e.authority == extdeps.cpu.ampere.ampere_altra_max_rev_a1_datasheet_authority
          Absent => false
        }
 }
 
 test fn w_ampere_l3_geometry_diverges_by_sku() -> Bool {
-  byte_size_count(b: altra_max_m12830_catalog.l3_cache.capacity) == ampere_altra_max_l3_mebibytes * 1024 * 1024
-    && byte_size_count(b: altra_q6430_catalog.l3_cache.capacity) == ampere_altra_classic_l3_mebibytes * 1024 * 1024
-    && byte_size_count(b: altra_max_m12830_catalog.l3_cache.line_size) == ampere_altra_l3_line_bytes
-    && byte_size_count(b: altra_q6430_catalog.l3_cache.line_size) == ampere_altra_l3_line_bytes
-    && altra_max_m12830_catalog.l3_cache == ampere_altra_max_l3_cache_geometry
-    && altra_q6430_catalog.l3_cache == ampere_altra_classic_l3_cache_geometry
+  std.measure.byte_size_count(b: extdeps.cpu.ampere.altra_max_m12830_catalog.l3_cache.capacity) == ampere_altra_max_l3_mebibytes * 1024 * 1024
+    && std.measure.byte_size_count(b: extdeps.cpu.ampere.altra_q6430_catalog.l3_cache.capacity) == ampere_altra_classic_l3_mebibytes * 1024 * 1024
+    && std.measure.byte_size_count(b: extdeps.cpu.ampere.altra_max_m12830_catalog.l3_cache.line_size) == ampere_altra_l3_line_bytes
+    && std.measure.byte_size_count(b: extdeps.cpu.ampere.altra_q6430_catalog.l3_cache.line_size) == ampere_altra_l3_line_bytes
+    && extdeps.cpu.ampere.altra_max_m12830_catalog.l3_cache == extdeps.cpu.ampere.ampere_altra_max_l3_cache_geometry
+    && extdeps.cpu.ampere.altra_q6430_catalog.l3_cache == extdeps.cpu.ampere.ampere_altra_classic_l3_cache_geometry
 }
 
 test fn w_ampere_l3_citations_diverge_by_family_datasheet() -> Bool {
-  length(xs: altra_max_m12830_catalog.l3_cache_citations) == 2
-    && length(xs: altra_q6430_catalog.l3_cache_citations) == 2
-    && match altra_max_m12830_catalog.l3_cache_citations.first() {
-         Present { value: e } => e.authority == ampere_altra_max_rev_a1_datasheet_authority
+  std.algebra.length(xs: extdeps.cpu.ampere.altra_max_m12830_catalog.l3_cache_citations) == 2
+    && std.algebra.length(xs: extdeps.cpu.ampere.altra_q6430_catalog.l3_cache_citations) == 2
+    && match extdeps.cpu.ampere.altra_max_m12830_catalog.l3_cache_citations.first() {
+         Present { value: e } => e.authority == extdeps.cpu.ampere.ampere_altra_max_rev_a1_datasheet_authority
          Absent => false
        }
-    && match altra_q6430_catalog.l3_cache_citations.first() {
-         Present { value: e } => e.authority == ampere_altra_classic_rev_a1_datasheet_authority
+    && match extdeps.cpu.ampere.altra_q6430_catalog.l3_cache_citations.first() {
+         Present { value: e } => e.authority == extdeps.cpu.ampere.ampere_altra_classic_rev_a1_datasheet_authority
          Absent => false
        }
 }

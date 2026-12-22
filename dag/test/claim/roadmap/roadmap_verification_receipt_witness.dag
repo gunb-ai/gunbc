@@ -1,84 +1,31 @@
 module test.claim.roadmap.roadmap_verification_receipt_witness
 
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptVerificationReceipt, attempt_state_text }
-import std.types { Bool, String, NonEmptyStr, FilePath, CommitSha }
-import std.optional { Present }
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_of_value,
-  content_hash_atom,
-}
-import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity, RoadmapNodeId }
-import gunbc.roadmap.roadmap_execution_contract {
-  GunbcClaimValidation,
-  ModeledValidationCommand,
-}
-import gunbc.roadmap.roadmap_validation_oracle {
-  ValidationPassed,
-  ValidationRefused,
-  ValidationChangeWindowRefused,
-  validation_refusal_cause_key,
-  validation_refusal_cause_detail,
-  ChangeWindowPersistenceRefused,
-  LegacyAttemptPassed,
-}
-import gunbc.roadmap.roadmap_verification_receipt {
-  VerificationSubject,
-  ValidationExecution,
-  VerificationReceipt,
-  VerificationSubjectMatches,
-  VerificationSubjectDiffers,
-  ExactHeadVerificationReceipt,
-  LegacyAttemptValidationReceipt,
-  VerificationEvidenceForSubject,
-  VerificationEvidenceForAnotherSubject,
-  VerificationEvidenceLegacyAttemptLevel,
-  verification_subject_match,
-  verification_evidence_for,
-  verification_evidence_moves_lamp,
-  verification_receipt_json,
-  verification_receipt_decode,
-  VerificationReceiptDecoded,
-  VerificationReceiptUndecodable,
-  verification_receipt_schema,
-  SharedComputationCitation, ComputationAttached, ComputationComputed,
-  legacy_attempt_record_key,
-  ExecutedPopulation,
-  ExecutedRan,
-  ExecutedNothingRan,
-  ExecutedPopulationUnreadable,
-  executed_ran_executions,
-}
-import gunbc.git_diff_change_window {
-  git_diff_window_absent_identity,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { srv2_lab_dashboard_instance }
 
 
-fn subject_at(head: CommitSha) -> VerificationSubject {
-  VerificationSubject {
-    node_identity: "node-identity-019" as NonEmptyStr as RoadmapNodeIdentity,
-    criteria_digest: content_hash_atom(value: "criteria-v3"),
+fn subject_at(head: std.types.CommitSha) -> gunbc.roadmap.roadmap_verification_receipt.VerificationSubject {
+  gunbc.roadmap.roadmap_verification_receipt.VerificationSubject {
+    node_identity: "node-identity-019" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+    criteria_digest: std.content_hash.content_hash_atom(value: "criteria-v3"),
     attempt_key: "feedfacefeedface",
-    branch: "dispatch/exact-head-afeedfacefeedface" as NonEmptyStr,
+    branch: "dispatch/exact-head-afeedfacefeedface" as std.types.NonEmptyStr,
     head_sha: head,
-    change_window_identity: git_diff_window_absent_identity(),
+    change_window_identity: gunbc.git_diff_change_window.git_diff_window_absent_identity(),
   }
 }
 
-fn exact_head_receipt(head: CommitSha) -> VerificationReceipt {
-  VerificationReceipt {
+fn exact_head_receipt(head: std.types.CommitSha) -> gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
+  gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
     subject: subject_at(head: head),
-    oracle_identity: content_hash_of_value(value: "pinned-oracle"),
-    executed: ExecutedRan { ran: [
-      ValidationExecution {
-        validation: GunbcClaimValidation {
-          entry: "dag/test/claim/exact_head_test.dag" as FilePath,
-          function: "exact_head_holds" as NonEmptyStr,
+    oracle_identity: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+    executed: gunbc.roadmap.roadmap_verification_receipt.ExecutedRan { ran: [
+      gunbc.roadmap.roadmap_verification_receipt.ValidationExecution {
+        validation: gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+          entry: "dag/test/claim/exact_head_test.dag" as std.types.FilePath,
+          function: "exact_head_holds" as std.types.NonEmptyStr,
         },
-        command: ModeledValidationCommand {
-          label: "gunbc-claim" as NonEmptyStr,
-          program: "/opt/gunbc/bin/gunbc" as FilePath,
+        command: gunbc.roadmap.roadmap_execution_contract.ModeledValidationCommand {
+          label: "gunbc-claim" as std.types.NonEmptyStr,
+          program: "/opt/gunbc/bin/gunbc" as std.types.FilePath,
           args: [
             "test", "--source-root", "dag", "--source-root", "src/v2",
             "//test/claim/exact_head_test:exact_head_holds",
@@ -90,68 +37,68 @@ fn exact_head_receipt(head: CommitSha) -> VerificationReceipt {
         computation: none,
       },
     ] },
-    verdict: ValidationPassed {
+    verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
       command: "/opt/gunbc/bin/gunbc test",
-      oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+      oracle_identity: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
     },
   }
 }
 
-data head_a: CommitSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha
-data head_b: CommitSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as CommitSha
+data head_a: std.types.CommitSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.types.CommitSha
+data head_b: std.types.CommitSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as std.types.CommitSha
 
 test fn complete_exact_head_receipt_constructs_and_matches() -> Bool {
   let expected = subject_at(head: head_a)
   let receipt = exact_head_receipt(head: head_a)
-  match verification_evidence_for(
+  match gunbc.roadmap.roadmap_verification_receipt.verification_evidence_for(
     expected: expected,
-    source: ExactHeadVerificationReceipt { receipt: receipt },
+    source: (gunbc.roadmap.roadmap_verification_receipt.ExactHeadVerificationReceipt { receipt: receipt }),
   ) {
-    VerificationEvidenceForSubject { receipt: found } =>
-      count(executed_ran_executions(population: found.executed)) == 1
-        && match executed_ran_executions(population: found.executed).first() { Present { value: e } => (match e.command.args.first() { Present { value: a } => (a as String) == "test"  _ => false })  _ => false }
-        && verification_evidence_moves_lamp(
-          evidence: VerificationEvidenceForSubject { receipt: found },
+    gunbc.roadmap.roadmap_verification_receipt.VerificationEvidenceForSubject { receipt: found } =>
+      count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: found.executed)) == 1
+        && match gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: found.executed).first() { std.optional.Present { value: e } => (match e.command.args.first() { std.optional.Present { value: a } => (a as String) == "test"  _ => false })  _ => false }
+        && gunbc.roadmap.roadmap_verification_receipt.verification_evidence_moves_lamp(
+          evidence: gunbc.roadmap.roadmap_verification_receipt.VerificationEvidenceForSubject { receipt: found },
         )
     _ => false
   }
 }
 
 test fn passed_receipt_for_old_head_refuses_to_move_new_head_lamp() -> Bool {
-  let evidence = verification_evidence_for(
+  let evidence = gunbc.roadmap.roadmap_verification_receipt.verification_evidence_for(
     expected: subject_at(head: head_b),
-    source: ExactHeadVerificationReceipt {
+    source: gunbc.roadmap.roadmap_verification_receipt.ExactHeadVerificationReceipt {
       receipt: exact_head_receipt(head: head_a),
     },
   )
   match evidence {
-    VerificationEvidenceForAnotherSubject { field, expected, found } =>
+    gunbc.roadmap.roadmap_verification_receipt.VerificationEvidenceForAnotherSubject { field, expected, found } =>
       (field as String) == "head_sha"
         && expected == (head_b as String)
         && found == (head_a as String)
-        && !verification_evidence_moves_lamp(evidence: evidence)
+        && !gunbc.roadmap.roadmap_verification_receipt.verification_evidence_moves_lamp(evidence: evidence)
     _ => false
   }
 }
 
 test fn attempt_level_pass_is_typed_legacy_and_never_evidence() -> Bool {
-  let evidence = verification_evidence_for(
+  let evidence = gunbc.roadmap.roadmap_verification_receipt.verification_evidence_for(
     expected: subject_at(head: head_a),
-    source: LegacyAttemptValidationReceipt { record: LegacyAttemptPassed },
+    source: gunbc.roadmap.roadmap_verification_receipt.LegacyAttemptValidationReceipt { record: gunbc.roadmap.roadmap_validation_oracle.LegacyAttemptPassed },
   )
   match evidence {
-    VerificationEvidenceLegacyAttemptLevel { record } =>
-      legacy_attempt_record_key(record: record) == "passed"
-        && !verification_evidence_moves_lamp(evidence: evidence)
+    gunbc.roadmap.roadmap_verification_receipt.VerificationEvidenceLegacyAttemptLevel { record } =>
+      gunbc.roadmap.roadmap_validation_oracle.legacy_attempt_record_key(record: record) == "passed"
+        && !gunbc.roadmap.roadmap_verification_receipt.verification_evidence_moves_lamp(evidence: evidence)
     _ => false
   }
 }
 
 test fn one_attempt_addresses_multiple_heads_without_overwrite() -> Bool {
-  let instance = srv2_lab_dashboard_instance()
-  let absent_identity = git_diff_window_absent_identity().digest as String
-  let path_a = attempt_state_text(instance: instance, node_id: "exact-head-node" as NonEmptyStr as RoadmapNodeId, attempt_key: "feedfacefeedface", member: AttemptVerificationReceipt { head_sha: head_a as String, window_identity_hex: absent_identity })
-  let path_b = attempt_state_text(instance: instance, node_id: "exact-head-node" as NonEmptyStr as RoadmapNodeId, attempt_key: "feedfacefeedface", member: AttemptVerificationReceipt { head_sha: head_b as String, window_identity_hex: absent_identity })
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()
+  let absent_identity = gunbc.git_diff_change_window.git_diff_window_absent_identity().digest as String
+  let path_a = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_text(instance: instance, node_id: "exact-head-node" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: "feedfacefeedface", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptVerificationReceipt { head_sha: head_a as String, window_identity_hex: absent_identity })
+  let path_b = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_text(instance: instance, node_id: "exact-head-node" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: "feedfacefeedface", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptVerificationReceipt { head_sha: head_b as String, window_identity_hex: absent_identity })
   path_a != path_b
     && string_contains(
       s: path_a,
@@ -165,86 +112,86 @@ test fn one_attempt_addresses_multiple_heads_without_overwrite() -> Bool {
 
 test fn exact_head_receipt_round_trips_through_json_codec() -> Bool {
   let receipt = exact_head_receipt(head: head_a)
-  let wire = verification_receipt_json(receipt: receipt)
-  match verification_receipt_decode(receipt: wire) {
-    VerificationReceiptDecoded { receipt: decoded } =>
-      match verification_subject_match(expected: receipt.subject, found: decoded.subject) {
-        VerificationSubjectMatches =>
-          count(executed_ran_executions(population: decoded.executed))
-            == count(executed_ran_executions(population: receipt.executed))
-            && verification_evidence_moves_lamp(
-              evidence: VerificationEvidenceForSubject { receipt: decoded },
+  let wire = gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(receipt: receipt)
+  match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_decode(receipt: wire) {
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptDecoded { receipt: decoded } =>
+      match gunbc.roadmap.roadmap_verification_receipt.verification_subject_match(expected: receipt.subject, found: decoded.subject) {
+        gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectMatches =>
+          count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: decoded.executed))
+            == count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: receipt.executed))
+            && gunbc.roadmap.roadmap_verification_receipt.verification_evidence_moves_lamp(
+              evidence: gunbc.roadmap.roadmap_verification_receipt.VerificationEvidenceForSubject { receipt: decoded },
             )
-        VerificationSubjectDiffers { field: _, expected: _, found: _ } => false
+        gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectDiffers { field: _, expected: _, found: _ } => false
       }
-    VerificationReceiptUndecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUndecodable { reason: _ } => false
   }
 }
 
 test fn change_window_refused_verdict_round_trips_through_json_codec() -> Bool {
-  let written = ValidationChangeWindowRefused {
-    cause: ChangeWindowPersistenceRefused {
+  let written = gunbc.roadmap.roadmap_validation_oracle.ValidationChangeWindowRefused {
+    cause: gunbc.git_diff_change_window.ChangeWindowPersistenceRefused {
       path: "/tmp/attempt/verification/window.json",
       cause: "merge-base observation failed (exit 128): fatal: Not a valid object name",
     },
   }
-  let receipt = VerificationReceipt {
+  let receipt = gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
     subject: subject_at(head: head_a),
-    oracle_identity: content_hash_of_value(value: "pinned-oracle"),
-    executed: ExecutedNothingRan {
+    oracle_identity: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+    executed: gunbc.roadmap.roadmap_verification_receipt.ExecutedNothingRan {
       established_by: "the fixture submitted no command: the affected-set diff window was refused before any validation was run",
     },
-    verdict: ValidationRefused { cause: written },
+    verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: written },
   }
-  let wire = verification_receipt_json(receipt: receipt)
-  match verification_receipt_decode(receipt: wire) {
-    VerificationReceiptDecoded { receipt: decoded } =>
+  let wire = gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(receipt: receipt)
+  match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_decode(receipt: wire) {
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptDecoded { receipt: decoded } =>
       match decoded.verdict {
-        ValidationRefused { cause } =>
-          validation_refusal_cause_key(cause: cause) == "change-window-refused"
+        gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause } =>
+          gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_key(cause: cause) == "change-window-refused"
             && (match cause {
-              ValidationChangeWindowRefused {
-                cause: ChangeWindowPersistenceRefused { path, cause: inner },
+              gunbc.roadmap.roadmap_validation_oracle.ValidationChangeWindowRefused {
+                cause: gunbc.git_diff_change_window.ChangeWindowPersistenceRefused { path, cause: inner },
               } =>
                 path == "/tmp/attempt/verification/window.json"
                   && inner == "merge-base observation failed (exit 128): fatal: Not a valid object name"
               _ => false
             })
-            && (validation_refusal_cause_detail(cause: cause)
-              == validation_refusal_cause_detail(cause: written))
+            && (gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_detail(cause: cause)
+              == gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_detail(cause: written))
         _ => false
       }
-    VerificationReceiptUndecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUndecodable { reason: _ } => false
   }
 }
 
 test fn verification_receipt_schema_is_v3_and_a_v2_document_does_not_parse() -> Bool {
   let receipt = exact_head_receipt(head: head_a)
-  let wire = verification_receipt_json(receipt: receipt)
-  (verification_receipt_schema as String) == "roadmap-verification-receipt/v3"
+  let wire = gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(receipt: receipt)
+  (gunbc.roadmap.roadmap_verification_receipt.verification_receipt_schema as String) == "roadmap-verification-receipt/v3"
     && string_contains(s: wire, pattern: "\"executed\"")
     && string_contains(s: wire, pattern: "\"state\": \"ran\"")
-    && (match verification_receipt_decode(receipt: wire.replace(
+    && (match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_decode(receipt: wire.replace(
       from: "\"schema\": \"roadmap-verification-receipt/v3\"",
       to: "\"schema\": \"roadmap-verification-receipt/v2\"",
     )) {
-      VerificationReceiptDecoded { receipt: _ } => false
-      VerificationReceiptUndecodable { reason: _ } => true
+      gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptDecoded { receipt: _ } => false
+      gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUndecodable { reason: _ } => true
     })
 }
 
-fn cited_receipt(head: CommitSha) -> VerificationReceipt {
+fn cited_receipt(head: std.types.CommitSha) -> gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
   let base = exact_head_receipt(head: head)
-  VerificationReceipt {
+  gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
     subject: base.subject,
     oracle_identity: base.oracle_identity,
-    executed: ExecutedRan { ran: map(executed_ran_executions(population: base.executed), e => ValidationExecution {
+    executed: gunbc.roadmap.roadmap_verification_receipt.ExecutedRan { ran: map(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: base.executed), e => gunbc.roadmap.roadmap_verification_receipt.ValidationExecution {
       validation: e.validation, command: e.command, exit_code: e.exit_code, stdout: e.stdout, stderr: e.stderr,
-      computation: Present { value: SharedComputationCitation {
-        request_key: "0123456789abcdef" as NonEmptyStr,
+      computation: std.optional.Present { value: gunbc.roadmap.roadmap_verification_receipt.SharedComputationCitation {
+        request_key: "0123456789abcdef" as std.types.NonEmptyStr,
         outcome_identity: "0123456789abcdef",
-        subject_tree: "1111111111111111111111111111111111111111" as NonEmptyStr,
-        origin: ComputationAttached,
+        subject_tree: "1111111111111111111111111111111111111111" as std.types.NonEmptyStr,
+        origin: gunbc.roadmap.roadmap_verification_receipt.ComputationAttached,
       } },
     }) },
     verdict: base.verdict,
@@ -252,24 +199,24 @@ fn cited_receipt(head: CommitSha) -> VerificationReceipt {
 }
 
 test fn a_compute_citation_round_trips_and_a_broken_one_makes_the_receipt_unreadable() -> Bool {
-  let wire = verification_receipt_json(receipt: cited_receipt(head: head_a))
-  let round_trips = match verification_receipt_decode(receipt: wire) {
-    VerificationReceiptDecoded { receipt: decoded } =>
-      all(executed_ran_executions(population: decoded.executed), e => match e.computation {
-        Present { value: c } => (c.request_key as String) == "0123456789abcdef" && (c.subject_tree as String) == "1111111111111111111111111111111111111111"
-          && (match c.origin { ComputationAttached => true  ComputationComputed => false })
+  let wire = gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(receipt: cited_receipt(head: head_a))
+  let round_trips = match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_decode(receipt: wire) {
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptDecoded { receipt: decoded } =>
+      all(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: decoded.executed), e => match e.computation {
+        std.optional.Present { value: c } => (c.request_key as String) == "0123456789abcdef" && (c.subject_tree as String) == "1111111111111111111111111111111111111111"
+          && (match c.origin { gunbc.roadmap.roadmap_verification_receipt.ComputationAttached => true  gunbc.roadmap.roadmap_verification_receipt.ComputationComputed => false })
         Absent => false
-      }) && count(executed_ran_executions(population: decoded.executed)) > 0
-    VerificationReceiptUndecodable { reason: _ } => false
+      }) && count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: decoded.executed)) > 0
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUndecodable { reason: _ } => false
   }
   let broken = wire.replace(from: "\"origin\": \"attached\"", to: "\"origin\": \"borrowed\"")
-  let refuses_broken = match verification_receipt_decode(receipt: broken) {
-    VerificationReceiptDecoded { receipt: _ } => false
-    VerificationReceiptUndecodable { reason: _ } => true
+  let refuses_broken = match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_decode(receipt: broken) {
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptDecoded { receipt: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUndecodable { reason: _ } => true
   }
-  let uncited = match verification_receipt_decode(receipt: verification_receipt_json(receipt: exact_head_receipt(head: head_a))) {
-    VerificationReceiptDecoded { receipt: decoded } => all(executed_ran_executions(population: decoded.executed), e => match e.computation { Present { value: _ } => false  Absent => true })
-    VerificationReceiptUndecodable { reason: _ } => false
+  let uncited = match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_decode(receipt: gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(receipt: exact_head_receipt(head: head_a))) {
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptDecoded { receipt: decoded } => all(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: decoded.executed), e => match e.computation { std.optional.Present { value: _ } => false  Absent => true })
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUndecodable { reason: _ } => false
   }
   round_trips && broken != wire && refuses_broken && uncited
 }

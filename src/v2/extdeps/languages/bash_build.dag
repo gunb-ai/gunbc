@@ -1,133 +1,127 @@
 module v2.extdeps.languages.bash_build
-import std.optional { Absent, Optional, Present }
-import std.types { Char, List }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { list_head, list_at_optional }
-import v2.std.text { CharAbsent, CharFound, string_all_chars_in, string_any_char_in, string_contains_char, string_head, string_is_empty }
-import v2.std.node { Atom, Conj, Edge, Node, Positional, Symbol, TypeNode, NotADeclaration }
 
 
 
-fn bash_build_word_kinded(kind: Symbol, value: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_word_kinded(kind: v2.std.node.Symbol, value: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: kind } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: kind } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: value } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: value } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_word_lit(text: String) -> Node {
+fn bash_build_word_lit(text: String) -> v2.std.node.Node {
   bash_build_word_kinded(kind: ^bash_fold_word_kind_lit, value: text)
 }
 
-fn bash_build_word_var(name: String) -> Node {
+fn bash_build_word_var(name: String) -> v2.std.node.Node {
   match bash_build_word_var_bare(name: name) {
-    Present { value: bare } =>
+    std.optional.Present { value: bare } =>
       match bash_build_word_double_quoted(parts: [bare]) {
-        Present { value: n } => n
-        Absent => bash_build_word_kinded(kind: ^bash_build_refused_double_quoted, value: name)
+        std.optional.Present { value: n } => n
+        std.optional.Absent => bash_build_word_kinded(kind: ^bash_build_refused_double_quoted, value: name)
       }
-    Absent => bash_build_word_kinded(kind: ^bash_build_refused_var_name, value: name)
+    std.optional.Absent => bash_build_word_kinded(kind: ^bash_build_refused_var_name, value: name)
   }
 }
 
-fn bash_build_word_compound(kind: Symbol, payload: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_word_compound(kind: v2.std.node.Symbol, payload: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: kind } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: kind } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: payload, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: payload, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_word_concat(parts: Node) -> Node {
+fn bash_build_word_concat(parts: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_word_compound(kind: ^bash_fold_word_kind_concat, payload: parts)
 }
 
-fn bash_build_word_cmdsubst(body: Node) -> Node {
+fn bash_build_word_cmdsubst(body: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_word_compound(kind: ^bash_fold_word_kind_cmdsubst, payload: body)
 }
 
-fn bash_build_stmt_tag(binding: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: binding } },
+fn bash_build_stmt_tag(binding: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: binding } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_command_words_single(word: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_command_words_single(word: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: word, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: word, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_command_words_pair(left: Node, right: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_command_words_pair(left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: left, declaration: NotADeclaration },
-      Edge { label: Positional, target: right, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: left, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: right, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_command(words: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_command(words: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_command),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: words, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: words, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 fn bash_build_command_words_from_lits_suffix(
-  lits: List<String>,
-  accumulated: Node,
+  lits: std.types.List<String>,
+  accumulated: v2.std.node.Node,
   index: Int
-) -> Node {
-  match list_at_optional(xs: lits, index: index) {
-    Present { value: lit } =>
+) -> v2.std.node.Node {
+  match std.algebra.list_at_optional(xs: lits, index: index) {
+    std.optional.Present { value: lit } =>
       bash_build_command_words_from_lits_suffix(
         lits: lits,
         accumulated: bash_build_command_words_pair(
@@ -136,13 +130,13 @@ fn bash_build_command_words_from_lits_suffix(
         ),
         index: index + 1
       )
-    Absent => accumulated
+    std.optional.Absent => accumulated
   }
 }
 
-fn bash_build_command_from_lits(lits: List<String>) -> Node {
-  match list_head(xs: lits) {
-    Present { value: first } =>
+fn bash_build_command_from_lits(lits: std.types.List<String>) -> v2.std.node.Node {
+  match std.algebra.list_head(xs: lits) {
+    std.optional.Present { value: first } =>
       bash_build_command(
         words: bash_build_command_words_from_lits_suffix(
           lits: lits,
@@ -150,14 +144,14 @@ fn bash_build_command_from_lits(lits: List<String>) -> Node {
           index: 1
         )
       )
-    Absent =>
+    std.optional.Absent =>
       bash_build_command(
         words: bash_build_command_words_single(word: bash_build_word_lit(text: ""))
       )
   }
 }
 
-fn bash_build_command_lit_var(lit: String, var_name: String) -> Node {
+fn bash_build_command_lit_var(lit: String, var_name: String) -> v2.std.node.Node {
   bash_build_command(
     words: bash_build_command_words_pair(
       left: bash_build_command_words_single(word: bash_build_word_lit(text: lit)),
@@ -166,92 +160,92 @@ fn bash_build_command_lit_var(lit: String, var_name: String) -> Node {
   )
 }
 
-fn bash_build_exit(code: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_exit(code: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_exit),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: code } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: code } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_assign(name: String, value: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_assign(name: String, value: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_assign),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: name } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: value, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: value, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_positional_atom(n: Node, i: Int) -> Optional<String> {
+fn bash_positional_atom(n: v2.std.node.Node, i: Int) -> std.optional.Optional<String> {
   match n.kind {
-    TypeNode { connective: Conj } =>
-      match list_at_optional(xs: n.children, index: i) {
-        Present { value: edge } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match std.algebra.list_at_optional(xs: n.children, index: i) {
+        std.optional.Present { value: edge } =>
           match edge.target.kind {
-            TypeNode { connective: Atom { identity: v } } => Present { value: v }
-            _ => Absent
+            v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v } } => std.optional.Present { value: v }
+            _ => std.optional.Absent
           }
-        Absent => Absent
+        std.optional.Absent => std.optional.Absent
       }
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
-fn bash_built_by(n: Node, production: Symbol) -> Bool {
+fn bash_built_by(n: v2.std.node.Node, production: v2.std.node.Symbol) -> Bool {
   match bash_positional_atom(n: n, i: 0) {
-    Present { value: p } => p == production
-    Absent => false
+    std.optional.Present { value: p } => p == production
+    std.optional.Absent => false
   }
 }
 
-fn bash_is_assign_stmt(n: Node) -> Bool {
+fn bash_is_assign_stmt(n: v2.std.node.Node) -> Bool {
   bash_built_by(n: n, production: ^bash_production_fold_assign)
 }
 
-fn bash_assign_name(n: Node) -> Optional<String> {
-  if bash_is_assign_stmt(n: n) { bash_positional_atom(n: n, i: 1) } else { Absent }
+fn bash_assign_name(n: v2.std.node.Node) -> std.optional.Optional<String> {
+  if bash_is_assign_stmt(n: n) { bash_positional_atom(n: n, i: 1) } else { std.optional.Absent }
 }
 
-fn bash_word_literal_texts(n: Node, acc: List<String>) -> List<String> {
+fn bash_word_literal_texts(n: v2.std.node.Node, acc: std.types.List<String>) -> std.types.List<String> {
   if bash_built_by(n: n, production: ^bash_fold_word_kind_lit) {
     match bash_positional_atom(n: n, i: 1) {
-      Present { value: text } => concat(acc, [text])
-      Absent => acc
+      std.optional.Present { value: text } => concat(acc, [text])
+      std.optional.Absent => acc
     }
   } else {
     match n.kind {
-      TypeNode { connective: Conj } =>
+      v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
         fold(
           n.children,
           init: acc,
@@ -262,27 +256,27 @@ fn bash_word_literal_texts(n: Node, acc: List<String>) -> List<String> {
   }
 }
 
-fn bash_build_assign_lit(name: String, text: String) -> Node {
+fn bash_build_assign_lit(name: String, text: String) -> v2.std.node.Node {
   bash_build_assign(name: name, value: bash_build_word_lit(text: text))
 }
 
-fn bash_build_assign_var(name: String, var_name: String) -> Node {
+fn bash_build_assign_var(name: String, var_name: String) -> v2.std.node.Node {
   bash_build_assign(name: name, value: bash_build_word_var(name: var_name))
 }
 
-fn bash_build_binary_stmt(binding: Symbol, left: Node, right: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_binary_stmt(binding: v2.std.node.Symbol, left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: bash_build_stmt_tag(binding: binding), declaration: NotADeclaration },
-      Edge { label: Positional, target: left, declaration: NotADeclaration },
-      Edge { label: Positional, target: right, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bash_build_stmt_tag(binding: binding), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: left, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: right, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_and_then(left: Node, right: Node) -> Node {
+fn bash_build_and_then(left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_binary_stmt(
     binding: ^bash_production_fold_and_then,
     left: left,
@@ -290,7 +284,7 @@ fn bash_build_and_then(left: Node, right: Node) -> Node {
   )
 }
 
-fn bash_build_or_else(left: Node, right: Node) -> Node {
+fn bash_build_or_else(left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_binary_stmt(
     binding: ^bash_production_fold_or_else,
     left: left,
@@ -298,7 +292,7 @@ fn bash_build_or_else(left: Node, right: Node) -> Node {
   )
 }
 
-fn bash_build_pipe(left: Node, right: Node) -> Node {
+fn bash_build_pipe(left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_binary_stmt(
     binding: ^bash_production_fold_pipe,
     left: left,
@@ -306,268 +300,268 @@ fn bash_build_pipe(left: Node, right: Node) -> Node {
   )
 }
 
-fn bash_build_stmt_list_single(stmt: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_stmt_list_single(stmt: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: stmt, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: stmt, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_stmt_list_pair(left: Node, right: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_stmt_list_pair(left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: left, declaration: NotADeclaration },
-      Edge { label: Positional, target: right, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: left, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: right, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_subshell(body: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_subshell(body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_subshell),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: body, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: body, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_if(cond: Node, body: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_if(cond: v2.std.node.Node, body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_if),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: cond, declaration: NotADeclaration },
-      Edge { label: Positional, target: body, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: cond, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: body, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_if_else(cond: Node, then_body: Node, else_body: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_if_else(cond: v2.std.node.Node, then_body: v2.std.node.Node, else_body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_build_stmt_if_else),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: cond, declaration: NotADeclaration },
-      Edge { label: Positional, target: then_body, declaration: NotADeclaration },
-      Edge { label: Positional, target: else_body, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: cond, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: then_body, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: else_body, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_with_redir(inner: Node, redir: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_with_redir(inner: v2.std.node.Node, redir: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_with_redir),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration },
-      Edge { label: Positional, target: bash_build_stmt_tag(binding: redir), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bash_build_stmt_tag(binding: redir), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_with_redir_to_file(inner: Node, path: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_with_redir_to_file(inner: v2.std.node.Node, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_with_redir),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration },
-      Edge {
-        label: Positional,
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_redir_to_file),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: path, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: path, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_with_redir_append_to_file(inner: Node, path: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_with_redir_append_to_file(inner: v2.std.node.Node, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_with_redir),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration },
-      Edge {
-        label: Positional,
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_redir_append_to_file),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: path, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: path, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_with_redir_stdout_append_file(inner: Node, path: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_with_redir_stdout_append_file(inner: v2.std.node.Node, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_with_redir),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration },
-      Edge {
-        label: Positional,
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_redir_append_to_file),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: path, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: path, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_with_redir_stderr_to_file(inner: Node, path: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_with_redir_stderr_to_file(inner: v2.std.node.Node, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_with_redir),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration },
-      Edge {
-        label: Positional,
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_redir_stderr_to_file),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: path, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: path, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_with_redir_from_file(inner: Node, path: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_with_redir_from_file(inner: v2.std.node.Node, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_with_redir),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration },
-      Edge {
-        label: Positional,
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_redir_from_file),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: path, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: path, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_negation(inner: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_negation(inner: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_build_stmt_negation),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 fn bash_build_word_list_from_nodes_suffix(
-  words: List<Node>,
-  accumulated: Node,
+  words: std.types.List<v2.std.node.Node>,
+  accumulated: v2.std.node.Node,
   index: Int
-) -> Node {
-  match list_at_optional(xs: words, index: index) {
-    Present { value: word } =>
+) -> v2.std.node.Node {
+  match std.algebra.list_at_optional(xs: words, index: index) {
+    std.optional.Present { value: word } =>
       bash_build_word_list_from_nodes_suffix(
         words: words,
         accumulated: bash_build_command_words_pair(left: accumulated, right: word),
         index: index + 1
       )
-    Absent => accumulated
+    std.optional.Absent => accumulated
   }
 }
 
-fn bash_build_word_list_from_nodes(words: List<Node>) -> Node {
-  match list_head(xs: words) {
-    Present { value: first } =>
+fn bash_build_word_list_from_nodes(words: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  match std.algebra.list_head(xs: words) {
+    std.optional.Present { value: first } =>
       bash_build_word_list_from_nodes_suffix(
         words: words,
         accumulated: bash_build_command_words_single(word: first),
         index: 1
       )
-    Absent =>
+    std.optional.Absent =>
       bash_build_command_words_single(
         word: bash_build_word_kinded(kind: ^bash_build_refused_empty_word_list, value: "")
       )
   }
 }
 
-fn bash_build_word_concat_parts(parts: List<Node>) -> Node {
+fn bash_build_word_concat_parts(parts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_word_concat(parts: bash_build_word_list_from_nodes(words: parts))
 }
 
-fn bash_build_command_words_from_nodes(words: List<Node>) -> Node {
+fn bash_build_command_words_from_nodes(words: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_word_list_from_nodes(words: words)
 }
 
-fn bash_build_command_with_words(words: List<Node>) -> Node {
+fn bash_build_command_with_words(words: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_command(words: bash_build_command_words_from_nodes(words: words))
 }
 
 type TestBracketSpelling = BracketQuoted | BracketBare
 
-fn bash_build_test_bracket_bracket(text: String, spelling: TestBracketSpelling) -> Node {
+fn bash_build_test_bracket_bracket(text: String, spelling: TestBracketSpelling) -> v2.std.node.Node {
   match spelling {
     BracketQuoted => bash_build_word_lit(text: text)
     BracketBare =>
       match bash_build_quoted_text(text: text) {
-        Present { value: n } => n
-        Absent => bash_build_word_kinded(kind: ^bash_build_refused_test_bracket_bracket, value: text)
+        std.optional.Present { value: n } => n
+        std.optional.Absent => bash_build_word_kinded(kind: ^bash_build_refused_test_bracket_bracket, value: text)
       }
   }
 }
 
-fn bash_build_test_bracket(words: List<Node>, spelling: TestBracketSpelling) -> Node {
+fn bash_build_test_bracket(words: std.types.List<v2.std.node.Node>, spelling: TestBracketSpelling) -> v2.std.node.Node {
   bash_build_command_with_words(
     words: concat(
       [bash_build_test_bracket_bracket(text: "[", spelling: spelling)],
@@ -577,49 +571,49 @@ fn bash_build_test_bracket(words: List<Node>, spelling: TestBracketSpelling) -> 
 }
 
 fn bash_build_stmt_list_from_nodes_suffix(
-  stmts: List<Node>,
-  accumulated: Node,
+  stmts: std.types.List<v2.std.node.Node>,
+  accumulated: v2.std.node.Node,
   index: Int
-) -> Node {
-  match list_at_optional(xs: stmts, index: index) {
-    Present { value: stmt } =>
+) -> v2.std.node.Node {
+  match std.algebra.list_at_optional(xs: stmts, index: index) {
+    std.optional.Present { value: stmt } =>
       bash_build_stmt_list_from_nodes_suffix(
         stmts: stmts,
         accumulated: bash_build_stmt_list_pair(left: accumulated, right: stmt),
         index: index + 1
       )
-    Absent => accumulated
+    std.optional.Absent => accumulated
   }
 }
 
-fn bash_build_stmt_list_from_nodes(stmts: List<Node>) -> Node {
-  match list_head(xs: stmts) {
-    Present { value: first } =>
+fn bash_build_stmt_list_from_nodes(stmts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  match std.algebra.list_head(xs: stmts) {
+    std.optional.Present { value: first } =>
       bash_build_stmt_list_from_nodes_suffix(
         stmts: stmts,
         accumulated: bash_build_stmt_list_single(stmt: first),
         index: 1
       )
-    Absent =>
-      Node {
-        kind: TypeNode { connective: Conj },
+    std.optional.Absent =>
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
         children: [
-          Edge {
-            label: Positional,
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
             target: bash_build_stmt_tag(binding: ^bash_build_refused_empty_stmt_list),
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           }
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
   }
 }
 
-fn bash_build_command_from_word_nodes(words: List<Node>) -> Node {
+fn bash_build_command_from_word_nodes(words: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_command_with_words(words: words)
 }
 
-fn bash_build_if_from_stmts(cond: Node, then_stmts: List<Node>) -> Node {
+fn bash_build_if_from_stmts(cond: v2.std.node.Node, then_stmts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_if(
     cond: cond,
     body: bash_build_stmt_list_from_nodes(stmts: then_stmts)
@@ -627,10 +621,10 @@ fn bash_build_if_from_stmts(cond: Node, then_stmts: List<Node>) -> Node {
 }
 
 fn bash_build_if_else_from_stmts(
-  cond: Node,
-  then_stmts: List<Node>,
-  else_stmts: List<Node>
-) -> Node {
+  cond: v2.std.node.Node,
+  then_stmts: std.types.List<v2.std.node.Node>,
+  else_stmts: std.types.List<v2.std.node.Node>
+) -> v2.std.node.Node {
   bash_build_if_else(
     cond: cond,
     then_body: bash_build_stmt_list_from_nodes(stmts: then_stmts),
@@ -638,59 +632,59 @@ fn bash_build_if_else_from_stmts(
   )
 }
 
-fn bash_build_subshell_from_stmts(stmts: List<Node>) -> Node {
+fn bash_build_subshell_from_stmts(stmts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_subshell(body: bash_build_stmt_list_from_nodes(stmts: stmts))
 }
 
-fn bash_build_word_concat_from_nodes(parts: List<Node>) -> Node {
+fn bash_build_word_concat_from_nodes(parts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_word_concat_parts(parts: parts)
 }
 
-fn bash_build_symbol_atom(sym: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: sym } },
+fn bash_build_symbol_atom(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_name_atom(text: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: text } },
+fn bash_build_name_atom(text: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: text } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_stmt_edges_suffix(nodes: List<Node>, index: Int, accumulated: List<Edge>) -> List<Edge> {
-  match list_at_optional(xs: nodes, index: index) {
-    Present { value: n } =>
+fn bash_build_stmt_edges_suffix(nodes: std.types.List<v2.std.node.Node>, index: Int, accumulated: std.types.List<v2.std.node.Edge>) -> std.types.List<v2.std.node.Edge> {
+  match std.algebra.list_at_optional(xs: nodes, index: index) {
+    std.optional.Present { value: n } =>
       bash_build_stmt_edges_suffix(
         nodes: nodes,
         index: index + 1,
         accumulated: concat(
           accumulated,
-          [Edge { label: Positional, target: n, declaration: NotADeclaration }]
+          [v2.std.node.Edge { label: v2.std.node.Positional, target: n, declaration: v2.std.node.NotADeclaration }]
         )
       )
-    Absent => accumulated
+    std.optional.Absent => accumulated
   }
 }
 
-fn bash_build_stmt_with_body(binding: Symbol, body: List<Node>) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_stmt_with_body(binding: v2.std.node.Symbol, body: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: concat(
       [
-        Edge {
-          label: Positional,
+        v2.std.node.Edge {
+          label: v2.std.node.Positional,
           target: bash_build_stmt_tag(binding: binding),
-          declaration: NotADeclaration
+          declaration: v2.std.node.NotADeclaration
         }
       ],
       bash_build_stmt_edges_suffix(nodes: body, index: 0, accumulated: [])
     ),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
@@ -700,48 +694,48 @@ data bash_build_case_pattern_alphabet: String = "abcdefghijklmnopqrstuvwxyzABCDE
 
 data bash_build_name_alphabet: String = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
 
-data bash_build_char_hash: Char = 35
-data bash_build_char_dollar: Char = 36
-data bash_build_char_backquote: Char = 96
-data bash_build_char_close_brace: Char = 125
-data bash_build_char_newline: Char = 10
+data bash_build_char_hash: std.types.Char = 35
+data bash_build_char_dollar: std.types.Char = 36
+data bash_build_char_backquote: std.types.Char = 96
+data bash_build_char_close_brace: std.types.Char = 125
+data bash_build_char_newline: std.types.Char = 10
 
 data bash_build_name_lead_alphabet: String = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
 
 data bash_build_digit_alphabet: String = "0123456789"
 
 fn bash_build_is_name(text: String) -> Bool {
-  match string_head(s: text) {
-    CharFound { value: first } =>
-      string_all_chars_in(s: text, alphabet: bash_build_name_alphabet) &&
-      string_contains_char(s: bash_build_name_lead_alphabet, c: first)
-    CharAbsent => false
+  match v2.std.text.string_head(s: text) {
+    v2.std.text.CharFound { value: first } =>
+      v2.std.text.string_all_chars_in(s: text, alphabet: bash_build_name_alphabet) &&
+      v2.std.text.string_contains_char(s: bash_build_name_lead_alphabet, c: first)
+    v2.std.text.CharAbsent => false
   }
 }
 
 fn bash_build_is_bare_word(text: String) -> Bool {
-  !string_is_empty(s: text) &&
-  string_all_chars_in(s: text, alphabet: bash_build_bare_word_alphabet)
+  !v2.std.text.string_is_empty(s: text) &&
+  v2.std.text.string_all_chars_in(s: text, alphabet: bash_build_bare_word_alphabet)
 }
 
 fn bash_build_is_case_pattern(text: String) -> Bool {
-  !string_is_empty(s: text) &&
-  string_all_chars_in(s: text, alphabet: bash_build_case_pattern_alphabet)
+  !v2.std.text.string_is_empty(s: text) &&
+  v2.std.text.string_all_chars_in(s: text, alphabet: bash_build_case_pattern_alphabet)
 }
 
 fn bash_build_is_digits(text: String) -> Bool {
-  !string_is_empty(s: text) &&
-  string_all_chars_in(s: text, alphabet: bash_build_digit_alphabet)
+  !v2.std.text.string_is_empty(s: text) &&
+  v2.std.text.string_all_chars_in(s: text, alphabet: bash_build_digit_alphabet)
 }
 
-fn bash_build_comment(text: String) -> Optional<Node> {
-  match string_head(s: text) {
-    CharFound { value: head } =>
+fn bash_build_comment(text: String) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.text.string_head(s: text) {
+    v2.std.text.CharFound { value: head } =>
       if head == bash_build_char_hash {
-        if string_contains_char(s: text, c: bash_build_char_newline) {
-          Absent
+        if v2.std.text.string_contains_char(s: text, c: bash_build_char_newline) {
+          std.optional.Absent
         } else {
-          Present {
+          std.optional.Present {
             value: bash_build_stmt_with_body(
               binding: ^bash_production_fold_comment,
               body: [bash_build_name_atom(text: text)]
@@ -749,19 +743,19 @@ fn bash_build_comment(text: String) -> Optional<Node> {
           }
         }
       } else {
-        Absent
+        std.optional.Absent
       }
-    CharAbsent => Absent
+    v2.std.text.CharAbsent => std.optional.Absent
   }
 }
 
 
-fn bash_build_function_def(name: String, body: List<Node>) -> Optional<Node> {
+fn bash_build_function_def(name: String, body: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_name(text: name) {
-    match list_head(xs: body) {
-      Absent => Absent
-      Present { value: _ } =>
-        Present {
+    match std.algebra.list_head(xs: body) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: _ } =>
+        std.optional.Present {
           value: bash_build_stmt_with_body(
             binding: ^bash_production_fold_function_def,
             body: [
@@ -772,15 +766,15 @@ fn bash_build_function_def(name: String, body: List<Node>) -> Optional<Node> {
         }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn bash_build_seq_from_stmts(stmts: List<Node>) -> Optional<Node> {
-  match list_head(xs: stmts) {
-    Absent => Absent
-    Present { value: _ } =>
-      Present {
+fn bash_build_seq_from_stmts(stmts: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_head(xs: stmts) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: _ } =>
+      std.optional.Present {
         value: bash_build_stmt_with_body(
           binding: ^bash_production_fold_seq,
           body: [bash_build_stmt_list_from_nodes(stmts: stmts)]
@@ -789,19 +783,19 @@ fn bash_build_seq_from_stmts(stmts: List<Node>) -> Optional<Node> {
   }
 }
 
-fn bash_build_brace_group_from_stmts(stmts: List<Node>) -> Node {
+fn bash_build_brace_group_from_stmts(stmts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_stmt_with_body(
     binding: ^bash_production_fold_brace_group,
         body: [bash_build_stmt_list_from_nodes(stmts: stmts)]
   )
 }
 
-fn bash_build_case_clause_block(pattern: String, body: List<Node>) -> Optional<Node> {
+fn bash_build_case_clause_block(pattern: String, body: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_case_pattern(text: pattern) {
-    match list_head(xs: body) {
-      Absent => Absent
-      Present { value: _ } =>
-        Present {
+    match std.algebra.list_head(xs: body) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: _ } =>
+        std.optional.Present {
           value: bash_build_stmt_with_body(
             binding: ^bash_production_fold_case_clause_block,
             body: [
@@ -812,16 +806,16 @@ fn bash_build_case_clause_block(pattern: String, body: List<Node>) -> Optional<N
         }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn bash_build_case_clause_inline(pattern: String, body: List<Node>) -> Optional<Node> {
+fn bash_build_case_clause_inline(pattern: String, body: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_case_pattern(text: pattern) {
-    match list_head(xs: body) {
-      Absent => Absent
-      Present { value: _ } =>
-        Present {
+    match std.algebra.list_head(xs: body) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: _ } =>
+        std.optional.Present {
           value: bash_build_stmt_with_body(
             binding: ^bash_production_fold_case_clause_inline,
             body: [
@@ -832,15 +826,15 @@ fn bash_build_case_clause_inline(pattern: String, body: List<Node>) -> Optional<
         }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn bash_build_case(word: Node, clauses: List<Node>) -> Optional<Node> {
-  match list_head(xs: clauses) {
-    Absent => Absent
-    Present { value: _ } =>
-      Present {
+fn bash_build_case(word: v2.std.node.Node, clauses: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_head(xs: clauses) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: _ } =>
+      std.optional.Present {
         value: bash_build_stmt_with_body(
           binding: ^bash_production_fold_case,
           body: [word, bash_build_stmt_list_from_nodes(stmts: clauses)]
@@ -849,15 +843,15 @@ fn bash_build_case(word: Node, clauses: List<Node>) -> Optional<Node> {
   }
 }
 
-fn bash_build_for(name: String, words: List<Node>, body: List<Node>) -> Optional<Node> {
+fn bash_build_for(name: String, words: std.types.List<v2.std.node.Node>, body: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_name(text: name) {
-    match list_head(xs: words) {
-      Absent => Absent
-      Present { value: _ } =>
-        match list_head(xs: body) {
-          Absent => Absent
-          Present { value: _ } =>
-            Present {
+    match std.algebra.list_head(xs: words) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: _ } =>
+        match std.algebra.list_head(xs: body) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: _ } =>
+            std.optional.Present {
               value: bash_build_stmt_with_body(
                 binding: ^bash_production_fold_for,
                     body: [
@@ -870,16 +864,16 @@ fn bash_build_for(name: String, words: List<Node>, body: List<Node>) -> Optional
         }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn bash_build_array_assign(name: String, elements: List<Node>) -> Optional<Node> {
+fn bash_build_array_assign(name: String, elements: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_name(text: name) {
-    match list_head(xs: elements) {
-      Absent => Absent
-      Present { value: _ } =>
-        Present {
+    match std.algebra.list_head(xs: elements) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: _ } =>
+        std.optional.Present {
           value: bash_build_stmt_with_body(
             binding: ^bash_production_fold_array_assign,
             body: [
@@ -890,68 +884,68 @@ fn bash_build_array_assign(name: String, elements: List<Node>) -> Optional<Node>
         }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn bash_build_word_bare(text: String) -> Optional<Node> {
+fn bash_build_word_bare(text: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_bare_word(text: text) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_bare,
         value: text
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn bash_build_word_array_expansion(name: String) -> Optional<Node> {
+fn bash_build_word_array_expansion(name: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_name(text: name) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_array_expansion,
         value: name
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn bash_build_word_param_error(index: String, word: String) -> Optional<Node> {
+fn bash_build_word_param_error(index: String, word: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_digits(text: index) &&
-    !string_is_empty(s: word) &&
-    !string_contains_char(s: word, c: bash_build_char_close_brace) &&
-    !string_contains_char(s: word, c: bash_build_char_dollar) &&
-    !string_contains_char(s: word, c: bash_build_char_backquote) &&
-    !string_contains_char(s: word, c: bash_build_char_newline) {
-    Present {
-      value: Node {
-        kind: TypeNode { connective: Conj },
+    !v2.std.text.string_is_empty(s: word) &&
+    !v2.std.text.string_contains_char(s: word, c: bash_build_char_close_brace) &&
+    !v2.std.text.string_contains_char(s: word, c: bash_build_char_dollar) &&
+    !v2.std.text.string_contains_char(s: word, c: bash_build_char_backquote) &&
+    !v2.std.text.string_contains_char(s: word, c: bash_build_char_newline) {
+    std.optional.Present {
+      value: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
         children: [
-          Edge {
-            label: Positional,
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
             target: bash_build_symbol_atom(sym: ^bash_fold_word_kind_param_error),
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           },
-          Edge {
-            label: Positional,
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
             target: bash_build_name_atom(text: index),
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           },
-          Edge {
-            label: Positional,
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
             target: bash_build_name_atom(text: word),
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           }
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
@@ -963,16 +957,16 @@ fn bash_build_is_positional(index: String) -> Bool {
   bash_build_is_digits(text: index)
 }
 
-fn bash_build_word_positional(index: String) -> Optional<Node> {
+fn bash_build_word_positional(index: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_positional(index: index) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_positional,
         value: index
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
@@ -980,104 +974,104 @@ fn bash_build_is_exit_status(which: String) -> Bool {
   which == "?"
 }
 
-fn bash_build_word_exit_status_bare() -> Node {
+fn bash_build_word_exit_status_bare() -> v2.std.node.Node {
   bash_build_word_kinded(kind: ^bash_fold_word_kind_exit_status, value: "?")
 }
 
-fn bash_build_word_exit_status() -> Node {
+fn bash_build_word_exit_status() -> v2.std.node.Node {
   match bash_build_word_double_quoted(parts: [bash_build_word_exit_status_bare()]) {
-    Present { value: quoted } => quoted
-    Absent => bash_build_word_kinded(
+    std.optional.Present { value: quoted } => quoted
+    std.optional.Absent => bash_build_word_kinded(
       kind: ^bash_build_refused_double_quoted,
       value: "$?"
     )
   }
 }
 
-fn bash_build_word_positional_all(which: String) -> Optional<Node> {
+fn bash_build_word_positional_all(which: String) -> std.optional.Optional<v2.std.node.Node> {
   if which == "*" || which == "@" {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_positional_all,
         value: which
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn bash_build_word_var_bare(name: String) -> Optional<Node> {
+fn bash_build_word_var_bare(name: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_name(text: name) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_var_bare,
         value: name
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
 data bash_build_quoted_text_forbidden: String = "$`\u{0022}!\u{005C}"
 
 fn bash_build_is_quoted_text(text: String) -> Bool {
-  !string_is_empty(s: text) &&
-    !string_any_char_in(s: text, alphabet: bash_build_quoted_text_forbidden)
+  !v2.std.text.string_is_empty(s: text) &&
+    !v2.std.text.string_any_char_in(s: text, alphabet: bash_build_quoted_text_forbidden)
 }
 
-fn bash_build_quoted_text(text: String) -> Optional<Node> {
+fn bash_build_quoted_text(text: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_quoted_text(text: text) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_quoted_text,
         value: text
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn bash_build_word_double_quoted(parts: List<Node>) -> Optional<Node> {
-  match list_head(xs: parts) {
-    Absent => Absent
-    Present { value: _ } =>
-      Present {
-        value: Node {
-          kind: TypeNode { connective: Conj },
+fn bash_build_word_double_quoted(parts: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_head(xs: parts) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: _ } =>
+      std.optional.Present {
+        value: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
           children: [
-            Edge {
-              label: Positional,
+            v2.std.node.Edge {
+              label: v2.std.node.Positional,
               target: bash_build_symbol_atom(sym: ^bash_fold_word_kind_double_quoted),
-              declaration: NotADeclaration
+              declaration: v2.std.node.NotADeclaration
             },
-            Edge {
-              label: Positional,
+            v2.std.node.Edge {
+              label: v2.std.node.Positional,
               target: bash_build_stmt_list_from_nodes(stmts: parts),
-              declaration: NotADeclaration
+              declaration: v2.std.node.NotADeclaration
             }
           ],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         }
       }
   }
 }
 
-fn bash_build_with_redir_stderr_to_stdout(inner: Node) -> Node {
+fn bash_build_with_redir_stderr_to_stdout(inner: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_with_redir(inner: inner, redir: ^bash_production_fold_redir_stderr_to_stdout)
 }
 
-fn bash_build_with_redir_stdout_to_stderr(inner: Node) -> Node {
+fn bash_build_with_redir_stdout_to_stderr(inner: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_with_redir(inner: inner, redir: ^bash_production_fold_redir_stdout_to_stderr)
 }
 
-fn bash_build_with_redir_stdout_and_stderr_null(inner: Node) -> Node {
+fn bash_build_with_redir_stdout_and_stderr_null(inner: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_with_redir(inner: inner, redir: ^bash_production_fold_redir_stdout_and_stderr_null)
 }
 
-data bash_build_test_operators: List<String> = [
+data bash_build_test_operators: std.types.List<String> = [
   "-b", "-c", "-d", "-e", "-f", "-g", "-G", "-h", "-k", "-p", "-r", "-S", "-s", "-t",
   "-u", "-v", "-w", "-x", "-O", "-N", "-R", "-z", "-n", "-o",
   "-ef", "-nt", "-ot",
@@ -1086,10 +1080,10 @@ data bash_build_test_operators: List<String> = [
   "=~", "-a"
 ]
 
-fn bash_build_test_operator_scanned(xs: List<String>, op: String, index: Int) -> Bool {
-  match list_at_optional(xs: xs, index: index) {
-    Present { value: head } => if head == op { true } else { bash_build_test_operator_scanned(xs: xs, op: op, index: index + 1) }
-    Absent => false
+fn bash_build_test_operator_scanned(xs: std.types.List<String>, op: String, index: Int) -> Bool {
+  match std.algebra.list_at_optional(xs: xs, index: index) {
+    std.optional.Present { value: head } => if head == op { true } else { bash_build_test_operator_scanned(xs: xs, op: op, index: index + 1) }
+    std.optional.Absent => false
   }
 }
 
@@ -1097,28 +1091,28 @@ fn bash_build_is_test_operator(op: String) -> Bool {
   bash_build_test_operator_scanned(xs: bash_build_test_operators, op: op, index: 0)
 }
 
-fn bash_build_word_test_operator(op: String) -> Optional<Node> {
+fn bash_build_word_test_operator(op: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_test_operator(op: op) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_test_operator,
         value: op
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
 fn bash_build_test_comparison(
-  left: Node,
+  left: v2.std.node.Node,
   op: String,
-  right: Node,
+  right: v2.std.node.Node,
   spelling: TestBracketSpelling
-) -> Node {
+) -> v2.std.node.Node {
   let op_word = match bash_build_word_test_operator(op: op) {
-    Present { value: w } => w
-    Absent => bash_build_word_kinded(kind: ^bash_build_refused_test_operator, value: op)
+    std.optional.Present { value: w } => w
+    std.optional.Absent => bash_build_word_kinded(kind: ^bash_build_refused_test_operator, value: op)
   }
   bash_build_test_bracket(words: [left, op_word, right], spelling: spelling)
 }
@@ -1127,38 +1121,38 @@ fn bash_build_test_comparison(
 data bash_build_single_quoted_forbidden: String = "\u{0027}\u{0060}\u{005C}\u{000A}!"
 
 fn bash_build_is_single_quoted_word(text: String) -> Bool {
-  !string_is_empty(s: text) && !string_any_char_in(s: text, alphabet: bash_build_single_quoted_forbidden)
+  !v2.std.text.string_is_empty(s: text) && !v2.std.text.string_any_char_in(s: text, alphabet: bash_build_single_quoted_forbidden)
 }
 
-fn bash_build_single_quoted_word(text: String) -> Optional<Node> {
+fn bash_build_single_quoted_word(text: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_single_quoted_word(text: text) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_single_quoted,
         value: text,
       )
     }
   } else {
-    Absent {  }
+    std.optional.Absent {  }
   }
 }
 
 data bash_build_json_word_forbidden: String = bash_build_single_quoted_forbidden
-data bash_build_char_open_brace: Char = 123
+data bash_build_char_open_brace: std.types.Char = 123
 
 fn bash_build_is_json_word(text: String) -> Bool {
-  bash_build_is_single_quoted_word(text: text) && string_contains_char(s: text, c: bash_build_char_open_brace) && string_contains_char(s: text, c: bash_build_char_close_brace)
+  bash_build_is_single_quoted_word(text: text) && v2.std.text.string_contains_char(s: text, c: bash_build_char_open_brace) && v2.std.text.string_contains_char(s: text, c: bash_build_char_close_brace)
 }
 
-fn bash_build_json_word(text: String) -> Optional<Node> {
+fn bash_build_json_word(text: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_json_word(text: text) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_single_quoted,
         value: text,
       )
     }
   } else {
-    Absent {  }
+    std.optional.Absent {  }
   }
 }

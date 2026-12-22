@@ -1,21 +1,19 @@
 module gunbc.machine_intake.mount_establishment
 
-import std.types { Bool, EpochMs, Int, List, Milliseconds }
-import std.content_hash { ContentHash }
 
 type RemoteMediaListing
   = MediaImageListed
   | MediaImageAbsentFromListing
 
 type RemoteMediaListingObservation {
-  observed_at: EpochMs
+  observed_at: std.types.EpochMs
   listing: RemoteMediaListing
-  raw_response: ContentHash
+  raw_response: std.content_hash.ContentHash
 }
 
 type RemoteMediaMountWindow {
-  requested_at: EpochMs
-  budget: Milliseconds
+  requested_at: std.types.EpochMs
+  budget: std.types.Milliseconds
 }
 
 fn mount_window_deadline(window: RemoteMediaMountWindow) -> Int {
@@ -24,36 +22,36 @@ fn mount_window_deadline(window: RemoteMediaMountWindow) -> Int {
 
 type MountContradiction
   = EstablishedThenAbsent {
-      established_at: EpochMs,
-      establishing_evidence: ContentHash,
-      contradicted_at: EpochMs,
-      contradicting_evidence: ContentHash
+      established_at: std.types.EpochMs,
+      establishing_evidence: std.content_hash.ContentHash,
+      contradicted_at: std.types.EpochMs,
+      contradicting_evidence: std.content_hash.ContentHash
     }
-  | TimedOutThenListed { deadline: Int, listed_at: EpochMs, listing_evidence: ContentHash }
-  | ObservationBeforeRequest { requested_at: EpochMs, observed_at: EpochMs }
-  | ObservationOutOfOrder { previous_at: EpochMs, observed_at: EpochMs }
-  | ObservationTimestampCollision { previous_at: EpochMs, observed_at: EpochMs }
-  | EvaluationBoundaryBeforeLastObservation { observed_through: EpochMs, last_observed_at: EpochMs }
-  | EvaluationBoundaryBeforeRequest { observed_through: EpochMs, requested_at: EpochMs }
+  | TimedOutThenListed { deadline: Int, listed_at: std.types.EpochMs, listing_evidence: std.content_hash.ContentHash }
+  | ObservationBeforeRequest { requested_at: std.types.EpochMs, observed_at: std.types.EpochMs }
+  | ObservationOutOfOrder { previous_at: std.types.EpochMs, observed_at: std.types.EpochMs }
+  | ObservationTimestampCollision { previous_at: std.types.EpochMs, observed_at: std.types.EpochMs }
+  | EvaluationBoundaryBeforeLastObservation { observed_through: std.types.EpochMs, last_observed_at: std.types.EpochMs }
+  | EvaluationBoundaryBeforeRequest { observed_through: std.types.EpochMs, requested_at: std.types.EpochMs }
 
 type MountTimeoutBasis
-  = TimeoutFromAbsentObservation { observed_at: EpochMs, observation_evidence: ContentHash }
-  | TimeoutAtEvaluationBoundary { boundary: EpochMs, last_observed_at: EpochMs? }
+  = TimeoutFromAbsentObservation { observed_at: std.types.EpochMs, observation_evidence: std.content_hash.ContentHash }
+  | TimeoutAtEvaluationBoundary { boundary: std.types.EpochMs, last_observed_at: std.types.EpochMs? }
 
 type RemoteMediaMountStanding
   = MountRequested { window: RemoteMediaMountWindow }
-  | MountPending { window: RemoteMediaMountWindow, last_observed_at: EpochMs, observations: Int }
-  | MountEstablished { established_at: EpochMs, establishing_evidence: ContentHash }
+  | MountPending { window: RemoteMediaMountWindow, last_observed_at: std.types.EpochMs, observations: Int }
+  | MountEstablished { established_at: std.types.EpochMs, establishing_evidence: std.content_hash.ContentHash }
   | MountTimedOut { window: RemoteMediaMountWindow, basis: MountTimeoutBasis }
   | MountObservationContradictory { cause: MountContradiction }
 
 type MountFold {
   standing: RemoteMediaMountStanding
-  previous_at: EpochMs?
-  frontier_at: EpochMs?
+  previous_at: std.types.EpochMs?
+  frontier_at: std.types.EpochMs?
 }
 
-fn advance_frontier(frontier_at: EpochMs?, observed_at: EpochMs) -> EpochMs? {
+fn advance_frontier(frontier_at: std.types.EpochMs?, observed_at: std.types.EpochMs) -> std.types.EpochMs? {
   match frontier_at {
     Absent => Present { value: observed_at }
     Present { value: f } => if (observed_at > f) { Present { value: observed_at } } else { frontier_at }
@@ -70,14 +68,14 @@ fn standing_is_contradictory(standing: RemoteMediaMountStanding) -> Bool {
   }
 }
 
-fn mount_observation_is_out_of_order(previous_at: EpochMs?, observed_at: EpochMs) -> Bool {
+fn mount_observation_is_out_of_order(previous_at: std.types.EpochMs?, observed_at: std.types.EpochMs) -> Bool {
   match previous_at {
     Absent => false
     Present { value: p } => observed_at < p
   }
 }
 
-fn mount_observation_collides(previous_at: EpochMs?, observed_at: EpochMs) -> Bool {
+fn mount_observation_collides(previous_at: std.types.EpochMs?, observed_at: std.types.EpochMs) -> Bool {
   match previous_at {
     Absent => false
     Present { value: p } => observed_at == p
@@ -202,7 +200,7 @@ fn mount_fold_step(
   }
 }
 
-fn unwrap_previous(previous_at: EpochMs?, fallback: EpochMs) -> EpochMs {
+fn unwrap_previous(previous_at: std.types.EpochMs?, fallback: std.types.EpochMs) -> std.types.EpochMs {
   match previous_at {
     Absent => fallback
     Present { value: p } => p
@@ -211,7 +209,7 @@ fn unwrap_previous(previous_at: EpochMs?, fallback: EpochMs) -> EpochMs {
 
 fn remote_media_mount_fold(
   window: RemoteMediaMountWindow,
-  observations: List<RemoteMediaListingObservation>,
+  observations: std.types.List<RemoteMediaListingObservation>,
 ) -> MountFold {
   fold(
     observations,
@@ -222,14 +220,14 @@ fn remote_media_mount_fold(
 
 fn remote_media_mount_standing(
   window: RemoteMediaMountWindow,
-  observations: List<RemoteMediaListingObservation>,
+  observations: std.types.List<RemoteMediaListingObservation>,
 ) -> RemoteMediaMountStanding {
   remote_media_mount_fold(window: window, observations: observations).standing
 }
 
 type MountEvaluationBoundary {
-  observed_through: EpochMs
-  clock_evidence: ContentHash
+  observed_through: std.types.EpochMs
+  clock_evidence: std.content_hash.ContentHash
 }
 
 fn boundary_incoherence(
@@ -254,7 +252,7 @@ fn boundary_incoherence(
 
 fn mount_standing_as_of(
   window: RemoteMediaMountWindow,
-  observations: List<RemoteMediaListingObservation>,
+  observations: std.types.List<RemoteMediaListingObservation>,
   boundary: MountEvaluationBoundary,
 ) -> RemoteMediaMountStanding {
   let folded = remote_media_mount_fold(window: window, observations: observations)

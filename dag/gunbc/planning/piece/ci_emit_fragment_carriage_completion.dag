@@ -1,22 +1,32 @@
 module gunbc.planning.piece.ci_emit_fragment_carriage_completion
 
-import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, changes, owed_tests, NewModule, new_module }
-import gunbc.planning.piece.ci_emit_fragment_facts { ci_emit_fragment_facts }
 
-data carried_use_facts_witness_module: NewModule = new_module(path: "test.claim.emit.carried_use_facts_witness")
+data carried_use_facts_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.emit.carried_use_facts_witness")
 
-data ci_emit_fragment_carriage_completion: Piece = Piece {
-  id: pid(s: "ci-emit-fragment-carriage-completion"),
-  identity: minted(s: "rn_N1KB6GF74Y7MJYY519HMF1SAZK"),
-  owner: CiPerformanceOwner,
-  name: "Every use fact is read from the fragment that introduced it, never re-scanned",
+data ci_emit_fragment_carriage_completion: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "ci-emit-fragment-carriage-completion"),
+  identity: gunbc.planning.piece.minted(s: "rn_N1KB6GF74Y7MJYY519HMF1SAZK"),
+  owner: gunbc.planning.piece.CiPerformanceOwner,
+  name: "Dispatch and dry-run carry their facts; stubs, runtime and tests are scanned",
   produces: [
-    changes(module_path: "v1.compiler.emit_rust", decl_name: "emitted_fragment_edges"),
-    changes(module_path: "v1.compiler.emit_rust", decl_name: "reference_derived_use_line_plan"),
-    changes(module_path: "v1.compiler.emit_rust", decl_name: "emitted_inline_path_edges"),
-    creates(module_path: carried_use_facts_witness_module),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "emitted_fragment_edges"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "generated_fragment_edges"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "generated_fragment_sources"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "GeneratedFragmentSource"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "GeneratedFragmentCarriage"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "GeneratedFileFacts"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "DispatchArmFacts"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "cli_dispatch_runtime_module"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_dry_run_module"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_gunbc_cli_dispatch_generated"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_generated_dispatch_match_arm"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_bootstrap_dag_operation_match_arm"),
+    gunbc.planning.piece.creates(module_path: carried_use_facts_witness_module),
   ],
   delivers: [],
-  needs: [ci_emit_fragment_facts.id],
-  checks: [owed_tests(module_path: carried_use_facts_witness_module)],
+  needs: [gunbc.planning.piece.ci_emit_fragment_facts.ci_emit_fragment_facts.id],
+  checks: [
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.emit.carried_use_facts_witness", anchor: "cli_dispatch_carries_the_runtime_module_it_spells"),
+    gunbc.planning.piece.owed_tests(module_path: carried_use_facts_witness_module),
+  ],
 }

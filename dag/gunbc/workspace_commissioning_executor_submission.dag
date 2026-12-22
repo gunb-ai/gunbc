@@ -1,114 +1,69 @@
 module gunbc.workspace_commissioning_executor_submission
 
-import gunbc.workspace_commissioning_apply_readback { workspace_commissioning_controller_start_subject, workspace_commissioning_terminal_succeeded }
-import gunbc.runner.runner_microvm_slot_start { MicrovmInvocationWait, InvocationStillRunning, InvocationTerminated, InvocationWaitRefused, microvm_invocation_observe, microvm_unit_start_observed, MicrovmSlotStartRun, SlotStartCompleted, SlotStartWrongHost, SlotStartRefused, SlotStartAlreadyActive, SlotStartInvocationUnread, SlotStartInvocationUnchanged, SlotStartStillActiveAtBound }
-import std.types { String, NonEmptyStr, Bool }
-import std.decl_ref { decl_ref }
-import std.durable_exclusive_hold { HoldSlotHeld, HoldSlotAbsent, HoldObservationUnavailable, HoldSlotFree, HoldSlotUndecodable }
-import std.content_hash { content_hash_validate_lower_hex_length }
-import std.durable_compare_and_set { CasGeneration }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathKindUnrecognized, FilesystemExactPathUnreadable }
-import extdeps.access.posix { FileMode, PermissionBits, file_mode_bits }
-import gunbc.workspace_commissioning_executor_input { WorkspaceExecutorInput, workspace_executor_input_observe, WorkspaceExecutorInputObserved, WorkspaceExecutorInputRefused }
-import gunbc.workspace_commissioning_executor_journal {
-  WorkspaceExecutorRecord, WorkspaceExecutorSubject, ExecutorSubmissionRecorded, ExecutorSubmissionFenced,
-  workspace_executor_recorded_directive, ExecutorGenerationCommitted, ExecutorInvocationRecorded, ExecutorReadbackAccepted, ExecutorReleaseObserved, ExecutorControllerRetryFenced,
-}
-import gunbc.workspace_commissioning_executor_store {
-  WorkspaceExecutorJournalSnapshot, workspace_executor_journal_observe, WorkspaceExecutorJournalObserved,
-  workspace_executor_journal_publish, WorkspaceExecutorJournalPublished, WorkspaceExecutorJournalConflict, WorkspaceExecutorJournalRefused, WorkspaceExecutorJournalUnreadable,
-}
-import gunbc.workspace_commissioning_executor_fence { workspace_executor_mutation_matches }
-import gunbc.workspace_commissioning_executor_helper { workspace_executor_actor_observe, WorkspaceExecutorActorObserved }
-import gunbc.workspace_commissioning_start_observe {
-  workspace_commissioning_start_observe, workspace_commissioning_start_quiescent, WorkspaceCommissioningStartObserved, WorkspaceCommissioningStartUnreadable,
-}
-import gunbc.workspace_slot_mutation {
-  workspace_slot_mutation_acquire, workspace_slot_mutation_key, workspace_commissioning_mutation_owner,
-  WorkspaceSlotMutationAdmitted, WorkspaceSlotMutationLeaseHeld, WorkspaceSlotMutationRefused,
-}
-import gunbc.workspace_commissioning_location { workspace_commissioning_store_location }
-import gunbc.durable_exclusive_hold_file_store { observe_file_hold }
-import gunbc.runner.runner_microvm_cell_readiness { StoreRootOwned, StoreNotRootOwned }
-import gunbc.runner.runner_microvm_cell_readiness_store { read_store_ownership, OwnershipRead, OwnershipUnread }
-import gunbc.workspace_commissioning_admission_observe { workspace_observe_commissioning_admission }
-import gunbc.workspace_commissioning { WorkspaceCommissioningReady, WorkspaceCommissioningRefused }
-import gunbc.workspace_commissioning_transaction { WorkspaceCommissioningPrepared }
-import gunbc.workspace_commissioning_store { workspace_commissioning_record_text }
-import gunbc.workspace_commissioning_start_identity { workspace_commissioning_submitter_path }
-import gunbc.runner.runner_microvm_slot_unit { workspace_launch_credential_source_path }
-import gunbc.runner.runner_microvm_slot_unit_identity { microvm_slot_unit_instance_name }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
-import gunbc.fleet.fleet_generation_execution { fleet_generation_publication_as_owner }
-import gunbc.command_runner { run_shell_command_capture }
-import extdeps.exec.command { LocalExec }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import std.algebra { trim }
-import gunbc.workspace_commissioning_fleet { workspace_commissioning_basis_observe, WorkspaceCommissioningFleetObserved, WorkspaceCommissioningFleetDependencyObserved, WorkspaceCommissioningFleetRefused }
 
 type WorkspaceExecutorPreparation
   = WorkspaceExecutorPrepared { directive: String }
   | WorkspaceExecutorPreparationRefused { reason: String }
 
-data workspace_executor_credential_mode: FileMode = FileMode {
-  owner: PermissionBits { read: true, write: true, execute: false },
-  group: PermissionBits { read: false, write: false, execute: false },
-  other: PermissionBits { read: false, write: false, execute: false },
+data workspace_executor_credential_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
+  owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: false },
+  group: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
+  other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
   setuid: false, setgid: false, sticky: false,
 }
 
 fn workspace_executor_credential_publish(path: String, previous: String?, desired: String) -> Bool
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_arm")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_arm")]
 {
-  match read_store_ownership(path: "/etc/credstore") {
-    OwnershipRead { ownership: StoreRootOwned } => {
-      let read = Filesystem.Read(path: path)
-      let absent = match filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
-        FilesystemExactPathAbsent { path: _ } => true
-        FilesystemExactPathRead { path: _, content } => if content == desired { false }
+  match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: "/etc/credstore") {
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+      let absent = match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
+        extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => true
+        extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } => if content == desired { false }
           else if (match previous { Present { value } => content == value Absent => false }) {
-            match read_store_ownership(path: path) {
-              OwnershipRead { ownership: StoreRootOwned } => Filesystem.Delete(path: path).success
-              OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => false
-              OwnershipUnread { reason: _ } => false
+            match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: path) {
+              gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path).success
+              gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => false
+              gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => false
             }
           } else { false }
-        FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => false
-        FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => false
+        extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => false
+        extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => false
       }
-      let wrote = if absent { Filesystem.WriteCreateNewWithMode(path: path, content: desired,
-        mode: file_mode_bits(mode: workspace_executor_credential_mode)).success } else { false }
+      let wrote = if absent { extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNewWithMode(path: path, content: desired,
+        mode: extdeps.access.posix.file_mode_bits(mode: workspace_executor_credential_mode)).success } else { false }
       if !wrote && (!read.success || read.content != desired) { false } else {
-        let back = Filesystem.Read(path: path)
+        let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
         back.success && back.content == desired
-          && (match read_store_ownership(path: path) { OwnershipRead { ownership: StoreRootOwned } => true OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => false OwnershipUnread { reason: _ } => false })
+          && (match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: path) { gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => true gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => false gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => false })
       }
     }
-    OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => false
-    OwnershipUnread { reason: _ } => false
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => false
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => false
   }
 }
 
-fn workspace_executor_initial_guard(slot: NonEmptyStr, plan: NonEmptyStr) -> CasGeneration?
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_prepare")]
+fn workspace_executor_initial_guard(slot: std.types.NonEmptyStr, plan: std.types.NonEmptyStr) -> std.durable_compare_and_set.CasGeneration?
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_prepare")]
 {
-  match read_store_ownership(path: workspace_commissioning_store_location) {
-    OwnershipRead { ownership: StoreRootOwned } => match observe_file_hold(root: workspace_commissioning_store_location as NonEmptyStr,
-      key: workspace_slot_mutation_key(slot_key: slot)) {
-      HoldSlotHeld { owner, generation } => if owner == workspace_commissioning_mutation_owner(plan_hash: plan) {
+  match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: gunbc.workspace_commissioning_location.workspace_commissioning_store_location) {
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: gunbc.workspace_commissioning_location.workspace_commissioning_store_location as std.types.NonEmptyStr,
+      key: gunbc.workspace_slot_mutation.workspace_slot_mutation_key(slot_key: slot)) {
+      std.durable_exclusive_hold.HoldSlotHeld { owner, generation } => if owner == gunbc.workspace_slot_mutation.workspace_commissioning_mutation_owner(plan_hash: plan) {
         Present { value: generation }
       } else { none }
-      HoldSlotAbsent => match workspace_slot_mutation_acquire(slot_key: slot, owner: workspace_commissioning_mutation_owner(plan_hash: plan)) {
-        WorkspaceSlotMutationAdmitted { lease: WorkspaceSlotMutationLeaseHeld { held } } => Present { value: held.generation }
-        WorkspaceSlotMutationAdmitted { lease: WorkspaceSlotMutationNotApplicable } => none
-        WorkspaceSlotMutationRefused { reason: _ } => none
+      std.durable_exclusive_hold.HoldSlotAbsent => match gunbc.workspace_slot_mutation.workspace_slot_mutation_acquire(slot_key: slot, owner: gunbc.workspace_slot_mutation.workspace_commissioning_mutation_owner(plan_hash: plan)) {
+        gunbc.workspace_slot_mutation.WorkspaceSlotMutationAdmitted { lease: gunbc.workspace_slot_mutation.WorkspaceSlotMutationLeaseHeld { held } } => Present { value: held.generation }
+        gunbc.workspace_slot_mutation.WorkspaceSlotMutationAdmitted { lease: WorkspaceSlotMutationNotApplicable } => none
+        gunbc.workspace_slot_mutation.WorkspaceSlotMutationRefused { reason: _ } => none
       }
-      HoldSlotFree { generation: _, released_by: _ } => none
-      HoldSlotUndecodable { generation: _, detail: _ } => none
-      HoldObservationUnavailable { cause: _ } => none
+      std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => none
+      std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => none
+      std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => none
     }
-    OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => none
-    OwnershipUnread { reason: _ } => none
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => none
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => none
   }
 }
 
@@ -117,188 +72,188 @@ type WorkspaceExecutorControllerRetryDecision
   | ControllerRetryFence
   | ControllerRetryRefused { reason: String }
 
-fn workspace_executor_controller_retry_decision(observed: MicrovmInvocationWait, terminal: MicrovmSlotStartRun,
+fn workspace_executor_controller_retry_decision(observed: gunbc.runner.runner_microvm_slot_start.MicrovmInvocationWait, terminal: gunbc.runner.runner_microvm_slot_start.MicrovmSlotStartRun,
   succeeded: Bool, mutation_matches: Bool, replacement_actor: Bool) -> WorkspaceExecutorControllerRetryDecision {
   match observed {
-    InvocationStillRunning => ControllerRetryAwaitRecorded
-    InvocationWaitRefused { detail: _ } => ControllerRetryRefused { reason: "the recorded controller invocation is unreadable or changing; obligation retained" }
-    InvocationTerminated => if succeeded { ControllerRetryAwaitRecorded } else { match terminal {
-      SlotStartCompleted { unit: _, invocation_id: _, exec_main_status: _, controller_receipt: _ } =>
+    gunbc.runner.runner_microvm_slot_start.InvocationStillRunning => ControllerRetryAwaitRecorded
+    gunbc.runner.runner_microvm_slot_start.InvocationWaitRefused { detail: _ } => ControllerRetryRefused { reason: "the recorded controller invocation is unreadable or changing; obligation retained" }
+    gunbc.runner.runner_microvm_slot_start.InvocationTerminated => if succeeded { ControllerRetryAwaitRecorded } else { match terminal {
+      gunbc.runner.runner_microvm_slot_start.SlotStartCompleted { unit: _, invocation_id: _, exec_main_status: _, controller_receipt: _ } =>
         if !mutation_matches { ControllerRetryRefused { reason: "controller retry lost the exact mutation generation" } }
         else if !replacement_actor { ControllerRetryRefused { reason: "the submitting executor cannot fence its own controller" } }
         else { ControllerRetryFence }
-      SlotStartWrongHost { detail: _ } => ControllerRetryRefused { reason: "the recorded controller terminal is not stably observed" }
-      SlotStartRefused { unit: _, detail: _ } => ControllerRetryRefused { reason: "the recorded controller terminal is not stably observed" }
-      SlotStartAlreadyActive { unit: _, invocation: _ } => ControllerRetryRefused { reason: "the recorded controller terminal is not stably observed" }
-      SlotStartInvocationUnread { unit: _, detail: _ } => ControllerRetryRefused { reason: "the recorded controller terminal is not stably observed" }
-      SlotStartInvocationUnchanged { unit: _, invocation_id: _ } => ControllerRetryRefused { reason: "the recorded controller terminal is not stably observed" }
-      SlotStartStillActiveAtBound { unit: _, invocation_id: _, bound: _ } => ControllerRetryRefused { reason: "the recorded controller terminal is not stably observed" }
+      gunbc.runner.runner_microvm_slot_start.SlotStartWrongHost { detail: _ } => ControllerRetryRefused { reason: "the recorded controller terminal is not stably observed" }
+      gunbc.runner.runner_microvm_slot_start.SlotStartRefused { unit: _, detail: _ } => ControllerRetryRefused { reason: "the recorded controller terminal is not stably observed" }
+      gunbc.runner.runner_microvm_slot_start.SlotStartAlreadyActive { unit: _, invocation: _ } => ControllerRetryRefused { reason: "the recorded controller terminal is not stably observed" }
+      gunbc.runner.runner_microvm_slot_start.SlotStartInvocationUnread { unit: _, detail: _ } => ControllerRetryRefused { reason: "the recorded controller terminal is not stably observed" }
+      gunbc.runner.runner_microvm_slot_start.SlotStartInvocationUnchanged { unit: _, invocation_id: _ } => ControllerRetryRefused { reason: "the recorded controller terminal is not stably observed" }
+      gunbc.runner.runner_microvm_slot_start.SlotStartStillActiveAtBound { unit: _, invocation_id: _, bound: _ } => ControllerRetryRefused { reason: "the recorded controller terminal is not stably observed" }
     } }
   }
 }
 
-fn workspace_executor_controller_retry(snapshot: WorkspaceExecutorJournalSnapshot,
-  record: WorkspaceExecutorRecord, executor: NonEmptyStr) -> WorkspaceExecutorPreparation
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_prepare")]
+fn workspace_executor_controller_retry(snapshot: gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalSnapshot,
+  record: gunbc.workspace_commissioning_executor_journal.WorkspaceExecutorRecord, executor: std.types.NonEmptyStr) -> WorkspaceExecutorPreparation
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_prepare")]
 {
-  let subject = workspace_commissioning_controller_start_subject(instance: record.subject.slot as String)
-  let recorded = record.invocation as NonEmptyStr
-  let observed = microvm_invocation_observe(unit: subject.unit, invocation: recorded)
+  let subject = gunbc.workspace_commissioning_apply_readback.workspace_commissioning_controller_start_subject(instance: record.subject.slot as String)
+  let recorded = record.invocation as std.types.NonEmptyStr
+  let observed = gunbc.runner.runner_microvm_slot_start.microvm_invocation_observe(unit: subject.unit, invocation: recorded)
   let terminal = match observed {
-    InvocationTerminated => microvm_unit_start_observed(subject: subject, invocation: recorded)
-    InvocationStillRunning => SlotStartRefused { unit: subject.unit, detail: "controller is running" }
-    InvocationWaitRefused { detail } => SlotStartRefused { unit: subject.unit, detail: detail }
+    gunbc.runner.runner_microvm_slot_start.InvocationTerminated => gunbc.runner.runner_microvm_slot_start.microvm_unit_start_observed(subject: subject, invocation: recorded)
+    gunbc.runner.runner_microvm_slot_start.InvocationStillRunning => gunbc.runner.runner_microvm_slot_start.SlotStartRefused { unit: subject.unit, detail: "controller is running" }
+    gunbc.runner.runner_microvm_slot_start.InvocationWaitRefused { detail } => gunbc.runner.runner_microvm_slot_start.SlotStartRefused { unit: subject.unit, detail: detail }
   }
   match workspace_executor_controller_retry_decision(observed: observed, terminal: terminal,
-    succeeded: workspace_commissioning_terminal_succeeded(instance: record.subject.slot as String, invocation: recorded, result: terminal),
-    mutation_matches: workspace_executor_mutation_matches(record: record), replacement_actor: record.submitter != executor) {
+    succeeded: gunbc.workspace_commissioning_apply_readback.workspace_commissioning_terminal_succeeded(instance: record.subject.slot as String, invocation: recorded, result: terminal),
+    mutation_matches: gunbc.workspace_commissioning_executor_fence.workspace_executor_mutation_matches(record: record), replacement_actor: record.submitter != executor) {
     ControllerRetryAwaitRecorded => workspace_executor_recorded_preparation(record: record)
     ControllerRetryRefused { reason } => WorkspaceExecutorPreparationRefused { reason: reason }
-    ControllerRetryFence => match workspace_executor_journal_publish(snapshot: snapshot, record: WorkspaceExecutorRecord {
+    ControllerRetryFence => match gunbc.workspace_commissioning_executor_store.workspace_executor_journal_publish(snapshot: snapshot, record: (gunbc.workspace_commissioning_executor_journal.WorkspaceExecutorRecord {
       subject: record.subject, submitter: record.submitter, previous_invocation: record.previous_invocation,
-      invocation: record.invocation, phase: ExecutorControllerRetryFenced,
-    }) {
-      WorkspaceExecutorJournalPublished { snapshot: _ } => WorkspaceExecutorPrepared { directive: "drain:none" }
-      WorkspaceExecutorJournalConflict => WorkspaceExecutorPreparationRefused { reason: "controller retry fence lost CAS; reread the winner" }
-      WorkspaceExecutorJournalRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "controller retry fence lost CAS; reread the winner" }
+      invocation: record.invocation, phase: gunbc.workspace_commissioning_executor_journal.ExecutorControllerRetryFenced,
+    })) {
+      gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalPublished { snapshot: _ } => WorkspaceExecutorPrepared { directive: "drain:none" }
+      gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalConflict => WorkspaceExecutorPreparationRefused { reason: "controller retry fence lost CAS; reread the winner" }
+      gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "controller retry fence lost CAS; reread the winner" }
     }
   }
 }
 
-fn workspace_executor_recorded_preparation(record: WorkspaceExecutorRecord) -> WorkspaceExecutorPreparation {
-  match workspace_executor_recorded_directive(record: record) {
+fn workspace_executor_recorded_preparation(record: gunbc.workspace_commissioning_executor_journal.WorkspaceExecutorRecord) -> WorkspaceExecutorPreparation {
+  match gunbc.workspace_commissioning_executor_journal.workspace_executor_recorded_directive(record: record) {
     Present { value } => WorkspaceExecutorPrepared { directive: value }
     Absent => WorkspaceExecutorPreparationRefused { reason: "recorded submission has no recovery action" }
   }
 }
 
-fn workspace_executor_prepare(slot: NonEmptyStr, executor: NonEmptyStr) -> WorkspaceExecutorPreparation {
-  match workspace_executor_input_observe(slot: slot, executor: executor) {
-    WorkspaceExecutorInputObserved { input } => match workspace_executor_journal_observe(slot_key: slot) {
-      WorkspaceExecutorJournalObserved { snapshot } => match snapshot.record {
-        Absent => match run_shell_command_capture(command: fleet_generation_publication_as_owner(action: "admit",
-          host: input.plan.provenance.slot.host as NonEmptyStr, prior: input.plan.receipt.prior_generation,
-          planned: input.plan.receipt.planned_generation, bundle: input.plan.bundle), transport: LocalExec) {
-          ProcessOutputPresent { text } => if trim(s: text) != "apply" {
+fn workspace_executor_prepare(slot: std.types.NonEmptyStr, executor: std.types.NonEmptyStr) -> WorkspaceExecutorPreparation {
+  match gunbc.workspace_commissioning_executor_input.workspace_executor_input_observe(slot: slot, executor: executor) {
+    gunbc.workspace_commissioning_executor_input.WorkspaceExecutorInputObserved { input } => match gunbc.workspace_commissioning_executor_store.workspace_executor_journal_observe(slot_key: slot) {
+      gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalObserved { snapshot } => match snapshot.record {
+        Absent => match gunbc.command_runner.run_shell_command_capture(command: gunbc.fleet.fleet_generation_execution.fleet_generation_publication_as_owner(action: "admit",
+          host: input.plan.provenance.slot.host as std.types.NonEmptyStr, prior: input.plan.receipt.prior_generation,
+          planned: input.plan.receipt.planned_generation, bundle: input.plan.bundle), transport: extdeps.exec.command.LocalExec) {
+          extdeps.shell.exec.ProcessOutputPresent { text } => if std.algebra.trim(s: text) != "apply" {
             WorkspaceExecutorPreparationRefused { reason: "unsubmitted commissioning cannot inherit a pending fleet publication" }
-          } else { match workspace_commissioning_basis_observe(provenance: input.plan.provenance) {
-            WorkspaceCommissioningFleetObserved { basis } => if basis.already_committed || basis.prestate != input.plan.prestate {
+          } else { match gunbc.workspace_commissioning_fleet.workspace_commissioning_basis_observe(provenance: input.plan.provenance) {
+            gunbc.workspace_commissioning_fleet.WorkspaceCommissioningFleetObserved { basis } => if basis.already_committed || basis.prestate != input.plan.prestate {
               WorkspaceExecutorPreparationRefused { reason: "commissioning prestate changed since the reviewed fleet plan" }
             } else { match workspace_executor_initial_guard(slot: slot, plan: input.plan.provenance.plan_hash) {
               Present { value: generation } => workspace_executor_arm(input: input, executor: executor, snapshot: snapshot, generation: generation)
               Absent => WorkspaceExecutorPreparationRefused { reason: "initial mutation generation is unavailable" }
             } }
-            WorkspaceCommissioningFleetDependencyObserved { plan: _ } => WorkspaceExecutorPreparationRefused { reason: "commissioning dependency is unresolved" }
-            WorkspaceCommissioningFleetRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "reviewed commissioning prestate is not established" }
+            gunbc.workspace_commissioning_fleet.WorkspaceCommissioningFleetDependencyObserved { plan: _ } => WorkspaceExecutorPreparationRefused { reason: "commissioning dependency is unresolved" }
+            gunbc.workspace_commissioning_fleet.WorkspaceCommissioningFleetRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "reviewed commissioning prestate is not established" }
           } }
-          ProcessOutputAbsent => WorkspaceExecutorPreparationRefused { reason: "fleet generation does not admit the reviewed submission" }
-          ProcessRefused { exit_code: _, stderr: _ } => WorkspaceExecutorPreparationRefused { reason: "fleet generation does not admit the reviewed submission" }
+          extdeps.shell.exec.ProcessOutputAbsent => WorkspaceExecutorPreparationRefused { reason: "fleet generation does not admit the reviewed submission" }
+          extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => WorkspaceExecutorPreparationRefused { reason: "fleet generation does not admit the reviewed submission" }
         }
         Present { value: record } => if record.subject.plan_hash != input.plan.provenance.plan_hash
           || record.subject.fleet_bundle_hash != input.plan.bundle {
           WorkspaceExecutorPreparationRefused { reason: "existing executor belongs to another reviewed plan" }
         } else { match record.phase {
-          ExecutorSubmissionRecorded => workspace_executor_fence_submission(snapshot: snapshot, record: record, executor: executor)
-          ExecutorSubmissionFenced => if workspace_executor_mutation_matches(record: record) && record.submitter != executor {
+          gunbc.workspace_commissioning_executor_journal.ExecutorSubmissionRecorded => workspace_executor_fence_submission(snapshot: snapshot, record: record, executor: executor)
+          gunbc.workspace_commissioning_executor_journal.ExecutorSubmissionFenced => if gunbc.workspace_commissioning_executor_fence.workspace_executor_mutation_matches(record: record) && record.submitter != executor {
             WorkspaceExecutorPrepared { directive: "drain:none" }
           } else { WorkspaceExecutorPreparationRefused { reason: "fenced submission has no replacement actor and exact guard" } }
-          ExecutorInvocationRecorded => workspace_executor_controller_retry(snapshot: snapshot, record: record, executor: executor)
-          ExecutorControllerRetryFenced => if workspace_executor_mutation_matches(record: record) && record.submitter != executor {
+          gunbc.workspace_commissioning_executor_journal.ExecutorInvocationRecorded => workspace_executor_controller_retry(snapshot: snapshot, record: record, executor: executor)
+          gunbc.workspace_commissioning_executor_journal.ExecutorControllerRetryFenced => if gunbc.workspace_commissioning_executor_fence.workspace_executor_mutation_matches(record: record) && record.submitter != executor {
             WorkspaceExecutorPrepared { directive: "drain:none" }
           } else { WorkspaceExecutorPreparationRefused { reason: "retry-fenced controller has no replacement actor and exact guard" } }
-          ExecutorReadbackAccepted => workspace_executor_recorded_preparation(record: record)
-          ExecutorReleaseObserved => workspace_executor_recorded_preparation(record: record)
-          ExecutorGenerationCommitted => workspace_executor_recorded_preparation(record: record)
+          gunbc.workspace_commissioning_executor_journal.ExecutorReadbackAccepted => workspace_executor_recorded_preparation(record: record)
+          gunbc.workspace_commissioning_executor_journal.ExecutorReleaseObserved => workspace_executor_recorded_preparation(record: record)
+          gunbc.workspace_commissioning_executor_journal.ExecutorGenerationCommitted => workspace_executor_recorded_preparation(record: record)
         } }
       }
-      WorkspaceExecutorJournalUnreadable { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "executor journal is unreadable" }
+      gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalUnreadable { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "executor journal is unreadable" }
     }
-    WorkspaceExecutorInputRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "reviewed executor input is unavailable" }
+    gunbc.workspace_commissioning_executor_input.WorkspaceExecutorInputRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "reviewed executor input is unavailable" }
   }
 }
 
-fn workspace_executor_fence_submission(snapshot: WorkspaceExecutorJournalSnapshot,
-  record: WorkspaceExecutorRecord, executor: NonEmptyStr) -> WorkspaceExecutorPreparation
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_prepare")]
+fn workspace_executor_fence_submission(snapshot: gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalSnapshot,
+  record: gunbc.workspace_commissioning_executor_journal.WorkspaceExecutorRecord, executor: std.types.NonEmptyStr) -> WorkspaceExecutorPreparation
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_prepare")]
 {
-  if record.submitter == executor || !workspace_executor_mutation_matches(record: record) {
+  if record.submitter == executor || !gunbc.workspace_commissioning_executor_fence.workspace_executor_mutation_matches(record: record) {
     WorkspaceExecutorPreparationRefused { reason: "cannot fence a live original submitter or a changed mutation" }
-  } else { match workspace_executor_journal_publish(snapshot: snapshot, record: WorkspaceExecutorRecord {
+  } else { match gunbc.workspace_commissioning_executor_store.workspace_executor_journal_publish(snapshot: snapshot, record: (gunbc.workspace_commissioning_executor_journal.WorkspaceExecutorRecord {
     subject: record.subject, submitter: record.submitter, previous_invocation: record.previous_invocation,
-    invocation: "", phase: ExecutorSubmissionFenced,
-  }) {
-    WorkspaceExecutorJournalPublished { snapshot: _ } => WorkspaceExecutorPrepared { directive: "drain:none" }
-    WorkspaceExecutorJournalConflict => WorkspaceExecutorPreparationRefused { reason: "submission fence lost CAS; reread the winner without stopping it" }
-    WorkspaceExecutorJournalRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "submission fence lost CAS; reread the winner without stopping it" }
+    invocation: "", phase: gunbc.workspace_commissioning_executor_journal.ExecutorSubmissionFenced,
+  })) {
+    gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalPublished { snapshot: _ } => WorkspaceExecutorPrepared { directive: "drain:none" }
+    gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalConflict => WorkspaceExecutorPreparationRefused { reason: "submission fence lost CAS; reread the winner without stopping it" }
+    gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "submission fence lost CAS; reread the winner without stopping it" }
   } }
 }
 
-fn workspace_executor_rearm(slot: NonEmptyStr, executor: NonEmptyStr) -> WorkspaceExecutorPreparation {
-  match workspace_executor_input_observe(slot: slot, executor: executor) {
-    WorkspaceExecutorInputObserved { input } => match workspace_executor_journal_observe(slot_key: slot) {
-      WorkspaceExecutorJournalObserved { snapshot } => match snapshot.record {
-        Present { value: record } => if (record.phase != ExecutorSubmissionFenced && record.phase != ExecutorControllerRetryFenced)
+fn workspace_executor_rearm(slot: std.types.NonEmptyStr, executor: std.types.NonEmptyStr) -> WorkspaceExecutorPreparation {
+  match gunbc.workspace_commissioning_executor_input.workspace_executor_input_observe(slot: slot, executor: executor) {
+    gunbc.workspace_commissioning_executor_input.WorkspaceExecutorInputObserved { input } => match gunbc.workspace_commissioning_executor_store.workspace_executor_journal_observe(slot_key: slot) {
+      gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalObserved { snapshot } => match snapshot.record {
+        Present { value: record } => if (record.phase != gunbc.workspace_commissioning_executor_journal.ExecutorSubmissionFenced && record.phase != gunbc.workspace_commissioning_executor_journal.ExecutorControllerRetryFenced)
           || record.submitter == executor || record.subject.plan_hash != input.plan.provenance.plan_hash
-          || record.subject.fleet_bundle_hash != input.plan.bundle || !workspace_executor_mutation_matches(record: record) {
+          || record.subject.fleet_bundle_hash != input.plan.bundle || !gunbc.workspace_commissioning_executor_fence.workspace_executor_mutation_matches(record: record) {
           WorkspaceExecutorPreparationRefused { reason: "rearm has no matching fenced submission" }
         } else { workspace_executor_arm(input: input, executor: executor, snapshot: snapshot, generation: record.subject.mutation_generation) }
         Absent => WorkspaceExecutorPreparationRefused { reason: "rearm has no recorded fence" }
       }
-      WorkspaceExecutorJournalUnreadable { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "rearm journal is unreadable" }
+      gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalUnreadable { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "rearm journal is unreadable" }
     }
-    WorkspaceExecutorInputRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "rearm input is unavailable" }
+    gunbc.workspace_commissioning_executor_input.WorkspaceExecutorInputRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "rearm input is unavailable" }
   }
 }
 
-fn workspace_executor_arm(input: WorkspaceExecutorInput, executor: NonEmptyStr,
-  snapshot: WorkspaceExecutorJournalSnapshot, generation: CasGeneration) -> WorkspaceExecutorPreparation
+fn workspace_executor_arm(input: gunbc.workspace_commissioning_executor_input.WorkspaceExecutorInput, executor: std.types.NonEmptyStr,
+  snapshot: gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalSnapshot, generation: std.durable_compare_and_set.CasGeneration) -> WorkspaceExecutorPreparation
   admit_callers: [
-    decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_prepare"),
-    decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_rearm"),
+    std.decl_ref.decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_prepare"),
+    std.decl_ref.decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_rearm"),
   ]
 {
   let provenance = input.plan.provenance
-  let slot = runner_slot_instance_name(slot: provenance.slot)
-  let unit = microvm_slot_unit_instance_name(slot_instance: slot as String)
-  match workspace_commissioning_start_observe(unit: unit) {
-    WorkspaceCommissioningStartObserved { snapshot: before } => if !workspace_commissioning_start_quiescent(snapshot: before) {
+  let slot = gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: provenance.slot)
+  let unit = gunbc.runner.runner_microvm_slot_unit_identity.microvm_slot_unit_instance_name(slot_instance: slot as String)
+  match gunbc.workspace_commissioning_start_observe.workspace_commissioning_start_observe(unit: unit) {
+    gunbc.workspace_commissioning_start_observe.WorkspaceCommissioningStartObserved { snapshot: before } => if !gunbc.workspace_commissioning_start_observe.workspace_commissioning_start_quiescent(snapshot: before) {
       WorkspaceExecutorPreparationRefused { reason: "slot has a running or queued controller; no new start admitted" }
-    } else { match workspace_observe_commissioning_admission(provenance: provenance, release_dir: input.release_dir,
+    } else { match gunbc.workspace_commissioning_admission_observe.workspace_observe_commissioning_admission(provenance: provenance, release_dir: input.release_dir,
       login: input.login, network: input.network) {
-      WorkspaceCommissioningReady { commissioned: _ } => {
-        let token_read = Filesystem.Read(path: workspace_commissioning_submitter_path(instance: slot as String))
+      gunbc.workspace_commissioning.WorkspaceCommissioningReady { commissioned: _ } => {
+        let token_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.workspace_commissioning_start_identity.workspace_commissioning_submitter_path(instance: slot as String))
         let old_submitter: String? = if token_read.success
-          && content_hash_validate_lower_hex_length(text: token_read.content, expected_hex_digits: 32) {
+          && std.content_hash.content_hash_validate_lower_hex_length(text: token_read.content, expected_hex_digits: 32) {
           Present { value: token_read.content }
         } else { none }
-        let credential = workspace_commissioning_record_text(record: WorkspaceCommissioningPrepared { provenance: provenance }) as String
-        if !workspace_executor_credential_publish(path: workspace_launch_credential_source_path(instance: slot as String), previous: none, desired: credential)
-          || !workspace_executor_credential_publish(path: workspace_commissioning_submitter_path(instance: slot as String), previous: old_submitter, desired: executor as String) {
+        let credential = gunbc.workspace_commissioning_store.workspace_commissioning_record_text(record: gunbc.workspace_commissioning_transaction.WorkspaceCommissioningPrepared { provenance: provenance }) as String
+        if !workspace_executor_credential_publish(path: gunbc.runner.runner_microvm_slot_unit.workspace_launch_credential_source_path(instance: slot as String), previous: none, desired: credential)
+          || !workspace_executor_credential_publish(path: gunbc.workspace_commissioning_start_identity.workspace_commissioning_submitter_path(instance: slot as String), previous: old_submitter, desired: executor as String) {
           WorkspaceExecutorPreparationRefused { reason: "canonical invocation credentials could not be installed and read back" }
-        } else { match workspace_commissioning_start_observe(unit: unit) {
-          WorkspaceCommissioningStartObserved { snapshot: after } => if before != after {
+        } else { match gunbc.workspace_commissioning_start_observe.workspace_commissioning_start_observe(unit: unit) {
+          gunbc.workspace_commissioning_start_observe.WorkspaceCommissioningStartObserved { snapshot: after } => if before != after {
             WorkspaceExecutorPreparationRefused { reason: "controller changed during submission preparation" }
           } else {
-            let record = WorkspaceExecutorRecord {
-              subject: WorkspaceExecutorSubject { slot: slot, plan_hash: provenance.plan_hash, fleet_bundle_hash: input.plan.bundle,
+            let record = gunbc.workspace_commissioning_executor_journal.WorkspaceExecutorRecord {
+              subject: gunbc.workspace_commissioning_executor_journal.WorkspaceExecutorSubject { slot: slot, plan_hash: provenance.plan_hash, fleet_bundle_hash: input.plan.bundle,
                 prior_fleet_generation: input.plan.receipt.prior_generation, planned_fleet_generation: input.plan.receipt.planned_generation,
                 mutation_generation: generation },
-              submitter: executor, previous_invocation: after.invocation, invocation: "", phase: ExecutorSubmissionRecorded,
+              submitter: executor, previous_invocation: after.invocation, invocation: "", phase: gunbc.workspace_commissioning_executor_journal.ExecutorSubmissionRecorded,
             }
-            if !workspace_executor_mutation_matches(record: record) { WorkspaceExecutorPreparationRefused { reason: "mutation changed before submission" } }
-            else { match workspace_executor_journal_publish(snapshot: snapshot, record: record) {
-              WorkspaceExecutorJournalPublished { snapshot: _ } => WorkspaceExecutorPrepared {
+            if !gunbc.workspace_commissioning_executor_fence.workspace_executor_mutation_matches(record: record) { WorkspaceExecutorPreparationRefused { reason: "mutation changed before submission" } }
+            else { match gunbc.workspace_commissioning_executor_store.workspace_executor_journal_publish(snapshot: snapshot, record: record) {
+              gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalPublished { snapshot: _ } => WorkspaceExecutorPrepared {
                 directive: concat("start:", if after.invocation == "" { "none" } else { after.invocation }),
               }
-              WorkspaceExecutorJournalConflict => WorkspaceExecutorPreparationRefused { reason: "submission publication is unsettled; do not start" }
-              WorkspaceExecutorJournalRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "submission publication is unsettled; do not start" }
+              gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalConflict => WorkspaceExecutorPreparationRefused { reason: "submission publication is unsettled; do not start" }
+              gunbc.workspace_commissioning_executor_store.WorkspaceExecutorJournalRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "submission publication is unsettled; do not start" }
             } }
           }
-          WorkspaceCommissioningStartUnreadable { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "controller became unreadable during preparation" }
+          gunbc.workspace_commissioning_start_observe.WorkspaceCommissioningStartUnreadable { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "controller became unreadable during preparation" }
         } }
       }
-      WorkspaceCommissioningRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "fresh commissioning admission refused; mutation retained" }
+      gunbc.workspace_commissioning.WorkspaceCommissioningRefused { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "fresh commissioning admission refused; mutation retained" }
     } }
-    WorkspaceCommissioningStartUnreadable { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "controller prestate is unreadable" }
+    gunbc.workspace_commissioning_start_observe.WorkspaceCommissioningStartUnreadable { reason: _ } => WorkspaceExecutorPreparationRefused { reason: "controller prestate is unreadable" }
   }
 }

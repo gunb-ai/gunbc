@@ -1,10 +1,9 @@
-//! Read revision sources and parse environments for the joint claim join and revision tests.
+//! Read revision sources and parse environments for revision tests.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
-use crate::cli_run::declaration_index::{record_from_module, ModuleDeclarationRecord};
 use crate::cli_run::DAG_PARSE_SWEEP_ROOTS;
 
 // ---------------------------------------------------------------------------
@@ -95,66 +94,6 @@ pub fn diff_sides(name_status_z: &str) -> (Vec<String>, Vec<String>) {
     (head_touched, base_side)
 }
 
-/// One base-side source parsed into records, or a refusal naming what could not be read.
-///
-/// A BASE FILE THAT DOES NOT PARSE IS AN UNOBSERVABLE BASELINE, NOT AN EMPTY ONE, and the
-/// difference decides the verdict of whatever compares against it. An earlier revision returned
-/// an empty vec as "the conservative direction" because it only made the caller quieter.
-/// Backwards, and review 56449 was right to reject it: rows with no base side are not deltas,
-/// so every row that file carried silently STOPS BEING COMPARED while the caller answers
-/// success — the empty-observation narrow, ⊥-as-answer conflated with ⊥-as-ignorance, strictly
-/// worse than the widen gunbc.design_argument::fail_closed forbids: a widen is expensive, a narrow is silently uncovered.
-///
-/// The head sweep refuses on diagnostics, so refusing here keeps both sides on ONE instrument.
-/// History is not this module's to repair — but "I cannot see the baseline" is a refusal to
-/// state, not a fact to assume.
-///
-/// Annotation binding cannot refuse (std.source_annotation attaches every comment to its gap), so
-/// the annotation-grain exception `fail_closed_gate_refuses_its_own_repair` once needed has no
-/// population: any diagnostic, or a file that produced no module, is an unobservable base.
-/// THE ENVIRONMENT IS REQUIRED, NOT DEFAULTED. A default would be the HEAD grammar, and this
-/// function's entire job is reading the BASE revision -- so a forgetful caller would read base text
-/// under head rules and answer confidently, which is
-/// `gunbc.recurring_failure_mode.base_readability_gate_refuses_a_grammar_change` itself. A caller
-/// that genuinely means the head environment says so at the call site.
-pub fn base_records(
-    rel: &str,
-    content: &str,
-    environment: std::rc::Rc<crate::std_syntax::ParseEnvironment>,
-) -> Result<Vec<ModuleDeclarationRecord>, String> {
-    let fill = crate::v1_compiler_compile::parse_revision_declarations_with_environment(
-        std::rc::Rc::new(
-            vec![std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                path: rel.to_string(),
-                content: content.to_string(),
-            })]
-            .into(),
-        ),
-        environment,
-    );
-    if !fill.diagnostics.is_empty() {
-        return Err(format!(
-            "{rel} does not parse at the base revision ({} diagnostic(s)), so its base-side \
-             declarations cannot be read",
-            fill.diagnostics.len()
-        ));
-    }
-    let source_indices: std::rc::Rc<
-        im::HashMap<String, std::rc::Rc<crate::v1_std_core::NewlineIndex>>,
-    > = std::rc::Rc::new(
-        fill.newline_indices
-            .iter()
-            .fold(im::HashMap::new(), |acc, i| {
-                acc.update(i.file.clone(), i.clone())
-            }),
-    );
-    Ok(fill
-        .modules
-        .iter()
-        .map(|module| record_from_module(module, &source_indices, rel, &fill.occurrence_transport))
-        .collect())
-}
-
 // THE PARSE ENVIRONMENT OF A REVISION THAT IS NOT THE RUNNING BINARY'S.
 //
 // `ParseEnvironment` (`std.syntax`) is threaded through the tokenizer and parser so that reading a
@@ -167,7 +106,7 @@ pub fn base_records(
 // compares base-side declarations against head-side ones parses both with one compiler, and has no
 // representable arm for "the base is well formed under its OWN grammar and unreadable only under
 // the head's" -- so a change that edits the grammar is refused in proportion to how thoroughly it
-// succeeded. The joint claim join reads each revision under its own grammar.
+// succeeded. The revision loader supplies the grammar selected by the revision itself.
 //
 // ONE MATERIALIZATION, THEN THE REPOSITORY'S OWN INDEX. An earlier revision of this code listed the
 // whole `.dag` tree and ran one `git show` per file -- 5,306 subprocesses on every required run --
@@ -793,10 +732,16 @@ fn evaluate_owned_item_in(
     }
     let dag_root = root.join(DAG_SOURCE_ROOT);
     let entry_display = entry.display().to_string();
-    let resolved = super::demand_acquire::resolve_required_lane_entry(
-        &[dag_root.display().to_string()],
-        &entry_display,
+    let roots = [dag_root.display().to_string()];
+    let resolved = super::demand_acquire::DemandAcquisition::for_entry(
+        &roots,
+        super::demand_acquire::CustomRootDuplicate::Refuse,
     )
+    .and_then(|session| {
+        session
+            .resolve_path(&entry_display, &[item])
+            .map_err(|e| e.message().to_owned())
+    })
     .map_err(|cause| EnvironmentLoadRefusal::ClosureNotEvaluable {
         revision: revision.to_string(),
         cause,
@@ -866,106 +811,6 @@ fn revision_scratch_root(purpose: &str) -> std::path::PathBuf {
         std::process::id(),
         stamp
     ))
-}
-
-/// The repo-relative files that declare the parse environment's closure, per the real resolver.
-///
-/// ASKED OF THE RESOLVER, NOT LISTED. The closure is 13 modules today and that number appears
-/// nowhere: a hardcoded roster would be a second authority for what the grammar depends on and would
-/// go stale, silently, the first time `std.syntax` gained an import -- a stale roster still resolves.
-/// The resolved graph's own span files ARE the closure.
-pub fn environment_closure_paths() -> Result<BTreeSet<String>, EnvironmentLoadRefusal> {
-    closure_paths_of(&LiveDagIndex::new())
-}
-
-/// The observed environment closure in the live checkout. Historical revisions have their own roots.
-#[derive(Default)]
-pub struct LiveDagIndex {
-    paths: std::cell::OnceCell<BTreeSet<String>>,
-}
-
-impl LiveDagIndex {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-fn closure_paths_of(live: &LiveDagIndex) -> Result<BTreeSet<String>, EnvironmentLoadRefusal> {
-    if let Some(paths) = live.paths.get() {
-        return Ok(paths.clone());
-    }
-    let root = super::workspace_root();
-    let entry_rel = ENVIRONMENT_MODULE_PATH;
-    let entry = root.join(entry_rel);
-    let resolved = super::demand_acquire::resolve_required_lane_entry(
-        &[root.join(DAG_SOURCE_ROOT).display().to_string()],
-        &entry.display().to_string(),
-    )
-    .map_err(|cause| EnvironmentLoadRefusal::ClosureNotEvaluable {
-        revision: "live-tree".into(),
-        cause,
-    })?;
-    let mut paths = BTreeSet::new();
-    for module in resolved.graph.modules.iter() {
-        for item in module.items.iter() {
-            let file = item.span.file.clone();
-            if let Some(idx) = file.find(&format!("{DAG_SOURCE_ROOT}/")) {
-                paths.insert(file[idx..].to_string());
-            }
-        }
-    }
-    if paths.is_empty() {
-        return Err(EnvironmentLoadRefusal::ClosureNotEvaluable {
-            revision: "live-tree".to_string(),
-            cause: format!("the resolved closure of {entry_rel} named no files"),
-        });
-    }
-    let _ = live.paths.set(paths.clone());
-    Ok(paths)
-}
-
-/// Whether two revisions share a parse environment, and the base's environment when they do not.
-#[derive(Debug, Clone)]
-pub enum EnvironmentAgreement {
-    /// Every file declaring the environment is byte-identical across the two revisions.
-    ///
-    /// Equal object ids are equal content, so the environments are identical BY CONSTRUCTION rather
-    /// than by a comparison that could be wrong. Nothing needs loading, and the changed-file
-    /// baseline reconstruction stays valid.
-    Identical,
-    /// The declaring files differ, so the base must be read under its own environment.
-    Differs {
-        base_environment: std::rc::Rc<crate::std_syntax::ParseEnvironment>,
-        differing_paths: Vec<String>,
-    },
-}
-
-/// Decide whether the base and head grammars agree, loading the base's environment only if not.
-///
-/// THE CHEAP CHECK COMES FIRST because the expensive one must not be paid on every run: object
-/// identity over the closure's files answers "same grammar?" with a handful of `rev-parse` calls,
-/// and only a real difference pays for materializing and evaluating the base corpus. The ordinary
-/// pull request changes no grammar and therefore costs nothing here.
-pub fn environment_agreement(
-    repo: &std::path::Path,
-    base: &str,
-    head: &str,
-    live: &LiveDagIndex,
-) -> Result<EnvironmentAgreement, EnvironmentLoadRefusal> {
-    let closure = closure_paths_of(live)?;
-    let mut differing = Vec::new();
-    for path in &closure {
-        if blob_id_at(repo, base, path)? != blob_id_at(repo, head, path)? {
-            differing.push(path.clone());
-        }
-    }
-    if differing.is_empty() {
-        return Ok(EnvironmentAgreement::Identical);
-    }
-    Ok(EnvironmentAgreement::Differs {
-        base_environment: load_parse_environment_at(repo, base)?,
-        differing_paths: differing,
-    })
 }
 
 /// The path whose declarations the kernel-name set is derived from.

@@ -1,60 +1,15 @@
 module test.claim.merge_queue_admission_witness
 
-import std.types { Bool, CommitSha, Int }
-import std.measure { minute, merge_queue_entry_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.github.checks { CheckConclusion, Success, Failure }
-import extdeps.github.rulesets {
-  MergeQueueStanding,
-  NoMergeQueueRule,
-  MergeQueueConfigured,
-  MultipleMergeQueueRules,
-  AllGreenGrouping,
-  HeadGreenGrouping,
-  UnrecognizedGroupingStrategy,
-  QueueSquash,
-  BypassActorRosterObservation,
-  BypassRosterObserved,
-  BypassRosterUnavailable,
-  RulesetBypassActor,
-}
-import gunbc.merge_queue_admission {
-  MergeQueueEntry,
-  ExactSubject,
-  SubjectSubstituted,
-  QueueHeadNotOnTarget,
-  QueueEntryNotChained,
-  QueuePositionsNotConsecutive,
-  GroupAdmits,
-  GroupDeniedPredecessorNotSuccess,
-  GroupDeniedEntrySelfNotSuccess,
-  GroupDeniedStrategyUnrecognized,
-  QueueDeniedSubjectSubstituted,
-  MergeQueueUnconfigured,
-  MergeQueueOperational,
-  MergeQueueExclusive,
-  AlwaysBypassActorObserved,
-  PullRequestBypassActorObserved,
-  BypassRosterNotObserved,
-  merge_group_exact_subject_verdict,
-  queue_ordering_break,
-  grouping_admission,
-  classify_queue_admission,
-  queue_admission_admits,
-  merge_queue_terminal,
-  floor_workflow_admits_merge_group,
-}
-import std.optional { Absent, Present }
 
-data tip: CommitSha = "0000000000000000000000000000000000000000"
-data c0: CommitSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-data c1: CommitSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-data c2: CommitSha = "cccccccccccccccccccccccccccccccccccccccc"
-data other: CommitSha = "dddddddddddddddddddddddddddddddddddddddd"
-data moved_tip: CommitSha = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+data tip: std.types.CommitSha = "0000000000000000000000000000000000000000"
+data c0: std.types.CommitSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+data c1: std.types.CommitSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+data c2: std.types.CommitSha = "cccccccccccccccccccccccccccccccccccccccc"
+data other: std.types.CommitSha = "dddddddddddddddddddddddddddddddddddddddd"
+data moved_tip: std.types.CommitSha = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 
-fn entry(position: Int, composed: CommitSha, parent: CommitSha, conclusion: CheckConclusion) -> MergeQueueEntry {
-  MergeQueueEntry {
+fn entry(position: Int, composed: std.types.CommitSha, parent: std.types.CommitSha, conclusion: extdeps.github.checks.CheckConclusion) -> gunbc.merge_queue_admission.MergeQueueEntry {
+  gunbc.merge_queue_admission.MergeQueueEntry {
     position: position,
     pr_number: 1000 + position,
     branch_head_sha: concat("head", to_string(position)),
@@ -64,17 +19,17 @@ fn entry(position: Int, composed: CommitSha, parent: CommitSha, conclusion: Chec
   }
 }
 
-fn head_entry() -> MergeQueueEntry { entry(position: 0, composed: c0, parent: tip, conclusion: Success) }
-fn mid_entry() -> MergeQueueEntry { entry(position: 1, composed: c1, parent: c0, conclusion: Success) }
-fn last_entry() -> MergeQueueEntry { entry(position: 2, composed: c2, parent: c1, conclusion: Success) }
+fn head_entry() -> gunbc.merge_queue_admission.MergeQueueEntry { entry(position: 0, composed: c0, parent: tip, conclusion: extdeps.github.checks.Success) }
+fn mid_entry() -> gunbc.merge_queue_admission.MergeQueueEntry { entry(position: 1, composed: c1, parent: c0, conclusion: extdeps.github.checks.Success) }
+fn last_entry() -> gunbc.merge_queue_admission.MergeQueueEntry { entry(position: 2, composed: c2, parent: c1, conclusion: extdeps.github.checks.Success) }
 
-fn healthy_queue() -> List<MergeQueueEntry> {
+fn healthy_queue() -> List<gunbc.merge_queue_admission.MergeQueueEntry> {
   [head_entry(), mid_entry(), last_entry()]
 }
 
 test fn w_a_chained_all_green_queue_admits_its_last_entry() -> Bool {
-  queue_admission_admits(v: classify_queue_admission(
-    strategy: AllGreenGrouping,
+  gunbc.merge_queue_admission.queue_admission_admits(v: gunbc.merge_queue_admission.classify_queue_admission(
+    strategy: extdeps.github.rulesets.AllGreenGrouping,
     target_tip_sha: tip,
     entries: healthy_queue(),
     entry: last_entry(),
@@ -83,44 +38,44 @@ test fn w_a_chained_all_green_queue_admits_its_last_entry() -> Bool {
 }
 
 test fn w_a_chained_queue_reports_no_ordering_break() -> Bool {
-  match queue_ordering_break(target_tip_sha: tip, entries: healthy_queue()) {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.merge_queue_admission.queue_ordering_break(target_tip_sha: tip, entries: healthy_queue()) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn w_the_checked_composition_is_the_admitted_commit() -> Bool {
-  match merge_group_exact_subject_verdict(entry: last_entry(), admitted_commit_sha: c2) {
-    ExactSubject => true
-    SubjectSubstituted { tested: _, admitted: _ } => false
+  match gunbc.merge_queue_admission.merge_group_exact_subject_verdict(entry: last_entry(), admitted_commit_sha: c2) {
+    gunbc.merge_queue_admission.ExactSubject => true
+    gunbc.merge_queue_admission.SubjectSubstituted { tested: _, admitted: _ } => false
   }
 }
 
 test fn w_RED_a_green_entry_whose_composition_is_not_what_lands_is_refused() -> Bool {
-  let verdict = classify_queue_admission(
-    strategy: AllGreenGrouping,
+  let verdict = gunbc.merge_queue_admission.classify_queue_admission(
+    strategy: extdeps.github.rulesets.AllGreenGrouping,
     target_tip_sha: tip,
     entries: healthy_queue(),
     entry: last_entry(),
     admitted_commit_sha: other,
   )
   match verdict {
-    QueueDeniedSubjectSubstituted { tested: t, admitted: a } => t == c2 && a == other
+    gunbc.merge_queue_admission.QueueDeniedSubjectSubstituted { tested: t, admitted: a } => t == c2 && a == other
     _ => false
   }
 }
 
 test fn w_RED_main_moving_under_the_queue_breaks_the_head_of_the_chain() -> Bool {
-  match queue_ordering_break(target_tip_sha: moved_tip, entries: healthy_queue()) {
-    Present { value: QueueHeadNotOnTarget { position: p, expected_parent: e, observed_parent: o } } =>
+  match gunbc.merge_queue_admission.queue_ordering_break(target_tip_sha: moved_tip, entries: healthy_queue()) {
+    std.optional.Present { value: gunbc.merge_queue_admission.QueueHeadNotOnTarget { position: p, expected_parent: e, observed_parent: o } } =>
       p == 0 && e == moved_tip && o == tip
     _ => false
   }
 }
 
 test fn w_RED_an_all_green_queue_off_the_tip_admits_nothing() -> Bool {
-  !queue_admission_admits(v: classify_queue_admission(
-    strategy: AllGreenGrouping,
+  !gunbc.merge_queue_admission.queue_admission_admits(v: gunbc.merge_queue_admission.classify_queue_admission(
+    strategy: extdeps.github.rulesets.AllGreenGrouping,
     target_tip_sha: moved_tip,
     entries: healthy_queue(),
     entry: last_entry(),
@@ -128,130 +83,130 @@ test fn w_RED_an_all_green_queue_off_the_tip_admits_nothing() -> Bool {
   ))
 }
 
-fn unchained_queue() -> List<MergeQueueEntry> {
+fn unchained_queue() -> List<gunbc.merge_queue_admission.MergeQueueEntry> {
   [
     head_entry(),
-    entry(position: 1, composed: c1, parent: other, conclusion: Success),
+    entry(position: 1, composed: c1, parent: other, conclusion: extdeps.github.checks.Success),
     last_entry(),
   ]
 }
 
 test fn w_RED_an_entry_composed_off_its_predecessor_is_a_different_break() -> Bool {
-  match queue_ordering_break(target_tip_sha: tip, entries: unchained_queue()) {
-    Present { value: QueueEntryNotChained { position: p, expected_parent: e, observed_parent: o } } =>
+  match gunbc.merge_queue_admission.queue_ordering_break(target_tip_sha: tip, entries: unchained_queue()) {
+    std.optional.Present { value: gunbc.merge_queue_admission.QueueEntryNotChained { position: p, expected_parent: e, observed_parent: o } } =>
       p == 1 && e == c0 && o == other
     _ => false
   }
 }
 
-fn misordered_queue() -> List<MergeQueueEntry> {
-  [head_entry(), entry(position: 2, composed: c1, parent: c0, conclusion: Success)]
+fn misordered_queue() -> List<gunbc.merge_queue_admission.MergeQueueEntry> {
+  [head_entry(), entry(position: 2, composed: c1, parent: c0, conclusion: extdeps.github.checks.Success)]
 }
 
 test fn w_RED_a_gap_in_queue_positions_refuses_rather_than_renumbering() -> Bool {
-  match queue_ordering_break(target_tip_sha: tip, entries: misordered_queue()) {
-    Present { value: QueuePositionsNotConsecutive { position: p, expected: e } } => p == 2 && e == 1
+  match gunbc.merge_queue_admission.queue_ordering_break(target_tip_sha: tip, entries: misordered_queue()) {
+    std.optional.Present { value: gunbc.merge_queue_admission.QueuePositionsNotConsecutive { position: p, expected: e } } => p == 2 && e == 1
     _ => false
   }
 }
 
-fn red_head_entry() -> MergeQueueEntry {
-  entry(position: 0, composed: c0, parent: tip, conclusion: Failure)
+fn red_head_entry() -> gunbc.merge_queue_admission.MergeQueueEntry {
+  entry(position: 0, composed: c0, parent: tip, conclusion: extdeps.github.checks.Failure)
 }
 
-fn queue_with_red_predecessor() -> List<MergeQueueEntry> {
+fn queue_with_red_predecessor() -> List<gunbc.merge_queue_admission.MergeQueueEntry> {
   [red_head_entry(), mid_entry()]
 }
 
 test fn w_RED_allgreen_refuses_an_entry_behind_a_red_one() -> Bool {
-  match grouping_admission(
-    strategy: AllGreenGrouping,
+  match gunbc.merge_queue_admission.grouping_admission(
+    strategy: extdeps.github.rulesets.AllGreenGrouping,
     entries: queue_with_red_predecessor(),
     entry: mid_entry(),
   ) {
-    GroupDeniedPredecessorNotSuccess { position: p } => p == 0
+    gunbc.merge_queue_admission.GroupDeniedPredecessorNotSuccess { position: p } => p == 0
     _ => false
   }
 }
 
 test fn w_headgreen_admits_exactly_where_allgreen_refuses() -> Bool {
-  match grouping_admission(
-    strategy: HeadGreenGrouping,
+  match gunbc.merge_queue_admission.grouping_admission(
+    strategy: extdeps.github.rulesets.HeadGreenGrouping,
     entries: queue_with_red_predecessor(),
     entry: mid_entry(),
   ) {
-    GroupAdmits => true
+    gunbc.merge_queue_admission.GroupAdmits => true
     _ => false
   }
 }
 
 test fn w_RED_an_entry_that_is_itself_red_is_not_reported_as_a_predecessor_failure() -> Bool {
-  match grouping_admission(
-    strategy: AllGreenGrouping,
+  match gunbc.merge_queue_admission.grouping_admission(
+    strategy: extdeps.github.rulesets.AllGreenGrouping,
     entries: queue_with_red_predecessor(),
     entry: red_head_entry(),
   ) {
-    GroupDeniedEntrySelfNotSuccess { position: p } => p == 0
+    gunbc.merge_queue_admission.GroupDeniedEntrySelfNotSuccess { position: p } => p == 0
     _ => false
   }
 }
 
 test fn w_RED_an_unrecognized_grouping_strategy_refuses_rather_than_defaulting() -> Bool {
-  match grouping_admission(
-    strategy: UnrecognizedGroupingStrategy { raw: "SOMEDAYSTRATEGY" },
+  match gunbc.merge_queue_admission.grouping_admission(
+    strategy: (extdeps.github.rulesets.UnrecognizedGroupingStrategy { raw: "SOMEDAYSTRATEGY" }),
     entries: healthy_queue(),
     entry: last_entry(),
   ) {
-    GroupDeniedStrategyUnrecognized { raw: r } => r == "SOMEDAYSTRATEGY"
+    gunbc.merge_queue_admission.GroupDeniedStrategyUnrecognized { raw: r } => r == "SOMEDAYSTRATEGY"
     _ => false
   }
 }
 
 test fn w_the_required_workflow_can_schedule_for_a_composition() -> Bool {
-  floor_workflow_admits_merge_group()
+  gunbc.merge_queue_admission.floor_workflow_admits_merge_group()
 }
 
-fn configured_standing() -> MergeQueueStanding {
-  MergeQueueConfigured {
-    grouping_strategy: AllGreenGrouping,
-    merge_method: QueueSquash,
-    check_response_timeout: minute(count: 210),
-    max_entries_to_build: merge_queue_entry_count(count: 1),
-    max_entries_to_merge: merge_queue_entry_count(count: 1),
-    min_entries_to_merge: merge_queue_entry_count(count: 1),
-    min_entries_to_merge_wait: minute(count: 5),
+fn configured_standing() -> extdeps.github.rulesets.MergeQueueStanding {
+  extdeps.github.rulesets.MergeQueueConfigured {
+    grouping_strategy: extdeps.github.rulesets.AllGreenGrouping,
+    merge_method: extdeps.github.rulesets.QueueSquash,
+    check_response_timeout: std.measure.minute(count: 210),
+    max_entries_to_build: std.measure.merge_queue_entry_count(count: 1),
+    max_entries_to_merge: std.measure.merge_queue_entry_count(count: 1),
+    min_entries_to_merge: std.measure.merge_queue_entry_count(count: 1),
+    min_entries_to_merge_wait: std.measure.minute(count: 5),
   }
 }
 
-fn observed_empty_roster() -> BypassActorRosterObservation {
-  BypassRosterObserved { actors: [] }
+fn observed_empty_roster() -> extdeps.github.rulesets.BypassActorRosterObservation {
+  extdeps.github.rulesets.BypassRosterObserved { actors: [] }
 }
 
-fn unavailable_roster() -> BypassActorRosterObservation {
-  BypassRosterUnavailable {
+fn unavailable_roster() -> extdeps.github.rulesets.BypassActorRosterObservation {
+  extdeps.github.rulesets.BypassRosterUnavailable {
     reader: "an unprivileged ruleset GET credential",
     cause: "GitHub omits bypass_actors when the roster is empty and when the reader may not see it",
   }
 }
 
-fn roster_with(mode: String) -> BypassActorRosterObservation {
-  BypassRosterObserved {
-    actors: [RulesetBypassActor { actor_type: "RepositoryRole", actor_id: 2, bypass_mode: mode }],
+fn roster_with(mode: String) -> extdeps.github.rulesets.BypassActorRosterObservation {
+  extdeps.github.rulesets.BypassRosterObserved {
+    actors: [extdeps.github.rulesets.RulesetBypassActor { actor_type: "RepositoryRole", actor_id: 2, bypass_mode: mode }],
   }
 }
 
 test fn w_a_configured_queue_with_an_observed_empty_roster_is_exclusive() -> Bool {
-  match merge_queue_terminal(standing: configured_standing(), bypass_roster: observed_empty_roster()) {
-    MergeQueueExclusive { grouping_strategy: g } => g == "ALLGREEN"
+  match gunbc.merge_queue_admission.merge_queue_terminal(standing: configured_standing(), bypass_roster: observed_empty_roster()) {
+    gunbc.merge_queue_admission.MergeQueueExclusive { grouping_strategy: g } => g == "ALLGREEN"
     _ => false
   }
 }
 
 test fn w_RED_an_unavailable_bypass_roster_cannot_mint_exclusive() -> Bool {
-  match merge_queue_terminal(standing: configured_standing(), bypass_roster: unavailable_roster()) {
-    MergeQueueOperational { grouping_strategy: _, nonexclusive: cause } =>
+  match gunbc.merge_queue_admission.merge_queue_terminal(standing: configured_standing(), bypass_roster: unavailable_roster()) {
+    gunbc.merge_queue_admission.MergeQueueOperational { grouping_strategy: _, nonexclusive: cause } =>
       match cause {
-        BypassRosterNotObserved { reader: rd, cause: _ } =>
+        gunbc.merge_queue_admission.BypassRosterNotObserved { reader: rd, cause: _ } =>
           string_contains(s: rd, pattern: "unprivileged")
         _ => false
       }
@@ -260,10 +215,10 @@ test fn w_RED_an_unavailable_bypass_roster_cannot_mint_exclusive() -> Bool {
 }
 
 test fn w_RED_an_always_bypass_actor_holds_the_terminal_at_operational() -> Bool {
-  match merge_queue_terminal(standing: configured_standing(), bypass_roster: roster_with(mode: "always")) {
-    MergeQueueOperational { grouping_strategy: _, nonexclusive: cause } =>
+  match gunbc.merge_queue_admission.merge_queue_terminal(standing: configured_standing(), bypass_roster: roster_with(mode: "always")) {
+    gunbc.merge_queue_admission.MergeQueueOperational { grouping_strategy: _, nonexclusive: cause } =>
       match cause {
-        AlwaysBypassActorObserved { actor_type: t, actor_id: i } => t == "RepositoryRole" && i == 2
+        gunbc.merge_queue_admission.AlwaysBypassActorObserved { actor_type: t, actor_id: i } => t == "RepositoryRole" && i == 2
         _ => false
       }
     _ => false
@@ -271,32 +226,32 @@ test fn w_RED_an_always_bypass_actor_holds_the_terminal_at_operational() -> Bool
 }
 
 test fn w_RED_the_two_grants_and_an_unreadable_mode_do_not_collapse() -> Bool {
-  let pr = match merge_queue_terminal(standing: configured_standing(), bypass_roster: roster_with(mode: "pull_request")) {
-    MergeQueueOperational { grouping_strategy: _, nonexclusive: c } =>
-      match c { PullRequestBypassActorObserved { actor_type: _, actor_id: _ } => true _ => false }
+  let pr = match gunbc.merge_queue_admission.merge_queue_terminal(standing: configured_standing(), bypass_roster: roster_with(mode: "pull_request")) {
+    gunbc.merge_queue_admission.MergeQueueOperational { grouping_strategy: _, nonexclusive: c } =>
+      match c { gunbc.merge_queue_admission.PullRequestBypassActorObserved { actor_type: _, actor_id: _ } => true _ => false }
     _ => false
   }
-  let unknown = match merge_queue_terminal(standing: configured_standing(), bypass_roster: roster_with(mode: "some_future_mode")) {
-    MergeQueueOperational { grouping_strategy: _, nonexclusive: c } =>
-      match c { AlwaysBypassActorObserved { actor_type: _, actor_id: _ } => true _ => false }
+  let unknown = match gunbc.merge_queue_admission.merge_queue_terminal(standing: configured_standing(), bypass_roster: roster_with(mode: "some_future_mode")) {
+    gunbc.merge_queue_admission.MergeQueueOperational { grouping_strategy: _, nonexclusive: c } =>
+      match c { gunbc.merge_queue_admission.AlwaysBypassActorObserved { actor_type: _, actor_id: _ } => true _ => false }
     _ => false
   }
   pr && unknown
 }
 
 test fn w_RED_an_absent_or_ambiguous_queue_rule_is_unconfigured() -> Bool {
-  let absent = match merge_queue_terminal(standing: NoMergeQueueRule, bypass_roster: observed_empty_roster()) {
-    MergeQueueUnconfigured { reason: _ } => true
+  let absent = match gunbc.merge_queue_admission.merge_queue_terminal(standing: extdeps.github.rulesets.NoMergeQueueRule, bypass_roster: observed_empty_roster()) {
+    gunbc.merge_queue_admission.MergeQueueUnconfigured { reason: _ } => true
     _ => false
   }
-  let ambiguous = match merge_queue_terminal(
-    standing: MultipleMergeQueueRules { count: 2 },
+  let ambiguous = match gunbc.merge_queue_admission.merge_queue_terminal(
+    standing: (extdeps.github.rulesets.MultipleMergeQueueRules { count: 2 }),
     bypass_roster: observed_empty_roster(),
   ) {
-    MergeQueueUnconfigured { reason: _ } => true
+    gunbc.merge_queue_admission.MergeQueueUnconfigured { reason: _ } => true
     _ => false
   }
   absent && ambiguous
 }
 
-data witness_live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data witness_live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly

@@ -1,291 +1,237 @@
 module test.claim.spark.spark_host_commitment_witness
 
-import std.types { Bool, List, String, NonEmptyStr }
-import std.algebra { FreeSemigroup, FreeMonoid, Empty, Cons }
-import product.host_identity { HostIdentity, host_identity_eq }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
-import std.optional { Present, Absent }
-import gunbc.spark.pair_serving_authority_log { HostEffectRecord }
-import gunbc.fleet.fleet_host_identity { operator_host_srv9, operator_host_srv10, operator_host_srv11, operator_host_srv12, operator_host_srv1, operator_host_srv2 }
-import gunbc.spark.cell_role {
-  SparkCellRoleAssignment, SparkServingCell, SparkTrainingCell, spark_cell_role_assignments,
-}
-import gunbc.spark.fabric_switch_observed { FabricGroup, FabricGroupB }
-import gunbc.spark.dgx_procurement { dgx_spark_reserved_identities }
-import gunbc.spark.serving_arm_placement { ServingArmHostClaim, glm_group_b_serving_arm, spark_serving_arm_host_claims }
-import gunbc.spark.serving_subject {
-  ServingSubject, PairServingUnitOn, PlacedServingArm, serving_subject_eq,
-  ServingRulingCitation, SparkServingReservation,
-  glm_group_b_serving_subject, spark_serving_reservations,
-}
-import gunbc.spark.host_commitment {
-  spark_standing_of,
-  spark_host_standings,
-  spark_admissibility_to,
-  SparkHostCommitment,
-  AuthorityHeldCommitment,
-  RulingDerivedCommitment,
-  SparkHostAuthorityCommitment,
-  CommittedToCellRole,
-  MemberOfClaimedServingGroup,
-  CellRoleUndecidable,
-  OccupiedByServingArm,
-  OccupiedByHostEffect,
-  SparkHostRulingCommitment,
-  ReservedForServingSubject,
-  ClaimedServingGroupMember,
-  SparkHostStanding,
-  SparkHostUncommitted,
-  SparkHostCommitted,
-  SparkHostAdmitted,
-  SparkHostRefused,
-  admit_unplaced_host_in,
-  SparkHostAdmission,
-  admit_unplaced_host_among,
-  spark_commitment_causes_text,
-  spark_commitment_causes,
-  spark_host_standing_in,
-  spark_host_standings_in,
-  spark_unplaced_hosts_of,
-  spark_committed_standings_of,
-  spark_unplaced_hosts,
-  spark_host_commitment_wire,
-  spark_authority_held_causes_of,
-  spark_ruling_derived_causes_of,
-  SparkHostAdmissibility,
-  SparkHostAdmissibleTo,
-  SparkHostHeldAgainst,
-  spark_host_admissibility_to,
-  spark_admissible_hosts_to,
-  admit_host_held_by_subject_among,
-}
 
-data fixture_units: List<HostIdentity> = [operator_host_srv10, operator_host_srv11, operator_host_srv9]
+data spark_fixture_a: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA)
+data spark_fixture_b: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostB)
+data spark_fixture_c: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticGhost)
+data spark_fixture_d: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureUnregistered)
 
-data fixture_assignments: List<SparkCellRoleAssignment> = [
-  SparkCellRoleAssignment { host: operator_host_srv9, role: SparkTrainingCell },
+data fixture_units: std.types.List<product.host_identity.HostIdentity> = [spark_fixture_b, spark_fixture_c, spark_fixture_a]
+
+data fixture_assignments: std.types.List<gunbc.spark.cell_role.SparkCellRoleAssignment> = [
+  gunbc.spark.cell_role.SparkCellRoleAssignment { host: spark_fixture_a, role: gunbc.spark.cell_role.SparkTrainingCell },
 ]
 
-data fixture_duplicate_assignments: List<SparkCellRoleAssignment> = [
-  SparkCellRoleAssignment { host: operator_host_srv9, role: SparkServingCell },
-  SparkCellRoleAssignment { host: operator_host_srv9, role: SparkTrainingCell },
+data fixture_duplicate_assignments: std.types.List<gunbc.spark.cell_role.SparkCellRoleAssignment> = [
+  gunbc.spark.cell_role.SparkCellRoleAssignment { host: spark_fixture_a, role: gunbc.spark.cell_role.SparkServingCell },
+  gunbc.spark.cell_role.SparkCellRoleAssignment { host: spark_fixture_a, role: gunbc.spark.cell_role.SparkTrainingCell },
 ]
 
-data fixture_group_b_units: List<HostIdentity> = [operator_host_srv9, operator_host_srv10, operator_host_srv11, operator_host_srv12]
+data fixture_group_b_units: std.types.List<product.host_identity.HostIdentity> = [spark_fixture_a, spark_fixture_b, spark_fixture_c, spark_fixture_d]
 
-data glm_canary_host_claim: ServingArmHostClaim = ServingArmHostClaim {
-  arm: glm_group_b_serving_arm,
-  host: operator_host_srv9,
-  basis: "fixture: retired canary placement on sold srv9" as NonEmptyStr,
+data glm_canary_host_claim: gunbc.spark.serving_arm_placement.ServingArmHostClaim = gunbc.spark.serving_arm_placement.ServingArmHostClaim {
+  arm: gunbc.spark.serving_arm_placement.glm_group_b_serving_arm,
+  host: spark_fixture_a,
+  basis: "fixture: canary placement" as std.types.NonEmptyStr,
 }
 
-data fixture_group_b_ruling: ServingRulingCitation = ServingRulingCitation {
-  decider: "operator" as NonEmptyStr,
-  ruled_on: "2026-09-12" as NonEmptyStr,
-  ruled: "fixture: group B GLM reservation (hardware sold)" as NonEmptyStr,
+data fixture_group_b_ruling: gunbc.spark.serving_subject.ServingRulingCitation = gunbc.spark.serving_subject.ServingRulingCitation {
+  decider: "operator" as std.types.NonEmptyStr,
+  ruled_on: "2026-09-12" as std.types.NonEmptyStr,
+  ruled: "fixture: group B GLM reservation (hardware sold)" as std.types.NonEmptyStr,
 }
 
-fn fixture_group_b_arm_claim(host: HostIdentity) -> ServingArmHostClaim {
-  ServingArmHostClaim {
-    arm: glm_group_b_serving_arm,
+fn fixture_group_b_arm_claim(host: product.host_identity.HostIdentity) -> gunbc.spark.serving_arm_placement.ServingArmHostClaim {
+  gunbc.spark.serving_arm_placement.ServingArmHostClaim {
+    arm: gunbc.spark.serving_arm_placement.glm_group_b_serving_arm,
     host: host,
-    basis: "fixture: sold Group B GLM arm placement (#13641 / #13776)" as NonEmptyStr,
+    basis: "fixture: sold Group B GLM arm placement (#13641 / #13776)" as std.types.NonEmptyStr,
   }
 }
 
-data fixture_group_b_arm_claims: List<ServingArmHostClaim> = [
-  fixture_group_b_arm_claim(host: operator_host_srv9),
-  fixture_group_b_arm_claim(host: operator_host_srv10),
-  fixture_group_b_arm_claim(host: operator_host_srv11),
-  fixture_group_b_arm_claim(host: operator_host_srv12),
+data fixture_group_b_arm_claims: std.types.List<gunbc.spark.serving_arm_placement.ServingArmHostClaim> = [
+  fixture_group_b_arm_claim(host: spark_fixture_a),
+  fixture_group_b_arm_claim(host: spark_fixture_b),
+  fixture_group_b_arm_claim(host: spark_fixture_c),
+  fixture_group_b_arm_claim(host: spark_fixture_d),
 ]
 
-data fixture_group_b_reservations: List<SparkServingReservation> = [
-  SparkServingReservation {
-    subject: glm_group_b_serving_subject,
+data fixture_group_b_reservations: std.types.List<gunbc.spark.serving_subject.SparkServingReservation> = [
+  gunbc.spark.serving_subject.SparkServingReservation {
+    subject: gunbc.spark.serving_subject.glm_group_b_serving_subject,
     hosts: fixture_group_b_units,
     basis: fixture_group_b_ruling,
   },
 ]
 
-data group_b_standings: List<SparkHostStanding> = spark_host_standings_in(
+data group_b_standings: std.types.List<gunbc.spark.host_commitment.SparkHostStanding> = gunbc.spark.host_commitment.spark_host_standings_in(
   units: fixture_group_b_units,
-  assignments: spark_cell_role_assignments,
+  assignments: gunbc.spark.cell_role.spark_cell_role_assignments,
   claimed_group_members: [],
   arm_claims: fixture_group_b_arm_claims,
   serving_reservations: fixture_group_b_reservations,
-  host_effects: [] as List<HostEffectRecord>,
+  host_effects: [] as std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>,
 )
 
-fn spark_host_standing(host: HostIdentity) -> SparkHostStanding? {
-  spark_standing_of(standings: group_b_standings, host: host)
+fn spark_host_standing(host: product.host_identity.HostIdentity) -> gunbc.spark.host_commitment.SparkHostStanding? {
+  gunbc.spark.host_commitment.spark_standing_of(standings: group_b_standings, host: host)
 }
 
-fn spark_host_is_unplaced(host: HostIdentity) -> Bool {
-  any(spark_unplaced_hosts_of(standings: group_b_standings), h => host_identity_eq(a: h, b: host))
+fn spark_host_is_unplaced(host: product.host_identity.HostIdentity) -> Bool {
+  any(gunbc.spark.host_commitment.spark_unplaced_hosts_of(standings: group_b_standings), h => product.host_identity.host_identity_eq(a: h, b: host))
 }
 
-fn spark_serving_admissible_hosts(subject: ServingSubject) -> List<HostIdentity> {
-  spark_admissible_hosts_to(standings: group_b_standings, subject: subject)
+fn spark_serving_admissible_hosts(subject: gunbc.spark.serving_subject.ServingSubject) -> std.types.List<product.host_identity.HostIdentity> {
+  gunbc.spark.host_commitment.spark_admissible_hosts_to(standings: group_b_standings, subject: subject)
 }
 
-fn spark_serving_admissibility(subject: ServingSubject) -> List<SparkHostAdmissibility> {
-  spark_admissibility_to(standings: group_b_standings, subject: subject)
+fn spark_serving_admissibility(subject: gunbc.spark.serving_subject.ServingSubject) -> std.types.List<gunbc.spark.host_commitment.SparkHostAdmissibility> {
+  gunbc.spark.host_commitment.spark_admissibility_to(standings: group_b_standings, subject: subject)
 }
 
-fn admit_unplaced_host(raw: String, purpose: NonEmptyStr) -> SparkHostAdmission {
-  admit_unplaced_host_in(raw: raw, purpose: purpose, standings: group_b_standings)
+fn admit_unplaced_host(raw: String, purpose: std.types.NonEmptyStr) -> gunbc.spark.host_commitment.SparkHostAdmission {
+  gunbc.spark.host_commitment.admit_unplaced_host_in(raw: raw, purpose: purpose, standings: group_b_standings)
 }
 
-fn spark_host_commitment_causes_wire(host: HostIdentity) -> NonEmptyStr {
+fn spark_host_commitment_causes_wire(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
   match spark_host_standing(host: host) {
-    Absent => "outside the fixture population" as NonEmptyStr
-    Present { value: SparkHostUncommitted { host: _ } } => "nothing has claimed that host" as NonEmptyStr
-    Present { value: SparkHostCommitted { host: _, commitments: c } } => spark_commitment_causes_text(c: c) as NonEmptyStr
+    std.optional.Absent => "outside the fixture population" as std.types.NonEmptyStr
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostUncommitted { host: _ } } => "nothing has claimed that host" as std.types.NonEmptyStr
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostCommitted { host: _, commitments: c } } => gunbc.spark.host_commitment.spark_commitment_causes_text(c: c) as std.types.NonEmptyStr
   }
 }
 
 test fn production_unit_roster_is_empty_and_standings_cover_no_host() -> Bool {
-  length(dgx_spark_reserved_identities()) == 0
-    && length(spark_host_standings) == 0
-    && length(spark_unplaced_hosts) == 0
+  length(gunbc.spark.dgx_procurement.dgx_spark_reserved_identities()) == 0
+    && length(gunbc.spark.host_commitment.spark_host_standings) == 0
+    && length(gunbc.spark.host_commitment.spark_unplaced_hosts) == 0
 }
 
-fn member(group: FabricGroup, host: HostIdentity) -> ClaimedServingGroupMember {
-  ClaimedServingGroupMember { group: group, host: host }
+fn member(group: gunbc.spark.fabric_switch_observed.FabricGroup, host: product.host_identity.HostIdentity) -> gunbc.spark.host_commitment.ClaimedServingGroupMember {
+  gunbc.spark.host_commitment.ClaimedServingGroupMember { group: group, host: host }
 }
 
-fn fixture_standings(arms: List<ServingArmHostClaim>) -> List<SparkHostStanding> {
-  spark_host_standings_in(
+fn fixture_standings(arms: std.types.List<gunbc.spark.serving_arm_placement.ServingArmHostClaim>) -> std.types.List<gunbc.spark.host_commitment.SparkHostStanding> {
+  gunbc.spark.host_commitment.spark_host_standings_in(
     units: fixture_units,
     assignments: fixture_assignments,
     claimed_group_members: [],
     arm_claims: arms,
     serving_reservations: [],
-    host_effects: [] as List<HostEffectRecord>
+    host_effects: [] as std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>
   )
 }
 
-fn fixture_standing(assignments: List<SparkCellRoleAssignment>, claimed: List<ClaimedServingGroupMember>, arms: List<ServingArmHostClaim>, host: HostIdentity) -> SparkHostStanding? {
-  spark_host_standing_in(
+fn fixture_standing(assignments: std.types.List<gunbc.spark.cell_role.SparkCellRoleAssignment>, claimed: std.types.List<gunbc.spark.host_commitment.ClaimedServingGroupMember>, arms: std.types.List<gunbc.spark.serving_arm_placement.ServingArmHostClaim>, host: product.host_identity.HostIdentity) -> gunbc.spark.host_commitment.SparkHostStanding? {
+  gunbc.spark.host_commitment.spark_host_standing_in(
     units: fixture_units,
     assignments: assignments,
     claimed_group_members: claimed,
     arm_claims: arms,
     serving_reservations: [],
-    host_effects: [] as List<HostEffectRecord>,
+    host_effects: [] as std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>,
     host: host,
   )
 }
 
-fn contains_host(hosts: List<HostIdentity>, host: HostIdentity) -> Bool {
-  any(hosts, h => host_identity_eq(a: h, b: host))
+fn contains_host(hosts: std.types.List<product.host_identity.HostIdentity>, host: product.host_identity.HostIdentity) -> Bool {
+  any(hosts, h => product.host_identity.host_identity_eq(a: h, b: host))
 }
 
-fn is_cell_role(c: SparkHostCommitment) -> Bool {
+fn is_cell_role(c: gunbc.spark.host_commitment.SparkHostCommitment) -> Bool {
   match c {
-    AuthorityHeldCommitment { cause: o } =>
+    gunbc.spark.host_commitment.AuthorityHeldCommitment { cause: o } =>
       match o {
-        CommittedToCellRole { role: _ } => true
-        MemberOfClaimedServingGroup { group: _ } => false
-        OccupiedByServingArm { claim: _ } => false
-        OccupiedByHostEffect { purpose: _, executor: _ } => false
-        CellRoleUndecidable { assignments: _ } => false
+        gunbc.spark.host_commitment.CommittedToCellRole { role: _ } => true
+        gunbc.spark.host_commitment.MemberOfClaimedServingGroup { group: _ } => false
+        gunbc.spark.host_commitment.OccupiedByServingArm { claim: _ } => false
+        gunbc.spark.host_commitment.OccupiedByHostEffect { purpose: _, executor: _ } => false
+        gunbc.spark.host_commitment.CellRoleUndecidable { assignments: _ } => false
       }
-    RulingDerivedCommitment { cause: _ } => false
+    gunbc.spark.host_commitment.RulingDerivedCommitment { cause: _ } => false
   }
 }
 
-fn is_group_member(c: SparkHostCommitment) -> Bool {
+fn is_group_member(c: gunbc.spark.host_commitment.SparkHostCommitment) -> Bool {
   match c {
-    AuthorityHeldCommitment { cause: o } =>
+    gunbc.spark.host_commitment.AuthorityHeldCommitment { cause: o } =>
       match o {
-        MemberOfClaimedServingGroup { group: _ } => true
-        CommittedToCellRole { role: _ } => false
-        OccupiedByServingArm { claim: _ } => false
-        OccupiedByHostEffect { purpose: _, executor: _ } => false
-        CellRoleUndecidable { assignments: _ } => false
+        gunbc.spark.host_commitment.MemberOfClaimedServingGroup { group: _ } => true
+        gunbc.spark.host_commitment.CommittedToCellRole { role: _ } => false
+        gunbc.spark.host_commitment.OccupiedByServingArm { claim: _ } => false
+        gunbc.spark.host_commitment.OccupiedByHostEffect { purpose: _, executor: _ } => false
+        gunbc.spark.host_commitment.CellRoleUndecidable { assignments: _ } => false
       }
-    RulingDerivedCommitment { cause: _ } => false
+    gunbc.spark.host_commitment.RulingDerivedCommitment { cause: _ } => false
   }
 }
 
-fn is_serving_arm(c: SparkHostCommitment) -> Bool {
+fn is_serving_arm(c: gunbc.spark.host_commitment.SparkHostCommitment) -> Bool {
   match c {
-    AuthorityHeldCommitment { cause: o } =>
+    gunbc.spark.host_commitment.AuthorityHeldCommitment { cause: o } =>
       match o {
-        OccupiedByServingArm { claim: _ } => true
-        MemberOfClaimedServingGroup { group: _ } => false
-        CommittedToCellRole { role: _ } => false
-        OccupiedByHostEffect { purpose: _, executor: _ } => false
-        CellRoleUndecidable { assignments: _ } => false
+        gunbc.spark.host_commitment.OccupiedByServingArm { claim: _ } => true
+        gunbc.spark.host_commitment.MemberOfClaimedServingGroup { group: _ } => false
+        gunbc.spark.host_commitment.CommittedToCellRole { role: _ } => false
+        gunbc.spark.host_commitment.OccupiedByHostEffect { purpose: _, executor: _ } => false
+        gunbc.spark.host_commitment.CellRoleUndecidable { assignments: _ } => false
       }
-    RulingDerivedCommitment { cause: _ } => false
+    gunbc.spark.host_commitment.RulingDerivedCommitment { cause: _ } => false
   }
 }
 
-fn is_ruling_reservation_for(c: SparkHostCommitment, subject: ServingSubject) -> Bool {
+fn is_ruling_reservation_for(c: gunbc.spark.host_commitment.SparkHostCommitment, subject: gunbc.spark.serving_subject.ServingSubject) -> Bool {
   match c {
-    AuthorityHeldCommitment { cause: _ } => false
-    RulingDerivedCommitment { cause: d } =>
+    gunbc.spark.host_commitment.AuthorityHeldCommitment { cause: _ } => false
+    gunbc.spark.host_commitment.RulingDerivedCommitment { cause: d } =>
       match d {
-        ReservedForServingSubject { subject: s, basis: _ } => serving_subject_eq(a: s, b: subject)
+        gunbc.spark.host_commitment.ReservedForServingSubject { subject: s, basis: _ } => gunbc.spark.serving_subject.serving_subject_eq(a: s, b: subject)
       }
   }
 }
 
 test fn a_committed_host_carries_every_cause_that_commits_it() -> Bool {
-  match fixture_standing(assignments: fixture_assignments, claimed: [member(group: FabricGroupB {}, host: operator_host_srv9)], arms: [glm_canary_host_claim], host: operator_host_srv9) {
-    Absent => false
-    Present { value: SparkHostUncommitted { host: _ } } => false
-    Present { value: SparkHostCommitted { host: h, commitments: c } } =>
-      host_identity_eq(a: h, b: operator_host_srv9)
+  match fixture_standing(assignments: fixture_assignments, claimed: [member(group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), host: spark_fixture_a)], arms: [glm_canary_host_claim], host: spark_fixture_a) {
+    std.optional.Absent => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostUncommitted { host: _ } } => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostCommitted { host: h, commitments: c } } =>
+      product.host_identity.host_identity_eq(a: h, b: spark_fixture_a)
         && is_cell_role(c: c.head)
         && (match c.tail {
-             Empty => false
-             Cons { head: second, tail: rest } =>
+             std.algebra.Empty => false
+             std.algebra.Cons { head: second, tail: rest } =>
                is_group_member(c: second)
                  && (match rest {
-                      Empty => false
-                      Cons { head: third, tail: _ } => is_serving_arm(c: third)
+                      std.algebra.Empty => false
+                      std.algebra.Cons { head: third, tail: _ } => is_serving_arm(c: third)
                     })
            })
   }
 }
 
 test fn a_host_with_an_ambiguous_role_is_committed_rather_than_free() -> Bool {
-  match fixture_standing(assignments: fixture_duplicate_assignments, claimed: [], arms: [], host: operator_host_srv9) {
-    Absent => false
-    Present { value: SparkHostUncommitted { host: _ } } => false
-    Present { value: SparkHostCommitted { host: _, commitments: c } } =>
+  match fixture_standing(assignments: fixture_duplicate_assignments, claimed: [], arms: [], host: spark_fixture_a) {
+    std.optional.Absent => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostUncommitted { host: _ } } => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostCommitted { host: _, commitments: c } } =>
       match c.head {
-        AuthorityHeldCommitment { cause: o } =>
+        gunbc.spark.host_commitment.AuthorityHeldCommitment { cause: o } =>
           match o {
-            CellRoleUndecidable { assignments: rows } => length(rows) == 2
-            CommittedToCellRole { role: _ } => false
-            MemberOfClaimedServingGroup { group: _ } => false
-            OccupiedByServingArm { claim: _ } => false
-            OccupiedByHostEffect { purpose: _, executor: _ } => false
+            gunbc.spark.host_commitment.CellRoleUndecidable { assignments: rows } => length(rows) == 2
+            gunbc.spark.host_commitment.CommittedToCellRole { role: _ } => false
+            gunbc.spark.host_commitment.MemberOfClaimedServingGroup { group: _ } => false
+            gunbc.spark.host_commitment.OccupiedByServingArm { claim: _ } => false
+            gunbc.spark.host_commitment.OccupiedByHostEffect { purpose: _, executor: _ } => false
           }
-        RulingDerivedCommitment { cause: _ } => false
+        gunbc.spark.host_commitment.RulingDerivedCommitment { cause: _ } => false
       }
   }
 }
 
 test fn an_unclaimed_unheld_unassigned_host_is_uncommitted() -> Bool {
-  match fixture_standing(assignments: fixture_assignments, claimed: [], arms: [], host: operator_host_srv11) {
-    Absent => false
-    Present { value: SparkHostUncommitted { host: h } } => host_identity_eq(a: h, b: operator_host_srv11)
-    Present { value: SparkHostCommitted { host: _, commitments: _ } } => false
+  match fixture_standing(assignments: fixture_assignments, claimed: [], arms: [], host: spark_fixture_c) {
+    std.optional.Absent => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostUncommitted { host: h } } => product.host_identity.host_identity_eq(a: h, b: spark_fixture_c)
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostCommitted { host: _, commitments: _ } } => false
   }
 }
 
 test fn each_commitment_cause_renders_distinctly() -> Bool {
-  let role = spark_host_commitment_wire(c: AuthorityHeldCommitment { cause: CommittedToCellRole { role: SparkServingCell } }) as String
-  let group = spark_host_commitment_wire(c: AuthorityHeldCommitment { cause: MemberOfClaimedServingGroup { group: FabricGroupB {} } }) as String
-  let ambiguous = spark_host_commitment_wire(c: AuthorityHeldCommitment { cause: CellRoleUndecidable { assignments: fixture_duplicate_assignments } }) as String
-  let armed = spark_host_commitment_wire(c: AuthorityHeldCommitment { cause: OccupiedByServingArm { claim: glm_canary_host_claim } }) as String
-  let ruled = spark_host_commitment_wire(c: RulingDerivedCommitment { cause: ReservedForServingSubject { subject: glm_group_b_serving_subject, basis: fixture_group_b_ruling } }) as String
+  let role = gunbc.spark.host_commitment.spark_host_commitment_wire(c: gunbc.spark.host_commitment.AuthorityHeldCommitment { cause: gunbc.spark.host_commitment.CommittedToCellRole { role: gunbc.spark.cell_role.SparkServingCell } }) as String
+  let group = gunbc.spark.host_commitment.spark_host_commitment_wire(c: gunbc.spark.host_commitment.AuthorityHeldCommitment { cause: gunbc.spark.host_commitment.MemberOfClaimedServingGroup { group: gunbc.spark.fabric_switch_observed.FabricGroupB {} } }) as String
+  let ambiguous = gunbc.spark.host_commitment.spark_host_commitment_wire(c: gunbc.spark.host_commitment.AuthorityHeldCommitment { cause: gunbc.spark.host_commitment.CellRoleUndecidable { assignments: fixture_duplicate_assignments } }) as String
+  let armed = gunbc.spark.host_commitment.spark_host_commitment_wire(c: gunbc.spark.host_commitment.AuthorityHeldCommitment { cause: gunbc.spark.host_commitment.OccupiedByServingArm { claim: glm_canary_host_claim } }) as String
+  let ruled = gunbc.spark.host_commitment.spark_host_commitment_wire(c: gunbc.spark.host_commitment.RulingDerivedCommitment { cause: gunbc.spark.host_commitment.ReservedForServingSubject { subject: gunbc.spark.serving_subject.glm_group_b_serving_subject, basis: fixture_group_b_ruling } }) as String
   role != group && role != ambiguous && role != armed && role != ruled
     && group != ambiguous && group != armed && group != ruled
     && ambiguous != armed && ambiguous != ruled
@@ -300,290 +246,290 @@ test fn each_commitment_cause_renders_distinctly() -> Bool {
 data expected_three_cause_rendering: String = "committed to a Spark cell role; a member of a serving group this repository claims (group-b); a serving arm is placed on it (gunbc.spark.dgx_procurement::dgx_spark_disposed_units)"
 
 test fn a_multi_cause_host_renders_every_cause_with_both_separators() -> Bool {
-  match spark_host_standing_in(
+  match gunbc.spark.host_commitment.spark_host_standing_in(
     units: fixture_units,
     assignments: fixture_assignments,
-    claimed_group_members: [member(group: FabricGroupB {}, host: operator_host_srv9)],
+    claimed_group_members: [member(group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), host: spark_fixture_a)],
     arm_claims: [glm_canary_host_claim],
     serving_reservations: [],
-    host_effects: [] as List<HostEffectRecord>,
-    host: operator_host_srv9,
+    host_effects: [] as std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>,
+    host: spark_fixture_a,
   ) {
-    Absent => false
-    Present { value: SparkHostUncommitted { host: _ } } => false
-    Present { value: SparkHostCommitted { host: _, commitments: c } } =>
-      (spark_commitment_causes_text(c: c) as String) == expected_three_cause_rendering
+    std.optional.Absent => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostUncommitted { host: _ } } => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostCommitted { host: _, commitments: c } } =>
+      (gunbc.spark.host_commitment.spark_commitment_causes_text(c: c) as String) == expected_three_cause_rendering
   }
 }
 
 test fn the_per_host_producer_refuses_a_host_outside_the_named_unit_population() -> Bool {
-  (match fixture_standing(assignments: [], claimed: [], arms: [], host: operator_host_srv2) {
-     Absent => true
-     Present { value: _ } => false
+  (match fixture_standing(assignments: [], claimed: [], arms: [], host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+     std.optional.Absent => true
+     std.optional.Present { value: _ } => false
    })
-    && (match fixture_standing(assignments: [], claimed: [], arms: [], host: operator_host_srv12) {
-         Absent => true
-         Present { value: _ } => false
+    && (match fixture_standing(assignments: [], claimed: [], arms: [], host: spark_fixture_d) {
+         std.optional.Absent => true
+         std.optional.Present { value: _ } => false
        })
-    && (match fixture_standing(assignments: [], claimed: [], arms: [], host: operator_host_srv11) {
-         Absent => false
-         Present { value: SparkHostUncommitted { host: h } } => host_identity_eq(a: h, b: operator_host_srv11)
-         Present { value: SparkHostCommitted { host: _, commitments: _ } } => false
+    && (match fixture_standing(assignments: [], claimed: [], arms: [], host: spark_fixture_c) {
+         std.optional.Absent => false
+         std.optional.Present { value: gunbc.spark.host_commitment.SparkHostUncommitted { host: h } } => product.host_identity.host_identity_eq(a: h, b: spark_fixture_c)
+         std.optional.Present { value: gunbc.spark.host_commitment.SparkHostCommitted { host: _, commitments: _ } } => false
        })
 }
 
-fn placed_by_the_group_b_arm(host: HostIdentity) -> Bool {
+fn placed_by_the_group_b_arm(host: product.host_identity.HostIdentity) -> Bool {
   match spark_host_standing(host: host) {
-    Absent => false
-    Present { value: SparkHostUncommitted { host: _ } } => false
-    Present { value: SparkHostCommitted { host: _, commitments: c } } =>
-      any(spark_authority_held_causes_of(c: c), o => match o {
-        OccupiedByServingArm { claim: claimed } =>
-          host_identity_eq(a: claimed.host, b: host)
-            && string_contains(s: declaration_ref_display_key(ref: claimed.arm), pattern: "dgx_spark_disposed_units")
-        CommittedToCellRole { role: _ } => false
-        MemberOfClaimedServingGroup { group: _ } => false
-        OccupiedByHostEffect { purpose: _, executor: _ } => false
-        CellRoleUndecidable { assignments: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostUncommitted { host: _ } } => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostCommitted { host: _, commitments: c } } =>
+      any(gunbc.spark.host_commitment.spark_authority_held_causes_of(c: c), o => match o {
+        gunbc.spark.host_commitment.OccupiedByServingArm { claim: claimed } =>
+          product.host_identity.host_identity_eq(a: claimed.host, b: host)
+            && string_contains(s: std.decl_ref.declaration_ref_display_key(ref: claimed.arm), pattern: "dgx_spark_disposed_units")
+        gunbc.spark.host_commitment.CommittedToCellRole { role: _ } => false
+        gunbc.spark.host_commitment.MemberOfClaimedServingGroup { group: _ } => false
+        gunbc.spark.host_commitment.OccupiedByHostEffect { purpose: _, executor: _ } => false
+        gunbc.spark.host_commitment.CellRoleUndecidable { assignments: _ } => false
       })
   }
 }
 
 test fn the_fixture_group_b_hosts_are_placed_by_the_sold_arm_by_identity() -> Bool {
-  placed_by_the_group_b_arm(host: operator_host_srv9)
-    && placed_by_the_group_b_arm(host: operator_host_srv10)
-    && placed_by_the_group_b_arm(host: operator_host_srv11)
-    && placed_by_the_group_b_arm(host: operator_host_srv12)
-    && !spark_host_is_unplaced(host: operator_host_srv9)
-    && !spark_host_is_unplaced(host: operator_host_srv10)
-    && !spark_host_is_unplaced(host: operator_host_srv11)
-    && !spark_host_is_unplaced(host: operator_host_srv12)
+  placed_by_the_group_b_arm(host: spark_fixture_a)
+    && placed_by_the_group_b_arm(host: spark_fixture_b)
+    && placed_by_the_group_b_arm(host: spark_fixture_c)
+    && placed_by_the_group_b_arm(host: spark_fixture_d)
+    && !spark_host_is_unplaced(host: spark_fixture_a)
+    && !spark_host_is_unplaced(host: spark_fixture_b)
+    && !spark_host_is_unplaced(host: spark_fixture_c)
+    && !spark_host_is_unplaced(host: spark_fixture_d)
 }
 
-fn fixture_group_b_standing_is_committed(host: HostIdentity) -> Bool {
+fn fixture_group_b_standing_is_committed(host: product.host_identity.HostIdentity) -> Bool {
   match spark_host_standing(host: host) {
-    Absent => false
-    Present { value: SparkHostUncommitted { host: _ } } => false
-    Present { value: SparkHostCommitted { host: _, commitments: _ } } => true
+    std.optional.Absent => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostUncommitted { host: _ } } => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostCommitted { host: _, commitments: _ } } => true
   }
 }
 
 test fn every_fixture_group_b_unit_is_committed_so_the_uncommitted_set_is_empty_by_identity() -> Bool {
   all(fixture_group_b_units, h => fixture_group_b_standing_is_committed(host: h))
-    && fixture_group_b_standing_is_committed(host: operator_host_srv10)
-    && fixture_group_b_standing_is_committed(host: operator_host_srv12)
+    && fixture_group_b_standing_is_committed(host: spark_fixture_b)
+    && fixture_group_b_standing_is_committed(host: spark_fixture_d)
 }
 
 test fn the_fixture_group_b_head_host_is_committed_and_its_cause_names_disposal() -> Bool {
-  !spark_host_is_unplaced(host: operator_host_srv9)
-    && (match spark_host_standing(host: operator_host_srv9) {
-         Absent => false
-         Present { value: standing } =>
+  !spark_host_is_unplaced(host: spark_fixture_a)
+    && (match spark_host_standing(host: spark_fixture_a) {
+         std.optional.Absent => false
+         std.optional.Present { value: standing } =>
            match standing {
-             SparkHostUncommitted { host: _ } => false
-             SparkHostCommitted { host: _, commitments: c } =>
-               any(spark_authority_held_causes_of(c: c), o => match o {
-                 OccupiedByServingArm { claim: claimed } =>
-                   host_identity_eq(a: claimed.host, b: operator_host_srv9)
-                     && string_contains(s: declaration_ref_display_key(ref: claimed.arm), pattern: "dgx_spark_disposed_units")
-                 CommittedToCellRole { role: _ } => false
-                 MemberOfClaimedServingGroup { group: _ } => false
-                 OccupiedByHostEffect { purpose: _, executor: _ } => false
-                 CellRoleUndecidable { assignments: _ } => false
+             gunbc.spark.host_commitment.SparkHostUncommitted { host: _ } => false
+             gunbc.spark.host_commitment.SparkHostCommitted { host: _, commitments: c } =>
+               any(gunbc.spark.host_commitment.spark_authority_held_causes_of(c: c), o => match o {
+                 gunbc.spark.host_commitment.OccupiedByServingArm { claim: claimed } =>
+                   product.host_identity.host_identity_eq(a: claimed.host, b: spark_fixture_a)
+                     && string_contains(s: std.decl_ref.declaration_ref_display_key(ref: claimed.arm), pattern: "dgx_spark_disposed_units")
+                 gunbc.spark.host_commitment.CommittedToCellRole { role: _ } => false
+                 gunbc.spark.host_commitment.MemberOfClaimedServingGroup { group: _ } => false
+                 gunbc.spark.host_commitment.OccupiedByHostEffect { purpose: _, executor: _ } => false
+                 gunbc.spark.host_commitment.CellRoleUndecidable { assignments: _ } => false
                })
            }
        })
 }
 
 test fn an_arm_claim_commits_only_the_host_it_names() -> Bool {
-  let claims = [ServingArmHostClaim {
-    arm: decl_ref(module_path: "test.claim.spark.spark_host_commitment_witness", decl_name: "an_arm_claim_commits_only_the_host_it_names"),
-    host: operator_host_srv11,
-    basis: "fixture" as NonEmptyStr,
+  let claims = [gunbc.spark.serving_arm_placement.ServingArmHostClaim {
+    arm: std.decl_ref.decl_ref(module_path: "test.claim.spark.spark_host_commitment_witness", decl_name: "an_arm_claim_commits_only_the_host_it_names"),
+    host: spark_fixture_c,
+    basis: "fixture" as std.types.NonEmptyStr,
   }]
-  let unplaced = spark_unplaced_hosts_of(standings: fixture_standings(arms: claims))
-  !contains_host(hosts: unplaced, host: operator_host_srv11)
-    && contains_host(hosts: unplaced, host: operator_host_srv10)
+  let unplaced = gunbc.spark.host_commitment.spark_unplaced_hosts_of(standings: fixture_standings(arms: claims))
+  !contains_host(hosts: unplaced, host: spark_fixture_c)
+    && contains_host(hosts: unplaced, host: spark_fixture_b)
 }
 
 test fn the_admission_seam_refuses_a_claimed_host_naming_its_cause() -> Bool {
-  (match admit_unplaced_host(raw: "srv9", purpose: "a fixture effect" as NonEmptyStr) {
-     SparkHostRefused { cause: why } =>
-       string_contains(s: why as String, pattern: "srv9 is not admissible for a fixture effect, because ")
+  (match admit_unplaced_host(raw: spark_fixture_a as String, purpose: "a fixture effect" as std.types.NonEmptyStr) {
+     gunbc.spark.host_commitment.SparkHostRefused { cause: why } =>
+       string_contains(s: why as String, pattern: concat(spark_fixture_a as String, " is not admissible for a fixture effect, because "))
          && string_contains(s: why as String, pattern: "serving arm")
          && string_contains(s: why as String, pattern: "not a held claim")
-     SparkHostAdmitted { host: _ } => false
+     gunbc.spark.host_commitment.SparkHostAdmitted { host: _ } => false
    })
-    && (match admit_unplaced_host(raw: "", purpose: "a fixture effect" as NonEmptyStr) {
-         SparkHostRefused { cause: why } => string_contains(s: why as String, pattern: "does not pick")
-         SparkHostAdmitted { host: _ } => false
+    && (match admit_unplaced_host(raw: "", purpose: "a fixture effect" as std.types.NonEmptyStr) {
+         gunbc.spark.host_commitment.SparkHostRefused { cause: why } => string_contains(s: why as String, pattern: "does not pick")
+         gunbc.spark.host_commitment.SparkHostAdmitted { host: _ } => false
        })
-    && (match admit_unplaced_host(raw: "srv10", purpose: "a fixture effect" as NonEmptyStr) {
-         SparkHostRefused { cause: why } =>
-           string_contains(s: why as String, pattern: "srv10") && string_contains(s: why as String, pattern: "serving arm")
-         SparkHostAdmitted { host: _ } => false
+    && (match admit_unplaced_host(raw: spark_fixture_b as String, purpose: "a fixture effect" as std.types.NonEmptyStr) {
+         gunbc.spark.host_commitment.SparkHostRefused { cause: why } =>
+           string_contains(s: why as String, pattern: spark_fixture_b as String) && string_contains(s: why as String, pattern: "serving arm")
+         gunbc.spark.host_commitment.SparkHostAdmitted { host: _ } => false
        })
-    && (match admit_unplaced_host_among(raw: "srv10", purpose: "a fixture effect" as NonEmptyStr, unplaced: [operator_host_srv10], held_causes: h => "") {
-         SparkHostAdmitted { host: h } => host_identity_eq(a: h, b: operator_host_srv10)
-         SparkHostRefused { cause: _ } => false
+    && (match gunbc.spark.host_commitment.admit_unplaced_host_among(raw: spark_fixture_b as String, purpose: "a fixture effect" as std.types.NonEmptyStr, unplaced: [spark_fixture_b], held_causes: h => "") {
+         gunbc.spark.host_commitment.SparkHostAdmitted { host: h } => product.host_identity.host_identity_eq(a: h, b: spark_fixture_b)
+         gunbc.spark.host_commitment.SparkHostRefused { cause: _ } => false
        })
-    && (match admit_unplaced_host_among(raw: "srv11", purpose: "a fixture effect" as NonEmptyStr, unplaced: [operator_host_srv10], held_causes: h => "held in fixture") {
-         SparkHostRefused { cause: why } => string_contains(s: why as String, pattern: "held in fixture")
-         SparkHostAdmitted { host: _ } => false
+    && (match gunbc.spark.host_commitment.admit_unplaced_host_among(raw: spark_fixture_c as String, purpose: "a fixture effect" as std.types.NonEmptyStr, unplaced: [spark_fixture_b], held_causes: h => "held in fixture") {
+         gunbc.spark.host_commitment.SparkHostRefused { cause: why } => string_contains(s: why as String, pattern: "held in fixture")
+         gunbc.spark.host_commitment.SparkHostAdmitted { host: _ } => false
        })
 }
 
 test fn a_host_outside_the_unit_population_is_refused_as_unrostered() -> Bool {
-  match admit_unplaced_host(raw: "srv2", purpose: "a fixture effect" as NonEmptyStr) {
-    SparkHostRefused { cause: why } => string_contains(s: why as String, pattern: "not a DGX Spark unit")
-    SparkHostAdmitted { host: _ } => false
+  match admit_unplaced_host(raw: gunbc.fleet.fleet_host_identity.operator_host_srv2 as String, purpose: "a fixture effect" as std.types.NonEmptyStr) {
+    gunbc.spark.host_commitment.SparkHostRefused { cause: why } => string_contains(s: why as String, pattern: "not a DGX Spark unit")
+    gunbc.spark.host_commitment.SparkHostAdmitted { host: _ } => false
   }
 }
 
-fn fixture_group_b_host_has_authority_held_cause(host: HostIdentity) -> Bool {
+fn fixture_group_b_host_has_authority_held_cause(host: product.host_identity.HostIdentity) -> Bool {
   match spark_host_standing(host: host) {
-    Absent => false
-    Present { value: SparkHostUncommitted { host: _ } } => false
-    Present { value: SparkHostCommitted { host: _, commitments: c } } => length(spark_authority_held_causes_of(c: c)) > 0
+    std.optional.Absent => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostUncommitted { host: _ } } => false
+    std.optional.Present { value: gunbc.spark.host_commitment.SparkHostCommitted { host: _, commitments: c } } => length(gunbc.spark.host_commitment.spark_authority_held_causes_of(c: c)) > 0
   }
 }
 
 test fn the_derivation_partitions_the_unit_population() -> Bool {
   let units = fixture_group_b_units
-  all(spark_unplaced_hosts_of(standings: group_b_standings), h => contains_host(hosts: units, host: h))
+  all(gunbc.spark.host_commitment.spark_unplaced_hosts_of(standings: group_b_standings), h => contains_host(hosts: units, host: h))
     && all(units, h => spark_host_is_unplaced(host: h) != fixture_group_b_host_has_authority_held_cause(host: h))
-    && all(spark_committed_standings_of(standings: group_b_standings), s => match s {
-         SparkHostUncommitted { host: _ } => false
-         SparkHostCommitted { host: h, commitments: _ } => contains_host(hosts: units, host: h)
+    && all(gunbc.spark.host_commitment.spark_committed_standings_of(standings: group_b_standings), s => match s {
+         gunbc.spark.host_commitment.SparkHostUncommitted { host: _ } => false
+         gunbc.spark.host_commitment.SparkHostCommitted { host: h, commitments: _ } => contains_host(hosts: units, host: h)
        })
 }
 
 test fn authority_held_and_ruling_derived_causes_are_separable_by_a_fold() -> Bool {
-  (match spark_host_standing(host: operator_host_srv10) {
-     Absent => false
-     Present { value: SparkHostUncommitted { host: _ } } => false
-     Present { value: SparkHostCommitted { host: _, commitments: c } } =>
-       length(spark_authority_held_causes_of(c: c)) == 1
-         && length(spark_ruling_derived_causes_of(c: c)) == 1
-         && any(spark_commitment_causes(c: c), x => is_ruling_reservation_for(c: x, subject: glm_group_b_serving_subject))
+  (match spark_host_standing(host: spark_fixture_b) {
+     std.optional.Absent => false
+     std.optional.Present { value: gunbc.spark.host_commitment.SparkHostUncommitted { host: _ } } => false
+     std.optional.Present { value: gunbc.spark.host_commitment.SparkHostCommitted { host: _, commitments: c } } =>
+       length(gunbc.spark.host_commitment.spark_authority_held_causes_of(c: c)) == 1
+         && length(gunbc.spark.host_commitment.spark_ruling_derived_causes_of(c: c)) == 1
+         && any(gunbc.spark.host_commitment.spark_commitment_causes(c: c), x => is_ruling_reservation_for(c: x, subject: gunbc.spark.serving_subject.glm_group_b_serving_subject))
    })
-    && (match spark_host_standing(host: operator_host_srv9) {
-         Absent => false
-         Present { value: SparkHostUncommitted { host: _ } } => false
-         Present { value: SparkHostCommitted { host: _, commitments: c } } =>
-           length(spark_authority_held_causes_of(c: c)) == 1
-             && length(spark_ruling_derived_causes_of(c: c)) == 1
-             && any(spark_commitment_causes(c: c), x => is_ruling_reservation_for(c: x, subject: glm_group_b_serving_subject))
+    && (match spark_host_standing(host: spark_fixture_a) {
+         std.optional.Absent => false
+         std.optional.Present { value: gunbc.spark.host_commitment.SparkHostUncommitted { host: _ } } => false
+         std.optional.Present { value: gunbc.spark.host_commitment.SparkHostCommitted { host: _, commitments: c } } =>
+           length(gunbc.spark.host_commitment.spark_authority_held_causes_of(c: c)) == 1
+             && length(gunbc.spark.host_commitment.spark_ruling_derived_causes_of(c: c)) == 1
+             && any(gunbc.spark.host_commitment.spark_commitment_causes(c: c), x => is_ruling_reservation_for(c: x, subject: gunbc.spark.serving_subject.glm_group_b_serving_subject))
        })
-    && string_contains(s: spark_host_commitment_causes_wire(host: operator_host_srv10) as String, pattern: "reserved by ruling")
+    && string_contains(s: spark_host_commitment_causes_wire(host: spark_fixture_b) as String, pattern: "reserved by ruling")
 }
 
-data pair_unit_b: ServingSubject = PairServingUnitOn { group: FabricGroupB {} }
+data pair_unit_b: gunbc.spark.serving_subject.ServingSubject = gunbc.spark.serving_subject.PairServingUnitOn { group: gunbc.spark.fabric_switch_observed.FabricGroupB {} }
 
 test fn group_b_s_assigned_subject_is_admitted_group_b() -> Bool {
-  let admissible = spark_serving_admissible_hosts(subject: glm_group_b_serving_subject)
-  contains_host(hosts: admissible, host: operator_host_srv9)
-    && contains_host(hosts: admissible, host: operator_host_srv10)
-    && contains_host(hosts: admissible, host: operator_host_srv11)
-    && contains_host(hosts: admissible, host: operator_host_srv12)
+  let admissible = spark_serving_admissible_hosts(subject: gunbc.spark.serving_subject.glm_group_b_serving_subject)
+  contains_host(hosts: admissible, host: spark_fixture_a)
+    && contains_host(hosts: admissible, host: spark_fixture_b)
+    && contains_host(hosts: admissible, host: spark_fixture_c)
+    && contains_host(hosts: admissible, host: spark_fixture_d)
     && length(spark_serving_admissible_hosts(subject: pair_unit_b)) == 0
 }
 
 test fn a_host_not_held_by_the_group_b_subject_refuses_naming_the_held_hosts() -> Bool {
-  let held = spark_serving_admissible_hosts(subject: glm_group_b_serving_subject)
-  all([operator_host_srv1, operator_host_srv2], h =>
-    match admit_host_held_by_subject_among(subject: glm_group_b_serving_subject, raw: h, held: held) {
-      Absent => false
-      Present { value: why } => why.contains(join([h as String, " is not held by"], "")) && why.contains("srv9") && why.contains("srv12")
+  let held = spark_serving_admissible_hosts(subject: gunbc.spark.serving_subject.glm_group_b_serving_subject)
+  all([gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv2], h =>
+    match gunbc.spark.host_commitment.admit_host_held_by_subject_among(subject: gunbc.spark.serving_subject.glm_group_b_serving_subject, raw: h, held: held) {
+      std.optional.Absent => false
+      std.optional.Present { value: why } => why.contains(join([h as String, " is not held by"], "")) && why.contains(spark_fixture_a as String) && why.contains(spark_fixture_d as String)
     })
-    && all([operator_host_srv9, operator_host_srv10, operator_host_srv11, operator_host_srv12], h =>
-      match admit_host_held_by_subject_among(subject: glm_group_b_serving_subject, raw: h, held: held) {
-        Absent => true
-        Present { value: _ } => false
+    && all([spark_fixture_a, spark_fixture_b, spark_fixture_c, spark_fixture_d], h =>
+      match gunbc.spark.host_commitment.admit_host_held_by_subject_among(subject: gunbc.spark.serving_subject.glm_group_b_serving_subject, raw: h, held: held) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       })
 }
 
 test fn an_empty_held_population_admits_no_host() -> Bool {
-  all([operator_host_srv9, operator_host_srv12, operator_host_srv1], h =>
-    match admit_host_held_by_subject_among(subject: glm_group_b_serving_subject, raw: h, held: [] as List<HostIdentity>) {
-      Absent => false
-      Present { value: _ } => true
+  all([spark_fixture_a, spark_fixture_d, gunbc.fleet.fleet_host_identity.operator_host_srv1], h =>
+    match gunbc.spark.host_commitment.admit_host_held_by_subject_among(subject: gunbc.spark.serving_subject.glm_group_b_serving_subject, raw: h, held: [] as std.types.List<product.host_identity.HostIdentity>) {
+      std.optional.Absent => false
+      std.optional.Present { value: _ } => true
     })
 }
 
-fn unheld_causes_against(host: HostIdentity, subject: ServingSubject) -> List<SparkHostCommitment> {
+fn unheld_causes_against(host: product.host_identity.HostIdentity, subject: gunbc.spark.serving_subject.ServingSubject) -> std.types.List<gunbc.spark.host_commitment.SparkHostCommitment> {
   flat_map(spark_serving_admissibility(subject: subject), a => match a {
-    SparkHostAdmissibleTo { host: _, subject: _ } => []
-    SparkHostHeldAgainst { host: h, subject: _, unheld: u } =>
-      if host_identity_eq(a: h, b: host) { spark_commitment_causes(c: u) } else { [] }
+    gunbc.spark.host_commitment.SparkHostAdmissibleTo { host: _, subject: _ } => []
+    gunbc.spark.host_commitment.SparkHostHeldAgainst { host: h, subject: _, unheld: u } =>
+      if product.host_identity.host_identity_eq(a: h, b: host) { gunbc.spark.host_commitment.spark_commitment_causes(c: u) } else { [] }
   })
 }
 
 test fn a_host_held_against_a_subject_names_the_unheld_causes() -> Bool {
-  let srv9_vs_pair = unheld_causes_against(host: operator_host_srv9, subject: pair_unit_b)
-  length(srv9_vs_pair) == 2
-    && any(srv9_vs_pair, c => match c {
-         AuthorityHeldCommitment { cause: o } =>
+  let first_vs_pair = unheld_causes_against(host: spark_fixture_a, subject: pair_unit_b)
+  length(first_vs_pair) == 2
+    && any(first_vs_pair, c => match c {
+         gunbc.spark.host_commitment.AuthorityHeldCommitment { cause: o } =>
            match o {
-             OccupiedByServingArm { claim: cl } => host_identity_eq(a: cl.host, b: operator_host_srv9)
-             CommittedToCellRole { role: _ } => false
-             MemberOfClaimedServingGroup { group: _ } => false
-             OccupiedByHostEffect { purpose: _, executor: _ } => false
-             CellRoleUndecidable { assignments: _ } => false
+             gunbc.spark.host_commitment.OccupiedByServingArm { claim: cl } => product.host_identity.host_identity_eq(a: cl.host, b: spark_fixture_a)
+             gunbc.spark.host_commitment.CommittedToCellRole { role: _ } => false
+             gunbc.spark.host_commitment.MemberOfClaimedServingGroup { group: _ } => false
+             gunbc.spark.host_commitment.OccupiedByHostEffect { purpose: _, executor: _ } => false
+             gunbc.spark.host_commitment.CellRoleUndecidable { assignments: _ } => false
            }
-         RulingDerivedCommitment { cause: _ } => false
+         gunbc.spark.host_commitment.RulingDerivedCommitment { cause: _ } => false
        })
-    && any(srv9_vs_pair, c => is_ruling_reservation_for(c: c, subject: glm_group_b_serving_subject))
-    && length(unheld_causes_against(host: operator_host_srv9, subject: glm_group_b_serving_subject)) == 0
+    && any(first_vs_pair, c => is_ruling_reservation_for(c: c, subject: gunbc.spark.serving_subject.glm_group_b_serving_subject))
+    && length(unheld_causes_against(host: spark_fixture_a, subject: gunbc.spark.serving_subject.glm_group_b_serving_subject)) == 0
 }
 
-data fixture_arm: DeclarationRef = decl_ref(module_path: "test.claim.spark.spark_host_commitment_witness", decl_name: "fixture_arm")
+data fixture_arm: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.spark.spark_host_commitment_witness", decl_name: "fixture_arm")
 
 test fn a_declared_reservation_is_held_by_its_subject_and_against_every_other() -> Bool {
-  let arm_subject = PlacedServingArm { arm: fixture_arm }
-  let standings = spark_host_standings_in(
+  let arm_subject = gunbc.spark.serving_subject.PlacedServingArm { arm: fixture_arm }
+  let standings = gunbc.spark.host_commitment.spark_host_standings_in(
     units: fixture_units,
-    assignments: [SparkCellRoleAssignment { host: operator_host_srv11, role: SparkServingCell }],
+    assignments: [gunbc.spark.cell_role.SparkCellRoleAssignment { host: spark_fixture_c, role: gunbc.spark.cell_role.SparkServingCell }],
     claimed_group_members: [],
     arm_claims: [],
-    serving_reservations: [SparkServingReservation {
+    serving_reservations: [gunbc.spark.serving_subject.SparkServingReservation {
       subject: arm_subject,
-      hosts: [operator_host_srv11],
-      basis: ServingRulingCitation { decider: "fixture" as NonEmptyStr, ruled_on: "fixture" as NonEmptyStr, ruled: "fixture" as NonEmptyStr },
+      hosts: [spark_fixture_c],
+      basis: gunbc.spark.serving_subject.ServingRulingCitation { decider: "fixture" as std.types.NonEmptyStr, ruled_on: "fixture" as std.types.NonEmptyStr, ruled: "fixture" as std.types.NonEmptyStr },
     }],
-    host_effects: [] as List<HostEffectRecord>,
+    host_effects: [] as std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>,
   )
-  let to_arm = spark_admissible_hosts_to(standings: standings, subject: arm_subject)
-  let to_pair = spark_admissible_hosts_to(standings: standings, subject: pair_unit_b)
-  let unplaced = spark_unplaced_hosts_of(standings: standings)
-  contains_host(hosts: to_arm, host: operator_host_srv11)
-    && !contains_host(hosts: to_pair, host: operator_host_srv11)
-    && contains_host(hosts: to_pair, host: operator_host_srv10)
-    && contains_host(hosts: to_arm, host: operator_host_srv10)
-    && !contains_host(hosts: unplaced, host: operator_host_srv11)
-    && contains_host(hosts: unplaced, host: operator_host_srv10)
+  let to_arm = gunbc.spark.host_commitment.spark_admissible_hosts_to(standings: standings, subject: arm_subject)
+  let to_pair = gunbc.spark.host_commitment.spark_admissible_hosts_to(standings: standings, subject: pair_unit_b)
+  let unplaced = gunbc.spark.host_commitment.spark_unplaced_hosts_of(standings: standings)
+  contains_host(hosts: to_arm, host: spark_fixture_c)
+    && !contains_host(hosts: to_pair, host: spark_fixture_c)
+    && contains_host(hosts: to_pair, host: spark_fixture_b)
+    && contains_host(hosts: to_arm, host: spark_fixture_b)
+    && !contains_host(hosts: unplaced, host: spark_fixture_c)
+    && contains_host(hosts: unplaced, host: spark_fixture_b)
 }
 
 test fn an_unclaimed_serving_role_and_any_training_role_are_held_by_nobody() -> Bool {
-  let standings = spark_host_standings_in(
+  let standings = gunbc.spark.host_commitment.spark_host_standings_in(
     units: fixture_units,
     assignments: [
-      SparkCellRoleAssignment { host: operator_host_srv10, role: SparkServingCell },
-      SparkCellRoleAssignment { host: operator_host_srv11, role: SparkTrainingCell },
+      gunbc.spark.cell_role.SparkCellRoleAssignment { host: spark_fixture_b, role: gunbc.spark.cell_role.SparkServingCell },
+      gunbc.spark.cell_role.SparkCellRoleAssignment { host: spark_fixture_c, role: gunbc.spark.cell_role.SparkTrainingCell },
     ],
-    claimed_group_members: [member(group: FabricGroupB {}, host: operator_host_srv11)],
+    claimed_group_members: [member(group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, host: spark_fixture_c)],
     arm_claims: [],
     serving_reservations: [],
-    host_effects: [] as List<HostEffectRecord>
+    host_effects: [] as std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>
   )
-  let to_pair = spark_admissible_hosts_to(standings: standings, subject: pair_unit_b)
-  !contains_host(hosts: to_pair, host: operator_host_srv10)
-    && !contains_host(hosts: to_pair, host: operator_host_srv11)
-    && contains_host(hosts: to_pair, host: operator_host_srv9)
+  let to_pair = gunbc.spark.host_commitment.spark_admissible_hosts_to(standings: standings, subject: pair_unit_b)
+  !contains_host(hosts: to_pair, host: spark_fixture_b)
+    && !contains_host(hosts: to_pair, host: spark_fixture_c)
+    && contains_host(hosts: to_pair, host: spark_fixture_a)
 }
 
 test fn production_serving_reservations_are_empty_after_the_sale() -> Bool {
-  serving_subject_eq(a: glm_group_b_serving_subject, b: PlacedServingArm { arm: glm_group_b_serving_arm })
-    && length(spark_serving_reservations) == 0
-    && length(spark_serving_arm_host_claims) == 0
+  gunbc.spark.serving_subject.serving_subject_eq(a: gunbc.spark.serving_subject.glm_group_b_serving_subject, b: gunbc.spark.serving_subject.PlacedServingArm { arm: gunbc.spark.serving_arm_placement.glm_group_b_serving_arm })
+    && length(gunbc.spark.serving_subject.spark_serving_reservations) == 0
+    && length(gunbc.spark.serving_arm_placement.spark_serving_arm_host_claims) == 0
 }

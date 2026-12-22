@@ -1,7 +1,5 @@
 module gunbc.runner.runner_microvm_attempt_identity
 
-import std.types { String, NonEmptyStr }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
 
 type AttemptSegmentRefusal
   = AttemptSegmentEmpty
@@ -13,7 +11,7 @@ type AttemptSegmentResult
   | AttemptSegmentRefused { refusal: AttemptSegmentRefusal }
 
 type AttemptSegment sole_constructor {
-  value: NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 fn attempt_segment(spelling: String) -> AttemptSegmentResult {
@@ -24,7 +22,7 @@ fn attempt_segment(spelling: String) -> AttemptSegmentResult {
   } else if string_contains(s: spelling, pattern: "/") {
     AttemptSegmentRefused { refusal: AttemptSegmentContainsSeparator { spelling: spelling } }
   } else {
-    AttemptSegmentAccepted { segment: AttemptSegment { value: spelling as NonEmptyStr } }
+    AttemptSegmentAccepted { segment: AttemptSegment { value: spelling as std.types.NonEmptyStr } }
   }
 }
 
@@ -39,7 +37,7 @@ fn attempt_segment_refusal_text(r: AttemptSegmentRefusal) -> String {
 }
 
 type MicroVmAttempt sole_constructor {
-  slot: RunnerSlotIdentity
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
   attempt_id: AttemptSegment
 }
 
@@ -47,7 +45,7 @@ type MicroVmAttemptResult
   = MicroVmAttemptAccepted { attempt: MicroVmAttempt }
   | MicroVmAttemptRefused { refusal: AttemptSegmentRefusal }
 
-fn microvm_attempt(slot: RunnerSlotIdentity, attempt_id: String) -> MicroVmAttemptResult {
+fn microvm_attempt(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, attempt_id: String) -> MicroVmAttemptResult {
   match attempt_segment(spelling: attempt_id) {
     AttemptSegmentAccepted { segment: seg } =>
       MicroVmAttemptAccepted { attempt: MicroVmAttempt { slot: slot, attempt_id: seg } }
@@ -55,11 +53,11 @@ fn microvm_attempt(slot: RunnerSlotIdentity, attempt_id: String) -> MicroVmAttem
   }
 }
 
-fn runner_microvm_attempt_unit_name(attempt: MicroVmAttempt) -> NonEmptyStr {
+fn runner_microvm_attempt_unit_name(attempt: MicroVmAttempt) -> std.types.NonEmptyStr {
   join([
     "gunbc-microvm-",
-    runner_slot_instance_name(slot: attempt.slot),
+    gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: attempt.slot),
     "-",
     attempt.attempt_id.value as String,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }

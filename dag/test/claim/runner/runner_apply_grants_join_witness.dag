@@ -1,83 +1,62 @@
 module test.claim.runner.runner_apply_grants_join_witness
 
-import std.types { Bool, String, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.executor_privileged_operation {
-  ExecutorPrivilegedOperation, SystemdMaskNowUnit, executor_privileged_operation_argv,
-}
-import extdeps.sudo.elevation { sudo_elevate_argv }
-import gunbc.runner.runner_host_deploy { admitted_deploy_for, RunnerHostDeploy }
-import gunbc.runner.runner_host_grants { runner_host_privileged_operations }
-import gunbc.runner.runner_service_activation { runner_activation_readiness_unobserved_no_transaction, runner_unit_standings_unobserved_no_transaction }
-import gunbc.runner.runner_slot_retirement {
-  SlotRetirementEvidence, SlotRetirementEvidencePresent, SlotRetirementEvidenceAbsent,
-  RunnerRetirementStanding, RetirementPendingDrain, srv4_transition_interruption_authorization,
-  interruption_authorization_for_host, HostInterruptionAuthorizationPresent, HostInterruptionAuthorizationAbsent,
-  host_maskable_units,
-}
-import gunbc.runner.runner_slot_provision { RunnerSlotMember, SlotProvenanceObserved, SlotUnregistered, runner_slot_member_observed }
-import test.claim.fleet.fleet_host_grant_fixture { witness_grants_rendered }
-import gunbc.fabric.fabric_cell_observation_admission { fabric_cell_observation_unobserved }
-import gunbc.fleet.fleet_converge_plan { fleet_converge_apply_shell, fleet_converge_apply_terminal, FleetConvergeRequest, FullHostConverge }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn join_retired_member(instance_name: String) -> RunnerSlotMember {
-  runner_slot_member_observed(
+fn join_retired_member(instance_name: String) -> gunbc.runner.runner_slot_provision.RunnerSlotMember {
+  gunbc.runner.runner_slot_provision.runner_slot_member_observed(
     instance_name: instance_name,
-    provenance: SlotProvenanceObserved { in_host_grammar: true, registration: SlotUnregistered, unit_active: false, unit_enabled: false },
+    provenance: gunbc.runner.runner_slot_provision.SlotProvenanceObserved { in_host_grammar: true, registration: gunbc.runner.runner_slot_provision.SlotUnregistered, unit_active: false, unit_enabled: false },
   )
 }
 
-fn join_pending(unit: String) -> RunnerRetirementStanding {
-  RetirementPendingDrain { unit: unit, cause: "the slot's runner is still serving" }
+fn join_pending(unit: String) -> gunbc.runner.runner_slot_retirement.RunnerRetirementStanding {
+  gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: unit, cause: "the slot's runner is still serving" }
 }
 
-fn join_srv1_evidence(host: HostIdentity, units: List<String>) -> SlotRetirementEvidence {
-  match interruption_authorization_for_host(host: host) {
-    HostInterruptionAuthorizationPresent { authorization: a } =>
-      SlotRetirementEvidencePresent { authorization: a, standings: map(units, u => join_pending(unit: u)), jobs: [] }
-    HostInterruptionAuthorizationAbsent { host: _, cause: c } =>
-      SlotRetirementEvidenceAbsent { cause: c }
+fn join_srv1_evidence(host: product.host_identity.HostIdentity, units: std.types.List<String>) -> gunbc.runner.runner_slot_retirement.SlotRetirementEvidence {
+  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: host) {
+    gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: a } =>
+      gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: a, standings: map(units, u => join_pending(unit: u)), jobs: [] }
+    gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: c } =>
+      gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: c }
   }
 }
 
-fn join_apply_text_over(deploy: RunnerHostDeploy, slots: List<RunnerSlotMember>, evidence: SlotRetirementEvidence) -> String {
-  let host = deploy.host_label as HostIdentity
-  let request = FullHostConverge {
-    host: deploy.host_label,
+fn join_apply_text_over(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy, slots: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>, evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence) -> String {
+  let host = deploy.host
+  let request = gunbc.fleet.fleet_converge_plan.FullHostConverge {
+    host: deploy.host as std.types.NonEmptyStr,
     observed_timers: [],
     observed_caps: [],
     observed_slots: slots,
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: host),
-    observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
-    observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
+    observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: host),
+    observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
+    observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
     observed_retirement: evidence,
-    observed_host_grants: witness_grants_rendered(host: deploy.host_label),
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: deploy.host as std.types.NonEmptyStr),
   }
-  fleet_converge_apply_shell(request: request, terminal: fleet_converge_apply_terminal(request: request))
+  gunbc.fleet.fleet_converge_plan.fleet_converge_apply_shell(request: request, terminal: gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal(request: request))
 }
 
 fn join_inside() -> String { "actions-runner@srv1-30.service" }
 fn join_outside() -> String { "actions-runner@srv1-60.service" }
 
-fn join_apply_text(deploy: RunnerHostDeploy) -> String {
-  let host = deploy.host_label as HostIdentity
+fn join_apply_text(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy) -> String {
+  let host = deploy.host
   join_apply_text_over(
     deploy: deploy,
-    slots: [join_retired_member(instance_name: "srv1-30"), join_retired_member(instance_name: "srv1-60")],
+    slots: [join_retired_member(instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 30)), join_retired_member(instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 60))],
     evidence: join_srv1_evidence(host: host, units: [join_inside(), join_outside()]),
   )
 }
 
-fn join_foreign_apply_text(deploy: RunnerHostDeploy) -> String {
+fn join_foreign_apply_text(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy) -> String {
   join_apply_text_over(
     deploy: deploy,
     slots: [join_retired_member(instance_name: "srv4-16")],
-    evidence: SlotRetirementEvidencePresent {
-      authorization: srv4_transition_interruption_authorization,
+    evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent {
+      authorization: gunbc.runner.runner_slot_retirement.srv4_transition_interruption_authorization,
       standings: [join_pending(unit: "actions-runner@srv4-16.service")],
       jobs: [],
     },
@@ -86,39 +65,39 @@ fn join_foreign_apply_text(deploy: RunnerHostDeploy) -> String {
 
 fn join_unquoted(l: String) -> String { replace(s: l, from: "'", to: "") }
 
-fn join_grant_words(op: ExecutorPrivilegedOperation) -> String {
-  concat("sudo -n ", join(map(executor_privileged_operation_argv(op: op), w => w as String), " "))
+fn join_grant_words(op: gunbc.executor_privileged_operation.ExecutorPrivilegedOperation) -> String {
+  concat("sudo -n ", join(map(gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op), w => w as String), " "))
 }
 
-fn join_apply_sudo_prefix() -> String { concat(join(sudo_elevate_argv(command: []), " "), " ") }
+fn join_apply_sudo_prefix() -> String { concat(join(extdeps.sudo.elevation.sudo_elevate_argv(command: []), " "), " ") }
 
-fn join_apply_sudo_lines(text: String) -> List<String> {
+fn join_apply_sudo_lines(text: String) -> std.types.List<String> {
   split(s: text, delimiter: "\n")
     |> map(l => join_unquoted(l: l))
     |> filter(l => l.starts_with(prefix: join_apply_sudo_prefix()))
     |> map(l => replace(s: l, from: join_apply_sudo_prefix(), to: "sudo -n "))
 }
 
-fn join_ungranted(text: String, ops: List<ExecutorPrivilegedOperation>) -> List<String> {
+fn join_ungranted(text: String, ops: std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation>) -> std.types.List<String> {
   let granted = map(ops, op => join_grant_words(op: op))
   join_apply_sudo_lines(text: text) |> filter(l => count(filter(granted, g => g == l)) == 0)
 }
 
-fn join_is_mask(op: ExecutorPrivilegedOperation) -> Bool {
-  match op { SystemdMaskNowUnit { unit: _ } => true _ => false }
+fn join_is_mask(op: gunbc.executor_privileged_operation.ExecutorPrivilegedOperation) -> Bool {
+  match op { gunbc.executor_privileged_operation.SystemdMaskNowUnit { unit: _ } => true _ => false }
 }
 
 test fn every_sudo_line_srv1_apply_emits_is_granted() -> Bool {
-  match admitted_deploy_for(host: operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Absent => false
     Present { value: d } =>
-      join_ungranted(text: join_apply_text(deploy: d), ops: runner_host_privileged_operations(deploy: d)) == []
-        && join_ungranted(text: join_foreign_apply_text(deploy: d), ops: runner_host_privileged_operations(deploy: d)) == []
+      join_ungranted(text: join_apply_text(deploy: d), ops: gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d)) == []
+        && join_ungranted(text: join_foreign_apply_text(deploy: d), ops: gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d)) == []
   }
 }
 
 test fn the_membership_removal_arm_masks_inside_the_authorization_and_withholds_outside_it() -> Bool {
-  match admitted_deploy_for(host: operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Absent => false
     Present { value: d } =>
       let t = join_unquoted(l: join_apply_text(deploy: d))
@@ -128,7 +107,7 @@ test fn the_membership_removal_arm_masks_inside_the_authorization_and_withholds_
 }
 
 test fn a_removed_member_outside_the_authorization_is_not_masked() -> Bool {
-  match admitted_deploy_for(host: operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Absent => false
     Present { value: d } =>
       let t = join_unquoted(l: join_apply_text(deploy: d))
@@ -138,7 +117,7 @@ test fn a_removed_member_outside_the_authorization_is_not_masked() -> Bool {
 }
 
 test fn a_candidate_outside_the_hosts_grants_is_withheld_and_not_masked() -> Bool {
-  match admitted_deploy_for(host: operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Absent => false
     Present { value: d } =>
       let t = join_unquoted(l: join_foreign_apply_text(deploy: d))
@@ -148,31 +127,31 @@ test fn a_candidate_outside_the_hosts_grants_is_withheld_and_not_masked() -> Boo
 }
 
 test fn the_mask_grants_are_exactly_the_hosts_maskable_units() -> Bool {
-  match admitted_deploy_for(host: operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Absent => false
     Present { value: d } =>
-      let masks = filter(runner_host_privileged_operations(deploy: d), op => join_is_mask(op: op))
+      let masks = filter(gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d), op => join_is_mask(op: op))
       count(masks) > 0
-        && count(masks) == count(host_maskable_units(host: operator_host_srv1))
-        && all(host_maskable_units(host: operator_host_srv1), u =>
+        && count(masks) == count(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv1))
+        && all(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), u =>
           count(filter(masks, op => join_grant_words(op: op) == concat("sudo -n /usr/bin/systemctl mask --now ", u as String))) == 1)
   }
 }
 
 test fn removing_the_mask_grant_for_a_masked_unit_reds_the_join() -> Bool {
-  match admitted_deploy_for(host: operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Absent => false
     Present { value: d } =>
-      let ops = runner_host_privileged_operations(deploy: d)
+      let ops = gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d)
       let kept = filter(ops, op => !(join_is_mask(op: op) && string_contains(s: join_grant_words(op: op), pattern: join_inside())))
       count(join_ungranted(text: join_apply_text(deploy: d), ops: kept)) == 1
   }
 }
 
 test fn removing_the_non_mask_grants_reds_the_join() -> Bool {
-  match admitted_deploy_for(host: operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Absent => false
     Present { value: d } =>
-      count(join_ungranted(text: join_apply_text(deploy: d), ops: filter(runner_host_privileged_operations(deploy: d), op => join_is_mask(op: op)))) > 0
+      count(join_ungranted(text: join_apply_text(deploy: d), ops: filter(gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d), op => join_is_mask(op: op)))) > 0
   }
 }

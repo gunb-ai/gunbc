@@ -1,123 +1,71 @@
 module test.claim.deployed_tree_remote_witness
 
-import std.types { Bool, String, NonEmptyStr, FilePath, Int, List }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.git {
-  GitRemoteUrlAt,
-  GitRemoteUrlMember,
-  GitRemoteUrlObservation,
-  GitRemoteUrlObserved,
-  GitRemoteUrlAbsent,
-  GitRemoteUrlRepositoryUnusable,
-  GitRemoteUrlReadRefused,
-  git_remote_url_observation_of,
-  git_remote_url_config_key,
-}
-import extdeps.github.github { github_https_clone_url }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import gunbc.live_deploy.spec {
-  OwnedArtifactKind,
-  ComposeOwned, UpsertOwned,
-  PublicationHelperPathUnit,
-  AttemptUnitDrainPathUnit,
-  FabricStorageServeUnit,
-  FabricStorageServeMapping,
-  ApprovalBrokerFrontDoor,
-  TailnetDoorServeUnit,
-  AgentDoorServeUnit,
-  GunbcSourceTree,
-  ServeBinary,
-  SystemdUnit,
-  BeltEventPathUnit,
-  FleetConvergeTimerUnit,
-  TailscaleServeMapping,
-  DeployedTreeRemoteUnit,
-  OidcConfigArtifact,
-  DeploymentArtifactStep,
-  deployment_owned_steps,
-  srv1_live_deployment_names,
-}
 
-import gunbc.repository { gunbc_repository }
-import gunbc.deployed_tree_remote {
-  DeployedTreeRemoteOutcome,
-  RemoteAlreadyConverged,
-  RemoteConverged,
-  RemoteSetRefused,
-  RemoteReadBackAbsent,
-  RemoteReadBackMismatched,
-  RemoteReadBackRefused,
-  RemoteRepositoryUnusable,
-  deployed_tree_remote_desired,
-  deployed_tree_remote_exit,
-  deployed_tree_remote_name,
-}
 
-fn other_at() -> GitRemoteUrlAt {
-  GitRemoteUrlAt {
-    repository_path: "/opt/gunbc-lab/gunbc" as FilePath,
-    name: deployed_tree_remote_name,
+fn other_at() -> extdeps.git.GitRemoteUrlAt {
+  extdeps.git.GitRemoteUrlAt {
+    repository_path: "/opt/gunbc-lab/gunbc" as std.types.FilePath,
+    name: gunbc.deployed_tree_remote.deployed_tree_remote_name,
   }
 }
 
-fn observed_url(o: GitRemoteUrlObservation) -> String {
+fn observed_url(o: extdeps.git.GitRemoteUrlObservation) -> String {
   match o {
-    GitRemoteUrlObserved { member: m } => m.url as String
-    GitRemoteUrlAbsent { at: _ } => "<absent>"
-    GitRemoteUrlRepositoryUnusable { at: _, exit_code: _, stderr: _ } => "<unusable>"
-    GitRemoteUrlReadRefused { at: _, exit_code: _, stderr: _ } => "<refused>"
+    extdeps.git.GitRemoteUrlObserved { member: m } => m.url as String
+    extdeps.git.GitRemoteUrlAbsent { at: _ } => "<absent>"
+    extdeps.git.GitRemoteUrlRepositoryUnusable { at: _, exit_code: _, stderr: _ } => "<unusable>"
+    extdeps.git.GitRemoteUrlReadRefused { at: _, exit_code: _, stderr: _ } => "<refused>"
   }
 }
 
 test fn an_unconfigured_remote_is_absent_not_unusable() -> Bool {
-  observed_url(o: git_remote_url_observation_of(
+  observed_url(o: extdeps.git.git_remote_url_observation_of(
     at: other_at(), exit_code: 2, stderr: "error: No such remote 'origin'", url: "",
   )) == "<absent>"
 }
 
 test fn a_path_that_is_not_a_repository_is_unusable_not_absent() -> Bool {
-  observed_url(o: git_remote_url_observation_of(
+  observed_url(o: extdeps.git.git_remote_url_observation_of(
     at: other_at(), exit_code: 128, stderr: "fatal: not a git repository", url: "",
   )) == "<unusable>"
 }
 
 test fn absent_and_unusable_are_distinct_observations() -> Bool {
-  let absent = observed_url(o: git_remote_url_observation_of(at: other_at(), exit_code: 2, stderr: "", url: ""))
-  let unusable = observed_url(o: git_remote_url_observation_of(at: other_at(), exit_code: 128, stderr: "", url: ""))
+  let absent = observed_url(o: extdeps.git.git_remote_url_observation_of(at: other_at(), exit_code: 2, stderr: "", url: ""))
+  let unusable = observed_url(o: extdeps.git.git_remote_url_observation_of(at: other_at(), exit_code: 128, stderr: "", url: ""))
   absent != unusable
 }
 
 test fn a_zero_exit_with_no_output_is_refused_not_an_empty_url() -> Bool {
-  let blank = observed_url(o: git_remote_url_observation_of(at: other_at(), exit_code: 0, stderr: "", url: "   "))
+  let blank = observed_url(o: extdeps.git.git_remote_url_observation_of(at: other_at(), exit_code: 0, stderr: "", url: "   "))
   blank == "<refused>"
 }
 
 test fn an_observed_url_is_trimmed() -> Bool {
-  observed_url(o: git_remote_url_observation_of(
+  observed_url(o: extdeps.git.git_remote_url_observation_of(
     at: other_at(), exit_code: 0, stderr: "", url: "https://github.com/gunb-ai/gunbc.git\n",
   )) == "https://github.com/gunb-ai/gunbc.git"
 }
 
 test fn an_unknown_exit_code_is_refused() -> Bool {
-  let unknown = observed_url(o: git_remote_url_observation_of(at: other_at(), exit_code: 7, stderr: "?", url: ""))
+  let unknown = observed_url(o: extdeps.git.git_remote_url_observation_of(at: other_at(), exit_code: 7, stderr: "?", url: ""))
   unknown == "<refused>"
 }
 
 test fn the_config_key_is_projected_from_the_remote_name() -> Bool {
-  git_remote_url_config_key(name: deployed_tree_remote_name) as String == "remote.origin.url"
+  extdeps.git.git_remote_url_config_key(name: gunbc.deployed_tree_remote.deployed_tree_remote_name) as String == "remote.origin.url"
 }
 
 test fn the_desired_url_is_the_derived_public_clone_url() -> Bool {
-  let desired = deployed_tree_remote_desired(repository_path: "/opt/gunbc-lab/gunbc" as FilePath)
+  let desired = gunbc.deployed_tree_remote.deployed_tree_remote_desired(repository_path: "/opt/gunbc-lab/gunbc" as std.types.FilePath)
   let url = desired.url as String
-  let derived = github_https_clone_url(repo: gunbc_repository) as String
+  let derived = extdeps.github.github.github_https_clone_url(repo: gunbc.repository.gunbc_repository) as String
   url == derived && url == "https://github.com/gunb-ai/gunbc.git"
 }
 
 test fn identity_separates_two_instances_on_one_host() -> Bool {
-  let other = deployed_tree_remote_desired(repository_path: "/opt/gunbc-lab/gunbc" as FilePath)
-  let live = deployed_tree_remote_desired(repository_path: "/opt/gunbc/gunbc" as FilePath)
+  let other = gunbc.deployed_tree_remote.deployed_tree_remote_desired(repository_path: "/opt/gunbc-lab/gunbc" as std.types.FilePath)
+  let live = gunbc.deployed_tree_remote.deployed_tree_remote_desired(repository_path: "/opt/gunbc/gunbc" as std.types.FilePath)
   let op = other.at.repository_path as String
   let lp = live.at.repository_path as String
   let on = other.at.name as String
@@ -127,76 +75,76 @@ test fn identity_separates_two_instances_on_one_host() -> Bool {
   op != lp && on == ln && ou == lu
 }
 
-fn exit_is_success(e: ProcessExit) -> Bool {
+fn exit_is_success(e: std.process.ProcessExit) -> Bool {
   match e {
-    ExitSuccess => true
-    ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => true
+    std.process.ExitFailure { code: _, reason: _ } => false
   }
 }
 
-fn member() -> GitRemoteUrlMember {
-  deployed_tree_remote_desired(repository_path: "/opt/gunbc-lab/gunbc" as FilePath)
+fn member() -> extdeps.git.GitRemoteUrlMember {
+  gunbc.deployed_tree_remote.deployed_tree_remote_desired(repository_path: "/opt/gunbc-lab/gunbc" as std.types.FilePath)
 }
 
 test fn only_an_exact_read_back_reports_success() -> Bool {
-  exit_is_success(e: deployed_tree_remote_exit(outcome: RemoteAlreadyConverged { member: member() }))
-    && exit_is_success(e: deployed_tree_remote_exit(
-      outcome: RemoteConverged {
+  exit_is_success(e: gunbc.deployed_tree_remote.deployed_tree_remote_exit(outcome: gunbc.deployed_tree_remote.RemoteAlreadyConverged { member: member() }))
+    && exit_is_success(e: gunbc.deployed_tree_remote.deployed_tree_remote_exit(
+      outcome: gunbc.deployed_tree_remote.RemoteConverged {
         member: member(),
-        previous: GitRemoteUrlAbsent { at: other_at() },
+        previous: extdeps.git.GitRemoteUrlAbsent { at: other_at() },
       },
     ))
-    && !exit_is_success(e: deployed_tree_remote_exit(
-      outcome: RemoteReadBackMismatched {
+    && !exit_is_success(e: gunbc.deployed_tree_remote.deployed_tree_remote_exit(
+      outcome: gunbc.deployed_tree_remote.RemoteReadBackMismatched {
         at: other_at(),
-        expected: "https://github.com/gunb-ai/gunbc.git" as NonEmptyStr,
-        observed: "https://example.invalid/other.git" as NonEmptyStr,
+        expected: "https://github.com/gunb-ai/gunbc.git" as std.types.NonEmptyStr,
+        observed: "https://example.invalid/other.git" as std.types.NonEmptyStr,
       },
     ))
-    && !exit_is_success(e: deployed_tree_remote_exit(outcome: RemoteReadBackAbsent { at: other_at() }))
-    && !exit_is_success(e: deployed_tree_remote_exit(
-      outcome: RemoteSetRefused { at: other_at(), stderr: "denied" },
+    && !exit_is_success(e: gunbc.deployed_tree_remote.deployed_tree_remote_exit(outcome: gunbc.deployed_tree_remote.RemoteReadBackAbsent { at: other_at() }))
+    && !exit_is_success(e: gunbc.deployed_tree_remote.deployed_tree_remote_exit(
+      outcome: gunbc.deployed_tree_remote.RemoteSetRefused { at: other_at(), stderr: "denied" },
     ))
-    && !exit_is_success(e: deployed_tree_remote_exit(
-      outcome: RemoteRepositoryUnusable { at: other_at(), exit_code: 128, stderr: "fatal" },
+    && !exit_is_success(e: gunbc.deployed_tree_remote.deployed_tree_remote_exit(
+      outcome: gunbc.deployed_tree_remote.RemoteRepositoryUnusable { at: other_at(), exit_code: 128, stderr: "fatal" },
     ))
-    && !exit_is_success(e: deployed_tree_remote_exit(
-      outcome: RemoteReadBackRefused { at: other_at(), exit_code: 7, stderr: "?" },
+    && !exit_is_success(e: gunbc.deployed_tree_remote.deployed_tree_remote_exit(
+      outcome: gunbc.deployed_tree_remote.RemoteReadBackRefused { at: other_at(), exit_code: 7, stderr: "?" },
     ))
 }
 
 
-fn ordering_tag(kind: OwnedArtifactKind) -> String {
+fn ordering_tag(kind: gunbc.live_deploy.spec.OwnedArtifactKind) -> String {
   match kind {
-    UpsertOwned { kind: uk } => match uk {
-      GunbcSourceTree => "tree"
-      ServeBinary => "binary"
-      DeployedTreeRemoteUnit => "remote"
-      PublicationHelperPathUnit => "publication"
-      AttemptUnitDrainPathUnit => "attempt-unit-drain"
-      BeltEventPathUnit => "belt"
-      TailscaleServeMapping => "route"
-      ApprovalBrokerFrontDoor => ""
+    gunbc.live_deploy.spec.UpsertOwned { kind: uk } => match uk {
+      gunbc.live_deploy.spec.GunbcSourceTree => "tree"
+      gunbc.live_deploy.spec.ServeBinary => "binary"
+      gunbc.live_deploy.spec.DeployedTreeRemoteUnit => "remote"
+      gunbc.live_deploy.spec.PublicationHelperPathUnit => "publication"
+      gunbc.live_deploy.spec.AttemptUnitDrainPathUnit => "attempt-unit-drain"
+      gunbc.live_deploy.spec.BeltEventPathUnit => "belt"
+      gunbc.live_deploy.spec.TailscaleServeMapping => "route"
+      gunbc.live_deploy.spec.ApprovalBrokerFrontDoor => ""
     }
-    ComposeOwned { kind: ck } => match ck {
-      FabricStorageServeUnit => ""
-      FabricStorageServeMapping => ""
-      TailnetDoorServeUnit => ""
-      AgentDoorServeUnit => ""
-      SystemdUnit => ""
-      FleetConvergeTimerUnit => ""
-      OidcConfigArtifact => ""
+    gunbc.live_deploy.spec.ComposeOwned { kind: ck } => match ck {
+      gunbc.live_deploy.spec.FabricStorageServeUnit => ""
+      gunbc.live_deploy.spec.FabricStorageServeMapping => ""
+      gunbc.live_deploy.spec.TailnetDoorServeUnit => ""
+      gunbc.live_deploy.spec.AgentDoorServeUnit => ""
+      gunbc.live_deploy.spec.SystemdUnit => ""
+      gunbc.live_deploy.spec.FleetConvergeTimerUnit => ""
+      gunbc.live_deploy.spec.OidcConfigArtifact => ""
     }
   }
 }
 
-fn ordered_tags() -> List<String> {
+fn ordered_tags() -> std.types.List<String> {
   fold(
-    deployment_owned_steps(
-      instance: srv1_live_dashboard_instance(),
-      names: srv1_live_deployment_names(instance: srv1_live_dashboard_instance()),
-      holding: deployment_spec_srv1().role_singletons,
-      lab_plan: deployment_spec_srv1().target.lab_plan,
+    gunbc.live_deploy.spec.deployment_owned_steps(
+      instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+      names: gunbc.live_deploy.spec.srv1_live_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()),
+      holding: gunbc.live_deploy.desired.deployment_spec_srv1().role_singletons,
+      lab_plan: gunbc.live_deploy.desired.deployment_spec_srv1().target.lab_plan,
     ),
     init: [],
     f: (acc, step) => {

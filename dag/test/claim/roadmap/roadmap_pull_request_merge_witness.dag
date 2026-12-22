@@ -1,28 +1,9 @@
 module test.claim.roadmap.roadmap_pull_request_merge_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
-import std.algebra { string_contains }
-import std.content_hash { content_hash_atom, Fnv1a64Structural }
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapAcceptanceReceipt, HandbackDelivered, ClaimGrain, Pathless }
-import gunbc.roadmap.roadmap_status {
-  RedControlEvidence, RedControlExecuted, RedObservation, RedObservedOnMain,
-}
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, EventPrincipal, EventPrincipalAuthenticated,
-  RoadmapEventId, RoadmapEventDecoded, roadmap_event_envelope, roadmap_event_wire_text, roadmap_event_decode,
-  AcceptanceRecordedEvent, AcceptancePrEvidence, NoPullRequest, AcceptedOnPullRequestHead, EarnedByPullRequest,
-  PullRequestMergedEvent, PullRequestMergeEvidence, PullRequestMergeAdmission, MergeAdmitted, MergeRefused,
-  roadmap_pull_request_merge_admission, roadmap_pull_request_merge_evidence_from_args,
-  roadmap_pull_request_merge_evidence_holds, roadmap_merge_event_for, roadmap_acceptance_pr_evidence_merged_at, roadmap_node_merge_event,
-  RoadmapNodeStanding, NodeAccepted, roadmap_node_standing,
-}
-import gunbc.roadmap.roadmap_event_cli { roadmap_event_kind_from_words }
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-fn node() -> RoadmapNodeId { "merge-node" as RoadmapNodeId }
+fn merge_identity() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_MERGE_NODE" as gunbc.planning.piece.MintedIdentity }
 fn red() -> String { "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678" }
 fn green() -> String { "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" }
 fn head() -> String { "99887766554433221100ffeeeeddddddcccbbbba" }
@@ -32,136 +13,136 @@ fn thread() -> String { "https://github.com/gunb-ai/gunbc/pull/15267" }
 fn other_thread() -> String { "https://github.com/gunb-ai/gunbc/pull/99999" }
 fn merged_at() -> String { "2026-11-23T02:17:09Z" }
 
-fn no_merge_for(envs: List<RoadmapEventEnvelope>, pr: String, head: String) -> Bool {
-  match roadmap_merge_event_for(envs: envs, pr_url: pr, head_sha: head) {
-    Absent => true
-    Present { value: _ } => false
+fn no_merge_for(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, pr: String, head: String) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.roadmap_merge_event_for(envs: envs, pr_url: pr, head_sha: head) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
-fn merge_states_time(envs: List<RoadmapEventEnvelope>, pr: String, head: String, want: String) -> Bool {
-  match roadmap_merge_event_for(envs: envs, pr_url: pr, head_sha: head) {
-    Present { value: env } => match env.event.kind {
-      PullRequestMergedEvent { merge } => (merge.merged_at as String) == want
+fn merge_states_time(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, pr: String, head: String, want: String) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.roadmap_merge_event_for(envs: envs, pr_url: pr, head_sha: head) {
+    std.optional.Present { value: env } => match env.event.kind {
+      gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge } => (merge.merged_at as String) == want
       _ => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn human() -> EventPrincipal {
-  EventPrincipalAuthenticated { ref: PrincipalRef {
-    authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr,
-    subject: "sub-merge" as NonEmptyStr } }
+fn human() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr,
+    subject: "sub-merge" as std.types.NonEmptyStr } }
 }
 
-fn control() -> RedControlEvidence {
-  RedControlExecuted {
-    witness_module: "v1.stage0.cli_run" as NonEmptyStr, witness_fn: "run_dag_parse_sweep" as NonEmptyStr,
-    executed_on: "2026-11-22" as NonEmptyStr,
-    observation: RedObservedOnMain { red_at: red(), green_at: green() } }
+fn control() -> gunbc.roadmap.roadmap_status.RedControlEvidence {
+  gunbc.roadmap.roadmap_status.RedControlExecuted {
+    witness_module: "v1.stage0.cli_run" as std.types.NonEmptyStr, witness_fn: "run_dag_parse_sweep" as std.types.NonEmptyStr,
+    executed_on: "2026-11-22" as std.types.NonEmptyStr,
+    observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: red(), green_at: green() } }
 }
 
-fn receipt() -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
-    node: node(), criteria_digest: content_hash_atom(value: "criteria-digest" as NonEmptyStr),
+fn receipt() -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: merge_identity(), criteria_digest: std.content_hash.content_hash_atom(value: "criteria-digest" as std.types.NonEmptyStr),
     red_control: control(),
-    handback: HandbackDelivered {
-      first_artifact: "dag/test/claim/roadmap/roadmap_pull_request_merge_witness.dag" as NonEmptyStr,
-      further_artifacts: [] as List<NonEmptyStr> },
-    accepted_by: "operator" as NonEmptyStr, accepted_on: "2026-11-23" as NonEmptyStr }
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered {
+      first_artifact: "dag/test/claim/roadmap/roadmap_pull_request_merge_witness.dag" as std.types.NonEmptyStr,
+      further_artifacts: [] as std.types.List<std.types.NonEmptyStr> },
+    accepted_by: "operator" as std.types.NonEmptyStr, accepted_on: "2026-11-23" as std.types.NonEmptyStr }
 }
 
-fn acceptance_env(evidence: AcceptancePrEvidence, at: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent {
-    node: node(), author: human(), parent: none,
-    kind: AcceptanceRecordedEvent { receipt: receipt(), evidence: evidence }, recorded_at: at })
+fn acceptance_env(evidence: gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: merge_identity(), author: human(), parent: none,
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: receipt(), evidence: evidence }, recorded_at: at })
 }
 
-fn acceptance_env_under(evidence: AcceptancePrEvidence, at: String, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent {
-    node: node(), author: human(), parent: parent,
-    kind: AcceptanceRecordedEvent { receipt: receipt(), evidence: evidence }, recorded_at: at })
+fn acceptance_env_under(evidence: gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence, at: String, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: merge_identity(), author: human(), parent: parent,
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: receipt(), evidence: evidence }, recorded_at: at })
 }
 
-fn merge_of(url: String, sha: String, at: String, msha: String, parent: RoadmapEventId?, at_time: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent {
-    node: node(), author: human(), parent: parent,
-    kind: PullRequestMergedEvent { merge: PullRequestMergeEvidence {
-      pr_url: url as NonEmptyStr, head_sha: sha as NonEmptyStr,
-      merged_at: at as NonEmptyStr, merge_sha: msha as NonEmptyStr } }, recorded_at: at_time })
+fn merge_of(url: String, sha: String, at: String, msha: String, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, at_time: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: merge_identity(), author: human(), parent: parent,
+    kind: gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence {
+      pr_url: url as std.types.NonEmptyStr, head_sha: sha as std.types.NonEmptyStr,
+      merged_at: at as std.types.NonEmptyStr, merge_sha: msha as std.types.NonEmptyStr } }, recorded_at: at_time })
 }
 
-fn live_head() -> AcceptancePrEvidence {
-  AcceptedOnPullRequestHead { pr_url: thread() as NonEmptyStr, head_sha: head() as NonEmptyStr }
+fn live_head() -> gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence {
+  gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead { pr_url: thread() as std.types.NonEmptyStr, head_sha: head() as std.types.NonEmptyStr }
 }
 
-fn admitted(a: PullRequestMergeAdmission) -> Bool {
-  match a { MergeAdmitted => true MergeRefused { rule: _, detail: _ } => false }
+fn admitted(a: gunbc.roadmap.roadmap_event_log.PullRequestMergeAdmission) -> Bool {
+  match a { gunbc.roadmap.roadmap_event_log.MergeAdmitted => true gunbc.roadmap.roadmap_event_log.MergeRefused { rule: _, detail: _ } => false }
 }
 
-fn rule_of(a: PullRequestMergeAdmission) -> String {
-  match a { MergeAdmitted => "admitted" MergeRefused { rule, detail: _ } => rule as String }
+fn rule_of(a: gunbc.roadmap.roadmap_event_log.PullRequestMergeAdmission) -> String {
+  match a { gunbc.roadmap.roadmap_event_log.MergeAdmitted => "admitted" gunbc.roadmap.roadmap_event_log.MergeRefused { rule, detail: _ } => rule as String }
 }
 
-fn accepted_standing(envs: List<RoadmapEventEnvelope>) -> Bool {
-  match roadmap_node_standing(envs: envs) {
-    NodeAccepted { by: _, receipt: _ } => true
+fn accepted_standing(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: envs) {
+    gunbc.roadmap.roadmap_event_log.NodeAccepted { by: _, receipt: _ } => true
     _ => false
   }
 }
 
 test fn an_acceptance_recorded_on_a_head_is_accepted_with_no_merge_at_all() -> Bool {
   let acc = acceptance_env(evidence: live_head(), at: "t1")
-  let text = roadmap_event_wire_text(env: acc)
+  let text = gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: acc)
   accepted_standing(envs: [acc])
-    && !string_contains(s: text, pattern: "merged_at")
-    && string_contains(s: text, pattern: "head_sha")
+    && !std.algebra.string_contains(s: text, pattern: "merged_at")
+    && std.algebra.string_contains(s: text, pattern: "head_sha")
 }
 
 test fn the_merge_of_the_accepted_head_is_admitted() -> Bool {
   let acc = acceptance_env(evidence: live_head(), at: "t1")
-  admitted(roadmap_pull_request_merge_admission(envs: [acc], merge: PullRequestMergeEvidence {
-    pr_url: thread() as NonEmptyStr, head_sha: head() as NonEmptyStr,
-    merged_at: merged_at() as NonEmptyStr, merge_sha: merge_sha() as NonEmptyStr }))
+  admitted(gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_admission(envs: [acc], merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence {
+    pr_url: thread() as std.types.NonEmptyStr, head_sha: head() as std.types.NonEmptyStr,
+    merged_at: merged_at() as std.types.NonEmptyStr, merge_sha: merge_sha() as std.types.NonEmptyStr }))
 }
 
 test fn a_merge_of_a_head_other_than_the_accepted_one_is_refused() -> Bool {
   let acc = acceptance_env(evidence: live_head(), at: "t1")
-  let a = roadmap_pull_request_merge_admission(envs: [acc], merge: PullRequestMergeEvidence {
-    pr_url: thread() as NonEmptyStr, head_sha: other_head() as NonEmptyStr,
-    merged_at: merged_at() as NonEmptyStr, merge_sha: merge_sha() as NonEmptyStr })
+  let a = gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_admission(envs: [acc], merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence {
+    pr_url: thread() as std.types.NonEmptyStr, head_sha: other_head() as std.types.NonEmptyStr,
+    merged_at: merged_at() as std.types.NonEmptyStr, merge_sha: merge_sha() as std.types.NonEmptyStr })
   rule_of(a) == "head-not-accepted" && accepted_standing(envs: [acc])
-    && match roadmap_node_merge_event(envs: [acc]) { Absent => true Present { value: _ } => false }
+    && match gunbc.roadmap.roadmap_event_log.roadmap_node_merge_event(envs: [acc]) { std.optional.Absent => true std.optional.Present { value: _ } => false }
 }
 
 test fn a_merge_naming_another_thread_is_refused() -> Bool {
   let acc = acceptance_env(evidence: live_head(), at: "t1")
-  rule_of(roadmap_pull_request_merge_admission(envs: [acc], merge: PullRequestMergeEvidence {
-    pr_url: other_thread() as NonEmptyStr, head_sha: head() as NonEmptyStr,
-    merged_at: merged_at() as NonEmptyStr, merge_sha: merge_sha() as NonEmptyStr })) == "thread-mismatch"
+  rule_of(gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_admission(envs: [acc], merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence {
+    pr_url: other_thread() as std.types.NonEmptyStr, head_sha: head() as std.types.NonEmptyStr,
+    merged_at: merged_at() as std.types.NonEmptyStr, merge_sha: merge_sha() as std.types.NonEmptyStr })) == "thread-mismatch"
 }
 
 test fn a_merge_before_any_live_acceptance_is_refused() -> Bool {
-  rule_of(roadmap_pull_request_merge_admission(envs: [] as List<RoadmapEventEnvelope>,
-    merge: PullRequestMergeEvidence { pr_url: thread() as NonEmptyStr, head_sha: head() as NonEmptyStr,
-      merged_at: merged_at() as NonEmptyStr, merge_sha: merge_sha() as NonEmptyStr })) == "no-live-acceptance"
+  rule_of(gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_admission(envs: [] as std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+    merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence { pr_url: thread() as std.types.NonEmptyStr, head_sha: head() as std.types.NonEmptyStr,
+      merged_at: merged_at() as std.types.NonEmptyStr, merge_sha: merge_sha() as std.types.NonEmptyStr })) == "no-live-acceptance"
 }
 
 test fn a_merge_is_refused_when_the_acceptance_names_no_thread() -> Bool {
-  let acc = acceptance_env(evidence: NoPullRequest, at: "t1")
-  rule_of(roadmap_pull_request_merge_admission(envs: [acc], merge: PullRequestMergeEvidence {
-    pr_url: thread() as NonEmptyStr, head_sha: head() as NonEmptyStr,
-    merged_at: merged_at() as NonEmptyStr, merge_sha: merge_sha() as NonEmptyStr })) == "no-accepted-thread"
+  let acc = acceptance_env(evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest, at: "t1")
+  rule_of(gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_admission(envs: [acc], merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence {
+    pr_url: thread() as std.types.NonEmptyStr, head_sha: head() as std.types.NonEmptyStr,
+    merged_at: merged_at() as std.types.NonEmptyStr, merge_sha: merge_sha() as std.types.NonEmptyStr })) == "no-accepted-thread"
 }
 
 test fn a_second_merge_on_the_same_node_is_refused() -> Bool {
   let acc = acceptance_env(evidence: live_head(), at: "t1")
   let first = merge_of(url: thread(), sha: head(), at: merged_at(), msha: merge_sha(),
-    parent: Present { value: acc.id }, at_time: "t2")
-  let a = roadmap_pull_request_merge_admission(envs: [acc, first], merge: PullRequestMergeEvidence {
-    pr_url: thread() as NonEmptyStr, head_sha: head() as NonEmptyStr,
-    merged_at: merged_at() as NonEmptyStr, merge_sha: merge_sha() as NonEmptyStr })
+    parent: std.optional.Present { value: acc.id }, at_time: "t2")
+  let a = gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_admission(envs: [acc, first], merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence {
+    pr_url: thread() as std.types.NonEmptyStr, head_sha: head() as std.types.NonEmptyStr,
+    merged_at: merged_at() as std.types.NonEmptyStr, merge_sha: merge_sha() as std.types.NonEmptyStr })
   rule_of(a) == "already-merged" && accepted_standing(envs: [acc, first])
 }
 
@@ -169,21 +150,21 @@ test fn a_new_head_merges_after_an_earlier_acceptance_was_merged() -> Bool {
   let head_b = "11223344556677889900aabbccddeeff00112233"
   let thread_b = "https://github.com/gunb-ai/gunbc/pull/15299"
   let msha_b = "22334455667788990011aabbccddeeff00112233"
-  let acc_a = acceptance_env(evidence: AcceptedOnPullRequestHead {
-    pr_url: thread() as NonEmptyStr, head_sha: head() as NonEmptyStr }, at: "t1")
+  let acc_a = acceptance_env(evidence: gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead {
+    pr_url: thread() as std.types.NonEmptyStr, head_sha: head() as std.types.NonEmptyStr }, at: "t1")
   let merge_a = merge_of(url: thread(), sha: head(), at: merged_at(), msha: merge_sha(),
-    parent: Present { value: acc_a.id }, at_time: "t2")
-  let acc_b = acceptance_env_under(evidence: AcceptedOnPullRequestHead {
-    pr_url: thread_b as NonEmptyStr, head_sha: head_b as NonEmptyStr }, at: "t3",
-    parent: Present { value: merge_a.id })
-  let admitted_b = roadmap_pull_request_merge_admission(envs: [acc_a, merge_a, acc_b],
-    merge: PullRequestMergeEvidence { pr_url: thread_b as NonEmptyStr, head_sha: head_b as NonEmptyStr,
-      merged_at: merged_at() as NonEmptyStr, merge_sha: msha_b as NonEmptyStr })
+    parent: std.optional.Present { value: acc_a.id }, at_time: "t2")
+  let acc_b = acceptance_env_under(evidence: gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead {
+    pr_url: thread_b as std.types.NonEmptyStr, head_sha: head_b as std.types.NonEmptyStr }, at: "t3",
+    parent: std.optional.Present { value: merge_a.id })
+  let admitted_b = gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_admission(envs: [acc_a, merge_a, acc_b],
+    merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence { pr_url: thread_b as std.types.NonEmptyStr, head_sha: head_b as std.types.NonEmptyStr,
+      merged_at: merged_at() as std.types.NonEmptyStr, merge_sha: msha_b as std.types.NonEmptyStr })
   let merge_b = merge_of(url: thread_b, sha: head_b, at: merged_at(), msha: msha_b,
-    parent: Present { value: acc_b.id }, at_time: "t4")
-  let second_b = roadmap_pull_request_merge_admission(envs: [acc_a, merge_a, acc_b, merge_b],
-    merge: PullRequestMergeEvidence { pr_url: thread_b as NonEmptyStr, head_sha: head_b as NonEmptyStr,
-      merged_at: merged_at() as NonEmptyStr, merge_sha: msha_b as NonEmptyStr })
+    parent: std.optional.Present { value: acc_b.id }, at_time: "t4")
+  let second_b = gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_admission(envs: [acc_a, merge_a, acc_b, merge_b],
+    merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence { pr_url: thread_b as std.types.NonEmptyStr, head_sha: head_b as std.types.NonEmptyStr,
+      merged_at: merged_at() as std.types.NonEmptyStr, merge_sha: msha_b as std.types.NonEmptyStr })
   admitted(admitted_b) && rule_of(second_b) == "already-merged"
 }
 
@@ -191,15 +172,15 @@ test fn a_reaccepted_head_states_no_merge_time_until_its_own_merge_lands() -> Bo
   let head_b = "11223344556677889900aabbccddeeff00112233"
   let msha_b = "22334455667788990011aabbccddeeff00112233"
   let at_b = "2026-11-23T05:00:00Z"
-  let acc_a = acceptance_env(evidence: AcceptedOnPullRequestHead {
-    pr_url: thread() as NonEmptyStr, head_sha: head() as NonEmptyStr }, at: "t1")
+  let acc_a = acceptance_env(evidence: gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead {
+    pr_url: thread() as std.types.NonEmptyStr, head_sha: head() as std.types.NonEmptyStr }, at: "t1")
   let merge_a = merge_of(url: thread(), sha: head(), at: merged_at(), msha: merge_sha(),
-    parent: Present { value: acc_a.id }, at_time: "t2")
-  let acc_b = acceptance_env_under(evidence: AcceptedOnPullRequestHead {
-    pr_url: thread() as NonEmptyStr, head_sha: head_b as NonEmptyStr }, at: "t3",
-    parent: Present { value: merge_a.id })
+    parent: std.optional.Present { value: acc_a.id }, at_time: "t2")
+  let acc_b = acceptance_env_under(evidence: gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead {
+    pr_url: thread() as std.types.NonEmptyStr, head_sha: head_b as std.types.NonEmptyStr }, at: "t3",
+    parent: std.optional.Present { value: merge_a.id })
   let merge_b = merge_of(url: thread(), sha: head_b, at: at_b, msha: msha_b,
-    parent: Present { value: acc_b.id }, at_time: "t4")
+    parent: std.optional.Present { value: acc_b.id }, at_time: "t4")
   accepted_standing(envs: [acc_a, merge_a, acc_b, merge_b])
     && no_merge_for(envs: [acc_a, merge_a, acc_b], pr: thread(), head: head_b)
     && merge_states_time(envs: [acc_a, merge_a, acc_b, merge_b], pr: thread(), head: head_b, want: at_b)
@@ -208,20 +189,20 @@ test fn a_reaccepted_head_states_no_merge_time_until_its_own_merge_lands() -> Bo
 
 test fn a_merge_that_does_not_name_all_four_well_is_refused() -> Bool {
   let acc = acceptance_env(evidence: live_head(), at: "t1")
-  let prose_head = roadmap_pull_request_merge_admission(envs: [acc], merge: PullRequestMergeEvidence {
-    pr_url: thread() as NonEmptyStr, head_sha: "main" as NonEmptyStr,
-    merged_at: merged_at() as NonEmptyStr, merge_sha: merge_sha() as NonEmptyStr })
+  let prose_head = gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_admission(envs: [acc], merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence {
+    pr_url: thread() as std.types.NonEmptyStr, head_sha: "main" as std.types.NonEmptyStr,
+    merged_at: merged_at() as std.types.NonEmptyStr, merge_sha: merge_sha() as std.types.NonEmptyStr })
   rule_of(prose_head) == "malformed-merge-evidence"
-    && !roadmap_pull_request_merge_evidence_holds(merge: PullRequestMergeEvidence {
-      pr_url: thread() as NonEmptyStr, head_sha: "main" as NonEmptyStr,
-      merged_at: merged_at() as NonEmptyStr, merge_sha: merge_sha() as NonEmptyStr })
-    && match roadmap_pull_request_merge_evidence_from_args(
-      url: thread(), head: head(), at: merged_at(), merge_sha: "") { Absent => true Present { value: _ } => false }
-    && match roadmap_pull_request_merge_evidence_from_args(
-      url: thread(), head: head(), at: "", merge_sha: merge_sha()) { Absent => true Present { value: _ } => false }
-    && match roadmap_pull_request_merge_evidence_from_args(
+    && !gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_evidence_holds(merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence {
+      pr_url: thread() as std.types.NonEmptyStr, head_sha: "main" as std.types.NonEmptyStr,
+      merged_at: merged_at() as std.types.NonEmptyStr, merge_sha: merge_sha() as std.types.NonEmptyStr })
+    && match gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_evidence_from_args(
+      url: thread(), head: head(), at: merged_at(), merge_sha: "") { std.optional.Absent => true std.optional.Present { value: _ } => false }
+    && match gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_evidence_from_args(
+      url: thread(), head: head(), at: "", merge_sha: merge_sha()) { std.optional.Absent => true std.optional.Present { value: _ } => false }
+    && match gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_evidence_from_args(
       url: thread(), head: head(), at: merged_at(), merge_sha: merge_sha()) {
-      Absent => false Present { value: m } => roadmap_pull_request_merge_evidence_holds(merge: m) }
+      std.optional.Absent => false std.optional.Present { value: m } => gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_evidence_holds(merge: m) }
 }
 
 test fn the_merge_time_a_reader_sees_comes_from_the_merge_event() -> Bool {
@@ -235,33 +216,33 @@ test fn the_merge_time_a_reader_sees_comes_from_the_merge_event() -> Bool {
 test fn the_merge_event_moves_no_standing() -> Bool {
   let acc = acceptance_env(evidence: live_head(), at: "t1")
   let merged = merge_of(url: thread(), sha: head(), at: merged_at(), msha: merge_sha(),
-    parent: Present { value: acc.id }, at_time: "t2")
+    parent: std.optional.Present { value: acc.id }, at_time: "t2")
   accepted_standing(envs: [acc]) && accepted_standing(envs: [acc, merged])
 }
 
 test fn a_pre_ruling_row_still_reads_and_states_its_merge_time() -> Bool {
-  let legacy = EarnedByPullRequest {
-    pr_url: thread() as NonEmptyStr, merged_at: merged_at() as NonEmptyStr,
-    head_sha: head() as NonEmptyStr }
+  let legacy = gunbc.roadmap.roadmap_event_log.EarnedByPullRequest {
+    pr_url: thread() as std.types.NonEmptyStr, merged_at: merged_at() as std.types.NonEmptyStr,
+    head_sha: head() as std.types.NonEmptyStr }
   let acc = acceptance_env(evidence: legacy, at: "t1")
   accepted_standing(envs: [acc])
-    && roadmap_acceptance_pr_evidence_merged_at(evidence: legacy) == merged_at()
-    && match roadmap_merge_event_for(envs: [acc], pr_url: thread(), head_sha: head()) {
-         Absent => true
-         Present { value: _ } => false
+    && gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_merged_at(evidence: legacy) == merged_at()
+    && match gunbc.roadmap.roadmap_event_log.roadmap_merge_event_for(envs: [acc], pr_url: thread(), head_sha: head()) {
+         std.optional.Absent => true
+         std.optional.Present { value: _ } => false
        }
-    && admitted(roadmap_pull_request_merge_admission(envs: [acc], merge: PullRequestMergeEvidence {
-      pr_url: thread() as NonEmptyStr, head_sha: head() as NonEmptyStr,
-      merged_at: merged_at() as NonEmptyStr, merge_sha: merge_sha() as NonEmptyStr }))
+    && admitted(gunbc.roadmap.roadmap_event_log.roadmap_pull_request_merge_admission(envs: [acc], merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence {
+      pr_url: thread() as std.types.NonEmptyStr, head_sha: head() as std.types.NonEmptyStr,
+      merged_at: merged_at() as std.types.NonEmptyStr, merge_sha: merge_sha() as std.types.NonEmptyStr }))
 }
 
 test fn the_merge_event_round_trips_through_its_own_bytes() -> Bool {
   let merged = merge_of(url: thread(), sha: head(), at: merged_at(), msha: merge_sha(),
     parent: none, at_time: "t2")
-  let text = roadmap_event_wire_text(env: merged)
-  match roadmap_event_decode(text: text) {
-    RoadmapEventDecoded { envelope: e } => match e.event.kind {
-      PullRequestMergedEvent { merge } =>
+  let text = gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: merged)
+  match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: text) {
+    gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope: e } => match e.event.kind {
+      gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge } =>
         (merge.pr_url as String) == thread() && (merge.head_sha as String) == head()
           && (merge.merged_at as String) == merged_at() && (merge.merge_sha as String) == merge_sha()
       _ => false
@@ -272,15 +253,15 @@ test fn the_merge_event_round_trips_through_its_own_bytes() -> Bool {
 
 test fn the_command_line_parses_the_merge_from_four_words_and_refuses_three() -> Bool {
   let four = join([thread(), " ", head(), " ", merged_at(), " ", merge_sha()], "")
-  match roadmap_event_kind_from_words(kind: "pull_request_merged", text: four, author: human(), grain: Pathless) {
-    Absent => false
-    Present { value: k } => match k {
-      PullRequestMergedEvent { merge } => (merge.merge_sha as String) == merge_sha()
+  match gunbc.roadmap.roadmap_event_cli.roadmap_event_kind_from_words(kind: "pull_request_merged", text: four, author: human(), grain: gunbc.roadmap.roadmap_model.Pathless) {
+    std.optional.Absent => false
+    std.optional.Present { value: k } => match k {
+      gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge } => (merge.merge_sha as String) == merge_sha()
       _ => false
     }
   }
-    && match roadmap_event_kind_from_words(kind: "pull_request_merged",
-      text: join([thread(), " ", head(), " ", merged_at()], ""), author: human(), grain: Pathless) {
-      Absent => true Present { value: _ } => false
+    && match gunbc.roadmap.roadmap_event_cli.roadmap_event_kind_from_words(kind: "pull_request_merged",
+      text: join([thread(), " ", head(), " ", merged_at()], ""), author: human(), grain: gunbc.roadmap.roadmap_model.Pathless) {
+      std.optional.Absent => true std.optional.Present { value: _ } => false
     }
 }

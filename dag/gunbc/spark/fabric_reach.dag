@@ -1,19 +1,5 @@
 module gunbc.spark.fabric_reach
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.algebra { trim }
-import product.host_identity { HostIdentity }
-import extdeps.network.ipv4 { render_ipv4_address }
-import extdeps.network.endpoint { socket_address, host_by_ipv4 }
-import extdeps.ssh.known_hosts { openssh_standard_port }
-import extdeps.exec.command { LocalExec }
-import extdeps.tools.hostname { hostname_read_command }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.command_runner { run_shell_command_capture }
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
-import gunbc.fleet.fleet_host_key_enrollment { KnownHostKeyRow, fleet_host_key_enrollments }
-import gunbc.spark.fabric_switch_observed { FabricLaneObserved, fabric_lane_observations, fabric_lane_for_host }
-import gunbc.spark.fabric_rail_desired { fabric_rail_address_of }
 
 type SparkReachPath = ReachManagementLan | ReachFabricRail
 
@@ -24,35 +10,41 @@ fn spark_reach_path_wire(p: SparkReachPath) -> String {
   }
 }
 
-fn fabric_lane_for_spark_hostname(short_hostname: String) -> FabricLaneObserved? {
-  first(filter(fabric_lane_observations, o => (o.spark_hostname as String) == short_hostname))
+fn fabric_lane_for_spark_hostname(short_hostname: String) -> gunbc.spark.fabric_switch_observed.FabricLaneObserved? {
+  first(filter(gunbc.spark.fabric_switch_observed.fabric_lane_observations, o => (o.spark_hostname as String) == short_hostname && !gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: o.host)))
 }
 
 fn spark_reach_path_for_executor(executor_short_hostname: String) -> SparkReachPath {
-  match fabric_lane_for_spark_hostname(short_hostname: trim(s: executor_short_hostname)) {
+  match fabric_lane_for_spark_hostname(short_hostname: std.algebra.trim(s: executor_short_hostname)) {
     Present { value: _ } => ReachFabricRail
     Absent => ReachManagementLan
   }
 }
 
-fn spark_reach_endpoint(host: HostIdentity, path: SparkReachPath) -> String? {
-  match path {
-    ReachManagementLan => Present { value: fleet_probe_endpoint_for(host: host as String) }
-    ReachFabricRail =>
-      match fabric_lane_for_host(host: host) {
-        Absent => none
-        Present { value: o } => Present { value: render_ipv4_address(addr: fabric_rail_address_of(o: o)) as String }
-      }
+fn spark_reach_endpoint(host: product.host_identity.HostIdentity, path: SparkReachPath) -> String? {
+  if gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: host) {
+    none
+  } else {
+    match path {
+      ReachManagementLan =>
+        let endpoint = gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: host as String)
+        if endpoint == "" { none } else { Present { value: endpoint } }
+      ReachFabricRail =>
+        match gunbc.spark.fabric_switch_observed.fabric_lane_for_host(host: host) {
+          Absent => none
+          Present { value: o } => Present { value: extdeps.network.ipv4.render_ipv4_address(addr: gunbc.spark.fabric_rail_desired.fabric_rail_address_of(o: o)) as String }
+        }
+    }
   }
 }
 
-fn fabric_rail_known_host_rows() -> List<KnownHostKeyRow> {
-  flat_map(fleet_host_key_enrollments, k =>
-    match fabric_lane_for_host(host: k.host) {
-      Absent => [] as List<KnownHostKeyRow>
-      Present { value: o } => [KnownHostKeyRow {
+fn fabric_rail_known_host_rows() -> std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow> {
+  flat_map(filter(gunbc.fleet.fleet_host_key_enrollment.fleet_host_key_enrollments, k => !gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: k.host)), k =>
+    match gunbc.spark.fabric_switch_observed.fabric_lane_for_host(host: k.host) {
+      Absent => [] as std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow>
+      Present { value: o } => [gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
         host: k.host,
-        address: socket_address(host: host_by_ipv4(addr: fabric_rail_address_of(o: o)), port: openssh_standard_port),
+        address: extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_ipv4(addr: gunbc.spark.fabric_rail_desired.fabric_rail_address_of(o: o)), port: extdeps.ssh.known_hosts.openssh_standard_port),
         key_type: k.key_type,
         public_key_base64: k.public_key_base64,
         sha256_fingerprint: k.sha256_fingerprint,
@@ -67,9 +59,9 @@ type ExecutorReach
 
 fn observe_executor_reach() -> ExecutorReach
 {
-  match run_shell_command_capture(command: hostname_read_command(), transport: LocalExec) {
-    ProcessRefused { exit_code: _, stderr: e } => ExecutorReachUnknown { cause: join(["the executor's hostname could not be read: ", trim(s: e)], "") }
-    ProcessOutputAbsent => ExecutorReachUnknown { cause: "the executor's hostname read printed nothing" }
-    ProcessOutputPresent { text: t } => ExecutorReachKnown { short_hostname: trim(s: t), path: spark_reach_path_for_executor(executor_short_hostname: t) }
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.hostname.hostname_read_command(), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => ExecutorReachUnknown { cause: join(["the executor's hostname could not be read: ", std.algebra.trim(s: e)], "") }
+    extdeps.shell.exec.ProcessOutputAbsent => ExecutorReachUnknown { cause: "the executor's hostname read printed nothing" }
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => ExecutorReachKnown { short_hostname: std.algebra.trim(s: t), path: spark_reach_path_for_executor(executor_short_hostname: t) }
   }
 }

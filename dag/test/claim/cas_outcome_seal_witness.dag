@@ -1,13 +1,8 @@
 module test.claim.cas_outcome_seal_witness
 
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, single_module_fixture, inline_fixture_module, row_located_blocking_eq,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 
 
@@ -25,12 +20,12 @@ fn cas_committed_probe_source(forged_binding: String) -> String {
     + "  0\n}\n"
 }
 
-test data a_forged_cas_committed_literal_is_refused_at_compile: CompileFixtureRow =
-  row_located_blocking_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: cas_committed_probe_source(forged_binding: forged_cas_committed_binding))),
+test data a_forged_cas_committed_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: cas_committed_probe_source(forged_binding: forged_cas_committed_binding))),
     diagnostic_class: "SoleConstructorViolation", subject_name: "CasCommitted", k: 1)
 
-test data the_unbound_cas_committed_source_draws_no_violation: CompileFixtureRow =
-  row_located_blocking_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: cas_committed_probe_source(forged_binding: no_forged_binding))),
+test data the_unbound_cas_committed_source_draws_no_violation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: cas_committed_probe_source(forged_binding: no_forged_binding))),
     diagnostic_class: "SoleConstructorViolation", subject_name: "CasCommitted", k: 0)

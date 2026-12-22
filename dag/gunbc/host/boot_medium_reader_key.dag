@@ -1,54 +1,43 @@
 module gunbc.host.boot_medium_reader_key
 
-import std.types { List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import extdeps.ssh.keys {
-  SshPublicKey, AuthorizedKeyEntry, AuthorizedKeyOption, AuthorizedKeyForcedCommand, authorized_key_forced_command,
-  ForcedCommandOption, NoAgentForwardingOption, NoPortForwardingOption, NoPtyOption, NoUserRcOption, NoX11ForwardingOption,
-}
-import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
-import extdeps.crypto.hash { sha256sum_file_command }
-import extdeps.exec.command { shell_command_render }
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import gunbc.host.boot_medium { bmc_boot_image_export }
 
-data boot_medium_served_link_name: NonEmptyStr = "served-current.iso"
+data boot_medium_served_link_name: std.types.NonEmptyStr = "served-current.iso"
 
-fn boot_medium_served_link_path() -> NonEmptyStr {
-  join([bmc_boot_image_export.dir as String, "/", boot_medium_served_link_name as String], "") as NonEmptyStr
+fn boot_medium_served_link_path() -> std.types.NonEmptyStr {
+  join([gunbc.host.boot_medium.bmc_boot_image_export.dir as String, "/", boot_medium_served_link_name as String], "") as std.types.NonEmptyStr
 }
 
-data boot_medium_reader_ssh_privkey_secret: SecretRef = SecretRef {
-  project: fleet_secrets_gcp_project,
-  secret: "boot-medium-reader-ssh-key" as NonEmptyStr,
+data boot_medium_reader_ssh_privkey_secret: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
+  project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
+  secret: "boot-medium-reader-ssh-key" as std.types.NonEmptyStr,
   version: "pending",
-  hash_state: HashPending,
+  hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
 }
 
 data boot_medium_reader_key_comment: String = "boot-medium-reader"
 
-data boot_medium_reader_ssh_key: SshPublicKey? = none
+data boot_medium_reader_ssh_key: extdeps.ssh.keys.SshPublicKey? = none
 
-data boot_medium_reader_ssh_key_fingerprint: NonEmptyStr? = none
+data boot_medium_reader_ssh_key_fingerprint: std.types.NonEmptyStr? = none
 
-fn boot_medium_reader_forced_command() -> AuthorizedKeyForcedCommand? {
-  authorized_key_forced_command(text: shell_command_render(command: sha256sum_file_command(path: boot_medium_served_link_path() as String)))
+fn boot_medium_reader_forced_command() -> extdeps.ssh.keys.AuthorizedKeyForcedCommand? {
+  extdeps.ssh.keys.authorized_key_forced_command(text: extdeps.exec.command.shell_command_render(command: extdeps.crypto.hash.sha256sum_file_command(path: boot_medium_served_link_path() as String)))
 }
 
-data boot_medium_reader_restrictions: List<AuthorizedKeyOption> = [
-  NoAgentForwardingOption, NoPortForwardingOption, NoPtyOption, NoUserRcOption, NoX11ForwardingOption,
+data boot_medium_reader_restrictions: std.types.List<extdeps.ssh.keys.AuthorizedKeyOption> = [
+  extdeps.ssh.keys.NoAgentForwardingOption, extdeps.ssh.keys.NoPortForwardingOption, extdeps.ssh.keys.NoPtyOption, extdeps.ssh.keys.NoUserRcOption, extdeps.ssh.keys.NoX11ForwardingOption,
 ]
 
-fn boot_medium_reader_entry_for(key: SshPublicKey) -> AuthorizedKeyEntry? {
+fn boot_medium_reader_entry_for(key: extdeps.ssh.keys.SshPublicKey) -> extdeps.ssh.keys.AuthorizedKeyEntry? {
   match boot_medium_reader_forced_command() {
-    Absent => none
-    Present { value: c } => Present { value: AuthorizedKeyEntry { options: concat([ForcedCommandOption { command: c }], boot_medium_reader_restrictions), key: key } }
+    std.optional.Absent => none
+    std.optional.Present { value: c } => std.optional.Present { value: extdeps.ssh.keys.AuthorizedKeyEntry { options: concat([extdeps.ssh.keys.ForcedCommandOption { command: c }], boot_medium_reader_restrictions), key: key } }
   }
 }
 
-fn boot_medium_reader_authorized_entry() -> AuthorizedKeyEntry? {
+fn boot_medium_reader_authorized_entry() -> extdeps.ssh.keys.AuthorizedKeyEntry? {
   match boot_medium_reader_ssh_key {
-    Absent => none
-    Present { value: k } => boot_medium_reader_entry_for(key: k)
+    std.optional.Absent => none
+    std.optional.Present { value: k } => boot_medium_reader_entry_for(key: k)
   }
 }

@@ -1,105 +1,55 @@
 module gunbc.compute.host_capacity
 
-import std.types { String, Bool, Int, NonEmptyStr, EpochSecs }
-import std.algebra { empty_map, map_insert, map_lookup }
-import std.nat { Nat, Succ, Zero }
-import std.measure { Measure, Memory, Kibi, Kibibyte, kibibyte, kibibyte_count, kibibyte_from_byte_size_floor, ByteSize, byte_size, byte_size_count, measure_fits, Fits, Below, measure_sub, MeasureDifference, MeasureSubtrahendExceedsMinuend }
-import extdeps.linux.procfs
-import std.optional { Optional, Present, Absent }
-import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.linux.proc_meminfo { MeminfoRead, MeminfoParsed, MeminfoFieldAbsent, parse_proc_meminfo }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import product.capacity.pool { Pool, pool_of, NoReplenishment, PoolReading, PoolRead, PoolReadingRefused, pool_reading_at }
-import product.capacity.event_chain { PartitionId }
-import product.capacity.pool_events { SeatRequest, pool_full_wire, PoolEvent, PoolAcquired, PoolSettled, PoolReleased, PoolLapsed, PoolUpstreamObserved, PoolResetObserved }
-import std.resource_release_law { ReleaseLaw, FencedResource, QuiescenceRequired }
-import product.capacity.lease { LeasePolicy, LeaseGrant }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles }
-import gunbc.fabric.fabric_storage_file_store {
-  FabricStoreStanding, FabricStoreReady, FabricStoreUnready, fabric_store_open_root, fabric_store_area_paths_root,
-  fabric_store_open, fabric_store_area_paths, fabric_store_declared_root,
-}
-import gunbc.fabric.fabric_event_log {
-  SeatAcquisition, SeatGranted, SeatFull, SeatContended, SeatAcquireRefused, SeatStoreRefused,
-  fabric_seat_acquire, seat_acquisition_wire,
-  SeatStandingObservation, SeatRoomObserved, SeatFullObserved, SeatStandingUnobserved, SeatStandingStoreRefused, fabric_seat_observe,
-  SeatRelease, SeatReleased, SeatNotHeld, SeatReleaseContended, SeatReleaseRefused, fabric_seat_release, seat_release_wire,
-  PoolEventAppend, PoolEventAppended, PoolEventContended, PoolEventAppendRefused, fabric_pool_event_append, pool_event_append_wire,
-  SeatAcquisitionObservation, SeatAcquisitionObserved, SeatAcquisitionNoTerm, SeatAcquisitionAmbiguous,
-  SeatAcquisitionUnobserved, SeatAcquisitionStoreRefused, fabric_seat_acquisition_of, event_log_refusal_wire,
-  PartitionReadOk, PartitionReadRefused, event_log_read_partition,
-}
-import product.capacity.event_chain { ChainEvent, ChainEnvelope, ChainWalked, ChainIncomplete, ChainBudgetExhausted, chain_generation }
-import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses, SameUserRegroupToDeclaredGroup, owned_directory_path }
-import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, DirectoryOwnerGroupWritableSetgidSticky }
-import extdeps.posix.identity { PosixOwnerNames }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
-import gunbc.compute.restricted_compile_capacity { RestrictedCompileConcurrency, restricted_compile_concurrency_of, restricted_compile_approved_limits, restricted_compile_cpu_budget_for, restricted_compile_request_footprint, restricted_compile_user_slice_memory }
-import gunbc.spool_queue { SpoolComputeExit, PartitionedSpoolKind, partitioned_spool_base_dir, partitioned_spool_done_dir }
-import std.types { FilePath }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, dashboard_instance_child,
-  DashboardInstanceForHost, DashboardInstanceHostUnknown, dashboard_instance_for_host,
-  HostCapacityHome, host_capacity_ledger_home, host_capacity_carrier_of,
-  compute_build_memory_ceiling_default, host_capacity_home_root,
-}
-import gunbc.runner.runner_slot_desired { host_build_pool_reservation, host_build_pool_is_carved, host_build_pool_is_ruled, host_ruled_build_pool_seat_count }
-import gunbc.live_deploy.slice_bounds { user_work_slice_memory_max_of }
-import gunbc.live_deploy.serving_child_observations { serving_child_residency, user_work_request_footprint_of, user_work_serving_census_headroom }
-import gunbc.live_deploy.user_work_pool_slots { user_work_pool_slots, UserWorkPoolSlotsDerived }
 
 type ComputeCapacitySubject sole_constructor {
-  home: HostCapacityHome
-  partition: PartitionId
-  release_law: ReleaseLaw
-  writers: Nat
+  home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome
+  partition: product.capacity.event_chain.PartitionId
+  release_law: std.resource_release_law.ReleaseLaw
+  writers: std.nat.Nat
 }
 
 type ComputeSubjectResolution
-  = ComputeSubjectResolved { subject: ComputeCapacitySubject, appropriation: Kibibyte }
-  | ComputeSubjectHostUnresolved { host: NonEmptyStr }
+  = ComputeSubjectResolved { subject: ComputeCapacitySubject, appropriation: std.measure.Kibibyte }
+  | ComputeSubjectHostUnresolved { host: std.types.NonEmptyStr }
 
-data compute_root_member: NonEmptyStr = "compute"
+data compute_root_member: std.types.NonEmptyStr = "compute"
 
-fn host_capacity_shared_directory(home: HostCapacityHome, member: NonEmptyStr, child: String) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
+fn host_capacity_shared_directory(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome, member: std.types.NonEmptyStr, child: String) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
     member: member,
-    path: dashboard_instance_child(root: home.instance_root, child: child),
+    path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: home.instance_root, child: child),
     owner: home.directory_owner,
-    mode: DirectoryOwnerAllEveryoneTraverse,
-    group_adoption: ForeignOwnershipRefuses,
+    mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }
 
-fn compute_root_directory_carrier(home: HostCapacityHome) -> OwnedDirectoryTarget {
-  host_capacity_shared_directory(home: home, member: "compute-root" as NonEmptyStr, child: compute_root_member as String)
+fn compute_root_directory_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  host_capacity_shared_directory(home: home, member: "compute-root" as std.types.NonEmptyStr, child: compute_root_member as String)
 }
 
-fn compute_root_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  compute_root_directory_carrier(home: host_capacity_carrier_of(instance: instance))
+fn compute_root_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  compute_root_directory_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance))
 }
 
-fn compute_capacity_directories_carrier(home: HostCapacityHome) -> List<OwnedDirectoryTarget> {
+fn compute_capacity_directories_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome) -> List<gunbc.owned_directory.OwnedDirectoryTarget> {
   compute_capacity_directories_posture(home: home, sharing: compute_ledger_sharing_carrier(home: home))
 }
 
-fn compute_capacity_directories_posture(home: HostCapacityHome, sharing: ComputeLedgerSharing) -> List<OwnedDirectoryTarget> {
-  let areas = fabric_store_area_paths_root(members: compute_capacity_slots, root: home.instance_root)
+fn compute_capacity_directories_posture(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome, sharing: ComputeLedgerSharing) -> List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  let areas = gunbc.fabric.fabric_storage_file_store.fabric_store_area_paths_root(members: compute_capacity_slots, root: home.instance_root)
   [
-    host_capacity_shared_directory(home: home, member: "compute-capacity-root" as NonEmptyStr, child: join(map(compute_capacity_slots, s => s as String), "/")),
-    compute_capacity_area_posture(home: home, sharing: sharing, member: "compute-capacity-objects" as NonEmptyStr, path: areas.objects),
-    compute_capacity_area_posture(home: home, sharing: sharing, member: "compute-capacity-heads" as NonEmptyStr, path: areas.heads),
+    host_capacity_shared_directory(home: home, member: "compute-capacity-root" as std.types.NonEmptyStr, child: join(map(compute_capacity_slots, s => s as String), "/")),
+    compute_capacity_area_posture(home: home, sharing: sharing, member: "compute-capacity-objects" as std.types.NonEmptyStr, path: areas.objects),
+    compute_capacity_area_posture(home: home, sharing: sharing, member: "compute-capacity-heads" as std.types.NonEmptyStr, path: areas.heads),
   ]
 }
 
-fn compute_capacity_directories(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
-  compute_capacity_directories_carrier(home: host_capacity_carrier_of(instance: instance))
+fn compute_capacity_directories(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  compute_capacity_directories_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance))
 }
 
-fn compute_capacity_directories_admitted(home: HostCapacityHome) -> List<OwnedDirectoryTarget> {
+fn compute_capacity_directories_admitted(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome) -> List<gunbc.owned_directory.OwnedDirectoryTarget> {
   compute_capacity_directories_posture(home: home, sharing: ComputeLedgerSharedWithRemoteBuild)
 }
 
@@ -107,10 +57,10 @@ type ComputeLedgerSharing
   = ComputeLedgerServiceOnly
   | ComputeLedgerSharedWithRemoteBuild
 
-data compute_capacity_home_root: FilePath = host_capacity_home_root
+data compute_capacity_home_root: std.types.FilePath = gunbc.roadmap.roadmap_dashboard_instance.host_capacity_home_root
 
-fn compute_ledger_sharing_carrier(home: HostCapacityHome) -> ComputeLedgerSharing {
-  if remote_build_host_is_serving_candidate(host: (home.host_identity as HostIdentity))
+fn compute_ledger_sharing_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome) -> ComputeLedgerSharing {
+  if gunbc.compute.remote_build_hosts.remote_build_host_is_serving_candidate(host: (home.host_identity as product.host_identity.HostIdentity))
     && ((home.instance_root as String) == (compute_capacity_home_root as String)) {
     ComputeLedgerSharedWithRemoteBuild
   } else {
@@ -118,65 +68,65 @@ fn compute_ledger_sharing_carrier(home: HostCapacityHome) -> ComputeLedgerSharin
   }
 }
 
-fn compute_ledger_sharing(instance: HostDashboardInstance) -> ComputeLedgerSharing {
-  compute_ledger_sharing_carrier(home: host_capacity_carrier_of(instance: instance))
+fn compute_ledger_sharing(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> ComputeLedgerSharing {
+  compute_ledger_sharing_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance))
 }
 
-fn compute_capacity_area_posture(home: HostCapacityHome, sharing: ComputeLedgerSharing, member: NonEmptyStr, path: FilePath) -> OwnedDirectoryTarget {
+fn compute_capacity_area_posture(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome, sharing: ComputeLedgerSharing, member: std.types.NonEmptyStr, path: std.types.FilePath) -> gunbc.owned_directory.OwnedDirectoryTarget {
   match sharing {
-    ComputeLedgerServiceOnly => OwnedDirectoryDeclared {
+    ComputeLedgerServiceOnly => gunbc.owned_directory.OwnedDirectoryDeclared {
       member: member,
       path: path,
       owner: home.directory_owner,
-      mode: DirectoryOwnerAllEveryoneTraverse,
-      group_adoption: ForeignOwnershipRefuses,
+      mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+      group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
     }
-    ComputeLedgerSharedWithRemoteBuild => OwnedDirectoryDeclared {
+    ComputeLedgerSharedWithRemoteBuild => gunbc.owned_directory.OwnedDirectoryDeclared {
       member: member,
       path: path,
-      owner: PosixOwnerNames { user: home.directory_owner.user, group: fleet_posix_compute_ledger_group_name },
-      mode: DirectoryOwnerGroupWritableSetgidSticky,
-      group_adoption: SameUserRegroupToDeclaredGroup,
+      owner: extdeps.posix.identity.PosixOwnerNames { user: home.directory_owner.user, group: gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_name },
+      mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgidSticky,
+      group_adoption: gunbc.owned_directory.SameUserRegroupToDeclaredGroup,
     }
   }
 }
 
-fn compute_capacity_area_carrier(home: HostCapacityHome, member: NonEmptyStr, path: FilePath) -> OwnedDirectoryTarget {
+fn compute_capacity_area_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome, member: std.types.NonEmptyStr, path: std.types.FilePath) -> gunbc.owned_directory.OwnedDirectoryTarget {
   compute_capacity_area_posture(home: home, sharing: compute_ledger_sharing_carrier(home: home), member: member, path: path)
 }
 
-fn compute_capacity_area(instance: HostDashboardInstance, member: NonEmptyStr, path: FilePath) -> OwnedDirectoryTarget {
-  compute_capacity_area_carrier(home: host_capacity_carrier_of(instance: instance), member: member, path: path)
+fn compute_capacity_area(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, member: std.types.NonEmptyStr, path: std.types.FilePath) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  compute_capacity_area_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance), member: member, path: path)
 }
 
-fn compute_root(instance: HostDashboardInstance) -> NonEmptyStr {
-  owned_directory_path(t: compute_root_directory(instance: instance)) as String as NonEmptyStr
+fn compute_root(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  gunbc.owned_directory.owned_directory_path(t: compute_root_directory(instance: instance)) as String as std.types.NonEmptyStr
 }
 
-data compute_capacity_slots: List<NonEmptyStr> = [compute_root_member, "capacity" as NonEmptyStr]
+data compute_capacity_slots: List<std.types.NonEmptyStr> = [compute_root_member, "capacity" as std.types.NonEmptyStr]
 
-fn compute_capacity_root_carrier(home: HostCapacityHome) -> NonEmptyStr {
-  fabric_store_declared_root(members: compute_capacity_slots, root: home.instance_root) as String as NonEmptyStr
+fn compute_capacity_root_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome) -> std.types.NonEmptyStr {
+  gunbc.fabric.fabric_storage_file_store.fabric_store_declared_root(members: compute_capacity_slots, root: home.instance_root) as String as std.types.NonEmptyStr
 }
 
-fn compute_capacity_root(host_instance: HostDashboardInstance) -> NonEmptyStr {
-  compute_capacity_root_carrier(home: host_capacity_carrier_of(instance: host_instance))
+fn compute_capacity_root(host_instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  compute_capacity_root_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: host_instance))
 }
 
-fn compute_attempt_exit_spool_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
-    member: "compute-attempt-exit-spool" as NonEmptyStr,
-    path: partitioned_spool_base_dir(kind: SpoolComputeExit {}, instance_root: compute_root(instance: instance) as String),
+fn compute_attempt_exit_spool_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: "compute-attempt-exit-spool" as std.types.NonEmptyStr,
+    path: gunbc.spool_queue.partitioned_spool_base_dir(kind: gunbc.spool_queue.SpoolComputeExit {}, instance_root: compute_root(instance: instance) as String),
     owner: instance.directory_owner,
-    mode: DirectoryOwnerAllEveryoneTraverse,
-    group_adoption: ForeignOwnershipRefuses,
+    mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }
 
 type PartitionedSpoolStore sole_constructor {
-  kind: PartitionedSpoolKind
+  kind: gunbc.spool_queue.PartitionedSpoolKind
   instance_root: String
-  uid: Nat
+  uid: std.nat.Nat
 }
 
 type SpoolOpenVerdict
@@ -185,139 +135,139 @@ type SpoolOpenVerdict
   | SpoolOpenUidRoot
 
 fn compute_launching_uid() -> Int? {
-  let status = Filesystem.Read(path: "/proc/self/status")
+  let status = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "/proc/self/status")
   if !status.success {
     none
   } else {
-    procfs_status_effective_uid(content: status.content)
+    extdeps.linux.procfs.procfs_status_effective_uid(content: status.content)
   }
 }
 
 type AttemptExitSpoolUidPolicy = AttemptExitSpoolUidRoot | AttemptExitSpoolUidAdmissible
 
-fn attempt_exit_spool_uid_policy(uid: Nat) -> AttemptExitSpoolUidPolicy {
-  if uid == Zero {
+fn attempt_exit_spool_uid_policy(uid: std.nat.Nat) -> AttemptExitSpoolUidPolicy {
+  if uid == std.nat.Zero {
     AttemptExitSpoolUidRoot
   } else {
     AttemptExitSpoolUidAdmissible
   }
 }
 
-fn compute_attempt_exit_spool_open(instance: HostDashboardInstance) -> SpoolOpenVerdict {
+fn compute_attempt_exit_spool_open(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> SpoolOpenVerdict {
   match compute_launching_uid() {
-    Absent => SpoolOpenUidUnreadable
-    Present { value: uid } => match checked_int_to_nat(n: uid) {
-      Absent => SpoolOpenUidUnreadable
-      Present { value: uid_nat } => match attempt_exit_spool_uid_policy(uid: uid_nat) {
+    std.optional.Absent => SpoolOpenUidUnreadable
+    std.optional.Present { value: uid } => match std.checked_arithmetic.checked_int_to_nat(n: uid) {
+      std.optional.Absent => SpoolOpenUidUnreadable
+      std.optional.Present { value: uid_nat } => match attempt_exit_spool_uid_policy(uid: uid_nat) {
         AttemptExitSpoolUidRoot => SpoolOpenUidRoot
         AttemptExitSpoolUidAdmissible =>
-          SpoolOpenReady { store: PartitionedSpoolStore { kind: SpoolComputeExit {}, instance_root: compute_root(instance: instance) as String, uid: uid_nat } }
+          SpoolOpenReady { store: PartitionedSpoolStore { kind: gunbc.spool_queue.SpoolComputeExit {}, instance_root: compute_root(instance: instance) as String, uid: uid_nat } }
       }
     }
   }
 }
 
 fn attempt_exit_spool_done_dir(store: PartitionedSpoolStore) -> String {
-  partitioned_spool_done_dir(kind: store.kind, instance_root: store.instance_root, uid: store.uid)
+  gunbc.spool_queue.partitioned_spool_done_dir(kind: store.kind, instance_root: store.instance_root, uid: store.uid)
 }
 
-fn compute_memory_partition(host: NonEmptyStr) -> PartitionId {
-  join(["compute-memory-", host as String], "") as PartitionId
+fn compute_memory_partition(host: std.types.NonEmptyStr) -> product.capacity.event_chain.PartitionId {
+  join(["compute-memory-", gunbc.compute.installed_compute_identity.installed_compute_key(host: host) as String], "") as product.capacity.event_chain.PartitionId
 }
 
 type HostCapacityPool
   = ComputeBuildPool
-  | AgentSessionPool { slots: Nat }
+  | AgentSessionPool { slots: std.nat.Nat }
 
-fn host_capacity_pool_partition(pool: HostCapacityPool, host: NonEmptyStr) -> PartitionId {
+fn host_capacity_pool_partition(pool: HostCapacityPool, host: std.types.NonEmptyStr) -> product.capacity.event_chain.PartitionId {
   match pool {
     ComputeBuildPool => compute_memory_partition(host: host)
-    AgentSessionPool { slots: _ } => join(["session-memory-", host as String], "") as PartitionId
+    AgentSessionPool { slots: _ } => join(["session-memory-", gunbc.compute.installed_compute_identity.installed_compute_key(host: host) as String], "") as product.capacity.event_chain.PartitionId
   }
 }
 
-data compute_build_release_law: ReleaseLaw = FencedResource
-data agent_session_release_law: ReleaseLaw = QuiescenceRequired
+data compute_build_release_law: std.resource_release_law.ReleaseLaw = std.resource_release_law.FencedResource
+data agent_session_release_law: std.resource_release_law.ReleaseLaw = std.resource_release_law.QuiescenceRequired
 
-fn host_capacity_pool_release_law(pool: HostCapacityPool) -> ReleaseLaw {
+fn host_capacity_pool_release_law(pool: HostCapacityPool) -> std.resource_release_law.ReleaseLaw {
   match pool {
     ComputeBuildPool => compute_build_release_law
     AgentSessionPool { slots: _ } => agent_session_release_law
   }
 }
 
-fn host_capacity_pool_slots(pool: HostCapacityPool) -> Nat {
+fn host_capacity_pool_slots(pool: HostCapacityPool) -> std.nat.Nat {
   match pool {
     ComputeBuildPool => compute_pool_slots
     AgentSessionPool { slots } => slots
   }
 }
 
-fn compute_capacity_subject(instance: HostDashboardInstance) -> ComputeSubjectResolution {
+fn compute_capacity_subject(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> ComputeSubjectResolution {
   host_capacity_subject(instance: instance, pool: ComputeBuildPool)
 }
 
-fn host_capacity_home_directories_admitted(host: HostIdentity) -> List<OwnedDirectoryTarget> {
-  compute_capacity_directories_admitted(home: host_capacity_ledger_home(host: host as NonEmptyStr, build_seat: host_capacity_build_seat(host: host)))
+fn host_capacity_home_directories_admitted(host: product.host_identity.HostIdentity) -> List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  compute_capacity_directories_admitted(home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_ledger_home(host: host as std.types.NonEmptyStr, build_seat: host_capacity_build_seat(host: host)))
 }
 
-fn host_capacity_build_seat(host: HostIdentity) -> ByteSize {
+fn host_capacity_build_seat(host: product.host_identity.HostIdentity) -> std.measure.ByteSize {
   if host_capacity_pool_is_restricted_compile(host: host) {
-    match restricted_compile_approved_limits {
-      Absent => byte_size(0)
-      Present { value: limits } => restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: host))
+    match gunbc.compute.restricted_compile_capacity.restricted_compile_approved_limits_for_host(host: host) {
+      std.optional.Absent => std.measure.byte_size(0)
+      std.optional.Present { value: limits } => gunbc.compute.restricted_compile_capacity.restricted_compile_request_footprint(limits: limits, serving_residency: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: host))
     }
   } else {
     host_capacity_build_seat_of_pool(host: host)
   }
 }
 
-fn host_capacity_build_seat_of_pool(host: HostIdentity) -> ByteSize {
+fn host_capacity_build_seat_of_pool(host: product.host_identity.HostIdentity) -> std.measure.ByteSize {
   match build_pool_ruled_seat_count_for_host(host: host) {
-    Present { value: ruled_seats } =>
-      ruled_pool_seat_of(reservation: host_build_pool_reservation(host: host), seats: ruled_seats)
-    Absent => capacity_seat_for_reservation(reservation: host_build_pool_reservation(host: host))
+    std.optional.Present { value: ruled_seats } =>
+      ruled_pool_seat_of(reservation: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: host), seats: ruled_seats)
+    std.optional.Absent => capacity_seat_for_reservation(reservation: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: host))
   }
 }
 
-fn build_pool_ruled_seat_count_for_host(host: HostIdentity) -> Nat? {
+fn build_pool_ruled_seat_count_for_host(host: product.host_identity.HostIdentity) -> std.nat.Nat? {
   if host_capacity_pool_is_restricted_compile(host: host) {
-    Present { value: restricted_compile_slots_for_host(host: host) }
-  } else if host_build_pool_is_ruled(host: host) && remote_build_host_is_serving(host: host) {
-    match host_ruled_build_pool_seat_count(host: host) {
-      Present { value: named } => Present { value: named }
-      Absent =>
-        Present {
+    std.optional.Present { value: restricted_compile_slots_for_host(host: host) }
+  } else if gunbc.runner.runner_slot_desired.host_build_pool_is_ruled(host: host) && gunbc.compute.remote_build_hosts.remote_build_host_is_serving(host: host) {
+    match gunbc.runner.runner_slot_desired.host_ruled_build_pool_seat_count(host: host) {
+      std.optional.Present { value: named } => std.optional.Present { value: named }
+      std.optional.Absent =>
+        std.optional.Present {
           value: ruled_pool_seat_count_from_footprint(
             host: host,
-            reservation: host_build_pool_reservation(host: host),
+            reservation: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: host),
           ),
         }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn restricted_compile_slots_for_host(host: HostIdentity) -> Nat {
+fn restricted_compile_slots_for_host(host: product.host_identity.HostIdentity) -> std.nat.Nat {
   match restricted_compile_concurrency_for_host(host: host) {
-    Absent => 0
-    Present { value: c } => c.slots
+    std.optional.Absent => 0
+    std.optional.Present { value: c } => c.slots
   }
 }
 
-fn restricted_compile_concurrency_for_host(host: HostIdentity) -> RestrictedCompileConcurrency? {
-  match restricted_compile_approved_limits {
-    Absent => none
-    Present { value: limits } =>
-      match restricted_compile_cpu_budget_for(host: host) {
-        Absent => none
-        Present { value: budget } =>
-          Present {
-            value: restricted_compile_concurrency_of(
+fn restricted_compile_concurrency_for_host(host: product.host_identity.HostIdentity) -> gunbc.compute.restricted_compile_capacity.RestrictedCompileConcurrency? {
+  match gunbc.compute.restricted_compile_capacity.restricted_compile_approved_limits_for_host(host: host) {
+    std.optional.Absent => none
+    std.optional.Present { value: limits } =>
+      match gunbc.compute.restricted_compile_capacity.restricted_compile_cpu_budget_for(host: host) {
+        std.optional.Absent => none
+        std.optional.Present { value: budget } =>
+          std.optional.Present {
+            value: gunbc.compute.restricted_compile_capacity.restricted_compile_concurrency_of(
               limits: limits,
-              pool: host_build_pool_reservation(host: host),
-              serving_residency: serving_child_residency(host: host),
+              pool: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: host),
+              serving_residency: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: host),
               cpu_budget: budget,
             ),
           }
@@ -325,85 +275,85 @@ fn restricted_compile_concurrency_for_host(host: HostIdentity) -> RestrictedComp
   }
 }
 
-fn host_capacity_pool_is_restricted_compile(host: HostIdentity) -> Bool {
-  host_build_pool_is_ruled(host: host) && remote_build_host_is_restricted_compile_intended(host: host)
+fn host_capacity_pool_is_restricted_compile(host: product.host_identity.HostIdentity) -> Bool {
+  gunbc.runner.runner_slot_desired.host_build_pool_is_ruled(host: host) && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: host)
 }
 
-fn ruled_pool_seat_count_from_footprint(host: HostIdentity, reservation: ByteSize) -> Nat {
-  match measure_sub(a: reservation, b: user_work_serving_census_headroom) {
-    MeasureSubtrahendExceedsMinuend => Succ { prev: Zero }
-    MeasureDifference { value: available } => ruled_pool_seat_floor(host: host, available: available)
+fn ruled_pool_seat_count_from_footprint(host: product.host_identity.HostIdentity, reservation: std.measure.ByteSize) -> std.nat.Nat {
+  match std.measure.measure_sub(a: reservation, b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom) {
+    std.measure.MeasureSubtrahendExceedsMinuend => std.nat.Succ { prev: std.nat.Zero }
+    std.measure.MeasureDifference { value: available } => ruled_pool_seat_floor(host: host, available: available)
   }
 }
 
-fn ruled_pool_seat_floor(host: HostIdentity, available: ByteSize) -> Nat {
-  let footprint = user_work_request_footprint_of(
-    unit_memory_max: compute_build_memory_ceiling_default,
-    child_residency: serving_child_residency(host: host),
+fn ruled_pool_seat_floor(host: product.host_identity.HostIdentity, available: std.measure.ByteSize) -> std.nat.Nat {
+  let footprint = gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(
+    unit_memory_max: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default,
+    child_residency: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: host),
   )
-  if byte_size_count(b: available) / byte_size_count(b: footprint) > 0 {
-    byte_size_count(b: available) / byte_size_count(b: footprint)
+  if std.measure.byte_size_count(b: available) / std.measure.byte_size_count(b: footprint) > 0 {
+    std.measure.byte_size_count(b: available) / std.measure.byte_size_count(b: footprint)
   } else {
-    Succ { prev: Zero }
+    std.nat.Succ { prev: std.nat.Zero }
   }
 }
 
-fn ruled_pool_seat_of(reservation: ByteSize, seats: Nat) -> ByteSize {
+fn ruled_pool_seat_of(reservation: std.measure.ByteSize, seats: std.nat.Nat) -> std.measure.ByteSize {
   if seats == 0 {
-    byte_size(0)
+    std.measure.byte_size(0)
   } else {
-    byte_size(byte_size_count(b: reservation) / seats)
+    std.measure.byte_size(std.measure.byte_size_count(b: reservation) / seats)
   }
 }
 
-fn capacity_seat_for_reservation(reservation: ByteSize) -> ByteSize {
-  if byte_size_count(reservation) > 0 {
-    byte_size(byte_size_count(reservation) / compute_pool_slots)
+fn capacity_seat_for_reservation(reservation: std.measure.ByteSize) -> std.measure.ByteSize {
+  if std.measure.byte_size_count(reservation) > 0 {
+    std.measure.byte_size(std.measure.byte_size_count(reservation) / compute_pool_slots)
   } else {
-    compute_build_memory_ceiling_default
+    gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default
   }
 }
 
-fn user_work_slice_memory_max_for_host(host: HostIdentity) -> ByteSize {
+fn user_work_slice_memory_max_for_host(host: product.host_identity.HostIdentity) -> std.measure.ByteSize {
   if host_capacity_pool_is_restricted_compile(host: host) {
-    restricted_compile_user_slice_memory(serving_residency: serving_child_residency(host: host), slots: restricted_compile_slots_for_host(host: host))
-  } else if host_build_pool_is_carved(host: host) {
-    host_build_pool_reservation(host: host)
-  } else if host_build_pool_is_ruled(host: host) && remote_build_host_is_serving(host: host) {
-    host_build_pool_reservation(host: host)
+    gunbc.compute.restricted_compile_capacity.restricted_compile_user_slice_memory(serving_residency: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: host), slots: restricted_compile_slots_for_host(host: host), probe_slots: gunbc.compute.remote_build_hosts.remote_build_probe_slots_for_host(host: host))
+  } else if gunbc.runner.runner_slot_desired.host_build_pool_is_carved(host: host) {
+    gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: host)
+  } else if gunbc.runner.runner_slot_desired.host_build_pool_is_ruled(host: host) && gunbc.compute.remote_build_hosts.remote_build_host_is_serving(host: host) {
+    gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: host)
   } else {
-    match user_work_pool_slots() { UserWorkPoolSlotsDerived { slots } => user_work_slice_memory_max_of(slots: slots) }
+    match gunbc.live_deploy.user_work_pool_slots.user_work_pool_slots() { gunbc.live_deploy.user_work_pool_slots.UserWorkPoolSlotsDerived { slots } => gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: slots) }
   }
 }
 
 type HostCapacityHomeByHost
-  = HostCapacityHomeFound { home: HostCapacityHome }
-  | HostCapacityHomeUnknown { host: NonEmptyStr }
+  = HostCapacityHomeFound { home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome }
+  | HostCapacityHomeUnknown { host: std.types.NonEmptyStr }
 
-fn host_capacity_home_for(host: NonEmptyStr, rostered: Bool, resolved_instance: HostDashboardInstance?) -> HostCapacityHomeByHost {
+fn host_capacity_home_for(host: std.types.NonEmptyStr, rostered: Bool, resolved_instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance?) -> HostCapacityHomeByHost {
   if rostered {
-    HostCapacityHomeFound { home: host_capacity_ledger_home(host: host, build_seat: host_capacity_build_seat(host: host as HostIdentity)) }
+    HostCapacityHomeFound { home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_ledger_home(host: host, build_seat: host_capacity_build_seat(host: host as product.host_identity.HostIdentity)) }
   } else {
     match resolved_instance {
-      Present { value: instance } => HostCapacityHomeFound { home: host_capacity_carrier_of(instance: instance) }
-      Absent => HostCapacityHomeUnknown { host: host }
+      std.optional.Present { value: instance } => HostCapacityHomeFound { home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance) }
+      std.optional.Absent => HostCapacityHomeUnknown { host: host }
     }
   }
 }
 
-fn host_capacity_home_for_host(host: NonEmptyStr) -> HostCapacityHomeByHost {
-  let resolved = match dashboard_instance_for_host(host: host as String) {
-    DashboardInstanceForHost { instance: instance } => Present { value: instance }
-    DashboardInstanceHostUnknown { host: _ } => Absent
+fn host_capacity_home_for_host(host: std.types.NonEmptyStr) -> HostCapacityHomeByHost {
+  let resolved = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(host: host as String) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForHost { instance: instance } => std.optional.Present { value: instance }
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceHostUnknown { host: _ } => std.optional.Absent
   }
   host_capacity_home_for(
     host: host,
-    rostered: remote_build_host_is_serving(host: host as HostIdentity) || host_capacity_pool_is_restricted_compile(host: host as HostIdentity),
+    rostered: gunbc.compute.remote_build_hosts.remote_build_host_is_serving(host: host as product.host_identity.HostIdentity) || host_capacity_pool_is_restricted_compile(host: host as product.host_identity.HostIdentity),
     resolved_instance: resolved,
   )
 }
 
-fn host_capacity_subject(instance: HostDashboardInstance, pool: HostCapacityPool) -> ComputeSubjectResolution {
+fn host_capacity_subject(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, pool: HostCapacityPool) -> ComputeSubjectResolution {
   match host_capacity_home_for_host(host: instance.host_identity) {
     HostCapacityHomeUnknown { host: h } => ComputeSubjectHostUnresolved { host: h }
     HostCapacityHomeFound { home: host_home } => {
@@ -413,7 +363,7 @@ fn host_capacity_subject(instance: HostDashboardInstance, pool: HostCapacityPool
   }
 }
 
-fn host_capacity_subject_in(requesting: HostDashboardInstance, host_home: HostCapacityHome, pool: HostCapacityPool) -> ComputeCapacityLedger {
+fn host_capacity_subject_in(requesting: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, host_home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome, pool: HostCapacityPool) -> ComputeCapacityLedger {
   ComputeCapacityLedger {
     subject: ComputeCapacitySubject {
       home: host_home,
@@ -425,135 +375,158 @@ fn host_capacity_subject_in(requesting: HostDashboardInstance, host_home: HostCa
   }
 }
 
-type ComputeCapacityLedger { subject: ComputeCapacitySubject, appropriation: Kibibyte }
+type ComputeCapacityLedger { subject: ComputeCapacitySubject, appropriation: std.measure.Kibibyte }
 
 type ComputeCapacityStoreStanding
-  = ComputeCapacityStoreReady { store: FabricStorageBinding }
+  = ComputeCapacityStoreReady { store: gunbc.fabric.fabric_storage_client.FabricStorageBinding }
   | ComputeCapacityStoreUnready { area: String, detail: String }
 
 fn compute_capacity_store(subject: ComputeCapacitySubject) -> ComputeCapacityStoreStanding {
-  match fabric_store_open_root(members: compute_capacity_slots, root: subject.home.instance_root, entry_mode: none) {
-    FabricStoreUnready { area: a, detail: d } => ComputeCapacityStoreUnready { area: a, detail: d }
-    FabricStoreReady { store: ops } => ComputeCapacityStoreReady { store: FabricStorageLocalFiles { operations: ops } }
+  match gunbc.fabric.fabric_storage_file_store.fabric_store_open_root(members: compute_capacity_slots, root: subject.home.instance_root, entry_mode: none) {
+    gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: a, detail: d } => ComputeCapacityStoreUnready { area: a, detail: d }
+    gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: ops } => ComputeCapacityStoreReady { store: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops } }
   }
 }
 
 type HostMemoryObservation
-  = HostMemoryObserved { total: Kibibyte, available: Kibibyte }
+  = HostMemoryObserved { total: std.measure.Kibibyte, available: std.measure.Kibibyte }
   | HostMemoryUnobserved { detail: String }
 
 fn observe_host_memory() -> HostMemoryObservation {
-  let read = linux.Procfs.ReadMeminfo()
+  let read = extdeps.linux.procfs.linux.Procfs.ReadMeminfo()
   if !read.success {
     HostMemoryUnobserved { detail: "/proc/meminfo could not be read on this host" }
   } else {
-    match parse_proc_meminfo(text: read.value) {
-      MeminfoFieldAbsent { field: f } => HostMemoryUnobserved { detail: join(["/proc/meminfo carries no readable ", f as String, " line"], "") }
-      MeminfoParsed { meminfo: m } => HostMemoryObserved { total: m.mem_total, available: m.mem_available }
+    match extdeps.linux.proc_meminfo.parse_proc_meminfo(text: read.value) {
+      extdeps.linux.proc_meminfo.MeminfoFieldAbsent { field: f } => HostMemoryUnobserved { detail: join(["/proc/meminfo carries no readable ", f as String, " line"], "") }
+      extdeps.linux.proc_meminfo.MeminfoParsed { meminfo: m } => HostMemoryObserved { total: m.mem_total, available: m.mem_available }
     }
   }
 }
 
-data compute_pool_slots: Nat = 2
+data compute_pool_slots: std.nat.Nat = 2
 
-fn compute_memory_appropriation(instance: HostDashboardInstance) -> Kibibyte {
+fn compute_memory_appropriation(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.measure.Kibibyte {
   host_capacity_pool_appropriation(instance: instance, pool: ComputeBuildPool)
 }
 
-fn host_capacity_pool_appropriation_carrier(home: HostCapacityHome, pool: HostCapacityPool) -> Kibibyte {
-  kibibyte(count: kibibyte_count(k: host_capacity_pool_seat_ceiling_carrier(home: home, pool: pool)) * host_capacity_pool_slots_for_home(home: home, pool: pool))
+fn host_capacity_pool_appropriation_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome, pool: HostCapacityPool) -> std.measure.Kibibyte {
+  std.measure.kibibyte(count: std.measure.kibibyte_count(k: host_capacity_pool_seat_ceiling_carrier(home: home, pool: pool)) * host_capacity_pool_slots_for_home(home: home, pool: pool))
 }
 
-fn host_capacity_pool_slots_for_home(home: HostCapacityHome, pool: HostCapacityPool) -> Nat {
+fn host_capacity_pool_slots_for_home(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome, pool: HostCapacityPool) -> std.nat.Nat {
   match pool {
     ComputeBuildPool =>
-      match build_pool_ruled_seat_count_for_host(host: home.host_identity as HostIdentity) {
-        Present { value: ruled_seats } => ruled_seats
-        Absent => host_capacity_pool_slots(pool: pool)
+      match build_pool_ruled_seat_count_for_host(host: home.host_identity as product.host_identity.HostIdentity) {
+        std.optional.Present { value: ruled_seats } => ruled_seats
+        std.optional.Absent => host_capacity_pool_slots(pool: pool)
       }
     AgentSessionPool { slots: slots } => host_capacity_pool_slots(pool: pool)
   }
 }
 
-fn host_capacity_pool_appropriation(instance: HostDashboardInstance, pool: HostCapacityPool) -> Kibibyte {
-  host_capacity_pool_appropriation_carrier(home: host_capacity_carrier_of(instance: instance), pool: pool)
+fn host_capacity_pool_appropriation(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, pool: HostCapacityPool) -> std.measure.Kibibyte {
+  host_capacity_pool_appropriation_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance), pool: pool)
 }
 
-fn host_capacity_pool_seat_ceiling_carrier(home: HostCapacityHome, pool: HostCapacityPool) -> Kibibyte {
+fn host_capacity_pool_seat_ceiling_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome, pool: HostCapacityPool) -> std.measure.Kibibyte {
   match pool {
     ComputeBuildPool => compute_memory_ceiling_carrier(home: home)
     AgentSessionPool { slots: _ } => host_capacity_session_seat_ceiling_carrier(home: home)
   }
 }
 
-fn host_capacity_pool_seat_ceiling(instance: HostDashboardInstance, pool: HostCapacityPool) -> Kibibyte {
-  host_capacity_pool_seat_ceiling_carrier(home: host_capacity_carrier_of(instance: instance), pool: pool)
+fn host_capacity_pool_seat_ceiling(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, pool: HostCapacityPool) -> std.measure.Kibibyte {
+  host_capacity_pool_seat_ceiling_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance), pool: pool)
 }
 
-fn host_capacity_session_seat_ceiling_carrier(home: HostCapacityHome) -> Kibibyte {
-  kibibyte_from_byte_size_floor(b: home.dispatch_worker_memory_max)
+fn host_capacity_session_seat_ceiling_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome) -> std.measure.Kibibyte {
+  std.measure.kibibyte_from_byte_size_floor(b: home.dispatch_worker_memory_max)
 }
 
-fn host_capacity_session_seat_ceiling(instance: HostDashboardInstance) -> Kibibyte {
-  host_capacity_session_seat_ceiling_carrier(home: host_capacity_carrier_of(instance: instance))
+fn host_capacity_session_seat_ceiling(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.measure.Kibibyte {
+  host_capacity_session_seat_ceiling_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance))
 }
 
-fn compute_memory_ceiling_carrier(home: HostCapacityHome) -> Kibibyte {
-  kibibyte_from_byte_size_floor(b: home.compute_build_memory_ceiling)
+fn compute_memory_ceiling_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.HostCapacityHome) -> std.measure.Kibibyte {
+  std.measure.kibibyte_from_byte_size_floor(b: home.compute_build_memory_ceiling)
 }
 
-fn compute_memory_ceiling(instance: HostDashboardInstance) -> Kibibyte {
-  compute_memory_ceiling_carrier(home: host_capacity_carrier_of(instance: instance))
+fn compute_memory_ceiling(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.measure.Kibibyte {
+  compute_memory_ceiling_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance))
 }
 
-fn compute_lease_policy(term_seconds: Nat, release_law: ReleaseLaw) -> LeasePolicy {
-  LeasePolicy { maximum_duration_seconds: term_seconds, release_law: release_law }
+fn compute_lease_policy(term_seconds: std.nat.Nat, release_law: std.resource_release_law.ReleaseLaw) -> product.capacity.lease.LeasePolicy {
+  product.capacity.lease.LeasePolicy { maximum_duration_seconds: term_seconds, release_law: release_law }
 }
 
-fn compute_backing_ceiling(appropriation: Kibibyte, available: Kibibyte) -> Kibibyte {
-  if kibibyte_count(k: available) < kibibyte_count(k: appropriation) { available } else { appropriation }
+fn compute_backing_ceiling(appropriation: std.measure.Kibibyte, available: std.measure.Kibibyte) -> std.measure.Kibibyte {
+  if std.measure.kibibyte_count(k: available) < std.measure.kibibyte_count(k: appropriation) { available } else { appropriation }
 }
 
-fn compute_memory_root_pool(subject: ComputeCapacitySubject, ceiling: Kibibyte) -> Pool<Memory, Kibi> {
-  pool_of(
-    identity: subject.partition as String as NonEmptyStr,
+fn compute_memory_root_pool(subject: ComputeCapacitySubject, ceiling: std.measure.Kibibyte) -> product.capacity.pool.Pool<std.measure.Memory, std.measure.Kibi> {
+  product.capacity.pool.pool_of(
+    identity: subject.partition as String as std.types.NonEmptyStr,
     ceiling: ceiling,
-    replenishment: NoReplenishment,
+    replenishment: product.capacity.pool.NoReplenishment,
     release_law: subject.release_law,
   )
 }
 
 type ComputeReservation
-  = ComputeReserved { grant: LeaseGrant, partition: PartitionId, amount: Kibibyte, store: FabricStorageBinding, writers: Nat }
+  = ComputeReserved { grant: product.capacity.lease.LeaseGrant, partition: product.capacity.event_chain.PartitionId, amount: std.measure.Kibibyte, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, writers: std.nat.Nat }
   | ComputeCapacityFull { wire: String }
-  | ComputeHostBelowFloor { requested: Kibibyte, available: Kibibyte }
+  | ComputeHostBelowFloor { requested: std.measure.Kibibyte, available: std.measure.Kibibyte }
   | ComputeReservationRefused { detail: String }
 
-fn host_capacity_seat_writers(seats: Nat) -> Nat {
+fn host_capacity_seat_writers(seats: std.nat.Nat) -> std.nat.Nat {
   2 * seats + 1
 }
 
 type ComputeSeatTermRequest
-  = TermSeconds { seconds: Nat }
-  | TermUntil { expires_at: EpochSecs }
+  = TermSeconds { seconds: std.nat.Nat }
+  | TermUntil { expires_at: std.types.EpochSecs }
 
-fn compute_seat_term_seconds_at(term: ComputeSeatTermRequest, now: EpochSecs) -> Nat? {
+fn compute_seat_term_seconds_at(term: ComputeSeatTermRequest, now: std.types.EpochSecs) -> std.nat.Nat? {
   match term {
-    TermSeconds { seconds } => Present { value: seconds }
+    TermSeconds { seconds } => std.optional.Present { value: seconds }
     TermUntil { expires_at } =>
-      match checked_int_to_nat(n: expires_at - now) {
-        Absent => none
-        Present { value: left } => if left == 0 { none } else { Present { value: left } }
+      match std.checked_arithmetic.checked_int_to_nat(n: expires_at - now) {
+        std.optional.Absent => none
+        std.optional.Present { value: left } => if left == 0 { none } else { std.optional.Present { value: left } }
       }
   }
 }
-data compute_partition_read_budget: Nat = 4096
+data compute_partition_read_budget: std.nat.Nat = 4096
 
-fn compute_reserve(instance: HostDashboardInstance, reference: NonEmptyStr, term: ComputeSeatTermRequest, request: Kibibyte) -> ComputeReservation {
+data compute_partition_checkpoint_due_after: std.nat.Nat = 32
+
+fn compute_capacity_checkpoint_on(subject: ComputeCapacitySubject, actor: std.types.NonEmptyStr) -> gunbc.fabric.fabric_event_log.PoolCheckpointWrite {
+  match compute_capacity_store(subject: subject) {
+    ComputeCapacityStoreUnready { area: a, detail: d } => gunbc.fabric.fabric_event_log.PoolCheckpointRefused { step: "store", reason: join(["the capacity ledger is not standing at ", a, ": ", d], "") }
+    ComputeCapacityStoreReady { store: store } =>
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+        std.optional.Absent => gunbc.fabric.fabric_event_log.PoolCheckpointRefused { step: "clock", reason: "the clock could not be read as epoch seconds" }
+        std.optional.Present { value: now } =>
+          gunbc.fabric.fabric_event_log.fabric_pool_checkpoint(
+            store: store,
+            partition: subject.partition,
+            root: product.capacity.pool.pool_of(identity: subject.partition as String as std.types.NonEmptyStr, ceiling: std.measure.kibibyte(count: 0), replenishment: product.capacity.pool.NoReplenishment, release_law: subject.release_law),
+            actor: actor,
+            at: now,
+            due_after: compute_partition_checkpoint_due_after,
+            attempts: subject.writers,
+            budget: compute_partition_read_budget,
+          )
+      }
+  }
+}
+
+fn compute_reserve(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, reference: std.types.NonEmptyStr, term: ComputeSeatTermRequest, request: std.measure.Kibibyte) -> ComputeReservation {
   host_capacity_reserve(instance: instance, pool: ComputeBuildPool, reference: reference, term: term, request: request)
 }
 
-fn host_capacity_reserve(instance: HostDashboardInstance, pool: HostCapacityPool, reference: NonEmptyStr, term: ComputeSeatTermRequest, request: Kibibyte) -> ComputeReservation {
+fn host_capacity_reserve(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, pool: HostCapacityPool, reference: std.types.NonEmptyStr, term: ComputeSeatTermRequest, request: std.measure.Kibibyte) -> ComputeReservation {
   match host_capacity_subject(instance: instance, pool: pool) {
     ComputeSubjectHostUnresolved { host: h } =>
       ComputeReservationRefused { detail: join(["no dashboard instance is declared for host ", h as String, ", so this host has no compute capacity authority to reserve against"], "") }
@@ -562,7 +535,7 @@ fn host_capacity_reserve(instance: HostDashboardInstance, pool: HostCapacityPool
   }
 }
 
-fn compute_reserve_on(subject: ComputeCapacitySubject, appropriation: Kibibyte, request: Kibibyte, reference: NonEmptyStr, term: ComputeSeatTermRequest) -> ComputeReservation {
+fn compute_reserve_on(subject: ComputeCapacitySubject, appropriation: std.measure.Kibibyte, request: std.measure.Kibibyte, reference: std.types.NonEmptyStr, term: ComputeSeatTermRequest) -> ComputeReservation {
   match observe_host_memory() {
     HostMemoryUnobserved { detail: d } => ComputeReservationRefused { detail: join(["the host's memory could not be observed, so nothing was reserved: ", d], "") }
     HostMemoryObserved { total: total, available: available } =>
@@ -572,101 +545,101 @@ fn compute_reserve_on(subject: ComputeCapacitySubject, appropriation: Kibibyte, 
 
 fn compute_reserve_against(
   subject: ComputeCapacitySubject,
-  appropriation: Kibibyte,
-  request: Kibibyte,
-  reference: NonEmptyStr,
+  appropriation: std.measure.Kibibyte,
+  request: std.measure.Kibibyte,
+  reference: std.types.NonEmptyStr,
   term: ComputeSeatTermRequest,
-  total: Kibibyte,
-  available: Kibibyte,
+  total: std.measure.Kibibyte,
+  available: std.measure.Kibibyte,
 ) -> ComputeReservation {
-  if kibibyte_count(k: appropriation) > kibibyte_count(k: total) {
+  if std.measure.kibibyte_count(k: appropriation) > std.measure.kibibyte_count(k: total) {
     ComputeReservationRefused {
       detail: join([
-        "the compute appropriation is ", to_string(value: kibibyte_count(k: appropriation)),
-        " KiB and this host has ", to_string(value: kibibyte_count(k: total)),
+        "the compute appropriation is ", to_string(value: std.measure.kibibyte_count(k: appropriation)),
+        " KiB and this host has ", to_string(value: std.measure.kibibyte_count(k: total)),
         " KiB installed, so the share was never backed by the machine",
       ], ""),
     }
   } else {
-    match measure_fits(requested: request, available: available) {
-    Below { requested: r, available: a } => ComputeHostBelowFloor { requested: r, available: a }
-    Fits { available: _ } =>
+    match std.measure.measure_fits(requested: request, available: available) {
+    std.measure.Below { requested: r, available: a } => ComputeHostBelowFloor { requested: r, available: a }
+    std.measure.Fits { available: _ } =>
       match compute_capacity_store(subject: subject) {
         ComputeCapacityStoreUnready { area: a, detail: d } => ComputeReservationRefused { detail: join(["the capacity ledger is not standing at ", a, ": ", d], "") }
         ComputeCapacityStoreReady { store: store } =>
-          match now_epoch_seconds() {
-            Absent => ComputeReservationRefused { detail: "the clock could not be read as epoch seconds" }
-            Present { value: now } => compute_seat(subject: subject, store: store, request: request, reference: reference, now: now, term: term, ceiling: compute_backing_ceiling(appropriation: appropriation, available: available))
+          match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+            std.optional.Absent => ComputeReservationRefused { detail: "the clock could not be read as epoch seconds" }
+            std.optional.Present { value: now } => compute_seat(subject: subject, store: store, request: request, reference: reference, now: now, term: term, ceiling: compute_backing_ceiling(appropriation: appropriation, available: available))
           }
       }
     }
   }
 }
 
-fn compute_seat(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: Kibibyte, reference: NonEmptyStr, now: EpochSecs, term: ComputeSeatTermRequest, ceiling: Kibibyte) -> ComputeReservation {
+fn compute_seat(subject: ComputeCapacitySubject, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, request: std.measure.Kibibyte, reference: std.types.NonEmptyStr, now: std.types.EpochSecs, term: ComputeSeatTermRequest, ceiling: std.measure.Kibibyte) -> ComputeReservation {
   match compute_seat_term_seconds_at(term: term, now: now) {
-    Absent => ComputeReservationRefused { detail: join(["the seat's term ends at or before the acquire's own instant ", to_string(value: now), ", so no seat is taken"], "") }
-    Present { value: term_seconds } => compute_seat_for(subject: subject, store: store, request: request, reference: reference, now: now, term_seconds: term_seconds, ceiling: ceiling)
+    std.optional.Absent => ComputeReservationRefused { detail: join(["the seat's term ends at or before the acquire's own instant ", to_string(value: now), ", so no seat is taken"], "") }
+    std.optional.Present { value: term_seconds } => compute_seat_for(subject: subject, store: store, request: request, reference: reference, now: now, term_seconds: term_seconds, ceiling: ceiling)
   }
 }
 
-fn compute_seat_for(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: Kibibyte, reference: NonEmptyStr, now: EpochSecs, term_seconds: Nat, ceiling: Kibibyte) -> ComputeReservation {
-  match fabric_seat_acquire(
+fn compute_seat_for(subject: ComputeCapacitySubject, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, request: std.measure.Kibibyte, reference: std.types.NonEmptyStr, now: std.types.EpochSecs, term_seconds: std.nat.Nat, ceiling: std.measure.Kibibyte) -> ComputeReservation {
+  match gunbc.fabric.fabric_event_log.fabric_seat_acquire(
     store: store,
     partition: subject.partition,
     root: compute_memory_root_pool(subject: subject, ceiling: ceiling),
     actor: reference,
-    request: SeatRequest { reference: reference, amount: request, at: now, term_seconds: term_seconds },
+    request: (product.capacity.pool_events.SeatRequest { reference: reference, amount: request, at: now, term_seconds: term_seconds }),
     policy: compute_lease_policy(term_seconds: term_seconds, release_law: subject.release_law),
     attempts: subject.writers,
     budget: compute_partition_read_budget,
   ) {
-    SeatGranted { grant: g, generation: _, attempts_used: _ } => ComputeReserved { grant: g, partition: subject.partition, amount: request, store: store, writers: subject.writers }
-    SeatFull { wire: w, attempts_used: n } =>
-      if starts_with(s: w, prefix: pool_full_wire) {
+    gunbc.fabric.fabric_event_log.SeatGranted { grant: g, generation: _, attempts_used: _ } => ComputeReserved { grant: g, partition: subject.partition, amount: request, store: store, writers: subject.writers }
+    gunbc.fabric.fabric_event_log.SeatFull { wire: w, attempts_used: n } =>
+      if starts_with(s: w, prefix: product.capacity.pool_events.pool_full_wire) {
         ComputeCapacityFull { wire: join([w, " (attempt ", to_string(value: n), ")"], "") }
       } else {
         ComputeReservationRefused { detail: join(["the capacity ledger refused the acquire: ", w, " (attempt ", to_string(value: n), ")"], "") }
       }
-    other => ComputeReservationRefused { detail: seat_acquisition_wire(a: other) }
+    other => ComputeReservationRefused { detail: gunbc.fabric.fabric_event_log.seat_acquisition_wire(a: other) }
   }
 }
 
 type ComputeRelease
-  = ComputeReleased { partition: PartitionId, reference: NonEmptyStr, reason: NonEmptyStr }
+  = ComputeReleased { partition: product.capacity.event_chain.PartitionId, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | ComputeNothingToRelease { detail: String }
-  | ComputeReleaseContended { attempts: Nat, detail: String }
+  | ComputeReleaseContended { attempts: std.nat.Nat, detail: String }
   | ComputeReleaseRefused { detail: String }
 
-fn compute_release(reservation: ComputeReservation, reason: NonEmptyStr) -> ComputeRelease {
+fn compute_release(reservation: ComputeReservation, reason: std.types.NonEmptyStr) -> ComputeRelease {
   match reservation {
     ComputeCapacityFull { wire: w } => ComputeNothingToRelease { detail: join(["nothing to release: ", w], "") }
     ComputeHostBelowFloor { requested: _, available: _ } => ComputeNothingToRelease { detail: "nothing to release: the host was below its live memory floor" }
     ComputeReservationRefused { detail: d } => ComputeNothingToRelease { detail: join(["nothing to release: ", d], "") }
     ComputeReserved { grant: g, partition: p, amount: _, store: store, writers: w } =>
-      compute_release_on(store: store, partition: p, appropriation: kibibyte(count: 0), release_law: compute_build_release_law, writers: w, reference: g.reference, reason: reason)
+      compute_release_on(store: store, partition: p, appropriation: std.measure.kibibyte(count: 0), release_law: compute_build_release_law, writers: w, reference: g.reference, reason: reason)
   }
 }
 
 fn compute_release_on(
-  store: FabricStorageBinding,
-  partition: PartitionId,
-  appropriation: Kibibyte,
-  release_law: ReleaseLaw,
-  writers: Nat,
-  reference: NonEmptyStr,
-  reason: NonEmptyStr,
+  store: gunbc.fabric.fabric_storage_client.FabricStorageBinding,
+  partition: product.capacity.event_chain.PartitionId,
+  appropriation: std.measure.Kibibyte,
+  release_law: std.resource_release_law.ReleaseLaw,
+  writers: std.nat.Nat,
+  reference: std.types.NonEmptyStr,
+  reason: std.types.NonEmptyStr,
 ) -> ComputeRelease {
-  match now_epoch_seconds() {
-    Absent => ComputeReleaseRefused { detail: "the clock could not be read as epoch seconds" }
-    Present { value: now } =>
-      compute_release_of(partition: partition, reason: reason, released: fabric_seat_release(
+  match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+    std.optional.Absent => ComputeReleaseRefused { detail: "the clock could not be read as epoch seconds" }
+    std.optional.Present { value: now } =>
+      compute_release_of(partition: partition, reason: reason, released: gunbc.fabric.fabric_event_log.fabric_seat_release(
         store: store,
         partition: partition,
-        root: pool_of(
-          identity: partition as String as NonEmptyStr,
+        root: product.capacity.pool.pool_of(
+          identity: partition as String as std.types.NonEmptyStr,
           ceiling: appropriation,
-          replenishment: NoReplenishment,
+          replenishment: product.capacity.pool.NoReplenishment,
           release_law: release_law,
         ),
         reference: reference,
@@ -678,123 +651,159 @@ fn compute_release_on(
   }
 }
 
-fn compute_release_of(partition: PartitionId, reason: NonEmptyStr, released: SeatRelease) -> ComputeRelease {
+fn compute_release_of(partition: product.capacity.event_chain.PartitionId, reason: std.types.NonEmptyStr, released: gunbc.fabric.fabric_event_log.SeatRelease) -> ComputeRelease {
   match released {
-    SeatReleased { reference: r, id: _ } => ComputeReleased { partition: partition, reference: r, reason: reason }
-    SeatNotHeld { reference: r, wire: w } =>
+    gunbc.fabric.fabric_event_log.SeatReleased { reference: r, id: _ } => ComputeReleased { partition: partition, reference: r, reason: reason }
+    gunbc.fabric.fabric_event_log.SeatNotHeld { reference: r, wire: w } =>
       ComputeNothingToRelease { detail: join(["the pool is not holding ", r as String, ", so there is no seat to return: ", w, ". A double release reaches here -- the provider releasing a seat whose term the fold already freed is the ordinary case -- and it is not a ledger failure"], "") }
-    SeatReleaseContended { attempts: a, lost: l } =>
-      ComputeReleaseContended { attempts: a, detail: join(["the seat is still charged and returns at its term: ", seat_release_wire(r: SeatReleaseContended { attempts: a, lost: l })], "") }
-    SeatReleaseRefused { step: st, reason: rs } => ComputeReleaseRefused { detail: seat_release_wire(r: SeatReleaseRefused { step: st, reason: rs }) }
+    gunbc.fabric.fabric_event_log.SeatReleaseContended { attempts: a, lost: l } =>
+      ComputeReleaseContended { attempts: a, detail: join(["the seat is still charged and returns at its term: ", gunbc.fabric.fabric_event_log.seat_release_wire(r: gunbc.fabric.fabric_event_log.SeatReleaseContended { attempts: a, lost: l })], "") }
+    gunbc.fabric.fabric_event_log.SeatReleaseRefused { step: st, reason: rs } => ComputeReleaseRefused { detail: gunbc.fabric.fabric_event_log.seat_release_wire(r: gunbc.fabric.fabric_event_log.SeatReleaseRefused { step: st, reason: rs }) }
   }
 }
 
 type ComputeSeatAcquisition
-  = SeatAcquisitionRead { reference: NonEmptyStr, acquired_at: EpochSecs, generation: Nat }
-  | SeatAcquisitionNotHeld { reference: NonEmptyStr }
+  = SeatAcquisitionRead { reference: std.types.NonEmptyStr, acquired_at: std.types.EpochSecs, generation: std.nat.Nat }
+  | SeatAcquisitionNotHeld { reference: std.types.NonEmptyStr }
   | SeatAcquisitionRefused { detail: String }
 
-fn compute_seat_acquisition_at(store: FabricStorageBinding, partition: PartitionId, ceiling: Kibibyte, release_law: ReleaseLaw, reference: NonEmptyStr) -> ComputeSeatAcquisition {
-  match fabric_seat_acquisition_of(
+fn compute_seat_acquisition_at(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, ceiling: std.measure.Kibibyte, release_law: std.resource_release_law.ReleaseLaw, reference: std.types.NonEmptyStr) -> ComputeSeatAcquisition {
+  match gunbc.fabric.fabric_event_log.fabric_seat_acquisition_of(
     store: store,
     partition: partition,
-    root: pool_of(
-      identity: partition as String as NonEmptyStr,
+    root: product.capacity.pool.pool_of(
+      identity: partition as String as std.types.NonEmptyStr,
       ceiling: ceiling,
-      replenishment: NoReplenishment,
+      replenishment: product.capacity.pool.NoReplenishment,
       release_law: release_law,
     ),
     reference: reference,
     budget: compute_partition_read_budget,
   ) {
-    SeatAcquisitionObserved { reference: r, acquired_at: at, generation: g } => SeatAcquisitionRead { reference: r, acquired_at: at, generation: g }
-    SeatAcquisitionNoTerm { reference: r } => SeatAcquisitionNotHeld { reference: r }
-    SeatAcquisitionAmbiguous { reference: r, terms: c } =>
+    gunbc.fabric.fabric_event_log.SeatAcquisitionObserved { reference: r, acquired_at: at, generation: g } => SeatAcquisitionRead { reference: r, acquired_at: at, generation: g }
+    gunbc.fabric.fabric_event_log.SeatAcquisitionNoTerm { reference: r } => SeatAcquisitionNotHeld { reference: r }
+    gunbc.fabric.fabric_event_log.SeatAcquisitionAmbiguous { reference: r, terms: c } =>
       SeatAcquisitionRefused { detail: join(["the pool carries ", to_string(value: c), " terms for ", r as String, "; which one governs this reference is not decided here"], "") }
-    SeatAcquisitionUnobserved { step: st, reason: rs } => SeatAcquisitionRefused { detail: join(["the acquisition instant could not be read (", st, "): ", rs], "") }
-    SeatAcquisitionStoreRefused { cause: c } => SeatAcquisitionRefused { detail: event_log_refusal_wire(cause: c) }
+    gunbc.fabric.fabric_event_log.SeatAcquisitionUnobserved { step: st, reason: rs } => SeatAcquisitionRefused { detail: join(["the acquisition instant could not be read (", st, "): ", rs], "") }
+    gunbc.fabric.fabric_event_log.SeatAcquisitionStoreRefused { cause: c } => SeatAcquisitionRefused { detail: gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c) }
   }
 }
 
 type ComputeSeatCharge
-  = SeatChargeReturned { reference: NonEmptyStr, acquired_at: EpochSecs, returned_at: EpochSecs, by: ChargeReturnCause, generation: Nat }
-  | SeatChargeStillHeld { reference: NonEmptyStr, acquired_at: EpochSecs }
-  | SeatChargeNeverAcquired { reference: NonEmptyStr }
+  = SeatChargeReturned { reference: std.types.NonEmptyStr, acquired_at: std.types.EpochSecs, returned_at: std.types.EpochSecs, by: ChargeReturnCause, generation: std.nat.Nat }
+  | SeatChargeStillHeld { reference: std.types.NonEmptyStr, acquired_at: std.types.EpochSecs }
+  | SeatChargeNeverAcquired { reference: std.types.NonEmptyStr }
   | SeatChargeUnproven { detail: String }
 
 type ChargeReturnCause
-  = ReturnedByRelease { reason: NonEmptyStr }
-  | ReturnedBySettlement { actual: Kibibyte }
+  = ReturnedByRelease { reason: std.types.NonEmptyStr }
+  | ReturnedBySettlement { actual: std.measure.Kibibyte }
 
 type SeatChargeScan
-  = ScanOpen { acquired_at: EpochSecs, expires_at: EpochSecs }
-  | ScanReturned { acquired_at: EpochSecs, returned_at: EpochSecs, by: ChargeReturnCause }
-  | ScanReturnedUnacquired { returned_at: EpochSecs, by: ChargeReturnCause }
+  = ScanOpen { acquired_at: std.types.EpochSecs, expires_at: std.types.EpochSecs }
+  | ScanReturned { acquired_at: std.types.EpochSecs, returned_at: std.types.EpochSecs, by: ChargeReturnCause }
+  | ScanReturnedUnacquired { returned_at: std.types.EpochSecs, by: ChargeReturnCause }
 
-fn seat_charge_scan_cleared() -> Map<String, SeatChargeScan> { empty_map() }
+fn seat_charge_scan_cleared() -> Map<String, SeatChargeScan> { std.algebra.empty_map() }
 
-fn seat_charge_scan_all_step(state: Map<String, SeatChargeScan>, wrapped: ChainEnvelope<PoolEvent>) -> Map<String, SeatChargeScan> {
+fn seat_charge_scan_all_step(state: Map<String, SeatChargeScan>, wrapped: product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolEvent>) -> Map<String, SeatChargeScan> {
   let event = wrapped.event
   match event.payload {
-    PoolAcquired { reference: r, amount: _, term_seconds: t } =>
-      map_insert(m: state, key: r as String, value: ScanOpen { acquired_at: event.recorded_at, expires_at: event.recorded_at + t })
-    PoolReleased { reference: r, reason: why } =>
-      match map_lookup(m: state, key: r as String) {
-        Absent => state
-        Present { value: s } =>
+    product.capacity.pool_events.PoolAcquired { reference: r, amount: _, term_seconds: t } =>
+      std.algebra.map_insert(m: state, key: r as String, value: ScanOpen { acquired_at: event.recorded_at, expires_at: event.recorded_at + t })
+    product.capacity.pool_events.PoolReleased { reference: r, reason: why } =>
+      match std.algebra.map_lookup(m: state, key: r as String) {
+        std.optional.Absent => state
+        std.optional.Present { value: s } =>
           match s {
             ScanOpen { acquired_at: at, expires_at: _ } =>
-              map_insert(m: state, key: r as String, value: ScanReturned { acquired_at: at, returned_at: event.recorded_at, by: ReturnedByRelease { reason: why } })
+              std.algebra.map_insert(m: state, key: r as String, value: ScanReturned { acquired_at: at, returned_at: event.recorded_at, by: ReturnedByRelease { reason: why } })
             _ => state
           }
       }
-    PoolSettled { reference: r, actual: actual } =>
-      match map_lookup(m: state, key: r as String) {
-        Absent =>
-          map_insert(m: state, key: r as String, value: ScanReturnedUnacquired { returned_at: event.recorded_at, by: ReturnedBySettlement { actual: kibibyte(count: actual) } })
-        Present { value: s } =>
+    product.capacity.pool_events.PoolSettled { reference: r, actual: actual } =>
+      match std.algebra.map_lookup(m: state, key: r as String) {
+        std.optional.Absent =>
+          std.algebra.map_insert(m: state, key: r as String, value: ScanReturnedUnacquired { returned_at: event.recorded_at, by: ReturnedBySettlement { actual: std.measure.kibibyte(count: actual) } })
+        std.optional.Present { value: s } =>
           match s {
             ScanOpen { acquired_at: at, expires_at: _ } =>
-              map_insert(m: state, key: r as String, value: ScanReturned { acquired_at: at, returned_at: event.recorded_at, by: ReturnedBySettlement { actual: kibibyte(count: actual) } })
+              std.algebra.map_insert(m: state, key: r as String, value: ScanReturned { acquired_at: at, returned_at: event.recorded_at, by: ReturnedBySettlement { actual: std.measure.kibibyte(count: actual) } })
             _ => state
           }
       }
-    PoolLapsed => seat_charge_scan_cleared()
-    PoolUpstreamObserved { remaining: _, term_seconds: _ } => state
-    PoolResetObserved { reset_at: _ } => state
+    product.capacity.pool_events.PoolLapsed => seat_charge_scan_cleared()
+    product.capacity.pool_events.PoolUpstreamObserved { remaining: _, term_seconds: _ } => state
+    product.capacity.pool_events.PoolResetObserved { reset_at: _ } => state
   }
 }
 
 type SeatChargeReading
-  = ChargeScansRead { scans: Map<String, SeatChargeScan>, generation: Nat }
+  = ChargeScansRead { scans: Map<String, SeatChargeScan>, generation: std.nat.Nat, compacted: product.capacity.event_chain.EventId? }
   | ChargeScansUnreadable { detail: String }
 
-fn compute_seat_charge_scans(store: FabricStorageBinding, partition: PartitionId) -> SeatChargeReading {
-  match event_log_read_partition(store: store, partition: partition, budget: compute_partition_read_budget) {
-    PartitionReadRefused { cause: c } => ChargeScansUnreadable { detail: event_log_refusal_wire(cause: c) }
-    PartitionReadOk { head: _, walk: walk } =>
-      match walk {
-        ChainIncomplete { missing: m, newest_first_so_far: _ } =>
-          ChargeScansUnreadable { detail: join(["the partition chain is missing event ", m as String, "; an incomplete history cannot prove a charge was returned"], "") }
-        ChainBudgetExhausted { at: a } =>
-          ChargeScansUnreadable { detail: join(["the partition chain exceeded the read budget at ", a as String, "; the history was not read to its end"], "") }
-        ChainWalked { oldest_first: xs } =>
-          match chain_generation(walk: walk) {
-            Absent => ChargeScansUnreadable { detail: "the walked chain reported no generation; a charge whose ledger generation cannot be read is not something this reading will call returned" }
-            Present { value: generation } =>
-              ChargeScansRead { scans: fold(xs, init: seat_charge_scan_cleared(), f: fn(acc, wrapped) { seat_charge_scan_all_step(state: acc, wrapped: wrapped) }), generation: generation }
+type SeatChargeScanStart
+  = ScanStartAt { scans: Map<String, SeatChargeScan> }
+  | ScanStartUnreadable { detail: String }
+
+fn seat_charge_scan_of_checkpoint_lease(start: SeatChargeScanStart, lease: product.capacity.pool_events.PoolCheckpointLease) -> SeatChargeScanStart {
+  match start {
+    ScanStartUnreadable { detail: _ } => start
+    ScanStartAt { scans: scans } =>
+      match lease.state {
+        product.capacity.pool_events.CheckpointHeld { maximum_liability: _ } =>
+          ScanStartAt { scans: std.algebra.map_insert(m: scans, key: lease.reference as String, value: ScanOpen { acquired_at: lease.acquired_at, expires_at: lease.expires_at }) }
+        product.capacity.pool_events.CheckpointExpended { actual: actual, settled_at: t } =>
+          match parse_int(s: t) {
+            std.optional.Absent => ScanStartUnreadable { detail: join(["checkpoint lease ", lease.reference as String, " records its settlement at ", t, ", which is not an epoch instant"], "") }
+            std.optional.Present { value: back } =>
+              ScanStartAt { scans: std.algebra.map_insert(m: scans, key: lease.reference as String, value: ScanReturned { acquired_at: lease.acquired_at, returned_at: back, by: ReturnedBySettlement { actual: std.measure.kibibyte(count: actual) } }) }
           }
       }
   }
 }
 
-fn seat_charge_of_scan(reading: SeatChargeReading, reference: NonEmptyStr) -> ComputeSeatCharge {
+fn seat_charge_scan_start(base: product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolCheckpoint>?) -> SeatChargeScanStart {
+  match base {
+    std.optional.Absent => ScanStartAt { scans: seat_charge_scan_cleared() }
+    std.optional.Present { value: b } => fold(b.event.payload.leases, init: ScanStartAt { scans: seat_charge_scan_cleared() }, f: (acc, l) => seat_charge_scan_of_checkpoint_lease(start: acc, lease: l))
+  }
+}
+
+fn compute_seat_charge_scans(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId) -> SeatChargeReading {
+  match gunbc.fabric.fabric_event_log.event_log_read_pool_partition(store: store, partition: partition, budget: compute_partition_read_budget) {
+    gunbc.fabric.fabric_event_log.PoolPartitionReadRefused { cause: c } => ChargeScansUnreadable { detail: gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c) }
+    gunbc.fabric.fabric_event_log.PoolPartitionReadOk { head: _, base: base, walk: walk } =>
+      match walk {
+        product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } =>
+          ChargeScansUnreadable { detail: join(["the partition chain is missing event ", m as String, "; an incomplete history cannot prove a charge was returned"], "") }
+        product.capacity.event_chain.ChainBudgetExhausted { at: a } =>
+          ChargeScansUnreadable { detail: join(["the partition chain exceeded the read budget at ", a as String, "; the history was not read to its end"], "") }
+        product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+          match seat_charge_scan_start(base: base) {
+            ScanStartUnreadable { detail: d } => ChargeScansUnreadable { detail: d }
+            ScanStartAt { scans: start } =>
+              ChargeScansRead {
+                scans: fold(xs, init: start, f: fn(acc, wrapped) { seat_charge_scan_all_step(state: acc, wrapped: wrapped) }),
+                generation: gunbc.fabric.fabric_event_log.pool_partition_generation(base: base, events: length(xs)),
+                compacted: match base { std.optional.Present { value: b } => std.optional.Present { value: b.id }  std.optional.Absent => none },
+              }
+          }
+      }
+  }
+}
+
+fn seat_charge_of_scan(reading: SeatChargeReading, reference: std.types.NonEmptyStr) -> ComputeSeatCharge {
   match reading {
     ChargeScansUnreadable { detail: d } => SeatChargeUnproven { detail: d }
-    ChargeScansRead { scans: scans, generation: generation } =>
-      match map_lookup(m: scans, key: reference as String) {
-        Absent => SeatChargeNeverAcquired { reference: reference }
-        Present { value: scan } =>
+    ChargeScansRead { scans: scans, generation: generation, compacted: compacted } =>
+      match std.algebra.map_lookup(m: scans, key: reference as String) {
+        std.optional.Absent =>
+          match compacted {
+            std.optional.Absent => SeatChargeNeverAcquired { reference: reference }
+            std.optional.Present { value: c } => SeatChargeUnproven { detail: join(["the reference is not among the open seats of checkpoint ", c as String, ", which compacted the history before it, so whether its charge was ever taken and returned is not in this read"], "") }
+          }
+        std.optional.Present { value: scan } =>
           match scan {
             ScanOpen { acquired_at: at, expires_at: _ } => SeatChargeStillHeld { reference: reference, acquired_at: at }
             ScanReturned { acquired_at: at, returned_at: back, by: cause } =>
@@ -806,14 +815,14 @@ fn seat_charge_of_scan(reading: SeatChargeReading, reference: NonEmptyStr) -> Co
   }
 }
 
-fn compute_seat_charge_returned(store: FabricStorageBinding, partition: PartitionId, reference: NonEmptyStr) -> ComputeSeatCharge {
+fn compute_seat_charge_returned(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, reference: std.types.NonEmptyStr) -> ComputeSeatCharge {
   seat_charge_of_scan(reading: compute_seat_charge_scans(store: store, partition: partition), reference: reference)
 }
 
 fn charge_return_cause_wire(c: ChargeReturnCause) -> String {
   match c {
     ReturnedByRelease { reason: why } => join(["released by: ", why as String], "")
-    ReturnedBySettlement { actual: a } => join(["closed by a settlement row of ", to_string(value: kibibyte_count(k: a)), " KiB"], "")
+    ReturnedBySettlement { actual: a } => join(["closed by a settlement row of ", to_string(value: std.measure.kibibyte_count(k: a)), " KiB"], "")
   }
 }
 
@@ -827,52 +836,52 @@ fn compute_seat_charge_wire(c: ComputeSeatCharge) -> String {
 }
 
 type ComputeCapacityStanding
-  = ComputeCapacityStandingRead { committed: Kibibyte, ceiling: Kibibyte, headroom: Kibibyte, observed_available: Kibibyte, observed_total: Kibibyte }
+  = ComputeCapacityStandingRead { committed: std.measure.Kibibyte, ceiling: std.measure.Kibibyte, headroom: std.measure.Kibibyte, observed_available: std.measure.Kibibyte, observed_total: std.measure.Kibibyte }
   | ComputeCapacityStandingUnread { detail: String }
 
-fn compute_capacity_standing(instance: HostDashboardInstance) -> ComputeCapacityStanding {
+fn compute_capacity_standing(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> ComputeCapacityStanding {
   match compute_capacity_subject(instance: instance) {
     ComputeSubjectHostUnresolved { host: h } => ComputeCapacityStandingUnread { detail: join(["no dashboard instance is declared for host ", h as String], "") }
     ComputeSubjectResolved { subject: subject, appropriation: appropriation } => compute_capacity_standing_on(subject: subject, appropriation: appropriation)
   }
 }
 
-fn compute_capacity_standing_on(subject: ComputeCapacitySubject, appropriation: Kibibyte) -> ComputeCapacityStanding {
+fn compute_capacity_standing_on(subject: ComputeCapacitySubject, appropriation: std.measure.Kibibyte) -> ComputeCapacityStanding {
   match observe_host_memory() {
     HostMemoryUnobserved { detail: d } => ComputeCapacityStandingUnread { detail: d }
     HostMemoryObserved { total: total, available: available } =>
-      match now_epoch_seconds() {
-        Absent => ComputeCapacityStandingUnread { detail: "the clock could not be read as epoch seconds" }
-        Present { value: now } =>
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+        std.optional.Absent => ComputeCapacityStandingUnread { detail: "the clock could not be read as epoch seconds" }
+        std.optional.Present { value: now } =>
           match compute_capacity_store(subject: subject) {
             ComputeCapacityStoreUnready { area: a, detail: d } =>
               ComputeCapacityStandingUnread { detail: join(["the capacity ledger is not standing at ", a, ": ", d], "") }
             ComputeCapacityStoreReady { store: ledger } =>
-              match fabric_seat_observe(
+              match gunbc.fabric.fabric_event_log.fabric_seat_observe(
                 store: ledger,
             partition: subject.partition,
             root: compute_memory_root_pool(subject: subject, ceiling: appropriation),
             at: now,
             budget: compute_partition_read_budget,
           ) {
-            SeatRoomObserved { headroom: h, generation: _ } =>
+            gunbc.fabric.fabric_event_log.SeatRoomObserved { headroom: h, generation: _ } =>
               ComputeCapacityStandingRead {
-                committed: kibibyte(count: kibibyte_count(k: appropriation) - kibibyte_count(k: h)),
+                committed: std.measure.kibibyte(count: std.measure.kibibyte_count(k: appropriation) - std.measure.kibibyte_count(k: h)),
                 ceiling: appropriation,
                 headroom: h,
                 observed_available: available,
                 observed_total: total,
               }
-            SeatFullObserved { generation: _ } =>
+            gunbc.fabric.fabric_event_log.SeatFullObserved { generation: _ } =>
               ComputeCapacityStandingRead {
                 committed: appropriation,
                 ceiling: appropriation,
-                headroom: kibibyte(count: 0),
+                headroom: std.measure.kibibyte(count: 0),
                 observed_available: available,
                 observed_total: total,
               }
-            SeatStandingUnobserved { step: s, reason: why } => ComputeCapacityStandingUnread { detail: join(["the capacity ledger could not be read at ", s, ": ", why], "") }
-              SeatStandingStoreRefused { cause: _ } => ComputeCapacityStandingUnread { detail: "the capacity ledger refused the read" }
+            gunbc.fabric.fabric_event_log.SeatStandingUnobserved { step: s, reason: why } => ComputeCapacityStandingUnread { detail: join(["the capacity ledger could not be read at ", s, ": ", why], "") }
+              gunbc.fabric.fabric_event_log.SeatStandingStoreRefused { cause: _ } => ComputeCapacityStandingUnread { detail: "the capacity ledger refused the read" }
             }
           }
       }
@@ -882,10 +891,10 @@ fn compute_capacity_standing_on(subject: ComputeCapacitySubject, appropriation: 
 fn compute_reservation_wire(r: ComputeReservation) -> String {
   match r {
     ComputeReserved { grant: g, partition: p, amount: a, store: _, writers: _ } =>
-      join(["reserved ", to_string(value: kibibyte_count(k: a)), " KiB on ", p as String, " as ", g.reference as String, " fence=", g.fence.resource as String, " expires_at=", to_string(value: g.expires_at)], "")
+      join(["reserved ", to_string(value: std.measure.kibibyte_count(k: a)), " KiB on ", p as String, " as ", g.reference as String, " fence=", g.fence.resource as String, " expires_at=", to_string(value: g.expires_at)], "")
     ComputeCapacityFull { wire: w } => join(["capacity full: ", w], "")
     ComputeHostBelowFloor { requested: rq, available: av } =>
-      join(["host below floor: ", to_string(value: kibibyte_count(k: rq)), " KiB requested, ", to_string(value: kibibyte_count(k: av)), " KiB available"], "")
+      join(["host below floor: ", to_string(value: std.measure.kibibyte_count(k: rq)), " KiB requested, ", to_string(value: std.measure.kibibyte_count(k: av)), " KiB available"], "")
     ComputeReservationRefused { detail: d } => join(["refused: ", d], "")
   }
 }
@@ -894,9 +903,9 @@ fn compute_capacity_standing_wire(s: ComputeCapacityStanding) -> String {
   match s {
     ComputeCapacityStandingRead { committed: c, ceiling: cl, headroom: h, observed_available: av, observed_total: tt } =>
       join([
-        "committed ", to_string(value: kibibyte_count(k: c)), " KiB of ", to_string(value: kibibyte_count(k: cl)),
-        " KiB (headroom ", to_string(value: kibibyte_count(k: h)), " KiB); host reports ", to_string(value: kibibyte_count(k: av)),
-        " KiB available of ", to_string(value: kibibyte_count(k: tt)), " KiB installed",
+        "committed ", to_string(value: std.measure.kibibyte_count(k: c)), " KiB of ", to_string(value: std.measure.kibibyte_count(k: cl)),
+        " KiB (headroom ", to_string(value: std.measure.kibibyte_count(k: h)), " KiB); host reports ", to_string(value: std.measure.kibibyte_count(k: av)),
+        " KiB available of ", to_string(value: std.measure.kibibyte_count(k: tt)), " KiB installed",
       ], "")
     ComputeCapacityStandingUnread { detail: d } => join(["unread: ", d], "")
   }

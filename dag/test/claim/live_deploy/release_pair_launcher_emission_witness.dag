@@ -1,110 +1,72 @@
 module test.claim.live_deploy.release_pair_launcher_emission_witness
 
-import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.host_text { replace }
-import std.list { first_where }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.shell.exec { ProcessRefused }
-import gunbc.command_runner { run_shell_command_capture }
-import extdeps.systemd.unit_file { SystemdUnitFile, ServiceUnitFile, SystemdServiceDirective, ExecStart, Environment, serialize_systemd_unit_file }
-import gunbc.http_ingress { HttpIngressListener, HttpIngressTcp }
-import gunbc.live_deploy.release_pair_activation { pair_launch_plan_frame_header }
-import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
-import gunbc.live_deploy.emit {
-  live_deploy_serve_unit_file_over,
-  live_deploy_tailnet_door_serve_unit_file,
-  live_deploy_ingress_execstart,
-  pair_delivery_serve_start_path,
-  ServeUnitStartPath,
-  StartPathIngress,
-  StartPathLauncher,
-}
-import gunbc.live_deploy.spec {
-  DeploymentSpec,
-  PairDelivery,
-  PairDelivered,
-  NotPairDelivered,
-  srv1_live_deployment_names,
-  roadmap_ingress_function,
-}
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, ReleaseRevisionBinding }
-import gunbc.live_deploy.desired {
-  deployment_spec_for,
-  prod_role_actuated_realization,
-  deployment_srv1_target,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
 
 data e_head_text: String = "6f3cc6b38c2abcd0ef123456789abcdef0123456"
 
-fn e_head() -> CommitSha { e_head_text as CommitSha }
+fn e_head() -> std.types.CommitSha { e_head_text as std.types.CommitSha }
 
-fn e_srv1_spec() -> DeploymentSpec {
-  deployment_spec_for(
-    realization: prod_role_actuated_realization(),
-    instance: srv1_live_dashboard_instance(),
-    target: deployment_srv1_target(),
-    names: srv1_live_deployment_names(instance: srv1_live_dashboard_instance()),
-    pair_delivery: NotPairDelivered,
+fn e_srv1_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.spec.deployment_spec_for(
+    realization: gunbc.live_deploy.desired.prod_role_actuated_realization(),
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    target: gunbc.live_deploy.spec.deployment_srv1_target(),
+    names: gunbc.live_deploy.spec.srv1_live_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()),
+    pair_delivery: gunbc.live_deploy.spec.NotPairDelivered,
   )
 }
 
-fn e_pair_spec() -> DeploymentSpec {
-  deployment_spec_for(
-    realization: prod_role_actuated_realization(),
-    instance: srv1_live_dashboard_instance(),
-    target: deployment_srv1_target(),
-    names: srv1_live_deployment_names(instance: srv1_live_dashboard_instance()),
-    pair_delivery: PairDelivered { base_root: "/srv/gunbc-pairtest" as NonEmptyStr },
+fn e_pair_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.spec.deployment_spec_for(
+    realization: gunbc.live_deploy.desired.prod_role_actuated_realization(),
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    target: gunbc.live_deploy.spec.deployment_srv1_target(),
+    names: gunbc.live_deploy.spec.srv1_live_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()),
+    pair_delivery: gunbc.live_deploy.spec.PairDelivered { base_root: "/srv/gunbc-pairtest" as std.types.NonEmptyStr },
   )
 }
 
-fn e_rev() -> ReleaseRevisionBinding {
-  RevisionBoundAtEmission { revision: e_head() }
+fn e_rev() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding {
+  gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: e_head() }
 }
 
-fn e_directives(file: SystemdUnitFile) -> List<SystemdServiceDirective> {
+fn e_directives(file: extdeps.systemd.unit_file.SystemdUnitFile) -> std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective> {
   match file {
-    ServiceUnitFile { unit: _, service: ds, install: _ } => ds
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: ds, install: _ } => ds
     _ => []
   }
 }
 
-fn execstart_of(file: SystemdUnitFile) -> String {
-  match first_where(xs: e_directives(file: file), keep: fn(d) { match d { ExecStart { command: _ } => true, _ => false } }) {
-    Present { value: ExecStart { command: cmd } } => cmd as String
+fn execstart_of(file: extdeps.systemd.unit_file.SystemdUnitFile) -> String {
+  match std.list.first_where(xs: e_directives(file: file), keep: fn(d) { match d { extdeps.systemd.unit_file.ExecStart { command: _ } => true, _ => false } }) {
+    std.optional.Present { value: extdeps.systemd.unit_file.ExecStart { command: cmd } } => cmd as String
     _ => ""
   }
 }
 
-fn has_environment(file: SystemdUnitFile, assignment: String) -> Bool {
+fn has_environment(file: extdeps.systemd.unit_file.SystemdUnitFile, assignment: String) -> Bool {
   any(e_directives(file: file), d => match d {
-    Environment { assignment: a } => (a as String) == assignment
+    extdeps.systemd.unit_file.Environment { assignment: a } => (a as String) == assignment
     _ => false
   })
 }
 
 test fn witness_mode_maps_to_start_paths() -> Bool {
-  match pair_delivery_serve_start_path(mode: NotPairDelivered) {
-    StartPathIngress => match pair_delivery_serve_start_path(mode: PairDelivered { base_root: "/srv/x" as NonEmptyStr }) {
-      StartPathLauncher { base_root: b } => (b as String) == "/srv/x"
-      StartPathIngress => false
+  match gunbc.live_deploy.emit.pair_delivery_serve_start_path(mode: gunbc.live_deploy.spec.NotPairDelivered) {
+    gunbc.live_deploy.emit.StartPathIngress => match gunbc.live_deploy.emit.pair_delivery_serve_start_path(mode: (gunbc.live_deploy.spec.PairDelivered { base_root: "/srv/x" as std.types.NonEmptyStr })) {
+      gunbc.live_deploy.emit.StartPathLauncher { base_root: b } => (b as String) == "/srv/x"
+      gunbc.live_deploy.emit.StartPathIngress => false
     }
-    StartPathLauncher { base_root: _ } => false
+    gunbc.live_deploy.emit.StartPathLauncher { base_root: _ } => false
   }
 }
 
 fn e_standing() -> String {
-  live_deploy_ingress_execstart(
-    binary: fixed_serve_binary_path(binary: e_srv1_spec().service.serve_binary),
+  gunbc.live_deploy.emit.live_deploy_ingress_execstart(
+    binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: e_srv1_spec().service.serve_binary),
     entry: e_srv1_spec().service.serve_entry,
-    binding_function: roadmap_ingress_function,
+    binding_function: gunbc.live_deploy.spec.roadmap_ingress_function,
     handler: e_srv1_spec().service.serve_function,
-    listener: HttpIngressTcp { host: e_srv1_spec().service.listen.host, port: e_srv1_spec().service.listen.port as Int },
+    listener: gunbc.http_ingress.HttpIngressTcp { host: e_srv1_spec().service.listen.host, port: e_srv1_spec().service.listen.port as Int },
     revision: e_rev(),
     cpu_limit: e_srv1_spec().service.serve_cpu_limit,
     wall_limit: e_srv1_spec().service.serve_wall_limit,
@@ -112,80 +74,104 @@ fn e_standing() -> String {
 }
 
 test fn witness_not_pair_delivered_serve_unit_is_the_standing_execstart() -> Bool {
-  (execstart_of(file: live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: [])) as String) == e_standing()
+  (execstart_of(file: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: [])) as String) == e_standing()
 }
 
 test fn witness_not_pair_delivered_serve_unit_has_no_trampoline() -> Bool {
-  !string_contains(s: execstart_of(file: live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: [])), pattern: "sh -c")
+  !std.algebra.string_contains(s: execstart_of(file: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: [])), pattern: "sh -c")
 }
 
 test fn witness_not_pair_delivered_serve_unit_has_no_base_root_row() -> Bool {
-  !has_environment(file: live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: []), assignment: "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
+  !has_environment(file: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: []), assignment: "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
 }
 
 fn e_pair_cmd() -> String {
-  execstart_of(file: live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []))
+  execstart_of(file: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []))
 }
 
 test fn witness_pair_delivered_serve_unit_starts_through_the_interpreter() -> Bool {
-  string_contains(s: e_pair_cmd(), pattern: "/bin/sh -c '")
+  std.algebra.string_contains(s: e_pair_cmd(), pattern: "/bin/sh -c '")
 }
 
 test fn witness_pair_delivered_serve_unit_runs_the_admission_leg() -> Bool {
-  string_contains(s: e_pair_cmd(), pattern: "release_pair_launch_admit_cli")
+  std.algebra.string_contains(s: e_pair_cmd(), pattern: "release_pair_launch_admit_cli")
 }
 
 test fn witness_pair_delivered_serve_unit_carries_the_frame_header() -> Bool {
-  string_contains(s: e_pair_cmd(), pattern: pair_launch_plan_frame_header as String)
+  std.algebra.string_contains(s: e_pair_cmd(), pattern: gunbc.live_deploy.release_pair_activation.pair_launch_plan_frame_header as String)
 }
 
 test fn witness_pair_delivered_unit_bytes_carry_the_escaped_private_handoff() -> Bool {
   let cmd = e_pair_cmd()
-  string_contains(s: cmd, pattern: "gunbc_pair_launch_bin=\"$$0\"")
-    && string_contains(s: cmd, pattern: "gunbc_pair_launch_dir=$$(mktemp -d \"/srv/gunbc-pairtest/serving/pair-launch-plan.private.XXXXXX\")")
-    && string_contains(s: cmd, pattern: "gunbc_pair_launch_tmp=\"$$gunbc_pair_launch_dir/plan\"")
-    && string_contains(s: cmd, pattern: "GUNBC_PAIR_LAUNCH_PRIVATE_PLAN_PATH=\"$$gunbc_pair_launch_tmp\"")
-    && string_contains(s: cmd, pattern: "exec \"$$@\"")
-    && !string_contains(s: replace(s: cmd, from: "$$", to: "@@"), pattern: "$gunbc_pair_launch")
+  std.algebra.string_contains(s: cmd, pattern: "gunbc_pair_launch_bin=\"$$0\"")
+    && std.algebra.string_contains(s: cmd, pattern: "gunbc_pair_launch_dir=$$(mktemp -d \"/srv/gunbc-pairtest/serving/pair-launch-plan.private.XXXXXX\")")
+    && std.algebra.string_contains(s: cmd, pattern: "gunbc_pair_launch_tmp=\"$$gunbc_pair_launch_dir/plan\"")
+    && std.algebra.string_contains(s: cmd, pattern: "GUNBC_PAIR_LAUNCH_PRIVATE_PLAN_PATH=\"$$gunbc_pair_launch_tmp\"")
+    && std.algebra.string_contains(s: cmd, pattern: "exec \"$$@\"")
+    && !std.algebra.string_contains(s: std.host_text.replace(s: cmd, from: "$$", to: "@@"), pattern: "$gunbc_pair_launch")
 }
 
 test fn witness_pair_delivered_serve_unit_carries_the_mode_base_root_row() -> Bool {
-  has_environment(file: live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []), assignment: "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
+  has_environment(file: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []), assignment: "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
 }
 
-fn e_stage_unit(path: String, file: SystemdUnitFile) -> Bool {
-  let w = Filesystem.Write(path: path, content: concat(serialize_systemd_unit_file(file: file), "\n"))
+fn e_stage_unit(path: String, file: extdeps.systemd.unit_file.SystemdUnitFile) -> Bool {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: concat(extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file), "\n"))
   w.success
 }
 
-fn e_uncataloged(name: String) -> ProgramIdentity =
-  uncataloged_program(invocation: name as NonEmptyStr)
+fn e_uncataloged(name: String) -> extdeps.exec.program.ProgramIdentity =
+  extdeps.exec.program.uncataloged_program(invocation: name as std.types.NonEmptyStr)
 
 fn e_mkdir_scratch() -> Bool {
-  match run_shell_command_capture(
-    command: argv_command(
+  match gunbc.command_runner.run_shell_command_capture(
+    command: extdeps.exec.command.argv_command(
       program: e_uncataloged(name: "mkdir"),
       arguments: ["-p", "/tmp/gunbc-a2-cli"],
     ),
-    transport: LocalExec,
+    transport: extdeps.exec.command.LocalExec,
   ) {
-    ProcessRefused { exit_code: _, stderr: _ } => false
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
     _ => true
   }
 }
 
 test fn witness_emitted_units_stage_for_systemd_analyze() -> Bool {
   e_mkdir_scratch()
-    && e_stage_unit(path: "/tmp/gunbc-a2-cli/unit-pair-delivered.service", file: live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []))
-    && e_stage_unit(path: "/tmp/gunbc-a2-cli/unit-current-mode.service", file: live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: []))
-    && Filesystem.Read(path: "/tmp/gunbc-a2-cli/unit-pair-delivered.service").success
-    && Filesystem.Read(path: "/tmp/gunbc-a2-cli/unit-current-mode.service").success
+    && e_stage_unit(path: "/tmp/gunbc-a2-cli/unit-pair-delivered.service", file: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []))
+    && e_stage_unit(path: "/tmp/gunbc-a2-cli/unit-current-mode.service", file: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: []))
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: "/tmp/gunbc-a2-cli/unit-pair-delivered.service").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: "/tmp/gunbc-a2-cli/unit-current-mode.service").success
 }
 
 test fn witness_pair_delivered_door_keeps_the_standing_start() -> Bool {
-  let file = live_deploy_tailnet_door_serve_unit_file(
+  let file = gunbc.live_deploy.emit.live_deploy_tailnet_door_serve_unit_file(
     spec: e_pair_spec(), revision: e_rev(), oidc_env: [], socket: "/run/gunbc-door.sock",
   )
-  !string_contains(s: execstart_of(file: file), pattern: "sh -c")
-    && !string_contains(s: execstart_of(file: file), pattern: "pair-launch")
+  !std.algebra.string_contains(s: execstart_of(file: file), pattern: "sh -c")
+    && !std.algebra.string_contains(s: execstart_of(file: file), pattern: "pair-launch")
+}
+
+fn count_environment_named(file: extdeps.systemd.unit_file.SystemdUnitFile, name: String) -> Int {
+  std.algebra.fold_list(
+    xs: e_directives(file: file),
+    empty: 0,
+    cons: fn(acc, d) {
+      match d {
+        extdeps.systemd.unit_file.Environment { assignment: a } =>
+          if (a as String) == name || std.host_text.starts_with(text: a as String, prefix: join([name, "=", ""], "")) { acc + 1 } else { acc }
+        _ => acc
+      }
+    },
+  )
+}
+
+test fn witness_emitted_launcher_unit_carries_the_admission_environment_pair() -> Bool {
+  let launcher_file = gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: [])
+  let ingress_file = gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: [])
+  has_environment(file: launcher_file, assignment: "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
+    && has_environment(file: launcher_file, assignment: join(["GUNBC_PAIR_DELIVER_SERVE_BINARY=", gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: e_pair_spec().service.serve_binary)], ""))
+    && count_environment_named(file: launcher_file, name: "GUNBC_PAIR_LAUNCH_BASE_ROOT") == 1
+    && count_environment_named(file: launcher_file, name: "GUNBC_PAIR_DELIVER_SERVE_BINARY") == 1
+    && count_environment_named(file: ingress_file, name: "GUNBC_PAIR_DELIVER_SERVE_BINARY") == 0
 }
