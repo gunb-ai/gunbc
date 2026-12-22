@@ -2,11 +2,18 @@ module v1.compiler.infer_demand_key
 
 import v1.std.core {
   Node,
-  ExprCall,
-  CallSemantics, ResolvedDirectCallSemantics,
+  ExprCall, ExprVar, ExprFieldAccess, ExprLiteral, ExprBlock, ExprLet, ExprIf, ExprMatch, ExprLambda, ExprForEach, ExprBinOp,
+  VarBindingKind, LocalValueBinding, MatchBoundBinding,
+  CallSemantics, ResolvedDirectCallSemantics, ResolvedCallFormal,
   CallTargetIdentity, SourceDeclarationCall,
-  DeclaredCallableIdentity, callable_identity, call_semantics_target
+  DeclaredCallableIdentity, callable_identity, call_semantics_target,
+  NewlineIndex, authored_name_at, source_text_at,
+  let_value, let_body, let_binding_name_at, if_condition, if_then_branch, if_else_branch,
+  match_scrutinee, match_arm_nodes, lambda_body, foreach_collection, foreach_body, field_access_base,
+  binop_left, binop_right
 }
+
+import std.syntax { And, Or, NullCoalesce }
 
 import v1.compiler.infer_items { TypedModule }
 
@@ -52,6 +59,216 @@ fn demand_key_rows_of_module(m: TypedModule) -> List<DemandKeyRow> {
   m.items |> flat_map(item =>
     match item.body {
       Present { value: body } => demand_key_rows_of(texpr: body)
+      Absent => []
+    }
+  )
+}
+
+type AuthoredDuplicateCall {
+  first: Node
+  again: Node
+  target: CallTargetIdentity
+  key: String
+}
+
+type DuplicateRegion {
+  seen: Map<String, Node>
+  generations: Map<String, Int>
+  found: List<AuthoredDuplicateCall>
+}
+
+fn duplicate_region_empty() -> DuplicateRegion {
+  DuplicateRegion { seen: empty_map(), generations: empty_map(), found: [] }
+}
+
+fn duplicate_name_generation(region: DuplicateRegion, name: String) -> Int {
+  match map_get(region.generations, name) {
+    Present { value: g } => g
+    Absent => 0
+  }
+}
+
+fn duplicate_rebind(region: DuplicateRegion, name: String) -> DuplicateRegion {
+  DuplicateRegion {
+    seen: region.seen,
+    generations: map_insert(region.generations, name, duplicate_name_generation(region: region, name: name) + 1),
+    found: region.found
+  }
+}
+
+fn duplicate_binding_is_local(bk: VarBindingKind?) -> Bool {
+  match bk {
+    Present { value: kind } =>
+      match kind {
+        LocalValueBinding => true
+        MatchBoundBinding => true
+        _ => false
+      }
+    Absent => false
+  }
+}
+
+fn duplicate_argument_key(arg: Node, region: DuplicateRegion, source_indices: Map<String, NewlineIndex>) -> String? {
+  match arg.expr_data {
+    ExprVar { binding_kind: bk } =>
+      if duplicate_binding_is_local(bk: bk) {
+        let name = authored_name_at(source_indices: source_indices, node: arg)
+        Present { value: concat("v", demand_key_segment(s: name), to_string(duplicate_name_generation(region: region, name: name))) }
+      } else {
+        none
+      }
+    ExprFieldAccess { summary: _ } =>
+      match duplicate_argument_key(arg: field_access_base(texpr: arg), region: region, source_indices: source_indices) {
+        Present { value: base } => Present { value: concat("f", base, demand_key_segment(s: authored_name_at(source_indices: source_indices, node: arg))) }
+        Absent => none
+      }
+    ExprLiteral { value: _ } =>
+      match map_get(source_indices, arg.span.file) {
+        Present { value: index } => Present { value: concat("l", demand_key_segment(s: source_text_at(index: index, span: arg.span))) }
+        Absent => none
+      }
+    _ => none
+  }
+}
+
+fn duplicate_formal_key(formal: ResolvedCallFormal, args: List<Node>, region: DuplicateRegion, source_indices: Map<String, NewlineIndex>) -> String? {
+  match formal.matched_argument_index {
+    Absent => Present { value: concat("d", demand_key_segment(s: formal.formal.parameter_identity)) }
+    Present { value: i } =>
+      match args |> skip(i) |> first {
+        Absent => none
+        Present { value: arg } =>
+          match duplicate_argument_key(arg: arg, region: region, source_indices: source_indices) {
+            Present { value: k } => Present { value: concat(demand_key_segment(s: formal.formal.parameter_identity), k) }
+            Absent => none
+          }
+      }
+  }
+}
+
+type DuplicateKeyParts {
+  parts: List<String>
+  keyed: Bool
+  matched: Int
+}
+
+fn duplicate_key_parts(plan: List<ResolvedCallFormal>, args: List<Node>, region: DuplicateRegion, source_indices: Map<String, NewlineIndex>) -> DuplicateKeyParts {
+  plan |> fold(init: DuplicateKeyParts { parts: [], keyed: true, matched: 0 }, f: (acc, formal) =>
+    match duplicate_formal_key(formal: formal, args: args, region: region, source_indices: source_indices) {
+      Present { value: k } => DuplicateKeyParts { parts: concat(acc.parts, [k]), keyed: acc.keyed, matched: acc.matched + duplicate_formal_matched(formal: formal) }
+      Absent => DuplicateKeyParts { parts: acc.parts, keyed: false, matched: acc.matched }
+    })
+}
+
+fn duplicate_formal_matched(formal: ResolvedCallFormal) -> Int {
+  match formal.matched_argument_index {
+    Present { value: _ } => 1
+    Absent => 0
+  }
+}
+
+fn duplicate_call_key(call: Node, region: DuplicateRegion, source_indices: Map<String, NewlineIndex>) -> String? {
+  match call.expr_data {
+    ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match cs {
+        Present { value: ResolvedDirectCallSemantics { target: target, application_plan: plan } } =>
+          match target {
+            SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+              let keyed = duplicate_key_parts(plan: plan, args: call.children, region: region, source_indices: source_indices)
+              if keyed.keyed && keyed.matched == (call.children |> count) {
+                Present { value: concat("c", demand_key_segment(s: owner), demand_key_segment(s: decl), "(", join(keyed.parts, separator: ""), ")") }
+              } else {
+                none
+              }
+            _ => none
+          }
+        _ => none
+      }
+    _ => none
+  }
+}
+
+fn duplicate_note_call(call: Node, region: DuplicateRegion, source_indices: Map<String, NewlineIndex>) -> DuplicateRegion {
+  match duplicate_call_key(call: call, region: region, source_indices: source_indices) {
+    Absent => region
+    Present { value: key } =>
+      match map_get(region.seen, key) {
+        Present { value: first } =>
+          DuplicateRegion {
+            seen: region.seen,
+            generations: region.generations,
+            found: concat(region.found, [AuthoredDuplicateCall { first: first, again: call, target: call_semantics_target(cs: duplicate_call_semantics(call: call)), key: key }])
+          }
+        Absent => DuplicateRegion { seen: map_insert(region.seen, key, call), generations: region.generations, found: region.found }
+      }
+  }
+}
+
+fn duplicate_call_semantics(call: Node) -> CallSemantics? {
+  match call.expr_data {
+    ExprCall { call_semantics: cs, descent_evidence: _ } => cs
+    _ => none
+  }
+}
+
+fn duplicate_branch(node: Node, region: DuplicateRegion, source_indices: Map<String, NewlineIndex>) -> DuplicateRegion {
+  let inner = duplicate_walk(node: node, region: region, source_indices: source_indices)
+  DuplicateRegion { seen: region.seen, generations: inner.generations, found: inner.found }
+}
+
+fn duplicate_fresh(node: Node, region: DuplicateRegion, source_indices: Map<String, NewlineIndex>) -> DuplicateRegion {
+  let inner = duplicate_walk(node: node, region: DuplicateRegion { seen: empty_map(), generations: region.generations, found: region.found }, source_indices: source_indices)
+  DuplicateRegion { seen: region.seen, generations: inner.generations, found: inner.found }
+}
+
+fn duplicate_walk_all(nodes: List<Node>, region: DuplicateRegion, source_indices: Map<String, NewlineIndex>) -> DuplicateRegion {
+  nodes |> fold(init: region, f: (acc, n) => duplicate_walk(node: n, region: acc, source_indices: source_indices))
+}
+
+fn duplicate_walk_let(node: Node, region: DuplicateRegion, source_indices: Map<String, NewlineIndex>) -> DuplicateRegion {
+  let valued = duplicate_walk(node: let_value(texpr: node), region: region, source_indices: source_indices)
+  let bound = duplicate_rebind(region: valued, name: let_binding_name_at(texpr: node, source_indices: source_indices))
+  match let_body(texpr: node) {
+    Present { value: body } => duplicate_walk(node: body, region: bound, source_indices: source_indices)
+    Absent => bound
+  }
+}
+
+fn duplicate_walk(node: Node, region: DuplicateRegion, source_indices: Map<String, NewlineIndex>) -> DuplicateRegion {
+  match node.expr_data {
+    ExprBlock => duplicate_walk_all(nodes: node.children, region: region, source_indices: source_indices)
+    ExprLet => duplicate_walk_let(node: node, region: region, source_indices: source_indices)
+    ExprIf =>
+      let conditioned = duplicate_walk(node: if_condition(texpr: node), region: region, source_indices: source_indices)
+      let thened = duplicate_branch(node: if_then_branch(texpr: node), region: conditioned, source_indices: source_indices)
+      match if_else_branch(texpr: node) {
+        Present { value: e } => duplicate_branch(node: e, region: thened, source_indices: source_indices)
+        Absent => thened
+      }
+    ExprMatch =>
+      let scrutinized = duplicate_walk(node: match_scrutinee(texpr: node), region: region, source_indices: source_indices)
+      match_arm_nodes(texpr: node) |> fold(init: scrutinized, f: (acc, arm) =>
+        arm.children |> fold(init: acc, f: (inner, part) => duplicate_fresh(node: part, region: inner, source_indices: source_indices)))
+    ExprLambda => duplicate_fresh(node: lambda_body(texpr: node), region: region, source_indices: source_indices)
+    ExprForEach =>
+      let collected = duplicate_walk(node: foreach_collection(texpr: node), region: region, source_indices: source_indices)
+      duplicate_fresh(node: foreach_body(texpr: node), region: collected, source_indices: source_indices)
+    ExprBinOp { op: And, algebra_field: _, operand: _ } =>
+      duplicate_branch(node: binop_right(texpr: node), region: duplicate_walk(node: binop_left(texpr: node), region: region, source_indices: source_indices), source_indices: source_indices)
+    ExprBinOp { op: Or, algebra_field: _, operand: _ } =>
+      duplicate_branch(node: binop_right(texpr: node), region: duplicate_walk(node: binop_left(texpr: node), region: region, source_indices: source_indices), source_indices: source_indices)
+    ExprBinOp { op: NullCoalesce, algebra_field: _, operand: _ } =>
+      duplicate_branch(node: binop_right(texpr: node), region: duplicate_walk(node: binop_left(texpr: node), region: region, source_indices: source_indices), source_indices: source_indices)
+    ExprCall { call_semantics: _, descent_evidence: _ } =>
+      duplicate_note_call(call: node, region: duplicate_walk_all(nodes: node.children, region: region, source_indices: source_indices), source_indices: source_indices)
+    _ => duplicate_walk_all(nodes: node.children, region: region, source_indices: source_indices)
+  }
+}
+
+fn authored_duplicate_calls_of_module(m: TypedModule, source_indices: Map<String, NewlineIndex>) -> List<AuthoredDuplicateCall> {
+  m.items |> flat_map(item =>
+    match item.body {
+      Present { value: body } => duplicate_walk(node: body, region: duplicate_region_empty(), source_indices: source_indices).found
       Absent => []
     }
   )

@@ -33,6 +33,7 @@ import gunbc.target_binding {
   SelfHostBehavioralEquivalenceProducer,
   SelfHostFrontierProducer,
   CardinalityRealizationProducer,
+  AuthoredDuplicationAuditProducer,
 }
 import gunbc.invocation_termination {
   InvocationTermination,
@@ -593,6 +594,18 @@ fn cardinality_realization_binding() -> TargetBinding {
   TargetBinding { target: cardinality_realization_label() producer: CardinalityRealizationProducer {} }
 }
 
+fn authored_duplication_audit_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "authored-duplication-audit" } }
+}
+
+fn authored_duplication_audit_binding() -> TargetBinding {
+  TargetBinding { target: authored_duplication_audit_label() producer: AuthoredDuplicationAuditProducer {} }
+}
+
+fn authored_duplication_audit_source_roots() -> List<String> {
+  ["dag", "src/v2", "src/v1"]
+}
+
 fn credential_acquisition_systemd_rows_label() -> Label {
   Label { package: instruments_package() target: TargetName { name: "credential-acquisition-systemd-rows" } }
 }
@@ -967,6 +980,7 @@ fn instrument_source_roots_rows() -> List<InstrumentSourceRootsRow> {
     InstrumentSourceRootsRow { name: "self_host" roots: self_host_source_roots() }
     InstrumentSourceRootsRow { name: "v2_native_cli" roots: v2_native_cli_source_roots() }
     InstrumentSourceRootsRow { name: "emitted_crate_workspace" roots: emitted_crate_workspace_source_roots() }
+    InstrumentSourceRootsRow { name: "authored_duplication_audit" roots: authored_duplication_audit_source_roots() }
   ]
 }
 
@@ -981,6 +995,7 @@ fn instrument_bindings() -> List<TargetBinding> {
     typed_graph_exclusive_bytes_binding(),
     self_host_behavioral_equivalence_binding(), self_host_frontier_binding(),
     cardinality_realization_binding(),
+    authored_duplication_audit_binding(),
     credential_acquisition_systemd_rows_binding(),
     known_red_derivation_binding(), append_chain_ladder_binding(), last_use_move_binding(), exit_return_ownership_binding(), cons_tail_recursion_binding(), pattern_binder_capture_binding(), member_home_cost_binding(), roster_import_sweep_controls_binding(), roster_import_sweep_real_route_binding(), roster_rehome_controls_binding(), compute_run_unit_cold_binding(), compute_run_unit_sccache_probe_binding(), compute_run_unit_cold_same_path_binding(), compute_wrong_capture_binding(), derived_equality_routes_binding(), constructor_tag_demand_binding(), roster_kind_index_key_realization_binding(),
     compute_dependency_wrong_capture_binding(),

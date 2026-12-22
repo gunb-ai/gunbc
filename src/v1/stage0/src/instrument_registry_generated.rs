@@ -50,6 +50,8 @@ pub enum TargetProducer {
         entry: &'static str,
         function: &'static str,
     },
+    /// `gunbc.target_binding` `AuthoredDuplicationAuditProducer`: the whole-repository replay of the authored-duplication check, reporting without refusing.
+    AuthoredDuplicationAudit,
 }
 
 // THE CLAIM ROUTE'S LINE VOCABULARY, rendered from gunbc.target_invocation. The host WRITES
@@ -143,6 +145,13 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
                 target: "cardinality-realization".to_string(),
             },
             TargetProducer::CardinalityRealization,
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "authored-duplication-audit".to_string(),
+            },
+            TargetProducer::AuthoredDuplicationAudit,
         ),
         (
             Label {
@@ -752,4 +761,8 @@ pub fn v2_native_cli_source_roots() -> Vec<String> {
 
 pub fn emitted_crate_workspace_source_roots() -> Vec<String> {
     vec!["dag".to_string(), "src/v2".to_string()]
+}
+
+pub fn authored_duplication_audit_source_roots() -> Vec<String> {
+    vec!["dag".to_string(), "src/v2".to_string(), "src/v1".to_string()]
 }

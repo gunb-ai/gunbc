@@ -6837,6 +6837,60 @@ fn demand_share_reach(
     verdict
 }
 
+/// ONE INSTANCE THE AUTHORED-DUPLICATION CHECK FOUND (`v1.compiler.infer_demand_key`
+/// `authored_duplicate_calls_of_module`): two direct applications of one declaration on equal keys in
+/// one region. `impure` is the purity walk's verdict on the callee's reach, the same walk that admits
+/// a demand share: `None` is proven pure, so the second call is provably redundant; `Some` names the
+/// first operation whose purity has no evidence, so the instance is undecided, not refused.
+pub struct AuthoredDuplicationFinding {
+    pub callee: String,
+    pub first: String,
+    pub again: String,
+    pub impure: Option<Rc<str>>,
+}
+
+fn authored_duplication_site(ctx: &InterpContext, span: &crate::std_types::SourceSpan) -> String {
+    let file: String = span.file.to_string();
+    match ctx.source_indices.get(&file) {
+        Some(index) => {
+            let at = crate::v1_std_core::byte_to_line_col(index.clone(), span.start);
+            format!("{file}:{}", at.line)
+        }
+        None => format!("{file}@{}", span.start),
+    }
+}
+
+/// Every instance in every typed module the context holds, each with its purity verdict. The
+/// detector and the walk are the existing ones; this only joins them.
+pub fn authored_duplication_findings(ctx: &InterpContext) -> Vec<AuthoredDuplicationFinding> {
+    let pure_operations = demand_share_pure_operations();
+    let mut memo: std::collections::HashMap<Rc<str>, Option<Rc<str>>> = Default::default();
+    let mut found = Vec::new();
+    for module in ctx.modules.iter() {
+        let rows = crate::v1_compiler_infer_demand_key::authored_duplicate_calls_of_module(
+            module.clone(),
+            ctx.source_indices.clone(),
+        );
+        for row in rows.iter() {
+            let callee = match row.target.as_ref() {
+                crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
+                    owner_module_path,
+                    decl_name,
+                } => format!("{owner_module_path}.{decl_name}"),
+                _ => continue,
+            };
+            let impure = demand_share_reach(ctx, &callee, &pure_operations, &mut memo);
+            found.push(AuthoredDuplicationFinding {
+                first: authored_duplication_site(ctx, &row.first.span),
+                again: authored_duplication_site(ctx, &row.again.span),
+                callee,
+                impure,
+            });
+        }
+    }
+    found
+}
+
 /// Whether a data declaration's value may outlive the entry evaluation that produced it: every
 /// operation its body reaches, through the data it reads, is known pure.
 fn data_value_reach_is_pure(ctx: &InterpContext, data: &Rc<Node>, body: &Node) -> bool {

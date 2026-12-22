@@ -429,6 +429,7 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             &crate::gunbc_stage0_stage0_cargo_manifest::stage0_package_root(),
         ),
         TargetProducer::CardinalityRealization => run_cardinality_realization(),
+        TargetProducer::AuthoredDuplicationAudit => run_authored_duplication_audit(),
         TargetProducer::SelfHostBehavioralEquivalence => run_cli_wire_census(
             "self-host-behavioral-equivalence",
             "dag/gunbc/instruments/self_host_behavioral_equivalence_take.dag",
@@ -818,6 +819,65 @@ fn native_claim_child_deadline_from_binding(
         other => Err(ungrounded(format!(
             "native_claim_child_deadline_count expected a positive Int, got {other:?}"
         ))),
+    }
+}
+
+/// THE AUTHORED-DUPLICATION AUDIT (`gunbc.authored_duplication_audit_seed_growth`). One whole-tree
+/// resolve over `gunbc.instrument_targets` `authored_duplication_audit_source_roots`, then the
+/// interpreter's join of the detector and the purity walk (`authored_duplication_findings`). It
+/// reports and refuses nothing (gunbc.design_ruling
+/// dag_workflow_duplicate_and_unused_work_is_a_compile_error_2026_12_20 item 6): every instance is
+/// printed, a proven one as PROVEN and one whose callee's purity has no evidence as UNDECIDED with the
+/// walk's reason. The observation holds when the tree was read.
+fn run_authored_duplication_audit() -> InvocationOutcome {
+    const LABEL: &str = "authored-duplication-audit";
+    if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
+        return InvocationOutcome {
+            termination: Termination::Refused,
+            message: format!("{LABEL}: refused: could not anchor at the workspace root: {e}"),
+        };
+    }
+    let roots = crate::instrument_registry_generated::authored_duplication_audit_source_roots();
+    let excludes = cli_run::floor_prepared_subject_exclusions();
+    let tree = match cli_run::whole_tree_resolved_ctx(
+        &roots,
+        &excludes,
+        crate::v1_interpreter::ExecutionMode::Hermetic,
+    ) {
+        Ok(tree) => tree,
+        Err(e) => {
+            return InvocationOutcome {
+                termination: Termination::SubjectUnreached,
+                message: format!("{LABEL}: subject unreached: {e}"),
+            }
+        }
+    };
+    let findings = crate::v1_interpreter::authored_duplication_findings(&tree.ctx);
+    let proven = findings.iter().filter(|f| f.impure.is_none()).count();
+    let mut message = format!(
+        "{LABEL}: roots={} modules_resolved={} modules_excluded={} instances={} proven={} undecided={}",
+        roots.join(","),
+        tree.modules_resolved,
+        tree.modules_excluded,
+        findings.len(),
+        proven,
+        findings.len() - proven,
+    );
+    for f in findings.iter() {
+        match &f.impure {
+            None => message.push_str(&format!(
+                "\n{LABEL}: PROVEN {} at {} already at {}",
+                f.callee, f.again, f.first
+            )),
+            Some(reason) => message.push_str(&format!(
+                "\n{LABEL}: UNDECIDED {} at {} already at {}: {reason}",
+                f.callee, f.again, f.first
+            )),
+        }
+    }
+    InvocationOutcome {
+        termination: Termination::ObservationHeld,
+        message,
     }
 }
 
