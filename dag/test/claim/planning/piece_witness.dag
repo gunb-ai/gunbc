@@ -139,6 +139,27 @@ test fn seed_caches_are_not_deleted_before_their_reuse_has_a_home() -> Bool {
   set_contains(needed, native_artifact_reuse_through_request_key.id) && set_contains(needed, v1_interpreter_delete.id)
 }
 
+test fn seed_routes_are_not_deleted_before_their_reuse_has_a_home() -> Bool {
+  let without = without_need(given: plan, piece: seed_host_routes_deleted, need: native_artifact_reuse_through_request_key)
+  set_contains(reached_from(index: plan_index(given: plan), piece: seed_host_routes_deleted.id), native_artifact_reuse_through_request_key.id)
+    && !set_contains(reached_from(index: plan_index(given: without), piece: seed_host_routes_deleted.id), native_artifact_reuse_through_request_key.id)
+}
+
+fn owes_a_module_of_its_own(given: Plan, piece: Piece) -> Bool {
+  any(piece.checks, check => match check {
+    Tests { route: _, subject: TestsOwed { module_path } } => all(given.pieces, p =>
+      (p.id as String) == (piece.id as String) || !any(p.checks, other => match other {
+        Tests { route: _, subject: TestsOwed { module_path: shared } } => (shared as String) == (module_path as String)
+        _ => false
+      }))
+    _ => false
+  })
+}
+
+test fn each_deletion_end_owes_a_test_no_other_piece_owes() -> Bool {
+  all(seed_deletion_ends(), p => owes_a_module_of_its_own(given: plan, piece: p))
+}
+
 test fn the_interpreter_is_not_deleted_before_the_native_route_runs_tests_and_serves() -> Bool {
   let without = without_need(given: plan, piece: v1_interpreter_delete, need: native_gunbc_runs_tests_and_serves)
   set_contains(reached_from(index: plan_index(given: plan), piece: v1_interpreter_delete.id), native_gunbc_runs_tests_and_serves.id)

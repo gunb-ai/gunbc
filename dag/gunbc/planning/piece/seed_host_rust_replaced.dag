@@ -1,6 +1,6 @@
 module gunbc.planning.piece.seed_host_rust_replaced
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.cgroup_reads_one_rule { cgroup_reads_one_rule }
 import gunbc.planning.piece.citation_debt_rosters_are_one { citation_debt_rosters_are_one }
 import gunbc.planning.piece.compile_fixture_decoders_from_dag { compile_fixture_decoders_from_dag }
@@ -15,7 +15,6 @@ import gunbc.planning.piece.seed_emission_dead_code_deleted { seed_emission_dead
 import gunbc.planning.piece.seed_host_dead_code_deleted { seed_host_dead_code_deleted }
 import gunbc.planning.piece.seed_loading_dead_code_deleted { seed_loading_dead_code_deleted }
 import gunbc.planning.piece.seed_main_carries_no_hand_body { seed_main_carries_no_hand_body }
-import gunbc.planning.piece.seed_rust_frontier_matches_the_live_files { seed_rust_frontier_live_witness_module }
 import gunbc.planning.piece.seed_scaffolds_with_a_model_deleted { seed_scaffolds_with_a_model_deleted }
 import gunbc.planning.piece.target_invocation_rules_run_from_dag { target_invocation_rules_run_from_dag }
 import gunbc.planning.piece.seed_loader_and_caches_deleted { seed_loader_and_caches_deleted }
@@ -23,13 +22,15 @@ import gunbc.planning.piece.seed_cargo_tests_end_with_their_subject { seed_cargo
 import gunbc.planning.piece.seed_witness_binaries_deleted { seed_witness_binaries_deleted }
 import gunbc.planning.piece.seed_host_routes_deleted { seed_host_routes_deleted }
 
+data seed_host_rust_absent_witness_module: NewModule = new_module(path: "test.claim.seed_host_rust_absent_witness")
+
 data seed_host_rust_replaced: Piece = Piece {
   id: pid(s: "seed-host-rust-replaced"),
   identity: minted(s: "rn_Z1ARC9SPO3WDAV0IPQWQ1ZWI10"),
   owner: SelfHostOwner,
   name: "Every seed Rust file outside the interpreter is deleted or generated",
-  produces: [],
+  produces: [creates(module_path: seed_host_rust_absent_witness_module)],
   delivers: [],
   needs: [seed_host_routes_deleted.id, seed_loader_and_caches_deleted.id, seed_cargo_tests_end_with_their_subject.id, seed_witness_binaries_deleted.id, seed_claim_lane_dead_code_deleted.id, seed_cli_run_dead_code_deleted.id, seed_emission_dead_code_deleted.id, seed_loading_dead_code_deleted.id, seed_host_dead_code_deleted.id, target_invocation_rules_run_from_dag.id, governed_source_roots_one_projection.id, citation_debt_rosters_are_one.id, emitted_rust_paths_one_rule.id, compile_fixture_decoders_from_dag.id, cgroup_reads_one_rule.id, memory_admission_from_dag.id, output_policy_reaches_output.id, seed_scaffolds_with_a_model_deleted.id, seed_main_carries_no_hand_body.id, host_seams_realized_or_refused_at_emission.id],
-  checks: [owed_tests(module_path: seed_rust_frontier_live_witness_module)],
+  checks: [owed_tests(module_path: seed_host_rust_absent_witness_module)],
 }
