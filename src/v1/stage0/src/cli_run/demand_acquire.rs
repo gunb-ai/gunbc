@@ -4126,6 +4126,54 @@ mod tests {
         );
         let _ = fs::remove_dir_all(&base);
     }
+
+    /// The keyed lookup and the discovery walk answer the same question about the same module: a
+    /// directory link out of a custom root carries its sources out of the root for both of them.
+    #[test]
+    fn a_module_carried_out_of_a_custom_root_by_a_directory_link_is_neither_keyed_nor_selected() {
+        let corpus = fixture_dir();
+        let escaped = fixture_dir();
+        let module = format!("test.pfdirlink_{}.entry", std::process::id());
+        fs::write(
+            escaped.join(format!("{module}.dag")),
+            format!("module {module}\n\nfn which() -> Int {{ 1 }}\n"),
+        )
+        .expect("a source outside the custom root");
+        fs::create_dir_all(corpus.join("test")).expect("the tree above the link");
+        std::os::unix::fs::symlink(&escaped, corpus.join("test").join("claim"))
+            .expect("the subdirectory is a link out of the root");
+        let custom = corpus.to_string_lossy().into_owned();
+        let census =
+            super::custom_root_module_census_under(&[custom.clone()], CustomRootDuplicate::Refuse)
+                .expect("the census over a root with a linked subdirectory");
+        assert!(
+            census.contains_key(&module),
+            "the walk reaches the source through the linked directory, so the admission is what decides it"
+        );
+        let keyed = super::read_layout_module(
+            &[custom.clone()],
+            &census,
+            &module,
+            CustomRootDuplicate::Refuse,
+        )
+        .expect("the keyed lookup over a linked directory is not an error");
+        assert!(
+            keyed.is_none(),
+            "the keyed lookup must refuse a module whose directory resolves outside the root that names it"
+        );
+        let selected = super::DemandAcquisition::for_entry(&[custom], CustomRootDuplicate::Refuse)
+            .expect("an entry acquisition over the custom root")
+            .select(&[], &|candidate: &str| candidate == module)
+            .expect("discovery over the same root");
+        assert!(
+            selected.iter().all(|(name, _)| name != &module),
+            "discovery must refuse what the keyed lookup refused, got {:?}",
+            selected
+                .iter()
+                .map(|(name, source)| (name.clone(), source.path.clone()))
+                .collect::<Vec<_>>()
+        );
+    }
 }
 
 #[cfg(test)]
