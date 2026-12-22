@@ -35,3 +35,18 @@ pub fn seed_test_operand_refusal(operand: String, cause: Rc<TestOperandFoldRefus
         } => crate::gunbc_test_operands::test_operand_set_form_refusal_rendered(operand.clone()),
     }
 }
+
+pub fn seed_host_inputs_are_nonempty_and_distinct() -> bool {
+    ((((seed_rust_module_inputs().len() as i64) > 0) && {
+        let mut __all = true;
+        for name in seed_rust_module_inputs().iter().cloned() {
+            if !(name.clone() != "".to_string()) {
+                __all = false;
+                break;
+            }
+        }
+        __all
+    }) && crate::std_algebra::unique(seed_rust_module_inputs(), |left, right| {
+        (left.clone() == right.clone())
+    }))
+}
