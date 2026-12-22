@@ -4,7 +4,7 @@ import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs, Map }
 import std.algebra { empty_map, map_insert, map_lookup }
 import std.optional { Present, Absent }
 import std.nat { Nat }
-import std.measure { Measure, measure_count }
+import std.measure { Measure, measure_count, Quantity, Scale }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonArray, JsonObject, JsonString, json_kv, json_string, json_int, json_array, json_object }
 import extdeps.languages.json.parse { json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject }
 import product.capacity.event_json { chain_event_wire_text, chain_event_decode, member_nonempty, member_nat, member_string, chain_envelope_read, EnvelopeReadAt, EnvelopeUnreadable }
@@ -128,11 +128,11 @@ fn pool_event_decode(text: String) -> EventDecode<PoolEvent> {
   chain_event_decode(text: text, schema: pool_event_schema, kind_decode: fn(doc, word) { pool_event_kind_decode(doc: doc, word: word) })
 }
 
-fn pool_apply_event<Q, S>(pool: Pool<Q, S>, env: ChainEnvelope<PoolEvent>) -> PoolOutcome<Q, S> {
+fn pool_apply_event<Q: Quantity, S: Scale>(pool: Pool<Q, S>, env: ChainEnvelope<PoolEvent>) -> PoolOutcome<Q, S> {
   pool_apply_payload(pool: pool, payload: env.event.payload, at: env.event.recorded_at, identity: env.id as String as NonEmptyStr)
 }
 
-fn pool_apply_payload<Q, S>(pool: Pool<Q, S>, payload: PoolEvent, at: EpochSecs, identity: NonEmptyStr) -> PoolOutcome<Q, S> {
+fn pool_apply_payload<Q: Quantity, S: Scale>(pool: Pool<Q, S>, payload: PoolEvent, at: EpochSecs, identity: NonEmptyStr) -> PoolOutcome<Q, S> {
   match payload {
     PoolAcquired { reference: r, amount: a, term_seconds: t } => pool_replay_acquire(pool: pool, reference: r, amount: Measure { count: a }, at: at, term_seconds: t)
     PoolSettled { reference: r, actual: a } => pool_settle(pool: pool, reference: r, actual: Measure { count: a }, at: at)
@@ -143,21 +143,21 @@ fn pool_apply_payload<Q, S>(pool: Pool<Q, S>, payload: PoolEvent, at: EpochSecs,
   }
 }
 
-type PoolFold<Q, S>
+type PoolFold<Q: Quantity, S: Scale>
   = PoolFolded { pool: Pool<Q, S>, generation: Nat }
   | PoolFoldRefused { at_event: EventId, wire: String }
 
-type FoldAcc<Q, S> {
+type FoldAcc<Q: Quantity, S: Scale> {
   pool: Pool<Q, S>
   generation: Nat
   refused: PoolFold<Q, S>?
 }
 
-fn pool_fold<Q, S>(root: Pool<Q, S>, oldest_first: List<ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
+fn pool_fold<Q: Quantity, S: Scale>(root: Pool<Q, S>, oldest_first: List<ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
   pool_fold_from(start: root, generation: 0, oldest_first: oldest_first)
 }
 
-fn pool_fold_from<Q, S>(start: Pool<Q, S>, generation: Nat, oldest_first: List<ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
+fn pool_fold_from<Q: Quantity, S: Scale>(start: Pool<Q, S>, generation: Nat, oldest_first: List<ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
   let acc = fold(oldest_first, init: FoldAcc { pool: start, generation: generation, refused: none }, f: (st, env) =>
     match st.refused {
       Present { value: _ } => st
@@ -173,7 +173,7 @@ fn pool_fold_from<Q, S>(start: Pool<Q, S>, generation: Nat, oldest_first: List<C
   }
 }
 
-type SeatRequest<Q, S> {
+type SeatRequest<Q: Quantity, S: Scale> {
   reference: NonEmptyStr
   amount: Measure<Q, S, Nat>
   at: EpochSecs
@@ -186,7 +186,7 @@ type SeatProposal
 
 data pool_full_wire: String = "pool-full"
 
-fn seat_refusal_wire<Q, S>(r: PoolRefusal<Q, S>) -> String {
+fn seat_refusal_wire<Q: Quantity, S: Scale>(r: PoolRefusal<Q, S>) -> String {
   match r {
     LedgerRefusal { refusal: lr } =>
       match lr {
@@ -204,7 +204,7 @@ fn seat_refusal_wire<Q, S>(r: PoolRefusal<Q, S>) -> String {
   }
 }
 
-fn propose_acquire<Q, S>(pool: Pool<Q, S>, generation: Nat, head: HeadExpectation, partition: PartitionId, actor: NonEmptyStr, request: SeatRequest<Q, S>) -> SeatProposal {
+fn propose_acquire<Q: Quantity, S: Scale>(pool: Pool<Q, S>, generation: Nat, head: HeadExpectation, partition: PartitionId, actor: NonEmptyStr, request: SeatRequest<Q, S>) -> SeatProposal {
   match pool_acquire(pool: pool, reference: request.reference, amount: request.amount, at: request.at, term_seconds: request.term_seconds) {
     PoolRefused { refusal: r } => SeatRefused { wire: seat_refusal_wire(r: r) }
     PoolAdvanced { pool: _ } => SeatProposed {
@@ -220,7 +220,7 @@ fn propose_acquire<Q, S>(pool: Pool<Q, S>, generation: Nat, head: HeadExpectatio
   }
 }
 
-fn grant_from_admission<Q, S>(request: SeatRequest<Q, S>, admission: AppendDecision, policy: LeasePolicy) -> LeaseGrant? {
+fn grant_from_admission<Q: Quantity, S: Scale>(request: SeatRequest<Q, S>, admission: AppendDecision, policy: LeasePolicy) -> LeaseGrant? {
   match admission {
     AppendStale { expected: _, observed: _ } => none
     AppendAdmitted { new_head: h, generation: g } =>
@@ -254,7 +254,7 @@ type PoolCheckpoint {
   retired: List<NonEmptyStr>
 }
 
-fn pool_lease_is_retired<Q, S>(lease: PoolLease<Q, S>) -> Bool {
+fn pool_lease_is_retired<Q: Quantity, S: Scale>(lease: PoolLease<Q, S>) -> Bool {
   match lease.encumbrance.state {
     Released { reason: _, released_at: _ } => true
     Held { maximum_liability: _ } => false
@@ -262,7 +262,7 @@ fn pool_lease_is_retired<Q, S>(lease: PoolLease<Q, S>) -> Bool {
   }
 }
 
-fn pool_checkpoint_lease_of<Q, S>(lease: PoolLease<Q, S>) -> PoolCheckpointLease? {
+fn pool_checkpoint_lease_of<Q: Quantity, S: Scale>(lease: PoolLease<Q, S>) -> PoolCheckpointLease? {
   match lease.encumbrance.state {
     Released { reason: _, released_at: _ } => none
     Held { maximum_liability: m } => Present { value: PoolCheckpointLease { reference: lease.encumbrance.reference, acquired_at: lease.acquired_at, expires_at: lease.expires_at, state: CheckpointHeld { maximum_liability: measure_count(m) } } }
@@ -274,7 +274,7 @@ type PoolCheckpointProposal
   = PoolCheckpointProposed { checkpoint: PoolCheckpoint }
   | PoolCheckpointInadmissible { reason: String }
 
-fn pool_checkpoint_of<Q, S>(pool: Pool<Q, S>, compacts: EventId, generation: Nat) -> PoolCheckpointProposal {
+fn pool_checkpoint_of<Q: Quantity, S: Scale>(pool: Pool<Q, S>, compacts: EventId, generation: Nat) -> PoolCheckpointProposal {
   match pool.replenishment {
     LapseAtPeriodEnd { period: _ } => PoolCheckpointInadmissible { reason: "the pool lapses at a period end, and a checkpoint carries leases only, so a re-anchored period would not survive it" }
     NoReplenishment =>
@@ -289,7 +289,7 @@ fn pool_checkpoint_of<Q, S>(pool: Pool<Q, S>, compacts: EventId, generation: Nat
   }
 }
 
-fn pool_lease_of_checkpoint<Q, S>(lease: PoolCheckpointLease) -> PoolLease<Q, S> {
+fn pool_lease_of_checkpoint<Q: Quantity, S: Scale>(lease: PoolCheckpointLease) -> PoolLease<Q, S> {
   PoolLease {
     encumbrance: Encumbrance {
       reference: lease.reference,
@@ -303,7 +303,7 @@ fn pool_lease_of_checkpoint<Q, S>(lease: PoolCheckpointLease) -> PoolLease<Q, S>
   }
 }
 
-fn pool_retired_lease<Q, S>(reference: NonEmptyStr, at: EpochSecs) -> PoolLease<Q, S> {
+fn pool_retired_lease<Q: Quantity, S: Scale>(reference: NonEmptyStr, at: EpochSecs) -> PoolLease<Q, S> {
   PoolLease {
     encumbrance: Encumbrance { reference: reference, state: Released { reason: pool_checkpoint_kind as NonEmptyStr, released_at: to_string(at) } },
     acquired_at: at,
@@ -311,7 +311,7 @@ fn pool_retired_lease<Q, S>(reference: NonEmptyStr, at: EpochSecs) -> PoolLease<
   }
 }
 
-fn pool_fold_over<Q, S>(root: Pool<Q, S>, base: ChainEnvelope<PoolCheckpoint>?, oldest_first: List<ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
+fn pool_fold_over<Q: Quantity, S: Scale>(root: Pool<Q, S>, base: ChainEnvelope<PoolCheckpoint>?, oldest_first: List<ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
   match base {
     Absent => pool_fold(root: root, oldest_first: oldest_first)
     Present { value: b } =>
