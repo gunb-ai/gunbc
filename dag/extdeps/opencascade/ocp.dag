@@ -1,55 +1,51 @@
 module extdeps.opencascade.ocp
 
-import std.types { String, NonEmptyStr, List, Bool }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pypi.org/project/cadquery-ocp/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.opencascade.ocp",
       decl_name: "ocp_distribution_version",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data ocp_distribution_version: NonEmptyStr = "7.9.3.1.1"
+data ocp_distribution_version: std.types.NonEmptyStr = "7.9.3.1.1"
 
 type OcpDistribution
   = OcpWithVtk
   | OcpWithoutVtk
 
-fn ocp_distribution_name(d: OcpDistribution) -> NonEmptyStr {
+fn ocp_distribution_name(d: OcpDistribution) -> std.types.NonEmptyStr {
   match d {
     OcpWithVtk => "cadquery-ocp"
     OcpWithoutVtk => "cadquery-ocp-novtk"
   }
 }
 
-type SharedLibrarySoname sole_constructor { soname: NonEmptyStr }
+type SharedLibrarySoname sole_constructor { soname: std.types.NonEmptyStr }
 
-fn shared_library_soname_text(s: SharedLibrarySoname) -> NonEmptyStr { s.soname }
+fn shared_library_soname_text(s: SharedLibrarySoname) -> std.types.NonEmptyStr { s.soname }
 
 data ocp_requires_libgl: SharedLibrarySoname = SharedLibrarySoname { soname: "libGL.so.1" }
 data ocp_requires_libx11: SharedLibrarySoname = SharedLibrarySoname { soname: "libX11.so.6" }
 
-data ocp_shared_library_requirements: List<SharedLibrarySoname> = [
+data ocp_shared_library_requirements: std.types.List<SharedLibrarySoname> = [
   ocp_requires_libgl,
   ocp_requires_libx11,
 ]
 
-data ocp_wheel_python_abi: NonEmptyStr = "cp311"
-data ocp_wheel_platform_linux_aarch64: NonEmptyStr = "manylinux_2_31_aarch64"
+data ocp_wheel_python_abi: std.types.NonEmptyStr = "cp311"
+data ocp_wheel_platform_linux_aarch64: std.types.NonEmptyStr = "manylinux_2_31_aarch64"
 
-data ocp_ubuntu2404_runtime_packages: List<NonEmptyStr> = ["libgl1", "libx11-6"]
+data ocp_ubuntu2404_runtime_packages: std.types.List<std.types.NonEmptyStr> = ["libgl1", "libx11-6"]

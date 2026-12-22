@@ -1,57 +1,40 @@
 module v2.test.claim.type_application_kind
 
-import v2.compiler.resolve { ResolvedTree }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty, empty_map, map_insert }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.node { node_same_occurrence, Atom, Authored, BinderTypeEdge, Conj, Edge, Node, Positional, StructuralLabel, Symbol, TypeNode, core_edge, NotADeclaration }
-import v2.std.type_binder { ArgumentInhabitsKind, ArgumentLiteralUnjudged, ArgumentOutsideKind, KindInhabitance, TypeApplicationArityMismatch, TypeApplicationConforms, TypeApplicationKindNotInhabited, type_application_conformance, type_binder_set_children }
-import std.types { List, Map }
-import v2.compiler.body_lowering_fold { body_lower_rename_fresh_type_variables }
 
-import v2.std.node { type_binder_conj_conforms }
-import v2.std.type_binder { binder_conj_names }
 
-data tak_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data tak_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^type_application_kind_artifact,
   file_path: "src/v2/pilot/type_application_kind_pilot.dag"
 }
 
-fn tak_assemble(src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: src, fidelity: Lossless },
+fn tak_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
         artifact: tak_artifact,
         compilation_unit: ^type_application_kind_cu,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn tak_accepts<T>(o: Outcome<T>) -> Bool {
+fn tak_accepts<T>(o: v2.std.diagnostic.Outcome<T>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn tak_refuses_with<T>(o: Outcome<T>, reason: Symbol) -> Bool {
+fn tak_refuses_with<T>(o: v2.std.diagnostic.Outcome<T>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
   }
 }
 
@@ -59,17 +42,17 @@ fn tak_prelude() -> String {
   "module p\n\ntype Resolution\n  = Static\n  | Pointer\n\ntype Other\n  = Foreign\n  | Alien\n\ntype Width<bits: Resolution>\n\ntype Plain<t>\n\ntype ZKind\n  = | Zk\n\ntype AKind\n  = | Ak\n\ntype Pair<z: ZKind, a: AKind>\n\n"
 }
 
-fn tak_kind_conforms() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type UsesPointer = Width<Pointer>\n")) }
-fn tak_kind_literal() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type UsesEight = Width<8>\n")) }
-fn tak_kind_foreign_variant() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type UsesForeign = Width<Foreign>\n")) }
-fn tak_kind_kernel_type() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type UsesInt = Width<Int>\n")) }
-fn tak_unkinded() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type UsesPlain = Plain<Foreign>\n")) }
-fn tak_arity_over() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type TooMany = Plain<Foreign, Alien>\n")) }
-fn tak_order_authored() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type InOrder = Pair<Zk, Ak>\n")) }
-fn tak_order_swapped() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type Swapped = Pair<Ak, Zk>\n")) }
-fn tak_arity_nongeneric() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type NotGeneric = Other<Foreign>\n")) }
+fn tak_kind_conforms() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type UsesPointer = Width<Pointer>\n")) }
+fn tak_kind_literal() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type UsesEight = Width<8>\n")) }
+fn tak_kind_foreign_variant() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type UsesForeign = Width<Foreign>\n")) }
+fn tak_kind_kernel_type() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type UsesInt = Width<Int>\n")) }
+fn tak_unkinded() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type UsesPlain = Plain<Foreign>\n")) }
+fn tak_arity_over() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type TooMany = Plain<Foreign, Alien>\n")) }
+fn tak_order_authored() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type InOrder = Pair<Zk, Ak>\n")) }
+fn tak_order_swapped() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type Swapped = Pair<Ak, Zk>\n")) }
+fn tak_arity_nongeneric() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type NotGeneric = Other<Foreign>\n")) }
 
-fn tak_body_reads_kinded_parameter() -> Outcome<ResolvedTree> {
+fn tak_body_reads_kinded_parameter() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tak_assemble(src: concat(tak_prelude(), "fn width_of<bits: Resolution>() -> Resolution {\n  bits\n}\n"))
 }
 
@@ -132,88 +115,88 @@ test fn tak_application_of_a_non_generic_declaration_refuses() -> Bool {
   tak_refuses_with(o: tak_arity_nongeneric(), reason: ^resolve_reason_type_application_arity_mismatch)
 }
 
-fn tak_atom(id: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: id } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn tak_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn tak_binder(name: Symbol, kind: Symbol) -> Edge {
-  Edge {
-    label: Authored { name: name },
-    target: Node { kind: TypeNode { connective: Atom { identity: name } }, children: [core_edge(marker: BinderTypeEdge, target: tak_atom(id: kind))], occurrence_id: OccurrenceSynthetic },
-    declaration: NotADeclaration
+fn tak_binder(name: v2.std.node.Symbol, kind: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.Authored { name: name },
+    target: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [v2.std.node.core_edge(marker: v2.std.node.BinderTypeEdge, target: tak_atom(id: kind))], occurrence_id: std.occurrence_identity.OccurrenceSynthetic },
+    declaration: v2.std.node.NotADeclaration
   }
 }
 
-fn tak_set(binders: List<Edge>) -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: type_binder_set_children(binders: binders, source: tak_atom(id: ^binders)), occurrence_id: OccurrenceSynthetic }
+fn tak_set(binders: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: v2.std.type_binder.type_binder_set_children(binders: binders, source: tak_atom(id: ^binders)), occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn tak_kinded_binders() -> Node {
+fn tak_kinded_binders() -> v2.std.node.Node {
   tak_set(binders: [tak_binder(name: ^bits, kind: ^Resolution)])
 }
 
-fn tak_pair_binders_label_sorted() -> Node {
+fn tak_pair_binders_label_sorted() -> v2.std.node.Node {
   let authored = tak_set(binders: [tak_binder(name: ^z, kind: ^ZKind), tak_binder(name: ^a, kind: ^AKind)])
-  let order_edges = fold(authored.children, init: Empty, f: fn(acc, e) {
+  let order_edges = fold(authored.children, init: std.algebra.Empty, f: fn(acc, e) {
     match e.label {
-      Authored { name: _ } => acc
-      StructuralLabel { label: _ } => concat(acc, [e])
-      Positional => acc
+      v2.std.node.Authored { name: _ } => acc
+      v2.std.node.StructuralLabel { label: _ } => concat(acc, [e])
+      v2.std.node.Positional => acc
     }
   })
-  Node { kind: TypeNode { connective: Conj }, children: concat([tak_binder(name: ^a, kind: ^AKind), tak_binder(name: ^z, kind: ^ZKind)], order_edges), occurrence_id: OccurrenceSynthetic }
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: concat([tak_binder(name: ^a, kind: ^AKind), tak_binder(name: ^z, kind: ^ZKind)], order_edges), occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn tak_pair_judge(argument: Node, kind: Node) -> KindInhabitance {
-  let expected = if node_same_occurrence(a: kind, b: tak_atom(id: ^ZKind)) { tak_atom(id: ^Zk) } else { tak_atom(id: ^Ak) }
-  if node_same_occurrence(a: argument, b: expected) { ArgumentInhabitsKind } else { ArgumentOutsideKind }
+fn tak_pair_judge(argument: v2.std.node.Node, kind: v2.std.node.Node) -> v2.std.type_binder.KindInhabitance {
+  let expected = if v2.std.node.node_same_occurrence(a: kind, b: tak_atom(id: ^ZKind)) { tak_atom(id: ^Zk) } else { tak_atom(id: ^Ak) }
+  if v2.std.node.node_same_occurrence(a: argument, b: expected) { v2.std.type_binder.ArgumentInhabitsKind } else { v2.std.type_binder.ArgumentOutsideKind }
 }
 
 
 test fn tak_unjudged_literal_argument_is_admitted() -> Bool {
-  match type_application_conformance(binders: tak_kinded_binders(), arguments: [tak_atom(id: ^eight)], inhabits: fn(a, k) { ArgumentLiteralUnjudged }) {
-    TypeApplicationConforms => true
+  match v2.std.type_binder.type_application_conformance(binders: tak_kinded_binders(), arguments: [tak_atom(id: ^eight)], inhabits: fn(a, k) { v2.std.type_binder.ArgumentLiteralUnjudged }) {
+    v2.std.type_binder.TypeApplicationConforms => true
     _ => false
   }
 }
 
 test fn tak_pairing_follows_declared_order_not_stored_sequence() -> Bool {
-  match type_application_conformance(binders: tak_pair_binders_label_sorted(), arguments: [tak_atom(id: ^Zk), tak_atom(id: ^Ak)], inhabits: fn(a, k) { tak_pair_judge(argument: a, kind: k) }) {
-    TypeApplicationConforms => true
+  match v2.std.type_binder.type_application_conformance(binders: tak_pair_binders_label_sorted(), arguments: [tak_atom(id: ^Zk), tak_atom(id: ^Ak)], inhabits: fn(a, k) { tak_pair_judge(argument: a, kind: k) }) {
+    v2.std.type_binder.TypeApplicationConforms => true
     _ => false
   }
 }
 
 test fn tak_arguments_swapped_against_declared_order_refuse_at_the_interface() -> Bool {
-  match type_application_conformance(binders: tak_pair_binders_label_sorted(), arguments: [tak_atom(id: ^Ak), tak_atom(id: ^Zk)], inhabits: fn(a, k) { tak_pair_judge(argument: a, kind: k) }) {
-    TypeApplicationKindNotInhabited { argument: _, kind: _ } => true
+  match v2.std.type_binder.type_application_conformance(binders: tak_pair_binders_label_sorted(), arguments: [tak_atom(id: ^Ak), tak_atom(id: ^Zk)], inhabits: fn(a, k) { tak_pair_judge(argument: a, kind: k) }) {
+    v2.std.type_binder.TypeApplicationKindNotInhabited { argument: _, kind: _ } => true
     _ => false
   }
 }
 
 test fn tak_arity_is_decided_before_kind() -> Bool {
-  match type_application_conformance(binders: tak_kinded_binders(), arguments: [tak_atom(id: ^a), tak_atom(id: ^b)], inhabits: fn(a, k) { ArgumentOutsideKind }) {
-    TypeApplicationArityMismatch { declared: d, supplied: s } => (d == 1) && (s == 2)
+  match v2.std.type_binder.type_application_conformance(binders: tak_kinded_binders(), arguments: [tak_atom(id: ^a), tak_atom(id: ^b)], inhabits: fn(a, k) { v2.std.type_binder.ArgumentOutsideKind }) {
+    v2.std.type_binder.TypeApplicationArityMismatch { declared: d, supplied: s } => (d == 1) && (s == 2)
     _ => false
   }
 }
 
-fn tak_unkinded_binder(name: Symbol) -> Edge {
-  Edge { label: Authored { name: name }, target: tak_atom(id: name), declaration: NotADeclaration }
+fn tak_unkinded_binder(name: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: tak_atom(id: name), declaration: v2.std.node.NotADeclaration }
 }
 
-fn tak_position_renames() -> Map<Symbol, Symbol> {
-  map_insert(m: map_insert(m: empty_map(), key: ^u_y, value: ^p_y), key: ^u_ret, value: ^p_ret)
+fn tak_position_renames() -> std.types.Map<v2.std.node.Symbol, v2.std.node.Symbol> {
+  std.algebra.map_insert(m: std.algebra.map_insert(m: std.algebra.empty_map(), key: ^u_y, value: ^p_y), key: ^u_ret, value: ^p_ret)
 }
 
 test fn tak_renamed_function_value_binder_set_keeps_its_declared_order() -> Bool {
-  let renamed = body_lower_rename_fresh_type_variables(node: tak_set(binders: [tak_unkinded_binder(name: ^u_y), tak_unkinded_binder(name: ^u_ret)]), renames: tak_position_renames(), arrow_body: false)
-  type_binder_conj_conforms(t: renamed) && (binder_conj_names(conj: renamed) == [^p_y, ^p_ret])
+  let renamed = v2.compiler.body_lowering_fold.body_lower_rename_fresh_type_variables(node: tak_set(binders: [tak_unkinded_binder(name: ^u_y), tak_unkinded_binder(name: ^u_ret)]), renames: tak_position_renames(), arrow_body: false)
+  v2.std.node.type_binder_conj_conforms(t: renamed) && (v2.std.type_binder.binder_conj_names(conj: renamed) == [^p_y, ^p_ret])
 }
 
 test fn tak_binder_set_outside_the_rename_map_is_unchanged() -> Bool {
-  let kept = body_lower_rename_fresh_type_variables(node: tak_set(binders: [tak_unkinded_binder(name: ^T)]), renames: tak_position_renames(), arrow_body: false)
-  type_binder_conj_conforms(t: kept) && (binder_conj_names(conj: kept) == [^T])
+  let kept = v2.compiler.body_lowering_fold.body_lower_rename_fresh_type_variables(node: tak_set(binders: [tak_unkinded_binder(name: ^T)]), renames: tak_position_renames(), arrow_body: false)
+  v2.std.node.type_binder_conj_conforms(t: kept) && (v2.std.type_binder.binder_conj_names(conj: kept) == [^T])
 }
 
 test fn tak_kinded_type_param_sharing_a_value_parameter_spelling_refuses() -> Bool {

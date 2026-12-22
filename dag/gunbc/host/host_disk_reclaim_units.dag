@@ -1,82 +1,70 @@
 module gunbc.host.host_disk_reclaim_units
 
-import std.types { String, NonEmptyStr, Int }
-import std.measure { Second, second, second_count }
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, TimerUnitFile,
-  Description, After,
-  ServiceType, OneshotMode, ExecStart, ServiceNice, ServiceIoSchedulingClass, TimeoutStartSec,
-  IoSchedulingIdle,
-  TimerUnit, OnCalendar, RandomizedDelaySec, Persistent,
-  SystemdInstallSection, Installable, NotInstallable, WantedBy,
-  serialize_systemd_unit_file,
-}
-import gunbc.host.host_disk_reclaim { reclaim_per_repo_timeout }
 
-fn reclaim_service_unit_name() -> NonEmptyStr {
-  "ctrl-runner-reclaim.service" as NonEmptyStr
+fn reclaim_service_unit_name() -> std.types.NonEmptyStr {
+  "ctrl-runner-reclaim.service" as std.types.NonEmptyStr
 }
 
-fn reclaim_timer_unit_name() -> NonEmptyStr {
-  "ctrl-runner-reclaim.timer" as NonEmptyStr
+fn reclaim_timer_unit_name() -> std.types.NonEmptyStr {
+  "ctrl-runner-reclaim.timer" as std.types.NonEmptyStr
 }
 
-fn reclaim_exec_start_command() -> NonEmptyStr {
-  "/usr/local/bin/reclaim-runner-disk.sh" as NonEmptyStr
+fn reclaim_exec_start_command() -> std.types.NonEmptyStr {
+  "/usr/local/bin/reclaim-runner-disk.sh" as std.types.NonEmptyStr
 }
 
 data reclaim_timer_on_calendar: String = "*-*-* 00/6:00:00"
 
-data reclaim_timer_randomized_delay: Second = second(count: 900)
+data reclaim_timer_randomized_delay: std.measure.Second = std.measure.second(count: 900)
 
-fn reclaim_service_start_timeout() -> Second {
-  second(count: second_count(s: reclaim_per_repo_timeout) * 2)
+fn reclaim_service_start_timeout() -> std.measure.Second {
+  std.measure.second(count: std.measure.second_count(s: gunbc.host.host_disk_reclaim.reclaim_per_repo_timeout) * 2)
 }
 
-fn reclaim_service_unit_file() -> SystemdUnitFile {
-  ServiceUnitFile {
+fn reclaim_service_unit_file() -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description {
-        text: "Bounded disk reclaim for persistent GHA runner workspaces" as NonEmptyStr,
+      extdeps.systemd.unit_file.Description {
+        text: "Bounded disk reclaim for persistent GHA runner workspaces" as std.types.NonEmptyStr,
       },
-      After { target: "network.target" as NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: "network.target" as std.types.NonEmptyStr },
     ],
     service: [
-      ServiceType { mode: OneshotMode },
-      ExecStart { command: reclaim_exec_start_command() },
-      ServiceNice { priority: 15 },
-      ServiceIoSchedulingClass { scheduling_class: IoSchedulingIdle },
-      TimeoutStartSec {
-        duration: to_string(second_count(s: reclaim_service_start_timeout())) as NonEmptyStr,
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+      extdeps.systemd.unit_file.ExecStart { command: reclaim_exec_start_command() },
+      extdeps.systemd.unit_file.ServiceNice { priority: 15 },
+      extdeps.systemd.unit_file.ServiceIoSchedulingClass { scheduling_class: extdeps.systemd.unit_file.IoSchedulingIdle },
+      extdeps.systemd.unit_file.TimeoutStartSec {
+        duration: to_string(std.measure.second_count(s: reclaim_service_start_timeout())) as std.types.NonEmptyStr,
       },
     ],
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
-fn reclaim_timer_unit_file() -> SystemdUnitFile {
-  TimerUnitFile {
+fn reclaim_timer_unit_file() -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.TimerUnitFile {
     unit: [
-      Description {
-        text: "Periodic bounded disk reclaim for GHA runner workspaces" as NonEmptyStr,
+      extdeps.systemd.unit_file.Description {
+        text: "Periodic bounded disk reclaim for GHA runner workspaces" as std.types.NonEmptyStr,
       },
     ],
     timer: [
-      TimerUnit { target: reclaim_service_unit_name() },
-      OnCalendar { expression: reclaim_timer_on_calendar as NonEmptyStr },
-      RandomizedDelaySec {
-        duration: to_string(second_count(s: reclaim_timer_randomized_delay)) as NonEmptyStr,
+      extdeps.systemd.unit_file.TimerUnit { target: reclaim_service_unit_name() },
+      extdeps.systemd.unit_file.OnCalendar { expression: reclaim_timer_on_calendar as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.RandomizedDelaySec {
+        duration: to_string(std.measure.second_count(s: reclaim_timer_randomized_delay)) as std.types.NonEmptyStr,
       },
-      Persistent { enabled: true },
+      extdeps.systemd.unit_file.Persistent { enabled: true },
     ],
-    install: Installable { directives: [WantedBy { target: "timers.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "timers.target" as std.types.NonEmptyStr }] },
   }
 }
 
 fn reclaim_service_unit_text() -> String {
-  serialize_systemd_unit_file(file: reclaim_service_unit_file())
+  extdeps.systemd.unit_file.serialize_systemd_unit_file(file: reclaim_service_unit_file())
 }
 
 fn reclaim_timer_unit_text() -> String {
-  serialize_systemd_unit_file(file: reclaim_timer_unit_file())
+  extdeps.systemd.unit_file.serialize_systemd_unit_file(file: reclaim_timer_unit_file())
 }

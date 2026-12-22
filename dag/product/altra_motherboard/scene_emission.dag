@@ -1,20 +1,10 @@
 module product.altra_motherboard.scene_emission
 
-import product.altra_motherboard.pcb_world { altra_pcb_world }
-import product.pcb.world { PartialPcbWorldReady, AdmittedPcbWorld, PcbWorldRefused }
-import product.pcb.plan_view {
-  PcbSceneEmission,
-  PcbSceneEmitted,
-  PcbSceneEmissionRefused,
-  PcbSceneWorldRefused,
-  project_pcb_world,
-  emit_pcb_plan_view,
-}
 
-fn emit_altra_board_scene() -> PcbSceneEmission {
-  match altra_pcb_world() {
-    PcbWorldRefused { cause: c } => PcbSceneEmissionRefused { cause: PcbSceneWorldRefused { cause: c } }
-    PartialPcbWorldReady { value: w } => emit_pcb_plan_view(c: project_pcb_world(w: w))
-    AdmittedPcbWorld { value: w } => emit_pcb_plan_view(c: project_pcb_world(w: w))
+fn emit_altra_board_scene() -> product.pcb.plan_view.PcbSceneEmission {
+  match product.altra_motherboard.pcb_world.altra_pcb_world() {
+    product.pcb.world.PcbWorldRefused { cause: c } => product.pcb.plan_view.PcbSceneEmissionRefused { cause: product.pcb.plan_view.PcbSceneWorldRefused { cause: c } }
+    product.pcb.world.PartialPcbWorldReady { value: w } => product.pcb.plan_view.emit_pcb_plan_view(c: product.pcb.plan_view.project_pcb_world(w: w))
+    product.pcb.world.AdmittedPcbWorld { value: w } => product.pcb.plan_view.emit_pcb_plan_view(c: product.pcb.plan_view.project_pcb_world(w: w))
   }
 }

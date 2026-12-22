@@ -1,55 +1,39 @@
 module test.claim.gigabyte_mp72_board_profile_witness
 
-import std.nat { Nat }
-import std.measure { square_millimeter_count, watt_count }
-import extdeps.boards.types {
-  BaseboardPhysicalProfile,
-  PowerInputPopulationStanding, PowerInputPopulationSpecified, PowerInputMinimumOneStated, PowerInputPopulationUnresolved,
-  board_profile_power_headers_match, board_profile_area, board_profile_max_socket_power,
-}
-import extdeps.boards.gigabyte {
-  BoardProcurementStanding,
-  gigabyte_mp72_hb0_catalog, gigabyte_mp72_hb0_physical_profile,
-  gigabyte_mp72_hb0_procurement_standing, gigabyte_mp72_hb0_purchase_gate,
-}
-import extdeps.boards.asrock_rack {
-  asrock_altrad8ud_1l2t_physical_profile,
-  asrock_altrad8ud_required_input_population,
-}
 
 test fn witness_board_power_interfaces_differ() -> Bool {
-  asrock_altrad8ud_1l2t_physical_profile.atx_24pin_count == 0
-    && asrock_altrad8ud_1l2t_physical_profile.eps_8pin_count == 3
-    && gigabyte_mp72_hb0_physical_profile.atx_24pin_count == 1
-    && gigabyte_mp72_hb0_physical_profile.eps_8pin_count == 2
-    && !board_profile_power_headers_match(
-         a: gigabyte_mp72_hb0_physical_profile,
-         b: asrock_altrad8ud_1l2t_physical_profile,
+  extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_physical_profile.atx_24pin_count == 0
+    && extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_physical_profile.eps_8pin_count == 3
+    && extdeps.boards.gigabyte.gigabyte_mp72_hb0_physical_profile.atx_24pin_count == 1
+    && extdeps.boards.gigabyte.gigabyte_mp72_hb0_physical_profile.eps_8pin_count == 2
+    && !extdeps.boards.types.board_profile_power_headers_match(
+         a: extdeps.boards.gigabyte.gigabyte_mp72_hb0_physical_profile,
+         b: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_physical_profile,
        )
 }
 
 test fn witness_required_input_population_is_a_stated_minimum_of_one() -> Bool {
-  match asrock_altrad8ud_required_input_population {
-    PowerInputPopulationSpecified { required_inputs } => false,
-    PowerInputMinimumOneStated { available_inputs, stated_condition } => available_inputs == 3,
-    PowerInputPopulationUnresolved { available_inputs } => false,
+  match extdeps.boards.asrock_rack.asrock_altrad8ud_required_input_population {
+    extdeps.boards.types.PowerInputPopulationSpecified { required_inputs } => false,
+    extdeps.boards.types.PowerInputMinimumOneStated { available_inputs, stated_condition } => available_inputs == 3,
+    extdeps.boards.types.PowerInputPopulationUnresolved { available_inputs } => false,
   }
 }
 
 test fn witness_candidate_board_standing_is_listing_only() -> Bool {
-  match gigabyte_mp72_hb0_procurement_standing {
+  match extdeps.boards.gigabyte.gigabyte_mp72_hb0_procurement_standing {
     CatalogReadOnly => false,
     ListingObserved => true,
     UnitReceiptHeld => false,
   }
-    && count(gigabyte_mp72_hb0_purchase_gate) >= 8
+    && count(extdeps.boards.gigabyte.gigabyte_mp72_hb0_purchase_gate) >= 8
 }
 
 test fn witness_dual_socket_density_claim_is_the_true_one() -> Bool {
-  let dual_area = square_millimeter_count(m: board_profile_area(p: gigabyte_mp72_hb0_physical_profile)) * 3
-  let single_area = square_millimeter_count(m: board_profile_area(p: asrock_altrad8ud_1l2t_physical_profile)) * 6
-  let dual_power = watt_count(w: board_profile_max_socket_power(p: gigabyte_mp72_hb0_physical_profile))
-  let single_power = watt_count(w: board_profile_max_socket_power(p: asrock_altrad8ud_1l2t_physical_profile))
+  let dual_area = std.measure.square_millimeter_count(m: extdeps.boards.types.board_profile_area(p: extdeps.boards.gigabyte.gigabyte_mp72_hb0_physical_profile)) * 3
+  let single_area = std.measure.square_millimeter_count(m: extdeps.boards.types.board_profile_area(p: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_physical_profile)) * 6
+  let dual_power = std.measure.watt_count(w: extdeps.boards.types.board_profile_max_socket_power(p: extdeps.boards.gigabyte.gigabyte_mp72_hb0_physical_profile))
+  let single_power = std.measure.watt_count(w: extdeps.boards.types.board_profile_max_socket_power(p: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_physical_profile))
   single_area > dual_area
     && dual_area * 100 > single_area * 70
     && dual_power == single_power * 2

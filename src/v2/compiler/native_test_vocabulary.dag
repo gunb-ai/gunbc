@@ -1,26 +1,5 @@
 module v2.compiler.native_test_vocabulary
 
-import std.algebra { FreeMonoid, FreeSemigroup, list_snoc_item, fold_list, length }
-import v2.std.diagnostic {
-  Diagnostic,
-  Locus,
-  NonEmptyDiagnostics,
-  Unavailable,
-  UserInputBoundary,
-  diagnostics_fatal,
-  diagnostics_fatal_reason,
-  diagnostics_singleton
-}
-import v2.std.lens_verdict { lens_verdict_diagnostics_located_chain_text }
-import v2.std.node { NodeKind, NodeOccurrenceIdentity, Symbol, symbol_lexeme }
-import std.occurrence_identity { OccurrenceId }
-import v2.std.qualified_name { QualifiedName }
-import v2.compiler.inferred_tree { NotDerivedSite, ConstructTypeAbsentCause }
-import v2.std.text { String }
-import std.optional { Optional }
-import v2.std.integer { Int }
-import v2.std.source_position { SourceByteColumn }
-import std.types { List }
 
 type NativeTestStage
   = NativeTestStageContext
@@ -34,27 +13,27 @@ type NativeTestVerdict
   | NativeTestPassed
   | NativeTestReturnedFalse
   | NativeTestReturnedOther
-  | NativeTestRefused { stage: NativeTestStage, diagnostics: NonEmptyDiagnostics }
+  | NativeTestRefused { stage: NativeTestStage, diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
 data native_test_typed_verdict: NativeTestVerdict = NativeTestTyped
 
-data native_test_execution_owner_reason: Symbol = ^native_test_verdict_owned_by_native_test_verdict_realization
+data native_test_execution_owner_reason: v2.std.node.Symbol = ^native_test_verdict_owned_by_native_test_verdict_realization
 
-data native_test_execution_class_reason: Symbol = ^native_test_execution_unavailable
+data native_test_execution_class_reason: v2.std.node.Symbol = ^native_test_execution_unavailable
 
-fn native_test_execution_unavailable_located(at: Locus) -> NativeTestVerdict {
+fn native_test_execution_unavailable_located(at: v2.std.diagnostic.Locus) -> NativeTestVerdict {
   NativeTestRefused {
     stage: NativeTestStageExecutionUnavailable,
-    diagnostics: NonEmptyDiagnostics {
-      head: Diagnostic {
+    diagnostics: v2.std.diagnostic.NonEmptyDiagnostics {
+      head: v2.std.diagnostic.Diagnostic {
         reason: native_test_execution_class_reason,
         at: at,
-        correction: Unavailable { reason: UserInputBoundary }
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
       },
-      tail: [Diagnostic {
+      tail: [v2.std.diagnostic.Diagnostic {
         reason: native_test_execution_owner_reason,
         at: at,
-        correction: Unavailable { reason: UserInputBoundary }
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
       }]
     }
   }
@@ -91,27 +70,27 @@ fn native_test_verdict_is_execution_unavailable(verdict: NativeTestVerdict) -> B
   }
 }
 
-fn native_test_refused_located(stage: NativeTestStage, reason: Symbol, at: Locus) -> NativeTestVerdict {
+fn native_test_refused_located(stage: NativeTestStage, reason: v2.std.node.Symbol, at: v2.std.diagnostic.Locus) -> NativeTestVerdict {
   NativeTestRefused {
     stage: stage,
-    diagnostics: diagnostics_singleton(d: Diagnostic {
+    diagnostics: v2.std.diagnostic.diagnostics_singleton(d: v2.std.diagnostic.Diagnostic {
       reason: reason,
       at: at,
-      correction: Unavailable { reason: UserInputBoundary }
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
     })
   }
 }
 
-fn native_test_refused_after(stage: NativeTestStage, reason: Symbol, d: NonEmptyDiagnostics) -> NativeTestVerdict {
-  let underlying = diagnostics_fatal(d: d)
+fn native_test_refused_after(stage: NativeTestStage, reason: v2.std.node.Symbol, d: v2.std.diagnostic.NonEmptyDiagnostics) -> NativeTestVerdict {
+  let underlying = v2.std.diagnostic.diagnostics_fatal(d: d)
   NativeTestRefused {
     stage: stage,
-    diagnostics: NonEmptyDiagnostics {
+    diagnostics: v2.std.diagnostic.NonEmptyDiagnostics {
       head: d.head,
-      tail: list_snoc_item(xs: d.tail, item: Diagnostic {
+      tail: std.algebra.list_snoc_item(xs: d.tail, item: v2.std.diagnostic.Diagnostic {
         reason: reason,
         at: underlying.at,
-        correction: Unavailable { reason: UserInputBoundary }
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
       })
     }
   }
@@ -186,8 +165,8 @@ fn native_test_verdict_text(verdict: NativeTestVerdict) -> String {
           concat(
             " cause=",
             concat(
-              symbol_lexeme(sym: diagnostics_fatal_reason(d: d)),
-              concat(" chain: ", lens_verdict_diagnostics_located_chain_text(d: d))
+              v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)),
+              concat(" chain: ", v2.std.lens_verdict.lens_verdict_diagnostics_located_chain_text(d: d))
             )
           )
         )
@@ -208,46 +187,46 @@ fn native_route_identity_eq(a: NativeRouteTestIdentity, b: NativeRouteTestIdenti
   a.module == b.module && a.declaration == b.declaration
 }
 
-fn native_route_identity_member(target: NativeRouteTestIdentity, xs: List<NativeRouteTestIdentity>) -> Bool {
+fn native_route_identity_member(target: NativeRouteTestIdentity, xs: std.types.List<NativeRouteTestIdentity>) -> Bool {
   any(xs: xs, predicate: fn(x) { native_route_identity_eq(a: x, b: target) })
 }
 
-fn native_route_identities_unique(xs: List<NativeRouteTestIdentity>) -> Bool {
+fn native_route_identities_unique(xs: std.types.List<NativeRouteTestIdentity>) -> Bool {
   !any(xs: xs, predicate: fn(x) {
-    length(xs: filter(xs: xs, predicate: fn(y) { native_route_identity_eq(a: x, b: y) })) > 1
+    std.algebra.length(xs: filter(xs: xs, predicate: fn(y) { native_route_identity_eq(a: x, b: y) })) > 1
   })
 }
 
 type NativeInferAdvisoryCount {
-  reason: Symbol
+  reason: v2.std.node.Symbol
   count: Int
 }
 
 type NativeInferSiteCount {
-  site: NotDerivedSite
+  site: v2.compiler.inferred_tree.NotDerivedSite
   count: Int
 }
 
 type NativeInferSiteOwner
-  = NativeInferOwnerDeclared { declaration: QualifiedName }
-  | NativeInferOwnerModuleOnly { module_path: QualifiedName }
-  | NativeInferOwnerContested { claimants: List<QualifiedName> }
+  = NativeInferOwnerDeclared { declaration: v2.std.qualified_name.QualifiedName }
+  | NativeInferOwnerModuleOnly { module_path: v2.std.qualified_name.QualifiedName }
+  | NativeInferOwnerContested { claimants: std.types.List<v2.std.qualified_name.QualifiedName> }
 
 type NativeInferSiteDetail {
-  site: NotDerivedSite
+  site: v2.compiler.inferred_tree.NotDerivedSite
   owner: NativeInferSiteOwner
-  node_kind: NodeKind
-  identity: NodeOccurrenceIdentity
-  census_key: Optional<OccurrenceId>
-  authored: Optional<Locus>
-  construct_cause: Optional<ConstructTypeAbsentCause>
+  node_kind: v2.std.node.NodeKind
+  identity: std.occurrence_identity.NodeOccurrenceIdentity
+  census_key: std.optional.Optional<std.occurrence_identity.OccurrenceId>
+  authored: std.optional.Optional<v2.std.diagnostic.Locus>
+  construct_cause: std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause>
 }
 
 type NativeInferAcceptedFrontier {
   grounding_not_derived: Int
-  not_derived_sites: List<NativeInferSiteCount>
-  advisories: List<NativeInferAdvisoryCount>
-  site_details: List<NativeInferSiteDetail>
+  not_derived_sites: std.types.List<NativeInferSiteCount>
+  advisories: std.types.List<NativeInferAdvisoryCount>
+  site_details: std.types.List<NativeInferSiteDetail>
 }
 
 fn native_infer_accepted_frontier_empty() -> NativeInferAcceptedFrontier {
@@ -262,7 +241,7 @@ fn native_infer_accepted_frontier_empty() -> NativeInferAcceptedFrontier {
 type NativeRouteMemberRow {
   identity: NativeRouteTestIdentity
   verdict: NativeTestVerdict
-  module_frontier: Optional<NativeInferAcceptedFrontier>
+  module_frontier: std.optional.Optional<NativeInferAcceptedFrontier>
 }
 
 fn native_route_member_row_text(row: NativeRouteMemberRow) -> String {
@@ -274,53 +253,53 @@ fn native_route_member_row_text(row: NativeRouteMemberRow) -> String {
 
 
 type NativeTestObservation {
-  module: QualifiedName
-  declaration: Symbol
+  module: v2.std.qualified_name.QualifiedName
+  declaration: v2.std.node.Symbol
   verdict: NativeTestVerdict
 }
 
 type NativeTestFileRefusal {
-  path: Symbol
-  module: Optional<QualifiedName>
-  chain: FreeSemigroup<FileRefusalLink>
+  path: v2.std.node.Symbol
+  module: std.optional.Optional<v2.std.qualified_name.QualifiedName>
+  chain: std.algebra.FreeSemigroup<FileRefusalLink>
 }
 
 fn native_test_file_refusal_fatal_link(fr: NativeTestFileRefusal) -> FileRefusalLink {
-  fold_list(xs: fr.chain.tail, empty: fr.chain.head, cons: fn(acc, link) { link })
+  std.algebra.fold_list(xs: fr.chain.tail, empty: fr.chain.head, cons: fn(acc, link) { link })
 }
 
-fn native_test_file_refusal_fatal_reason(fr: NativeTestFileRefusal) -> Symbol {
+fn native_test_file_refusal_fatal_reason(fr: NativeTestFileRefusal) -> v2.std.node.Symbol {
   native_test_file_refusal_fatal_link(fr: fr).reason
 }
 
-fn native_test_file_refusal_head_reason(fr: NativeTestFileRefusal) -> Symbol {
+fn native_test_file_refusal_head_reason(fr: NativeTestFileRefusal) -> v2.std.node.Symbol {
   fr.chain.head.reason
 }
 
 type FileRefusalLink {
-  reason: Symbol
+  reason: v2.std.node.Symbol
   at: FileRefusalAt
 }
 
 type FileRefusalAt
-  = FileRefusalAtLine { line: Int, byte_column: SourceByteColumn }
+  = FileRefusalAtLine { line: Int, byte_column: v2.std.source_position.SourceByteColumn }
   | FileRefusalAtWholeFile
-  | FileRefusalAtOtherFile { file: Symbol }
-  | FileRefusalAtInvariant { invariant: Symbol }
-  | FileRefusalAtDeclaration { declaration: QualifiedName }
+  | FileRefusalAtOtherFile { file: v2.std.node.Symbol }
+  | FileRefusalAtInvariant { invariant: v2.std.node.Symbol }
+  | FileRefusalAtDeclaration { declaration: v2.std.qualified_name.QualifiedName }
   | FileRefusalAtUnresolvedNode
 
 
 type NativeTestFileAdvisories {
-  path: Symbol
-  head: Symbol
-  tail: FreeMonoid<Symbol>
+  path: v2.std.node.Symbol
+  head: v2.std.node.Symbol
+  tail: std.algebra.FreeMonoid<v2.std.node.Symbol>
 }
 
-fn native_test_file_advisories(path: Symbol, d: NonEmptyDiagnostics) -> NativeTestFileAdvisories {
+fn native_test_file_advisories(path: v2.std.node.Symbol, d: v2.std.diagnostic.NonEmptyDiagnostics) -> NativeTestFileAdvisories {
   NativeTestFileAdvisories {
     path: path,
     head: d.head.reason,
-    tail: fold_list(xs: d.tail, empty: [], cons: fn(acc, x) { list_snoc_item(xs: acc, item: x.reason) })
+    tail: std.algebra.fold_list(xs: d.tail, empty: [], cons: fn(acc, x) { std.algebra.list_snoc_item(xs: acc, item: x.reason) })
   }
 }

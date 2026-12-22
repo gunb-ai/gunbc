@@ -1,15 +1,11 @@
 module test.claim.filesystem_list_hermetic_witness
 
 
-import extdeps.filesystem.filesystem_io
-import std.types { Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.extdeps.file_system { Filesystem }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn hermetic_list_discovers_known_checkout_entry() -> Bool {
-  let result = Filesystem.List(path: "dag/std", expect: ExpectSuccess)
+  let result = extdeps.filesystem.filesystem_io.Filesystem.List(path: "dag/std", expect: ExpectSuccess)
   result.success
     && string_contains(concat("\n", concat(result.entries, "\n")), "\nfilesystem.dag\n")
 }

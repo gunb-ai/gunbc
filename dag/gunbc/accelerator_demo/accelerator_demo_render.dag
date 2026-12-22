@@ -1,10 +1,4 @@
 module gunbc.accelerator_demo.accelerator_demo_render
-import extdeps.communication.medium { DecodeFidelity }
-import gunbc.accelerator_demo.accelerator_demo_plan { AcceleratorRecognitionOutcome, AcceleratorRefusalReason, demo_target_label }
-import gunbc.accelerator_demo.accelerator_demo_program { AcceleratorDemoProgram, relu_mul_add_effectful_program, relu_mul_add_pure_program }
-import std.measure { Nano }
-import std.numerical_contract { NumericalContract }
-import std.types { NonEmptyStr }
 
 
 type AcceleratorDemoPlanView {
@@ -34,7 +28,7 @@ fn render_placement(placement: std.realization.Placement) -> String {
   }
 }
 
-fn render_numerical_contract(contract: NumericalContract) -> String {
+fn render_numerical_contract(contract: std.numerical_contract.NumericalContract) -> String {
   match contract {
     IntegerExact => "IntegerExact"
     FloatApproximate { fma_contraction: fma, rounding: _ } => match fma {
@@ -44,14 +38,14 @@ fn render_numerical_contract(contract: NumericalContract) -> String {
   }
 }
 
-fn render_decode_fidelity(fidelity: DecodeFidelity) -> String {
+fn render_decode_fidelity(fidelity: extdeps.communication.medium.DecodeFidelity) -> String {
   match fidelity {
     Lossless => "Lossless"
     Lossy => "Lossy"
   }
 }
 
-fn render_refusal_reason(reason: AcceleratorRefusalReason) -> String {
+fn render_refusal_reason(reason: gunbc.accelerator_demo.accelerator_demo_plan.AcceleratorRefusalReason) -> String {
   match reason {
     NotElementwisePure => "NotElementwisePure"
     CarriesEffects => "CarriesEffects"
@@ -61,14 +55,14 @@ fn render_refusal_reason(reason: AcceleratorRefusalReason) -> String {
 }
 
 fn project_plan_view(
-  plan: RealizationPlan<Nano>,
+  plan: RealizationPlan<std.measure.Nano>,
   kernel_placement: std.realization.Placement,
-  contract: NumericalContract,
-  fidelity: DecodeFidelity,
-  target_medium: NonEmptyStr
+  contract: std.numerical_contract.NumericalContract,
+  fidelity: extdeps.communication.medium.DecodeFidelity,
+  target_medium: std.types.NonEmptyStr
 ) -> AcceleratorDemoPlanView {
   AcceleratorDemoPlanView {
-    target: demo_target_label
+    target: gunbc.accelerator_demo.accelerator_demo_plan.demo_target_label
     fused_op_count: gunbc.accelerator_demo.accelerator_demo_plan.demo_plan_fused_op_count(plan: plan)
     placement_label: render_placement(placement: kernel_placement)
     target_medium: target_medium
@@ -77,7 +71,7 @@ fn project_plan_view(
   }
 }
 
-fn project_outcome_view(outcome: AcceleratorRecognitionOutcome) -> AcceleratorDemoOutcomeView {
+fn project_outcome_view(outcome: gunbc.accelerator_demo.accelerator_demo_plan.AcceleratorRecognitionOutcome) -> AcceleratorDemoOutcomeView {
   match outcome {
     Recognized {
       plan: plan,
@@ -160,7 +154,7 @@ fn witness_render_recognized_integer_plan_line() -> Bool {
   render_outcome_line(
     view: DemoRecognized {
       plan: AcceleratorDemoPlanView {
-        target: demo_target_label
+        target: gunbc.accelerator_demo.accelerator_demo_plan.demo_target_label
         fused_op_count: 3
         placement_label: "LocalAccelerator"
         target_medium: "simd-contiguous-loop"
@@ -184,7 +178,7 @@ type AcceleratorDemoTriptychView {
   right: TriptychRightPanel
 }
 
-fn render_program_constructor(program: AcceleratorDemoProgram) -> String {
+fn render_program_constructor(program: gunbc.accelerator_demo.accelerator_demo_program.AcceleratorDemoProgram) -> String {
   match program {
     PureElementwiseMap { ops: _ } => "PureElementwiseMap"
     EffectfulElementwiseMap { ops: _ } => "EffectfulElementwiseMap"
@@ -192,14 +186,14 @@ fn render_program_constructor(program: AcceleratorDemoProgram) -> String {
   }
 }
 
-fn render_program_sketch(program: AcceleratorDemoProgram) -> String {
+fn render_program_sketch(program: gunbc.accelerator_demo.accelerator_demo_program.AcceleratorDemoProgram) -> String {
   concat(
     "map(i => relu(a[i]*b[i]+c[i]))  [",
     concat(render_program_constructor(program: program), "]")
   )
 }
 
-fn render_lifted_subgraph(program: AcceleratorDemoProgram) -> String {
+fn render_lifted_subgraph(program: gunbc.accelerator_demo.accelerator_demo_program.AcceleratorDemoProgram) -> String {
   concat(
     "fused elementwise kernel: Mul -> Add -> Relu (op_count=",
     concat(
@@ -210,8 +204,8 @@ fn render_lifted_subgraph(program: AcceleratorDemoProgram) -> String {
 }
 
 fn project_triptych_right_panel(
-  outcome: AcceleratorRecognitionOutcome,
-  program: AcceleratorDemoProgram
+  outcome: gunbc.accelerator_demo.accelerator_demo_plan.AcceleratorRecognitionOutcome,
+  program: gunbc.accelerator_demo.accelerator_demo_program.AcceleratorDemoProgram
 ) -> TriptychRightPanel {
   match outcome {
     Recognized {
@@ -239,8 +233,8 @@ fn project_triptych_right_panel(
 }
 
 fn project_triptych_view(
-  program: AcceleratorDemoProgram,
-  contract: NumericalContract
+  program: gunbc.accelerator_demo.accelerator_demo_program.AcceleratorDemoProgram,
+  contract: std.numerical_contract.NumericalContract
 ) -> AcceleratorDemoTriptychView {
   let outcome = gunbc.accelerator_demo.accelerator_demo_recognizer.recognize_accelerator_program_with_contract(
     program: program,
@@ -283,7 +277,7 @@ fn render_triptych_text(view: AcceleratorDemoTriptychView) -> String {
 
 fn witness_triptych_pure_program_projects_recognized_plan() -> Bool {
   let view = project_triptych_view(
-    program: relu_mul_add_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
     contract: std.numerical_contract.integer_exact_contract()
   )
   match view.right {
@@ -295,7 +289,7 @@ fn witness_triptych_pure_program_projects_recognized_plan() -> Bool {
 
 fn witness_triptych_effectful_program_projects_located_refusal() -> Bool {
   let view = project_triptych_view(
-    program: relu_mul_add_effectful_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_effectful_program,
     contract: std.numerical_contract.integer_exact_contract()
   )
   match view.right {
@@ -307,7 +301,7 @@ fn witness_triptych_effectful_program_projects_located_refusal() -> Bool {
 
 fn witness_triptych_float_permitted_projects_lossy_plan() -> Bool {
   let view = project_triptych_view(
-    program: relu_mul_add_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
     contract: std.numerical_contract.float_contract(rounding: std.approximate_field.ToNearestEven, fma: FmaContractionPermitted)
   )
   match view.right {
@@ -320,7 +314,7 @@ fn witness_triptych_float_permitted_projects_lossy_plan() -> Bool {
 fn witness_triptych_render_contains_three_panels() -> Bool {
   let text = render_triptych_text(
     view: project_triptych_view(
-      program: relu_mul_add_pure_program,
+      program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
       contract: std.numerical_contract.integer_exact_contract()
     )
   )
@@ -332,7 +326,7 @@ fn witness_triptych_render_contains_three_panels() -> Bool {
 fn witness_triptych_effectful_render_shows_refusal_panel() -> Bool {
   let text = render_triptych_text(
     view: project_triptych_view(
-      program: relu_mul_add_effectful_program,
+      program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_effectful_program,
       contract: std.numerical_contract.integer_exact_contract()
     )
   )

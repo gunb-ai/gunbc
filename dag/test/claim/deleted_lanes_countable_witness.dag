@@ -1,10 +1,7 @@
 module test.claim.deleted_lanes_countable_witness
 
-import std.types { Bool, List, String }
-import std.algebra { non_empty_to_list }
-import gunbc.witness.witness_floor_lanes { required_lanes_roster, witness_floor_lane_job_ids }
 
-fn deleted_lane_job_ids_are_absent(job_ids: List<String>) -> Bool {
+fn deleted_lane_job_ids_are_absent(job_ids: std.types.List<String>) -> Bool {
   !any(xs: job_ids, predicate: fn(job_id) {
       job_id == "fabric-evidence"
         || job_id == "rust-unit-tests"
@@ -14,10 +11,10 @@ fn deleted_lane_job_ids_are_absent(job_ids: List<String>) -> Bool {
 }
 
 test fn w_RED_the_deleted_lanes_do_not_return() -> Bool {
-  deleted_lane_job_ids_are_absent(job_ids: witness_floor_lane_job_ids())
+  deleted_lane_job_ids_are_absent(job_ids: gunbc.witness.witness_floor_lanes.witness_floor_lane_job_ids())
     && !deleted_lane_job_ids_are_absent(job_ids: ["fabric-evidence"])
     && !deleted_lane_job_ids_are_absent(job_ids: ["required-v2-native"])
-    && !any(xs: non_empty_to_list(xs: required_lanes_roster()), predicate: fn(lane) {
+    && !any(xs: std.algebra.non_empty_to_list(xs: gunbc.witness.witness_floor_lanes.required_lanes_roster()), predicate: fn(lane) {
       lane.var_name == "FABRIC_EVIDENCE" || lane.var_name == "V2_NATIVE"
     })
 }

@@ -1,154 +1,134 @@
 module test.claim.vllm_kv_dtype_capability_witness
 
-import std.types { Bool, List, String, NonEmptyStr }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import extdeps.vllm.engine_args {
-  VllmKvCacheDtypeRequest, KvAuto, KvFp8, KvBf16, KvFp8DsMla,
-  VllmIndexerKvDtypeRequest, IndexerKvDtypeOmitted, IndexerKvDtypeExplicit, IndexerKvMxfp4, IndexerKvBf16, IndexerKvFp8,
-}
-import extdeps.vllm.kv_dtype_capability {
-  KvCapabilitySubject, VllmKvBackend, DeepseekV4FlashInferMlaSparse, FlashInferMlaSparseSm120, Qwen4ExpNvidiaQsa, DsaSparseIndexer, VllmIndexerKind,
-  kv_capability_verdict, upstream_kv_main_dtype_rows, deepseek_v4_sparse_mla_sm12_row, kv_runtime,
-  KvCombinationAdmitted, KvCombinationRefused, KvCombinationUnanswered,
-  KvBasisUpstreamSource, KvBasisObservedOnBuild, vllm_0_30_0_qwen4_exp_qsa_revision,
-}
-import extdeps.vllm.deepseek_v4_1_sm12 { v41_sm12_admitted_kv_cache_dtypes, v41_sm10_admitted_kv_cache_dtypes }
-import extdeps.vllm.server { vllm_source_revision_read }
-import extdeps.vllm.source_build { vllm_deepseek_v4_1_sm12_revision }
-import gunbc.spark.serving_arm {
-  glm_native_kv_cache_dtype_admission, GlmNativeEngineDerived8d09804, glm_native_engine_build_image,
-  GlmNativeKvCacheDtypeAdmitted, GlmNativeKvCacheDtypeRefused, glm_derived_flashinfer_sm120_row,
+
+fn w_subject(backend: extdeps.vllm.kv_dtype_capability.VllmKvBackend, major: std.nat.Nat, main: extdeps.vllm.engine_args.VllmKvCacheDtypeRequest, indexer: extdeps.vllm.engine_args.VllmIndexerKvDtypeRequest) -> extdeps.vllm.kv_dtype_capability.KvCapabilitySubject {
+  extdeps.vllm.kv_dtype_capability.KvCapabilitySubject { backend: backend, runtime: extdeps.vllm.kv_dtype_capability.kv_runtime(image: none, source: extdeps.vllm.source_build.vllm_deepseek_v4_1_sm12_revision), device_major: major, main: main, indexer_kind: std.optional.Absent, indexer: indexer }
 }
 
-fn w_subject(backend: VllmKvBackend, major: Nat, main: VllmKvCacheDtypeRequest, indexer: VllmIndexerKvDtypeRequest) -> KvCapabilitySubject {
-  KvCapabilitySubject { backend: backend, runtime: kv_runtime(image: none, source: vllm_deepseek_v4_1_sm12_revision), device_major: major, main: main, indexer_kind: Absent, indexer: indexer }
-}
-
-fn w_admitted(backend: VllmKvBackend, major: Nat, main: VllmKvCacheDtypeRequest, indexer: VllmIndexerKvDtypeRequest) -> Bool {
-  match kv_capability_verdict(subject: w_subject(backend: backend, major: major, main: main, indexer: indexer), rows: upstream_kv_main_dtype_rows) {
-    KvCombinationAdmitted { bases: _ } => true
-    KvCombinationRefused { cause: _, basis: _ } => false
-    KvCombinationUnanswered { obligation: _ } => false
+fn w_admitted(backend: extdeps.vllm.kv_dtype_capability.VllmKvBackend, major: std.nat.Nat, main: extdeps.vllm.engine_args.VllmKvCacheDtypeRequest, indexer: extdeps.vllm.engine_args.VllmIndexerKvDtypeRequest) -> Bool {
+  match extdeps.vllm.kv_dtype_capability.kv_capability_verdict(subject: w_subject(backend: backend, major: major, main: main, indexer: indexer), rows: extdeps.vllm.kv_dtype_capability.upstream_kv_main_dtype_rows) {
+    extdeps.vllm.kv_dtype_capability.KvCombinationAdmitted { bases: _ } => true
+    extdeps.vllm.kv_dtype_capability.KvCombinationRefused { cause: _, basis: _ } => false
+    extdeps.vllm.kv_dtype_capability.KvCombinationUnanswered { obligation: _ } => false
   }
 }
 
 test fn w_the_v41_backend_admits_by_device_major() -> Bool {
-  w_admitted(backend: DeepseekV4FlashInferMlaSparse, major: 12, main: KvFp8DsMla, indexer: IndexerKvDtypeOmitted)
-    && !w_admitted(backend: DeepseekV4FlashInferMlaSparse, major: 12, main: KvAuto, indexer: IndexerKvDtypeOmitted)
-    && w_admitted(backend: DeepseekV4FlashInferMlaSparse, major: 10, main: KvAuto, indexer: IndexerKvDtypeOmitted)
-    && !w_admitted(backend: DeepseekV4FlashInferMlaSparse, major: 10, main: KvFp8DsMla, indexer: IndexerKvDtypeOmitted)
+  w_admitted(backend: extdeps.vllm.kv_dtype_capability.DeepseekV4FlashInferMlaSparse, major: 12, main: extdeps.vllm.engine_args.KvFp8DsMla, indexer: extdeps.vllm.engine_args.IndexerKvDtypeOmitted)
+    && !w_admitted(backend: extdeps.vllm.kv_dtype_capability.DeepseekV4FlashInferMlaSparse, major: 12, main: extdeps.vllm.engine_args.KvAuto, indexer: extdeps.vllm.engine_args.IndexerKvDtypeOmitted)
+    && w_admitted(backend: extdeps.vllm.kv_dtype_capability.DeepseekV4FlashInferMlaSparse, major: 10, main: extdeps.vllm.engine_args.KvAuto, indexer: extdeps.vllm.engine_args.IndexerKvDtypeOmitted)
+    && !w_admitted(backend: extdeps.vllm.kv_dtype_capability.DeepseekV4FlashInferMlaSparse, major: 10, main: extdeps.vllm.engine_args.KvFp8DsMla, indexer: extdeps.vllm.engine_args.IndexerKvDtypeOmitted)
 }
 
 test fn w_a_refusal_cites_the_upstream_row() -> Bool {
-  match kv_capability_verdict(subject: w_subject(backend: DeepseekV4FlashInferMlaSparse, major: 12, main: KvBf16, indexer: IndexerKvDtypeOmitted), rows: upstream_kv_main_dtype_rows) {
-    KvCombinationRefused { cause: _, basis: b } =>
+  match extdeps.vllm.kv_dtype_capability.kv_capability_verdict(subject: w_subject(backend: extdeps.vllm.kv_dtype_capability.DeepseekV4FlashInferMlaSparse, major: 12, main: extdeps.vllm.engine_args.KvBf16, indexer: extdeps.vllm.engine_args.IndexerKvDtypeOmitted), rows: extdeps.vllm.kv_dtype_capability.upstream_kv_main_dtype_rows) {
+    extdeps.vllm.kv_dtype_capability.KvCombinationRefused { cause: _, basis: b } =>
       match b {
-        KvBasisUpstreamSource { revision: r, locator: _ } => (r.full_revision as String) == "07b75534651a0dd584c6f3be75d8c62fb8426397"
-        KvBasisObservedOnBuild { build: _, observation: _ } => false
+        extdeps.vllm.kv_dtype_capability.KvBasisUpstreamSource { revision: r, locator: _ } => (r.full_revision as String) == "07b75534651a0dd584c6f3be75d8c62fb8426397"
+        extdeps.vllm.kv_dtype_capability.KvBasisObservedOnBuild { build: _, observation: _ } => false
       }
-    KvCombinationAdmitted { bases: _ } => false
-    KvCombinationUnanswered { obligation: _ } => false
+    extdeps.vllm.kv_dtype_capability.KvCombinationAdmitted { bases: _ } => false
+    extdeps.vllm.kv_dtype_capability.KvCombinationUnanswered { obligation: _ } => false
   }
 }
 
 test fn w_no_row_and_two_rows_are_both_unanswered() -> Bool {
-  (match kv_capability_verdict(subject: w_subject(backend: DeepseekV4FlashInferMlaSparse, major: 9, main: KvFp8, indexer: IndexerKvDtypeOmitted), rows: upstream_kv_main_dtype_rows) {
-    KvCombinationUnanswered { obligation: _ } => true
-    KvCombinationAdmitted { bases: _ } => false
-    KvCombinationRefused { cause: _, basis: _ } => false
+  (match extdeps.vllm.kv_dtype_capability.kv_capability_verdict(subject: w_subject(backend: extdeps.vllm.kv_dtype_capability.DeepseekV4FlashInferMlaSparse, major: 9, main: extdeps.vllm.engine_args.KvFp8, indexer: extdeps.vllm.engine_args.IndexerKvDtypeOmitted), rows: extdeps.vllm.kv_dtype_capability.upstream_kv_main_dtype_rows) {
+    extdeps.vllm.kv_dtype_capability.KvCombinationUnanswered { obligation: _ } => true
+    extdeps.vllm.kv_dtype_capability.KvCombinationAdmitted { bases: _ } => false
+    extdeps.vllm.kv_dtype_capability.KvCombinationRefused { cause: _, basis: _ } => false
   })
-  && (match kv_capability_verdict(subject: w_subject(backend: DeepseekV4FlashInferMlaSparse, major: 12, main: KvFp8, indexer: IndexerKvDtypeOmitted), rows: [deepseek_v4_sparse_mla_sm12_row, deepseek_v4_sparse_mla_sm12_row]) {
-    KvCombinationUnanswered { obligation: _ } => true
-    KvCombinationAdmitted { bases: _ } => false
-    KvCombinationRefused { cause: _, basis: _ } => false
+  && (match extdeps.vllm.kv_dtype_capability.kv_capability_verdict(subject: w_subject(backend: extdeps.vllm.kv_dtype_capability.DeepseekV4FlashInferMlaSparse, major: 12, main: extdeps.vllm.engine_args.KvFp8, indexer: extdeps.vllm.engine_args.IndexerKvDtypeOmitted), rows: [extdeps.vllm.kv_dtype_capability.deepseek_v4_sparse_mla_sm12_row, extdeps.vllm.kv_dtype_capability.deepseek_v4_sparse_mla_sm12_row]) {
+    extdeps.vllm.kv_dtype_capability.KvCombinationUnanswered { obligation: _ } => true
+    extdeps.vllm.kv_dtype_capability.KvCombinationAdmitted { bases: _ } => false
+    extdeps.vllm.kv_dtype_capability.KvCombinationRefused { cause: _, basis: _ } => false
   })
 }
 
-fn w_glm_indexer_admitted(indexer: VllmIndexerKvDtypeRequest) -> Bool {
-  match kv_capability_verdict(
-    subject: KvCapabilitySubject { backend: FlashInferMlaSparseSm120, runtime: kv_runtime(image: Present { value: glm_native_engine_build_image(build: GlmNativeEngineDerived8d09804) }, source: vllm_source_revision_read), device_major: 12, main: KvFp8, indexer_kind: Present { value: DsaSparseIndexer }, indexer: indexer },
-    rows: [glm_derived_flashinfer_sm120_row]) {
-    KvCombinationAdmitted { bases: _ } => true
-    KvCombinationRefused { cause: _, basis: _ } => false
-    KvCombinationUnanswered { obligation: _ } => false
+fn w_glm_indexer_admitted(indexer: extdeps.vllm.engine_args.VllmIndexerKvDtypeRequest) -> Bool {
+  match extdeps.vllm.kv_dtype_capability.kv_capability_verdict(
+    subject: (extdeps.vllm.kv_dtype_capability.KvCapabilitySubject { backend: extdeps.vllm.kv_dtype_capability.FlashInferMlaSparseSm120, runtime: extdeps.vllm.kv_dtype_capability.kv_runtime(image: (std.optional.Present { value: gunbc.spark.serving_arm.glm_native_engine_build_image(build: gunbc.spark.serving_arm.GlmNativeEngineDerived8d09804) }), source: extdeps.vllm.server.vllm_source_revision_read), device_major: 12, main: extdeps.vllm.engine_args.KvFp8, indexer_kind: (std.optional.Present { value: extdeps.vllm.kv_dtype_capability.DsaSparseIndexer }), indexer: indexer }),
+    rows: [gunbc.spark.serving_arm.glm_derived_flashinfer_sm120_row]) {
+    extdeps.vllm.kv_dtype_capability.KvCombinationAdmitted { bases: _ } => true
+    extdeps.vllm.kv_dtype_capability.KvCombinationRefused { cause: _, basis: _ } => false
+    extdeps.vllm.kv_dtype_capability.KvCombinationUnanswered { obligation: _ } => false
   }
 }
 
 test fn w_the_indexer_dtype_is_judged_on_its_own_rule() -> Bool {
-  w_glm_indexer_admitted(indexer: IndexerKvDtypeExplicit { dtype: IndexerKvFp8 })
-    && !w_glm_indexer_admitted(indexer: IndexerKvDtypeExplicit { dtype: IndexerKvMxfp4 })
-    && !w_glm_indexer_admitted(indexer: IndexerKvDtypeExplicit { dtype: IndexerKvBf16 })
+  w_glm_indexer_admitted(indexer: extdeps.vllm.engine_args.IndexerKvDtypeExplicit { dtype: extdeps.vllm.engine_args.IndexerKvFp8 })
+    && !w_glm_indexer_admitted(indexer: extdeps.vllm.engine_args.IndexerKvDtypeExplicit { dtype: extdeps.vllm.engine_args.IndexerKvMxfp4 })
+    && !w_glm_indexer_admitted(indexer: extdeps.vllm.engine_args.IndexerKvDtypeExplicit { dtype: extdeps.vllm.engine_args.IndexerKvBf16 })
 }
 
 test fn w_a_row_answers_only_for_its_own_runtime() -> Bool {
-  (match kv_capability_verdict(
-    subject: KvCapabilitySubject { backend: DeepseekV4FlashInferMlaSparse, runtime: kv_runtime(image: none, source: vllm_source_revision_read), device_major: 12, main: KvFp8DsMla, indexer_kind: Absent, indexer: IndexerKvDtypeOmitted },
-    rows: upstream_kv_main_dtype_rows) {
-    KvCombinationUnanswered { obligation: _ } => true
-    KvCombinationAdmitted { bases: _ } => false
-    KvCombinationRefused { cause: _, basis: _ } => false
+  (match extdeps.vllm.kv_dtype_capability.kv_capability_verdict(
+    subject: (extdeps.vllm.kv_dtype_capability.KvCapabilitySubject { backend: extdeps.vllm.kv_dtype_capability.DeepseekV4FlashInferMlaSparse, runtime: extdeps.vllm.kv_dtype_capability.kv_runtime(image: none, source: extdeps.vllm.server.vllm_source_revision_read), device_major: 12, main: extdeps.vllm.engine_args.KvFp8DsMla, indexer_kind: std.optional.Absent, indexer: extdeps.vllm.engine_args.IndexerKvDtypeOmitted }),
+    rows: extdeps.vllm.kv_dtype_capability.upstream_kv_main_dtype_rows) {
+    extdeps.vllm.kv_dtype_capability.KvCombinationUnanswered { obligation: _ } => true
+    extdeps.vllm.kv_dtype_capability.KvCombinationAdmitted { bases: _ } => false
+    extdeps.vllm.kv_dtype_capability.KvCombinationRefused { cause: _, basis: _ } => false
   })
-  && (match kv_capability_verdict(
-    subject: KvCapabilitySubject { backend: FlashInferMlaSparseSm120, runtime: kv_runtime(image: Present { value: "another@sha256:0" as NonEmptyStr }, source: vllm_source_revision_read), device_major: 12, main: KvFp8, indexer_kind: Absent, indexer: IndexerKvDtypeOmitted },
-    rows: [glm_derived_flashinfer_sm120_row]) {
-    KvCombinationUnanswered { obligation: _ } => true
-    KvCombinationAdmitted { bases: _ } => false
-    KvCombinationRefused { cause: _, basis: _ } => false
+  && (match extdeps.vllm.kv_dtype_capability.kv_capability_verdict(
+    subject: (extdeps.vllm.kv_dtype_capability.KvCapabilitySubject { backend: extdeps.vllm.kv_dtype_capability.FlashInferMlaSparseSm120, runtime: extdeps.vllm.kv_dtype_capability.kv_runtime(image: (std.optional.Present { value: "another@sha256:0" as std.types.NonEmptyStr }), source: extdeps.vllm.server.vllm_source_revision_read), device_major: 12, main: extdeps.vllm.engine_args.KvFp8, indexer_kind: std.optional.Absent, indexer: extdeps.vllm.engine_args.IndexerKvDtypeOmitted }),
+    rows: [gunbc.spark.serving_arm.glm_derived_flashinfer_sm120_row]) {
+    extdeps.vllm.kv_dtype_capability.KvCombinationUnanswered { obligation: _ } => true
+    extdeps.vllm.kv_dtype_capability.KvCombinationAdmitted { bases: _ } => false
+    extdeps.vllm.kv_dtype_capability.KvCombinationRefused { cause: _, basis: _ } => false
   })
 }
 
 
 test fn w_the_v41_wire_lists_project_the_rows_unchanged() -> Bool {
-  v41_sm12_admitted_kv_cache_dtypes == ["fp8" as NonEmptyStr, "fp8_e4m3" as NonEmptyStr, "fp8_ds_mla" as NonEmptyStr]
-    && v41_sm10_admitted_kv_cache_dtypes == ["auto" as NonEmptyStr, "bfloat16" as NonEmptyStr, "fp8" as NonEmptyStr, "fp8_e4m3" as NonEmptyStr]
+  extdeps.vllm.deepseek_v4_1_sm12.v41_sm12_admitted_kv_cache_dtypes == ["fp8" as std.types.NonEmptyStr, "fp8_e4m3" as std.types.NonEmptyStr, "fp8_ds_mla" as std.types.NonEmptyStr]
+    && extdeps.vllm.deepseek_v4_1_sm12.v41_sm10_admitted_kv_cache_dtypes == ["auto" as std.types.NonEmptyStr, "bfloat16" as std.types.NonEmptyStr, "fp8" as std.types.NonEmptyStr, "fp8_e4m3" as std.types.NonEmptyStr]
 }
 
 test fn w_the_glm_derived_build_is_answered_by_the_shared_join() -> Bool {
-  (match glm_native_kv_cache_dtype_admission(build: GlmNativeEngineDerived8d09804, dtype: KvFp8) {
-    GlmNativeKvCacheDtypeAdmitted { dtype: _ } => true
-    GlmNativeKvCacheDtypeRefused { dtype: _, cause: _ } => false
+  (match gunbc.spark.serving_arm.glm_native_kv_cache_dtype_admission(build: gunbc.spark.serving_arm.GlmNativeEngineDerived8d09804, dtype: extdeps.vllm.engine_args.KvFp8) {
+    gunbc.spark.serving_arm.GlmNativeKvCacheDtypeAdmitted { dtype: _ } => true
+    gunbc.spark.serving_arm.GlmNativeKvCacheDtypeRefused { dtype: _, cause: _ } => false
   })
-  && (match glm_native_kv_cache_dtype_admission(build: GlmNativeEngineDerived8d09804, dtype: KvBf16) {
-    GlmNativeKvCacheDtypeRefused { dtype: _, cause: _ } => true
-    GlmNativeKvCacheDtypeAdmitted { dtype: _ } => false
+  && (match gunbc.spark.serving_arm.glm_native_kv_cache_dtype_admission(build: gunbc.spark.serving_arm.GlmNativeEngineDerived8d09804, dtype: extdeps.vllm.engine_args.KvBf16) {
+    gunbc.spark.serving_arm.GlmNativeKvCacheDtypeRefused { dtype: _, cause: _ } => true
+    gunbc.spark.serving_arm.GlmNativeKvCacheDtypeAdmitted { dtype: _ } => false
   })
-  && (match kv_capability_verdict(subject: KvCapabilitySubject { backend: FlashInferMlaSparseSm120, runtime: kv_runtime(image: Present { value: glm_native_engine_build_image(build: GlmNativeEngineDerived8d09804) }, source: vllm_source_revision_read), device_major: 12, main: KvFp8, indexer_kind: Absent, indexer: IndexerKvDtypeOmitted }, rows: [glm_derived_flashinfer_sm120_row]) {
-    KvCombinationAdmitted { bases: bs } => any(bs, b => match b {
-      KvBasisObservedOnBuild { build: _, observation: _ } => true
-      KvBasisUpstreamSource { revision: _, locator: _ } => false
+  && (match extdeps.vllm.kv_dtype_capability.kv_capability_verdict(subject: (extdeps.vllm.kv_dtype_capability.KvCapabilitySubject { backend: extdeps.vllm.kv_dtype_capability.FlashInferMlaSparseSm120, runtime: extdeps.vllm.kv_dtype_capability.kv_runtime(image: (std.optional.Present { value: gunbc.spark.serving_arm.glm_native_engine_build_image(build: gunbc.spark.serving_arm.GlmNativeEngineDerived8d09804) }), source: extdeps.vllm.server.vllm_source_revision_read), device_major: 12, main: extdeps.vllm.engine_args.KvFp8, indexer_kind: std.optional.Absent, indexer: extdeps.vllm.engine_args.IndexerKvDtypeOmitted }), rows: [gunbc.spark.serving_arm.glm_derived_flashinfer_sm120_row]) {
+    extdeps.vllm.kv_dtype_capability.KvCombinationAdmitted { bases: bs } => any(bs, b => match b {
+      extdeps.vllm.kv_dtype_capability.KvBasisObservedOnBuild { build: _, observation: _ } => true
+      extdeps.vllm.kv_dtype_capability.KvBasisUpstreamSource { revision: _, locator: _ } => false
     })
-    KvCombinationRefused { cause: _, basis: _ } => false
-    KvCombinationUnanswered { obligation: _ } => false
+    extdeps.vllm.kv_dtype_capability.KvCombinationRefused { cause: _, basis: _ } => false
+    extdeps.vllm.kv_dtype_capability.KvCombinationUnanswered { obligation: _ } => false
   })
 }
 
-fn w_qsa_subject(main: VllmKvCacheDtypeRequest) -> KvCapabilitySubject {
-  KvCapabilitySubject {
-    backend: Qwen4ExpNvidiaQsa,
-    runtime: kv_runtime(image: none, source: vllm_0_30_0_qwen4_exp_qsa_revision),
+fn w_qsa_subject(main: extdeps.vllm.engine_args.VllmKvCacheDtypeRequest) -> extdeps.vllm.kv_dtype_capability.KvCapabilitySubject {
+  extdeps.vllm.kv_dtype_capability.KvCapabilitySubject {
+    backend: extdeps.vllm.kv_dtype_capability.Qwen4ExpNvidiaQsa,
+    runtime: extdeps.vllm.kv_dtype_capability.kv_runtime(image: none, source: extdeps.vllm.kv_dtype_capability.vllm_0_30_0_qwen4_exp_qsa_revision),
     device_major: 12,
     main: main,
-    indexer_kind: Absent,
-    indexer: IndexerKvDtypeOmitted,
+    indexer_kind: std.optional.Absent,
+    indexer: extdeps.vllm.engine_args.IndexerKvDtypeOmitted,
   }
 }
 
 test fn w_qwen4_exp_qsa_requires_bf16_main_kv() -> Bool {
-  (vllm_0_30_0_qwen4_exp_qsa_revision.full_revision as String) == "ced6857afa0ea7b2e3f0846a62e1394e90f15607"
-    && (match kv_capability_verdict(subject: w_qsa_subject(main: KvAuto), rows: upstream_kv_main_dtype_rows) {
-    KvCombinationAdmitted { bases: _ } => true
-    KvCombinationRefused { cause: _, basis: _ } => false
-    KvCombinationUnanswered { obligation: _ } => false
+  (extdeps.vllm.kv_dtype_capability.vllm_0_30_0_qwen4_exp_qsa_revision.full_revision as String) == "ced6857afa0ea7b2e3f0846a62e1394e90f15607"
+    && (match extdeps.vllm.kv_dtype_capability.kv_capability_verdict(subject: w_qsa_subject(main: extdeps.vllm.engine_args.KvAuto), rows: extdeps.vllm.kv_dtype_capability.upstream_kv_main_dtype_rows) {
+    extdeps.vllm.kv_dtype_capability.KvCombinationAdmitted { bases: _ } => true
+    extdeps.vllm.kv_dtype_capability.KvCombinationRefused { cause: _, basis: _ } => false
+    extdeps.vllm.kv_dtype_capability.KvCombinationUnanswered { obligation: _ } => false
   })
-    && (match kv_capability_verdict(subject: w_qsa_subject(main: KvBf16), rows: upstream_kv_main_dtype_rows) {
-    KvCombinationAdmitted { bases: _ } => true
-    KvCombinationRefused { cause: _, basis: _ } => false
-    KvCombinationUnanswered { obligation: _ } => false
+    && (match extdeps.vllm.kv_dtype_capability.kv_capability_verdict(subject: w_qsa_subject(main: extdeps.vllm.engine_args.KvBf16), rows: extdeps.vllm.kv_dtype_capability.upstream_kv_main_dtype_rows) {
+    extdeps.vllm.kv_dtype_capability.KvCombinationAdmitted { bases: _ } => true
+    extdeps.vllm.kv_dtype_capability.KvCombinationRefused { cause: _, basis: _ } => false
+    extdeps.vllm.kv_dtype_capability.KvCombinationUnanswered { obligation: _ } => false
   })
-    && (match kv_capability_verdict(subject: w_qsa_subject(main: KvFp8), rows: upstream_kv_main_dtype_rows) {
-      KvCombinationRefused { cause: _, basis: _ } => true
-      KvCombinationAdmitted { bases: _ } => false
-      KvCombinationUnanswered { obligation: _ } => false
+    && (match extdeps.vllm.kv_dtype_capability.kv_capability_verdict(subject: w_qsa_subject(main: extdeps.vllm.engine_args.KvFp8), rows: extdeps.vllm.kv_dtype_capability.upstream_kv_main_dtype_rows) {
+      extdeps.vllm.kv_dtype_capability.KvCombinationRefused { cause: _, basis: _ } => true
+      extdeps.vllm.kv_dtype_capability.KvCombinationAdmitted { bases: _ } => false
+      extdeps.vllm.kv_dtype_capability.KvCombinationUnanswered { obligation: _ } => false
     })
 }

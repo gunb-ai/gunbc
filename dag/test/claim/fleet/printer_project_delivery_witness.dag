@@ -1,47 +1,21 @@
 module test.claim.fleet.printer_project_delivery_witness
 
-import std.types { Bool, String, NonEmptyStr, FilePath }
-import std.nat { Nat }
-import extdeps.crypto.hash { Digest, sha256_digest }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.ietf.ftps {
-  FtpsEndpoint, FtpsExplicit, FtpsImplicit, FtpsVerifyPeer,
-  FtpsPeerVerificationDisabled,
-  ftps_default_port, ftps_verifies_peer, ftps_endpoint,
-}
-import gunbc.fleet.printer_project_delivery {
-  remote_name_for_digest, bambu_lan_endpoint, ftps_upload_url, ftps_scheme,
-  refused_delivery, ProjectDelivery, ProjectDeliveryRefused, ProjectDeliveryRefusedResidueRemains,
-  ProjectDelivered, ProjectDeliveryUnattempted, ProjectTransferredCleanupRefused,
-  ProjectDeliveryProvisionRequired, ProjectDeliveryUnattemptedResidueRemains,
-  ProjectDeliveryProvisionRequiredResidueRemains, unattempted_delivery,
-  PrinterUnverifiablePeerClass, PrinterCertificateSubjectIsSerialNotAddress, delivery_is_clean,
-  PayloadIdentification, PayloadIdentified, PayloadIdentificationRefused,
-  PayloadIdentificationRefusedResidueRemains, identification_refusal,
-}
-import extdeps.tools.curl { curl_ftps_upload_command }
-import gunbc.fleet.fleet_asset_identity { printer_01 }
-import gunbc.auth.netrc_binding {
-  NetrcPlacement, NetrcBindingPlaced, NetrcBindingRefused, NetrcBindingRefusedResidueRemains,
-  netrc_write_refusal,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn probe_name(hex: NonEmptyStr) -> NonEmptyStr {
-  remote_name_for_digest(content: sha256_digest(hex: hex))
+fn probe_name(hex: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  gunbc.fleet.printer_project_delivery.remote_name_for_digest(content: extdeps.crypto.hash.sha256_digest(hex: hex))
 }
 
 test fn w_the_ftps_port_follows_the_negotiation_in_both_directions() -> Bool {
-  ftps_default_port(negotiation: FtpsImplicit) == 990
-  && ftps_default_port(negotiation: FtpsExplicit) == 21
+  extdeps.ietf.ftps.ftps_default_port(negotiation: extdeps.ietf.ftps.FtpsImplicit) == 990
+  && extdeps.ietf.ftps.ftps_default_port(negotiation: extdeps.ietf.ftps.FtpsExplicit) == 21
 }
 
 test fn w_peer_verification_is_waived_only_by_the_enumerated_peer_class() -> Bool {
-  ftps_verifies_peer(v: FtpsVerifyPeer)
-  && ftps_verifies_peer(
-       v: FtpsPeerVerificationDisabled { peer: PrinterCertificateSubjectIsSerialNotAddress }
+  extdeps.ietf.ftps.ftps_verifies_peer(v: extdeps.ietf.ftps.FtpsVerifyPeer)
+  && extdeps.ietf.ftps.ftps_verifies_peer(
+       v: extdeps.ietf.ftps.FtpsPeerVerificationDisabled { peer: gunbc.fleet.printer_project_delivery.PrinterCertificateSubjectIsSerialNotAddress }
      ) == false
 }
 
@@ -51,193 +25,193 @@ test fn w_the_remote_name_distinguishes_content_and_only_content() -> Bool {
 }
 
 test fn w_the_upload_url_carries_the_derived_name_not_the_local_one() -> Bool {
-  let url = ftps_upload_url(
-    endpoint: bambu_lan_endpoint(host: "printer.invalid"),
+  let url = gunbc.fleet.printer_project_delivery.ftps_upload_url(
+    endpoint: gunbc.fleet.printer_project_delivery.bambu_lan_endpoint(host: "printer.invalid"),
     remote_name: probe_name(hex: "aa11"),
   )
   url == "ftps://printer.invalid:990/gunbc-aa11.3mf"
-  && any(argv_words(command: probe_command()), a => a == url)
+  && any(extdeps.exec.command.argv_words(command: probe_command()), a => a == url)
 }
 
 test fn w_the_upload_requires_tls_rather_than_preferring_it() -> Bool {
-  let argv = argv_words(command: probe_command())
+  let argv = extdeps.exec.command.argv_words(command: probe_command())
   any(argv, a => a == "--ssl-reqd")
   && any(argv, a => a == "--ssl") == false
   && any(argv, a => a == "--ftp-ssl-control") == false
 }
 
 test fn w_no_credential_is_ever_spelled_into_the_upload_argv() -> Bool {
-  let argv = argv_words(command: probe_command())
+  let argv = extdeps.exec.command.argv_words(command: probe_command())
   any(argv, a => a == "--netrc-file")
   && any(argv, a => a == "--user") == false
   && any(argv, a => a == "-u") == false
 }
 
-fn probe_command() -> ArgvCommand {
-  curl_ftps_upload_command(
-    url: ftps_upload_url(
-      endpoint: bambu_lan_endpoint(host: "printer.invalid"),
+fn probe_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.curl.curl_ftps_upload_command(
+    url: gunbc.fleet.printer_project_delivery.ftps_upload_url(
+      endpoint: gunbc.fleet.printer_project_delivery.bambu_lan_endpoint(host: "printer.invalid"),
       remote_name: probe_name(hex: "aa11")),
     local_path: "/tmp/whatever-the-local-file-is-called.3mf",
-    netrc_path: "/tmp/a-fixture-netrc-that-is-never-created" as FilePath,
+    netrc_path: "/tmp/a-fixture-netrc-that-is-never-created" as std.types.FilePath,
     skip_verification: true,
   )
 }
 
 test fn a_clean_failed_transfer_is_not_reported_as_leaving_residue() -> Bool {
-  match refused_delivery(printer: printer_01, stderr: "connection reset", cleaned: true) {
-    ProjectDeliveryRefused { printer: _, cause: _ } => true
-    ProjectDeliveryRefusedResidueRemains { printer: _, cause: _ } => false
-    ProjectDelivered { receipt: _ } => false
-    ProjectDeliveryUnattempted { printer: _, cause: _ } => false
-    ProjectTransferredCleanupRefused { receipt: _, cause: _ } => false
-    ProjectDeliveryProvisionRequired { printer: _, desired: _ } => false
-    ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: _ } => false
-    ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: _ } => false
+  match gunbc.fleet.printer_project_delivery.refused_delivery(printer: gunbc.fleet.fleet_asset_identity.printer_01, stderr: "connection reset", cleaned: true) {
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryRefused { printer: _, cause: _ } => true
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryRefusedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDelivered { receipt: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattempted { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectTransferredCleanupRefused { receipt: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequired { printer: _, desired: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: _ } => false
   }
 }
 
 test fn a_failed_transfer_whose_shred_also_failed_names_the_residue() -> Bool {
-  match refused_delivery(printer: printer_01, stderr: "connection reset", cleaned: false) {
-    ProjectDeliveryRefusedResidueRemains { printer: _, cause: _ } => true
-    ProjectDeliveryRefused { printer: _, cause: _ } => false
-    ProjectDelivered { receipt: _ } => false
-    ProjectDeliveryUnattempted { printer: _, cause: _ } => false
-    ProjectTransferredCleanupRefused { receipt: _, cause: _ } => false
-    ProjectDeliveryProvisionRequired { printer: _, desired: _ } => false
-    ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: _ } => false
-    ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: _ } => false
+  match gunbc.fleet.printer_project_delivery.refused_delivery(printer: gunbc.fleet.fleet_asset_identity.printer_01, stderr: "connection reset", cleaned: false) {
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryRefusedResidueRemains { printer: _, cause: _ } => true
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryRefused { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDelivered { receipt: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattempted { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectTransferredCleanupRefused { receipt: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequired { printer: _, desired: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: _ } => false
   }
 }
 
 test fn an_unattempted_delivery_that_cleaned_up_is_not_reported_as_leaving_residue() -> Bool {
-  match unattempted_delivery(printer: printer_01, cause: "no locus", clean: true) {
-    ProjectDeliveryUnattempted { printer: _, cause: _ } => true
-    ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: _ } => false
-    ProjectDelivered { receipt: _ } => false
-    ProjectDeliveryRefused { printer: _, cause: _ } => false
-    ProjectDeliveryRefusedResidueRemains { printer: _, cause: _ } => false
-    ProjectTransferredCleanupRefused { receipt: _, cause: _ } => false
-    ProjectDeliveryProvisionRequired { printer: _, desired: _ } => false
-    ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: _ } => false
+  match gunbc.fleet.printer_project_delivery.unattempted_delivery(printer: gunbc.fleet.fleet_asset_identity.printer_01, cause: "no locus", clean: true) {
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattempted { printer: _, cause: _ } => true
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDelivered { receipt: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryRefused { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryRefusedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectTransferredCleanupRefused { receipt: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequired { printer: _, desired: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: _ } => false
   }
 }
 
 test fn an_unattempted_delivery_whose_removal_failed_names_the_residue() -> Bool {
-  match unattempted_delivery(printer: printer_01, cause: "no locus", clean: false) {
-    ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: _ } => true
-    ProjectDeliveryUnattempted { printer: _, cause: _ } => false
-    ProjectDelivered { receipt: _ } => false
-    ProjectDeliveryRefused { printer: _, cause: _ } => false
-    ProjectDeliveryRefusedResidueRemains { printer: _, cause: _ } => false
-    ProjectTransferredCleanupRefused { receipt: _, cause: _ } => false
-    ProjectDeliveryProvisionRequired { printer: _, desired: _ } => false
-    ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: _ } => false
+  match gunbc.fleet.printer_project_delivery.unattempted_delivery(printer: gunbc.fleet.fleet_asset_identity.printer_01, cause: "no locus", clean: false) {
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: _ } => true
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattempted { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDelivered { receipt: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryRefused { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryRefusedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectTransferredCleanupRefused { receipt: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequired { printer: _, desired: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: _ } => false
   }
 }
 
 test fn an_identification_refusal_that_cleaned_up_is_not_reported_as_leaving_residue() -> Bool {
-  match identification_refusal(
+  match gunbc.fleet.printer_project_delivery.identification_refusal(
     local_path: "/tmp/does-not-exist.3mf",
-    workspace: "/tmp/print-n-witness-workspace" as FilePath,
+    workspace: "/tmp/print-n-witness-workspace" as std.types.FilePath,
     cause: "the copied realization could not be read, so its content identity was never observed",
     removed: true
   ) {
-    PayloadIdentificationRefused { local_path: _, cause: _ } => true
-    PayloadIdentificationRefusedResidueRemains { local_path: _, residue_path: _, cause: _ } => false
-    PayloadIdentified { payload: _ } => false
+    gunbc.fleet.printer_project_delivery.PayloadIdentificationRefused { local_path: _, cause: _ } => true
+    gunbc.fleet.printer_project_delivery.PayloadIdentificationRefusedResidueRemains { local_path: _, residue_path: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.PayloadIdentified { payload: _ } => false
   }
 }
 
 test fn an_identification_refusal_whose_workspace_survived_names_the_path() -> Bool {
-  match identification_refusal(
+  match gunbc.fleet.printer_project_delivery.identification_refusal(
     local_path: "/tmp/does-not-exist.3mf",
-    workspace: "/tmp/print-n-witness-workspace" as FilePath,
+    workspace: "/tmp/print-n-witness-workspace" as std.types.FilePath,
     cause: "the copied realization could not be read, so its content identity was never observed",
     removed: false
   ) {
-    PayloadIdentificationRefusedResidueRemains { local_path: _, residue_path: rp, cause: _ } =>
+    gunbc.fleet.printer_project_delivery.PayloadIdentificationRefusedResidueRemains { local_path: _, residue_path: rp, cause: _ } =>
       (rp as String) == "/tmp/print-n-witness-workspace"
-    PayloadIdentificationRefused { local_path: _, cause: _ } => false
-    PayloadIdentified { payload: _ } => false
+    gunbc.fleet.printer_project_delivery.PayloadIdentificationRefused { local_path: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.PayloadIdentified { payload: _ } => false
   }
 }
 
 test fn a_netrc_write_failure_that_cleaned_up_reports_no_credential_on_disk() -> Bool {
-  match netrc_write_refusal(
-    path: "/tmp/print-n-witness-netrc" as FilePath,
+  match gunbc.auth.netrc_binding.netrc_write_refusal(
+    path: "/tmp/print-n-witness-netrc" as std.types.FilePath,
     cleared_before_write: true, removed_after_failure: true
   ) {
-    NetrcBindingRefused { cause: _ } => true
-    NetrcBindingRefusedResidueRemains { cause: _ } => false
-    NetrcBindingPlaced { binding: _ } => false
+    gunbc.auth.netrc_binding.NetrcBindingRefused { cause: _ } => true
+    gunbc.auth.netrc_binding.NetrcBindingRefusedResidueRemains { cause: _ } => false
+    gunbc.auth.netrc_binding.NetrcBindingPlaced { binding: _ } => false
   }
 }
 
 test fn a_netrc_partial_write_that_survived_removal_states_the_fact_without_the_path() -> Bool {
-  match netrc_write_refusal(
-    path: "/tmp/print-n-witness-netrc" as FilePath,
+  match gunbc.auth.netrc_binding.netrc_write_refusal(
+    path: "/tmp/print-n-witness-netrc" as std.types.FilePath,
     cleared_before_write: true, removed_after_failure: false
   ) {
-    NetrcBindingRefusedResidueRemains { cause: c } =>
+    gunbc.auth.netrc_binding.NetrcBindingRefusedResidueRemains { cause: c } =>
       (c as String).contains("may remain") && (c as String).contains("/tmp/") == false
-    NetrcBindingRefused { cause: _ } => false
-    NetrcBindingPlaced { binding: _ } => false
+    gunbc.auth.netrc_binding.NetrcBindingRefused { cause: _ } => false
+    gunbc.auth.netrc_binding.NetrcBindingPlaced { binding: _ } => false
   }
 }
 
 test fn a_netrc_path_that_was_never_ours_is_not_reported_as_our_partial_write() -> Bool {
-  match netrc_write_refusal(
-    path: "/tmp/print-n-witness-netrc" as FilePath,
+  match gunbc.auth.netrc_binding.netrc_write_refusal(
+    path: "/tmp/print-n-witness-netrc" as std.types.FilePath,
     cleared_before_write: false, removed_after_failure: false
   ) {
-    NetrcBindingRefusedResidueRemains { cause: c } =>
+    gunbc.auth.netrc_binding.NetrcBindingRefusedResidueRemains { cause: c } =>
       (c as String).contains("unknown origin")
-    NetrcBindingRefused { cause: _ } => false
-    NetrcBindingPlaced { binding: _ } => false
+    gunbc.auth.netrc_binding.NetrcBindingRefused { cause: _ } => false
+    gunbc.auth.netrc_binding.NetrcBindingPlaced { binding: _ } => false
   }
 }
 
 test fn the_ftps_scheme_follows_the_negotiation_in_both_directions() -> Bool {
-  ftps_scheme(negotiation: FtpsImplicit) == "ftps://"
-    && ftps_scheme(negotiation: FtpsExplicit) == "ftp://"
-    && ftps_scheme(negotiation: FtpsImplicit) != ftps_scheme(negotiation: FtpsExplicit)
+  gunbc.fleet.printer_project_delivery.ftps_scheme(negotiation: extdeps.ietf.ftps.FtpsImplicit) == "ftps://"
+    && gunbc.fleet.printer_project_delivery.ftps_scheme(negotiation: extdeps.ietf.ftps.FtpsExplicit) == "ftp://"
+    && gunbc.fleet.printer_project_delivery.ftps_scheme(negotiation: extdeps.ietf.ftps.FtpsImplicit) != gunbc.fleet.printer_project_delivery.ftps_scheme(negotiation: extdeps.ietf.ftps.FtpsExplicit)
 }
 
 test fn an_explicit_endpoint_is_never_emitted_as_an_implicit_url() -> Bool {
-  let explicit = ftps_endpoint(
+  let explicit = extdeps.ietf.ftps.ftps_endpoint(
     host: "printer.invalid",
-    negotiation: FtpsExplicit,
-    verification: FtpsPeerVerificationDisabled { peer: PrinterCertificateSubjectIsSerialNotAddress },
+    negotiation: extdeps.ietf.ftps.FtpsExplicit,
+    verification: extdeps.ietf.ftps.FtpsPeerVerificationDisabled { peer: gunbc.fleet.printer_project_delivery.PrinterCertificateSubjectIsSerialNotAddress },
   )
-  let url = ftps_upload_url(endpoint: explicit, remote_name: probe_name(hex: "aa11"))
+  let url = gunbc.fleet.printer_project_delivery.ftps_upload_url(endpoint: explicit, remote_name: probe_name(hex: "aa11"))
   url.contains("ftp://printer.invalid:21/") && url.contains("ftps://") == false
 }
 
 test fn a_refusal_with_no_prior_residue_can_still_report_clean() -> Bool {
-  match unattempted_delivery(printer: printer_01, cause: "no locus",
-    clean: delivery_is_clean(payload_removed: true, residue_already: false)) {
-    ProjectDeliveryUnattempted { printer: _, cause: _ } => true
-    ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: _ } => false
-    ProjectDelivered { receipt: _ } => false
-    ProjectDeliveryRefused { printer: _, cause: _ } => false
-    ProjectDeliveryRefusedResidueRemains { printer: _, cause: _ } => false
-    ProjectTransferredCleanupRefused { receipt: _, cause: _ } => false
-    ProjectDeliveryProvisionRequired { printer: _, desired: _ } => false
-    ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: _ } => false
+  match gunbc.fleet.printer_project_delivery.unattempted_delivery(printer: gunbc.fleet.fleet_asset_identity.printer_01, cause: "no locus",
+    clean: gunbc.fleet.printer_project_delivery.delivery_is_clean(payload_removed: true, residue_already: false)) {
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattempted { printer: _, cause: _ } => true
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDelivered { receipt: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryRefused { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryRefusedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectTransferredCleanupRefused { receipt: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequired { printer: _, desired: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: _ } => false
   }
 }
 
 test fn a_credential_residue_survives_a_successful_payload_removal() -> Bool {
-  match unattempted_delivery(printer: printer_01, cause: "netrc partial write",
-    clean: delivery_is_clean(payload_removed: true, residue_already: true)) {
-    ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: _ } => true
-    ProjectDeliveryUnattempted { printer: _, cause: _ } => false
-    ProjectDelivered { receipt: _ } => false
-    ProjectDeliveryRefused { printer: _, cause: _ } => false
-    ProjectDeliveryRefusedResidueRemains { printer: _, cause: _ } => false
-    ProjectTransferredCleanupRefused { receipt: _, cause: _ } => false
-    ProjectDeliveryProvisionRequired { printer: _, desired: _ } => false
-    ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: _ } => false
+  match gunbc.fleet.printer_project_delivery.unattempted_delivery(printer: gunbc.fleet.fleet_asset_identity.printer_01, cause: "netrc partial write",
+    clean: gunbc.fleet.printer_project_delivery.delivery_is_clean(payload_removed: true, residue_already: true)) {
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: _ } => true
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattempted { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDelivered { receipt: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryRefused { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryRefusedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectTransferredCleanupRefused { receipt: _, cause: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequired { printer: _, desired: _ } => false
+    gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: _ } => false
   }
 }

@@ -1,99 +1,81 @@
 module v2.compiler.symbol_index_fill
 
-import std.types { Map, List }
-import v2.std.witness { map_get_checked }
-import v2.std.service_realization_labels { realization_config_label, realization_root_label, realization_transport_label, realization_unrealizable_label, realization_unrealizable_reason_label }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.algebra { Empty, FreeMonoid, list_append, list_snoc_item, fold_list, is_empty, length, empty_map, map_insert }
-import v2.std.node_query { binder_node_parts }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node { Found, Ambiguous, NotFound, named_edge_target_lookup, Instantiation, Atom, Arrow, ComputationNode, Conj, Disj, Edge, FirstPositionalAbsent, FirstPositionalFound, Authored, Node, Positional, Symbol, TypeNode, arrow_first_positional_target, node_subtree_nodes, StructuralLabel, label_sort_key }
-import v2.std.qualified_name { QualifiedName, qualified_name_snoc }
-import v2.std.symbol_index { symbol_index_mark_service_payload, OperationRealizable, OperationRealization, OperationUnrealizable, symbol_index_mark_operation_realization, RecordTypePayload, SymbolIndex, symbol_index_mark_namespace_body, VariantArmPayload, symbol_index_bind_at, symbol_index_mark_module_root, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, symbol_index_declaring_path_of, symbol_index_insert, symbol_index_lookup, symbol_index_mark_declared_payload, symbol_index_mark_declared_resource, symbol_index_mark_primitive_contract, symbol_index_mark_declared_type_params }
-import v2.std.namespace_alias { ModuleBindingSource, PendingBinding }
-import v2.extdeps.languages.dag { service_payload_node_is_marked, alias_binding_row_from_decl_node, namespace_graft_node_is_module_body, dag_surface_module_header_metadata_edge, dag_surface_where_refinement_clause_edge, namespace_graft_spine_body_optional, qualified_name_from_module_node }
-import v2.compiler.parse { parse_tree_projection_edge }
-import v2.compiler.primitive_authority { primitive_authority_row_is_contract_declaration }
-import v2.std.type_binder { OpaqueTypeDecl, TypeAlias, GenericTypeDecl, NotATypeDecl, PlainTypeDecl, type_decl_view, type_decl_identity_atom_optional, type_param_names, node_declared_type_params_conj_optional, edge_is_type_params }
-import v2.extdeps.languages.dag_surface_item_standing { DagSurfaceNoIndexMembers, DagSurfaceNonTypeDeclaration, DagSurfaceTypeDeclaration, DagSurfaceWalkIndexMembers, dag_surface_item_row }
 
-data symbol_index_fill_extdeps_coupling_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data symbol_index_fill_extdeps_coupling_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.std.qualified_name",
     decl_name: "qualified_name_from_node",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data symbol_index_containment_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data symbol_index_containment_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.compiler.symbol_index_fill",
     decl_name: "symbol_index_fill_containment_node",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 type SymbolIndexDeclared {
-  bound: Node
-  members: Optional<Node>
-  binders: Optional<Node>
+  bound: v2.std.node.Node
+  members: std.optional.Optional<v2.std.node.Node>
+  binders: std.optional.Optional<v2.std.node.Node>
 }
 
-fn symbol_index_declared(target: Node) -> SymbolIndexDeclared {
-  match type_decl_view(target: target) {
-    GenericTypeDecl { binders: b, member: m } => SymbolIndexDeclared { bound: m, members: optional_present(value: m), binders: optional_present(value: b) }
-    TypeAlias { binders: b, aliased: _ } => SymbolIndexDeclared { bound: target, members: optional_absent(), binders: optional_present(value: b) }
-    OpaqueTypeDecl { binders: b } => SymbolIndexDeclared { bound: target, members: optional_absent(), binders: optional_present(value: b) }
-    NotATypeDecl =>
+fn symbol_index_declared(target: v2.std.node.Node) -> SymbolIndexDeclared {
+  match v2.std.type_binder.type_decl_view(target: target) {
+    v2.std.type_binder.GenericTypeDecl { binders: b, member: m } => SymbolIndexDeclared { bound: m, members: std.optional.optional_present(value: m), binders: std.optional.optional_present(value: b) }
+    v2.std.type_binder.TypeAlias { binders: b, aliased: _ } => SymbolIndexDeclared { bound: target, members: std.optional.optional_absent(), binders: std.optional.optional_present(value: b) }
+    v2.std.type_binder.OpaqueTypeDecl { binders: b } => SymbolIndexDeclared { bound: target, members: std.optional.optional_absent(), binders: std.optional.optional_present(value: b) }
+    v2.std.type_binder.NotATypeDecl =>
       SymbolIndexDeclared {
         bound: target,
         members: symbol_index_non_type_members(target: target),
-        binders: node_declared_type_params_conj_optional(target: target)
+        binders: v2.std.type_binder.node_declared_type_params_conj_optional(target: target)
       }
-    PlainTypeDecl { member: m } => SymbolIndexDeclared { bound: m, members: optional_present(value: m), binders: optional_absent() }
+    v2.std.type_binder.PlainTypeDecl { member: m } => SymbolIndexDeclared { bound: m, members: std.optional.optional_present(value: m), binders: std.optional.optional_absent() }
   }
 }
 
-fn symbol_index_non_type_members(target: Node) -> Optional<Node> {
-  match type_decl_identity_atom_optional(n: target) {
-    Present { value: id } =>
-      match dag_surface_item_row(id: id) {
-        Present { value: row } =>
+fn symbol_index_non_type_members(target: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.type_binder.type_decl_identity_atom_optional(n: target) {
+    std.optional.Present { value: id } =>
+      match v2.extdeps.languages.dag_surface_item_standing.dag_surface_item_row(id: id) {
+        std.optional.Present { value: row } =>
           match row.standing {
-            DagSurfaceTypeDeclaration => optional_absent()
-            DagSurfaceNonTypeDeclaration { index_members: DagSurfaceWalkIndexMembers } => optional_present(value: target)
-            DagSurfaceNonTypeDeclaration { index_members: DagSurfaceNoIndexMembers } => optional_absent()
+            v2.extdeps.languages.dag_surface_item_standing.DagSurfaceTypeDeclaration => std.optional.optional_absent()
+            v2.extdeps.languages.dag_surface_item_standing.DagSurfaceNonTypeDeclaration { index_members: v2.extdeps.languages.dag_surface_item_standing.DagSurfaceWalkIndexMembers } => std.optional.optional_present(value: target)
+            v2.extdeps.languages.dag_surface_item_standing.DagSurfaceNonTypeDeclaration { index_members: v2.extdeps.languages.dag_surface_item_standing.DagSurfaceNoIndexMembers } => std.optional.optional_absent()
           }
-        Absent => optional_present(value: target)
+        std.optional.Absent => std.optional.optional_present(value: target)
       }
-    Absent => optional_present(value: target)
+    std.optional.Absent => std.optional.optional_present(value: target)
   }
 }
 
-fn symbol_index_mark_declared_binders(index: SymbolIndex, qualified_path: QualifiedName, binders: Optional<Node>) -> SymbolIndex {
+fn symbol_index_mark_declared_binders(index: v2.std.symbol_index.SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName, binders: std.optional.Optional<v2.std.node.Node>) -> v2.std.symbol_index.SymbolIndex {
   match binders {
-    Present { value: b } => symbol_index_mark_declared_type_params(index: index, qualified_path: qualified_path, params: b)
-    Absent => index
+    std.optional.Present { value: b } => v2.std.symbol_index.symbol_index_mark_declared_type_params(index: index, qualified_path: qualified_path, params: b)
+    std.optional.Absent => index
   }
 }
 
 fn symbol_index_fill_declared_child(
-  index: SymbolIndex,
-  path: QualifiedName,
-  segment: Symbol,
-  edge: Edge,
-  counts: Map<Symbol, Int>,
-  module_qn: QualifiedName
-) -> SymbolIndex {
-  let child_path = qualified_name_snoc(qn: path, segment: segment)
+  index: v2.std.symbol_index.SymbolIndex,
+  path: v2.std.qualified_name.QualifiedName,
+  segment: v2.std.node.Symbol,
+  edge: v2.std.node.Edge,
+  counts: std.types.Map<v2.std.node.Symbol, Int>,
+  module_qn: v2.std.qualified_name.QualifiedName
+) -> v2.std.symbol_index.SymbolIndex {
+  let child_path = v2.std.qualified_name.qualified_name_snoc(qn: path, segment: segment)
   let declared = symbol_index_declared(target: symbol_index_binder_type_or_target(target: edge.target))
   let with_binding = symbol_index_mark_namespace_body_if(
     index: symbol_index_mark_declared_binders(
-      index: symbol_index_insert(
+      index: v2.std.symbol_index.symbol_index_insert(
         index: index,
         qualified_path: child_path,
         resolved: declared.bound
@@ -104,10 +86,10 @@ fn symbol_index_fill_declared_child(
     qualified_path: child_path,
     target: edge.target
   )
-  let with_service = if service_payload_node_is_marked(node: edge.target) { symbol_index_mark_service_payload(index: with_binding, qualified_path: child_path) } else { with_binding }
+  let with_service = if v2.extdeps.languages.dag.service_payload_node_is_marked(node: edge.target) { v2.std.symbol_index.symbol_index_mark_service_payload(index: with_binding, qualified_path: child_path) } else { with_binding }
   let with_admission = symbol_index_mark_primitive_contract_if(index: with_service, path: path, child_path: child_path, target: edge.target)
   match declared.members {
-    Present { value: member } =>
+    std.optional.Present { value: member } =>
       symbol_index_fill_containment_node(
         index: with_admission,
         path: child_path,
@@ -115,139 +97,139 @@ fn symbol_index_fill_declared_child(
         counts: counts,
         module_qn: module_qn
       )
-    Absent => with_admission
+    std.optional.Absent => with_admission
   }
 }
 
-fn symbol_index_mark_primitive_contract_if(index: SymbolIndex, path: QualifiedName, child_path: QualifiedName, target: Node) -> SymbolIndex {
-  if primitive_authority_row_is_contract_declaration(module_qn: path, row: target) {
-    symbol_index_mark_primitive_contract(index: index, qualified_path: child_path)
+fn symbol_index_mark_primitive_contract_if(index: v2.std.symbol_index.SymbolIndex, path: v2.std.qualified_name.QualifiedName, child_path: v2.std.qualified_name.QualifiedName, target: v2.std.node.Node) -> v2.std.symbol_index.SymbolIndex {
+  if v2.compiler.primitive_authority.primitive_authority_row_is_contract_declaration(module_qn: path, row: target) {
+    v2.std.symbol_index.symbol_index_mark_primitive_contract(index: index, qualified_path: child_path)
   } else {
     index
   }
 }
 
-fn symbol_index_binder_type_or_target(target: Node) -> Node {
-  match binder_node_parts(n: target) {
-    Present { value: parts } => parts.type_node
-    Absent => target
+fn symbol_index_binder_type_or_target(target: v2.std.node.Node) -> v2.std.node.Node {
+  match v2.std.node_query.binder_node_parts(n: target) {
+    std.optional.Present { value: parts } => parts.type_node
+    std.optional.Absent => target
   }
 }
 
-fn symbol_index_mark_namespace_body_if(index: SymbolIndex, qualified_path: QualifiedName, target: Node) -> SymbolIndex {
-  if namespace_graft_node_is_module_body(node: target) {
-    symbol_index_mark_namespace_body(index: index, qualified_path: qualified_path)
+fn symbol_index_mark_namespace_body_if(index: v2.std.symbol_index.SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName, target: v2.std.node.Node) -> v2.std.symbol_index.SymbolIndex {
+  if v2.extdeps.languages.dag.namespace_graft_node_is_module_body(node: target) {
+    v2.std.symbol_index.symbol_index_mark_namespace_body(index: index, qualified_path: qualified_path)
   } else {
     index
   }
 }
 
-fn symbol_index_edge_introduces_no_declarations(e: Edge) -> Bool {
-  dag_surface_where_refinement_clause_edge(e: e)
+fn symbol_index_edge_introduces_no_declarations(e: v2.std.node.Edge) -> Bool {
+  v2.extdeps.languages.dag.dag_surface_where_refinement_clause_edge(e: e)
     || match e.label {
-      Authored { name: sym } => sym == realization_root_label()
-      StructuralLabel { label: _ } => false
-      Positional => false
+      v2.std.node.Authored { name: sym } => sym == v2.std.service_realization_labels.realization_root_label()
+      v2.std.node.StructuralLabel { label: _ } => false
+      v2.std.node.Positional => false
     }
 }
 
-fn symbol_index_fill_realization_edge(index: SymbolIndex, module_qn: QualifiedName, edge: Edge) -> SymbolIndex {
+fn symbol_index_fill_realization_edge(index: v2.std.symbol_index.SymbolIndex, module_qn: v2.std.qualified_name.QualifiedName, edge: v2.std.node.Edge) -> v2.std.symbol_index.SymbolIndex {
   match edge.label {
-    Authored { name: sym } =>
-      if sym == realization_root_label() { symbol_index_fill_realization_node(index: index, path: module_qn, node: edge.target) } else { index }
-    Positional => index
-    StructuralLabel { label: _ } => index
+    v2.std.node.Authored { name: sym } =>
+      if sym == v2.std.service_realization_labels.realization_root_label() { symbol_index_fill_realization_node(index: index, path: module_qn, node: edge.target) } else { index }
+    v2.std.node.Positional => index
+    v2.std.node.StructuralLabel { label: _ } => index
   }
 }
 
-fn symbol_index_fill_realization_node(index: SymbolIndex, path: QualifiedName, node: Node) -> SymbolIndex {
+fn symbol_index_fill_realization_node(index: v2.std.symbol_index.SymbolIndex, path: v2.std.qualified_name.QualifiedName, node: v2.std.node.Node) -> v2.std.symbol_index.SymbolIndex {
   if realization_node_is_service_leaf(node: node) {
     fold(node.children, init: index, f: fn(acc, entry) {
       match entry.label {
-        Authored { name: op } =>
-          if op == realization_config_label() { acc }
+        v2.std.node.Authored { name: op } =>
+          if op == v2.std.service_realization_labels.realization_config_label() { acc }
           else {
             match realization_entry_standing(entry: entry.target) {
-              Present { value: standing } => symbol_index_mark_operation_realization(index: acc, qualified_path: qualified_name_snoc(qn: path, segment: op), realization: standing)
-              Absent => acc
+              std.optional.Present { value: standing } => v2.std.symbol_index.symbol_index_mark_operation_realization(index: acc, qualified_path: v2.std.qualified_name.qualified_name_snoc(qn: path, segment: op), realization: standing)
+              std.optional.Absent => acc
             }
           }
-        Positional => acc
-        StructuralLabel { label: _ } => acc
+        v2.std.node.Positional => acc
+        v2.std.node.StructuralLabel { label: _ } => acc
       }
     })
   } else {
     fold(node.children, init: index, f: fn(acc, e) {
       match e.label {
-        Authored { name: seg } => symbol_index_fill_realization_node(index: acc, path: qualified_name_snoc(qn: path, segment: seg), node: e.target)
-        Positional => acc
-        StructuralLabel { label: _ } => acc
+        v2.std.node.Authored { name: seg } => symbol_index_fill_realization_node(index: acc, path: v2.std.qualified_name.qualified_name_snoc(qn: path, segment: seg), node: e.target)
+        v2.std.node.Positional => acc
+        v2.std.node.StructuralLabel { label: _ } => acc
       }
     })
   }
 }
 
-fn realization_node_is_service_leaf(node: Node) -> Bool {
+fn realization_node_is_service_leaf(node: v2.std.node.Node) -> Bool {
   fold(node.children, init: false, f: fn(acc, e) {
     acc || match e.label {
-      Authored { name: n } => (n == realization_config_label()) || realization_entry_has_label(entry: e.target, label: realization_transport_label()) || realization_entry_has_label(entry: e.target, label: realization_unrealizable_label())
-      Positional => false
-      StructuralLabel { label: _ } => false
+      v2.std.node.Authored { name: n } => (n == v2.std.service_realization_labels.realization_config_label()) || realization_entry_has_label(entry: e.target, label: v2.std.service_realization_labels.realization_transport_label()) || realization_entry_has_label(entry: e.target, label: v2.std.service_realization_labels.realization_unrealizable_label())
+      v2.std.node.Positional => false
+      v2.std.node.StructuralLabel { label: _ } => false
     }
   })
 }
 
-fn realization_entry_has_label(entry: Node, label: Symbol) -> Bool {
-  match named_edge_target_lookup(children: entry.children, name: label) {
-    Found { target: _ } => true
-    Ambiguous => true
-    NotFound => false
+fn realization_entry_has_label(entry: v2.std.node.Node, label: v2.std.node.Symbol) -> Bool {
+  match v2.std.node.named_edge_target_lookup(children: entry.children, name: label) {
+    v2.std.node.Found { target: _ } => true
+    v2.std.node.Ambiguous => true
+    v2.std.node.NotFound => false
   }
 }
 
-fn realization_entry_standing(entry: Node) -> Optional<OperationRealization> {
-  match named_edge_target_lookup(children: entry.children, name: realization_unrealizable_label()) {
-    Found { target: at } =>
+fn realization_entry_standing(entry: v2.std.node.Node) -> std.optional.Optional<v2.std.symbol_index.OperationRealization> {
+  match v2.std.node.named_edge_target_lookup(children: entry.children, name: v2.std.service_realization_labels.realization_unrealizable_label()) {
+    v2.std.node.Found { target: at } =>
       match realization_unrealizable_reason(entry: entry) {
-        Present { value: reason } => Present { value: OperationUnrealizable { reason: reason, at: at } }
-        Absent => Absent
+        std.optional.Present { value: reason } => std.optional.Present { value: v2.std.symbol_index.OperationUnrealizable { reason: reason, at: at } }
+        std.optional.Absent => std.optional.Absent
       }
-    Ambiguous => Absent
-    NotFound => Present { value: OperationRealizable }
+    v2.std.node.Ambiguous => std.optional.Absent
+    v2.std.node.NotFound => std.optional.Present { value: v2.std.symbol_index.OperationRealizable }
   }
 }
 
-fn realization_unrealizable_reason(entry: Node) -> Optional<Symbol> {
-  match named_edge_target_lookup(children: entry.children, name: realization_unrealizable_reason_label()) {
-    Found { target: r } =>
+fn realization_unrealizable_reason(entry: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.std.node.named_edge_target_lookup(children: entry.children, name: v2.std.service_realization_labels.realization_unrealizable_reason_label()) {
+    v2.std.node.Found { target: r } =>
       match r.kind {
-        TypeNode { connective: c } =>
+        v2.std.node.TypeNode { connective: c } =>
           match c {
-            Atom { identity: id } => Present { value: id }
-            Conj => Absent
-            Disj => Absent
-            Arrow => Absent
-            Instantiation => Absent
+            v2.std.node.Atom { identity: id } => std.optional.Present { value: id }
+            v2.std.node.Conj => std.optional.Absent
+            v2.std.node.Disj => std.optional.Absent
+            v2.std.node.Arrow => std.optional.Absent
+            v2.std.node.Instantiation => std.optional.Absent
           }
-        ComputationNode { behavior: _ } => Absent
+        v2.std.node.ComputationNode { behavior: _ } => std.optional.Absent
       }
-    Ambiguous => Absent
-    NotFound => Absent
+    v2.std.node.Ambiguous => std.optional.Absent
+    v2.std.node.NotFound => std.optional.Absent
   }
 }
 
 fn symbol_index_fill_containment_edge(
-  index: SymbolIndex,
-  path: QualifiedName,
-  edge: Edge,
-  counts: Map<Symbol, Int>,
-  module_qn: QualifiedName
-) -> SymbolIndex {
+  index: v2.std.symbol_index.SymbolIndex,
+  path: v2.std.qualified_name.QualifiedName,
+  edge: v2.std.node.Edge,
+  counts: std.types.Map<v2.std.node.Symbol, Int>,
+  module_qn: v2.std.qualified_name.QualifiedName
+) -> v2.std.symbol_index.SymbolIndex {
   match edge.label {
-    StructuralLabel { label: _ } =>
-      if edge_is_type_params(e: edge) {
+    v2.std.node.StructuralLabel { label: _ } =>
+      if v2.std.type_binder.edge_is_type_params(e: edge) {
         index
-      } else if dag_surface_module_header_metadata_edge(e: edge) {
+      } else if v2.extdeps.languages.dag.dag_surface_module_header_metadata_edge(e: edge) {
         symbol_index_fill_containment_node(
           index: index,
           path: path,
@@ -258,10 +240,10 @@ fn symbol_index_fill_containment_edge(
       } else if symbol_index_edge_introduces_no_declarations(e: edge) {
         symbol_index_fill_realization_edge(index: index, module_qn: module_qn, edge: edge)
       } else {
-        symbol_index_fill_declared_child(index: index, path: path, segment: label_sort_key(label: edge.label), edge: edge, counts: counts, module_qn: module_qn)
+        symbol_index_fill_declared_child(index: index, path: path, segment: v2.std.node.label_sort_key(label: edge.label), edge: edge, counts: counts, module_qn: module_qn)
       }
-    Authored { name: sym } =>
-      if parse_tree_projection_edge(name: sym) {
+    v2.std.node.Authored { name: sym } =>
+      if v2.compiler.parse.parse_tree_projection_edge(name: sym) {
         symbol_index_fill_containment_node(
           index: index,
           path: path,
@@ -274,7 +256,7 @@ fn symbol_index_fill_containment_edge(
       } else {
         symbol_index_fill_declared_child(index: index, path: path, segment: sym, edge: edge, counts: counts, module_qn: module_qn)
       }
-    Positional =>
+    v2.std.node.Positional =>
       symbol_index_fill_containment_node(
         index: index,
         path: path,
@@ -286,63 +268,63 @@ fn symbol_index_fill_containment_edge(
 }
 
 fn symbol_index_fill_containment_children(
-  index: SymbolIndex,
-  path: QualifiedName,
-  node: Node,
-  counts: Map<Symbol, Int>,
-  module_qn: QualifiedName
-) -> SymbolIndex {
+  index: v2.std.symbol_index.SymbolIndex,
+  path: v2.std.qualified_name.QualifiedName,
+  node: v2.std.node.Node,
+  counts: std.types.Map<v2.std.node.Symbol, Int>,
+  module_qn: v2.std.qualified_name.QualifiedName
+) -> v2.std.symbol_index.SymbolIndex {
   fold(node.children, init: index, f: fn(acc, edge) {
     symbol_index_fill_containment_edge(index: acc, path: path, edge: edge, counts: counts, module_qn: module_qn)
   })
 }
 
 fn symbol_index_fill_containment_node(
-  index: SymbolIndex,
-  path: QualifiedName,
-  node: Node,
-  counts: Map<Symbol, Int>,
-  module_qn: QualifiedName
-) -> SymbolIndex {
+  index: v2.std.symbol_index.SymbolIndex,
+  path: v2.std.qualified_name.QualifiedName,
+  node: v2.std.node.Node,
+  counts: std.types.Map<v2.std.node.Symbol, Int>,
+  module_qn: v2.std.qualified_name.QualifiedName
+) -> v2.std.symbol_index.SymbolIndex {
   match node.kind {
-    TypeNode { connective: Conj } =>
-      match namespace_graft_spine_body_optional(node: node) {
-        Present { value: body } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match v2.extdeps.languages.dag.namespace_graft_spine_body_optional(node: node) {
+        std.optional.Present { value: body } =>
           fold(body.children, init: index, f: fn(acc, edge) {
             symbol_index_fill_containment_edge(index: acc, path: path, edge: edge, counts: counts, module_qn: module_qn)
           })
-        Absent =>
+        std.optional.Absent =>
           fold(node.children, init: index, f: fn(acc, edge) {
             symbol_index_fill_containment_edge(index: acc, path: path, edge: edge, counts: counts, module_qn: module_qn)
           })
       }
-    TypeNode { connective: Disj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
       fold(node.children, init: index, f: fn(acc, edge) {
         match edge.label {
-          StructuralLabel { label: _ } => acc
-          Authored { name: sym } =>
-            let variant_path = qualified_name_snoc(qn: path, segment: sym)
-            let with_variant = symbol_index_mark_declared_payload(
-              index: symbol_index_insert(
+          v2.std.node.StructuralLabel { label: _ } => acc
+          v2.std.node.Authored { name: sym } =>
+            let variant_path = v2.std.qualified_name.qualified_name_snoc(qn: path, segment: sym)
+            let with_variant = v2.std.symbol_index.symbol_index_mark_declared_payload(
+              index: v2.std.symbol_index.symbol_index_insert(
                 index: acc,
                 qualified_path: variant_path,
                 resolved: edge.target
               ),
               qualified_path: variant_path,
-              kind: VariantArmPayload
+              kind: v2.std.symbol_index.VariantArmPayload
             )
             if disj_variant_count_of(counts: counts, sym: sym) == 1 {
-              let alias_path = qualified_name_snoc(qn: module_qn, segment: sym)
+              let alias_path = v2.std.qualified_name.qualified_name_snoc(qn: module_qn, segment: sym)
               symbol_index_fill_containment_node(
-                index: symbol_index_mark_declared_payload(
-                  index: symbol_index_bind_at(
+                index: v2.std.symbol_index.symbol_index_mark_declared_payload(
+                  index: v2.std.symbol_index.symbol_index_bind_at(
                     index: with_variant,
                     binding_path: alias_path,
                     declaring_path: variant_path,
                     resolved: edge.target
                   ),
                   qualified_path: alias_path,
-                  kind: VariantArmPayload
+                  kind: v2.std.symbol_index.VariantArmPayload
                 ),
                 path: variant_path,
                 node: edge.target,
@@ -358,75 +340,75 @@ fn symbol_index_fill_containment_node(
                 module_qn: module_qn
               )
             }
-          Positional => acc
+          v2.std.node.Positional => acc
         }
       })
-    TypeNode { connective: Arrow } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
       symbol_index_fill_arrow_domain(index: index, path: path, node: node, counts: counts, module_qn: module_qn)
-    TypeNode { connective: Atom { identity: _ } } => symbol_index_fill_containment_children(index: index, path: path, node: node, counts: counts, module_qn: module_qn)
-    TypeNode { connective: Instantiation } => symbol_index_fill_containment_children(index: index, path: path, node: node, counts: counts, module_qn: module_qn)
-    ComputationNode { behavior: _ } => symbol_index_fill_containment_children(index: index, path: path, node: node, counts: counts, module_qn: module_qn)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => symbol_index_fill_containment_children(index: index, path: path, node: node, counts: counts, module_qn: module_qn)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => symbol_index_fill_containment_children(index: index, path: path, node: node, counts: counts, module_qn: module_qn)
+    v2.std.node.ComputationNode { behavior: _ } => symbol_index_fill_containment_children(index: index, path: path, node: node, counts: counts, module_qn: module_qn)
   }
 }
 
 fn symbol_index_fill_arrow_domain(
-  index: SymbolIndex,
-  path: QualifiedName,
-  node: Node,
-  counts: Map<Symbol, Int>,
-  module_qn: QualifiedName
-) -> SymbolIndex {
-      match arrow_first_positional_target(children: node.children) {
-        FirstPositionalFound { target: domain } =>
+  index: v2.std.symbol_index.SymbolIndex,
+  path: v2.std.qualified_name.QualifiedName,
+  node: v2.std.node.Node,
+  counts: std.types.Map<v2.std.node.Symbol, Int>,
+  module_qn: v2.std.qualified_name.QualifiedName
+) -> v2.std.symbol_index.SymbolIndex {
+      match v2.std.node.arrow_first_positional_target(children: node.children) {
+        v2.std.node.FirstPositionalFound { target: domain } =>
           match domain.kind {
-            TypeNode { connective: Conj } =>
+            v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
               fold(domain.children, init: index, f: fn(acc, edge) {
                 symbol_index_fill_containment_edge(index: acc, path: path, edge: edge, counts: counts, module_qn: module_qn)
               })
-            TypeNode { connective: Atom { identity: _ } } => symbol_index_fill_containment_node(index: index, path: path, node: domain, counts: counts, module_qn: module_qn)
-            TypeNode { connective: Disj } => symbol_index_fill_containment_node(index: index, path: path, node: domain, counts: counts, module_qn: module_qn)
-            TypeNode { connective: Arrow } => symbol_index_fill_containment_node(index: index, path: path, node: domain, counts: counts, module_qn: module_qn)
-            TypeNode { connective: Instantiation } => symbol_index_fill_containment_node(index: index, path: path, node: domain, counts: counts, module_qn: module_qn)
-            ComputationNode { behavior: _ } => symbol_index_fill_containment_node(index: index, path: path, node: domain, counts: counts, module_qn: module_qn)
+            v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => symbol_index_fill_containment_node(index: index, path: path, node: domain, counts: counts, module_qn: module_qn)
+            v2.std.node.TypeNode { connective: v2.std.node.Disj } => symbol_index_fill_containment_node(index: index, path: path, node: domain, counts: counts, module_qn: module_qn)
+            v2.std.node.TypeNode { connective: v2.std.node.Arrow } => symbol_index_fill_containment_node(index: index, path: path, node: domain, counts: counts, module_qn: module_qn)
+            v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => symbol_index_fill_containment_node(index: index, path: path, node: domain, counts: counts, module_qn: module_qn)
+            v2.std.node.ComputationNode { behavior: _ } => symbol_index_fill_containment_node(index: index, path: path, node: domain, counts: counts, module_qn: module_qn)
           }
-        FirstPositionalAbsent => index
+        v2.std.node.FirstPositionalAbsent => index
       }
 }
 
-fn disj_variant_count_of(counts: Map<Symbol, Int>, sym: Symbol) -> Int {
-  match map_get_checked(counts, sym) {
-    Accepted { value: opt, diagnostics: _ } => match opt {
-      Present { value: n } => n
-      Absent => 0
+fn disj_variant_count_of(counts: std.types.Map<v2.std.node.Symbol, Int>, sym: v2.std.node.Symbol) -> Int {
+  match v2.std.witness.map_get_checked(counts, sym) {
+    v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } => match opt {
+      std.optional.Present { value: n } => n
+      std.optional.Absent => 0
     }
-    Rejected { diagnostics: _ } => 0
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0
   }
 }
 
-fn disj_variant_counts_in_module(root: Node) -> Map<Symbol, Int> {
+fn disj_variant_counts_in_module(root: v2.std.node.Node) -> std.types.Map<v2.std.node.Symbol, Int> {
   fold(
-    node_subtree_nodes(root: root),
-    init: empty_map(),
+    v2.std.node.node_subtree_nodes(root: root),
+    init: std.algebra.empty_map(),
     f: fn(counts, n) {
       match n.kind {
-        TypeNode { connective: Disj } =>
+        v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
           fold(n.children, init: counts, f: fn(c, e) {
             match e.label {
-              StructuralLabel { label: _ } => c
-              Authored { name: sym } =>
-                map_insert(
+              v2.std.node.StructuralLabel { label: _ } => c
+              v2.std.node.Authored { name: sym } =>
+                std.algebra.map_insert(
                   m: c,
                   key: sym,
                   value: disj_variant_count_of(counts: c, sym: sym) + 1
                 )
-              Positional => c
+              v2.std.node.Positional => c
             }
           })
-        TypeNode { connective: Atom { identity: _ } } => counts
-        TypeNode { connective: Conj } => counts
-        TypeNode { connective: Arrow } => counts
-        TypeNode { connective: Instantiation } => counts
-        ComputationNode { behavior: _ } => counts
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => counts
+        v2.std.node.TypeNode { connective: v2.std.node.Conj } => counts
+        v2.std.node.TypeNode { connective: v2.std.node.Arrow } => counts
+        v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => counts
+        v2.std.node.ComputationNode { behavior: _ } => counts
       }
     }
   )
@@ -436,77 +418,77 @@ fn disj_variant_counts_in_module(root: Node) -> Map<Symbol, Int> {
 
 
 fn symbol_index_alias_rows_of(
-  module_qn: QualifiedName,
-  root: Node
-) -> FreeMonoid<PendingBinding> {
+  module_qn: v2.std.qualified_name.QualifiedName,
+  root: v2.std.node.Node
+) -> std.algebra.FreeMonoid<v2.std.namespace_alias.PendingBinding> {
   fold(
-    node_subtree_nodes(root: root),
-    init: Empty,
+    v2.std.node.node_subtree_nodes(root: root),
+    init: std.algebra.Empty,
     f: fn(acc, n) {
-      match alias_binding_row_from_decl_node(decl: n, module_root: root) {
-        Rejected { diagnostics: _ } => acc
-        Accepted { value: row, diagnostics: _ } =>
-          list_snoc_item(xs: acc, item: PendingBinding { module_qn: module_qn, row: row })
+      match v2.extdeps.languages.dag.alias_binding_row_from_decl_node(decl: n, module_root: root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => acc
+        v2.std.diagnostic.Accepted { value: row, diagnostics: _ } =>
+          std.algebra.list_snoc_item(xs: acc, item: v2.std.namespace_alias.PendingBinding { module_qn: module_qn, row: row })
       }
     }
   )
 }
 
-fn symbol_index_pending_of_source(tree: ModuleBindingSource) -> FreeMonoid<PendingBinding> {
-  match qualified_name_from_module_node(root: tree.root) {
-    Rejected { diagnostics: _ } => Empty
-    Accepted { value: module_qn, diagnostics: _ } =>
-      fold_list(
+fn symbol_index_pending_of_source(tree: v2.std.namespace_alias.ModuleBindingSource) -> std.algebra.FreeMonoid<v2.std.namespace_alias.PendingBinding> {
+  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: tree.root) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
+    v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
+      std.algebra.fold_list(
         xs: tree.import_bindings,
         empty: symbol_index_alias_rows_of(module_qn: module_qn, root: tree.root),
         cons: fn(acc, row) {
-          list_snoc_item(xs: acc, item: PendingBinding { module_qn: module_qn, row: row })
+          std.algebra.list_snoc_item(xs: acc, item: v2.std.namespace_alias.PendingBinding { module_qn: module_qn, row: row })
         }
       )
   }
 }
 
 type BindRound {
-  index: SymbolIndex
-  deferred: FreeMonoid<PendingBinding>
+  index: v2.std.symbol_index.SymbolIndex
+  deferred: std.algebra.FreeMonoid<v2.std.namespace_alias.PendingBinding>
 }
 
 fn symbol_index_bind_pending_round(
-  index: SymbolIndex,
-  pending: FreeMonoid<PendingBinding>
+  index: v2.std.symbol_index.SymbolIndex,
+  pending: std.algebra.FreeMonoid<v2.std.namespace_alias.PendingBinding>
 ) -> BindRound {
-  fold_list(
+  std.algebra.fold_list(
     xs: pending,
-    empty: BindRound { index: index, deferred: Empty },
+    empty: BindRound { index: index, deferred: std.algebra.Empty },
     cons: fn(acc, p) {
-      match symbol_index_lookup(index: acc.index, qualified_path: p.row.target) {
-        Present { value: resolved } =>
-          match symbol_index_declaring_path_of(index: acc.index, target: p.row.target) {
-            MentionDeclaringUnique { declaring: declaring } =>
+      match v2.std.symbol_index.symbol_index_lookup(index: acc.index, qualified_path: p.row.target) {
+        std.optional.Present { value: resolved } =>
+          match v2.std.symbol_index.symbol_index_declaring_path_of(index: acc.index, target: p.row.target) {
+            v2.std.symbol_index.MentionDeclaringUnique { declaring: declaring } =>
               BindRound {
-                index: symbol_index_bind_at(
+                index: v2.std.symbol_index.symbol_index_bind_at(
                   index: acc.index,
-                  binding_path: qualified_name_snoc(qn: p.module_qn, segment: p.row.binding),
+                  binding_path: v2.std.qualified_name.qualified_name_snoc(qn: p.module_qn, segment: p.row.binding),
                   declaring_path: declaring,
                   resolved: resolved
                 ),
                 deferred: acc.deferred
               }
-            MentionDeclaringUnavailable =>
+            v2.std.symbol_index.MentionDeclaringUnavailable =>
               BindRound {
                 index: acc.index,
-                deferred: list_snoc_item(xs: acc.deferred, item: p)
+                deferred: std.algebra.list_snoc_item(xs: acc.deferred, item: p)
               }
-            MentionDeclaringContested { claimants: _ } =>
+            v2.std.symbol_index.MentionDeclaringContested { claimants: _ } =>
               BindRound {
                 index: acc.index,
-                deferred: list_snoc_item(xs: acc.deferred, item: p)
+                deferred: std.algebra.list_snoc_item(xs: acc.deferred, item: p)
               }
           }
-        Absent =>
+        std.optional.Absent =>
           BindRound {
             index: acc.index,
-            deferred: list_snoc_item(xs: acc.deferred, item: p)
+            deferred: std.algebra.list_snoc_item(xs: acc.deferred, item: p)
           }
       }
     }
@@ -514,13 +496,13 @@ fn symbol_index_bind_pending_round(
 }
 
 fn symbol_index_fill_bindings_to_fixed_point(
-  index: SymbolIndex,
-  pending: FreeMonoid<PendingBinding>
-) -> SymbolIndex {
+  index: v2.std.symbol_index.SymbolIndex,
+  pending: std.algebra.FreeMonoid<v2.std.namespace_alias.PendingBinding>
+) -> v2.std.symbol_index.SymbolIndex {
   let round = symbol_index_bind_pending_round(index: index, pending: pending)
-  if is_empty(xs: round.deferred) {
+  if std.algebra.is_empty(xs: round.deferred) {
     round.index
-  } else if length(xs: round.deferred) == length(xs: pending) {
+  } else if std.algebra.length(xs: round.deferred) == std.algebra.length(xs: pending) {
     round.index
   } else {
     symbol_index_fill_bindings_to_fixed_point(
@@ -531,28 +513,28 @@ fn symbol_index_fill_bindings_to_fixed_point(
 }
 
 fn symbol_index_fill_alias_bindings(
-  index: SymbolIndex,
-  module_qn: QualifiedName,
-  root: Node
-) -> SymbolIndex {
+  index: v2.std.symbol_index.SymbolIndex,
+  module_qn: v2.std.qualified_name.QualifiedName,
+  root: v2.std.node.Node
+) -> v2.std.symbol_index.SymbolIndex {
   symbol_index_fill_bindings_to_fixed_point(
     index: index,
     pending: symbol_index_alias_rows_of(module_qn: module_qn, root: root)
   )
 }
 fn symbol_index_fill_module_declarations(
-  index: SymbolIndex,
-  root: Node,
-  record_declarations: FreeMonoid<Symbol>,
-  resource_declarations: FreeMonoid<Symbol>
-) -> SymbolIndex {
-  match qualified_name_from_module_node(root: root) {
-    Accepted { value: module_qn, diagnostics: _ } =>
+  index: v2.std.symbol_index.SymbolIndex,
+  root: v2.std.node.Node,
+  record_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
+  resource_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>
+) -> v2.std.symbol_index.SymbolIndex {
+  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: root) {
+    v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
       symbol_index_fill_resource_marks(
-        index: fold_list(
+        index: std.algebra.fold_list(
         xs: record_declarations,
         empty: symbol_index_fill_containment_node(
-          index: symbol_index_mark_module_root(index: index, qualified_path: module_qn),
+          index: v2.std.symbol_index.symbol_index_mark_module_root(index: index, qualified_path: module_qn),
           path: module_qn,
           node: root,
           counts: disj_variant_counts_in_module(root: root),
@@ -560,44 +542,44 @@ fn symbol_index_fill_module_declarations(
 
         ),
         cons: fn(acc, name) {
-          symbol_index_mark_declared_payload(
+          v2.std.symbol_index.symbol_index_mark_declared_payload(
             index: acc,
-            qualified_path: qualified_name_snoc(qn: module_qn, segment: name),
-            kind: RecordTypePayload
+            qualified_path: v2.std.qualified_name.qualified_name_snoc(qn: module_qn, segment: name),
+            kind: v2.std.symbol_index.RecordTypePayload
           )
         }
       ),
         module_qn: module_qn,
         resource_declarations: resource_declarations
       )
-    Rejected { diagnostics: _ } => index
+    v2.std.diagnostic.Rejected { diagnostics: _ } => index
   }
 }
 
 
 
 fn symbol_index_fill_resource_marks(
-  index: SymbolIndex,
-  module_qn: QualifiedName,
-  resource_declarations: FreeMonoid<Symbol>
-) -> SymbolIndex {
-  fold_list(
+  index: v2.std.symbol_index.SymbolIndex,
+  module_qn: v2.std.qualified_name.QualifiedName,
+  resource_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>
+) -> v2.std.symbol_index.SymbolIndex {
+  std.algebra.fold_list(
     xs: resource_declarations,
     empty: index,
     cons: fn(acc, name) {
-      symbol_index_mark_declared_resource(index: acc, qualified_path: qualified_name_snoc(qn: module_qn, segment: name))
+      v2.std.symbol_index.symbol_index_mark_declared_resource(index: acc, qualified_path: v2.std.qualified_name.qualified_name_snoc(qn: module_qn, segment: name))
     }
   )
 }
 
 fn symbol_index_fill_module_root(
-  index: SymbolIndex,
-  root: Node,
-  record_declarations: FreeMonoid<Symbol>,
-  resource_declarations: FreeMonoid<Symbol>
-) -> SymbolIndex {
-  match qualified_name_from_module_node(root: root) {
-    Accepted { value: module_qn, diagnostics: _ } =>
+  index: v2.std.symbol_index.SymbolIndex,
+  root: v2.std.node.Node,
+  record_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
+  resource_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>
+) -> v2.std.symbol_index.SymbolIndex {
+  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: root) {
+    v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
       symbol_index_fill_alias_bindings(
         index: symbol_index_fill_module_declarations(
           index: index,
@@ -608,16 +590,16 @@ fn symbol_index_fill_module_root(
         module_qn: module_qn,
         root: root
       )
-    Rejected { diagnostics: _ } => index
+    v2.std.diagnostic.Rejected { diagnostics: _ } => index
   }
 }
 
 fn symbol_index_fill_module_roots(
-  index: SymbolIndex,
-  roots: FreeMonoid<ModuleBindingSource>
-) -> SymbolIndex {
+  index: v2.std.symbol_index.SymbolIndex,
+  roots: std.algebra.FreeMonoid<v2.std.namespace_alias.ModuleBindingSource>
+) -> v2.std.symbol_index.SymbolIndex {
   symbol_index_fill_bindings_to_fixed_point(
-    index: fold_list(
+    index: std.algebra.fold_list(
       xs: roots,
       empty: index,
       cons: fn(acc, tree) {
@@ -629,11 +611,11 @@ fn symbol_index_fill_module_roots(
         )
       }
     ),
-    pending: fold_list(
+    pending: std.algebra.fold_list(
       xs: roots,
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, tree) {
-        list_append(left: acc, right: symbol_index_pending_of_source(tree: tree))
+        std.algebra.list_append(left: acc, right: symbol_index_pending_of_source(tree: tree))
       }
     )
   )

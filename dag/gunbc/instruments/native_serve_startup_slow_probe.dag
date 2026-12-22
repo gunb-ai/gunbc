@@ -1,50 +1,44 @@
 module gunbc.instruments.native_serve_startup_slow_probe
 
-import std.types { Int, List, String }
-import std.algebra { Cons, Empty }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.native_serve_probe_plan {
-  NativeServePhase, native_serve_phase_refusals, NativeServeWire, native_serve_wire_parse, native_serve_probe_not_held_code, native_serve_probe_launch,
-}
 
-fn native_serve_probe_phases() -> List<NativeServePhase> {
+fn native_serve_probe_phases() -> std.types.List<gunbc.native_serve_probe_plan.NativeServePhase> {
   []
 }
 
-fn native_serve_probe_phases_refused(declared: List<String>) -> List<String> {
-  native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
+fn native_serve_probe_phases_refused(declared: std.types.List<String>) -> std.types.List<String> {
+  gunbc.native_serve_probe_plan.native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
 }
 
 fn native_serve_probe_release_revision() -> String {
   "0123456789abcdef0123456789abcdef01234567"
 }
 
-fn native_serve_probe_launch_argv() -> List<String> {
-  native_serve_probe_launch(handler: "slow_handle", release_revision: native_serve_probe_release_revision(), cpu_limit_ms: 100, wall_limit_ms: 100)
+fn native_serve_probe_launch_argv() -> std.types.List<String> {
+  gunbc.native_serve_probe_plan.native_serve_probe_launch(handler: "slow_handle", release_revision: native_serve_probe_release_revision(), cpu_limit_ms: 100, wall_limit_ms: 100)
 }
 
-fn native_serve_probe_requests(peer_port: Int) -> List<String> {
+fn native_serve_probe_requests(peer_port: Int) -> std.types.List<String> {
   ["GET /slow HTTP/1.1\r\nHost: probe\r\nX-Probe: composed\r\n\r\n"]
 }
 
-fn native_serve_probe_standing(announcement: String, peer_announcement: String, peer_port: Int, responses: List<String>, refused_statuses: List<Int>, refused_stderrs: List<String>, deadline_announcements: List<String>, deadline_responses: List<String>, deadline_exit_statuses: List<Int>, unix_peer_account: String, unix_contended_statuses: List<Int>, unix_contended_stderrs: List<String>, unix_contended_kept: List<Bool>) -> ProcessExit {
+fn native_serve_probe_standing(announcement: String, peer_announcement: String, peer_port: Int, responses: std.types.List<String>, refused_statuses: std.types.List<Int>, refused_stderrs: std.types.List<String>, deadline_announcements: std.types.List<String>, deadline_responses: std.types.List<String>, deadline_exit_statuses: std.types.List<Int>, unix_peer_account: String, unix_contended_statuses: std.types.List<Int>, unix_contended_stderrs: std.types.List<String>, unix_contended_kept: std.types.List<Bool>) -> std.process.ProcessExit {
   if !starts_with(s: announcement, prefix: "native-serve listening on ") {
-    ExitFailure { code: native_serve_probe_not_held_code, reason: concat("not held: the service did not bind and announce; a startup slower than the request deadline was refused [", concat(announcement, "]")) }
+    std.process.ExitFailure { code: gunbc.native_serve_probe_plan.native_serve_probe_not_held_code, reason: concat("not held: the service did not bind and announce; a startup slower than the request deadline was refused [", concat(announcement, "]")) }
   } else if (responses |> count) != 1 {
-    ExitFailure { code: native_serve_probe_not_held_code, reason: "not held: the one request was not answered" }
+    std.process.ExitFailure { code: gunbc.native_serve_probe_plan.native_serve_probe_not_held_code, reason: "not held: the one request was not answered" }
   } else {
-    match native_serve_wire_parse(response: first_or_empty(items: responses)) {
-      Absent => ExitFailure { code: native_serve_probe_not_held_code, reason: "not held: the response is not an HTTP/1.1 status line and body" }
+    match gunbc.native_serve_probe_plan.native_serve_wire_parse(response: first_or_empty(items: responses)) {
+      Absent => std.process.ExitFailure { code: gunbc.native_serve_probe_plan.native_serve_probe_not_held_code, reason: "not held: the response is not an HTTP/1.1 status line and body" }
       Present { value: w } =>
-        if w.status == 200 && starts_with(s: w.body, prefix: "served /slow with x-probe=composed after a startup that spun ") && (split(s: w.body, delimiter: " at 20") |> count) == 2 { ExitSuccess }
-        else { ExitFailure { code: native_serve_probe_not_held_code, reason: concat("not held: status ", concat(to_string(value: w.status), concat(" [", concat(w.body, "]")))) } }
+        if w.status == 200 && starts_with(s: w.body, prefix: "served /slow with x-probe=composed after a startup that spun ") && (split(s: w.body, delimiter: " at 20") |> count) == 2 { std.process.ExitSuccess }
+        else { std.process.ExitFailure { code: gunbc.native_serve_probe_plan.native_serve_probe_not_held_code, reason: concat("not held: status ", concat(to_string(value: w.status), concat(" [", concat(w.body, "]")))) } }
     }
   }
 }
 
-fn first_or_empty(items: List<String>) -> String {
+fn first_or_empty(items: std.types.List<String>) -> String {
   match items {
-    Cons { head: h, tail: _ } => h
-    Empty => ""
+    std.algebra.Cons { head: h, tail: _ } => h
+    std.algebra.Empty => ""
   }
 }

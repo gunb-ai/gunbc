@@ -1,54 +1,45 @@
 module test.claim.vast_ai_offer_decode_witness
 
-import std.types { Bool, Int, List, String }
-import std.optional { Present, Absent }
-import std.decimal { ExactDecimal }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.cloud.vast_ai { VastAiOffer }
-import extdeps.transports.rest { RestAnswered, RestRefused, RestResponseObserved, RestBodyRead }
-import v2.std.witness_evaluation { WitnessReturned, WitnessRefused, WitnessInterrupted, evaluate_in_witness_frame }
-import test.claim.rest_exchange_replay { replay_frame, fixture_for }
-import test.fixture.rest_exchange_replay_probe
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data live_offer_body: String = "{\"offers\":[{\"id\":44111199,\"machine_id\":7001,\"gpu_name\":\"RTX PRO 6000 WS\",\"num_gpus\":1,\"compute_cap\":1200,\"gpu_arch\":\"nvidia\",\"verification\":\"verified\",\"geolocation\":\"US\",\"rentable\":true,\"rented\":false,\"is_bid\":false,\"min_bid\":0.269,\"dph_total\":0.27122222222222225,\"storage_cost\":0.19999999999999998,\"inet_up_cost\":0.0020,\"inet_down_cost\":0.002,\"gpu_ram\":97887,\"driver_version\":\"580.159.03\",\"cuda_max_good\":13.0,\"inet_down\":1203.4}]}"
 
 type OfferReading
-  = OfferDecoded { offer: VastAiOffer }
+  = OfferDecoded { offer: extdeps.cloud.vast_ai.VastAiOffer }
   | OfferNotDecoded
 
 fn decoded_offer() -> OfferReading {
-  let result = evaluate_in_witness_frame(
-    frame: replay_frame(fixtures: [fixture_for(
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.rest_exchange_replay.replay_frame(fixtures: [test.claim.rest_exchange_replay.fixture_for(
       operation: "VastOffersPage",
-      observation: RestResponseObserved { status: 200, body: RestBodyRead { body: live_offer_body } }
+      observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: live_offer_body } }
     )]),
     subject: fn(_scope) {
-      match test.RestReplay.VastOffersPage() {
-        RestAnswered { answer } => match first(answer.offers) {
-          Present { value: o } => OfferDecoded { offer: o }
-          Absent => OfferNotDecoded
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.VastOffersPage() {
+        extdeps.transports.rest.RestAnswered { answer } => match first(answer.offers) {
+          std.optional.Present { value: o } => OfferDecoded { offer: o }
+          std.optional.Absent => OfferNotDecoded
         }
-        RestRefused { refusal: _ } => OfferNotDecoded
+        extdeps.transports.rest.RestRefused { refusal: _ } => OfferNotDecoded
       }
     }
   )
   match result {
-    WitnessReturned { value } => value
-    WitnessRefused { diagnostic: _ } => OfferNotDecoded
-    WitnessInterrupted { at: _, route: _, state: _ } => OfferNotDecoded
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => OfferNotDecoded
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => OfferNotDecoded
   }
 }
 
-fn decimal_is(d: ExactDecimal, units: Int, fraction_digits: Int) -> Bool {
+fn decimal_is(d: std.decimal.ExactDecimal, units: Int, fraction_digits: Int) -> Bool {
   (d.units == units) && (d.fraction_digits == fraction_digits)
 }
 
-fn optional_decimal_is(d: ExactDecimal?, units: Int, fraction_digits: Int) -> Bool {
+fn optional_decimal_is(d: std.decimal.ExactDecimal?, units: Int, fraction_digits: Int) -> Bool {
   match d {
-    Present { value: v } => decimal_is(d: v, units: units, fraction_digits: fraction_digits)
-    Absent => false
+    std.optional.Present { value: v } => decimal_is(d: v, units: units, fraction_digits: fraction_digits)
+    std.optional.Absent => false
   }
 }
 
@@ -75,22 +66,22 @@ test fn an_optional_exact_decimal_decodes_through_its_optional_layer() -> Bool {
 data overlong_offer_body: String = "{\"offers\":[{\"id\":1,\"machine_id\":1,\"gpu_name\":\"RTX PRO 6000 WS\",\"num_gpus\":1,\"compute_cap\":1200,\"verification\":\"verified\",\"geolocation\":\"US\",\"rentable\":true,\"rented\":false,\"min_bid\":0.12345678901234567891,\"dph_total\":0.3,\"storage_cost\":0.2,\"inet_up_cost\":0.002,\"inet_down_cost\":0.002,\"gpu_ram\":97887}]}"
 
 fn overlong_decoded() -> Bool {
-  let result = evaluate_in_witness_frame(
-    frame: replay_frame(fixtures: [fixture_for(
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.rest_exchange_replay.replay_frame(fixtures: [test.claim.rest_exchange_replay.fixture_for(
       operation: "VastOffersPage",
-      observation: RestResponseObserved { status: 200, body: RestBodyRead { body: overlong_offer_body } }
+      observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: overlong_offer_body } }
     )]),
     subject: fn(_scope) {
-      match test.RestReplay.VastOffersPage() {
-        RestAnswered { answer: _ } => true
-        RestRefused { refusal: _ } => false
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.VastOffersPage() {
+        extdeps.transports.rest.RestAnswered { answer: _ } => true
+        extdeps.transports.rest.RestRefused { refusal: _ } => false
       }
     }
   )
   match result {
-    WitnessReturned { value } => value
-    WitnessRefused { diagnostic: _ } => false
-    WitnessInterrupted { at: _, route: _, state: _ } => false
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => false
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => false
   }
 }
 
@@ -106,22 +97,22 @@ fn offer_body_with_min_bid(min_bid: String) -> String {
 }
 
 fn body_decodes(body: String) -> Bool {
-  let result = evaluate_in_witness_frame(
-    frame: replay_frame(fixtures: [fixture_for(
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.rest_exchange_replay.replay_frame(fixtures: [test.claim.rest_exchange_replay.fixture_for(
       operation: "VastOffersPage",
-      observation: RestResponseObserved { status: 200, body: RestBodyRead { body: body } }
+      observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: body } }
     )]),
     subject: fn(_scope) {
-      match test.RestReplay.VastOffersPage() {
-        RestAnswered { answer: _ } => true
-        RestRefused { refusal: _ } => false
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.VastOffersPage() {
+        extdeps.transports.rest.RestAnswered { answer: _ } => true
+        extdeps.transports.rest.RestRefused { refusal: _ } => false
       }
     }
   )
   match result {
-    WitnessReturned { value } => value
-    WitnessRefused { diagnostic: _ } => false
-    WitnessInterrupted { at: _, route: _, state: _ } => false
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => false
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => false
   }
 }
 

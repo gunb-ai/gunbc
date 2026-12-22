@@ -1,75 +1,41 @@
 module gunbc.fleet.fleet_host_key_enrollment
 
-import std.types { String, Bool, List, NonEmptyStr }
-import gunbc.hostname_allocation { HostnameAllocation, fleet_machine_srv1, fleet_machine_srv2, fleet_machine_srv3, fleet_machine_srv4, fleet_machine_ken, fleet_machine_butch, fleet_machine_dan, fleet_machine_sam, fleet_machine_bobo, fleet_machine_john_tok }
-import gunbc.fleet.fleet_tailnet { fleet_tailnet_name }
-import gunbc.host.host_name_resolution { fleet_lan_name }
-import gunbc.auth.fleet_convergence_federation { fleet_convergence_principal_set, fleet_convergence_provider_resource }
-import std.algebra { trim, list_sort_by_key, string_total_order, list_append }
-import std.list { first_duplicate_by_key }
-import std.optional { optional_is_absent }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { LocalExec }
-import extdeps.tools.hostname { hostname_read_command }
-import extdeps.filesystem.filesystem_io { filesystem_create_new, filesystem_exact_read, filesystem_read_outcome, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized, FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized, FilesystemReadRefused, FilesystemReadSucceeded }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.tools.chmod { chmod_set_mode_command, chmod_binary_path }
-import extdeps.tools.gnu_coreutils { whoami_command, pwd_command, cat_command, tee_append_command, coreutils_directory_mode_operand }
-import gunbc.managed_directory { declared_directory_mode, DirectoryOwnerOnly }
-import gunbc.fleet.fleet_probe_identity_observe { passwd_home_of, passwd_home_observation, passwd_probe_for_user }
-import extdeps.ssh.openssh_client_commands { ssh_keyscan_command, ssh_keygen_fingerprint_command, ssh_keygen_known_hosts_find_command }
-import extdeps.ssh.keys { ssh_public_key_line }
-import gunbc.command_runner { run_shell_commands, run_shell_command_capture, run_shell_command_stdin_local, process_outcome_admitted, process_outcome_receipt_text }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.network.mac { Eui48Address }
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for, fleet_reach_probe_targets }
-import gunbc.fleet.fleet_intent_network { host_lan_address }
-import gunbc.fleet.fleet_host_identity { operator_host_3598aa }
-import extdeps.network.endpoint { SocketAddress, socket_address, host_by_name, host_by_ipv4, render_network_host, parse_network_host, NetworkHostParsed, NetworkHostRefused }
-import extdeps.network.ipv4 { ipv4_address }
-import extdeps.ssh.known_hosts { known_hosts_host_field, openssh_standard_port }
-import extdeps.dns.domain_name { DnsLabel, HostName, DomainName, PartiallyQualified }
-import gunbc.fleet.fleet_ssh_access { fleet_automation_ssh_key, fleet_automation_privkey_version_segment, fleet_automation_ssh_privkey_secret }
 
 type HostKeyEnrollmentProvenance
-  = ScannedFirstContact { scanned_from: NonEmptyStr }
-  | IndependentlyAnchored { authority: NonEmptyStr }
-  | ConsolePerBoot { boot_id: NonEmptyStr, channel: NonEmptyStr }
-  | ProvisionedInstall { install_client_mac: Eui48Address, install_attempt: NonEmptyStr, authority: NonEmptyStr }
+  = ScannedFirstContact { scanned_from: std.types.NonEmptyStr }
+  | IndependentlyAnchored { authority: std.types.NonEmptyStr }
+  | ConsolePerBoot { boot_id: std.types.NonEmptyStr, channel: std.types.NonEmptyStr }
+  | ProvisionedInstall { install_client_mac: extdeps.network.mac.Eui48Address, install_attempt: std.types.NonEmptyStr, authority: std.types.NonEmptyStr }
 
 type KnownHostKeyRow {
-  host: HostIdentity
-  address: SocketAddress
+  host: product.host_identity.HostIdentity
+  address: extdeps.network.endpoint.SocketAddress
   key_type: String
   public_key_base64: String
   sha256_fingerprint: String
   provenance: HostKeyEnrollmentProvenance
 }
 
-data host_key_enrollment_transcription_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data host_key_enrollment_transcription_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.fleet.fleet_host_key_enrollment",
     decl_name: "fleet_host_key_enrollments",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-fn fleet_name_at_ssh_port(labels: List<DnsLabel>) -> SocketAddress {
-  socket_address(
-    host: host_by_name(name: HostName { name: DomainName { labels: labels }, qualification: PartiallyQualified }),
-    port: openssh_standard_port,
+fn fleet_name_at_ssh_port(labels: std.types.List<extdeps.dns.domain_name.DnsLabel>) -> extdeps.network.endpoint.SocketAddress {
+  extdeps.network.endpoint.socket_address(
+    host: extdeps.network.endpoint.host_by_name(name: extdeps.dns.domain_name.HostName { name: extdeps.dns.domain_name.DomainName { labels: labels }, qualification: extdeps.dns.domain_name.PartiallyQualified }),
+    port: extdeps.ssh.known_hosts.openssh_standard_port,
   )
 }
 
 type EnrolledNameRoute = EnrolledLanName | EnrolledTailnetName
 
 fn named_host_key_row(
-  machine: HostnameAllocation,
+  machine: gunbc.hostname_allocation.HostnameAllocation,
   route: EnrolledNameRoute,
   key_type: String,
   public_key_base64: String,
@@ -77,8 +43,8 @@ fn named_host_key_row(
   provenance: HostKeyEnrollmentProvenance,
 ) -> KnownHostKeyRow {
   let labels = match route {
-    EnrolledLanName => [fleet_lan_name(machine: machine)]
-    EnrolledTailnetName => fleet_tailnet_name(machine: machine)
+    EnrolledLanName => [gunbc.host.host_name_resolution.fleet_lan_name(machine: machine)]
+    EnrolledTailnetName => gunbc.fleet.fleet_tailnet.fleet_tailnet_name(machine: machine)
   }
   KnownHostKeyRow {
     host: machine.fleet_slot,
@@ -90,18 +56,18 @@ fn named_host_key_row(
   }
 }
 
-data fleet_host_key_enrollments: List<KnownHostKeyRow> = list_append(
+data fleet_host_key_enrollments: std.types.List<KnownHostKeyRow> = std.algebra.list_append(
   left: [
   named_host_key_row(
-    machine: fleet_machine_srv1,
+    machine: gunbc.hostname_allocation.fleet_machine_srv1,
     route: EnrolledLanName,
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIErU2itxhvGPRx1UxiuCYkikYIV9DtuXiELy64bQpAXL",
     sha256_fingerprint: "SHA256:hIxG0YT2jIxXbxs4XGqwehgoA63kxD4xKP2j6YjG86w",
-    provenance: ScannedFirstContact { scanned_from: "srv1 via ssh-keyscan -t ed25519 from the LAN probe position; no cited reservation, procurement, or external key authority exists" as NonEmptyStr },
+    provenance: ScannedFirstContact { scanned_from: "srv1 via ssh-keyscan -t ed25519 from the LAN probe position; no cited reservation, procurement, or external key authority exists" as std.types.NonEmptyStr },
   ),
   named_host_key_row(
-    machine: fleet_machine_srv1,
+    machine: gunbc.hostname_allocation.fleet_machine_srv1,
     route: EnrolledTailnetName,
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIErU2itxhvGPRx1UxiuCYkikYIV9DtuXiELy64bQpAXL",
@@ -109,15 +75,15 @@ data fleet_host_key_enrollments: List<KnownHostKeyRow> = list_append(
     provenance: ScannedFirstContact { scanned_from: "2026-10-09 srv2 ssh-keyscan of srv1.tailecbe08.ts.net matched the existing srv1 enrollment byte-for-byte; the authenticated srv1 SSH session independently reported this DNSName through tailscale status" },
   ),
   named_host_key_row(
-    machine: fleet_machine_srv2,
+    machine: gunbc.hostname_allocation.fleet_machine_srv2,
     route: EnrolledLanName,
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIOcg37ZIA2yVtNBV6dbVIvHjrNxzOI7gEOAF6uGAAJ48",
     sha256_fingerprint: "SHA256:XbC63cRNKr8kCy4UoXD20QKCNLNY4iMV1B61HMDHFno",
-    provenance: ScannedFirstContact { scanned_from: "srv2 via ssh-keyscan -t ed25519 from the LAN probe position; no cited reservation, procurement, or external key authority exists" as NonEmptyStr },
+    provenance: ScannedFirstContact { scanned_from: "srv2 via ssh-keyscan -t ed25519 from the LAN probe position; no cited reservation, procurement, or external key authority exists" as std.types.NonEmptyStr },
   ),
   named_host_key_row(
-    machine: fleet_machine_srv2,
+    machine: gunbc.hostname_allocation.fleet_machine_srv2,
     route: EnrolledTailnetName,
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIOcg37ZIA2yVtNBV6dbVIvHjrNxzOI7gEOAF6uGAAJ48",
@@ -125,104 +91,104 @@ data fleet_host_key_enrollments: List<KnownHostKeyRow> = list_append(
     provenance: IndependentlyAnchored { authority: "2026-12-22 a session running on srv2 itself read /etc/ssh/ssh_host_ed25519_key.pub from the local filesystem and took its fingerprint with ssh-keygen -lf, a channel that does not cross the network the key is presented on; ssh-keyscan -t ed25519 of srv2.tailecbe08.ts.net from srv2 returned the same key, and it equals the srv2 LAN-name enrollment above; enrolled so the fleet-converge gunbc_client_install mode (executor srv1) can reach srv2 by its tailnet name, which refused with no ED25519 host key known for srv2.tailecbe08.ts.net in fleet-converge run 50941410173" },
   ),
   named_host_key_row(
-    machine: fleet_machine_srv3,
+    machine: gunbc.hostname_allocation.fleet_machine_srv3,
     route: EnrolledLanName,
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIFLymLSidHDQS5dyzq/KZTXsFsTxjZSmDUbSBqHUuWTN",
     sha256_fingerprint: "SHA256:y3Uq5S1Ibtd6RoN+bzyk79jKqhWVVoM37oL6lQg4tgk",
-    provenance: ScannedFirstContact { scanned_from: "srv3 via ssh-keyscan -t ed25519 from the LAN probe position; the operator's DHCP-table MAC is prose in fleet_intent_network, not a cited carrier row, so no external key authority" as NonEmptyStr },
+    provenance: ScannedFirstContact { scanned_from: "srv3 via ssh-keyscan -t ed25519 from the LAN probe position; the operator's DHCP-table MAC is prose in fleet_intent_network, not a cited carrier row, so no external key authority" as std.types.NonEmptyStr },
   ),
   named_host_key_row(
-    machine: fleet_machine_srv4,
+    machine: gunbc.hostname_allocation.fleet_machine_srv4,
     route: EnrolledLanName,
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAID5/OXS9/f1VdH5sOKS+RL5MDKrfGtwFtFDJDvSz+IPB",
     sha256_fingerprint: "SHA256:nU6X9fCjhRYdvvvuKCbS7egf9CJMbJI6vYJ/Wgf5zxI",
-    provenance: ScannedFirstContact { scanned_from: "srv4 via ssh-keyscan -t ed25519 from the LAN probe position; host address still a DHCP lease (not reserved), no cited external key authority" as NonEmptyStr },
+    provenance: ScannedFirstContact { scanned_from: "srv4 via ssh-keyscan -t ed25519 from the LAN probe position; host address still a DHCP lease (not reserved), no cited external key authority" as std.types.NonEmptyStr },
   ),
   named_host_key_row(
-    machine: fleet_machine_ken,
+    machine: gunbc.hostname_allocation.fleet_machine_ken,
     route: EnrolledTailnetName,
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIGmwHT6TB01o//nxJr0cmpxRdbPz3aS5Zz8jN3WNM7kA",
     sha256_fingerprint: "SHA256:rS86bHoHXcFgifCUhrKDi6+vmjgL8GVz+MhHkd/Pb0o",
-    provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 44804781923 (mode fleet_host_key_scan, executor srv1, 2026-11-20): ssh-keyscan -t ed25519 of ken.tailecbe08.ts.net returned outcome=observed; no cited reservation, procurement, or external key authority exists" as NonEmptyStr },
+    provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 44804781923 (mode fleet_host_key_scan, executor srv1, 2026-11-20): ssh-keyscan -t ed25519 of ken.tailecbe08.ts.net returned outcome=observed; no cited reservation, procurement, or external key authority exists" as std.types.NonEmptyStr },
   ),
   named_host_key_row(
-    machine: fleet_machine_dan,
+    machine: gunbc.hostname_allocation.fleet_machine_dan,
     route: EnrolledTailnetName,
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIFpmyYOTpbQidiwXkQF1ThNabHhLaGFSfrnsTLWbPCvu",
     sha256_fingerprint: "SHA256:LvQKeiSBufRQ9T/syVG7h+INuCzdGTnciHrMy1HXqDY",
-    provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 48928352910 (mode fleet_host_key_scan, executor srv1, --ref main at 95ded17a52d, 2026-12-12): ssh-keyscan -t ed25519 of dan.tailecbe08.ts.net returned outcome=observed, receipt artifact fleet-host-key-scan-receipt sha256:e851bb8a1ac76540c4fa87d04f74e08b3c8d8d005e9b30bc1770f697335a411c; the fingerprint equals the one strict-checked sessions to this host had already pinned before enrollment; no cited reservation, procurement, or external key authority exists" as NonEmptyStr },
+    provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 48928352910 (mode fleet_host_key_scan, executor srv1, --ref main at 95ded17a52d, 2026-12-12): ssh-keyscan -t ed25519 of dan.tailecbe08.ts.net returned outcome=observed, receipt artifact fleet-host-key-scan-receipt sha256:e851bb8a1ac76540c4fa87d04f74e08b3c8d8d005e9b30bc1770f697335a411c; the fingerprint equals the one strict-checked sessions to this host had already pinned before enrollment; no cited reservation, procurement, or external key authority exists" as std.types.NonEmptyStr },
   ),
   named_host_key_row(
-    machine: fleet_machine_butch,
+    machine: gunbc.hostname_allocation.fleet_machine_butch,
     route: EnrolledTailnetName,
     key_type: srv14_first_contact_key.key_type,
     public_key_base64: srv14_first_contact_key.public_key_base64,
     sha256_fingerprint: srv14_first_contact_key.sha256_fingerprint,
-    provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 44955108058 (mode fleet_host_key_scan, executor srv1, --ref main, 2026-11-21): ssh-keyscan -t ed25519 of butch.tailecbe08.ts.net returned outcome=observed; the scanned key and fingerprint are byte-equal to srv14_first_contact_key (host keys are transport-independent; re-verified by the operator at the 192.168.1.238 lease 2026-11-17T22:36Z, msg_0ac59f6c); the tag:ci grant the scan reached port 22 through is the operator's 2026-11-21 Machines-list read ('butch is now tagged tag:ci and shows that tag in the Machines list; ... it's still online'); no cited reservation, procurement, or external key authority exists" as NonEmptyStr },
+    provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 44955108058 (mode fleet_host_key_scan, executor srv1, --ref main, 2026-11-21): ssh-keyscan -t ed25519 of butch.tailecbe08.ts.net returned outcome=observed; the scanned key and fingerprint are byte-equal to srv14_first_contact_key (host keys are transport-independent; re-verified by the operator at the 192.168.1.238 lease 2026-11-17T22:36Z, msg_0ac59f6c); the tag:ci grant the scan reached port 22 through is the operator's 2026-11-21 Machines-list read ('butch is now tagged tag:ci and shows that tag in the Machines list; ... it's still online'); no cited reservation, procurement, or external key authority exists" as std.types.NonEmptyStr },
   ),
   named_host_key_row(
-    machine: fleet_machine_sam,
+    machine: gunbc.hostname_allocation.fleet_machine_sam,
     route: EnrolledTailnetName,
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIN8d+kaBiQC5WQaIZJjhBftdAvk4Fur7sPADD6mlN/uq",
     sha256_fingerprint: "SHA256:Fnfof+Jzeho5GmsdBslj5PqEDE75cuSRqaD/sOR2Qd4",
-    provenance: IndependentlyAnchored { authority: "2026-12-16 sam (host-33d28b, board serial BR80S6102300017) first boot after its PXE autoinstall: cloud-init printed this ed25519 key and its fingerprint SHA256:Fnfof+Jzeho5GmsdBslj5PqEDE75cuSRqaD/sOR2Qd4 on the serial console, read through the BMC host console at 13:09Z, a channel independent of the network path the key is presented on; an ssh-keyscan of the installed system matched it byte-for-byte; the operator approved (2026-12-16, relayed) one read-only probe pinned to this key alone, which connected to sam.tailecbe08.ts.net with StrictHostKeyChecking=yes and HostKeyAlias=sam and was answered by hostname sam, tailnet DNSName sam.tailecbe08.ts.net, tag:ci; sam's tailnet host key equals its LAN host key. The install was rendered by hand from the model's seed renderers, not by the modeled install route, so this is not a ProvisionedInstall pin" as NonEmptyStr },
+    provenance: IndependentlyAnchored { authority: "2026-12-16 sam (host-33d28b, board serial BR80S6102300017) first boot after its PXE autoinstall: cloud-init printed this ed25519 key and its fingerprint SHA256:Fnfof+Jzeho5GmsdBslj5PqEDE75cuSRqaD/sOR2Qd4 on the serial console, read through the BMC host console at 13:09Z, a channel independent of the network path the key is presented on; an ssh-keyscan of the installed system matched it byte-for-byte; the operator approved (2026-12-16, relayed) one read-only probe pinned to this key alone, which connected to sam.tailecbe08.ts.net with StrictHostKeyChecking=yes and HostKeyAlias=sam and was answered by hostname sam, tailnet DNSName sam.tailecbe08.ts.net, tag:ci; sam's tailnet host key equals its LAN host key. The install was rendered by hand from the model's seed renderers, not by the modeled install route, so this is not a ProvisionedInstall pin" as std.types.NonEmptyStr },
   ),
   named_host_key_row(
-    machine: fleet_machine_bobo,
+    machine: gunbc.hostname_allocation.fleet_machine_bobo,
     route: EnrolledTailnetName,
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAINrYlt8Dik52mfyTKY3zGDs00W8T5nOvj5PxSuondVVD",
     sha256_fingerprint: "SHA256:oej9SKH+v2AsEoWdEykkO54rEXMgLAd64APX7orPfkA",
-    provenance: IndependentlyAnchored { authority: "2026-12-16 bobo (srv15, board serial BR80S6102300049 read in-band) first boot after its PXE autoinstall (install #2 14:45-15:02Z, first disk boot 15:05Z): cloud-init printed this ed25519 key and its fingerprint SHA256:oej9SKH+v2AsEoWdEykkO54rEXMgLAd64APX7orPfkA on the serial console, read through the BMC host console, a channel independent of the network path the key is presented on; an ssh-keyscan of the installed system at its LAN lease 192.168.0.53, found by sweeping the /24 for that printed key, matched it; after the hand tailnet join (bobo.tailecbe08.ts.net, tag:ci) its tailnet host key equals its LAN host key; one read-only probe of 2026-12-16 at the tailnet name under StrictHostKeyChecking=yes with a known_hosts holding only this key connected and read bobo; the operator ruled (2026-12-16, relayed) that the console-verified keys of sam and bobo are approved. The install was rendered by hand from the model's seed renderers, not by the modeled install route, so this is not a ProvisionedInstall pin" as NonEmptyStr },
+    provenance: IndependentlyAnchored { authority: "2026-12-16 bobo (srv15, board serial BR80S6102300049 read in-band) first boot after its PXE autoinstall (install #2 14:45-15:02Z, first disk boot 15:05Z): cloud-init printed this ed25519 key and its fingerprint SHA256:oej9SKH+v2AsEoWdEykkO54rEXMgLAd64APX7orPfkA on the serial console, read through the BMC host console, a channel independent of the network path the key is presented on; an ssh-keyscan of the installed system at its LAN lease 192.168.0.53, found by sweeping the /24 for that printed key, matched it; after the hand tailnet join (bobo.tailecbe08.ts.net, tag:ci) its tailnet host key equals its LAN host key; one read-only probe of 2026-12-16 at the tailnet name under StrictHostKeyChecking=yes with a known_hosts holding only this key connected and read bobo; the operator ruled (2026-12-16, relayed) that the console-verified keys of sam and bobo are approved. The install was rendered by hand from the model's seed renderers, not by the modeled install route, so this is not a ProvisionedInstall pin" as std.types.NonEmptyStr },
   ),
   named_host_key_row(
-    machine: fleet_machine_john_tok,
+    machine: gunbc.hostname_allocation.fleet_machine_john_tok,
     route: EnrolledTailnetName,
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAICox3qN8DcKsecNwrbOEbfSdGMoSmrCDAA728uWOyICc",
     sha256_fingerprint: "SHA256:D8PC2/7sV9Ws3jQ0cZmUI6k0fttksJfvXu1cXCROQa0",
-    provenance: IndependentlyAnchored { authority: "2026-12-17 john-tok (host-c7692b) first boot after its PXE autoinstall from srv4: the install session read this ed25519 key from cloud-init's print on the serial console through the BMC host console, a channel independent of the network path the key is presented on, and found the same key presented over the LAN (192.168.0.57) and the tailnet (john-tok.tailecbe08.ts.net, tag:ci), relayed by the coordinating session 2026-12-17; one read-only probe of 2026-12-17T10:58:57Z at the tailnet name, under StrictHostKeyChecking=yes and HostKeyAlias=john-tok with a known_hosts holding only this key, connected and was answered by hostname john-tok, tailnet DNSName john-tok.tailecbe08.ts.net, tag:ci. The fingerprint is ssh-keygen -l of the relayed key. This is not a ProvisionedInstall pin: no install receipt of the modeled install route is cited" as NonEmptyStr },
+    provenance: IndependentlyAnchored { authority: "2026-12-17 john-tok (host-c7692b) first boot after its PXE autoinstall from srv4: the install session read this ed25519 key from cloud-init's print on the serial console through the BMC host console, a channel independent of the network path the key is presented on, and found the same key presented over the LAN (192.168.0.57) and the tailnet (john-tok.tailecbe08.ts.net, tag:ci), relayed by the coordinating session 2026-12-17; one read-only probe of 2026-12-17T10:58:57Z at the tailnet name, under StrictHostKeyChecking=yes and HostKeyAlias=john-tok with a known_hosts holding only this key, connected and was answered by hostname john-tok, tailnet DNSName john-tok.tailecbe08.ts.net, tag:ci. The fingerprint is ssh-keygen -l of the relayed key. This is not a ProvisionedInstall pin: no install receipt of the modeled install route is cited" as std.types.NonEmptyStr },
   ),
   ],
   right: lan_endpoint_host_key_rows(),
 )
 
 type LanEndpointHostKey {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   key_type: String
   public_key_base64: String
   sha256_fingerprint: String
   provenance: HostKeyEnrollmentProvenance
 }
 
-data lan_endpoint_host_keys: List<LanEndpointHostKey> = []
+data lan_endpoint_host_keys: std.types.List<LanEndpointHostKey> = []
 
 data srv14_first_contact_key: LanEndpointHostKey = LanEndpointHostKey {
-  host: operator_host_3598aa,
+  host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
   key_type: "ssh-ed25519",
   public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAICGsQWUBtO/2m0sIIe+nsQQHaeYwuAtW5P7qbY9dwvDT",
   sha256_fingerprint: "SHA256:HkgfTNVU7UyX2NJHYg4wziWO0F9rHTsE0muUjN9N5Uc",
-  provenance: ScannedFirstContact { scanned_from: "2026-11-10: `cat /etc/ssh/ssh_host_ed25519_key.pub` and `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on 192.168.1.205 over ssh opened with StrictHostKeyChecking=accept-new (key material + fingerprint reproduced by that command). The ssh session proved who WE are to the host (fleet-automation key), not WHICH machine we reached -- whatever answered at .205 was trusted on first contact, so reading its own file reports what that machine says about itself. DHCP lease, not reserved; no cited external key authority. 2026-11-17T22:36Z: the operator session re-verified this exact key at the MOVED lease 192.168.1.238 (msg_0ac59f6c) -- host keys are transport-independent; the tailnet row of the flip PR carries this same key." as NonEmptyStr },
+  provenance: ScannedFirstContact { scanned_from: "2026-11-10: `cat /etc/ssh/ssh_host_ed25519_key.pub` and `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on 192.168.1.205 over ssh opened with StrictHostKeyChecking=accept-new (key material + fingerprint reproduced by that command). The ssh session proved who WE are to the host (fleet-automation key), not WHICH machine we reached -- whatever answered at .205 was trusted on first contact, so reading its own file reports what that machine says about itself. DHCP lease, not reserved; no cited external key authority. 2026-11-17T22:36Z: the operator session re-verified this exact key at the MOVED lease 192.168.1.238 (msg_0ac59f6c) -- host keys are transport-independent; the tailnet row of the flip PR carries this same key." as std.types.NonEmptyStr },
 }
 
-data first_contact_lan_keys: List<LanEndpointHostKey> = []
+data first_contact_lan_keys: std.types.List<LanEndpointHostKey> = []
 
 fn lan_endpoint_host_key_row(observation: LanEndpointHostKey) -> KnownHostKeyRow? {
-  match host_lan_address(host: observation.host) {
+  match gunbc.fleet.fleet_intent_network.host_lan_address(host: observation.host) {
     Absent => none
     Present { value: a } =>
-      match parse_network_host(raw: a as String) {
-        NetworkHostRefused { refusal: _ } => none
-        NetworkHostParsed { host: h } =>
+      match extdeps.network.endpoint.parse_network_host(raw: a as String) {
+        extdeps.network.endpoint.NetworkHostRefused { refusal: _ } => none
+        extdeps.network.endpoint.NetworkHostParsed { host: h } =>
           Present {
             value: KnownHostKeyRow {
               host: observation.host,
-              address: socket_address(host: h, port: openssh_standard_port),
+              address: extdeps.network.endpoint.socket_address(host: h, port: extdeps.ssh.known_hosts.openssh_standard_port),
               key_type: observation.key_type,
               public_key_base64: observation.public_key_base64,
               sha256_fingerprint: observation.sha256_fingerprint,
@@ -233,7 +199,7 @@ fn lan_endpoint_host_key_row(observation: LanEndpointHostKey) -> KnownHostKeyRow
   }
 }
 
-fn lan_endpoint_host_key_rows() -> List<KnownHostKeyRow> {
+fn lan_endpoint_host_key_rows() -> std.types.List<KnownHostKeyRow> {
   flat_map(lan_endpoint_host_keys, o => match lan_endpoint_host_key_row(observation: o) {
     Present { value: r } => [r]
     Absent => []
@@ -250,7 +216,7 @@ fn enrolled_fingerprint_for(host: String) -> String? {
 }
 
 fn known_host_row_field(k: KnownHostKeyRow) -> String {
-  known_hosts_host_field(address: k.address) as String
+  extdeps.ssh.known_hosts.known_hosts_host_field(address: k.address) as String
 }
 
 fn known_hosts_line(k: KnownHostKeyRow) -> String {
@@ -268,12 +234,12 @@ fn host_key_provenance_label(p: HostKeyEnrollmentProvenance) -> String {
 
 type PublicHalfGroup {
   half: String?
-  host: HostIdentity?
-  attempt: NonEmptyStr?
+  host: product.host_identity.HostIdentity?
+  attempt: std.types.NonEmptyStr?
   broken: Bool
 }
 
-fn public_half_provisioned_attempt(p: HostKeyEnrollmentProvenance) -> NonEmptyStr? {
+fn public_half_provisioned_attempt(p: HostKeyEnrollmentProvenance) -> std.types.NonEmptyStr? {
   match p {
     ProvisionedInstall { install_client_mac: _, install_attempt: attempt, authority: _ } => Present { value: attempt }
     ScannedFirstContact { scanned_from: _ } => Absent
@@ -282,9 +248,9 @@ fn public_half_provisioned_attempt(p: HostKeyEnrollmentProvenance) -> NonEmptySt
   }
 }
 
-fn fleet_host_key_public_halves_are_unique(rows: List<KnownHostKeyRow>) -> Bool {
-  let slots_clear = optional_is_absent(opt: first_duplicate_by_key(xs: rows, key: k => k.public_key_base64 + " " + (k.host as String) + " " + known_host_row_field(k: k)))
-  let groups = fold(list_sort_by_key(xs: rows, key: k => k.public_key_base64, order: string_total_order()), init: PublicHalfGroup { half: Absent, host: Absent, attempt: Absent, broken: false }, f: (acc, row) => {
+fn fleet_host_key_public_halves_are_unique(rows: std.types.List<KnownHostKeyRow>) -> Bool {
+  let slots_clear = std.optional.optional_is_absent(opt: std.list.first_duplicate_by_key(xs: rows, key: k => k.public_key_base64 + " " + (k.host as String) + " " + known_host_row_field(k: k)))
+  let groups = fold(std.algebra.list_sort_by_key(xs: rows, key: k => k.public_key_base64, order: std.algebra.string_total_order()), init: PublicHalfGroup { half: Absent, host: Absent, attempt: Absent, broken: false }, f: (acc, row) => {
       let same_half = match acc.half {
         Absent => false
         Present { value: seen_half } => seen_half == row.public_key_base64
@@ -292,7 +258,7 @@ fn fleet_host_key_public_halves_are_unique(rows: List<KnownHostKeyRow>) -> Bool 
       let host_clash = same_half
         && match acc.host {
           Absent => true
-          Present { value: owner } => !host_identity_eq(a: owner, b: row.host)
+          Present { value: owner } => !product.host_identity.host_identity_eq(a: owner, b: row.host)
         }
       let attempt = public_half_provisioned_attempt(p: row.provenance)
       let attempt_clash = same_half
@@ -332,38 +298,38 @@ fn authorized_keys_admits_line(content: String, line: String) -> Bool {
 fn verify_enrollment_outcome(ph: String) -> String
 {
   let line = fleet_automation_authorized_keys_line()
-  match run_shell_command_capture(
-    command: cat_command(path: concat(ph, "/.ssh/authorized_keys")),
-    transport: LocalExec,
+  match gunbc.command_runner.run_shell_command_capture(
+    command: extdeps.tools.gnu_coreutils.cat_command(path: concat(ph, "/.ssh/authorized_keys")),
+    transport: extdeps.exec.command.LocalExec,
   ) {
-    ProcessOutputPresent { text: content } =>
+    extdeps.shell.exec.ProcessOutputPresent { text: content } =>
       if authorized_keys_admits_line(content: content, line: line) {
         "outcome=enrolled"
       } else {
         "outcome=ABSENT-after-apply"
       }
-    ProcessOutputAbsent => "outcome=ABSENT-after-apply"
-    ProcessRefused { exit_code: _, stderr: e } => join(["outcome=UNKNOWN cause=verify refused: ", trim(s: e)], "")
+    extdeps.shell.exec.ProcessOutputAbsent => "outcome=ABSENT-after-apply"
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => join(["outcome=UNKNOWN cause=verify refused: ", std.algebra.trim(s: e)], "")
   }
 }
 
 fn scan_host_key_lines(host: String) -> String {
-  let endpoint = fleet_probe_endpoint_for(host: host)
+  let endpoint = gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: host)
   if endpoint == "" {
     concat("probe refused for ", host, ": no live endpoint\n")
   } else {
-    match run_shell_command_capture(
-      command: ssh_keyscan_command(host: endpoint, key_type: "ed25519", timeout_seconds: 5),
-      transport: LocalExec,
+    match gunbc.command_runner.run_shell_command_capture(
+      command: extdeps.ssh.openssh_client_commands.ssh_keyscan_command(host: endpoint, key_type: "ed25519", timeout_seconds: 5),
+      transport: extdeps.exec.command.LocalExec,
     ) {
-      ProcessOutputPresent { text: key_text } => {
+      extdeps.shell.exec.ProcessOutputPresent { text: key_text } => {
         let key_file = join(["target/fleet-host-key-scan-", host, ".pub"], "")
-        let w = Filesystem.Write(path: key_file, content: key_text)
+        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: key_file, content: key_text)
         let fingerprint_text = if w.success {
-          process_outcome_receipt_text(
-            outcome: run_shell_command_capture(
-              command: ssh_keygen_fingerprint_command(key_file: key_file),
-              transport: LocalExec,
+          gunbc.command_runner.process_outcome_receipt_text(
+            outcome: gunbc.command_runner.run_shell_command_capture(
+              command: extdeps.ssh.openssh_client_commands.ssh_keygen_fingerprint_command(key_file: key_file),
+              transport: extdeps.exec.command.LocalExec,
             )
           )
         } else {
@@ -371,30 +337,30 @@ fn scan_host_key_lines(host: String) -> String {
         }
         join([
           "scan host=", host, " endpoint=", endpoint, " outcome=observed\n",
-          "key ", trim(s: key_text), "\n",
+          "key ", std.algebra.trim(s: key_text), "\n",
           "fingerprint ", fingerprint_text, "\n",
         ], "")
       }
-      ProcessOutputAbsent =>
+      extdeps.shell.exec.ProcessOutputAbsent =>
         join([
           "scan host=", host, " endpoint=", endpoint, " outcome=no-key-offered cause=scan admitted but returned no key\n",
         ], "")
-      ProcessRefused { exit_code: _, stderr: e } =>
+      extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } =>
         join([
-          "scan host=", host, " endpoint=", endpoint, " outcome=refused cause=", trim(s: e), "\n",
+          "scan host=", host, " endpoint=", endpoint, " outcome=refused cause=", std.algebra.trim(s: e), "\n",
         ], "")
     }
   }
 }
 
-fn fleet_host_key_scan_wet() -> ProcessExit
+fn fleet_host_key_scan_wet() -> std.process.ProcessExit
 {
-  let body = join(map(fleet_reach_probe_targets, h => scan_host_key_lines(host: h as String)), "")
-  let w = Filesystem.Write(path: fleet_host_key_scan_receipt_path, content: body)
+  let body = join(map(gunbc.fleet.fleet_reach_endpoint.fleet_reach_probe_targets, h => scan_host_key_lines(host: h as String)), "")
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fleet_host_key_scan_receipt_path, content: body)
   if w.success {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("fleet_host_key_scan: receipt publication failed — ", w.error))
+    std.process.exit_failure(reason: concat("fleet_host_key_scan: receipt publication failed — ", w.error))
   }
 }
 
@@ -407,34 +373,34 @@ fn fleet_host_key_enroll_apply(home: String) -> String
   } else {
     let fragment = join(map(fleet_host_key_enrollments, k => concat(known_hosts_line(k: k), "\n")), "")
     let staged = "target/fleet-known-hosts-fragment"
-    let endpoints = join(map(fleet_host_key_enrollments, k => render_network_host(host: k.address.host) as String), " ")
-    let w = Filesystem.Write(path: staged, content: fragment)
+    let endpoints = join(map(fleet_host_key_enrollments, k => extdeps.network.endpoint.render_network_host(host: k.address.host) as String), " ")
+    let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged, content: fragment)
     if w.success {
       if home == "" {
         "enroll outcome=refused cause=home resolution empty: the registry rides with the caller's resolved home, and there is none to pin\n"
       } else {
         let ssh_dir = concat(home, "/.ssh")
         let cfg = concat(ssh_dir, "/config")
-        let fragment_path = join([trim(s: cwd_capture_stdout(outcome: run_shell_command_capture(command: pwd_command(), transport: LocalExec))), "/target/fleet-known-hosts-fragment"], "")
+        let fragment_path = join([std.algebra.trim(s: cwd_capture_stdout(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.pwd_command(), transport: extdeps.exec.command.LocalExec))), "/target/fleet-known-hosts-fragment"], "")
         if fragment_path == "/target/fleet-known-hosts-fragment" {
           "enroll outcome=refused cause=working directory unavailable: the pinned fragment path must be absolute\n"
         } else {
-          let prepared = run_shell_commands(
-            commands: [ mkdir_parents_command(path: ssh_dir) ],
-            transport: LocalExec,
+          let prepared = gunbc.command_runner.run_shell_commands(
+            commands: [ extdeps.tools.mkdir.mkdir_parents_command(path: ssh_dir) ],
+            transport: extdeps.exec.command.LocalExec,
           )
           match prepared {
-            ExitFailure { code: _, reason: why } => join(["enroll outcome=refused cause=ssh-directory staging: ", why, "\n"], "")
-            ExitSuccess => {
-              let touch = Filesystem.WriteCreateNew(path: cfg, content: "")
-              match filesystem_create_new(path: cfg, success: touch.success, error: touch.error, error_kind: touch.error_kind) {
-                FilesystemCreateRefused { path: _, kind: _, error: e } =>
+            std.process.ExitFailure { code: _, reason: why } => join(["enroll outcome=refused cause=ssh-directory staging: ", why, "\n"], "")
+            std.process.ExitSuccess => {
+              let touch = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: cfg, content: "")
+              match extdeps.filesystem.filesystem_io.filesystem_create_new(path: cfg, success: touch.success, error: touch.error, error_kind: touch.error_kind) {
+                extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: _, error: e } =>
                   join(["enroll outcome=refused cause=ssh-config create: ", e, "\n"], "")
-                FilesystemCreateKindUnrecognized { path: _, observed: o, error: e } =>
+                extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: o, error: e } =>
                   join(["enroll outcome=refused cause=ssh-config create (host error kind ", o, " unrecognized): ", e, "\n"], "")
-                FilesystemCreated { path: _ } =>
+                extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } =>
                   fleet_host_key_enroll_apply_after_create(cfg: cfg, endpoints: endpoints, fragment_path: fragment_path, staged: staged)
-                FilesystemCreateTargetOccupied { path: _ } =>
+                extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } =>
                   fleet_host_key_enroll_apply_after_create(cfg: cfg, endpoints: endpoints, fragment_path: fragment_path, staged: staged)
               }
             }
@@ -450,33 +416,33 @@ fn fleet_host_key_enroll_apply(home: String) -> String
 fn fleet_host_key_enroll_apply_after_create(cfg: String, endpoints: String, fragment_path: String, staged: String) -> String
 {
   {
-    let r = Filesystem.Read(path: cfg)
-    match filesystem_read_outcome(content: r.content, success: r.success, error: r.error) {
-      FilesystemReadRefused { error: e } =>
+    let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: cfg)
+    match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: r.content, success: r.success, error: r.error) {
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } =>
         join(["enroll outcome=refused cause=ssh-config unreadable, not appending: ", e, "\n"], "")
-      FilesystemReadSucceeded { content: existing } =>
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: existing } =>
         match pinned_config_content(existing: existing, endpoints: endpoints, fragment_path: fragment_path) {
           PinConfigAlreadyPinned =>
-            match run_shell_commands(
-              commands: [ chmod_set_mode_command(chmod_program: chmod_binary_path, mode: "600", path: cfg) ],
-              transport: LocalExec,
+            match gunbc.command_runner.run_shell_commands(
+              commands: [ extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "600", path: cfg) ],
+              transport: extdeps.exec.command.LocalExec,
             ) {
-              ExitFailure { code: _, reason: why } => join(["enroll outcome=refused cause=ssh-config mode: ", why, "\n"], "")
-              ExitSuccess => pin_readback_block(staged: staged)
+              std.process.ExitFailure { code: _, reason: why } => join(["enroll outcome=refused cause=ssh-config mode: ", why, "\n"], "")
+              std.process.ExitSuccess => pin_readback_block(staged: staged)
             }
           PinConfigNextContent { payload: fragment } => {
-            match run_shell_command_stdin_local(
-              command: tee_append_command(path: cfg),
+            match gunbc.command_runner.run_shell_command_stdin_local(
+              command: extdeps.tools.gnu_coreutils.tee_append_command(path: cfg),
               stdin_payload: fragment,
             ) {
-              ExitFailure { code: _, reason: why } => join(["enroll outcome=refused cause=ssh-config append: ", why, "\n"], "")
-              ExitSuccess => {
-                match run_shell_commands(
-                  commands: [ chmod_set_mode_command(chmod_program: chmod_binary_path, mode: "600", path: cfg) ],
-                  transport: LocalExec,
+              std.process.ExitFailure { code: _, reason: why } => join(["enroll outcome=refused cause=ssh-config append: ", why, "\n"], "")
+              std.process.ExitSuccess => {
+                match gunbc.command_runner.run_shell_commands(
+                  commands: [ extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "600", path: cfg) ],
+                  transport: extdeps.exec.command.LocalExec,
                 ) {
-                  ExitFailure { code: _, reason: why } => join(["enroll outcome=refused cause=ssh-config mode: ", why, "\n"], "")
-                  ExitSuccess => pin_readback_block(staged: staged)
+                  std.process.ExitFailure { code: _, reason: why } => join(["enroll outcome=refused cause=ssh-config mode: ", why, "\n"], "")
+                  std.process.ExitSuccess => pin_readback_block(staged: staged)
                 }
               }
             }
@@ -507,51 +473,51 @@ fn pinned_config_content(existing: String, endpoints: String, fragment_path: Str
   }
 }
 
-fn cwd_capture_stdout(outcome: ProcessOutcome) -> String {
+fn cwd_capture_stdout(outcome: extdeps.shell.exec.ProcessOutcome) -> String {
   match outcome {
-    ProcessOutputPresent { text: t } => trim(s: t)
-    ProcessOutputAbsent => ""
-    ProcessRefused { exit_code: _, stderr: _ } => ""
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => std.algebra.trim(s: t)
+    extdeps.shell.exec.ProcessOutputAbsent => ""
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => ""
   }
 }
 
 fn pin_readback_block(staged: String) -> String {
   join(map(fleet_host_key_enrollments, k => {
-    let f = run_shell_command_capture(
-      command: ssh_keygen_known_hosts_find_command(host: known_host_row_field(k: k), known_hosts_file: staged),
-      transport: LocalExec,
+    let f = gunbc.command_runner.run_shell_command_capture(
+      command: extdeps.ssh.openssh_client_commands.ssh_keygen_known_hosts_find_command(host: known_host_row_field(k: k), known_hosts_file: staged),
+      transport: extdeps.exec.command.LocalExec,
     )
     join([
       "enroll host=", k.host as String, " endpoint=", known_host_row_field(k: k),
       " provenance=", host_key_provenance_label(p: k.provenance),
-      if process_outcome_admitted(outcome: f) { " readback=found-in-pinned-fragment" } else { " readback=ABSENT" }, "\n",
+      if gunbc.command_runner.process_outcome_admitted(outcome: f) { " readback=found-in-pinned-fragment" } else { " readback=ABSENT" }, "\n",
     ], "")
   }), "")
 }
 
-fn fleet_host_key_enroll_wet() -> ProcessExit
+fn fleet_host_key_enroll_wet() -> std.process.ProcessExit
 {
-  let home = match shell.Env.Get(name: "HOME" as NonEmptyStr).value {
+  let home = match shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
     Absent => ""
-    Present { value: raw } => trim(s: raw)
+    Present { value: raw } => std.algebra.trim(s: raw)
   }
   let receipt = fleet_host_key_enroll_apply(home: home)
-  let wr = Filesystem.Write(path: fleet_host_key_enroll_receipt_path, content: receipt)
+  let wr = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fleet_host_key_enroll_receipt_path, content: receipt)
   if wr.success {
     if string_contains(s: receipt, pattern: "outcome=refused") {
-      exit_failure(reason: concat("fleet_host_key_enroll: apply refused — ", receipt))
+      std.process.exit_failure(reason: concat("fleet_host_key_enroll: apply refused — ", receipt))
     } else {
-      ExitSuccess
+      std.process.ExitSuccess
     }
   } else {
-    exit_failure(reason: concat("fleet_host_key_enroll: receipt publication failed — ", wr.error))
+    std.process.exit_failure(reason: concat("fleet_host_key_enroll: receipt publication failed — ", wr.error))
   }
 }
 
 data fleet_authorized_key_enroll_receipt_path: String = "target/fleet-authorized-key-enroll-receipt.txt"
 
 fn fleet_automation_authorized_keys_line() -> String {
-  ssh_public_key_line(k: fleet_automation_ssh_key)
+  extdeps.ssh.keys.ssh_public_key_line(k: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key)
 }
 
 type SelfEnrollPresenceDecision
@@ -559,19 +525,19 @@ type SelfEnrollPresenceDecision
   | SelfEnrollApply
   | SelfEnrollRefuse { cause: String }
 
-fn self_enroll_presence_decision(observed: FilesystemExactRead, line: String) -> SelfEnrollPresenceDecision
+fn self_enroll_presence_decision(observed: extdeps.filesystem.filesystem_io.FilesystemExactRead, line: String) -> SelfEnrollPresenceDecision
 {
   match observed {
-    FilesystemExactPathRead { path: _, content: content } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: content } =>
       if authorized_keys_admits_line(content: content, line: line) {
         SelfEnrollAlreadyPresent
       } else {
         SelfEnrollApply
       }
-    FilesystemExactPathAbsent { path: _ } => SelfEnrollApply
-    FilesystemExactPathUnreadable { path: _, kind: _, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => SelfEnrollApply
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: e } =>
       SelfEnrollRefuse { cause: join(["presence-probe unreadable, not applying: ", e], "") }
-    FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } =>
       SelfEnrollRefuse { cause: join(["presence-probe host error kind ", o, " unrecognized, not applying: ", e], "") }
   }
 }
@@ -579,9 +545,9 @@ fn self_enroll_presence_decision(observed: FilesystemExactRead, line: String) ->
 fn fleet_authorized_key_enroll_route(ph: String, line: String) -> String
 {
   let ak_path = concat(ph, "/.ssh/authorized_keys")
-  let rc = Filesystem.Read(path: ak_path)
+  let rc = extdeps.filesystem.filesystem_io.Filesystem.Read(path: ak_path)
   match self_enroll_presence_decision(
-    observed: filesystem_exact_read(path: ak_path, content: rc.content, success: rc.success, error: rc.error, error_kind: rc.error_kind),
+    observed: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: ak_path, content: rc.content, success: rc.success, error: rc.error, error_kind: rc.error_kind),
     line: line,
   ) {
     SelfEnrollAlreadyPresent => "outcome=already-present"
@@ -593,18 +559,18 @@ fn fleet_authorized_key_enroll_route(ph: String, line: String) -> String
 fn self_enroll_apply(home: String, line: String) -> String {
   let ssh_dir = concat(home, "/.ssh")
   let ak_path = concat(ssh_dir, "/authorized_keys")
-  match run_shell_commands(
-    commands: [ mkdir_parents_command(path: ssh_dir), chmod_set_mode_command(chmod_program: chmod_binary_path, mode: coreutils_directory_mode_operand(mode: declared_directory_mode(m: DirectoryOwnerOnly)) as NonEmptyStr, path: ssh_dir) ],
-    transport: LocalExec,
+  match gunbc.command_runner.run_shell_commands(
+    commands: [ extdeps.tools.mkdir.mkdir_parents_command(path: ssh_dir), extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerOnly)) as std.types.NonEmptyStr, path: ssh_dir) ],
+    transport: extdeps.exec.command.LocalExec,
   ) {
-    ExitFailure { code: _, reason: why } => join(["outcome=refused cause=ssh-directory staging: ", why], "")
-    ExitSuccess => {
-      let touch = Filesystem.WriteCreateNew(path: ak_path, content: "")
-      match filesystem_create_new(path: ak_path, success: touch.success, error: touch.error, error_kind: touch.error_kind) {
-        FilesystemCreateRefused { path: _, kind: _, error: e } => join(["outcome=refused cause=authorized-keys create: ", e], "")
-        FilesystemCreateKindUnrecognized { path: _, observed: o, error: e } => join(["outcome=refused cause=authorized-keys create (host error kind ", o, " unrecognized): ", e], "")
-        FilesystemCreated { path: _ } => self_enroll_apply_after_create(ak_path: ak_path, home: home, line: line)
-        FilesystemCreateTargetOccupied { path: _ } => self_enroll_apply_after_create(ak_path: ak_path, home: home, line: line)
+    std.process.ExitFailure { code: _, reason: why } => join(["outcome=refused cause=ssh-directory staging: ", why], "")
+    std.process.ExitSuccess => {
+      let touch = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: ak_path, content: "")
+      match extdeps.filesystem.filesystem_io.filesystem_create_new(path: ak_path, success: touch.success, error: touch.error, error_kind: touch.error_kind) {
+        extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: _, error: e } => join(["outcome=refused cause=authorized-keys create: ", e], "")
+        extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: o, error: e } => join(["outcome=refused cause=authorized-keys create (host error kind ", o, " unrecognized): ", e], "")
+        extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => self_enroll_apply_after_create(ak_path: ak_path, home: home, line: line)
+        extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => self_enroll_apply_after_create(ak_path: ak_path, home: home, line: line)
       }
     }
   }
@@ -612,33 +578,33 @@ fn self_enroll_apply(home: String, line: String) -> String {
 
 fn self_enroll_apply_after_create(ak_path: String, home: String, line: String) -> String
 {
-  match run_shell_commands(
-    commands: [ chmod_set_mode_command(chmod_program: chmod_binary_path, mode: "600", path: ak_path) ],
-    transport: LocalExec,
+  match gunbc.command_runner.run_shell_commands(
+    commands: [ extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "600", path: ak_path) ],
+    transport: extdeps.exec.command.LocalExec,
   ) {
-    ExitFailure { code: _, reason: why } => join(["outcome=refused cause=authorized-keys mode: ", why], "")
-    ExitSuccess => {
-      match run_shell_command_stdin_local(
-        command: tee_append_command(path: ak_path),
+    std.process.ExitFailure { code: _, reason: why } => join(["outcome=refused cause=authorized-keys mode: ", why], "")
+    std.process.ExitSuccess => {
+      match gunbc.command_runner.run_shell_command_stdin_local(
+        command: extdeps.tools.gnu_coreutils.tee_append_command(path: ak_path),
         stdin_payload: join([line, "\n"], ""),
       ) {
-        ExitFailure { code: _, reason: why } => join(["outcome=refused cause=authorized-keys append: ", why], "")
-        ExitSuccess => verify_enrollment_outcome(ph: home)
+        std.process.ExitFailure { code: _, reason: why } => join(["outcome=refused cause=authorized-keys append: ", why], "")
+        std.process.ExitSuccess => verify_enrollment_outcome(ph: home)
       }
     }
   }
 }
 
-fn fleet_authorized_key_self_enroll_wet() -> ProcessExit
+fn fleet_authorized_key_self_enroll_wet() -> std.process.ProcessExit
 {
-  let user = run_shell_command_capture(command: whoami_command(), transport: LocalExec)
-  let hostname = run_shell_command_capture(command: hostname_read_command(), transport: LocalExec)
+  let user = gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.whoami_command(), transport: extdeps.exec.command.LocalExec)
+  let hostname = gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.hostname.hostname_read_command(), transport: extdeps.exec.command.LocalExec)
   let line = fleet_automation_authorized_keys_line()
   let staged = "target/fleet-authorized-key-line"
-  let w = Filesystem.Write(path: staged, content: concat(line, "\n"))
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged, content: concat(line, "\n"))
   let outcome = if w.success {
-    let passwd_probe = passwd_probe_for_user(user: user)
-    let ph = passwd_home_of(obs: passwd_home_observation(user: user, passwd: passwd_probe))
+    let passwd_probe = gunbc.fleet.fleet_probe_identity_observe.passwd_probe_for_user(user: user)
+    let ph = gunbc.fleet.fleet_probe_identity_observe.passwd_home_of(obs: gunbc.fleet.fleet_probe_identity_observe.passwd_home_observation(user: user, passwd: passwd_probe))
     if ph == "" {
       "outcome=refused cause=passwd home unavailable, not applying"
     } else {
@@ -648,18 +614,18 @@ fn fleet_authorized_key_self_enroll_wet() -> ProcessExit
     join(["outcome=refused cause=staging: ", w.error], "")
   }
   let body = join([
-    "authorized-key-self-enroll host=", process_outcome_receipt_text(outcome: hostname),
-    " user=", process_outcome_receipt_text(outcome: user), " ", outcome, "\n",
+    "authorized-key-self-enroll host=", gunbc.command_runner.process_outcome_receipt_text(outcome: hostname),
+    " user=", gunbc.command_runner.process_outcome_receipt_text(outcome: user), " ", outcome, "\n",
   ], "")
-  let wr = Filesystem.Write(path: fleet_authorized_key_enroll_receipt_path, content: body)
+  let wr = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fleet_authorized_key_enroll_receipt_path, content: body)
   if wr.success {
     if string_contains(s: outcome, pattern: "refused") || string_contains(s: outcome, pattern: "ABSENT-after-apply") {
-      exit_failure(reason: concat("fleet_authorized_key_self_enroll: ", body))
+      std.process.exit_failure(reason: concat("fleet_authorized_key_self_enroll: ", body))
     } else {
-      ExitSuccess
+      std.process.ExitSuccess
     }
   } else {
-    exit_failure(reason: concat("fleet_authorized_key_self_enroll: receipt publication failed — ", wr.error))
+    std.process.exit_failure(reason: concat("fleet_authorized_key_self_enroll: receipt publication failed — ", wr.error))
   }
 }
 
@@ -673,18 +639,18 @@ type ProbeIdentitySecretAccessRequirement {
   wif_provider_resource: String
   access: String
   observed_prior_grant: String
-  consumer_jobs: List<String>
+  consumer_jobs: std.types.List<String>
   materialization: String
 }
 
 data probe_identity_secret_access_requirement: ProbeIdentitySecretAccessRequirement = ProbeIdentitySecretAccessRequirement {
-  secret_project: fleet_automation_ssh_privkey_secret.project as String,
-  secret_name: fleet_automation_ssh_privkey_secret.secret as String,
-  pinned_version: fleet_automation_privkey_version_segment(),
+  secret_project: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_privkey_secret.project as String,
+  secret_name: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_privkey_secret.secret as String,
+  pinned_version: gunbc.fleet.fleet_ssh_access.fleet_automation_privkey_version_segment(),
   service_account: "fleet-cloud-convergence@gunbai-secrets.iam.gserviceaccount.com",
   service_account_unique_id: "115150029926436834504",
-  wif_principal_set: fleet_convergence_principal_set(),
-  wif_provider_resource: fleet_convergence_provider_resource(),
+  wif_principal_set: gunbc.auth.fleet_convergence_federation.fleet_convergence_principal_set(),
+  wif_provider_resource: gunbc.auth.fleet_convergence_federation.fleet_convergence_provider_resource(),
   access: "roles/secretmanager.secretAccessor on this one secret only; identity reached exclusively via GitHub OIDC -> WIF exchange (id-token: write on the consumer jobs) — the SA is WIF-only, no SA keys exist or may be minted",
   observed_prior_grant: "serviceAccount:fleet-automation@gunbai-secrets.iam.gserviceaccount.com holds secretAccessor on the same secret (July-era, pre-existing) — recorded, not modified",
   consumer_jobs: ["fleet"],

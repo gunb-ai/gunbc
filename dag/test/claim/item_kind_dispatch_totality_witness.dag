@@ -1,25 +1,14 @@
 module test.claim.item_kind_dispatch_totality_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
-  CompileFixtureRow,
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_all_rows,
-  selector_classes,
-  severity_blocking,
-  cmp_eq,
-}
 
 data red_source: String = "module kinddispatch.red\ntype FixItemKind = FixTypeDeclaration | FixFunction | FixDataValue | FixService | FixResource | FixUnrecognized | FixNotAnItem\nfn dispatch(k: FixItemKind) -> String \{\n  match k \{\n    FixTypeDeclaration => \"type\"\n    FixFunction => \"fn\"\n    FixDataValue => \"data\"\n    FixService => \"service\"\n    FixResource => \"resource\"\n    FixUnrecognized => \"unrecognized\"\n  }\n}\n"
 
 data green_source: String = "module kinddispatch.green\ntype FixItemKind = FixTypeDeclaration | FixFunction | FixDataValue | FixService | FixResource | FixUnrecognized | FixNotAnItem\nfn dispatch(k: FixItemKind) -> String \{\n  match k \{\n    FixTypeDeclaration => \"type\"\n    FixFunction => \"fn\"\n    FixDataValue => \"data\"\n    FixService => \"service\"\n    FixResource => \"resource\"\n    FixUnrecognized => \"unrecognized\"\n    FixNotAnItem => \"not-an-item\"\n  }\n}\n"
 
-test fn a_dispatch_missing_one_item_kind_arm_is_refused_as_non_exhaustive() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: red_source)), selector: selector_classes(classes: ["NonExhaustiveMatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+test fn a_dispatch_missing_one_item_kind_arm_is_refused_as_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: red_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["NonExhaustiveMatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_dispatch_covering_all_seven_item_kinds_is_not_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: green_source)), selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_dispatch_covering_all_seven_item_kinds_is_not_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: green_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

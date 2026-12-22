@@ -1,66 +1,30 @@
 module v2.lens.reference_derived_residency_reading
 
-import std.types { List }
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import std.disposition { SingleAuthority }
-import gunbc.namespace_cut.namespace_reference_derived_residency_qualification {
-  CarrierKeyPopulation,
-  CarrierReadability,
-  CarrierTypeRecognized,
-  CarrierTypeUnrecognized,
-  CarrierMemberNotABinder,
-  CarrierPayloadGrain,
-  IdentityDigestPerKey,
-  KeyedBySingleSubject,
-  KeyedByWholePoolPopulation,
-  ProducerCarrierReading,
-  SyntaxNodePerKey,
-}
-import std.decl_ref { DeclarationRef }
-import std.algebra { length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.extdeps.languages.dag { dag_node_is_module_member_surface }
-import v2.std.node_query { member_edge_type_node }
-import v2.std.node {
-  Arrow,
-  Atom,
-  ComputationNode,
-  Conj,
-  Disj,
-  Instantiation,
-  Node,
-  Symbol,
-  TypeNode,
-  node_subtree_nodes,
-  Authored, StructuralLabel,
-  symbol_intern_lexeme,
-}
 
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn node_atom_is(n: Node, needle: Symbol) -> Bool {
+fn node_atom_is(n: v2.std.node.Node, needle: v2.std.node.Symbol) -> Bool {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } => id == needle
-    TypeNode { connective: Conj } => false
-    TypeNode { connective: Disj } => false
-    TypeNode { connective: Arrow } => false
-    TypeNode { connective: Instantiation } => false
-    ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id == needle
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
-fn subtree_mentions_atom(root: Node, needle: Symbol) -> Bool {
-  length(xs: node_subtree_nodes(root: root) |> filter(n => node_atom_is(n: n, needle: needle))) > 0
+fn subtree_mentions_atom(root: v2.std.node.Node, needle: v2.std.node.Symbol) -> Bool {
+  std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: root) |> filter(n => node_atom_is(n: n, needle: needle))) > 0
 }
 
-data recognised_collection_constructors: List<Symbol> = [^Map, ^List, ^FreeMonoid]
+data recognised_collection_constructors: std.types.List<v2.std.node.Symbol> = [^Map, ^List, ^FreeMonoid]
 
-data recognised_syntax_atoms: List<Symbol> = [^Node]
+data recognised_syntax_atoms: std.types.List<v2.std.node.Symbol> = [^Node]
 
-data recognised_bounded_leaf_atoms: List<Symbol> = [
+data recognised_bounded_leaf_atoms: std.types.List<v2.std.node.Symbol> = [
   ^String,
   ^QualifiedName,
   ^ContentHash,
@@ -69,167 +33,167 @@ data recognised_bounded_leaf_atoms: List<Symbol> = [
   ^Bool
 ]
 
-fn symbol_in(xs: List<Symbol>, needle: Symbol) -> Bool {
+fn symbol_in(xs: std.types.List<v2.std.node.Symbol>, needle: v2.std.node.Symbol) -> Bool {
   fold(xs, init: false, f: fn(acc, s) { acc || (s == needle) })
 }
 
-fn atom_identity_optional(n: Node) -> Optional<Symbol> {
+fn atom_identity_optional(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } => optional_present(value: id)
-    TypeNode { connective: Conj } => optional_absent()
-    TypeNode { connective: Disj } => optional_absent()
-    TypeNode { connective: Arrow } => optional_absent()
-    TypeNode { connective: Instantiation } => optional_absent()
-    ComputationNode { behavior: _ } => optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => std.optional.optional_present(value: id)
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => std.optional.optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => std.optional.optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
   }
 }
 
-fn atom_is_recognised(id: Symbol) -> Bool {
+fn atom_is_recognised(id: v2.std.node.Symbol) -> Bool {
   symbol_in(xs: recognised_collection_constructors, needle: id)
     || symbol_in(xs: recognised_syntax_atoms, needle: id)
     || symbol_in(xs: recognised_bounded_leaf_atoms, needle: id)
 }
 
-fn first_unrecognised_atom(target: Node) -> Optional<Symbol> {
-  fold(node_subtree_nodes(root: target), init: optional_absent(), f: fn(acc, n) {
+fn first_unrecognised_atom(target: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  fold(v2.std.node.node_subtree_nodes(root: target), init: std.optional.optional_absent(), f: fn(acc, n) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match atom_identity_optional(n: n) {
-          Absent => acc
-          Present { value: id } =>
-            if atom_is_recognised(id: id) { acc } else { optional_present(value: id) }
+          std.optional.Absent => acc
+          std.optional.Present { value: id } =>
+            if atom_is_recognised(id: id) { acc } else { std.optional.optional_present(value: id) }
         }
     }
   })
 }
 
-fn decl_first_unrecognised_atom(decl: Node) -> Optional<Symbol> {
+fn decl_first_unrecognised_atom(decl: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match decl.kind {
-    TypeNode { connective: _ } =>
-      fold(decl.children, init: optional_absent(), f: fn(acc, edge) {
+    v2.std.node.TypeNode { connective: _ } =>
+      fold(decl.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
         match acc {
-          Present { value: _ } => acc
-          Absent =>
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
             match edge.label {
-              Authored { name: _ } => match member_edge_type_node(e: edge) {
-                Present { value: t } => first_unrecognised_atom(target: t)
-                Absent => acc
+              v2.std.node.Authored { name: _ } => match v2.std.node_query.member_edge_type_node(e: edge) {
+                std.optional.Present { value: t } => first_unrecognised_atom(target: t)
+                std.optional.Absent => acc
               }
-              StructuralLabel { label: _ } => acc
+              v2.std.node.StructuralLabel { label: _ } => acc
               Positional => acc
             }
         }
       })
-    ComputationNode { behavior: _ } => optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
   }
 }
 
-fn decl_first_member_not_a_binder(decl: Node) -> Optional<Symbol> {
+fn decl_first_member_not_a_binder(decl: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match decl.kind {
-    TypeNode { connective: _ } =>
-      fold(decl.children, init: optional_absent(), f: fn(acc, edge) {
+    v2.std.node.TypeNode { connective: _ } =>
+      fold(decl.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
         match acc {
-          Present { value: _ } => acc
-          Absent =>
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
             match edge.label {
               Positional => acc
-              StructuralLabel { label: _ } => acc
-              Authored { name: nm } =>
-                if dag_node_is_module_member_surface(node: edge.target) {
+              v2.std.node.StructuralLabel { label: _ } => acc
+              v2.std.node.Authored { name: nm } =>
+                if v2.extdeps.languages.dag.dag_node_is_module_member_surface(node: edge.target) {
                   acc
                 } else {
-                  match member_edge_type_node(e: edge) {
-                    Present { value: _ } => acc
-                    Absent => optional_present(value: nm)
+                  match v2.std.node_query.member_edge_type_node(e: edge) {
+                    std.optional.Present { value: _ } => acc
+                    std.optional.Absent => std.optional.optional_present(value: nm)
                   }
                 }
             }
         }
       })
-    ComputationNode { behavior: _ } => optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
   }
 }
 
-fn residency_member_type_shows(e: Edge, shows: fn(Node) -> Bool) -> Bool {
-  match member_edge_type_node(e: e) {
-    Present { value: t } => shows(t)
-    Absent => false
+fn residency_member_type_shows(e: Edge, shows: fn(v2.std.node.Node) -> Bool) -> Bool {
+  match v2.std.node_query.member_edge_type_node(e: e) {
+    std.optional.Present { value: t } => shows(t)
+    std.optional.Absent => false
   }
 }
 
-fn carrier_readability_of(decl: Node) -> CarrierReadability {
+fn carrier_readability_of(decl: v2.std.node.Node) -> gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierReadability {
   match decl_first_member_not_a_binder(decl: decl) {
-    Present { value: member } => CarrierMemberNotABinder { member: member }
-    Absent =>
+    std.optional.Present { value: member } => gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierMemberNotABinder { member: member }
+    std.optional.Absent =>
       match decl_first_unrecognised_atom(decl: decl) {
-        Absent => CarrierTypeRecognized
-        Present { value: id } => CarrierTypeUnrecognized { spelling: id }
+        std.optional.Absent => gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeRecognized
+        std.optional.Present { value: id } => gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeUnrecognized { spelling: id }
       }
   }
 }
 
-fn type_expr_is_keyed_population(target: Node) -> Bool {
+fn type_expr_is_keyed_population(target: v2.std.node.Node) -> Bool {
   fold(recognised_collection_constructors, init: false, f: fn(acc, c) {
     acc || subtree_mentions_atom(root: target, needle: c)
   })
 }
 
-fn type_expr_holds_syntax(target: Node) -> Bool {
+fn type_expr_holds_syntax(target: v2.std.node.Node) -> Bool {
   fold(recognised_syntax_atoms, init: false, f: fn(acc, c) {
     acc || subtree_mentions_atom(root: target, needle: c)
   })
 }
 
-fn decl_has_keyed_population_field(decl: Node) -> Bool {
+fn decl_has_keyed_population_field(decl: v2.std.node.Node) -> Bool {
   match decl.kind {
-    TypeNode { connective: _ } =>
+    v2.std.node.TypeNode { connective: _ } =>
       fold(decl.children, init: false, f: fn(acc, edge) {
         match edge.label {
-          Authored { name: _ } => acc || residency_member_type_shows(e: edge, shows: fn(t) { type_expr_is_keyed_population(target: t) })
-          StructuralLabel { label: _ } => acc
+          v2.std.node.Authored { name: _ } => acc || residency_member_type_shows(e: edge, shows: fn(t) { type_expr_is_keyed_population(target: t) })
+          v2.std.node.StructuralLabel { label: _ } => acc
           Positional => acc
         }
       })
-    ComputationNode { behavior: _ } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
-fn decl_has_syntax_field(decl: Node) -> Bool {
+fn decl_has_syntax_field(decl: v2.std.node.Node) -> Bool {
   match decl.kind {
-    TypeNode { connective: _ } =>
+    v2.std.node.TypeNode { connective: _ } =>
       fold(decl.children, init: false, f: fn(acc, edge) {
         match edge.label {
-          Authored { name: _ } => acc || residency_member_type_shows(e: edge, shows: fn(t) { type_expr_holds_syntax(target: t) })
-          StructuralLabel { label: _ } => acc
+          v2.std.node.Authored { name: _ } => acc || residency_member_type_shows(e: edge, shows: fn(t) { type_expr_holds_syntax(target: t) })
+          v2.std.node.StructuralLabel { label: _ } => acc
           Positional => acc
         }
       })
-    ComputationNode { behavior: _ } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
-fn carrier_payload_grain_of(decl: Node) -> CarrierPayloadGrain {
+fn carrier_payload_grain_of(decl: v2.std.node.Node) -> gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierPayloadGrain {
   if decl_has_syntax_field(decl: decl) {
-    SyntaxNodePerKey
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.SyntaxNodePerKey
   } else {
-    IdentityDigestPerKey
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.IdentityDigestPerKey
   }
 }
 
-fn carrier_key_population_of(decl: Node) -> CarrierKeyPopulation {
+fn carrier_key_population_of(decl: v2.std.node.Node) -> gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierKeyPopulation {
   if decl_has_keyed_population_field(decl: decl) {
-    KeyedByWholePoolPopulation
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.KeyedByWholePoolPopulation
   } else {
-    KeyedBySingleSubject
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.KeyedBySingleSubject
   }
 }
 
 fn carrier_reading_from_type_decl(
-  carrier: DeclarationRef,
-  decl: Node,
-) -> ProducerCarrierReading {
-  ProducerCarrierReading {
+  carrier: std.decl_ref.DeclarationRef,
+  decl: v2.std.node.Node,
+) -> gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading {
+  gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading {
     carrier: carrier,
     grain: carrier_payload_grain_of(decl: decl),
     population: carrier_key_population_of(decl: decl),
@@ -238,8 +202,8 @@ fn carrier_reading_from_type_decl(
 }
 
 type FieldTypeOccurrence
-  = FieldOf { carrier: DeclarationRef, field: Symbol }
-  | AliasBodyOf { carrier: DeclarationRef }
+  = FieldOf { carrier: std.decl_ref.DeclarationRef, field: v2.std.node.Symbol }
+  | AliasBodyOf { carrier: std.decl_ref.DeclarationRef }
 
 fn occurrence_eq(a: FieldTypeOccurrence, b: FieldTypeOccurrence) -> Bool {
   match a {
@@ -258,23 +222,23 @@ fn occurrence_eq(a: FieldTypeOccurrence, b: FieldTypeOccurrence) -> Bool {
 
 type FieldDeclarationBinding {
   occurrence: FieldTypeOccurrence
-  declaration: DeclarationRef
-  decl: Node
+  declaration: std.decl_ref.DeclarationRef
+  decl: v2.std.node.Node
 }
 
-type DeclarationEnvironment { bindings: List<FieldDeclarationBinding> }
+type DeclarationEnvironment { bindings: std.types.List<FieldDeclarationBinding> }
 
 data empty_declaration_environment: DeclarationEnvironment = DeclarationEnvironment { bindings: [] }
 
-fn declaration_environment(bindings: List<FieldDeclarationBinding>) -> DeclarationEnvironment {
+fn declaration_environment(bindings: std.types.List<FieldDeclarationBinding>) -> DeclarationEnvironment {
   DeclarationEnvironment { bindings: bindings }
 }
 
 fn field_binding(
-  carrier: DeclarationRef,
-  field: Symbol,
-  declaration: DeclarationRef,
-  decl: Node
+  carrier: std.decl_ref.DeclarationRef,
+  field: v2.std.node.Symbol,
+  declaration: std.decl_ref.DeclarationRef,
+  decl: v2.std.node.Node
 ) -> FieldDeclarationBinding {
   FieldDeclarationBinding {
     occurrence: FieldOf { carrier: carrier, field: field },
@@ -284,9 +248,9 @@ fn field_binding(
 }
 
 fn alias_body_binding(
-  carrier: DeclarationRef,
-  declaration: DeclarationRef,
-  decl: Node
+  carrier: std.decl_ref.DeclarationRef,
+  declaration: std.decl_ref.DeclarationRef,
+  decl: v2.std.node.Node
 ) -> FieldDeclarationBinding {
   FieldDeclarationBinding {
     occurrence: AliasBodyOf { carrier: carrier },
@@ -308,16 +272,16 @@ fn binding_count_for(environment: DeclarationEnvironment, occurrence: FieldTypeO
 fn binding_for(
   environment: DeclarationEnvironment,
   occurrence: FieldTypeOccurrence
-) -> Optional<FieldDeclarationBinding> {
+) -> std.optional.Optional<FieldDeclarationBinding> {
   if binding_count_for(environment: environment, occurrence: occurrence) != 1 {
-    optional_absent()
+    std.optional.optional_absent()
   } else {
-    fold(environment.bindings, init: optional_absent(), f: fn(acc, b) {
+    fold(environment.bindings, init: std.optional.optional_absent(), f: fn(acc, b) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           if occurrence_eq(a: b.occurrence, b: occurrence) {
-            optional_present(value: b)
+            std.optional.optional_present(value: b)
           } else {
             acc
           }
@@ -327,30 +291,30 @@ fn binding_for(
 }
 
 type HeldTypeExpression
-  = HoldsExpression { occurrence: FieldTypeOccurrence, target: Node }
-  | HoldsUnreadably { occurrence: FieldTypeOccurrence, why: Symbol }
+  = HoldsExpression { occurrence: FieldTypeOccurrence, target: v2.std.node.Node }
+  | HoldsUnreadably { occurrence: FieldTypeOccurrence, why: v2.std.node.Symbol }
 
-fn head_atom_optional(target: Node) -> Optional<Symbol> {
-  fold(node_subtree_nodes(root: target), init: optional_absent(), f: fn(acc, n) {
+fn head_atom_optional(target: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  fold(v2.std.node.node_subtree_nodes(root: target), init: std.optional.optional_absent(), f: fn(acc, n) {
     match acc {
-      Present { value: _ } => acc
-      Absent => atom_identity_optional(n: n)
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => atom_identity_optional(n: n)
     }
   })
 }
 
 fn field_occurrences(
-  carrier: DeclarationRef,
-  member: Node,
-  parameters: List<Symbol>
-) -> List<HeldTypeExpression> {
+  carrier: std.decl_ref.DeclarationRef,
+  member: v2.std.node.Node,
+  parameters: std.types.List<v2.std.node.Symbol>
+) -> std.types.List<HeldTypeExpression> {
   fold(member.children, init: [], f: fn(acc, edge) {
     match edge.label {
-      Authored { name: field } =>
-        match member_edge_type_node(e: edge) {
-          Present { value: target } =>
+      v2.std.node.Authored { name: field } =>
+        match v2.std.node_query.member_edge_type_node(e: edge) {
+          std.optional.Present { value: target } =>
             match head_atom_optional(target: target) {
-              Absent =>
+              std.optional.Absent =>
                 std.algebra.list_snoc_item(
                   xs: acc,
                   item: HoldsUnreadably {
@@ -358,7 +322,7 @@ fn field_occurrences(
                     why: ^field_type_expression_has_no_head
                   }
                 )
-              Present { value: head } =>
+              std.optional.Present { value: head } =>
                 if symbol_in(xs: parameters, needle: head) {
                   std.algebra.list_snoc_item(
                     xs: acc,
@@ -374,7 +338,7 @@ fn field_occurrences(
                   )
                 }
             }
-          Absent =>
+          std.optional.Absent =>
             std.algebra.list_snoc_item(
               xs: acc,
               item: HoldsUnreadably {
@@ -383,7 +347,7 @@ fn field_occurrences(
               }
             )
         }
-      StructuralLabel { label: _ } =>
+      v2.std.node.StructuralLabel { label: _ } =>
         std.algebra.list_snoc_item(
           xs: acc,
           item: HoldsUnreadably {
@@ -396,7 +360,7 @@ fn field_occurrences(
   })
 }
 
-fn occurrences_of(carrier: DeclarationRef, decl: Node) -> List<HeldTypeExpression> {
+fn occurrences_of(carrier: std.decl_ref.DeclarationRef, decl: v2.std.node.Node) -> std.types.List<HeldTypeExpression> {
   match v2.std.type_binder.type_decl_view(target: decl) {
     v2.std.type_binder.PlainTypeDecl { member: member } =>
       field_occurrences(carrier: carrier, member: member, parameters: [])
@@ -407,7 +371,7 @@ fn occurrences_of(carrier: DeclarationRef, decl: Node) -> List<HeldTypeExpressio
         parameters: v2.std.type_binder.type_param_names(decl)
       )
     v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } =>
-      if length(xs: v2.std.type_binder.type_param_names(decl)) == 0 {
+      if std.algebra.length(xs: v2.std.type_binder.type_param_names(decl)) == 0 {
         [HoldsExpression { occurrence: AliasBodyOf { carrier: carrier }, target: aliased }]
       } else {
         [HoldsUnreadably {
@@ -429,39 +393,39 @@ fn occurrences_of(carrier: DeclarationRef, decl: Node) -> List<HeldTypeExpressio
 }
 
 type ReadableDeclaration {
-  carrier: DeclarationRef
-  decl: Node
+  carrier: std.decl_ref.DeclarationRef
+  decl: v2.std.node.Node
 }
 
-fn readable_declaration(carrier: DeclarationRef, decl: Node) -> ReadableDeclaration {
+fn readable_declaration(carrier: std.decl_ref.DeclarationRef, decl: v2.std.node.Node) -> ReadableDeclaration {
   ReadableDeclaration { carrier: carrier, decl: decl }
 }
 
-fn carrier_of(readable: ReadableDeclaration) -> DeclarationRef {
+fn carrier_of(readable: ReadableDeclaration) -> std.decl_ref.DeclarationRef {
   readable.carrier
 }
 
 fn declaration_already_read(
-  target: DeclarationRef,
-  entered: List<DeclarationRef>,
-  emitted: List<ReadableDeclaration>
+  target: std.decl_ref.DeclarationRef,
+  entered: std.types.List<std.decl_ref.DeclarationRef>,
+  emitted: std.types.List<ReadableDeclaration>
 ) -> Bool {
   std.decl_ref.declaration_ref_in_list(target: target, refs: entered)
     || std.decl_ref.declaration_ref_in_list(target: target, refs: std.algebra.list_map(xs: emitted, f: carrier_of))
 }
 
 fn reached_readable(
-  seed: List<ReadableDeclaration>,
+  seed: std.types.List<ReadableDeclaration>,
   environment: DeclarationEnvironment,
-  entered: List<DeclarationRef>,
+  entered: std.types.List<std.decl_ref.DeclarationRef>,
   root: ReadableDeclaration
-) -> List<ReadableDeclaration> {
+) -> std.types.List<ReadableDeclaration> {
   fold(occurrences_of(carrier: root.carrier, decl: root.decl), init: seed, f: fn(acc, held) {
     match held {
       HoldsExpression { occurrence: occurrence, target: _ } =>
         match binding_for(environment: environment, occurrence: occurrence) {
-          Absent => acc
-          Present { value: b } =>
+          std.optional.Absent => acc
+          std.optional.Present { value: b } =>
             if declaration_already_read(target: b.declaration, entered: entered, emitted: acc) {
               acc
             } else {
@@ -479,7 +443,7 @@ fn reached_readable(
   })
 }
 
-fn readable_closure(root: ReadableDeclaration, environment: DeclarationEnvironment) -> List<ReadableDeclaration> {
+fn readable_closure(root: ReadableDeclaration, environment: DeclarationEnvironment) -> std.types.List<ReadableDeclaration> {
   reached_readable(
     seed: [root],
     environment: environment,
@@ -489,36 +453,36 @@ fn readable_closure(root: ReadableDeclaration, environment: DeclarationEnvironme
 }
 
 fn closure_first_unreadable(
-  declarations: List<ReadableDeclaration>,
+  declarations: std.types.List<ReadableDeclaration>,
   environment: DeclarationEnvironment
-) -> Optional<Symbol> {
-  fold(declarations, init: optional_absent(), f: fn(acc, d) {
+) -> std.optional.Optional<v2.std.node.Symbol> {
+  fold(declarations, init: std.optional.optional_absent(), f: fn(acc, d) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
-        fold(occurrences_of(carrier: d.carrier, decl: d.decl), init: optional_absent(), f: fn(inner, held) {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        fold(occurrences_of(carrier: d.carrier, decl: d.decl), init: std.optional.optional_absent(), f: fn(inner, held) {
           match inner {
-            Present { value: _ } => inner
-            Absent =>
+            std.optional.Present { value: _ } => inner
+            std.optional.Absent =>
               match held {
-                HoldsUnreadably { occurrence: _, why: why } => optional_present(value: why)
+                HoldsUnreadably { occurrence: _, why: why } => std.optional.optional_present(value: why)
                 HoldsExpression { occurrence: occurrence, target: target } =>
-                  fold(node_subtree_nodes(root: target), init: optional_absent(), f: fn(probe, n) {
+                  fold(v2.std.node.node_subtree_nodes(root: target), init: std.optional.optional_absent(), f: fn(probe, n) {
                     match probe {
-                      Present { value: _ } => probe
-                      Absent =>
+                      std.optional.Present { value: _ } => probe
+                      std.optional.Absent =>
                         match atom_identity_optional(n: n) {
-                          Absent => optional_absent()
-                          Present { value: id } =>
+                          std.optional.Absent => std.optional.optional_absent()
+                          std.optional.Present { value: id } =>
                             if atom_is_recognised(id: id) {
-                              optional_absent()
+                              std.optional.optional_absent()
                             } else if match binding_for(environment: environment, occurrence: occurrence) {
-                              Present { value: _ } => true
-                              Absent => false
+                              std.optional.Present { value: _ } => true
+                              std.optional.Absent => false
                             } {
-                              optional_absent()
+                              std.optional.optional_absent()
                             } else {
-                              optional_present(value: id)
+                              std.optional.optional_present(value: id)
                             }
                         }
                     }
@@ -530,7 +494,7 @@ fn closure_first_unreadable(
   })
 }
 
-fn closure_holds_syntax(declarations: List<ReadableDeclaration>, environment: DeclarationEnvironment) -> Bool {
+fn closure_holds_syntax(declarations: std.types.List<ReadableDeclaration>, environment: DeclarationEnvironment) -> Bool {
   fold(declarations, init: false, f: fn(hit, d) {
     hit || fold(occurrences_of(carrier: d.carrier, decl: d.decl), init: false, f: fn(seen, held) {
       seen || match held {
@@ -542,7 +506,7 @@ fn closure_holds_syntax(declarations: List<ReadableDeclaration>, environment: De
 }
 
 fn closure_holds_keyed_population(
-  declarations: List<ReadableDeclaration>,
+  declarations: std.types.List<ReadableDeclaration>,
   environment: DeclarationEnvironment
 ) -> Bool {
   fold(declarations, init: false, f: fn(hit, d) {
@@ -556,9 +520,9 @@ fn closure_holds_keyed_population(
 }
 
 fn missing_occurrence_rows(
-  declarations: List<ReadableDeclaration>,
+  declarations: std.types.List<ReadableDeclaration>,
   environment: DeclarationEnvironment
-) -> List<String> {
+) -> std.types.List<String> {
   fold(declarations, init: [], f: fn(acc, d) {
     fold(occurrences_of(carrier: d.carrier, decl: d.decl), init: acc, f: fn(inner, held) {
       match held {
@@ -568,28 +532,28 @@ fn missing_occurrence_rows(
             item: concat(d.carrier.decl_name as String, " unreadable_shape")
           )
         HoldsExpression { occurrence: occurrence, target: target } =>
-          match fold(node_subtree_nodes(root: target), init: optional_absent(), f: fn(probe, n) {
+          match fold(v2.std.node.node_subtree_nodes(root: target), init: std.optional.optional_absent(), f: fn(probe, n) {
             match probe {
-              Present { value: _ } => probe
-              Absent =>
+              std.optional.Present { value: _ } => probe
+              std.optional.Absent =>
                 match atom_identity_optional(n: n) {
-                  Absent => optional_absent()
-                  Present { value: id } =>
+                  std.optional.Absent => std.optional.optional_absent()
+                  std.optional.Present { value: id } =>
                     if atom_is_recognised(id: id) {
-                      optional_absent()
+                      std.optional.optional_absent()
                     } else if match binding_for(environment: environment, occurrence: occurrence) {
-                      Present { value: _ } => true
-                      Absent => false
+                      std.optional.Present { value: _ } => true
+                      std.optional.Absent => false
                     } {
-                      optional_absent()
+                      std.optional.optional_absent()
                     } else {
-                      optional_present(value: id)
+                      std.optional.optional_present(value: id)
                     }
                 }
             }
           }) {
-            Absent => inner
-            Present { value: id } =>
+            std.optional.Absent => inner
+            std.optional.Present { value: id } =>
               std.algebra.list_snoc_item(
                 xs: inner,
                 item: concat(d.carrier.decl_name as String, " head_unanswered")
@@ -601,10 +565,10 @@ fn missing_occurrence_rows(
 }
 
 fn missing_occurrence_rows_for(
-  carrier: DeclarationRef,
-  decl: Node,
+  carrier: std.decl_ref.DeclarationRef,
+  decl: v2.std.node.Node,
   environment: DeclarationEnvironment
-) -> List<String> {
+) -> std.types.List<String> {
   missing_occurrence_rows(
     declarations: readable_closure(
       root: readable_declaration(carrier: carrier, decl: decl),
@@ -615,35 +579,35 @@ fn missing_occurrence_rows_for(
 }
 
 fn carrier_reading_from_readable(
-  carrier: DeclarationRef,
+  carrier: std.decl_ref.DeclarationRef,
   root: ReadableDeclaration,
   environment: DeclarationEnvironment
-) -> ProducerCarrierReading {
+) -> gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading {
   let closure = readable_closure(root: root, environment: environment)
-  ProducerCarrierReading {
+  gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading {
     carrier: carrier,
     grain: if closure_holds_syntax(declarations: closure, environment: environment) {
-      SyntaxNodePerKey
+      gunbc.namespace_cut.namespace_reference_derived_residency_qualification.SyntaxNodePerKey
     } else {
-      IdentityDigestPerKey
+      gunbc.namespace_cut.namespace_reference_derived_residency_qualification.IdentityDigestPerKey
     },
     population: if closure_holds_keyed_population(declarations: closure, environment: environment) {
-      KeyedByWholePoolPopulation
+      gunbc.namespace_cut.namespace_reference_derived_residency_qualification.KeyedByWholePoolPopulation
     } else {
-      KeyedBySingleSubject
+      gunbc.namespace_cut.namespace_reference_derived_residency_qualification.KeyedBySingleSubject
     },
     readability: match closure_first_unreadable(declarations: closure, environment: environment) {
-      Absent => CarrierTypeRecognized
-      Present { value: why } => CarrierTypeUnrecognized { spelling: why }
+      std.optional.Absent => gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeRecognized
+      std.optional.Present { value: why } => gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeUnrecognized { spelling: why }
     }
   }
 }
 
 fn carrier_readings_from_type_decl(
-  carrier: DeclarationRef,
-  decl: Node,
+  carrier: std.decl_ref.DeclarationRef,
+  decl: v2.std.node.Node,
   environment: DeclarationEnvironment
-) -> List<ProducerCarrierReading> {
+) -> std.types.List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading> {
   let root = readable_declaration(carrier: carrier, decl: decl)
   let root_reading = carrier_reading_from_readable(carrier: carrier, root: root, environment: environment)
   fold(
@@ -658,6 +622,6 @@ fn carrier_readings_from_type_decl(
   )
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }

@@ -1,48 +1,7 @@
 module v2.test.claim.name_resolve.declarer_refused
 
-import v2.compiler.source_root_eval {
-  native_test_context_from_ingest,
-  native_lane_file_refusal_index,
-  native_module_resolve_verdict,
-  NativeTestContext,
-  NativeModuleResolveVerdict,
-  NativeModuleResolveAccepted,
-  NativeModuleResolveRefused
-}
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree, SourceRootRef, V2Tree }
-import v2.std.diagnostic {
-  Accepted,
-  NodeLocus,
-  Textual,
-  SourcePortLocus,
-  InvariantPortLocus,
-  DeclarationLocus,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  DeclarerRefused,
-  Suggested,
-  Unavailable,
-  UserInputBoundary,
-  AmbiguousIntent,
-  CorrectionNotModeled,
-  ExternalContractUnknown,
-  diagnostics_fatal,
-  diagnostics_fatal_reason,
-  diagnostics_list_has_reason
-}
-import v2.std.qualified_name { qualified_name_to_dotted_string }
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import std.types { Bool }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data dr_v2lib_source: String = "module v2.test.dr.v2lib\n\ntype Lib = L\n"
 
@@ -76,100 +35,100 @@ data dr_relay_source: String = "module v2.test.dr.relay\n\nimport v2.test.dr.sum
 
 data dr_relay_user_source: String = "module v2.test.dr.relay_user\n\nimport v2.test.dr.relay { relay }\nfn h(x: Int) -> Int { relay(x: x) }\n"
 
-fn dr_read(text: String, id: Symbol, path: String, root: SourceRootRef) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: text, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn dr_read(text: String, id: v2.std.node.Symbol, path: String, root: v2.std.cross_tree.import_model.SourceRootRef) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: text, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: id,
     source_root: root
   }
 }
 
-fn dr_context() -> Outcome<NativeTestContext> {
-  native_test_context_from_ingest(ingest: [
-    dr_read(text: dr_v2lib_source, id: ^dr_v2lib, path: "src/v2/test/fixture/dr/v2lib.dag", root: V2Tree),
-    dr_read(text: dr_decl_source, id: ^dr_decl, path: "src/v2/test/fixture/dr/decl.dag", root: DagTree),
-    dr_read(text: dr_user_source, id: ^dr_user, path: "src/v2/test/fixture/dr/user.dag", root: DagTree),
-    dr_read(text: dr_ctor_user_source, id: ^dr_ctor_user, path: "src/v2/test/fixture/dr/ctor_user.dag", root: DagTree),
-    dr_read(text: dr_rec_source, id: ^dr_rec, path: "src/v2/test/fixture/dr/rec.dag", root: DagTree),
-    dr_read(text: dr_rec_user_source, id: ^dr_rec_user, path: "src/v2/test/fixture/dr/rec_user.dag", root: DagTree),
-    dr_read(text: dr_missing_source, id: ^dr_missing, path: "src/v2/test/fixture/dr/missing.dag", root: DagTree),
-    dr_read(text: dr_p_source, id: ^dr_p, path: "src/v2/test/fixture/dr/p.dag", root: DagTree),
-    dr_read(text: dr_p_child_source, id: ^dr_p_child, path: "src/v2/test/fixture/dr/p_child.dag", root: DagTree),
-    dr_read(text: dr_nested_user_source, id: ^dr_nested_user, path: "src/v2/test/fixture/dr/nested_user.dag", root: DagTree),
-    dr_read(text: dr_sum_source, id: ^dr_sum, path: "src/v2/test/fixture/dr/sum.dag", root: DagTree),
-    dr_read(text: dr_variant_user_source, id: ^dr_variant_user, path: "src/v2/test/fixture/dr/variant_user.dag", root: DagTree),
-    dr_read(text: dr_relay_source, id: ^dr_relay, path: "src/v2/test/fixture/dr/relay.dag", root: DagTree),
-    dr_read(text: dr_relay_user_source, id: ^dr_relay_user, path: "src/v2/test/fixture/dr/relay_user.dag", root: DagTree),
-    dr_read(text: dr_body_decl_source, id: ^dr_body_decl, path: "src/v2/test/fixture/dr/body_decl.dag", root: DagTree),
-    dr_read(text: dr_body_user_source, id: ^dr_body_user, path: "src/v2/test/fixture/dr/body_user.dag", root: DagTree)
+fn dr_context() -> v2.std.diagnostic.Outcome<v2.compiler.source_root_eval.NativeTestContext> {
+  v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: [
+    dr_read(text: dr_v2lib_source, id: ^dr_v2lib, path: "src/v2/test/fixture/dr/v2lib.dag", root: v2.std.cross_tree.import_model.V2Tree),
+    dr_read(text: dr_decl_source, id: ^dr_decl, path: "src/v2/test/fixture/dr/decl.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_user_source, id: ^dr_user, path: "src/v2/test/fixture/dr/user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_ctor_user_source, id: ^dr_ctor_user, path: "src/v2/test/fixture/dr/ctor_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_rec_source, id: ^dr_rec, path: "src/v2/test/fixture/dr/rec.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_rec_user_source, id: ^dr_rec_user, path: "src/v2/test/fixture/dr/rec_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_missing_source, id: ^dr_missing, path: "src/v2/test/fixture/dr/missing.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_p_source, id: ^dr_p, path: "src/v2/test/fixture/dr/p.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_p_child_source, id: ^dr_p_child, path: "src/v2/test/fixture/dr/p_child.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_nested_user_source, id: ^dr_nested_user, path: "src/v2/test/fixture/dr/nested_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_sum_source, id: ^dr_sum, path: "src/v2/test/fixture/dr/sum.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_variant_user_source, id: ^dr_variant_user, path: "src/v2/test/fixture/dr/variant_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_relay_source, id: ^dr_relay, path: "src/v2/test/fixture/dr/relay.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_relay_user_source, id: ^dr_relay_user, path: "src/v2/test/fixture/dr/relay_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_body_decl_source, id: ^dr_body_decl, path: "src/v2/test/fixture/dr/body_decl.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dr_read(text: dr_body_user_source, id: ^dr_body_user, path: "src/v2/test/fixture/dr/body_user.dag", root: v2.std.cross_tree.import_model.DagTree)
   ])
 }
 
 type DrVerdicts {
-  user: NativeModuleResolveVerdict
-  ctor_user: NativeModuleResolveVerdict
-  rec_user: NativeModuleResolveVerdict
-  missing: NativeModuleResolveVerdict
-  nested_user: NativeModuleResolveVerdict
-  variant_user: NativeModuleResolveVerdict
-  relay_user: NativeModuleResolveVerdict
-  body_user: NativeModuleResolveVerdict
+  user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  ctor_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  rec_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  missing: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  nested_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  variant_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  relay_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  body_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
 }
 
-fn dr_verdicts() -> Optional<DrVerdicts> {
+fn dr_verdicts() -> std.optional.Optional<DrVerdicts> {
   match dr_context() {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: context, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       {
-        let index = native_lane_file_refusal_index(refusals: context.file_refusals)
-        optional_present(value: DrVerdicts {
-          user: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.user", path: ^dr_user).verdict,
-          ctor_user: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.ctor_user", path: ^dr_ctor_user).verdict,
-          rec_user: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.rec_user", path: ^dr_rec_user).verdict,
-          missing: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.missing", path: ^dr_missing).verdict,
-          nested_user: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.nested_user", path: ^dr_nested_user).verdict,
-          variant_user: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.variant_user", path: ^dr_variant_user).verdict,
-          relay_user: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.relay_user", path: ^dr_relay_user).verdict,
-          body_user: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.body_user", path: ^dr_body_user).verdict
+        let index = v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals)
+        std.optional.optional_present(value: DrVerdicts {
+          user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.user", path: ^dr_user).verdict,
+          ctor_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.ctor_user", path: ^dr_ctor_user).verdict,
+          rec_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.rec_user", path: ^dr_rec_user).verdict,
+          missing: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.missing", path: ^dr_missing).verdict,
+          nested_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.nested_user", path: ^dr_nested_user).verdict,
+          variant_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.variant_user", path: ^dr_variant_user).verdict,
+          relay_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.relay_user", path: ^dr_relay_user).verdict,
+          body_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.body_user", path: ^dr_body_user).verdict
         })
       }
   }
 }
 
-fn dr_accepted(v: NativeModuleResolveVerdict) -> Bool {
+fn dr_accepted(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict) -> Bool {
   match v {
-    NativeModuleResolveAccepted { resolved: _ } => true
+    v2.compiler.source_root_eval.NativeModuleResolveAccepted { resolved: _ } => true
     _ => false
   }
 }
 
-fn dr_refused_first(v: NativeModuleResolveVerdict) -> Optional<NonEmptyDiagnostics> {
+fn dr_refused_first(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
   match v {
-    NativeModuleResolveRefused { first: d, rest: _, observation: _ } => optional_present(value: d)
-    _ => optional_absent()
+    v2.compiler.source_root_eval.NativeModuleResolveRefused { first: d, rest: _, observation: _ } => std.optional.optional_present(value: d)
+    _ => std.optional.optional_absent()
   }
 }
 
-fn dr_refuses_with(v: NativeModuleResolveVerdict, reason: Symbol) -> Bool {
+fn dr_refuses_with(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict, reason: v2.std.node.Symbol) -> Bool {
   match dr_refused_first(v: v) {
-    Present { value: d } => diagnostics_fatal_reason(d: d) == reason
-    Absent => false
+    std.optional.Present { value: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
+    std.optional.Absent => false
   }
 }
 
-fn dr_chain_names_cause(v: NativeModuleResolveVerdict, reason: Symbol) -> Bool {
+fn dr_chain_names_cause(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict, reason: v2.std.node.Symbol) -> Bool {
   match dr_refused_first(v: v) {
-    Present { value: d } =>
-      (d.head.reason == reason) || diagnostics_list_has_reason(xs: d.tail, reason: reason)
-    Absent => false
+    std.optional.Present { value: d } =>
+      (d.head.reason == reason) || v2.std.diagnostic.diagnostics_list_has_reason(xs: d.tail, reason: reason)
+    std.optional.Absent => false
   }
 }
 
 test fn an_imported_name_from_a_cross_tree_refused_declarer_is_declarer_refused() -> Bool {
   match dr_verdicts() {
-    Absent => false
-    Present { value: vs } =>
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
       dr_refuses_with(v: vs.user, reason: ^resolve_reason_declarer_refused)
         && dr_chain_names_cause(v: vs.user, reason: ^resolve_cross_tree_import_denied)
         && !dr_refuses_with(v: vs.user, reason: ^resolve_reason_unbound_symbol)
@@ -178,8 +137,8 @@ test fn an_imported_name_from_a_cross_tree_refused_declarer_is_declarer_refused(
 
 test fn an_imported_record_construct_tag_from_a_refused_declarer_is_declarer_refused() -> Bool {
   match dr_verdicts() {
-    Absent => false
-    Present { value: vs } =>
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
       dr_refuses_with(v: vs.ctor_user, reason: ^resolve_reason_declarer_refused)
         && dr_chain_names_cause(v: vs.ctor_user, reason: ^resolve_cross_tree_import_denied)
         && !dr_refuses_with(v: vs.ctor_user, reason: ^resolve_reason_unbound_symbol)
@@ -188,47 +147,47 @@ test fn an_imported_record_construct_tag_from_a_refused_declarer_is_declarer_ref
 
 test fn a_listed_record_type_binds_beside_a_whole_module_import() -> Bool {
   match dr_verdicts() {
-    Absent => false
-    Present { value: vs } => dr_accepted(v: vs.rec_user)
+    std.optional.Absent => false
+    std.optional.Present { value: vs } => dr_accepted(v: vs.rec_user)
   }
 }
 
 test fn a_genuinely_undeclared_name_is_unbound() -> Bool {
   match dr_verdicts() {
-    Absent => false
-    Present { value: vs } => dr_refuses_with(v: vs.missing, reason: ^resolve_reason_unbound_symbol)
+    std.optional.Absent => false
+    std.optional.Present { value: vs } => dr_refuses_with(v: vs.missing, reason: ^resolve_reason_unbound_symbol)
   }
 }
 
 test fn a_healthy_nested_provider_beside_a_refused_parent_binds() -> Bool {
   match dr_verdicts() {
-    Absent => false
-    Present { value: vs } => dr_accepted(v: vs.nested_user)
+    std.optional.Absent => false
+    std.optional.Present { value: vs } => dr_accepted(v: vs.nested_user)
   }
 }
 
 test fn an_actual_declaring_provider_refusal_chain_survives() -> Bool {
   match dr_verdicts() {
-    Absent => false
-    Present { value: vs } =>
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
       dr_refuses_with(v: vs.user, reason: ^resolve_reason_declarer_refused)
         && dr_chain_names_cause(v: vs.user, reason: ^resolve_cross_tree_import_denied)
   }
 }
 
-fn dr_fatal_declarer(v: NativeModuleResolveVerdict) -> String {
+fn dr_fatal_declarer(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict) -> String {
   match dr_refused_first(v: v) {
-    Absent => "none"
-    Present { value: d } =>
-      match diagnostics_fatal(d: d).correction {
-        Suggested { node: _ } => "other"
-        Unavailable { reason: r } =>
+    std.optional.Absent => "none"
+    std.optional.Present { value: d } =>
+      match v2.std.diagnostic.diagnostics_fatal(d: d).correction {
+        v2.std.diagnostic.Suggested { node: _ } => "other"
+        v2.std.diagnostic.Unavailable { reason: r } =>
           match r {
-            DeclarerRefused { declarer: q } => qualified_name_to_dotted_string(qn: q)
-            UserInputBoundary => "other"
-            AmbiguousIntent => "other"
-            ExternalContractUnknown => "other"
-            CorrectionNotModeled => "other"
+            v2.std.diagnostic.DeclarerRefused { declarer: q } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: q)
+            v2.std.diagnostic.UserInputBoundary => "other"
+            v2.std.diagnostic.AmbiguousIntent => "other"
+            v2.std.diagnostic.ExternalContractUnknown => "other"
+            v2.std.diagnostic.CorrectionNotModeled => "other"
             RequestedModuleMissing { requested: _ } => "other"
           }
       }
@@ -237,8 +196,8 @@ fn dr_fatal_declarer(v: NativeModuleResolveVerdict) -> String {
 
 test fn a_declarer_refused_diagnostic_carries_the_refused_declarer_module() -> Bool {
   match dr_verdicts() {
-    Absent => false
-    Present { value: vs } =>
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
       dr_fatal_declarer(v: vs.user) == "v2.test.dr.decl"
         && dr_fatal_declarer(v: vs.ctor_user) == "v2.test.dr.decl"
   }
@@ -246,15 +205,15 @@ test fn a_declarer_refused_diagnostic_carries_the_refused_declarer_module() -> B
 
 test fn an_unbound_name_carries_no_declarer() -> Bool {
   match dr_verdicts() {
-    Absent => false
-    Present { value: vs } => dr_fatal_declarer(v: vs.missing) == "other"
+    std.optional.Absent => false
+    std.optional.Present { value: vs } => dr_fatal_declarer(v: vs.missing) == "other"
   }
 }
 
 test fn a_variant_of_a_refused_coproduct_is_declarer_refused() -> Bool {
   match dr_verdicts() {
-    Absent => false
-    Present { value: vs } =>
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
       dr_refuses_with(v: vs.variant_user, reason: ^resolve_reason_declarer_refused)
         && dr_chain_names_cause(v: vs.variant_user, reason: ^resolve_reason_unbound_symbol)
         && dr_fatal_declarer(v: vs.variant_user) == "v2.test.dr.sum"
@@ -263,41 +222,41 @@ test fn a_variant_of_a_refused_coproduct_is_declarer_refused() -> Bool {
 
 test fn a_declaration_mentioning_a_refused_variant_blocks_its_users() -> Bool {
   match dr_verdicts() {
-    Absent => false
-    Present { value: vs } =>
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
       dr_refuses_with(v: vs.relay_user, reason: ^resolve_reason_declarer_refused)
         && dr_fatal_declarer(v: vs.relay_user) == "v2.test.dr.relay"
   }
 }
 
-fn dr_head_atom(v: NativeModuleResolveVerdict) -> String {
+fn dr_head_atom(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict) -> String {
   match dr_refused_first(v: v) {
-    Absent => "none"
-    Present { value: d } =>
+    std.optional.Absent => "none"
+    std.optional.Present { value: d } =>
       match d.head.at {
-        NodeLocus { anchor: a } =>
-          match node_atom_identity_optional(node: a.at.node) {
-            Present { value: id } => if id == ^dr_body_nowhere { "dr_body_nowhere" } else { "other-atom" }
-            Absent => "not-an-atom"
+        v2.std.diagnostic.NodeLocus { anchor: a } =>
+          match v2.std.grammar.node_atom_identity_optional(node: a.at.node) {
+            std.optional.Present { value: id } => if id == ^dr_body_nowhere { "dr_body_nowhere" } else { "other-atom" }
+            std.optional.Absent => "not-an-atom"
           }
-        Textual { file: _, extent: _ } => "not-a-node-locus"
-        SourcePortLocus { anchor: _, file: _, extent: _ } => "not-a-node-locus"
-        InvariantPortLocus { anchor: _, invariant: _ } => "not-a-node-locus"
-        DeclarationLocus { declaration: _ } => "not-a-node-locus"
+        v2.std.diagnostic.Textual { file: _, extent: _ } => "not-a-node-locus"
+        v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => "not-a-node-locus"
+        v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => "not-a-node-locus"
+        v2.std.diagnostic.DeclarationLocus { declaration: _ } => "not-a-node-locus"
       }
   }
 }
 
 test fn a_declarer_body_refusal_heads_the_importer_chain_and_declarer_refused_is_last() -> Bool {
   match dr_verdicts() {
-    Absent => false
-    Present { value: vs } =>
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
       match dr_refused_first(v: vs.body_user) {
-        Absent => false
-        Present { value: d } =>
+        std.optional.Absent => false
+        std.optional.Present { value: d } =>
           d.head.reason == ^resolve_reason_unbound_symbol
             && dr_head_atom(v: vs.body_user) == "dr_body_nowhere"
-            && diagnostics_fatal_reason(d: d) == ^resolve_reason_declarer_refused
+            && v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_declarer_refused
             && dr_fatal_declarer(v: vs.body_user) == "v2.test.dr.body_decl"
       }
   }

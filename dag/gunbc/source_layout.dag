@@ -1,10 +1,5 @@
 module gunbc.source_layout
 
-import std.optional { Optional }
-import std.coercion { unicode_scalar_unfold }
-import std.types { Bool, Char, List, String }
-import std.algebra { Cons, Empty, collection_concat_shape, for_all }
-import std.unicode.char_class { unicode_char_code_point }
 
 type LayoutTree
   = LayoutTreeV2
@@ -27,18 +22,18 @@ fn layout_default_tree() -> LayoutTree {
   LayoutTreeDag {}
 }
 
-fn layout_namespace_roots() -> List<LayoutNamespaceRoot> {
+fn layout_namespace_roots() -> std.types.List<LayoutNamespaceRoot> {
   [
     LayoutNamespaceRoot { namespace: "v2", tree: LayoutTreeV2 {}, elides_namespace: true }
   ]
 }
 
 fn layout_name_segment_is_identifier(segment: String) -> Bool {
-  match unicode_scalar_unfold(s: segment) {
-    Empty => false
-    Cons { head: first, tail: rest } =>
+  match std.coercion.unicode_scalar_unfold(s: segment) {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: first, tail: rest } =>
       layout_char_is_identifier_start(c: first)
-        && for_all(xs: rest, predicate: fn(c) { layout_char_is_identifier_continue(c: c) })
+        && std.algebra.for_all(xs: rest, predicate: fn(c) { layout_char_is_identifier_continue(c: c) })
   }
 }
 
@@ -47,13 +42,7 @@ type LayoutCharRange {
   last_code_point: Int
 }
 
-data layout_storage_extension: String = ".dag"
-
-data layout_namespace_separator: String = "."
-
-data layout_path_separator: String = "/"
-
-fn layout_identifier_start_code_point_ranges() -> List<LayoutCharRange> {
+fn layout_identifier_start_code_point_ranges() -> std.types.List<LayoutCharRange> {
   [
     LayoutCharRange { first_code_point: 65, last_code_point: 90 },
     LayoutCharRange { first_code_point: 97, last_code_point: 122 },
@@ -61,39 +50,45 @@ fn layout_identifier_start_code_point_ranges() -> List<LayoutCharRange> {
   ]
 }
 
-fn layout_identifier_continue_code_point_ranges() -> List<LayoutCharRange> {
+fn layout_identifier_continue_code_point_ranges() -> std.types.List<LayoutCharRange> {
   concat(layout_identifier_start_code_point_ranges(), [LayoutCharRange { first_code_point: 48, last_code_point: 57 }])
 }
 
-fn layout_code_point_is_in_ranges(cp: Int, ranges: List<LayoutCharRange>) -> Bool {
+fn layout_code_point_is_in_ranges(cp: Int, ranges: std.types.List<LayoutCharRange>) -> Bool {
   any(ranges, r => cp >= r.first_code_point && cp <= r.last_code_point)
 }
 
-fn layout_char_is_identifier_start(c: Char) -> Bool {
-  layout_code_point_is_in_ranges(cp: unicode_char_code_point(c: c), ranges: layout_identifier_start_code_point_ranges())
+fn layout_char_is_identifier_start(c: std.types.Char) -> Bool {
+  layout_code_point_is_in_ranges(cp: std.unicode.char_class.unicode_char_code_point(c: c), ranges: layout_identifier_start_code_point_ranges())
 }
 
-fn layout_char_is_identifier_continue(c: Char) -> Bool {
-  layout_code_point_is_in_ranges(cp: unicode_char_code_point(c: c), ranges: layout_identifier_continue_code_point_ranges())
+fn layout_char_is_identifier_continue(c: std.types.Char) -> Bool {
+  layout_code_point_is_in_ranges(cp: std.unicode.char_class.unicode_char_code_point(c: c), ranges: layout_identifier_continue_code_point_ranges())
 }
+
+data layout_storage_extension: String = ".dag"
+
+data layout_namespace_separator: String = "."
+
+data layout_path_separator: String = "/"
 
 fn layout_module_name_is_dotted_identifiers(name: String) -> Bool {
   match std.host_text.string_split_on(s: name, delimiter: layout_namespace_separator) {
-    Empty => false
-    Cons { head: first, tail: rest } =>
+    std.algebra.Empty => false
+    std.algebra.Cons { head: first, tail: rest } =>
       layout_name_segment_is_identifier(segment: first)
-        && for_all(xs: rest, predicate: fn(s) { layout_name_segment_is_identifier(segment: s) })
+        && std.algebra.for_all(xs: rest, predicate: fn(s) { layout_name_segment_is_identifier(segment: s) })
   }
 }
 
-fn layout_module_storage_path(module: String) -> Optional<String> {
+fn layout_module_storage_path(module: String) -> std.optional.Optional<String> {
   let namespaces = layout_namespace_roots() |> map(r => r.namespace)
   if !contains(module, layout_namespace_separator) || namespaces |> any(n => n == module) || !layout_module_name_is_dotted_identifiers(name: module) {
     Absent
   } else {
     let owning = filter(layout_namespace_roots(), r => starts_with(s: module, prefix: concat(r.namespace, layout_namespace_separator)))
     match owning.first() {
-      Absent => Present { value: concat(layout_tree_directory(tree: layout_default_tree()), concat(layout_path_separator, concat(replace(s: module, from: layout_namespace_separator, to: layout_path_separator), layout_storage_extension))) }
+      Absent => Present { value: concat(layout_tree_directory(tree: layout_default_tree()), concat(layout_path_separator, concat(replace(s: module, from: ".", to: "/"), layout_storage_extension))) }
       Present { value: r } => Present { value: concat(
         layout_tree_directory(tree: r.tree),
         concat(
@@ -112,7 +107,7 @@ fn layout_module_storage_path(module: String) -> Optional<String> {
   }
 }
 
-fn layout_module_name_for_storage_path(path: String) -> Optional<String> {
+fn layout_module_name_for_storage_path(path: String) -> std.optional.Optional<String> {
   if !ends_with(s: path, suffix: layout_storage_extension) {
     Absent
   } else {
@@ -121,7 +116,7 @@ fn layout_module_name_for_storage_path(path: String) -> Optional<String> {
       Present { value: rest } => [rest]
       Absent => []
     })
-    let candidates = flat_map(rests, rest => concat([dotted_of(rest)], map(layout_namespace_roots(), r => concat(r.namespace, concat(layout_namespace_separator, dotted_of(rest))))))
+    let candidates = flat_map(rests, rest => concat([dotted_of(rest)], map(layout_namespace_roots(), r => concat(r.namespace, concat(".", dotted_of(rest))))))
     let agreeing = filter(candidates, n => match layout_module_storage_path(module: n) {
       Present { value: p } => p == path
       Absent => false
@@ -133,7 +128,7 @@ fn layout_module_name_for_storage_path(path: String) -> Optional<String> {
   }
 }
 
-fn strip_storage_dir(stem: String, dir: String) -> Optional<String> {
+fn strip_storage_dir(stem: String, dir: String) -> std.optional.Optional<String> {
   let prefix = concat(dir, layout_path_separator)
   if starts_with(s: stem, prefix: prefix) {
     Present { value: substring(s: stem, start: string_length(s: prefix), end: string_length(s: stem)) }
@@ -146,7 +141,7 @@ fn dotted_of(relative: String) -> String {
   replace(s: relative, from: layout_path_separator, to: layout_namespace_separator)
 }
 
-fn layout_governed_roots() -> List<String> {
+fn layout_governed_roots() -> std.types.List<String> {
   [layout_tree_directory(tree: LayoutTreeV2 {}), layout_tree_directory(tree: LayoutTreeDag {})]
 }
 
@@ -169,7 +164,7 @@ fn layout_roster_declaration_of(row_namespace: String) -> String {
   concat(last_segment, "_roster")
 }
 
-fn layout_derived_rosters() -> List<LayoutDerivedRoster> {
+fn layout_derived_rosters() -> std.types.List<LayoutDerivedRoster> {
   [
     LayoutDerivedRoster { row_namespace: "gunbc.recurring_failure_mode", row_type: "RecurringFailureMode", rows_only: true },
     LayoutDerivedRoster { row_namespace: "gunbc.rung_drop", row_type: "RungDrop", rows_only: false },

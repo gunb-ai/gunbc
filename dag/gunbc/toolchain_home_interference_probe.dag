@@ -1,23 +1,14 @@
 module gunbc.toolchain_home_interference_probe
 
-import gunbc.host.host_effect {
-  ProbeToolchainHomeInterference,
-  RunnerLocalHost,
-  LocalShell,
-  host_effect_identity_evidence,
-}
-import gunbc.host.host_effect_realize { host_effect_apply }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.realization_reconcile { Converged, NotConverged }
 
-fn toolchain_home_interference_probe_wet() -> ProcessExit {
-  match host_effect_apply(
-    target: RunnerLocalHost,
-    effect: ProbeToolchainHomeInterference {},
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell,
+fn toolchain_home_interference_probe_wet() -> std.process.ProcessExit {
+  match gunbc.host.host_effect_realize.host_effect_apply(
+    target: gunbc.host.host_effect.RunnerLocalHost,
+    effect: (gunbc.host.host_effect.ProbeToolchainHomeInterference {}),
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell,
   ) {
-    Converged { evidence: _, applied: _ } => ExitSuccess
-    NotConverged { reason: why, applied: _ } => exit_failure(reason: why)
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => std.process.ExitSuccess
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } => std.process.exit_failure(reason: why)
   }
 }

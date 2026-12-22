@@ -1,26 +1,23 @@
 module gunbc.instruments.cheap_gate_pool
 
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.instruments.host_prelude { ClaimRun, run_gunbc_claims }
-import gunbc.instruments.extdeps_external_authority_transport { extdeps_external_authority_claims }
 
 data cheap_gate_pool_max_claims_per_child: Int = 16
 
-fn claim_key(c: ClaimRun) -> String {
+fn claim_key(c: gunbc.instruments.host_prelude.ClaimRun) -> String {
   concat(c.entry, concat("::", c.function))
 }
 
-fn cheap_claim_pool_claims() -> List<ClaimRun> {
-  extdeps_external_authority_claims()
+fn cheap_claim_pool_claims() -> List<gunbc.instruments.host_prelude.ClaimRun> {
+  gunbc.instruments.extdeps_external_authority_transport.extdeps_external_authority_claims()
 }
 
 type CheapPoolChunkAcc {
-  chunks: List<List<ClaimRun>>
-  current: List<ClaimRun>
+  chunks: List<List<gunbc.instruments.host_prelude.ClaimRun>>
+  current: List<gunbc.instruments.host_prelude.ClaimRun>
   current_len: Int
 }
 
-fn chunk_step(acc: CheapPoolChunkAcc, c: ClaimRun, max_per_child: Int) -> CheapPoolChunkAcc {
+fn chunk_step(acc: CheapPoolChunkAcc, c: gunbc.instruments.host_prelude.ClaimRun, max_per_child: Int) -> CheapPoolChunkAcc {
   if acc.current_len >= max_per_child {
     CheapPoolChunkAcc {
       chunks: concat(acc.chunks, [acc.current]),
@@ -36,7 +33,7 @@ fn chunk_step(acc: CheapPoolChunkAcc, c: ClaimRun, max_per_child: Int) -> CheapP
   }
 }
 
-fn chunk_claims(claims: List<ClaimRun>, max_per_child: Int) -> List<List<ClaimRun>> {
+fn chunk_claims(claims: List<gunbc.instruments.host_prelude.ClaimRun>, max_per_child: Int) -> List<List<gunbc.instruments.host_prelude.ClaimRun>> {
   let folded = fold(
     claims,
     init: CheapPoolChunkAcc { chunks: [], current: [], current_len: 0 },
@@ -55,18 +52,18 @@ fn run_cheap_claim_pool() -> Bool {
     max_per_child: cheap_gate_pool_max_claims_per_child
   )
   fold(chunks, init: true, f: fn(acc, chunk) {
-    let ok = run_gunbc_claims(source_roots: witness_layer_roots, claims: chunk)
+    let ok = gunbc.instruments.host_prelude.run_gunbc_claims(source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots, claims: chunk)
     acc && ok
   })
 }
 
-fn claim_in_pool(c: ClaimRun, pool: List<ClaimRun>) -> Bool {
+fn claim_in_pool(c: gunbc.instruments.host_prelude.ClaimRun, pool: List<gunbc.instruments.host_prelude.ClaimRun>) -> Bool {
   fold(pool, init: false, f: fn(found, p) {
     found || (claim_key(c: p) == claim_key(c: c))
   })
 }
 
-fn cheap_pool_chunked_claims() -> List<ClaimRun> {
+fn cheap_pool_chunked_claims() -> List<gunbc.instruments.host_prelude.ClaimRun> {
   fold(
     chunk_claims(
       claims: cheap_claim_pool_claims(),
@@ -77,7 +74,7 @@ fn cheap_pool_chunked_claims() -> List<ClaimRun> {
   )
 }
 
-fn claims_covered_by_cheap_pool_chunks(claims: List<ClaimRun>) -> Bool {
+fn claims_covered_by_cheap_pool_chunks(claims: List<gunbc.instruments.host_prelude.ClaimRun>) -> Bool {
   let chunked = cheap_pool_chunked_claims()
   fold(claims, init: true, f: fn(ok, c) {
     ok && claim_in_pool(c: c, pool: chunked)

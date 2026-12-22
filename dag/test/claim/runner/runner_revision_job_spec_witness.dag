@@ -1,11 +1,5 @@
 module test.claim.runner.runner_revision_job_spec_witness
 
-import gunbc.target_invocation { ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import gunbc.runner.runner_claim_set_results { ClaimSetResult }
-import gunbc.runner.runner_revision_job_spec { RevisionJobSpecDecoded, RevisionJobSpecRefused, SpecUnreadable, SpecMemberMissing, SpecMemberMalformed, SpecObjectIdInvalid, SpecClaimsEmpty, SpecClaimNotALabel, SpecClaimDuplicated, SpecRepositoryNotAdmitted, decode_revision_job_spec }
-import gunbc.runner.runner_claim_set_results { RevisionJobStanding, RevisionJobAllHeld, RevisionJobSomeNotHeld, RevisionJobSomeUnobserved, revision_job_standing }
 
 data o: String = "{"
 data c: String = "}"
@@ -17,20 +11,20 @@ fn spec(claims: String, extra: String) -> String {
 }
 
 fn label(text: String) -> String {
-  match decode_revision_job_spec(text: text) {
-    RevisionJobSpecDecoded { spec: s } => match s.provenance {
-      Present { value: p } => concat("decoded+provenance:", p.ref_name)
-      Absent => "decoded"
+  match gunbc.runner.runner_revision_job_spec.decode_revision_job_spec(text: text) {
+    gunbc.runner.runner_revision_job_spec.RevisionJobSpecDecoded { spec: s } => match s.provenance {
+      std.optional.Present { value: p } => concat("decoded+provenance:", p.ref_name)
+      std.optional.Absent => "decoded"
     }
-    RevisionJobSpecRefused { refusal: r } => match r {
-      SpecUnreadable { detail: _ } => "unreadable"
-      SpecMemberMissing { member: m } => concat("missing:", m)
-      SpecMemberMalformed { member: m, detail: _ } => concat("malformed:", m)
-      SpecObjectIdInvalid { member: m, value: _ } => concat("not-an-oid:", m)
-      SpecClaimsEmpty => "claims-empty"
-      SpecClaimNotALabel { index: i, text: _ } => concat("not-a-label:", to_string(i))
-      SpecClaimDuplicated { label: _ } => "duplicate"
-      SpecRepositoryNotAdmitted { repository: _ } => "repository-not-admitted"
+    gunbc.runner.runner_revision_job_spec.RevisionJobSpecRefused { refusal: r } => match r {
+      gunbc.runner.runner_revision_job_spec.SpecUnreadable { detail: _ } => "unreadable"
+      gunbc.runner.runner_revision_job_spec.SpecMemberMissing { member: m } => concat("missing:", m)
+      gunbc.runner.runner_revision_job_spec.SpecMemberMalformed { member: m, detail: _ } => concat("malformed:", m)
+      gunbc.runner.runner_revision_job_spec.SpecObjectIdInvalid { member: m, value: _ } => concat("not-an-oid:", m)
+      gunbc.runner.runner_revision_job_spec.SpecClaimsEmpty => "claims-empty"
+      gunbc.runner.runner_revision_job_spec.SpecClaimNotALabel { index: i, text: _ } => concat("not-a-label:", to_string(i))
+      gunbc.runner.runner_revision_job_spec.SpecClaimDuplicated { label: _ } => "duplicate"
+      gunbc.runner.runner_revision_job_spec.SpecRepositoryNotAdmitted { repository: _ } => "repository-not-admitted"
     }
   }
 }
@@ -50,24 +44,24 @@ test fn every_malformed_spec_refuses_by_name_before_any_vm() -> Bool {
     && label(text: join([o, "\"commit\": \"", commit, "\", \"tree\": \"", tree, "\", \"claims\": [\"//a:b\"]", c], "")) == "missing:repository"
 }
 
-fn r(label: String, verdict: ClaimRouteVerdict) -> ClaimSetResult {
-  ClaimSetResult { label: label as NonEmptyStr, verdict: verdict, commit: commit as NonEmptyStr, tree: tree as NonEmptyStr }
+fn r(label: String, verdict: gunbc.target_invocation.ClaimRouteVerdict) -> gunbc.runner.runner_claim_set_results.ClaimSetResult {
+  gunbc.runner.runner_claim_set_results.ClaimSetResult { label: label as std.types.NonEmptyStr, verdict: verdict, commit: commit as std.types.NonEmptyStr, tree: tree as std.types.NonEmptyStr }
 }
 
-fn standing_label(s: RevisionJobStanding) -> String {
+fn standing_label(s: gunbc.runner.runner_claim_set_results.RevisionJobStanding) -> String {
   match s {
-    RevisionJobAllHeld => "all-held"
-    RevisionJobSomeNotHeld { not_held: n } => concat("not-held:", join(n, ","))
-    RevisionJobSomeUnobserved { unobserved: u, not_held: _ } => concat("unobserved:", join(u, ","))
+    gunbc.runner.runner_claim_set_results.RevisionJobAllHeld => "all-held"
+    gunbc.runner.runner_claim_set_results.RevisionJobSomeNotHeld { not_held: n } => concat("not-held:", join(n, ","))
+    gunbc.runner.runner_claim_set_results.RevisionJobSomeUnobserved { unobserved: u, not_held: _ } => concat("unobserved:", join(u, ","))
   }
 }
 
 test fn an_unobserved_claim_never_qualifies_whatever_the_others_did() -> Bool {
-  standing_label(s: revision_job_standing(results: [r(label: "//a:x", verdict: ClaimHeld), r(label: "//a:y", verdict: ClaimHeld)])) == "all-held"
-    && standing_label(s: revision_job_standing(results: [r(label: "//a:x", verdict: ClaimHeld)])) == "all-held"
-    && standing_label(s: revision_job_standing(results: [r(label: "//a:x", verdict: ClaimHeld), r(label: "//a:y", verdict: ClaimDidNotHold)])) == "not-held://a:y"
-    && standing_label(s: revision_job_standing(results: [r(label: "//a:x", verdict: ClaimHeld), r(label: "//a:typo", verdict: ClaimUnobserved)])) == "unobserved://a:typo"
-    && standing_label(s: revision_job_standing(results: [r(label: "//a:y", verdict: ClaimDidNotHold), r(label: "//a:z", verdict: ClaimUnobserved)])) == "unobserved://a:z"
+  standing_label(s: gunbc.runner.runner_claim_set_results.revision_job_standing(results: [r(label: "//a:x", verdict: gunbc.target_invocation.ClaimHeld), r(label: "//a:y", verdict: gunbc.target_invocation.ClaimHeld)])) == "all-held"
+    && standing_label(s: gunbc.runner.runner_claim_set_results.revision_job_standing(results: [r(label: "//a:x", verdict: gunbc.target_invocation.ClaimHeld)])) == "all-held"
+    && standing_label(s: gunbc.runner.runner_claim_set_results.revision_job_standing(results: [r(label: "//a:x", verdict: gunbc.target_invocation.ClaimHeld), r(label: "//a:y", verdict: gunbc.target_invocation.ClaimDidNotHold)])) == "not-held://a:y"
+    && standing_label(s: gunbc.runner.runner_claim_set_results.revision_job_standing(results: [r(label: "//a:x", verdict: gunbc.target_invocation.ClaimHeld), r(label: "//a:typo", verdict: gunbc.target_invocation.ClaimUnobserved)])) == "unobserved://a:typo"
+    && standing_label(s: gunbc.runner.runner_claim_set_results.revision_job_standing(results: [r(label: "//a:y", verdict: gunbc.target_invocation.ClaimDidNotHold), r(label: "//a:z", verdict: gunbc.target_invocation.ClaimUnobserved)])) == "unobserved://a:z"
 }
 
 test fn a_repository_outside_the_authored_list_refuses_before_any_effect() -> Bool {

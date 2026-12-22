@@ -1,12 +1,9 @@
 module gunbc.recurring_failure_mode.type_alias_identity_decided_by_spelling_at_each_check
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.recurring_failure_mode { CeilingNotStated, RecurringFailureMode, RungUnread }
 
-data type_alias_identity_decided_by_spelling_at_each_check: RecurringFailureMode = RecurringFailureMode {
-  identity: "type_alias_identity_decided_by_spelling_at_each_check" as NonEmptyStr,
-  rung: RungUnread { cause: CeilingNotStated },
+data type_alias_identity_decided_by_spelling_at_each_check: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "type_alias_identity_decided_by_spelling_at_each_check" as std.types.NonEmptyStr,
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.CeilingNotStated },
 
   receipts: [
     "INVALID STATE: a type alias and its expansion are one type, yet each check that compares two types decided it separately. node_type_compatible compared spelled shape and took no symbol table; transparent_alias_identity_agrees was bolted on at individual call sites; the ExprIf join had none and refused an alias against its expansion. One-site patches in sequence: #13941 #14069 #13974 #14043 #14057, then #13939 added an Optional-specific identity leaf.",
@@ -20,7 +17,7 @@ data type_alias_identity_decided_by_spelling_at_each_check: RecurringFailureMode
     "SEED RECEIPT, GENERIC ELEMENT SLOT (2026-10-25, bold-koi-381 with smart-tern-402, work item adhoc-b5f23a5d-052): v1.compiler.infer unify_generic_child_pairs bound a callee type variable to the actual application's ELEMENT SLOT -- a node NAMED by the container declaration's own parameter (FreeMonoid's T) whose type lives only in its inferred -- instead of to that type, so every reader of the substitution keyed on the bound node's name or spelling saw an unbound T while its resolution was established. Two specimens, one link, both measured by an eprintln in the generated stage0 on main 88e8991e557: `fn(h) { h.digest }` keyed through a generic over `xs: List<Hash>` (`type Hash = Payload`) refused \"no field 'digest' on type 'T'\" because the field-access alias chain looks its next declaration up by that name (the sort_by wave hit it over v2.std.node `type Hash = Fnv1a64Structural` and worked around it with an annotated let); `skip(split(..), n: 1) |> first` left its Present arm undecided because a kernel-built List's slot is also SPELLED T (smart-tern-402, #15115). A record element escaped by accident, its slot's inferred being the record itself. Repaired at that link by generic_actual_position_type, which reads a leaf actual position through child_type_node (the read unify_callable_generics already applies to both sides); the formal stays raw for its own stated reason, and an application keeps its node because its inferred is its expansion. Census: the callable-parameter arm already read child_type_node and every other unify_generics caller passes a whole expression's resolved_type, so the child-pair arm was the one raw slot read; smart-tern-402's make_container_type spelling change was withdrawn with no measured remaining consumer. Executed: test.claim.generic_element_slot_binding_witness 7/7 PASS with the repair; on main exactly the two climbs FAIL and the five controls PASS. v2 control: v2.test.claim.compiler.lambda_alias_field_key lafk_a_lambda_key_through_an_imported_alias_types_its_field (v2 already types the shape; gunbc.design_argument::self_hosting).",
   ],
   evidence: [
-    decl_ref(module_path: "v1.compiler.infer_env", decl_name: "alias_settled_agree"),
-    decl_ref(module_path: "v1.compiler.infer_types", decl_name: "alias_identity_in_judgment"),
+    std.decl_ref.decl_ref(module_path: "v1.compiler.infer_env", decl_name: "alias_settled_agree"),
+    std.decl_ref.decl_ref(module_path: "v1.compiler.infer_types", decl_name: "alias_identity_in_judgment"),
   ],
 }

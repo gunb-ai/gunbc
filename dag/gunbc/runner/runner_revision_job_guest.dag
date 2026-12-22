@@ -1,43 +1,15 @@
 module gunbc.runner.runner_revision_job_guest
 
-import gunbc.compute.vm { vm_guest_os_allowance, vm_vmm_realization_allowance }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.systemd.service_exec {
-  ExecCommandLineRendering, ExecCommandLineRendered, ExecCommandLineRefused,
-  exec_command_line_with_environment, exec_words_line_with_environment,
-}
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.tools.gnu_coreutils { cp_command }
-import extdeps.tools.tar { tar_extract_command, TarOverwriteDir }
-import extdeps.git {
-  git_init_quiet_command, git_add_all_force_command, git_commit_snapshot_command, git_diff_tree_equal_command,
-}
-import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command }
-import gunbc.repo.repo_self_build { repo_self_build_package }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_memory_max }
-import std.measure { ByteSize, byte_size, Mebibyte, mebibyte, mebibyte_count, mebibyte_ceiling, gibibyte_to_byte_size, mebibyte_to_byte_size }
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, Description, SuccessAction, FailureAction, ServiceType, ExecMode,
-  Restart, WorkingDirectory, Environment, EnvironmentFile, ServiceStandardOutput, ServiceStandardError,
-  OutputJournalAndConsole, ExecStartPre, ExecStart, Installable, WantedBy, UnitActionPoweroffForce,
-  systemd_environment_reference, ServiceResourceControl, service_memory_max, service_memory_swap_max,
-}
-import gunbc.cli_invoke { release_bin_rel_path, gunbc_bin_name, gunbc_run_invocation_words, invocation_words_bare }
-import gunbc.runner.runner_guest_image {
-  runner_guest_job_path, runner_guest_job_home, runner_guest_agent_target,
+
+fn revision_job_guest_memory() -> std.measure.Mebibyte {
+  std.measure.mebibyte(count: std.measure.mebibyte_count(m: std.measure.mebibyte_ceiling(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max)) - std.measure.mebibyte_count(m: std.measure.mebibyte_ceiling(b: std.measure.gibibyte_to_byte_size(g: gunbc.compute.vm.vm_vmm_realization_allowance))))
 }
 
-fn revision_job_guest_memory() -> Mebibyte {
-  mebibyte(count: mebibyte_count(m: mebibyte_ceiling(b: gunbc_runner_slot_memory_max)) - mebibyte_count(m: mebibyte_ceiling(b: gibibyte_to_byte_size(g: vm_vmm_realization_allowance))))
+fn revision_job_claim_envelope() -> std.measure.ByteSize {
+  std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: std.measure.mebibyte_count(m: revision_job_guest_memory()) - std.measure.mebibyte_count(m: gunbc.compute.vm.vm_guest_os_allowance)))
 }
 
-fn revision_job_claim_envelope() -> ByteSize {
-  mebibyte_to_byte_size(m: mebibyte(count: mebibyte_count(m: revision_job_guest_memory()) - mebibyte_count(m: vm_guest_os_allowance)))
-}
-
-data revision_job_spec_device: NonEmptyStr = "/dev/vdb"
+data revision_job_spec_device: std.types.NonEmptyStr = "/dev/vdb"
 data revision_job_tree_device: String = "/dev/vdc"
 data revision_job_vendor_device: String = "/dev/vdd"
 data revision_job_tree_dir: String = "/work/tree"
@@ -45,50 +17,50 @@ data revision_job_vendor_dir: String = "/work/vendor"
 data revision_job_snapshot_identity_name: String = "gunbc-revision-job"
 data revision_job_snapshot_identity_email: String = "revision-job@gunbc.invalid"
 
-fn revision_job_tree_steps(tree_archive: String, work_dir: String, tree: String) -> List<ArgvCommand> {
+fn revision_job_tree_steps(tree_archive: String, work_dir: String, tree: String) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   [
-    mkdir_parents_command(path: work_dir),
-    tar_extract_command(archive: tree_archive, into_directory: work_dir, strip_components: 0, existing_directories: TarOverwriteDir),
-    git_init_quiet_command(repository_dir: work_dir),
-    git_add_all_force_command(repository_dir: work_dir),
-    git_commit_snapshot_command(repository_dir: work_dir, identity_name: revision_job_snapshot_identity_name,
+    extdeps.tools.mkdir.mkdir_parents_command(path: work_dir),
+    extdeps.tools.tar.tar_extract_command(archive: tree_archive, into_directory: work_dir, strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir),
+    extdeps.git.git_init_quiet_command(repository_dir: work_dir),
+    extdeps.git.git_add_all_force_command(repository_dir: work_dir),
+    extdeps.git.git_commit_snapshot_command(repository_dir: work_dir, identity_name: revision_job_snapshot_identity_name,
       identity_email: revision_job_snapshot_identity_email, message: "revision-job-tree"),
-    git_diff_tree_equal_command(repository_dir: work_dir, tree: tree, revision: "HEAD"),
+    extdeps.git.git_diff_tree_equal_command(repository_dir: work_dir, tree: tree, revision: "HEAD"),
   ]
 }
 
-fn revision_job_vendor_steps(vendor_archive: String, vendor_dir: String) -> List<ArgvCommand> {
+fn revision_job_vendor_steps(vendor_archive: String, vendor_dir: String) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   [
-    mkdir_parents_command(path: vendor_dir),
-    tar_extract_command(archive: vendor_archive, into_directory: vendor_dir, strip_components: 0, existing_directories: TarOverwriteDir),
+    extdeps.tools.mkdir.mkdir_parents_command(path: vendor_dir),
+    extdeps.tools.tar.tar_extract_command(archive: vendor_archive, into_directory: vendor_dir, strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir),
   ]
 }
 
 data revision_job_image_cargo_config: String = "/etc/gunbc-revision-job-cargo-config.toml"
 data revision_job_cargo_config_dir: String = "/work/.cargo"
 
-fn revision_job_cargo_config_steps() -> List<ArgvCommand> {
+fn revision_job_cargo_config_steps() -> std.types.List<extdeps.exec.command.ArgvCommand> {
   [
-    mkdir_parents_command(path: revision_job_cargo_config_dir),
-    cp_command(source: revision_job_image_cargo_config, destination: concat(revision_job_cargo_config_dir, "/config.toml")),
+    extdeps.tools.mkdir.mkdir_parents_command(path: revision_job_cargo_config_dir),
+    extdeps.tools.gnu_coreutils.cp_command(source: revision_job_image_cargo_config, destination: concat(revision_job_cargo_config_dir, "/config.toml")),
   ]
 }
 
-fn revision_job_pre_steps() -> List<ArgvCommand> {
-  revision_job_cargo_config_steps() + revision_job_tree_steps(tree_archive: revision_job_tree_device, work_dir: revision_job_tree_dir, tree: systemd_environment_reference(name: "GUNBC_CLAIM_SET_TREE") as String)
+fn revision_job_pre_steps() -> std.types.List<extdeps.exec.command.ArgvCommand> {
+  revision_job_cargo_config_steps() + revision_job_tree_steps(tree_archive: revision_job_tree_device, work_dir: revision_job_tree_dir, tree: extdeps.systemd.unit_file.systemd_environment_reference(name: "GUNBC_CLAIM_SET_TREE") as String)
     + revision_job_vendor_steps(vendor_archive: revision_job_vendor_device, vendor_dir: revision_job_vendor_dir)
-    + [cargo_build_release_bin_offline_command(package: repo_self_build_package as String, bin: gunbc_bin_name as String)]
+    + [extdeps.rust.cargo_build.cargo_build_release_bin_offline_command(package: gunbc.repo.repo_self_build.repo_self_build_package as String, bin: gunbc.cli_invoke.gunbc_bin_name as String)]
 }
 
-data revision_job_environment_names: List<NonEmptyStr> = ["GUNBC_CLAIM_SET_TREE"]
+data revision_job_environment_names: std.types.List<std.types.NonEmptyStr> = ["GUNBC_CLAIM_SET_TREE"]
 
-fn revision_job_exec_line(command: ArgvCommand) -> ExecCommandLineRendering {
-  exec_command_line_with_environment(command: command, environment: revision_job_environment_names)
+fn revision_job_exec_line(command: extdeps.exec.command.ArgvCommand) -> extdeps.systemd.service_exec.ExecCommandLineRendering {
+  extdeps.systemd.service_exec.exec_command_line_with_environment(command: command, environment: revision_job_environment_names)
 }
 
-fn revision_job_entry_exec_words() -> List<String> {
-  [concat(concat(revision_job_tree_dir, "/"), release_bin_rel_path(bin_name: gunbc_bin_name))]
-    + invocation_words_bare(words: gunbc_run_invocation_words(
+fn revision_job_entry_exec_words() -> std.types.List<String> {
+  [concat(concat(revision_job_tree_dir, "/"), gunbc.cli_invoke.release_bin_rel_path(bin_name: gunbc.cli_invoke.gunbc_bin_name))]
+    + gunbc.cli_invoke.invocation_words_bare(words: gunbc.cli_invoke.gunbc_run_invocation_words(
       source_roots: ["dag", "src/v2"],
       entry: "dag/gunbc/runner/runner_claim_set_guest.dag",
       function: "claim_set_guest_main",
@@ -96,38 +68,38 @@ fn revision_job_entry_exec_words() -> List<String> {
 }
 
 type RevisionJobGuestUnit
-  = RevisionJobGuestUnitRendered { unit: SystemdUnitFile }
-  | RevisionJobGuestUnitRefused { reason: NonEmptyStr }
+  = RevisionJobGuestUnitRendered { unit: extdeps.systemd.unit_file.SystemdUnitFile }
+  | RevisionJobGuestUnitRefused { reason: std.types.NonEmptyStr }
 
 fn revision_job_guest_unit() -> RevisionJobGuestUnit {
-  match exec_words_line_with_environment(words: revision_job_entry_exec_words(), environment: revision_job_environment_names) {
-  ExecCommandLineRefused { reason: r } => RevisionJobGuestUnitRefused { reason: r }
-  ExecCommandLineRendered { line: entry_line } => {
+  match extdeps.systemd.service_exec.exec_words_line_with_environment(words: revision_job_entry_exec_words(), environment: revision_job_environment_names) {
+  extdeps.systemd.service_exec.ExecCommandLineRefused { reason: r } => RevisionJobGuestUnitRefused { reason: r }
+  extdeps.systemd.service_exec.ExecCommandLineRendered { line: entry_line } => {
   let rendered = map(revision_job_pre_steps(), c => revision_job_exec_line(command: c))
-  match filter(rendered, r => match r { ExecCommandLineRefused { reason: _ } => true  ExecCommandLineRendered { line: _ } => false }).first() {
-    Present { value: ExecCommandLineRefused { reason: w } } => RevisionJobGuestUnitRefused { reason: w }
-    _ => RevisionJobGuestUnitRendered { unit: ServiceUnitFile {
+  match filter(rendered, r => match r { extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => true  extdeps.systemd.service_exec.ExecCommandLineRendered { line: _ } => false }).first() {
+    std.optional.Present { value: extdeps.systemd.service_exec.ExecCommandLineRefused { reason: w } } => RevisionJobGuestUnitRefused { reason: w }
+    _ => RevisionJobGuestUnitRendered { unit: extdeps.systemd.unit_file.ServiceUnitFile {
       unit: [
-        Description { text: "gunbc revision job: verify the staged tree, build offline, run the claims" as NonEmptyStr },
-        SuccessAction { action: UnitActionPoweroffForce },
-        FailureAction { action: UnitActionPoweroffForce },
+        extdeps.systemd.unit_file.Description { text: "gunbc revision job: verify the staged tree, build offline, run the claims" as std.types.NonEmptyStr },
+        extdeps.systemd.unit_file.SuccessAction { action: extdeps.systemd.unit_file.UnitActionPoweroffForce },
+        extdeps.systemd.unit_file.FailureAction { action: extdeps.systemd.unit_file.UnitActionPoweroffForce },
       ],
       service: [
-        ServiceType { mode: ExecMode },
-        Restart { policy: "no" as NonEmptyStr },
-        WorkingDirectory { path: revision_job_tree_dir as NonEmptyStr },
-        Environment { assignment: runner_guest_job_path },
-        Environment { assignment: runner_guest_job_home },
-        EnvironmentFile { path: revision_job_spec_device },
-        ServiceResourceControl { directive: service_memory_max(bytes: revision_job_claim_envelope()) },
-        ServiceResourceControl { directive: service_memory_swap_max(bytes: byte_size(count: 0)) },
-        ServiceStandardOutput { stream: OutputJournalAndConsole },
-        ServiceStandardError { stream: OutputJournalAndConsole },
+        extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.ExecMode },
+        extdeps.systemd.unit_file.Restart { policy: "no" as std.types.NonEmptyStr },
+        extdeps.systemd.unit_file.WorkingDirectory { path: revision_job_tree_dir as std.types.NonEmptyStr },
+        extdeps.systemd.unit_file.Environment { assignment: gunbc.runner.runner_guest_image.runner_guest_job_path },
+        extdeps.systemd.unit_file.Environment { assignment: gunbc.runner.runner_guest_image.runner_guest_job_home },
+        extdeps.systemd.unit_file.EnvironmentFile { path: revision_job_spec_device },
+        extdeps.systemd.unit_file.ServiceResourceControl { directive: extdeps.systemd.unit_file.service_memory_max(bytes: revision_job_claim_envelope()) },
+        extdeps.systemd.unit_file.ServiceResourceControl { directive: extdeps.systemd.unit_file.service_memory_swap_max(bytes: std.measure.byte_size(count: 0)) },
+        extdeps.systemd.unit_file.ServiceStandardOutput { stream: extdeps.systemd.unit_file.OutputJournalAndConsole },
+        extdeps.systemd.unit_file.ServiceStandardError { stream: extdeps.systemd.unit_file.OutputJournalAndConsole },
       ] + flat_map(rendered, r => match r {
-        ExecCommandLineRendered { line: l } => [ExecStartPre { command: l }]
-        ExecCommandLineRefused { reason: _ } => []
-      }) + [ExecStart { command: entry_line }],
-      install: Installable { directives: [WantedBy { target: runner_guest_agent_target }] },
+        extdeps.systemd.service_exec.ExecCommandLineRendered { line: l } => [extdeps.systemd.unit_file.ExecStartPre { command: l }]
+        extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => []
+      }) + [extdeps.systemd.unit_file.ExecStart { command: entry_line }],
+      install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: gunbc.runner.runner_guest_image.runner_guest_agent_target }] },
     } }
   }
 }

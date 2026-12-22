@@ -769,7 +769,30 @@ impl DemandAcquisition {
                 }
             }
         }
+        // Calls from the Rust host and its generated entry points are invisible
+        // to the DAG reference walk. Give only seed assembly these extra entry
+        // modules. Their own dependencies follow the ordinary closure below.
+        let policy = seeds
+            .iter()
+            .find(|source| {
+                extract_module_path(&source.content).as_deref()
+                    == Some("v1.compiler.seed_host_policy")
+            })
+            .ok_or_else(|| "seed assembly requires v1.compiler.seed_host_policy".to_owned())?;
+        let inputs = super::string_list_data_from_module_source(
+            &policy.path,
+            &policy.content,
+            "seed_rust_module_inputs",
+            false,
+        )?;
+        for name in inputs {
+            let source = self
+                .read(&name)?
+                .ok_or_else(|| format!("seed_rust_module_inputs: no provider for {name}"))?;
+            seeds.push(source);
+        }
         seeds.sort_by(|a, b| a.path.cmp(&b.path));
+        seeds.dedup_by(|a, b| a.path == b.path);
         self.seeded_closure(seeds)
     }
 

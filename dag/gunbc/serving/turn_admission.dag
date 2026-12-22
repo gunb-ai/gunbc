@@ -1,35 +1,21 @@
 module gunbc.serving.turn_admission
 
-import std.types { String, NonEmptyStr, Bool }
-import std.nat { Nat }
-import std.measure { TokenCount, token_count_value, second, money_amount_micro, MoneyOnce }
-import extdeps.currency.currency { Usd }
-import product.fabric.identity { FabricIdentity, OfferKey }
-import product.fabric.demand { ObservationReceiptRef }
-import product.fabric.selection {
-  AvailabilityObservation, AvailableIndefinitely, CommitmentState, StartCostObservation,
-  StartCostMeasured, TransitionCostObservation, NoTransitionRequired, OperatingCostObservation,
-  OperatingCostBorneBySupplier, OpportunityCostObservation, NoFeasibleAlternativeUse, DispatchInputs,
-}
-import product.fabric.isolation { IsolationProfile }
-import product.fabric.work { TrustDomainRef }
-import gunbc.serving.rented_replica { RentedReplicaIdentity, rented_replica_wire }
 
-data serving_co_tenancy_overlap_receipt: ObservationReceiptRef = "gunbc.serving.corrected-overlap-experiment" as ObservationReceiptRef
+data serving_co_tenancy_overlap_receipt: product.fabric.demand.ObservationReceiptRef = "gunbc.serving.corrected-overlap-experiment" as product.fabric.demand.ObservationReceiptRef
 
 type ServingCapacityPressure
   = RouteAdmittingMore
-  | RouteHoldingForCapacity { held: Nat }
-  | CapacityPressureUnread { obligation: NonEmptyStr }
+  | RouteHoldingForCapacity { held: std.nat.Nat }
+  | CapacityPressureUnread { obligation: std.types.NonEmptyStr }
 
 type ServingQueueReading
-  = QueueDepthRead { waiting: Nat, running: Nat, pressure: ServingCapacityPressure }
-  | QueueDepthUnread { obligation: NonEmptyStr }
+  = QueueDepthRead { waiting: std.nat.Nat, running: std.nat.Nat, pressure: ServingCapacityPressure }
+  | QueueDepthUnread { obligation: std.types.NonEmptyStr }
 
 type ServingCoTenancy
   = GroupIdle
-  | GroupOccupied { occupants: Nat }
-  | CoTenancyUnread { obligation: NonEmptyStr }
+  | GroupOccupied { occupants: std.nat.Nat }
+  | CoTenancyUnread { obligation: std.types.NonEmptyStr }
 
 fn serving_co_tenancy(reading: ServingQueueReading) -> ServingCoTenancy {
   match reading {
@@ -54,33 +40,33 @@ type ServingCoTenancyClass
   = InteractiveQualitySensitive
   | BatchQualityTolerant
 
-fn serving_co_tenancy_class_wire(c: ServingCoTenancyClass) -> NonEmptyStr {
+fn serving_co_tenancy_class_wire(c: ServingCoTenancyClass) -> std.types.NonEmptyStr {
   match c {
-    InteractiveQualitySensitive => "interactive-quality-sensitive" as NonEmptyStr
-    BatchQualityTolerant => "batch-quality-tolerant" as NonEmptyStr
+    InteractiveQualitySensitive => "interactive-quality-sensitive" as std.types.NonEmptyStr
+    BatchQualityTolerant => "batch-quality-tolerant" as std.types.NonEmptyStr
   }
 }
 
 type ServingSeatStanding
-  = SeatStandingRead { quality_held: Nat, tolerant_held: Nat }
-  | SeatStandingUnread { obligation: NonEmptyStr }
+  = SeatStandingRead { quality_held: std.nat.Nat, tolerant_held: std.nat.Nat }
+  | SeatStandingUnread { obligation: std.types.NonEmptyStr }
 
 type ServingGroupAdmission
-  = AdmissibleForClass { class: ServingCoTenancyClass, receipt: ObservationReceiptRef }
-  | InadmissibleQualityTurnInFlight { held: Nat, basis: ObservationReceiptRef }
-  | InadmissibleGroupNotIdle { occupied_by: Nat, basis: ObservationReceiptRef }
-  | InadmissibleRouteHoldingForCapacity { held: Nat }
-  | InadmissibleClassCeilingReached { held: Nat, ceiling: Nat }
-  | InadmissibleUnexplainedOccupancy { occupants: Nat, seated: Nat }
-  | AdmissibilityUnread { obligation: NonEmptyStr }
+  = AdmissibleForClass { class: ServingCoTenancyClass, receipt: product.fabric.demand.ObservationReceiptRef }
+  | InadmissibleQualityTurnInFlight { held: std.nat.Nat, basis: product.fabric.demand.ObservationReceiptRef }
+  | InadmissibleGroupNotIdle { occupied_by: std.nat.Nat, basis: product.fabric.demand.ObservationReceiptRef }
+  | InadmissibleRouteHoldingForCapacity { held: std.nat.Nat }
+  | InadmissibleClassCeilingReached { held: std.nat.Nat, ceiling: std.nat.Nat }
+  | InadmissibleUnexplainedOccupancy { occupants: std.nat.Nat, seated: std.nat.Nat }
+  | AdmissibilityUnread { obligation: std.types.NonEmptyStr }
 
 fn serving_group_admission(
   incoming: ServingCoTenancyClass,
   tenancy: ServingCoTenancy,
   pressure: ServingCapacityPressure,
   seats: ServingSeatStanding,
-  ceiling: Nat,
-  receipt: ObservationReceiptRef,
+  ceiling: std.nat.Nat,
+  receipt: product.fabric.demand.ObservationReceiptRef,
 ) -> ServingGroupAdmission {
   match seats {
     SeatStandingUnread { obligation: o } => AdmissibilityUnread { obligation: o }
@@ -95,12 +81,12 @@ fn serving_group_admission(
 
 fn serving_admission_on_counts(
   incoming: ServingCoTenancyClass,
-  occupants: Nat,
-  quality_held: Nat,
-  tolerant_held: Nat,
+  occupants: std.nat.Nat,
+  quality_held: std.nat.Nat,
+  tolerant_held: std.nat.Nat,
   pressure: ServingCapacityPressure,
-  ceiling: Nat,
-  receipt: ObservationReceiptRef,
+  ceiling: std.nat.Nat,
+  receipt: product.fabric.demand.ObservationReceiptRef,
 ) -> ServingGroupAdmission {
   let seated = quality_held + tolerant_held
   if occupants > seated {
@@ -135,16 +121,16 @@ fn serving_admission_on_counts(
 }
 
 type ServingTurnReuse
-  = TurnReuseRead { cached_tokens: TokenCount, launch: NonEmptyStr, turn: NonEmptyStr }
-  | TurnReuseUnread { obligation: NonEmptyStr }
+  = TurnReuseRead { cached_tokens: std.measure.TokenCount, launch: std.types.NonEmptyStr, turn: std.types.NonEmptyStr }
+  | TurnReuseUnread { obligation: std.types.NonEmptyStr }
 
 type ServingSessionRecord
   = NoSessionRecord
-  | SessionRecord { owner_launch: NonEmptyStr, prefix_intact: Bool, last_turn: ServingTurnReuse }
+  | SessionRecord { owner_launch: std.types.NonEmptyStr, prefix_intact: Bool, last_turn: ServingTurnReuse }
 
-fn serving_session_standing(record: ServingSessionRecord, current_launch: NonEmptyStr, host: ServingHostTierStanding, gpu: ServingGpuPrefixStanding) -> ServingSessionResidency {
+fn serving_session_standing(record: ServingSessionRecord, current_launch: std.types.NonEmptyStr, host: ServingHostTierStanding, gpu: ServingGpuPrefixStanding) -> ServingSessionResidency {
   match record {
-    NoSessionRecord => ResidencyUnread { obligation: "no session record exists for this turn, so no prefix was ever placed whose residency could be read" as NonEmptyStr }
+    NoSessionRecord => ResidencyUnread { obligation: "no session record exists for this turn, so no prefix was ever placed whose residency could be read" as std.types.NonEmptyStr }
     SessionRecord { owner_launch: o, prefix_intact: i, last_turn: t } =>
       serving_session_residency(owner_launch: o, current_launch: current_launch, prefix_intact: i, last_turn: t, host: host, gpu: gpu)
   }
@@ -165,14 +151,14 @@ type ServingMustReconstructCause
   | PrefixMissedAndNotRetained
 
 type ServingSessionResidency
-  = ReusedAtTurn { cached_tokens: TokenCount, launch: NonEmptyStr, turn: NonEmptyStr }
+  = ReusedAtTurn { cached_tokens: std.measure.TokenCount, launch: std.types.NonEmptyStr, turn: std.types.NonEmptyStr }
   | HostRestorable
   | MustReconstruct { cause: ServingMustReconstructCause }
-  | ResidencyUnread { obligation: NonEmptyStr }
+  | ResidencyUnread { obligation: std.types.NonEmptyStr }
 
 fn serving_session_residency(
-  owner_launch: NonEmptyStr,
-  current_launch: NonEmptyStr,
+  owner_launch: std.types.NonEmptyStr,
+  current_launch: std.types.NonEmptyStr,
   prefix_intact: Bool,
   last_turn: ServingTurnReuse,
   host: ServingHostTierStanding,
@@ -187,17 +173,17 @@ fn serving_session_residency(
       TurnReuseUnread { obligation: o } => ResidencyUnread { obligation: o }
       TurnReuseRead { cached_tokens: n, launch: l, turn: t } =>
         if l != owner_launch {
-          ResidencyUnread { obligation: "the reuse reading was attributed to a different launch than the session's owner" as NonEmptyStr }
-        } else if token_count_value(t: n) > 0 {
+          ResidencyUnread { obligation: "the reuse reading was attributed to a different launch than the session's owner" as std.types.NonEmptyStr }
+        } else if std.measure.token_count_value(t: n) > 0 {
           ReusedAtTurn { cached_tokens: n, launch: l, turn: t }
         } else {
           match host {
             HostTierRetains => HostRestorable
-            HostTierUnread => ResidencyUnread { obligation: "the completed turn reused no prefix and the host tier was not read" as NonEmptyStr }
+            HostTierUnread => ResidencyUnread { obligation: "the completed turn reused no prefix and the host tier was not read" as std.types.NonEmptyStr }
             HostTierEmpty =>
               match gpu {
                 GpuPrefixCurrentlyEvicted => MustReconstruct { cause: PrefixMissedAndNotRetained }
-                GpuPrefixUnread => ResidencyUnread { obligation: "the completed turn reused no prefix; that cold turn can leave its computed prefix cached, and host-tier empty is not a current GPU eviction" as NonEmptyStr }
+                GpuPrefixUnread => ResidencyUnread { obligation: "the completed turn reused no prefix; that cold turn can leave its computed prefix cached, and host-tier empty is not a current GPU eviction" as std.types.NonEmptyStr }
               }
           }
         }
@@ -207,9 +193,9 @@ fn serving_session_residency(
 
 type ServingSessionPlacement
   = PlacementFree
-  | OwnedByAnotherReplica { owner: NonEmptyStr }
+  | OwnedByAnotherReplica { owner: std.types.NonEmptyStr }
 
-data serving_owner_unprobed_obligation: NonEmptyStr = "owner replica was not probed this admission; unread pins the session, it does not relocate" as NonEmptyStr
+data serving_owner_unprobed_obligation: std.types.NonEmptyStr = "owner replica was not probed this admission; unread pins the session, it does not relocate" as std.types.NonEmptyStr
 
 fn serving_unread_when_owner_unprobed() -> ServingSessionResidency {
   ResidencyUnread { obligation: serving_owner_unprobed_obligation }
@@ -218,7 +204,7 @@ fn serving_unread_when_owner_unprobed() -> ServingSessionResidency {
 fn serving_session_placement(
   residency: ServingSessionResidency,
   record: ServingSessionRecord,
-  candidate_launch: NonEmptyStr,
+  candidate_launch: std.types.NonEmptyStr,
 ) -> ServingSessionPlacement {
   match record {
     NoSessionRecord => PlacementFree
@@ -232,57 +218,57 @@ fn serving_session_placement(
   }
 }
 
-fn serving_pin_to_owner(owner: NonEmptyStr, candidate: NonEmptyStr) -> ServingSessionPlacement {
+fn serving_pin_to_owner(owner: std.types.NonEmptyStr, candidate: std.types.NonEmptyStr) -> ServingSessionPlacement {
   if (owner as String) == (candidate as String) { PlacementFree } else { OwnedByAnotherReplica { owner: owner } }
 }
 
-fn serving_admission_detail(replica: RentedReplicaIdentity, admission: ServingGroupAdmission) -> String {
+fn serving_admission_detail(replica: gunbc.serving.rented_replica.RentedReplicaIdentity, admission: ServingGroupAdmission) -> String {
   match admission {
     AdmissibleForClass { class: c, receipt: _ } =>
-      join([rented_replica_wire(id: replica) as String, ": admissible for a ", serving_co_tenancy_class_wire(c: c) as String, " turn"], "")
+      join([gunbc.serving.rented_replica.rented_replica_wire(id: replica) as String, ": admissible for a ", serving_co_tenancy_class_wire(c: c) as String, " turn"], "")
     InadmissibleQualityTurnInFlight { held: h, basis: _ } =>
-      join([rented_replica_wire(id: replica) as String, ": ", to_string(h), " quality-sensitive turn(s) held, so a prefill placed here would stall a decode already being read"], "")
+      join([gunbc.serving.rented_replica.rented_replica_wire(id: replica) as String, ": ", to_string(h), " quality-sensitive turn(s) held, so a prefill placed here would stall a decode already being read"], "")
     InadmissibleGroupNotIdle { occupied_by: n, basis: _ } =>
-      join([rented_replica_wire(id: replica) as String, ": ", to_string(n), " turn(s) held or in flight, and a quality-sensitive turn takes an idle route because nothing here observes whether they are past prefill"], "")
+      join([gunbc.serving.rented_replica.rented_replica_wire(id: replica) as String, ": ", to_string(n), " turn(s) held or in flight, and a quality-sensitive turn takes an idle route because nothing here observes whether they are past prefill"], "")
     InadmissibleRouteHoldingForCapacity { held: h } =>
-      join([rented_replica_wire(id: replica) as String, ": the route reports ", to_string(h), " request(s) waiting for scheduling capacity, so it is not taking more work now"], "")
+      join([gunbc.serving.rented_replica.rented_replica_wire(id: replica) as String, ": the route reports ", to_string(h), " request(s) waiting for scheduling capacity, so it is not taking more work now"], "")
     InadmissibleClassCeilingReached { held: h, ceiling: c } =>
-      join([rented_replica_wire(id: replica) as String, ": ", to_string(h), " tolerant turn(s) held against a declared ceiling of ", to_string(c)], "")
+      join([gunbc.serving.rented_replica.rented_replica_wire(id: replica) as String, ": ", to_string(h), " tolerant turn(s) held against a declared ceiling of ", to_string(c)], "")
     InadmissibleUnexplainedOccupancy { occupants: n, seated: s } =>
-      join([rented_replica_wire(id: replica) as String, ": the engine reports ", to_string(n), " occupant(s) while the seat ledger admitted ", to_string(s), "; a turn nobody seated may be one somebody is reading, so nothing is placed beside it"], "")
+      join([gunbc.serving.rented_replica.rented_replica_wire(id: replica) as String, ": the engine reports ", to_string(n), " occupant(s) while the seat ledger admitted ", to_string(s), "; a turn nobody seated may be one somebody is reading, so nothing is placed beside it"], "")
     AdmissibilityUnread { obligation: o } =>
-      join([rented_replica_wire(id: replica) as String, ": occupancy unread, which is not idle -- ", o as String], "")
+      join([gunbc.serving.rented_replica.rented_replica_wire(id: replica) as String, ": occupancy unread, which is not idle -- ", o as String], "")
   }
 }
 
-fn serving_availability(receipt: ObservationReceiptRef) -> AvailabilityObservation {
-  AvailableIndefinitely { delay: second(count: 0), receipt: receipt }
+fn serving_availability(receipt: product.fabric.demand.ObservationReceiptRef) -> product.fabric.selection.AvailabilityObservation {
+  product.fabric.selection.AvailableIndefinitely { delay: std.measure.second(count: 0), receipt: receipt }
 }
 
-fn serving_transition_cost() -> TransitionCostObservation {
-  NoTransitionRequired
+fn serving_transition_cost() -> product.fabric.selection.TransitionCostObservation {
+  product.fabric.selection.NoTransitionRequired
 }
 
-data serving_asserted_axis_receipt: ObservationReceiptRef = "gunbc.rung_drop.serving_cost_axes_asserted_unmeasured" as ObservationReceiptRef
+data serving_asserted_axis_receipt: product.fabric.demand.ObservationReceiptRef = "gunbc.rung_drop.serving_cost_axes_asserted_unmeasured" as product.fabric.demand.ObservationReceiptRef
 
-fn serving_opportunity_cost() -> OpportunityCostObservation {
-  NoFeasibleAlternativeUse { receipt: serving_asserted_axis_receipt }
+fn serving_opportunity_cost() -> product.fabric.selection.OpportunityCostObservation {
+  product.fabric.selection.NoFeasibleAlternativeUse { receipt: serving_asserted_axis_receipt }
 }
 
-fn serving_start_cost(receipt: ObservationReceiptRef) -> StartCostObservation {
-  StartCostMeasured { amount: MoneyOnce { amount: money_amount_micro(count: 0), currency: Usd }, receipt: receipt }
+fn serving_start_cost(receipt: product.fabric.demand.ObservationReceiptRef) -> product.fabric.selection.StartCostObservation {
+  product.fabric.selection.StartCostMeasured { amount: std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }, receipt: receipt }
 }
 
-fn serving_operating_cost() -> OperatingCostObservation {
-  OperatingCostBorneBySupplier
+fn serving_operating_cost() -> product.fabric.selection.OperatingCostObservation {
+  product.fabric.selection.OperatingCostBorneBySupplier
 }
 
 fn serving_dispatch_inputs<P>(
-  offer: FabricIdentity<P, OfferKey>,
-  commitment: CommitmentState,
-  receipt: ObservationReceiptRef,
-) -> DispatchInputs<P> {
-  DispatchInputs {
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+  commitment: product.fabric.selection.CommitmentState,
+  receipt: product.fabric.demand.ObservationReceiptRef,
+) -> product.fabric.selection.DispatchInputs<P> {
+  product.fabric.selection.DispatchInputs {
     offer: offer,
     availability: serving_availability(receipt: receipt),
     commitment: commitment,
@@ -293,6 +279,6 @@ fn serving_dispatch_inputs<P>(
   }
 }
 
-fn serving_isolation_profile() -> IsolationProfile {
-  IsolationProfile { guarantees: [] }
+fn serving_isolation_profile() -> product.fabric.isolation.IsolationProfile {
+  product.fabric.isolation.IsolationProfile { guarantees: [] }
 }

@@ -1,55 +1,29 @@
 module product.electrical.reading_receipt
 
-import std.types { List, NonEmptyStr, String, Char, char_eq }
-import std.algebra { Cons, Empty }
-import std.nat { Nat, Succ, nat_to_decimal_string }
-import std.content_hash { Sha256Digest }
-import std.optional { Absent, Present }
-import v2.std.text { string_join }
-import product.electrical.photograph {
-  CheckableAgainstStoredBytes,
-  CitationStanding,
-  InStore,
-  Photograph,
-  PixelRegion,
-  cite
-}
-import product.electrical.continuity { evidence_ref_text, OperatorStatement }
-import product.electrical.identification {
-  GlyphReduction,
-  Reduced,
-  ReducedLine,
-  ReductionUnavailable,
-  char_text,
-  glyph_text_eq,
-  reduced_marking,
-  scalar_of
-}
-import product.electrical.mark_comparison { line_number_text }
 
 type CoverageSide
   = ModelReadsMore
   | ReceiptReadsMore
 
 type DirectionBasis
-  = OperatorRuling { stated_on: NonEmptyStr, verbatim: NonEmptyStr }
+  = OperatorRuling { stated_on: std.types.NonEmptyStr, verbatim: std.types.NonEmptyStr }
   | StoredFrameReRead { witness: StoredReReadWitness }
 
 type StoredReReadWitness sole_constructor {
-  frame: Sha256Digest
-  box: PixelRegion
-  read_by: NonEmptyStr
-  read_on: NonEmptyStr
+  frame: std.content_hash.Sha256Digest
+  box: product.electrical.photograph.PixelRegion
+  read_by: std.types.NonEmptyStr
+  read_on: std.types.NonEmptyStr
 }
 
 type ReReadMint
   = ReReadMinted { basis: DirectionBasis }
-  | ReReadRefused { standing: CitationStanding }
+  | ReReadRefused { standing: product.electrical.photograph.CitationStanding }
 
-fn mint_stored_reread(store: List<Photograph>, frame: Sha256Digest, box: PixelRegion, read_by: NonEmptyStr, read_on: NonEmptyStr) -> ReReadMint {
-  let standing = cite(store: store, citation: InStore { content: frame, region: Present { value: box } })
+fn mint_stored_reread(store: std.types.List<product.electrical.photograph.Photograph>, frame: std.content_hash.Sha256Digest, box: product.electrical.photograph.PixelRegion, read_by: std.types.NonEmptyStr, read_on: std.types.NonEmptyStr) -> ReReadMint {
+  let standing = product.electrical.photograph.cite(store: store, citation: product.electrical.photograph.InStore { content: frame, region: std.optional.Present { value: box } })
   match standing {
-    CheckableAgainstStoredBytes { surface: _, region: _ } => ReReadMinted {
+    product.electrical.photograph.CheckableAgainstStoredBytes { surface: _, region: _ } => ReReadMinted {
       basis: StoredFrameReRead { witness: StoredReReadWitness { frame: frame, box: box, read_by: read_by, read_on: read_on } }
     }
     _ => ReReadRefused { standing: standing }
@@ -57,30 +31,30 @@ fn mint_stored_reread(store: List<Photograph>, frame: Sha256Digest, box: PixelRe
 }
 
 type ReadingReceiptRelation
-  = Agrees { model: NonEmptyStr, receipt: NonEmptyStr }
-  | DiffersOnlyByUnreadGlyphs { model: NonEmptyStr, receipt: NonEmptyStr, unread_at: List<NonEmptyStr> }
-  | DiffersOnlyByCoverage { model: NonEmptyStr, receipt: NonEmptyStr, longer: CoverageSide }
-  | ModelCorrectsReceipt { model: NonEmptyStr, receipt: NonEmptyStr, basis: DirectionBasis }
-  | ReceiptCorrectsModel { model: NonEmptyStr, receipt: NonEmptyStr, basis: DirectionBasis }
-  | UnresolvedConflict { model: NonEmptyStr, receipt: NonEmptyStr, why: NonEmptyStr }
+  = Agrees { model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr }
+  | DiffersOnlyByUnreadGlyphs { model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, unread_at: std.types.List<std.types.NonEmptyStr> }
+  | DiffersOnlyByCoverage { model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, longer: CoverageSide }
+  | ModelCorrectsReceipt { model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, basis: DirectionBasis }
+  | ReceiptCorrectsModel { model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, basis: DirectionBasis }
+  | UnresolvedConflict { model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, why: std.types.NonEmptyStr }
 
-fn operator_ruling(stated_on: NonEmptyStr, verbatim: NonEmptyStr) -> DirectionBasis {
+fn operator_ruling(stated_on: std.types.NonEmptyStr, verbatim: std.types.NonEmptyStr) -> DirectionBasis {
   OperatorRuling { stated_on: stated_on, verbatim: verbatim }
 }
 
 fn basis_text(b: DirectionBasis) -> String {
   match b {
-    OperatorRuling { stated_on, verbatim } => evidence_ref_text(e: OperatorStatement { stated_on: stated_on, verbatim: verbatim })
+    OperatorRuling { stated_on, verbatim } => product.electrical.continuity.evidence_ref_text(e: product.electrical.continuity.OperatorStatement { stated_on: stated_on, verbatim: verbatim })
     StoredFrameReRead { witness } => reread_text(frame: witness.frame, box: witness.box, read_by: witness.read_by, read_on: witness.read_on)
   }
 }
 
-fn reread_text(frame: Sha256Digest, box: PixelRegion, read_by: NonEmptyStr, read_on: NonEmptyStr) -> String {
-  let joined = string_join(
-      fields: ["re-read of frame ", frame.hex as String, " box (", nat_to_decimal_string(value: box.left), ",", nat_to_decimal_string(value: box.top), " ", nat_to_decimal_string(value: box.width), "x", nat_to_decimal_string(value: box.height), ") by ", read_by as String, " on ", read_on as String],
+fn reread_text(frame: std.content_hash.Sha256Digest, box: product.electrical.photograph.PixelRegion, read_by: std.types.NonEmptyStr, read_on: std.types.NonEmptyStr) -> String {
+  let joined = v2.std.text.string_join(
+      fields: ["re-read of frame ", frame.hex as String, " box (", std.nat.nat_to_decimal_string(value: box.left), ",", std.nat.nat_to_decimal_string(value: box.top), " ", std.nat.nat_to_decimal_string(value: box.width), "x", std.nat.nat_to_decimal_string(value: box.height), ") by ", read_by as String, " on ", read_on as String],
       separator: ""
     )
-  joined as NonEmptyStr as String
+  joined as std.types.NonEmptyStr as String
 }
 
 type CorrectionDirection
@@ -88,44 +62,44 @@ type CorrectionDirection
   | ReceiptIsRight
 
 type DirectionRuling {
-  model: NonEmptyStr
-  receipt: NonEmptyStr
+  model: std.types.NonEmptyStr
+  receipt: std.types.NonEmptyStr
   direction: CorrectionDirection
   basis: DirectionBasis
 }
 
 type Rel
   = RelAgree
-  | RelUnread { at: List<NonEmptyStr> }
+  | RelUnread { at: std.types.List<std.types.NonEmptyStr> }
   | RelCoverage { side: CoverageSide }
-  | RelConflict { why: NonEmptyStr }
+  | RelConflict { why: std.types.NonEmptyStr }
 
-fn conflict_at(line: NonEmptyStr, m: Char, r: Char) -> Rel {
-  let mt = char_text(c: m)
-  let rt = char_text(c: r)
+fn conflict_at(line: std.types.NonEmptyStr, m: std.types.Char, r: std.types.Char) -> Rel {
+  let mt = product.electrical.identification.char_text(c: m)
+  let rt = product.electrical.identification.char_text(c: r)
   RelConflict {
-    why: string_join(fields: [line, ": the model reads '", mt, "' where the receipt reads '", rt, "'"], separator: "") as NonEmptyStr
+    why: v2.std.text.string_join(fields: [line, ": the model reads '", mt, "' where the receipt reads '", rt, "'"], separator: "") as std.types.NonEmptyStr
   }
 }
 
-fn unread_or_agree(seen: Bool, line: NonEmptyStr) -> Rel {
+fn unread_or_agree(seen: Bool, line: std.types.NonEmptyStr) -> Rel {
   if seen { RelUnread { at: [line] } } else { RelAgree }
 }
 
-fn line_rel(m: List<Char>, r: List<Char>, unread: Char, line: NonEmptyStr, seen: Bool) -> Rel {
+fn line_rel(m: std.types.List<std.types.Char>, r: std.types.List<std.types.Char>, unread: std.types.Char, line: std.types.NonEmptyStr, seen: Bool) -> Rel {
   match m {
-    Empty =>
+    std.algebra.Empty =>
       match r {
-        Empty => unread_or_agree(seen: seen, line: line)
-        Cons { head: _, tail: _ } => RelCoverage { side: ReceiptReadsMore }
+        std.algebra.Empty => unread_or_agree(seen: seen, line: line)
+        std.algebra.Cons { head: _, tail: _ } => RelCoverage { side: ReceiptReadsMore }
       }
-    Cons { head: mh, tail: mt } =>
+    std.algebra.Cons { head: mh, tail: mt } =>
       match r {
-        Empty => RelCoverage { side: ModelReadsMore }
-        Cons { head: rh, tail: rt } =>
-          if char_eq(a: mh, b: unread) || char_eq(a: rh, b: unread) {
+        std.algebra.Empty => RelCoverage { side: ModelReadsMore }
+        std.algebra.Cons { head: rh, tail: rt } =>
+          if std.types.char_eq(a: mh, b: unread) || std.types.char_eq(a: rh, b: unread) {
             line_rel(m: mt, r: rt, unread: unread, line: line, seen: true)
-          } else if char_eq(a: mh, b: rh) {
+          } else if std.types.char_eq(a: mh, b: rh) {
             line_rel(m: mt, r: rt, unread: unread, line: line, seen: seen)
           } else {
             conflict_at(line: line, m: mh, r: rh)
@@ -160,7 +134,7 @@ fn combine_coverage(side: CoverageSide, other: Rel) -> Rel {
   }
 }
 
-fn combine_unread(at: List<NonEmptyStr>, other: Rel) -> Rel {
+fn combine_unread(at: std.types.List<std.types.NonEmptyStr>, other: Rel) -> Rel {
   match other {
     RelAgree => RelUnread { at: at }
     RelUnread { at: more } => RelUnread { at: at + more }
@@ -185,30 +159,30 @@ fn is_conflict(r: Rel) -> Bool {
   }
 }
 
-fn lines_rel(m: List<ReducedLine>, r: List<ReducedLine>, unread: Char, index: Nat, acc: Rel) -> Rel {
+fn lines_rel(m: std.types.List<product.electrical.identification.ReducedLine>, r: std.types.List<product.electrical.identification.ReducedLine>, unread: std.types.Char, index: std.nat.Nat, acc: Rel) -> Rel {
   match m {
-    Empty =>
+    std.algebra.Empty =>
       match r {
-        Empty => acc
-        Cons { head: _, tail: _ } => combine(acc: acc, next: RelCoverage { side: ReceiptReadsMore })
+        std.algebra.Empty => acc
+        std.algebra.Cons { head: _, tail: _ } => combine(acc: acc, next: RelCoverage { side: ReceiptReadsMore })
       }
-    Cons { head: ml, tail: mt } =>
+    std.algebra.Cons { head: ml, tail: mt } =>
       match r {
-        Empty => combine(acc: acc, next: RelCoverage { side: ModelReadsMore })
-        Cons { head: rl, tail: rt } => {
-          let here = line_rel(m: ml.glyphs, r: rl.glyphs, unread: unread, line: line_number_text(i: index), seen: false)
+        std.algebra.Empty => combine(acc: acc, next: RelCoverage { side: ModelReadsMore })
+        std.algebra.Cons { head: rl, tail: rt } => {
+          let here = line_rel(m: ml.glyphs, r: rl.glyphs, unread: unread, line: product.electrical.mark_comparison.line_number_text(i: index), seen: false)
           let joined = combine(acc: acc, next: here)
           if is_conflict(r: joined) {
             joined
           } else {
-            lines_rel(m: mt, r: rt, unread: unread, index: Succ { prev: index }, acc: joined)
+            lines_rel(m: mt, r: rt, unread: unread, index: std.nat.Succ { prev: index }, acc: joined)
           }
         }
       }
   }
 }
 
-fn wrap(model: NonEmptyStr, receipt: NonEmptyStr, rel: Rel) -> ReadingReceiptRelation {
+fn wrap(model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, rel: Rel) -> ReadingReceiptRelation {
   match rel {
     RelAgree => Agrees { model: model, receipt: receipt }
     RelUnread { at: at } => DiffersOnlyByUnreadGlyphs { model: model, receipt: receipt, unread_at: at }
@@ -217,53 +191,53 @@ fn wrap(model: NonEmptyStr, receipt: NonEmptyStr, rel: Rel) -> ReadingReceiptRel
   }
 }
 
-fn refused(model: NonEmptyStr, receipt: NonEmptyStr, why: NonEmptyStr) -> ReadingReceiptRelation {
+fn refused(model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, why: std.types.NonEmptyStr) -> ReadingReceiptRelation {
   UnresolvedConflict { model: model, receipt: receipt, why: why }
 }
 
-fn relate_reduced(model: NonEmptyStr, receipt: NonEmptyStr, m: List<ReducedLine>, r: List<ReducedLine>) -> ReadingReceiptRelation {
-  match scalar_of(one: "?") {
-    Absent => refused(model: model, receipt: receipt, why: "no scalar could be obtained for the unread-glyph mark")
-    Present { value: unread } => wrap(model: model, receipt: receipt, rel: lines_rel(m: m, r: r, unread: unread, index: 1, acc: RelAgree))
+fn relate_reduced(model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, m: std.types.List<product.electrical.identification.ReducedLine>, r: std.types.List<product.electrical.identification.ReducedLine>) -> ReadingReceiptRelation {
+  match product.electrical.identification.scalar_of(one: "?") {
+    std.optional.Absent => refused(model: model, receipt: receipt, why: "no scalar could be obtained for the unread-glyph mark")
+    std.optional.Present { value: unread } => wrap(model: model, receipt: receipt, rel: lines_rel(m: m, r: r, unread: unread, index: 1, acc: RelAgree))
   }
 }
 
-fn relate_spellings(model: NonEmptyStr, receipt: NonEmptyStr) -> ReadingReceiptRelation {
-  match reduced_marking(text: model) {
-    ReductionUnavailable { why: w } => refused(model: model, receipt: receipt, why: w)
-    Reduced { lines: m } =>
-      match reduced_marking(text: receipt) {
-        ReductionUnavailable { why: w } => refused(model: model, receipt: receipt, why: w)
-        Reduced { lines: r } => relate_reduced(model: model, receipt: receipt, m: m, r: r)
+fn relate_spellings(model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr) -> ReadingReceiptRelation {
+  match product.electrical.identification.reduced_marking(text: model) {
+    product.electrical.identification.ReductionUnavailable { why: w } => refused(model: model, receipt: receipt, why: w)
+    product.electrical.identification.Reduced { lines: m } =>
+      match product.electrical.identification.reduced_marking(text: receipt) {
+        product.electrical.identification.ReductionUnavailable { why: w } => refused(model: model, receipt: receipt, why: w)
+        product.electrical.identification.Reduced { lines: r } => relate_reduced(model: model, receipt: receipt, m: m, r: r)
       }
   }
 }
 
-fn ruling_names(rule: DirectionRuling, model: NonEmptyStr, receipt: NonEmptyStr) -> Bool {
-  glyph_text_eq(a: rule.model, b: model) && glyph_text_eq(a: rule.receipt, b: receipt)
+fn ruling_names(rule: DirectionRuling, model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr) -> Bool {
+  product.electrical.identification.glyph_text_eq(a: rule.model, b: model) && product.electrical.identification.glyph_text_eq(a: rule.receipt, b: receipt)
 }
 
-fn apply_ruling(rule: DirectionRuling, model: NonEmptyStr, receipt: NonEmptyStr) -> ReadingReceiptRelation {
+fn apply_ruling(rule: DirectionRuling, model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr) -> ReadingReceiptRelation {
   match rule.direction {
     ModelIsRight => ModelCorrectsReceipt { model: model, receipt: receipt, basis: rule.basis }
     ReceiptIsRight => ReceiptCorrectsModel { model: model, receipt: receipt, basis: rule.basis }
   }
 }
 
-fn first_ruling(rulings: List<DirectionRuling>, model: NonEmptyStr, receipt: NonEmptyStr) -> DirectionRuling? {
+fn first_ruling(rulings: std.types.List<DirectionRuling>, model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr) -> DirectionRuling? {
   match rulings {
-    Empty => Absent
-    Cons { head: h, tail: t } =>
-      if ruling_names(rule: h, model: model, receipt: receipt) { Present { value: h } } else { first_ruling(rulings: t, model: model, receipt: receipt) }
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: h, tail: t } =>
+      if ruling_names(rule: h, model: model, receipt: receipt) { std.optional.Present { value: h } } else { first_ruling(rulings: t, model: model, receipt: receipt) }
   }
 }
 
-fn opposing_ruling(rulings: List<DirectionRuling>, rule: DirectionRuling, model: NonEmptyStr, receipt: NonEmptyStr) -> DirectionRuling? {
+fn opposing_ruling(rulings: std.types.List<DirectionRuling>, rule: DirectionRuling, model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr) -> DirectionRuling? {
   match rulings {
-    Empty => Absent
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: h, tail: t } =>
       if ruling_names(rule: h, model: model, receipt: receipt) && !same_direction(a: h.direction, b: rule.direction) {
-        Present { value: h }
+        std.optional.Present { value: h }
       } else {
         opposing_ruling(rulings: t, rule: rule, model: model, receipt: receipt)
       }
@@ -283,31 +257,31 @@ fn same_direction(a: CorrectionDirection, b: CorrectionDirection) -> Bool {
   }
 }
 
-fn contradictory(model: NonEmptyStr, receipt: NonEmptyStr, a: DirectionRuling, b: DirectionRuling) -> ReadingReceiptRelation {
+fn contradictory(model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, a: DirectionRuling, b: DirectionRuling) -> ReadingReceiptRelation {
   match a.direction {
     ModelIsRight => contradiction_between(model: model, receipt: receipt, for_model: a, for_receipt: b)
     ReceiptIsRight => contradiction_between(model: model, receipt: receipt, for_model: b, for_receipt: a)
   }
 }
 
-fn contradiction_between(model: NonEmptyStr, receipt: NonEmptyStr, for_model: DirectionRuling, for_receipt: DirectionRuling) -> ReadingReceiptRelation {
+fn contradiction_between(model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, for_model: DirectionRuling, for_receipt: DirectionRuling) -> ReadingReceiptRelation {
   UnresolvedConflict {
     model: model,
     receipt: receipt,
-    why: string_join(fields: ["rulings contradict each other: the model is right per ", basis_text(b: for_model.basis), "; the receipt is right per ", basis_text(b: for_receipt.basis)], separator: "") as NonEmptyStr
+    why: v2.std.text.string_join(fields: ["rulings contradict each other: the model is right per ", basis_text(b: for_model.basis), "; the receipt is right per ", basis_text(b: for_receipt.basis)], separator: "") as std.types.NonEmptyStr
   }
 }
 
-fn relate_with_rulings(model: NonEmptyStr, receipt: NonEmptyStr, rulings: List<DirectionRuling>) -> ReadingReceiptRelation {
+fn relate_with_rulings(model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, rulings: std.types.List<DirectionRuling>) -> ReadingReceiptRelation {
   let base = relate_spellings(model: model, receipt: receipt)
   match base {
     UnresolvedConflict { model: _, receipt: _, why: _ } =>
       match first_ruling(rulings: rulings, model: model, receipt: receipt) {
-        Absent => base
-        Present { value: rule } =>
+        std.optional.Absent => base
+        std.optional.Present { value: rule } =>
           match opposing_ruling(rulings: rulings, rule: rule, model: model, receipt: receipt) {
-            Absent => apply_ruling(rule: rule, model: model, receipt: receipt)
-            Present { value: other } => contradictory(model: model, receipt: receipt, a: rule, b: other)
+            std.optional.Absent => apply_ruling(rule: rule, model: model, receipt: receipt)
+            std.optional.Present { value: other } => contradictory(model: model, receipt: receipt, a: rule, b: other)
           }
       }
     _ => base

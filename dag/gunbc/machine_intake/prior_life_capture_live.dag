@@ -1,200 +1,91 @@
 module gunbc.machine_intake.prior_life_capture_live
 
-import std.types { Bool, FilePath, Int, List, NonEmptyStr, String , string_non_empty }
-import std.optional { Optional, Present, Absent }
-import std.algebra { Cons, length, list_reverse, string_contains, take_prefix, trim }
-import extdeps.uri { Uri, uri_from_wire }
-import extdeps.languages.json.emit { JsonBool, JsonString, JsonValue }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document }
-import gunbc.scm.json_member {
-  MemberArray,
-  MemberFailed,
-  MemberLookupFailed,
-  MemberObject,
-  MemberString,
-  MemberValue,
-  read_member,
-  read_member_value,
-  read_string_member,
-}
-import extdeps.bmc.http {
-  BmcPositivePair,
-  BmcPairEmpty,
-  BmcPairOk,
-  BmcPositiveSeconds,
-  bmc_positive_pair,
-  bmc_positive_seconds_words,
-  http_bmc_checked_budget_pair,
-}
-import extdeps.tools.curl { CurlWroteHttpStatus, CurlWroteNoHttpStatus, classify_curl_http_code_after_newline, curl_body_before_http_code, curl_http_code_after_newline_write_out_format }
-import std.measure { Second, second, second_count }
-import extdeps.bmc.ipmi { IpmiRetryBound, ipmi_retry_bound_retries_word, ipmi_retry_bound_timeout_word }
-import extdeps.bmc.ipmi_session { IpmiSessionAuthRefused, IpmiCommandNotServed, ipmi_session_failure }
-import extdeps.bmc.ipmi_chassis_control { ChassisPowerRead, ChassisStatusUndecodable, ChassisUnreadable, chassis_observation }
-import extdeps.bmc.ipmitool_print_read { ipmitool_sel_elist_rows }
-import extdeps.bmc.redfish_telemetry {
-  ObservationEstablished,
-  ObservationRefused,
-  RedfishLogEntry,
-  RedfishLogService,
-  RedfishOtherReading,
-  RedfishPointKind,
-  RedfishRotationalRpm,
-  RedfishTelemetryPoint,
-  RedfishTemperatureCelsius,
-  redfish_log_entries,
-  redfish_point,
-}
-import extdeps.bmc.redfish_virtual_media {
-  ConnectedViaApplet,
-  ConnectedViaNotConnected,
-  ConnectedViaOem,
-  ConnectedViaUri,
-  MediaCd,
-  MediaDvd,
-  MediaFloppy,
-  MediaUsbStick,
-  RedfishVirtualMediaConnectedVia,
-  RedfishVirtualMediaLocator,
-  RedfishVirtualMediaType,
-  RedfishVirtualMediaObservation,
-  RedfishVirtualMediaParent,
-  redfish_virtual_media_collection_path,
-  redfish_virtual_media_type_wire,
-}
-import gunbc.bmc_model {
-  BmcBootOverride,
-  BmcPowerOff,
-  BmcPowerOn,
-  BmcSelRecord,
-  BootOverrideCdromEfiNextBoot,
-  BootOverrideNone,
-  BootOverridePxeNextBoot,
-}
-import gunbc.provider_wire_evidence {
-  PrivateEvidenceBytesRetained,
-  PrivateEvidenceBytesRetentionRefused,
-  private_evidence_object_path,
-  retain_private_evidence_bytes_detailed,
-}
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemReadRefused,
-  FilesystemReadSucceeded,
-  filesystem_read_outcome,
-}
-import gunbc.machine_intake.prior_life_boundary {
-  AccountEventsPayload,
-  BmcClockPayload,
-  BootOverridePayload,
-  CarrierCapture,
-  CarrierCaptured,
-  CarrierFirmwareCannotServe,
-  CarrierGap,
-  CarrierGapCause,
-  CarrierSurfaceUnmodeled,
-  LogServicesPayload,
-  PowerStatePayload,
-  PriorLifeAuditAccountEvents,
-  PriorLifeBmcClock,
-  PriorLifeBootOverride,
-  PriorLifeCarrier,
-  PriorLifePowerState,
-  PriorLifeRedfishLogCollections,
-  PriorLifeSelAndEventLogs,
-  PriorLifeSensorSnapshot,
-  PriorLifeVirtualMediaState,
-  SensorSnapshotPayload,
-  SelPayload,
-  VirtualMediaPayload,
-}
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
-data live_op_sel_list: NonEmptyStr = "ipmi.SelListAuthenticated"
-data live_op_chassis_status: NonEmptyStr = "ipmi.ChassisStatus"
-data live_op_get_system: NonEmptyStr = "http.GetSystem"
-data live_op_log_services: NonEmptyStr = "http.GetResourceByPath:LogServices"
-data live_op_log_entries: NonEmptyStr = "http.GetResourceByPath:LogEntry"
-data live_op_virtual_media: NonEmptyStr = "http.GetResourceByPath:VirtualMedia"
-data live_op_sensors: NonEmptyStr = "http.GetChassisSensors"
+data live_op_sel_list: std.types.NonEmptyStr = "ipmi.SelListAuthenticated"
+data live_op_chassis_status: std.types.NonEmptyStr = "ipmi.ChassisStatus"
+data live_op_get_system: std.types.NonEmptyStr = "http.GetSystem"
+data live_op_log_services: std.types.NonEmptyStr = "http.GetResourceByPath:LogServices"
+data live_op_log_entries: std.types.NonEmptyStr = "http.GetResourceByPath:LogEntry"
+data live_op_virtual_media: std.types.NonEmptyStr = "http.GetResourceByPath:VirtualMedia"
+data live_op_sensors: std.types.NonEmptyStr = "http.GetChassisSensors"
 
 data live_log_services_read_bound: Int = 8
 
-data live_redfish_read_budget: Second = second(count: 10)
-data live_curl_connect_timeout: Second = second(count: 5)
-data live_ipmi_read_deadline: Second = second(count: 5)
-data live_ipmi_kill_after: Second = second(count: 1)
+data live_redfish_read_budget: std.measure.Second = std.measure.second(count: 10)
+data live_curl_connect_timeout: std.measure.Second = std.measure.second(count: 5)
+data live_ipmi_read_deadline: std.measure.Second = std.measure.second(count: 5)
+data live_ipmi_kill_after: std.measure.Second = std.measure.second(count: 1)
 
-data live_prior_life_ipmi_legs: List<NonEmptyStr> = [live_op_sel_list, live_op_chassis_status]
+data live_prior_life_ipmi_legs: std.types.List<std.types.NonEmptyStr> = [live_op_sel_list, live_op_chassis_status]
 
-data live_prior_life_redfish_single_call_legs: List<NonEmptyStr> = [live_op_get_system, live_op_log_services, live_op_virtual_media, live_op_sensors]
+data live_prior_life_redfish_single_call_legs: std.types.List<std.types.NonEmptyStr> = [live_op_get_system, live_op_log_services, live_op_virtual_media, live_op_sensors]
 
-fn live_ipmi_leg_bound() -> Second {
-  second(count: (second_count(s: live_ipmi_read_deadline) as Int) + (second_count(s: live_ipmi_kill_after) as Int))
+fn live_ipmi_leg_bound() -> std.measure.Second {
+  std.measure.second(count: (std.measure.second_count(s: live_ipmi_read_deadline) as Int) + (std.measure.second_count(s: live_ipmi_kill_after) as Int))
 }
 
-fn live_prior_life_legs_bound() -> Second {
-  let ipmi_secs = (length(xs: live_prior_life_ipmi_legs) as Int) * (second_count(s: live_ipmi_leg_bound()) as Int)
-  let redfish_calls = (length(xs: live_prior_life_redfish_single_call_legs) as Int) + live_log_services_read_bound
-  second(count: ipmi_secs + (redfish_calls * (second_count(s: live_redfish_read_budget) as Int)))
+fn live_prior_life_legs_bound() -> std.measure.Second {
+  let ipmi_secs = (std.algebra.length(xs: live_prior_life_ipmi_legs) as Int) * (std.measure.second_count(s: live_ipmi_leg_bound()) as Int)
+  let redfish_calls = (std.algebra.length(xs: live_prior_life_redfish_single_call_legs) as Int) + live_log_services_read_bound
+  std.measure.second(count: ipmi_secs + (redfish_calls * (std.measure.second_count(s: live_redfish_read_budget) as Int)))
 }
 
-data live_http_budget_pair: BmcPositivePair = http_bmc_checked_budget_pair(budget_connect: live_curl_connect_timeout, budget_max: live_redfish_read_budget)
+data live_http_budget_pair: extdeps.bmc.http.BmcPositivePair = extdeps.bmc.http.http_bmc_checked_budget_pair(budget_connect: live_curl_connect_timeout, budget_max: live_redfish_read_budget)
 
-fn live_budget_empty_failure(state: LiveCaptureState, op_label: NonEmptyStr, which: NonEmptyStr) -> LiveCaptureState {
-  live_fail(state: state, failure: LiveCaptureFailure { op_label: op_label, detail: concat("read budget empty; the GET is refused before send: ", which) as NonEmptyStr })
+fn live_budget_empty_failure(state: LiveCaptureState, op_label: std.types.NonEmptyStr, which: std.types.NonEmptyStr) -> LiveCaptureState {
+  live_fail(state: state, failure: LiveCaptureFailure { op_label: op_label, detail: concat("read budget empty; the GET is refused before send: ", which) as std.types.NonEmptyStr })
 }
 
-data live_ipmi_deadline_pair: BmcPositivePair = bmc_positive_pair(budget_left: live_ipmi_read_deadline, budget_right: live_ipmi_kill_after, left_name: "deadline" as NonEmptyStr, right_name: "kill-after" as NonEmptyStr)
+data live_ipmi_deadline_pair: extdeps.bmc.http.BmcPositivePair = extdeps.bmc.http.bmc_positive_pair(budget_left: live_ipmi_read_deadline, budget_right: live_ipmi_kill_after, left_name: "deadline" as std.types.NonEmptyStr, right_name: "kill-after" as std.types.NonEmptyStr)
 
-fn live_deadline_empty_failure(state: LiveCaptureState, op_label: NonEmptyStr, which: NonEmptyStr) -> LiveCaptureState {
-  live_fail(state: state, failure: LiveCaptureFailure { op_label: op_label, detail: concat("ipmitool deadline empty; the authenticated read is refused before send: ", which) as NonEmptyStr })
+fn live_deadline_empty_failure(state: LiveCaptureState, op_label: std.types.NonEmptyStr, which: std.types.NonEmptyStr) -> LiveCaptureState {
+  live_fail(state: state, failure: LiveCaptureFailure { op_label: op_label, detail: concat("ipmitool deadline empty; the authenticated read is refused before send: ", which) as std.types.NonEmptyStr })
 }
 
 type LiveCarrierRow {
-  carrier: PriorLifeCarrier,
-  op_label: NonEmptyStr,
-  digest_hex: Optional<NonEmptyStr>,
+  carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeCarrier,
+  op_label: std.types.NonEmptyStr,
+  digest_hex: std.optional.Optional<std.types.NonEmptyStr>,
   verdict: LiveCarrierVerdict,
 }
 
 type LiveCarrierVerdict
-  = LiveCarrierArchived { note: NonEmptyStr }
-  | LiveCarrierGap { cause: CarrierGapCause, note: NonEmptyStr }
+  = LiveCarrierArchived { note: std.types.NonEmptyStr }
+  | LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierGapCause, note: std.types.NonEmptyStr }
 
 type LivePriorLifeCaptures sole_constructor {
-  rows: List<LiveCarrierRow>,
-  captures: List<CarrierCapture>,
+  rows: std.types.List<LiveCarrierRow>,
+  captures: std.types.List<gunbc.machine_intake.prior_life_boundary.CarrierCapture>,
 }
 
 type LiveCaptureStop {
-  carrier: PriorLifeCarrier,
-  op_label: NonEmptyStr,
-  detail: NonEmptyStr,
+  carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeCarrier,
+  op_label: std.types.NonEmptyStr,
+  detail: std.types.NonEmptyStr,
 }
 
 type LiveCaptureFailure {
-  op_label: NonEmptyStr,
-  detail: NonEmptyStr,
+  op_label: std.types.NonEmptyStr,
+  detail: std.types.NonEmptyStr,
 }
 
 type LivePriorLifeCaptureOutcome
   = LiveCaptured { captures: LivePriorLifeCaptures }
-  | LiveStoppedAtAuthenticationRefusal { stop: LiveCaptureStop, rows: List<LiveCarrierRow> }
-  | LiveCaptureRefused { failure: LiveCaptureFailure, rows: List<LiveCarrierRow> }
+  | LiveStoppedAtAuthenticationRefusal { stop: LiveCaptureStop, rows: std.types.List<LiveCarrierRow> }
+  | LiveCaptureRefused { failure: LiveCaptureFailure, rows: std.types.List<LiveCarrierRow> }
 
 fn live_prior_life_captures(
-  bmc_host: NonEmptyStr,
-  managed_account: NonEmptyStr,
-  password_file: NonEmptyStr,
-  netrc_file: NonEmptyStr,
-  evidence_root: FilePath,
-  cipher_suite_argv: List<String>,
-  manager_body: NonEmptyStr,
-  log_services_path: NonEmptyStr,
-  audit_log_service_id: NonEmptyStr,
-  chassis_id: NonEmptyStr,
-  virtual_media_parent: RedfishVirtualMediaParent,
+  bmc_host: std.types.NonEmptyStr,
+  managed_account: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  netrc_file: std.types.NonEmptyStr,
+  evidence_root: std.types.FilePath,
+  cipher_suite_argv: std.types.List<String>,
+  manager_body: std.types.NonEmptyStr,
+  log_services_path: std.types.NonEmptyStr,
+  audit_log_service_id: std.types.NonEmptyStr,
+  chassis_id: std.types.NonEmptyStr,
+  virtual_media_parent: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaParent,
 ) -> LivePriorLifeCaptureOutcome {
   let start = live_state_empty(audit_id: audit_log_service_id)
   let s1 = live_clock_step(start: start, manager_body: manager_body)
@@ -203,7 +94,7 @@ fn live_prior_life_captures(
     bmc_host: bmc_host,
     managed_account: managed_account,
     password_file: password_file,
-    retry_bound: bmc_ipmi_retry_bound(),
+    retry_bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound(),
       cipher_suite_argv: cipher_suite_argv,
     evidence_root: evidence_root,
   )
@@ -212,7 +103,7 @@ fn live_prior_life_captures(
     bmc_host: bmc_host,
     managed_account: managed_account,
     password_file: password_file,
-    retry_bound: bmc_ipmi_retry_bound(),
+    retry_bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound(),
       cipher_suite_argv: cipher_suite_argv,
     evidence_root: evidence_root,
   )
@@ -243,8 +134,8 @@ fn live_prior_life_captures(
 }
 
 type LiveServiceEntry
-  = LiveServiceServed { id: NonEmptyStr, digest_hex: NonEmptyStr, entries: List<RedfishLogEntry> }
-  | LiveServiceUnserved { id: NonEmptyStr, cause: NonEmptyStr }
+  = LiveServiceServed { id: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr, entries: std.types.List<extdeps.bmc.redfish_telemetry.RedfishLogEntry> }
+  | LiveServiceUnserved { id: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 type LiveCapturePhase
   = LiveRunning {}
@@ -252,25 +143,25 @@ type LiveCapturePhase
   | LiveFailedOnRead { failure: LiveCaptureFailure }
 
 type LiveAuditSource {
-  digest_hex: NonEmptyStr,
-  entries: List<RedfishLogEntry>,
+  digest_hex: std.types.NonEmptyStr,
+  entries: std.types.List<extdeps.bmc.redfish_telemetry.RedfishLogEntry>,
 }
 
 type LiveCaptureState {
-  rows: List<LiveCarrierRow>,
-  captures: List<CarrierCapture>,
+  rows: std.types.List<LiveCarrierRow>,
+  captures: std.types.List<gunbc.machine_intake.prior_life_boundary.CarrierCapture>,
   phase: LiveCapturePhase,
-  audit: Optional<LiveAuditSource>,
-  services: List<LiveServiceEntry>,
-  audit_id: NonEmptyStr,
+  audit: std.optional.Optional<LiveAuditSource>,
+  services: std.types.List<LiveServiceEntry>,
+  audit_id: std.types.NonEmptyStr,
 }
 
-fn live_state_empty(audit_id: NonEmptyStr) -> LiveCaptureState {
+fn live_state_empty(audit_id: std.types.NonEmptyStr) -> LiveCaptureState {
   LiveCaptureState {
     rows: [],
     captures: [],
     phase: LiveRunning {},
-    audit: Absent,
+    audit: std.optional.Absent,
     services: [],
     audit_id: audit_id,
   }
@@ -283,10 +174,10 @@ fn live_halted(state: LiveCaptureState) -> Bool {
   }
 }
 
-fn live_record(state: LiveCaptureState, row: LiveCarrierRow, capture: CarrierCapture) -> LiveCaptureState {
+fn live_record(state: LiveCaptureState, row: LiveCarrierRow, capture: gunbc.machine_intake.prior_life_boundary.CarrierCapture) -> LiveCaptureState {
   LiveCaptureState {
-    rows: Cons { head: row, tail: state.rows },
-    captures: Cons { head: capture, tail: state.captures },
+    rows: std.algebra.Cons { head: row, tail: state.rows },
+    captures: std.algebra.Cons { head: capture, tail: state.captures },
     phase: state.phase,
     audit: state.audit,
     services: state.services,
@@ -318,30 +209,30 @@ fn live_fail(state: LiveCaptureState, failure: LiveCaptureFailure) -> LiveCaptur
 
 fn live_outcome_of(state: LiveCaptureState) -> LivePriorLifeCaptureOutcome {
   match state.phase {
-    LiveStoppedOnAuthRefusal { stop: stop } => LiveStoppedAtAuthenticationRefusal { stop: stop, rows: list_reverse(xs: state.rows) }
-    LiveFailedOnRead { failure: failure } => LiveCaptureRefused { failure: failure, rows: list_reverse(xs: state.rows) }
-    LiveRunning {} => LiveCaptured { captures: LivePriorLifeCaptures { rows: list_reverse(xs: state.rows), captures: list_reverse(xs: state.captures) } }
+    LiveStoppedOnAuthRefusal { stop: stop } => LiveStoppedAtAuthenticationRefusal { stop: stop, rows: std.algebra.list_reverse(xs: state.rows) }
+    LiveFailedOnRead { failure: failure } => LiveCaptureRefused { failure: failure, rows: std.algebra.list_reverse(xs: state.rows) }
+    LiveRunning {} => LiveCaptured { captures: LivePriorLifeCaptures { rows: std.algebra.list_reverse(xs: state.rows), captures: std.algebra.list_reverse(xs: state.captures) } }
   }
 }
 
 type LiveCommit
-  = LiveCommitted { digest_hex: NonEmptyStr, bytes: String }
-  | LiveRetentionRefused { detail: NonEmptyStr }
-  | LiveReadBackRefused { detail: NonEmptyStr }
+  = LiveCommitted { digest_hex: std.types.NonEmptyStr, bytes: String }
+  | LiveRetentionRefused { detail: std.types.NonEmptyStr }
+  | LiveReadBackRefused { detail: std.types.NonEmptyStr }
 
-fn live_retain_and_read_back(root: FilePath, bytes: String) -> LiveCommit {
-  match retain_private_evidence_bytes_detailed(root: root, bytes: bytes) {
-    PrivateEvidenceBytesRetentionRefused { cause } => LiveRetentionRefused { detail: cause }
-    PrivateEvidenceBytesRetained { ref: stored, content_digest: _, byte_count: _ } =>
+fn live_retain_and_read_back(root: std.types.FilePath, bytes: String) -> LiveCommit {
+  match gunbc.provider_wire_evidence.retain_private_evidence_bytes_detailed(root: root, bytes: bytes) {
+    gunbc.provider_wire_evidence.PrivateEvidenceBytesRetentionRefused { cause } => LiveRetentionRefused { detail: cause }
+    gunbc.provider_wire_evidence.PrivateEvidenceBytesRetained { ref: stored, content_digest: _, byte_count: _ } =>
       live_read_back(root: root, hex: stored.content_address_hex, written: bytes)
   }
 }
 
-fn live_read_back(root: FilePath, hex: NonEmptyStr, written: String) -> LiveCommit {
-  let back = Filesystem.Read(path: private_evidence_object_path(root: root, hex: hex))
-  match filesystem_read_outcome(content: back.content, success: back.success, error: back.error) {
-    FilesystemReadRefused { error: e } => LiveReadBackRefused { detail: e as NonEmptyStr }
-    FilesystemReadSucceeded { content: text } =>
+fn live_read_back(root: std.types.FilePath, hex: std.types.NonEmptyStr, written: String) -> LiveCommit {
+  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.provider_wire_evidence.private_evidence_object_path(root: root, hex: hex))
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: back.content, success: back.success, error: back.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => LiveReadBackRefused { detail: e as std.types.NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
       if text == written {
         LiveCommitted { digest_hex: hex, bytes: text }
       } else {
@@ -351,64 +242,64 @@ fn live_read_back(root: FilePath, hex: NonEmptyStr, written: String) -> LiveComm
 }
 
 type LiveReadClass
-  = LiveReadOk { body: NonEmptyStr }
+  = LiveReadOk { body: std.types.NonEmptyStr }
   | LiveReadAuthRefused
-  | LiveReadNotServed { detail: NonEmptyStr }
-  | LiveReadTransportFailed { detail: NonEmptyStr }
+  | LiveReadNotServed { detail: std.types.NonEmptyStr }
+  | LiveReadTransportFailed { detail: std.types.NonEmptyStr }
 
 fn live_classify_http(stdout_text: String, stderr: String) -> LiveReadClass {
-  match classify_curl_http_code_after_newline(stdout: stdout_text) {
-    CurlWroteNoHttpStatus { cause } => LiveReadTransportFailed { detail: concat("curl obtained no HTTP status (", cause, "): ", stderr) as NonEmptyStr }
-    CurlWroteHttpStatus { status } =>
+  match extdeps.tools.curl.classify_curl_http_code_after_newline(stdout: stdout_text) {
+    extdeps.tools.curl.CurlWroteNoHttpStatus { cause } => LiveReadTransportFailed { detail: concat("curl obtained no HTTP status (", cause, "): ", stderr) as std.types.NonEmptyStr }
+    extdeps.tools.curl.CurlWroteHttpStatus { status } =>
       if (status as Int) == 401 || (status as Int) == 403 {
         LiveReadAuthRefused
       } else if (status as Int) == 404 || (status as Int) == 405 {
-        LiveReadNotServed { detail: concat("HTTP ", to_string(status as Int)) as NonEmptyStr }
+        LiveReadNotServed { detail: concat("HTTP ", to_string(status as Int)) as std.types.NonEmptyStr }
       } else if (status as Int) >= 200 && (status as Int) < 300 {
-        if string_non_empty(value: curl_body_before_http_code(stdout: stdout_text)) {
-          LiveReadOk { body: curl_body_before_http_code(stdout: stdout_text) as NonEmptyStr }
+        if std.types.string_non_empty(value: extdeps.tools.curl.curl_body_before_http_code(stdout: stdout_text)) {
+          LiveReadOk { body: extdeps.tools.curl.curl_body_before_http_code(stdout: stdout_text) as std.types.NonEmptyStr }
         } else {
-          LiveReadNotServed { detail: concat("HTTP ", concat(to_string(status as Int), " answered with an empty body; nothing was served — typed absence, not a capture")) as NonEmptyStr }
+          LiveReadNotServed { detail: concat("HTTP ", concat(to_string(status as Int), " answered with an empty body; nothing was served — typed absence, not a capture")) as std.types.NonEmptyStr }
         }
       } else {
-        LiveReadTransportFailed { detail: concat("HTTP ", to_string(status as Int)) as NonEmptyStr }
+        LiveReadTransportFailed { detail: concat("HTTP ", to_string(status as Int)) as std.types.NonEmptyStr }
       }
   }
 }
 
 fn live_classify_ipmi(success: Bool, stdout: String, stderr: String) -> LiveReadClass {
-  match ipmi_session_failure(output: stderr) {
-    Present { value: IpmiSessionAuthRefused } => LiveReadAuthRefused
-    Present { value: IpmiSessionUnestablished } => LiveReadTransportFailed { detail: "the RMCP+ session never came up; nothing was read from the controller" as NonEmptyStr }
-    Present { value: IpmiCommandNotServed } => LiveReadNotServed { detail: "the session came up and the credential was accepted; the command itself is not implemented by this firmware — served-nothing, not a credential refusal" as NonEmptyStr }
-    Absent =>
+  match extdeps.bmc.ipmi_session.ipmi_session_failure(output: stderr) {
+    std.optional.Present { value: extdeps.bmc.ipmi_session.IpmiSessionAuthRefused } => LiveReadAuthRefused
+    std.optional.Present { value: IpmiSessionUnestablished } => LiveReadTransportFailed { detail: "the RMCP+ session never came up; nothing was read from the controller" as std.types.NonEmptyStr }
+    std.optional.Present { value: extdeps.bmc.ipmi_session.IpmiCommandNotServed } => LiveReadNotServed { detail: "the session came up and the credential was accepted; the command itself is not implemented by this firmware — served-nothing, not a credential refusal" as std.types.NonEmptyStr }
+    std.optional.Absent =>
       if success {
-        if string_non_empty(value: stdout) {
-          LiveReadOk { body: stdout as NonEmptyStr }
+        if std.types.string_non_empty(value: stdout) {
+          LiveReadOk { body: stdout as std.types.NonEmptyStr }
         } else {
-          LiveReadNotServed { detail: "the authenticated read exited 0 with an empty body; nothing was served — typed absence, not a capture" as NonEmptyStr }
+          LiveReadNotServed { detail: "the authenticated read exited 0 with an empty body; nothing was served — typed absence, not a capture" as std.types.NonEmptyStr }
         }
       } else {
-        LiveReadTransportFailed { detail: concat("the authenticated read failed without a classifiable session line: ", stderr) as NonEmptyStr }
+        LiveReadTransportFailed { detail: concat("the authenticated read failed without a classifiable session line: ", stderr) as std.types.NonEmptyStr }
       }
   }
 }
 
 type LiveBytesOutcome
-  = LiveBytesOk { digest_hex: NonEmptyStr, bytes: String }
+  = LiveBytesOk { digest_hex: std.types.NonEmptyStr, bytes: String }
   | LiveBytesRefused { state: LiveCaptureState }
 
-fn live_committed_or_fail(state: LiveCaptureState, op_label: NonEmptyStr, root: FilePath, bytes: String) -> LiveBytesOutcome {
+fn live_committed_or_fail(state: LiveCaptureState, op_label: std.types.NonEmptyStr, root: std.types.FilePath, bytes: String) -> LiveBytesOutcome {
   match live_retain_and_read_back(root: root, bytes: bytes) {
     LiveCommitted { digest_hex: digest_hex, bytes: back } => LiveBytesOk { digest_hex: digest_hex, bytes: back }
     LiveRetentionRefused { detail } =>
-      LiveBytesRefused { state: live_fail(state: state, failure: LiveCaptureFailure { op_label: op_label, detail: concat("private evidence retention refused: ", detail) as NonEmptyStr }) }
+      LiveBytesRefused { state: live_fail(state: state, failure: LiveCaptureFailure { op_label: op_label, detail: concat("private evidence retention refused: ", detail) as std.types.NonEmptyStr }) }
     LiveReadBackRefused { detail } =>
-      LiveBytesRefused { state: live_fail(state: state, failure: LiveCaptureFailure { op_label: op_label, detail: concat("evidence read-back refused: ", detail) as NonEmptyStr }) }
+      LiveBytesRefused { state: live_fail(state: state, failure: LiveCaptureFailure { op_label: op_label, detail: concat("evidence read-back refused: ", detail) as std.types.NonEmptyStr }) }
   }
 }
 
-fn live_clock_step(start: LiveCaptureState, manager_body: NonEmptyStr) -> LiveCaptureState {
+fn live_clock_step(start: LiveCaptureState, manager_body: std.types.NonEmptyStr) -> LiveCaptureState {
   let state = start
   if live_halted(state: state) {
     state
@@ -416,13 +307,13 @@ fn live_clock_step(start: LiveCaptureState, manager_body: NonEmptyStr) -> LiveCa
     match live_manager_date_time(body: manager_body) {
       LiveDecodeRefused { detail } => live_record(
         state: state,
-        row: LiveCarrierRow { carrier: PriorLifeBmcClock, op_label: "reuse:http.GetManager", digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierFirmwareCannotServe { detail: detail }, note: "the Manager body carries no DateTime" } },
-        capture: CarrierGap { carrier: PriorLifeBmcClock, cause: CarrierFirmwareCannotServe { detail: detail } },
+        row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeBmcClock, op_label: "reuse:http.GetManager", digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail }, note: "the Manager body carries no DateTime" } },
+        capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeBmcClock, cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail } },
       )
       LiveDecodeTextOk { text } => live_record(
         state: state,
-        row: LiveCarrierRow { carrier: PriorLifeBmcClock, op_label: "reuse:http.GetManager", digest_hex: Absent, verdict: LiveCarrierArchived { note: "DateTime read from the door's Manager read-back, which the door committed" } },
-        capture: CarrierCaptured { carrier: PriorLifeBmcClock, payload: BmcClockPayload { date_time: text } },
+        row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeBmcClock, op_label: "reuse:http.GetManager", digest_hex: std.optional.Absent, verdict: LiveCarrierArchived { note: "DateTime read from the door's Manager read-back, which the door committed" } },
+        capture: gunbc.machine_intake.prior_life_boundary.CarrierCaptured { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeBmcClock, payload: gunbc.machine_intake.prior_life_boundary.BmcClockPayload { date_time: text } },
       )
     }
   }
@@ -430,20 +321,20 @@ fn live_clock_step(start: LiveCaptureState, manager_body: NonEmptyStr) -> LiveCa
 
 fn live_sel_step(
   start: LiveCaptureState,
-  bmc_host: NonEmptyStr,
-  managed_account: NonEmptyStr,
-  password_file: NonEmptyStr,
-  retry_bound: IpmiRetryBound,
-  cipher_suite_argv: List<String>,
-  evidence_root: FilePath,
+  bmc_host: std.types.NonEmptyStr,
+  managed_account: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  retry_bound: extdeps.bmc.ipmi.IpmiRetryBound,
+  cipher_suite_argv: std.types.List<String>,
+  evidence_root: std.types.FilePath,
 ) -> LiveCaptureState {
   let state = start
   if live_halted(state: state) {
     state
   } else {
     match live_ipmi_deadline_pair {
-      BmcPairEmpty { which: which } => live_deadline_empty_failure(state: state, op_label: live_op_sel_list, which: which)
-      BmcPairOk { left: deadline, right: kill_after } => live_sel_step_run(state: state, bmc_host: bmc_host, managed_account: managed_account, password_file: password_file, retry_bound: retry_bound, cipher_suite_argv: cipher_suite_argv, deadline: deadline, kill_after: kill_after, evidence_root: evidence_root)
+      extdeps.bmc.http.BmcPairEmpty { which: which } => live_deadline_empty_failure(state: state, op_label: live_op_sel_list, which: which)
+      extdeps.bmc.http.BmcPairOk { left: deadline, right: kill_after } => live_sel_step_run(state: state, bmc_host: bmc_host, managed_account: managed_account, password_file: password_file, retry_bound: retry_bound, cipher_suite_argv: cipher_suite_argv, deadline: deadline, kill_after: kill_after, evidence_root: evidence_root)
     }
   }
 }
@@ -451,37 +342,37 @@ fn live_sel_step(
 fn live_sel_step_run(
 
   state: LiveCaptureState,
-  bmc_host: NonEmptyStr,
-  managed_account: NonEmptyStr,
-  password_file: NonEmptyStr,
-  retry_bound: IpmiRetryBound,
-  cipher_suite_argv: List<String>,
-  evidence_root: FilePath,
+  bmc_host: std.types.NonEmptyStr,
+  managed_account: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  retry_bound: extdeps.bmc.ipmi.IpmiRetryBound,
+  cipher_suite_argv: std.types.List<String>,
+  evidence_root: std.types.FilePath,
 
-  deadline: BmcPositiveSeconds,
-  kill_after: BmcPositiveSeconds,
+  deadline: extdeps.bmc.http.BmcPositiveSeconds,
+  kill_after: extdeps.bmc.http.BmcPositiveSeconds,
 ) -> LiveCaptureState {
   if live_halted(state: state) {
     state
   } else {
-    let resp = diagnostic.ipmi.Tool.SelListAuthenticated(
+    let resp = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SelListAuthenticated(
       bmc_host: bmc_host,
       username: managed_account,
       password_file: password_file,
-      retry_bound_retries: ipmi_retry_bound_retries_word(bound: retry_bound), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: retry_bound),
+      retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: retry_bound), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: retry_bound),
       cipher_suite_argv: cipher_suite_argv,
-      deadline: bmc_positive_seconds_words(duration: deadline),
-      kill_after: bmc_positive_seconds_words(duration: kill_after),
+      deadline: extdeps.bmc.http.bmc_positive_seconds_words(duration: deadline),
+      kill_after: extdeps.bmc.http.bmc_positive_seconds_words(duration: kill_after),
     )
     match live_classify_ipmi(success: resp.success, stdout: resp.stdout, stderr: resp.transport_stderr) {
       LiveReadAuthRefused => live_stop(
         state: state,
-        stop: LiveCaptureStop { carrier: PriorLifeSelAndEventLogs, op_label: live_op_sel_list, detail: "the controller refused the managed credential" },
+        stop: LiveCaptureStop { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSelAndEventLogs, op_label: live_op_sel_list, detail: "the controller refused the managed credential" },
       )
       LiveReadNotServed { detail } => live_record(
         state: state,
-        row: LiveCarrierRow { carrier: PriorLifeSelAndEventLogs, op_label: live_op_sel_list, digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierFirmwareCannotServe { detail: detail }, note: "the SEL surface refused the read" } },
-        capture: CarrierGap { carrier: PriorLifeSelAndEventLogs, cause: CarrierFirmwareCannotServe { detail: detail } },
+        row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSelAndEventLogs, op_label: live_op_sel_list, digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail }, note: "the SEL surface refused the read" } },
+        capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSelAndEventLogs, cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail } },
       )
       LiveReadTransportFailed { detail } => live_fail(state: state, failure: LiveCaptureFailure { op_label: live_op_sel_list, detail: detail })
       LiveReadOk { body } => match live_committed_or_fail(state: state, op_label: live_op_sel_list, root: evidence_root, bytes: resp.stdout) {
@@ -489,13 +380,13 @@ fn live_sel_step_run(
         LiveBytesOk { digest_hex: digest_hex, bytes: bytes } => match live_sel_records(text: bytes) {
           LiveRecordsRefused { detail } => live_record(
             state: state,
-            row: LiveCarrierRow { carrier: PriorLifeSelAndEventLogs, op_label: live_op_sel_list, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierGap { cause: CarrierSurfaceUnmodeled {}, note: detail } },
-            capture: CarrierGap { carrier: PriorLifeSelAndEventLogs, cause: CarrierSurfaceUnmodeled {} },
+            row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSelAndEventLogs, op_label: live_op_sel_list, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: detail } },
+            capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSelAndEventLogs, cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {} },
           )
           LiveDecodeRecordsOk { records } => live_record(
             state: state,
-            row: LiveCarrierRow { carrier: PriorLifeSelAndEventLogs, op_label: live_op_sel_list, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierArchived { note: "sel elist rows read back from the store" } },
-            capture: CarrierCaptured { carrier: PriorLifeSelAndEventLogs, payload: SelPayload { records: records } },
+            row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSelAndEventLogs, op_label: live_op_sel_list, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierArchived { note: "sel elist rows read back from the store" } },
+            capture: gunbc.machine_intake.prior_life_boundary.CarrierCaptured { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSelAndEventLogs, payload: gunbc.machine_intake.prior_life_boundary.SelPayload { records: records } },
           )
         }
       }
@@ -505,20 +396,20 @@ fn live_sel_step_run(
 }
 fn live_power_step(
   start: LiveCaptureState,
-  bmc_host: NonEmptyStr,
-  managed_account: NonEmptyStr,
-  password_file: NonEmptyStr,
-  retry_bound: IpmiRetryBound,
-  cipher_suite_argv: List<String>,
-  evidence_root: FilePath,
+  bmc_host: std.types.NonEmptyStr,
+  managed_account: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  retry_bound: extdeps.bmc.ipmi.IpmiRetryBound,
+  cipher_suite_argv: std.types.List<String>,
+  evidence_root: std.types.FilePath,
 ) -> LiveCaptureState {
   let state = start
   if live_halted(state: state) {
     state
   } else {
     match live_ipmi_deadline_pair {
-      BmcPairEmpty { which: which } => live_deadline_empty_failure(state: state, op_label: live_op_chassis_status, which: which)
-      BmcPairOk { left: deadline, right: kill_after } => live_power_step_run(state: state, bmc_host: bmc_host, managed_account: managed_account, password_file: password_file, retry_bound: retry_bound, cipher_suite_argv: cipher_suite_argv, deadline: deadline, kill_after: kill_after, evidence_root: evidence_root)
+      extdeps.bmc.http.BmcPairEmpty { which: which } => live_deadline_empty_failure(state: state, op_label: live_op_chassis_status, which: which)
+      extdeps.bmc.http.BmcPairOk { left: deadline, right: kill_after } => live_power_step_run(state: state, bmc_host: bmc_host, managed_account: managed_account, password_file: password_file, retry_bound: retry_bound, cipher_suite_argv: cipher_suite_argv, deadline: deadline, kill_after: kill_after, evidence_root: evidence_root)
     }
   }
 }
@@ -526,53 +417,53 @@ fn live_power_step(
 fn live_power_step_run(
 
   state: LiveCaptureState,
-  bmc_host: NonEmptyStr,
-  managed_account: NonEmptyStr,
-  password_file: NonEmptyStr,
-  retry_bound: IpmiRetryBound,
-  cipher_suite_argv: List<String>,
-  evidence_root: FilePath,
+  bmc_host: std.types.NonEmptyStr,
+  managed_account: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  retry_bound: extdeps.bmc.ipmi.IpmiRetryBound,
+  cipher_suite_argv: std.types.List<String>,
+  evidence_root: std.types.FilePath,
 
-  deadline: BmcPositiveSeconds,
-  kill_after: BmcPositiveSeconds,
+  deadline: extdeps.bmc.http.BmcPositiveSeconds,
+  kill_after: extdeps.bmc.http.BmcPositiveSeconds,
 ) -> LiveCaptureState {
   if live_halted(state: state) {
     state
   } else {
-    let resp = diagnostic.ipmi.Tool.ChassisStatus(
+    let resp = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisStatus(
       bmc_host: bmc_host,
       username: managed_account,
       password_file: password_file,
-      retry_bound_retries: ipmi_retry_bound_retries_word(bound: retry_bound), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: retry_bound),
+      retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: retry_bound), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: retry_bound),
       cipher_suite_argv: cipher_suite_argv,
-      deadline: bmc_positive_seconds_words(duration: deadline),
-      kill_after: bmc_positive_seconds_words(duration: kill_after),
+      deadline: extdeps.bmc.http.bmc_positive_seconds_words(duration: deadline),
+      kill_after: extdeps.bmc.http.bmc_positive_seconds_words(duration: kill_after),
     )
     match live_classify_ipmi(success: resp.success, stdout: resp.stdout, stderr: resp.transport_stderr) {
       LiveReadAuthRefused => live_stop(
         state: state,
-        stop: LiveCaptureStop { carrier: PriorLifePowerState, op_label: live_op_chassis_status, detail: "the controller refused the managed credential" },
+        stop: LiveCaptureStop { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifePowerState, op_label: live_op_chassis_status, detail: "the controller refused the managed credential" },
       )
       LiveReadNotServed { detail } => live_record(
         state: state,
-        row: LiveCarrierRow { carrier: PriorLifePowerState, op_label: live_op_chassis_status, digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierFirmwareCannotServe { detail: detail }, note: "the chassis status surface refused the read" } },
-        capture: CarrierGap { carrier: PriorLifePowerState, cause: CarrierFirmwareCannotServe { detail: detail } },
+        row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifePowerState, op_label: live_op_chassis_status, digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail }, note: "the chassis status surface refused the read" } },
+        capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifePowerState, cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail } },
       )
       LiveReadTransportFailed { detail } => live_fail(state: state, failure: LiveCaptureFailure { op_label: live_op_chassis_status, detail: detail })
       LiveReadOk { body } => match live_committed_or_fail(state: state, op_label: live_op_chassis_status, root: evidence_root, bytes: resp.stdout) {
         LiveBytesRefused { state: refused } => refused
-        LiveBytesOk { digest_hex: digest_hex, bytes: bytes } => match chassis_observation(success: true, stdout: bytes) {
-          ChassisPowerRead { power_on: on } => live_record(
+        LiveBytesOk { digest_hex: digest_hex, bytes: bytes } => match extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: bytes) {
+          extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } => live_record(
             state: state,
-            row: LiveCarrierRow { carrier: PriorLifePowerState, op_label: live_op_chassis_status, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierArchived { note: "power line read back from the store" } },
-            capture: CarrierCaptured { carrier: PriorLifePowerState, payload: PowerStatePayload { power: if on { BmcPowerOn } else { BmcPowerOff } } },
+            row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifePowerState, op_label: live_op_chassis_status, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierArchived { note: "power line read back from the store" } },
+            capture: gunbc.machine_intake.prior_life_boundary.CarrierCaptured { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifePowerState, payload: gunbc.machine_intake.prior_life_boundary.PowerStatePayload { power: if on { gunbc.bmc_model.BmcPowerOn } else { gunbc.bmc_model.BmcPowerOff } } },
           )
-          ChassisStatusUndecodable { cause } => live_record(
+          extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause } => live_record(
             state: state,
-            row: LiveCarrierRow { carrier: PriorLifePowerState, op_label: live_op_chassis_status, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierGap { cause: CarrierSurfaceUnmodeled {}, note: cause } },
-            capture: CarrierGap { carrier: PriorLifePowerState, cause: CarrierSurfaceUnmodeled {} },
+            row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifePowerState, op_label: live_op_chassis_status, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: cause } },
+            capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifePowerState, cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {} },
           )
-          ChassisUnreadable => live_fail(
+          extdeps.bmc.ipmi_chassis_control.ChassisUnreadable => live_fail(
             state: state,
             failure: LiveCaptureFailure { op_label: live_op_chassis_status, detail: "a read-back the shared decoder called unreadable" },
           )
@@ -582,29 +473,29 @@ fn live_power_step_run(
   }
 
 }
-fn live_boot_step(start: LiveCaptureState, bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, evidence_root: FilePath) -> LiveCaptureState {
+fn live_boot_step(start: LiveCaptureState, bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, evidence_root: std.types.FilePath) -> LiveCaptureState {
   let state = start
   if live_halted(state: state) {
     state
   } else {
     match live_http_budget_pair {
-      BmcPairEmpty { which: w } => live_budget_empty_failure(state: state, op_label: live_op_get_system, which: w)
-      BmcPairOk { left: ct, right: mt } => live_boot_step_get(state: state, bmc_host: bmc_host, netrc_file: netrc_file, evidence_root: evidence_root, connect_time: ct, max_time: mt)
+      extdeps.bmc.http.BmcPairEmpty { which: w } => live_budget_empty_failure(state: state, op_label: live_op_get_system, which: w)
+      extdeps.bmc.http.BmcPairOk { left: ct, right: mt } => live_boot_step_get(state: state, bmc_host: bmc_host, netrc_file: netrc_file, evidence_root: evidence_root, connect_time: ct, max_time: mt)
     }
   }
 }
 
-fn live_boot_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, evidence_root: FilePath, connect_time: BmcPositiveSeconds, max_time: BmcPositiveSeconds) -> LiveCaptureState {
-    let resp = redfish.Http.GetResourceByPathWithStatus(bmc_host: bmc_host, netrc_file: netrc_file, odata_path: "/redfish/v1/Systems/system", connect_time: connect_time, max_time: max_time, write_out: curl_http_code_after_newline_write_out_format)
+fn live_boot_step_get(state: LiveCaptureState, bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, evidence_root: std.types.FilePath, connect_time: extdeps.bmc.http.BmcPositiveSeconds, max_time: extdeps.bmc.http.BmcPositiveSeconds) -> LiveCaptureState {
+    let resp = extdeps.bmc.http.redfish.Http.GetResourceByPathWithStatus(bmc_host: bmc_host, netrc_file: netrc_file, odata_path: "/redfish/v1/Systems/system", connect_time: connect_time, max_time: max_time, write_out: extdeps.tools.curl.curl_http_code_after_newline_write_out_format)
     match live_classify_http(stdout_text: resp.stdout_text, stderr: resp.transport_stderr) {
       LiveReadAuthRefused => live_stop(
         state: state,
-        stop: LiveCaptureStop { carrier: PriorLifeBootOverride, op_label: live_op_get_system, detail: "the controller refused the managed credential" },
+        stop: LiveCaptureStop { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeBootOverride, op_label: live_op_get_system, detail: "the controller refused the managed credential" },
       )
       LiveReadNotServed { detail } => live_record(
         state: state,
-        row: LiveCarrierRow { carrier: PriorLifeBootOverride, op_label: live_op_get_system, digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierFirmwareCannotServe { detail: detail }, note: "the system resource refused the read" } },
-        capture: CarrierGap { carrier: PriorLifeBootOverride, cause: CarrierFirmwareCannotServe { detail: detail } },
+        row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeBootOverride, op_label: live_op_get_system, digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail }, note: "the system resource refused the read" } },
+        capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeBootOverride, cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail } },
       )
       LiveReadTransportFailed { detail } => live_fail(state: state, failure: LiveCaptureFailure { op_label: live_op_get_system, detail: detail })
       LiveReadOk { body } => match live_committed_or_fail(state: state, op_label: live_op_get_system, root: evidence_root, bytes: body) {
@@ -612,13 +503,13 @@ fn live_boot_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netrc_file
         LiveBytesOk { digest_hex: digest_hex, bytes: bytes } => match live_boot_override_of(body: bytes) {
           LiveDecodeGap { cause, note } => live_record(
             state: state,
-            row: LiveCarrierRow { carrier: PriorLifeBootOverride, op_label: live_op_get_system, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierGap { cause: cause, note: note } },
-            capture: CarrierGap { carrier: PriorLifeBootOverride, cause: cause },
+            row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeBootOverride, op_label: live_op_get_system, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierGap { cause: cause, note: note } },
+            capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeBootOverride, cause: cause },
           )
           LiveDecodeOverrideOk { override } => live_record(
             state: state,
-            row: LiveCarrierRow { carrier: PriorLifeBootOverride, op_label: live_op_get_system, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierArchived { note: "Boot object read back from the store" } },
-            capture: CarrierCaptured { carrier: PriorLifeBootOverride, payload: BootOverridePayload { boot_override: override } },
+            row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeBootOverride, op_label: live_op_get_system, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierArchived { note: "Boot object read back from the store" } },
+            capture: gunbc.machine_intake.prior_life_boundary.CarrierCaptured { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeBootOverride, payload: gunbc.machine_intake.prior_life_boundary.BootOverridePayload { boot_override: override } },
           )
         }
       }
@@ -627,38 +518,38 @@ fn live_boot_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netrc_file
 
 fn live_log_services_step(
   start: LiveCaptureState,
-  bmc_host: NonEmptyStr,
-  netrc_file: NonEmptyStr,
-  evidence_root: FilePath,
-  log_services_path: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  netrc_file: std.types.NonEmptyStr,
+  evidence_root: std.types.FilePath,
+  log_services_path: std.types.NonEmptyStr,
 ) -> LiveCaptureState {
   let state = start
   if live_halted(state: state) {
     state
   } else {
     match live_http_budget_pair {
-      BmcPairEmpty { which: w } => live_budget_empty_failure(state: state, op_label: live_op_log_services, which: w)
-      BmcPairOk { left: ct, right: mt } => live_log_services_step_get(state: state, bmc_host: bmc_host, netrc_file: netrc_file, evidence_root: evidence_root, log_services_path: log_services_path, connect_time: ct, max_time: mt)
+      extdeps.bmc.http.BmcPairEmpty { which: w } => live_budget_empty_failure(state: state, op_label: live_op_log_services, which: w)
+      extdeps.bmc.http.BmcPairOk { left: ct, right: mt } => live_log_services_step_get(state: state, bmc_host: bmc_host, netrc_file: netrc_file, evidence_root: evidence_root, log_services_path: log_services_path, connect_time: ct, max_time: mt)
     }
   }
 }
 
-fn live_log_services_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, evidence_root: FilePath, log_services_path: NonEmptyStr, connect_time: BmcPositiveSeconds, max_time: BmcPositiveSeconds) -> LiveCaptureState {
-    let resp = redfish.Http.GetResourceByPathWithStatus(
+fn live_log_services_step_get(state: LiveCaptureState, bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, evidence_root: std.types.FilePath, log_services_path: std.types.NonEmptyStr, connect_time: extdeps.bmc.http.BmcPositiveSeconds, max_time: extdeps.bmc.http.BmcPositiveSeconds) -> LiveCaptureState {
+    let resp = extdeps.bmc.http.redfish.Http.GetResourceByPathWithStatus(
       bmc_host: bmc_host,
       netrc_file: netrc_file,
       odata_path: log_services_path,
-      connect_time: connect_time, max_time: max_time, write_out: curl_http_code_after_newline_write_out_format,
+      connect_time: connect_time, max_time: max_time, write_out: extdeps.tools.curl.curl_http_code_after_newline_write_out_format,
     )
     match live_classify_http(stdout_text: resp.stdout_text, stderr: resp.transport_stderr) {
       LiveReadAuthRefused => live_stop(
         state: state,
-        stop: LiveCaptureStop { carrier: PriorLifeRedfishLogCollections, op_label: live_op_log_services, detail: "the controller refused the managed credential" },
+        stop: LiveCaptureStop { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeRedfishLogCollections, op_label: live_op_log_services, detail: "the controller refused the managed credential" },
       )
       LiveReadNotServed { detail } => live_record(
         state: state,
-        row: LiveCarrierRow { carrier: PriorLifeRedfishLogCollections, op_label: live_op_log_services, digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierFirmwareCannotServe { detail: detail }, note: "the LogServices collection refused the read" } },
-        capture: CarrierGap { carrier: PriorLifeRedfishLogCollections, cause: CarrierFirmwareCannotServe { detail: detail } },
+        row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeRedfishLogCollections, op_label: live_op_log_services, digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail }, note: "the LogServices collection refused the read" } },
+        capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeRedfishLogCollections, cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail } },
       )
       LiveReadTransportFailed { detail } => live_fail(state: state, failure: LiveCaptureFailure { op_label: live_op_log_services, detail: detail })
       LiveReadOk { body } => match live_committed_or_fail(state: state, op_label: live_op_log_services, root: evidence_root, bytes: body) {
@@ -666,8 +557,8 @@ fn live_log_services_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, ne
         LiveBytesOk { digest_hex: digest_hex, bytes: bytes } => match live_log_service_refs(body: bytes, log_services_path: log_services_path) {
           LiveEntryRefsRefused { detail } => live_record(
             state: state,
-            row: LiveCarrierRow { carrier: PriorLifeRedfishLogCollections, op_label: live_op_log_services, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierGap { cause: CarrierSurfaceUnmodeled {}, note: detail } },
-            capture: CarrierGap { carrier: PriorLifeRedfishLogCollections, cause: CarrierSurfaceUnmodeled {} },
+            row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeRedfishLogCollections, op_label: live_op_log_services, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: detail } },
+            capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeRedfishLogCollections, cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {} },
           )
           LiveDecodeRefsOk { refs, over_bound } =>
             match live_entries_for_refs(
@@ -683,20 +574,20 @@ fn live_log_services_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, ne
                 } else if over_bound {
                   live_record(
                     state: state_after,
-                    row: LiveCarrierRow { carrier: PriorLifeRedfishLogCollections, op_label: live_op_log_services, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierGap { cause: CarrierSurfaceUnmodeled {}, note: "the collection served more log services than this reader follows" } },
-                    capture: CarrierGap { carrier: PriorLifeRedfishLogCollections, cause: CarrierSurfaceUnmodeled {} },
+                    row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeRedfishLogCollections, op_label: live_op_log_services, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: "the collection served more log services than this reader follows" } },
+                    capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeRedfishLogCollections, cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {} },
                   )
                 } else {
                   match live_collected_services(state: state_after) {
                     LiveDecodeRefsRefused { detail } => live_record(
                       state: state_after,
-                      row: LiveCarrierRow { carrier: PriorLifeRedfishLogCollections, op_label: live_op_log_services, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierGap { cause: CarrierSurfaceUnmodeled {}, note: detail } },
-                      capture: CarrierGap { carrier: PriorLifeRedfishLogCollections, cause: CarrierSurfaceUnmodeled {} },
+                      row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeRedfishLogCollections, op_label: live_op_log_services, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: detail } },
+                      capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeRedfishLogCollections, cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {} },
                     )
                     LiveDecodeServicesOk { services } => live_record(
                       state: state_after,
-                      row: LiveCarrierRow { carrier: PriorLifeRedfishLogCollections, op_label: live_op_log_services, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierArchived { note: "every served log service read back with its entries" } },
-                      capture: CarrierCaptured { carrier: PriorLifeRedfishLogCollections, payload: LogServicesPayload { services: services } },
+                      row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeRedfishLogCollections, op_label: live_op_log_services, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierArchived { note: "every served log service read back with its entries" } },
+                      capture: gunbc.machine_intake.prior_life_boundary.CarrierCaptured { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeRedfishLogCollections, payload: gunbc.machine_intake.prior_life_boundary.LogServicesPayload { services: services } },
                     )
                   }
                 }
@@ -712,25 +603,25 @@ fn live_audit_step(start: LiveCaptureState) -> LiveCaptureState {
     state
   } else {
     match state.audit {
-      Present { value: source } => live_record(
+      std.optional.Present { value: source } => live_record(
         state: state,
-        row: LiveCarrierRow { carrier: PriorLifeAuditAccountEvents, op_label: live_op_log_entries, digest_hex: Present { value: source.digest_hex }, verdict: LiveCarrierArchived { note: "Entries of the named audit log service, read back from the store" } },
-        capture: CarrierCaptured { carrier: PriorLifeAuditAccountEvents, payload: AccountEventsPayload { entries: source.entries } },
+        row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeAuditAccountEvents, op_label: live_op_log_entries, digest_hex: std.optional.Present { value: source.digest_hex }, verdict: LiveCarrierArchived { note: "Entries of the named audit log service, read back from the store" } },
+        capture: gunbc.machine_intake.prior_life_boundary.CarrierCaptured { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeAuditAccountEvents, payload: gunbc.machine_intake.prior_life_boundary.AccountEventsPayload { entries: source.entries } },
       )
-      Absent =>
+      std.optional.Absent =>
         if live_service_ids_were_read(state: state) {
           let detail = concat("the LogServices collection served no log service with Id ", state.audit_id as String)
           live_record(
             state: state,
-            row: LiveCarrierRow { carrier: PriorLifeAuditAccountEvents, op_label: live_op_log_entries, digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierFirmwareCannotServe { detail: detail as NonEmptyStr }, note: "the audit surface is not served under the named id" } },
-            capture: CarrierGap { carrier: PriorLifeAuditAccountEvents, cause: CarrierFirmwareCannotServe { detail: detail as NonEmptyStr } },
+            row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeAuditAccountEvents, op_label: live_op_log_entries, digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail as std.types.NonEmptyStr }, note: "the audit surface is not served under the named id" } },
+            capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeAuditAccountEvents, cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail as std.types.NonEmptyStr } },
           )
         } else {
           let detail = concat("the audit surface could not be reached: the LogServices collection under ", state.audit_id as String, " was not readable as a member list")
           live_record(
             state: state,
-            row: LiveCarrierRow { carrier: PriorLifeAuditAccountEvents, op_label: live_op_log_entries, digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierFirmwareCannotServe { detail: detail as NonEmptyStr }, note: "no member list was decoded, so no audit service could be located" } },
-            capture: CarrierGap { carrier: PriorLifeAuditAccountEvents, cause: CarrierFirmwareCannotServe { detail: detail as NonEmptyStr } },
+            row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeAuditAccountEvents, op_label: live_op_log_entries, digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail as std.types.NonEmptyStr }, note: "no member list was decoded, so no audit service could be located" } },
+            capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeAuditAccountEvents, cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail as std.types.NonEmptyStr } },
           )
         }
     }
@@ -739,38 +630,38 @@ fn live_audit_step(start: LiveCaptureState) -> LiveCaptureState {
 
 fn live_virtual_media_step(
   start: LiveCaptureState,
-  bmc_host: NonEmptyStr,
-  netrc_file: NonEmptyStr,
-  evidence_root: FilePath,
-  virtual_media_parent: RedfishVirtualMediaParent,
+  bmc_host: std.types.NonEmptyStr,
+  netrc_file: std.types.NonEmptyStr,
+  evidence_root: std.types.FilePath,
+  virtual_media_parent: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaParent,
 ) -> LiveCaptureState {
   let state = start
   if live_halted(state: state) {
     state
   } else {
     match live_http_budget_pair {
-      BmcPairEmpty { which: w } => live_budget_empty_failure(state: state, op_label: live_op_virtual_media, which: w)
-      BmcPairOk { left: ct, right: mt } => live_virtual_media_step_get(state: state, bmc_host: bmc_host, netrc_file: netrc_file, evidence_root: evidence_root, virtual_media_parent: virtual_media_parent, connect_time: ct, max_time: mt)
+      extdeps.bmc.http.BmcPairEmpty { which: w } => live_budget_empty_failure(state: state, op_label: live_op_virtual_media, which: w)
+      extdeps.bmc.http.BmcPairOk { left: ct, right: mt } => live_virtual_media_step_get(state: state, bmc_host: bmc_host, netrc_file: netrc_file, evidence_root: evidence_root, virtual_media_parent: virtual_media_parent, connect_time: ct, max_time: mt)
     }
   }
 }
 
-fn live_virtual_media_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, evidence_root: FilePath, virtual_media_parent: RedfishVirtualMediaParent, connect_time: BmcPositiveSeconds, max_time: BmcPositiveSeconds) -> LiveCaptureState {
-    let resp = redfish.Http.GetResourceByPathWithStatus(
+fn live_virtual_media_step_get(state: LiveCaptureState, bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, evidence_root: std.types.FilePath, virtual_media_parent: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaParent, connect_time: extdeps.bmc.http.BmcPositiveSeconds, max_time: extdeps.bmc.http.BmcPositiveSeconds) -> LiveCaptureState {
+    let resp = extdeps.bmc.http.redfish.Http.GetResourceByPathWithStatus(
       bmc_host: bmc_host,
       netrc_file: netrc_file,
-      odata_path: redfish_virtual_media_collection_path(parent: virtual_media_parent),
-      connect_time: connect_time, max_time: max_time, write_out: curl_http_code_after_newline_write_out_format,
+      odata_path: extdeps.bmc.redfish_virtual_media.redfish_virtual_media_collection_path(parent: virtual_media_parent),
+      connect_time: connect_time, max_time: max_time, write_out: extdeps.tools.curl.curl_http_code_after_newline_write_out_format,
     )
     match live_classify_http(stdout_text: resp.stdout_text, stderr: resp.transport_stderr) {
       LiveReadAuthRefused => live_stop(
         state: state,
-        stop: LiveCaptureStop { carrier: PriorLifeVirtualMediaState, op_label: live_op_virtual_media, detail: "the controller refused the managed credential" },
+        stop: LiveCaptureStop { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, op_label: live_op_virtual_media, detail: "the controller refused the managed credential" },
       )
       LiveReadNotServed { detail } => live_record(
         state: state,
-        row: LiveCarrierRow { carrier: PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierFirmwareCannotServe { detail: detail }, note: "the VirtualMedia collection refused the read" } },
-        capture: CarrierGap { carrier: PriorLifeVirtualMediaState, cause: CarrierFirmwareCannotServe { detail: detail } },
+        row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail }, note: "the VirtualMedia collection refused the read" } },
+        capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail } },
       )
       LiveReadTransportFailed { detail } => live_fail(state: state, failure: LiveCaptureFailure { op_label: live_op_virtual_media, detail: detail })
       LiveReadOk { body } => match live_committed_or_fail(state: state, op_label: live_op_virtual_media, root: evidence_root, bytes: body) {
@@ -778,8 +669,8 @@ fn live_virtual_media_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, n
         LiveBytesOk { digest_hex: digest_hex, bytes: bytes } => match live_member_media_refs(body: bytes) {
           LiveMemberMediaRefsRefused { detail } => live_record(
             state: state,
-            row: LiveCarrierRow { carrier: PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierGap { cause: CarrierSurfaceUnmodeled {}, note: detail } },
-            capture: CarrierGap { carrier: PriorLifeVirtualMediaState, cause: CarrierSurfaceUnmodeled {} },
+            row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: detail } },
+            capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {} },
           )
           LiveMemberMediaRefsOk { refs } => live_media_read_refs(
             state: state,
@@ -795,86 +686,86 @@ fn live_virtual_media_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, n
 }
 
 type LiveMemberMediaRefs
-  = LiveMemberMediaRefsOk { refs: List<NonEmptyStr> }
-  | LiveMemberMediaRefsRefused { detail: NonEmptyStr }
+  = LiveMemberMediaRefsOk { refs: std.types.List<std.types.NonEmptyStr> }
+  | LiveMemberMediaRefsRefused { detail: std.types.NonEmptyStr }
 
-fn live_member_media_refs(body: NonEmptyStr) -> LiveMemberMediaRefs {
+fn live_member_media_refs(body: std.types.NonEmptyStr) -> LiveMemberMediaRefs {
   match live_parse(body: body as String) {
-    Absent => LiveMemberMediaRefsRefused { detail: "the VirtualMedia collection body is not a JSON document" }
-    Present { value: doc } => match read_member(v: doc, key: "Members") {
-      MemberArray { elements: members } => match live_media_ref_paths(elements: members) {
-        Present { value: paths } => LiveMemberMediaRefsOk { refs: paths }
-        Absent => LiveMemberMediaRefsRefused { detail: "a VirtualMedia Members element carries no link this reader can follow" }
+    std.optional.Absent => LiveMemberMediaRefsRefused { detail: "the VirtualMedia collection body is not a JSON document" }
+    std.optional.Present { value: doc } => match gunbc.scm.json_member.read_member(v: doc, key: "Members") {
+      gunbc.scm.json_member.MemberArray { elements: members } => match live_media_ref_paths(elements: members) {
+        std.optional.Present { value: paths } => LiveMemberMediaRefsOk { refs: paths }
+        std.optional.Absent => LiveMemberMediaRefsRefused { detail: "a VirtualMedia Members element carries no link this reader can follow" }
       }
       _ => LiveMemberMediaRefsRefused { detail: "the VirtualMedia collection serves no Members array" }
     }
   }
 }
 
-fn live_media_ref_paths(elements: List<JsonValue>) -> Optional<List<NonEmptyStr>> {
-  let initial: Optional<List<NonEmptyStr>> = Present { value: [] }
+fn live_media_ref_paths(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
+  let initial: std.optional.Optional<std.types.List<std.types.NonEmptyStr>> = std.optional.Present { value: [] }
   let reversed = fold(elements, init: initial, f: (acc, e) => match acc {
-    Absent => Absent
-    Present { value: paths } => match live_media_ref_path(element: e) {
-      Present { value: path } => Present { value: Cons { head: path, tail: paths } }
-      Absent => Absent
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: paths } => match live_media_ref_path(element: e) {
+      std.optional.Present { value: path } => std.optional.Present { value: std.algebra.Cons { head: path, tail: paths } }
+      std.optional.Absent => std.optional.Absent
     }
   })
   match reversed {
-    Present { value: paths } => Present { value: list_reverse(xs: paths) }
-    Absent => Absent
+    std.optional.Present { value: paths } => std.optional.Present { value: std.algebra.list_reverse(xs: paths) }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn live_media_ref_path(element: JsonValue) -> Optional<NonEmptyStr> {
+fn live_media_ref_path(element: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.NonEmptyStr> {
   match element {
-    JsonString { value: path } => if starts_with(s: path, prefix: "/") { Present { value: path as NonEmptyStr } } else { Absent }
-    _ => match read_member(v: element, key: "@odata.id") {
-      MemberString { value: path } => if starts_with(s: path, prefix: "/") { Present { value: path } } else { Absent }
-      _ => Absent
+    extdeps.languages.json.emit.JsonString { value: path } => if starts_with(s: path, prefix: "/") { std.optional.Present { value: path as std.types.NonEmptyStr } } else { std.optional.Absent }
+    _ => match gunbc.scm.json_member.read_member(v: element, key: "@odata.id") {
+      gunbc.scm.json_member.MemberString { value: path } => if starts_with(s: path, prefix: "/") { std.optional.Present { value: path } } else { std.optional.Absent }
+      _ => std.optional.Absent
     }
   }
 }
 
 type LiveMediaFold {
   state: LiveCaptureState
-  members: List<RedfishVirtualMediaObservation>
+  members: std.types.List<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation>
 }
 
 fn live_media_read_refs(
   state: LiveCaptureState,
-  bmc_host: NonEmptyStr,
-  netrc_file: NonEmptyStr,
-  evidence_root: FilePath,
-  parent: RedfishVirtualMediaParent,
-  refs: List<NonEmptyStr>,
+  bmc_host: std.types.NonEmptyStr,
+  netrc_file: std.types.NonEmptyStr,
+  evidence_root: std.types.FilePath,
+  parent: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaParent,
+  refs: std.types.List<std.types.NonEmptyStr>,
 ) -> LiveCaptureState {
   match live_http_budget_pair {
-    BmcPairEmpty { which: w } => live_budget_empty_failure(state: state, op_label: live_op_virtual_media, which: w)
-    BmcPairOk { left: ct, right: mt } => live_media_read_refs_get(state: state, bmc_host: bmc_host, netrc_file: netrc_file, evidence_root: evidence_root, parent: parent, refs: refs, connect_time: ct, max_time: mt)
+    extdeps.bmc.http.BmcPairEmpty { which: w } => live_budget_empty_failure(state: state, op_label: live_op_virtual_media, which: w)
+    extdeps.bmc.http.BmcPairOk { left: ct, right: mt } => live_media_read_refs_get(state: state, bmc_host: bmc_host, netrc_file: netrc_file, evidence_root: evidence_root, parent: parent, refs: refs, connect_time: ct, max_time: mt)
   }
 }
 
-fn live_media_read_refs_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, evidence_root: FilePath, parent: RedfishVirtualMediaParent, refs: List<NonEmptyStr>, connect_time: BmcPositiveSeconds, max_time: BmcPositiveSeconds) -> LiveCaptureState {
+fn live_media_read_refs_get(state: LiveCaptureState, bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, evidence_root: std.types.FilePath, parent: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaParent, refs: std.types.List<std.types.NonEmptyStr>, connect_time: extdeps.bmc.http.BmcPositiveSeconds, max_time: extdeps.bmc.http.BmcPositiveSeconds) -> LiveCaptureState {
   let initial: LiveMediaFold = LiveMediaFold { state: state, members: [] }
   let pair = fold(refs, init: initial, f: (acc, path) => match acc {
     LiveMediaFold { state: acc_state, members: acc_members } =>
       if live_halted(state: acc_state) {
         LiveMediaFold { state: acc_state, members: acc_members }
       } else {
-        let resp = redfish.Http.GetResourceByPathWithStatus(bmc_host: bmc_host, netrc_file: netrc_file, odata_path: path, connect_time: connect_time, max_time: max_time, write_out: curl_http_code_after_newline_write_out_format)
+        let resp = extdeps.bmc.http.redfish.Http.GetResourceByPathWithStatus(bmc_host: bmc_host, netrc_file: netrc_file, odata_path: path, connect_time: connect_time, max_time: max_time, write_out: extdeps.tools.curl.curl_http_code_after_newline_write_out_format)
         match live_classify_http(stdout_text: resp.stdout_text, stderr: resp.transport_stderr) {
-          LiveReadAuthRefused => LiveMediaFold { state: live_stop(state: acc_state, stop: LiveCaptureStop { carrier: PriorLifeVirtualMediaState, op_label: live_op_virtual_media, detail: concat("media member ", path, " refused the managed credential") }), members: acc_members }
-          LiveReadNotServed { detail } => LiveMediaFold { state: live_record(state: acc_state, row: LiveCarrierRow { carrier: PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierFirmwareCannotServe { detail: detail }, note: concat("media member ", path, " refused the read") } }, capture: CarrierGap { carrier: PriorLifeVirtualMediaState, cause: CarrierFirmwareCannotServe { detail: detail } }), members: acc_members }
+          LiveReadAuthRefused => LiveMediaFold { state: live_stop(state: acc_state, stop: LiveCaptureStop { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, op_label: live_op_virtual_media, detail: concat("media member ", path, " refused the managed credential") }), members: acc_members }
+          LiveReadNotServed { detail } => LiveMediaFold { state: live_record(state: acc_state, row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail }, note: concat("media member ", path, " refused the read") } }, capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail } }), members: acc_members }
           LiveReadTransportFailed { detail } => LiveMediaFold { state: live_fail(state: acc_state, failure: LiveCaptureFailure { op_label: live_op_virtual_media, detail: concat("media member ", path, ": ", detail) }), members: acc_members }
           LiveReadOk { body } => match live_committed_or_fail(state: acc_state, op_label: live_op_virtual_media, root: evidence_root, bytes: body) {
             LiveBytesRefused { state: refused } => LiveMediaFold { state: refused, members: acc_members }
             LiveBytesOk { digest_hex: _, bytes } => match live_parse(body: bytes) {
-              Absent => LiveMediaFold { state: live_record(state: acc_state, row: LiveCarrierRow { carrier: PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierSurfaceUnmodeled {}, note: "a Media member is not a JSON document" } }, capture: CarrierGap { carrier: PriorLifeVirtualMediaState, cause: CarrierSurfaceUnmodeled {} }), members: acc_members }
-              Present { value: v } => match live_vm_media(v: v, parent: parent) {
-                LiveMediaMemberAccepted { observation } => LiveMediaFold { state: acc_state, members: Cons { head: observation, tail: acc_members } }
-                LiveMediaMemberRefsRefused { detail } => LiveMediaFold { state: live_record(state: acc_state, row: LiveCarrierRow { carrier: PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierSurfaceUnmodeled {}, note: detail } }, capture: CarrierGap { carrier: PriorLifeVirtualMediaState, cause: CarrierSurfaceUnmodeled {} }), members: acc_members }
-                LiveMediaMemberRefused { detail } => LiveMediaFold { state: live_record(state: acc_state, row: LiveCarrierRow { carrier: PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierSurfaceUnmodeled {}, note: detail } }, capture: CarrierGap { carrier: PriorLifeVirtualMediaState, cause: CarrierSurfaceUnmodeled {} }), members: acc_members }
+              std.optional.Absent => LiveMediaFold { state: live_record(state: acc_state, row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: "a Media member is not a JSON document" } }, capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {} }), members: acc_members }
+              std.optional.Present { value: v } => match live_vm_media(v: v, parent: parent) {
+                LiveMediaMemberAccepted { observation } => LiveMediaFold { state: acc_state, members: std.algebra.Cons { head: observation, tail: acc_members } }
+                LiveMediaMemberRefsRefused { detail } => LiveMediaFold { state: live_record(state: acc_state, row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: detail } }, capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {} }), members: acc_members }
+                LiveMediaMemberRefused { detail } => LiveMediaFold { state: live_record(state: acc_state, row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: detail } }, capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {} }), members: acc_members }
               }
             }
           }
@@ -885,11 +776,11 @@ fn live_media_read_refs_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netr
     LiveMediaFold { state: final_state, members: members } =>
       if live_halted(state: final_state) {
         final_state
-      } else if length(xs: members) == length(xs: refs) {
+      } else if std.algebra.length(xs: members) == std.algebra.length(xs: refs) {
         live_record(
           state: final_state,
-          row: LiveCarrierRow { carrier: PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: Absent, verdict: LiveCarrierArchived { note: "every served Media member decoded from its own read-back bytes" } },
-          capture: CarrierCaptured { carrier: PriorLifeVirtualMediaState, payload: VirtualMediaPayload { members: list_reverse(xs: members) } },
+          row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, op_label: live_op_virtual_media, digest_hex: std.optional.Absent, verdict: LiveCarrierArchived { note: "every served Media member decoded from its own read-back bytes" } },
+          capture: gunbc.machine_intake.prior_life_boundary.CarrierCaptured { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeVirtualMediaState, payload: gunbc.machine_intake.prior_life_boundary.VirtualMediaPayload { members: std.algebra.list_reverse(xs: members) } },
         )
       } else {
         final_state
@@ -898,13 +789,13 @@ fn live_media_read_refs_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netr
 }
 
 type LiveMediaMember
-  = LiveMediaMemberAccepted { observation: RedfishVirtualMediaObservation }
-  | LiveMediaMemberRefsRefused { detail: NonEmptyStr }
-  | LiveMediaMemberRefused { detail: NonEmptyStr }
+  = LiveMediaMemberAccepted { observation: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation }
+  | LiveMediaMemberRefsRefused { detail: std.types.NonEmptyStr }
+  | LiveMediaMemberRefused { detail: std.types.NonEmptyStr }
 
-fn live_vm_media(v: JsonValue, parent: RedfishVirtualMediaParent) -> LiveMediaMember {
-  match read_string_member(v: v, key: "Id") {
-    MemberString { value: id } =>
+fn live_vm_media(v: extdeps.languages.json.emit.JsonValue, parent: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaParent) -> LiveMediaMember {
+  match gunbc.scm.json_member.read_string_member(v: v, key: "Id") {
+    gunbc.scm.json_member.MemberString { value: id } =>
       if id == "" {
         LiveMediaMemberRefused { detail: "a Media member carries an empty Id" }
       } else {
@@ -912,14 +803,14 @@ fn live_vm_media(v: JsonValue, parent: RedfishVirtualMediaParent) -> LiveMediaMe
           LiveInsertedRefused { detail } => LiveMediaMemberRefused { detail: detail }
           LiveInsertedOk { inserted } => match live_vm_connected_via(v: v) {
             LiveViaRefused { detail } => LiveMediaMemberRefused { detail: detail }
-            LiveViaOk { via } => match read_member(v: v, key: "MediaType") {
-              MemberArray { elements: media } => match live_media_types(elements: media) {
+            LiveViaOk { via } => match gunbc.scm.json_member.read_member(v: v, key: "MediaType") {
+              gunbc.scm.json_member.MemberArray { elements: media } => match live_media_types(elements: media) {
                 LiveMediaRefused { detail } => LiveMediaMemberRefused { detail: detail }
                 LiveDecodeMediaOk { types } => match live_vm_image(v: v) {
                   LiveImageRefused { detail } => LiveMediaMemberRefused { detail: detail }
                   LiveImageOk { image } => LiveMediaMemberAccepted {
-                    observation: RedfishVirtualMediaObservation {
-                      locator: RedfishVirtualMediaLocator { parent: parent, media_id: id as NonEmptyStr },
+                    observation: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation {
+                      locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: parent, media_id: id as std.types.NonEmptyStr },
                       media_types: types,
                       connected_via: via,
                       inserted: inserted,
@@ -939,33 +830,33 @@ fn live_vm_media(v: JsonValue, parent: RedfishVirtualMediaParent) -> LiveMediaMe
 
 fn live_sensors_step(
   start: LiveCaptureState,
-  bmc_host: NonEmptyStr,
-  netrc_file: NonEmptyStr,
-  evidence_root: FilePath,
-  chassis_id: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  netrc_file: std.types.NonEmptyStr,
+  evidence_root: std.types.FilePath,
+  chassis_id: std.types.NonEmptyStr,
 ) -> LiveCaptureState {
   let state = start
   if live_halted(state: state) {
     state
   } else {
     match live_http_budget_pair {
-      BmcPairEmpty { which: w } => live_budget_empty_failure(state: state, op_label: live_op_sensors, which: w)
-      BmcPairOk { left: ct, right: mt } => live_sensors_step_get(state: state, bmc_host: bmc_host, netrc_file: netrc_file, evidence_root: evidence_root, chassis_id: chassis_id, connect_time: ct, max_time: mt)
+      extdeps.bmc.http.BmcPairEmpty { which: w } => live_budget_empty_failure(state: state, op_label: live_op_sensors, which: w)
+      extdeps.bmc.http.BmcPairOk { left: ct, right: mt } => live_sensors_step_get(state: state, bmc_host: bmc_host, netrc_file: netrc_file, evidence_root: evidence_root, chassis_id: chassis_id, connect_time: ct, max_time: mt)
     }
   }
 }
 
-fn live_sensors_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, evidence_root: FilePath, chassis_id: NonEmptyStr, connect_time: BmcPositiveSeconds, max_time: BmcPositiveSeconds) -> LiveCaptureState {
-    let resp = redfish.Http.GetResourceByPathWithStatus(bmc_host: bmc_host, netrc_file: netrc_file, odata_path: concat("/redfish/v1/Chassis/", chassis_id, "/Sensors"), connect_time: connect_time, max_time: max_time, write_out: curl_http_code_after_newline_write_out_format)
+fn live_sensors_step_get(state: LiveCaptureState, bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, evidence_root: std.types.FilePath, chassis_id: std.types.NonEmptyStr, connect_time: extdeps.bmc.http.BmcPositiveSeconds, max_time: extdeps.bmc.http.BmcPositiveSeconds) -> LiveCaptureState {
+    let resp = extdeps.bmc.http.redfish.Http.GetResourceByPathWithStatus(bmc_host: bmc_host, netrc_file: netrc_file, odata_path: concat("/redfish/v1/Chassis/", chassis_id, "/Sensors"), connect_time: connect_time, max_time: max_time, write_out: extdeps.tools.curl.curl_http_code_after_newline_write_out_format)
     match live_classify_http(stdout_text: resp.stdout_text, stderr: resp.transport_stderr) {
       LiveReadAuthRefused => live_stop(
         state: state,
-        stop: LiveCaptureStop { carrier: PriorLifeSensorSnapshot, op_label: live_op_sensors, detail: "the controller refused the managed credential" },
+        stop: LiveCaptureStop { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSensorSnapshot, op_label: live_op_sensors, detail: "the controller refused the managed credential" },
       )
       LiveReadNotServed { detail } => live_record(
         state: state,
-        row: LiveCarrierRow { carrier: PriorLifeSensorSnapshot, op_label: live_op_sensors, digest_hex: Absent, verdict: LiveCarrierGap { cause: CarrierFirmwareCannotServe { detail: detail }, note: "the Sensors collection refused the read" } },
-        capture: CarrierGap { carrier: PriorLifeSensorSnapshot, cause: CarrierFirmwareCannotServe { detail: detail } },
+        row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSensorSnapshot, op_label: live_op_sensors, digest_hex: std.optional.Absent, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail }, note: "the Sensors collection refused the read" } },
+        capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSensorSnapshot, cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: detail } },
       )
       LiveReadTransportFailed { detail } => live_fail(state: state, failure: LiveCaptureFailure { op_label: live_op_sensors, detail: detail })
       LiveReadOk { body } => match live_committed_or_fail(state: state, op_label: live_op_sensors, root: evidence_root, bytes: body) {
@@ -973,13 +864,13 @@ fn live_sensors_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netrc_f
         LiveBytesOk { digest_hex: digest_hex, bytes: bytes } => match live_sensor_points(body: bytes) {
           LivePointsRefused { detail } => live_record(
             state: state,
-            row: LiveCarrierRow { carrier: PriorLifeSensorSnapshot, op_label: live_op_sensors, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierGap { cause: CarrierSurfaceUnmodeled {}, note: detail } },
-            capture: CarrierGap { carrier: PriorLifeSensorSnapshot, cause: CarrierSurfaceUnmodeled {} },
+            row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSensorSnapshot, op_label: live_op_sensors, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: detail } },
+            capture: gunbc.machine_intake.prior_life_boundary.CarrierGap { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSensorSnapshot, cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {} },
           )
           LiveDecodePointsOk { points } => live_record(
             state: state,
-            row: LiveCarrierRow { carrier: PriorLifeSensorSnapshot, op_label: live_op_sensors, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierArchived { note: "every served sensor member decoded" } },
-            capture: CarrierCaptured { carrier: PriorLifeSensorSnapshot, payload: SensorSnapshotPayload { points: points } },
+            row: LiveCarrierRow { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSensorSnapshot, op_label: live_op_sensors, digest_hex: std.optional.Present { value: digest_hex }, verdict: LiveCarrierArchived { note: "every served sensor member decoded" } },
+            capture: gunbc.machine_intake.prior_life_boundary.CarrierCaptured { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeSensorSnapshot, payload: gunbc.machine_intake.prior_life_boundary.SensorSnapshotPayload { points: points } },
           )
         }
       }
@@ -987,50 +878,50 @@ fn live_sensors_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netrc_f
 }
 
 type LiveLogServiceRef {
-  id: NonEmptyStr,
-  entries_path: NonEmptyStr,
+  id: std.types.NonEmptyStr,
+  entries_path: std.types.NonEmptyStr,
 }
 
 type LiveServicesCollected
-  = LiveDecodeServicesOk { services: List<RedfishLogService> }
-  | LiveDecodeRefsRefused { detail: NonEmptyStr }
+  = LiveDecodeServicesOk { services: std.types.List<extdeps.bmc.redfish_telemetry.RedfishLogService> }
+  | LiveDecodeRefsRefused { detail: std.types.NonEmptyStr }
 
 fn live_entries_for_refs(
   state: LiveCaptureState,
-  bmc_host: NonEmptyStr,
-  netrc_file: NonEmptyStr,
-  evidence_root: FilePath,
-  refs: List<LiveLogServiceRef>,
+  bmc_host: std.types.NonEmptyStr,
+  netrc_file: std.types.NonEmptyStr,
+  evidence_root: std.types.FilePath,
+  refs: std.types.List<LiveLogServiceRef>,
 ) -> LiveCaptureState {
   match live_http_budget_pair {
-    BmcPairEmpty { which: w } => live_budget_empty_failure(state: state, op_label: live_op_log_entries, which: w)
-    BmcPairOk { left: ct, right: mt } => live_entries_for_refs_get(state: state, bmc_host: bmc_host, netrc_file: netrc_file, evidence_root: evidence_root, refs: refs, connect_time: ct, max_time: mt)
+    extdeps.bmc.http.BmcPairEmpty { which: w } => live_budget_empty_failure(state: state, op_label: live_op_log_entries, which: w)
+    extdeps.bmc.http.BmcPairOk { left: ct, right: mt } => live_entries_for_refs_get(state: state, bmc_host: bmc_host, netrc_file: netrc_file, evidence_root: evidence_root, refs: refs, connect_time: ct, max_time: mt)
   }
 }
 
-fn live_entries_for_refs_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, evidence_root: FilePath, refs: List<LiveLogServiceRef>, connect_time: BmcPositiveSeconds, max_time: BmcPositiveSeconds) -> LiveCaptureState {
+fn live_entries_for_refs_get(state: LiveCaptureState, bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, evidence_root: std.types.FilePath, refs: std.types.List<LiveLogServiceRef>, connect_time: extdeps.bmc.http.BmcPositiveSeconds, max_time: extdeps.bmc.http.BmcPositiveSeconds) -> LiveCaptureState {
   fold(refs, init: state, f: (acc, r) =>
     if live_halted(state: acc) {
       acc
     } else {
-      let resp = redfish.Http.GetResourceByPathWithStatus(
+      let resp = extdeps.bmc.http.redfish.Http.GetResourceByPathWithStatus(
         bmc_host: bmc_host,
         netrc_file: netrc_file,
         odata_path: r.entries_path,
-        connect_time: connect_time, max_time: max_time, write_out: curl_http_code_after_newline_write_out_format,
+        connect_time: connect_time, max_time: max_time, write_out: extdeps.tools.curl.curl_http_code_after_newline_write_out_format,
       )
       match live_classify_http(stdout_text: resp.stdout_text, stderr: resp.transport_stderr) {
         LiveReadAuthRefused => live_stop(
           state: acc,
-          stop: LiveCaptureStop { carrier: PriorLifeRedfishLogCollections, op_label: live_op_log_entries, detail: "the controller refused the managed credential mid-collection" },
+          stop: LiveCaptureStop { carrier: gunbc.machine_intake.prior_life_boundary.PriorLifeRedfishLogCollections, op_label: live_op_log_entries, detail: "the controller refused the managed credential mid-collection" },
         )
         LiveReadNotServed { detail } => live_attach_service(state: acc, entry: LiveServiceUnserved { id: r.id, cause: detail })
         LiveReadTransportFailed { detail } => live_fail(state: acc, failure: LiveCaptureFailure { op_label: live_op_log_entries, detail: detail })
         LiveReadOk { body } => match live_committed_or_fail(state: acc, op_label: live_op_log_entries, root: evidence_root, bytes: body) {
           LiveBytesRefused { state: refused } => refused
-          LiveBytesOk { digest_hex: digest_hex, bytes: bytes } => match redfish_log_entries(body: bytes) {
-            ObservationRefused { cause } => live_attach_service(state: acc, entry: LiveServiceUnserved { id: r.id, cause: cause as NonEmptyStr })
-            ObservationEstablished { observed: entries } => live_attach_service(state: acc, entry: LiveServiceServed { id: r.id, digest_hex: digest_hex, entries: entries })
+          LiveBytesOk { digest_hex: digest_hex, bytes: bytes } => match extdeps.bmc.redfish_telemetry.redfish_log_entries(body: bytes) {
+            std.goal_assessment.ObservationRefused { cause } => live_attach_service(state: acc, entry: LiveServiceUnserved { id: r.id, cause: cause as std.types.NonEmptyStr })
+            std.goal_assessment.ObservationEstablished { observed: entries } => live_attach_service(state: acc, entry: LiveServiceServed { id: r.id, digest_hex: digest_hex, entries: entries })
           }
         }
       }
@@ -1039,7 +930,7 @@ fn live_entries_for_refs_get(state: LiveCaptureState, bmc_host: NonEmptyStr, net
 }
 
 fn live_attach_service(state: LiveCaptureState, entry: LiveServiceEntry) -> LiveCaptureState {
-  let next_services = Cons { head: entry, tail: state.services }
+  let next_services = std.algebra.Cons { head: entry, tail: state.services }
   match entry {
     LiveServiceServed { id: id, digest_hex: digest_hex, entries: entries } =>
       if id == state.audit_id {
@@ -1047,7 +938,7 @@ fn live_attach_service(state: LiveCaptureState, entry: LiveServiceEntry) -> Live
           rows: state.rows,
           captures: state.captures,
           phase: state.phase,
-          audit: Present { value: LiveAuditSource { digest_hex: digest_hex, entries: entries } },
+          audit: std.optional.Present { value: LiveAuditSource { digest_hex: digest_hex, entries: entries } },
           services: next_services,
           audit_id: state.audit_id,
         }
@@ -1084,136 +975,136 @@ fn live_service_is_unserved(entry: LiveServiceEntry) -> Bool {
   }
 }
 
-fn live_ordered_services(state: LiveCaptureState) -> List<LiveServiceEntry> {
-  list_reverse(xs: state.services)
+fn live_ordered_services(state: LiveCaptureState) -> std.types.List<LiveServiceEntry> {
+  std.algebra.list_reverse(xs: state.services)
 }
 
-fn live_service_rows(services: List<LiveServiceEntry>) -> List<RedfishLogService> {
+fn live_service_rows(services: std.types.List<LiveServiceEntry>) -> std.types.List<extdeps.bmc.redfish_telemetry.RedfishLogService> {
   let reversed = fold(services, init: [], f: (acc, entry) => match entry {
-    LiveServiceServed { id: id, digest_hex: _, entries: entries } => Cons { head: RedfishLogService { id: id, entries: entries }, tail: acc }
+    LiveServiceServed { id: id, digest_hex: _, entries: entries } => std.algebra.Cons { head: extdeps.bmc.redfish_telemetry.RedfishLogService { id: id, entries: entries }, tail: acc }
     LiveServiceUnserved { id: _, cause: _ } => acc
   })
-  list_reverse(xs: reversed)
+  std.algebra.list_reverse(xs: reversed)
 }
 
 fn live_collected_services(state: LiveCaptureState) -> LiveServicesCollected {
   let ordered = live_ordered_services(state: state)
   match first(filter(xs: ordered, predicate: fn(e) { live_service_is_unserved(e) })) {
-    Present { value: entry } =>
+    std.optional.Present { value: entry } =>
       match entry {
-        LiveServiceUnserved { id: id, cause: _ } => LiveDecodeRefsRefused { detail: concat("log service ", id as String, " did not serve entries this reader could decode") as NonEmptyStr }
-        LiveServiceServed { id: _, digest_hex: _, entries: _ } => LiveDecodeRefsRefused { detail: "an unserved service matched the served shape" as NonEmptyStr }
+        LiveServiceUnserved { id: id, cause: _ } => LiveDecodeRefsRefused { detail: concat("log service ", id as String, " did not serve entries this reader could decode") as std.types.NonEmptyStr }
+        LiveServiceServed { id: _, digest_hex: _, entries: _ } => LiveDecodeRefsRefused { detail: "an unserved service matched the served shape" as std.types.NonEmptyStr }
       }
-    Absent => LiveDecodeServicesOk {
+    std.optional.Absent => LiveDecodeServicesOk {
       services: live_service_rows(services: ordered)
     }
   }
 }
 
 type LiveDecodeOutcome
-  = LiveDecodeTextOk { text: NonEmptyStr }
-  | LiveDecodeRefused { detail: NonEmptyStr }
+  = LiveDecodeTextOk { text: std.types.NonEmptyStr }
+  | LiveDecodeRefused { detail: std.types.NonEmptyStr }
 
 type LiveRecordsOutcome
-  = LiveDecodeRecordsOk { records: List<BmcSelRecord> }
-  | LiveRecordsRefused { detail: NonEmptyStr }
+  = LiveDecodeRecordsOk { records: std.types.List<gunbc.bmc_model.BmcSelRecord> }
+  | LiveRecordsRefused { detail: std.types.NonEmptyStr }
 
 type LiveOverrideOutcome
-  = LiveDecodeOverrideOk { override: BmcBootOverride }
-  | LiveDecodeGap { cause: CarrierGapCause, note: NonEmptyStr }
+  = LiveDecodeOverrideOk { override: gunbc.bmc_model.BmcBootOverride }
+  | LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierGapCause, note: std.types.NonEmptyStr }
 
 type LiveRefsOutcome
-  = LiveDecodeRefsOk { refs: List<LiveLogServiceRef>, over_bound: Bool }
-  | LiveEntryRefsRefused { detail: NonEmptyStr }
+  = LiveDecodeRefsOk { refs: std.types.List<LiveLogServiceRef>, over_bound: Bool }
+  | LiveEntryRefsRefused { detail: std.types.NonEmptyStr }
 
 type LivePointsOutcome
-  = LiveDecodePointsOk { points: List<RedfishTelemetryPoint> }
-  | LivePointsRefused { detail: NonEmptyStr }
+  = LiveDecodePointsOk { points: std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint> }
+  | LivePointsRefused { detail: std.types.NonEmptyStr }
 
-fn live_parse(body: String) -> Optional<JsonValue> {
-  match parse_json_document(s: body) {
-    JsonDocumentParsed { value: v } => Present { value: v }
-    JsonDocumentUnreadable { gap: _ } => Absent
+fn live_parse(body: String) -> std.optional.Optional<extdeps.languages.json.emit.JsonValue> {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => std.optional.Present { value: v }
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => std.optional.Absent
   }
 }
 
-fn live_manager_date_time(body: NonEmptyStr) -> LiveDecodeOutcome {
+fn live_manager_date_time(body: std.types.NonEmptyStr) -> LiveDecodeOutcome {
   match live_parse(body: body as String) {
-    Absent => LiveDecodeRefused { detail: "the Manager body is not a JSON document" }
-    Present { value: doc } => match read_string_member(v: doc, key: "DateTime") {
-      MemberString { value: s } => if s == "" {
+    std.optional.Absent => LiveDecodeRefused { detail: "the Manager body is not a JSON document" }
+    std.optional.Present { value: doc } => match gunbc.scm.json_member.read_string_member(v: doc, key: "DateTime") {
+      gunbc.scm.json_member.MemberString { value: s } => if s == "" {
         LiveDecodeRefused { detail: "DateTime is empty" }
       } else {
-        LiveDecodeTextOk { text: s as NonEmptyStr }
+        LiveDecodeTextOk { text: s as std.types.NonEmptyStr }
       }
-      MemberFailed { cause: _ } => LiveDecodeRefused { detail: "no string DateTime member" }
-      MemberArray { elements: _ } => LiveDecodeRefused { detail: "DateTime is not a string" }
-      MemberObject { value: _ } => LiveDecodeRefused { detail: "DateTime is not a string" }
+      gunbc.scm.json_member.MemberFailed { cause: _ } => LiveDecodeRefused { detail: "no string DateTime member" }
+      gunbc.scm.json_member.MemberArray { elements: _ } => LiveDecodeRefused { detail: "DateTime is not a string" }
+      gunbc.scm.json_member.MemberObject { value: _ } => LiveDecodeRefused { detail: "DateTime is not a string" }
     }
   }
 }
 
 fn live_sel_records(text: String) -> LiveRecordsOutcome {
-  match ipmitool_sel_elist_rows(stdout: text) {
-    Present { value: rows } => LiveDecodeRecordsOk { records: map(xs: rows, f: r => BmcSelRecord { id_hex: r.record_id_hex as String, date: r.date, time: r.time, sensor: r.sensor, event: r.event, state: r.state }) }
-    Absent => LiveRecordsRefused { detail: "a sel elist line this reader cannot parse" }
+  match extdeps.bmc.ipmitool_print_read.ipmitool_sel_elist_rows(stdout: text) {
+    std.optional.Present { value: rows } => LiveDecodeRecordsOk { records: map(xs: rows, f: r => gunbc.bmc_model.BmcSelRecord { id_hex: r.record_id_hex as String, date: r.date, time: r.time, sensor: r.sensor, event: r.event, state: r.state }) }
+    std.optional.Absent => LiveRecordsRefused { detail: "a sel elist line this reader cannot parse" }
   }
 }
 
-fn live_boot_override_of(body: NonEmptyStr) -> LiveOverrideOutcome {
+fn live_boot_override_of(body: std.types.NonEmptyStr) -> LiveOverrideOutcome {
   match live_parse(body: body as String) {
-    Absent => LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: "the system body is not a JSON document" }
-    Present { value: doc } => match read_member(v: doc, key: "Boot") {
-      MemberObject { value: boot } =>
-        match read_string_member(v: boot, key: "BootSourceOverrideEnabled") {
-          MemberString { value: enabled } =>
+    std.optional.Absent => LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: "the system body is not a JSON document" }
+    std.optional.Present { value: doc } => match gunbc.scm.json_member.read_member(v: doc, key: "Boot") {
+      gunbc.scm.json_member.MemberObject { value: boot } =>
+        match gunbc.scm.json_member.read_string_member(v: boot, key: "BootSourceOverrideEnabled") {
+          gunbc.scm.json_member.MemberString { value: enabled } =>
             if enabled == "Disabled" {
-              LiveDecodeOverrideOk { override: BootOverrideNone }
+              LiveDecodeOverrideOk { override: gunbc.bmc_model.BootOverrideNone }
             } else {
-              match read_string_member(v: boot, key: "BootSourceOverrideTarget") {
-                MemberString { value: target } =>
+              match gunbc.scm.json_member.read_string_member(v: boot, key: "BootSourceOverrideTarget") {
+                gunbc.scm.json_member.MemberString { value: target } =>
                   if enabled == "Continuous" {
-                    LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: concat("BootSourceOverrideEnabled is Continuous with target ", target) }
+                    LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: concat("BootSourceOverrideEnabled is Continuous with target ", target) }
                   } else if enabled != "Once" {
-                    LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: concat("BootSourceOverrideEnabled value ", enabled, " this reader cannot name") }
+                    LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: concat("BootSourceOverrideEnabled value ", enabled, " this reader cannot name") }
                   } else if target == "Pxe" {
-                    LiveDecodeOverrideOk { override: BootOverridePxeNextBoot }
+                    LiveDecodeOverrideOk { override: gunbc.bmc_model.BootOverridePxeNextBoot }
                   } else if target == "Cd" || target == "Cdrom" {
-                    LiveDecodeOverrideOk { override: BootOverrideCdromEfiNextBoot }
+                    LiveDecodeOverrideOk { override: gunbc.bmc_model.BootOverrideCdromEfiNextBoot }
                   } else {
-                    LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: concat("BootSourceOverrideTarget ", target, " names no arm of BmcBootOverride") }
+                    LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: concat("BootSourceOverrideTarget ", target, " names no arm of BmcBootOverride") }
                   }
-                MemberFailed { cause: _ } => LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: "no string BootSourceOverrideTarget member beside an armed Enabled" }
-                MemberArray { elements: _ } => LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: "BootSourceOverrideTarget is not a string" }
-                MemberObject { value: _ } => LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: "BootSourceOverrideTarget is not a string" }
+                gunbc.scm.json_member.MemberFailed { cause: _ } => LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: "no string BootSourceOverrideTarget member beside an armed Enabled" }
+                gunbc.scm.json_member.MemberArray { elements: _ } => LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: "BootSourceOverrideTarget is not a string" }
+                gunbc.scm.json_member.MemberObject { value: _ } => LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: "BootSourceOverrideTarget is not a string" }
               }
             }
-          MemberFailed { cause: _ } => LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: "no string BootSourceOverrideEnabled member" }
-          MemberArray { elements: _ } => LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: "BootSourceOverrideEnabled is not a string" }
-          MemberObject { value: _ } => LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: "BootSourceOverrideEnabled is not a string" }
+          gunbc.scm.json_member.MemberFailed { cause: _ } => LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: "no string BootSourceOverrideEnabled member" }
+          gunbc.scm.json_member.MemberArray { elements: _ } => LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: "BootSourceOverrideEnabled is not a string" }
+          gunbc.scm.json_member.MemberObject { value: _ } => LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: "BootSourceOverrideEnabled is not a string" }
         }
-      MemberFailed { cause: _ } =>
-        LiveDecodeGap { cause: CarrierFirmwareCannotServe { detail: "the system resource serves no Boot object" }, note: "no Boot member" }
-      MemberString { value: _ } => LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: "Boot is not an object" }
-      MemberArray { elements: _ } => LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: "Boot is not an object" }
+      gunbc.scm.json_member.MemberFailed { cause: _ } =>
+        LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: "the system resource serves no Boot object" }, note: "no Boot member" }
+      gunbc.scm.json_member.MemberString { value: _ } => LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: "Boot is not an object" }
+      gunbc.scm.json_member.MemberArray { elements: _ } => LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: "Boot is not an object" }
     }
   }
 }
 
-fn live_log_service_refs(body: NonEmptyStr, log_services_path: NonEmptyStr) -> LiveRefsOutcome {
+fn live_log_service_refs(body: std.types.NonEmptyStr, log_services_path: std.types.NonEmptyStr) -> LiveRefsOutcome {
   match live_parse(body: body as String) {
-    Absent => LiveEntryRefsRefused { detail: "the LogServices body is not a JSON document" }
-    Present { value: doc } => match read_member(v: doc, key: "Members") {
-      MemberArray { elements: members } =>
-        if length(xs: members) > live_log_services_read_bound {
-          match live_refs_of_elements(elements: take_prefix(xs: members, n: live_log_services_read_bound), log_services_path: log_services_path) {
-            Present { value: refs } => LiveDecodeRefsOk { refs: refs, over_bound: true }
-            Absent => LiveEntryRefsRefused { detail: "a Members element carries no string Id" }
+    std.optional.Absent => LiveEntryRefsRefused { detail: "the LogServices body is not a JSON document" }
+    std.optional.Present { value: doc } => match gunbc.scm.json_member.read_member(v: doc, key: "Members") {
+      gunbc.scm.json_member.MemberArray { elements: members } =>
+        if std.algebra.length(xs: members) > live_log_services_read_bound {
+          match live_refs_of_elements(elements: std.algebra.take_prefix(xs: members, n: live_log_services_read_bound), log_services_path: log_services_path) {
+            std.optional.Present { value: refs } => LiveDecodeRefsOk { refs: refs, over_bound: true }
+            std.optional.Absent => LiveEntryRefsRefused { detail: "a Members element carries no string Id" }
           }
         } else {
           match live_refs_of_elements(elements: members, log_services_path: log_services_path) {
-            Present { value: refs } => LiveDecodeRefsOk { refs: refs, over_bound: false }
-            Absent => LiveEntryRefsRefused { detail: "a Members element carries no string Id" }
+            std.optional.Present { value: refs } => LiveDecodeRefsOk { refs: refs, over_bound: false }
+            std.optional.Absent => LiveEntryRefsRefused { detail: "a Members element carries no string Id" }
           }
         }
       _ => LiveEntryRefsRefused { detail: "the LogServices collection serves no Members array" }
@@ -1221,160 +1112,160 @@ fn live_log_service_refs(body: NonEmptyStr, log_services_path: NonEmptyStr) -> L
   }
 }
 
-fn live_refs_of_elements(elements: List<JsonValue>, log_services_path: NonEmptyStr) -> Optional<List<LiveLogServiceRef>> {
-  let initial: Optional<List<LiveLogServiceRef>> = Present { value: [] }
+fn live_refs_of_elements(elements: std.types.List<extdeps.languages.json.emit.JsonValue>, log_services_path: std.types.NonEmptyStr) -> std.optional.Optional<std.types.List<LiveLogServiceRef>> {
+  let initial: std.optional.Optional<std.types.List<LiveLogServiceRef>> = std.optional.Present { value: [] }
   fold(elements, init: initial, f: (acc, e) => match acc {
-    Absent => Absent
-    Present { value: t } => match live_ref_of_element(element: e, log_services_path: log_services_path) {
-      Present { value: r } => Present { value: concat(t, [r]) }
-      Absent => Absent
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: t } => match live_ref_of_element(element: e, log_services_path: log_services_path) {
+      std.optional.Present { value: r } => std.optional.Present { value: concat(t, [r]) }
+      std.optional.Absent => std.optional.Absent
     }
   })
 }
 
-fn live_ref_of_element(element: JsonValue, log_services_path: NonEmptyStr) -> Optional<LiveLogServiceRef> {
-  match read_string_member(v: element, key: "Id") {
-    MemberString { value: id } =>
+fn live_ref_of_element(element: extdeps.languages.json.emit.JsonValue, log_services_path: std.types.NonEmptyStr) -> std.optional.Optional<LiveLogServiceRef> {
+  match gunbc.scm.json_member.read_string_member(v: element, key: "Id") {
+    gunbc.scm.json_member.MemberString { value: id } =>
       if id == "" {
-        Absent
+        std.optional.Absent
       } else {
-        let entries_path = match read_member(v: element, key: "Entries") {
-          MemberObject { value: link } => match read_string_member(v: link, key: "@odata.id") {
-            MemberString { value: p } => if p == "" {
-              concat(log_services_path, concat("/", concat(id, "/Entries"))) as NonEmptyStr
+        let entries_path = match gunbc.scm.json_member.read_member(v: element, key: "Entries") {
+          gunbc.scm.json_member.MemberObject { value: link } => match gunbc.scm.json_member.read_string_member(v: link, key: "@odata.id") {
+            gunbc.scm.json_member.MemberString { value: p } => if p == "" {
+              concat(log_services_path, concat("/", concat(id, "/Entries"))) as std.types.NonEmptyStr
             } else {
-              p as NonEmptyStr
+              p as std.types.NonEmptyStr
             }
-            _ => concat(log_services_path, concat("/", concat(id, "/Entries"))) as NonEmptyStr
+            _ => concat(log_services_path, concat("/", concat(id, "/Entries"))) as std.types.NonEmptyStr
           }
-          _ => concat(log_services_path, concat("/", concat(id, "/Entries"))) as NonEmptyStr
+          _ => concat(log_services_path, concat("/", concat(id, "/Entries"))) as std.types.NonEmptyStr
         }
-        Present { value: LiveLogServiceRef { id: id as NonEmptyStr, entries_path: entries_path } }
+        std.optional.Present { value: LiveLogServiceRef { id: id as std.types.NonEmptyStr, entries_path: entries_path } }
       }
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
 type LiveInsertedOutcome
   = LiveInsertedOk { inserted: Bool }
-  | LiveInsertedRefused { detail: NonEmptyStr }
+  | LiveInsertedRefused { detail: std.types.NonEmptyStr }
 
 type LiveViaOutcome
-  = LiveViaOk { via: RedfishVirtualMediaConnectedVia }
-  | LiveViaRefused { detail: NonEmptyStr }
+  = LiveViaOk { via: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaConnectedVia }
+  | LiveViaRefused { detail: std.types.NonEmptyStr }
 
 type LiveImageOutcome
-  = LiveImageOk { image: Optional<Uri> }
-  | LiveImageRefused { detail: NonEmptyStr }
+  = LiveImageOk { image: std.optional.Optional<extdeps.uri.Uri> }
+  | LiveImageRefused { detail: std.types.NonEmptyStr }
 
-fn live_vm_inserted(v: JsonValue) -> LiveInsertedOutcome {
-  match read_member_value(v: v, key: "Inserted") {
-    MemberValue { value: JsonBool { value: inserted } } => LiveInsertedOk { inserted: inserted }
+fn live_vm_inserted(v: extdeps.languages.json.emit.JsonValue) -> LiveInsertedOutcome {
+  match gunbc.scm.json_member.read_member_value(v: v, key: "Inserted") {
+    gunbc.scm.json_member.MemberValue { value: extdeps.languages.json.emit.JsonBool { value: inserted } } => LiveInsertedOk { inserted: inserted }
     _ => LiveInsertedRefused { detail: "a VirtualMedia member carries no boolean Inserted" }
   }
 }
 
-fn live_vm_connected_via(v: JsonValue) -> LiveViaOutcome {
-  match read_string_member(v: v, key: "ConnectedVia") {
-    MemberString { value: via } => match live_connected_via(text: via) {
-      Present { value: connected_via } => LiveViaOk { via: connected_via }
-      Absent => LiveViaRefused { detail: "ConnectedVia names no value of the VirtualMedia schema" }
+fn live_vm_connected_via(v: extdeps.languages.json.emit.JsonValue) -> LiveViaOutcome {
+  match gunbc.scm.json_member.read_string_member(v: v, key: "ConnectedVia") {
+    gunbc.scm.json_member.MemberString { value: via } => match live_connected_via(text: via) {
+      std.optional.Present { value: connected_via } => LiveViaOk { via: connected_via }
+      std.optional.Absent => LiveViaRefused { detail: "ConnectedVia names no value of the VirtualMedia schema" }
     }
     _ => LiveViaRefused { detail: "a VirtualMedia member carries no string ConnectedVia" }
   }
 }
 
-fn live_vm_image(v: JsonValue) -> LiveImageOutcome {
-  match read_member_value(v: v, key: "Image") {
-    MemberLookupFailed { cause: _ } => LiveImageOk { image: Absent }
-    MemberValue { value: JsonString { value: image } } => match uri_from_wire(url: image) {
-      Present { value: uri } => LiveImageOk { image: Present { value: uri } }
-      Absent => LiveImageRefused { detail: "a VirtualMedia Image is not a URI this reader parses" }
+fn live_vm_image(v: extdeps.languages.json.emit.JsonValue) -> LiveImageOutcome {
+  match gunbc.scm.json_member.read_member_value(v: v, key: "Image") {
+    gunbc.scm.json_member.MemberLookupFailed { cause: _ } => LiveImageOk { image: std.optional.Absent }
+    gunbc.scm.json_member.MemberValue { value: extdeps.languages.json.emit.JsonString { value: image } } => match extdeps.uri.uri_from_wire(url: image) {
+      std.optional.Present { value: uri } => LiveImageOk { image: std.optional.Present { value: uri } }
+      std.optional.Absent => LiveImageRefused { detail: "a VirtualMedia Image is not a URI this reader parses" }
     }
-    MemberValue { value: _ } => LiveImageRefused { detail: "a VirtualMedia Image is not a string" }
+    gunbc.scm.json_member.MemberValue { value: _ } => LiveImageRefused { detail: "a VirtualMedia Image is not a string" }
   }
 }
 
 type LiveMediaOutcome
-  = LiveDecodeMediaOk { types: List<RedfishVirtualMediaType> }
-  | LiveMediaRefused { detail: NonEmptyStr }
+  = LiveDecodeMediaOk { types: std.types.List<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaType> }
+  | LiveMediaRefused { detail: std.types.NonEmptyStr }
 
-fn live_media_types(elements: List<JsonValue>) -> LiveMediaOutcome {
+fn live_media_types(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> LiveMediaOutcome {
   let initial: LiveMediaOutcome = LiveDecodeMediaOk { types: [] }
   fold(elements, init: initial, f: (acc, e) => match acc {
     LiveMediaRefused { detail } => LiveMediaRefused { detail: detail }
     LiveDecodeMediaOk { types } => match e {
-      JsonString { value: wire } => match live_media_type(text: wire) {
-        Present { value: t } => LiveDecodeMediaOk { types: concat(types, [t]) }
-        Absent => LiveMediaRefused { detail: concat("MediaType value ", wire, " names no arm of RedfishVirtualMediaType") }
+      extdeps.languages.json.emit.JsonString { value: wire } => match live_media_type(text: wire) {
+        std.optional.Present { value: t } => LiveDecodeMediaOk { types: concat(types, [t]) }
+        std.optional.Absent => LiveMediaRefused { detail: concat("MediaType value ", wire, " names no arm of RedfishVirtualMediaType") }
       }
       _ => LiveMediaRefused { detail: "a MediaType element is not a string" }
     }
   })
 }
 
-fn live_media_type(text: String) -> Optional<RedfishVirtualMediaType> {
-  if text == redfish_virtual_media_type_wire(t: MediaCd) {
-    Present { value: MediaCd }
-  } else if text == redfish_virtual_media_type_wire(t: MediaDvd) {
-    Present { value: MediaDvd }
-  } else if text == redfish_virtual_media_type_wire(t: MediaUsbStick) {
-    Present { value: MediaUsbStick }
-  } else if text == redfish_virtual_media_type_wire(t: MediaFloppy) {
-    Present { value: MediaFloppy }
+fn live_media_type(text: String) -> std.optional.Optional<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaType> {
+  if text == extdeps.bmc.redfish_virtual_media.redfish_virtual_media_type_wire(t: extdeps.bmc.redfish_virtual_media.MediaCd) {
+    std.optional.Present { value: extdeps.bmc.redfish_virtual_media.MediaCd }
+  } else if text == extdeps.bmc.redfish_virtual_media.redfish_virtual_media_type_wire(t: extdeps.bmc.redfish_virtual_media.MediaDvd) {
+    std.optional.Present { value: extdeps.bmc.redfish_virtual_media.MediaDvd }
+  } else if text == extdeps.bmc.redfish_virtual_media.redfish_virtual_media_type_wire(t: extdeps.bmc.redfish_virtual_media.MediaUsbStick) {
+    std.optional.Present { value: extdeps.bmc.redfish_virtual_media.MediaUsbStick }
+  } else if text == extdeps.bmc.redfish_virtual_media.redfish_virtual_media_type_wire(t: extdeps.bmc.redfish_virtual_media.MediaFloppy) {
+    std.optional.Present { value: extdeps.bmc.redfish_virtual_media.MediaFloppy }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn live_connected_via(text: String) -> Optional<RedfishVirtualMediaConnectedVia> {
+fn live_connected_via(text: String) -> std.optional.Optional<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaConnectedVia> {
   if text == "NotConnected" {
-    Present { value: ConnectedViaNotConnected }
+    std.optional.Present { value: extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected }
   } else if text == "URI" {
-    Present { value: ConnectedViaUri }
+    std.optional.Present { value: extdeps.bmc.redfish_virtual_media.ConnectedViaUri }
   } else if text == "Applet" {
-    Present { value: ConnectedViaApplet }
+    std.optional.Present { value: extdeps.bmc.redfish_virtual_media.ConnectedViaApplet }
   } else if text == "Oem" {
-    Present { value: ConnectedViaOem }
+    std.optional.Present { value: extdeps.bmc.redfish_virtual_media.ConnectedViaOem }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn live_sensor_points(body: NonEmptyStr) -> LivePointsOutcome {
+fn live_sensor_points(body: std.types.NonEmptyStr) -> LivePointsOutcome {
   match live_parse(body: body as String) {
-    Absent => LivePointsRefused { detail: "the Sensors body is not a JSON document" }
-    Present { value: doc } => match read_member(v: doc, key: "Members") {
-      MemberArray { elements: members } => live_points_of_elements(elements: members)
+    std.optional.Absent => LivePointsRefused { detail: "the Sensors body is not a JSON document" }
+    std.optional.Present { value: doc } => match gunbc.scm.json_member.read_member(v: doc, key: "Members") {
+      gunbc.scm.json_member.MemberArray { elements: members } => live_points_of_elements(elements: members)
       _ => LivePointsRefused { detail: "the Sensors collection serves no Members array" }
     }
   }
 }
 
-fn live_points_of_elements(elements: List<JsonValue>) -> LivePointsOutcome {
+fn live_points_of_elements(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> LivePointsOutcome {
   let initial: LivePointsOutcome = LiveDecodePointsOk { points: [] }
   fold(elements, init: initial, f: (acc, e) => match acc {
     LivePointsRefused { detail } => LivePointsRefused { detail: detail }
     LiveDecodePointsOk { points } =>
-      match read_string_member(v: e, key: "ReadingType") {
-        MemberString { value: reading_type } =>
-          match redfish_point(v: e, kind: live_point_kind(text: reading_type), reading_key: "Reading") {
-            ObservationRefused { cause } => LivePointsRefused { detail: cause }
-            ObservationEstablished { observed: point } => LiveDecodePointsOk { points: concat(points, [point]) }
+      match gunbc.scm.json_member.read_string_member(v: e, key: "ReadingType") {
+        gunbc.scm.json_member.MemberString { value: reading_type } =>
+          match extdeps.bmc.redfish_telemetry.redfish_point(v: e, kind: live_point_kind(text: reading_type), reading_key: "Reading") {
+            std.goal_assessment.ObservationRefused { cause } => LivePointsRefused { detail: cause }
+            std.goal_assessment.ObservationEstablished { observed: point } => LiveDecodePointsOk { points: concat(points, [point]) }
           }
-        MemberFailed { cause: _ } => LivePointsRefused { detail: "a sensor member carries no string ReadingType" }
-        MemberArray { elements: _ } => LivePointsRefused { detail: "ReadingType is not a string" }
-        MemberObject { value: _ } => LivePointsRefused { detail: "ReadingType is not a string" }
+        gunbc.scm.json_member.MemberFailed { cause: _ } => LivePointsRefused { detail: "a sensor member carries no string ReadingType" }
+        gunbc.scm.json_member.MemberArray { elements: _ } => LivePointsRefused { detail: "ReadingType is not a string" }
+        gunbc.scm.json_member.MemberObject { value: _ } => LivePointsRefused { detail: "ReadingType is not a string" }
       }
   })
 }
 
-fn live_point_kind(text: String) -> RedfishPointKind {
+fn live_point_kind(text: String) -> extdeps.bmc.redfish_telemetry.RedfishPointKind {
   if text == "Temperature" {
-    RedfishTemperatureCelsius
+    extdeps.bmc.redfish_telemetry.RedfishTemperatureCelsius
   } else if text == "Tachometer" {
-    RedfishRotationalRpm
+    extdeps.bmc.redfish_telemetry.RedfishRotationalRpm
   } else {
-    RedfishOtherReading { reading_type: text as NonEmptyStr }
+    extdeps.bmc.redfish_telemetry.RedfishOtherReading { reading_type: text as std.types.NonEmptyStr }
   }
 }

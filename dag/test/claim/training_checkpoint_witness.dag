@@ -1,85 +1,37 @@
 module test.claim.training_checkpoint_witness
 
-import product.training.attempt_graph {
-  TrainingRunAttemptGraph, AttemptGraphAdmission,
-  AttemptGraphAdmitted, AttemptGraphRefused,
-  AttemptGraphRefusal, AttemptWorkOutsideSubject, AttemptRootsInAnotherDemand,
-  AttemptPredecessorAbsent, DuplicateAttemptIdentity, AttemptLineageUnrooted,
-  admit_attempt_graph, graph_admits_attempt,
-}
-import product.training.readback {
-  TrainingRunSubject, subject_of_desired, TrainingCheckpointObservation,
-}
-import product.training.checkpoint {
-  CheckpointComponent, ModelWeights, OptimizerState, SchedulerState, RngState, DataOrderState,
-  CheckpointComponentReceipt, checkpoint_components, checkpoint_component_name,
-  CheckpointPublicationStanding, AtomicallyPublished, PublicationIncomplete, PublicationUnobserved,
-  AdmittedTrainingCheckpoint, CheckpointAdmission, CheckpointAdmitted, CheckpointRefused,
-  CheckpointAdmissionRefusal, CheckpointAttemptOutsideRun, CheckpointComponentMissing,
-  CheckpointComponentDigestMismatch, CheckpointPublicationNotAtomic,
-  CheckpointPublicationStandingUnobserved, CheckpointManifestDiverged,
-  admit_training_checkpoint,
-}
-import product.training.resolution {
-  AxisResolution, AxisResolved, ResolvedAxis,
-  TrainingResolution, TrainingResolved, TrainingResolutionRefused,
-  TrainingResolutionObservations,
-  DropoutPermille, DropoutPermilleAdmitted, DropoutPermilleOutOfRange, dropout_permille,
-  Bf16, NoPacking, MaskPromptTokens,
-  TrainingRunDesired, TrainingRunDesiredAdmitted, TrainingRunDesiredRefused,
-  resolve_training, training_work_for, admit_training_run_desired,
-  resolved_training_manifest, TrainingResolvedManifest,
-}
-import product.fabric.execution {
-  Attempt, ExecutionAttemptLineage,
-  InitialAttempt, InfrastructureRetry, CapabilityEscalation, RequestedReexecution,
-}
-import product.fabric.work { ExecutionRequirements, Shape, HardRequirements, CustomerExecutableCapacity , WarmResidencyRequired }
-import product.fabric.isolation { shared_kernel_sandbox_profile }
-import product.fabric.envelope { ResourceEnvelope }
-import product.fabric.demand { Demand, AdmissionTerms, BuyTerms, SatisfactionRequirement, admission_terms, debt_payoff_objective }
-import product.fabric.identity {
-  FabricIdentity, ExecutionAttemptKey, DemandKey, WorkKey, fabric_identity_eq,
-}
-import std.content_hash { ContentHash, Sha256Digest, content_hash_of_value }
-import extdeps.currency.currency { Usd }
-import std.measure { money_amount_micro, hardware_thread_count }
-import std.integer { PositiveInt }
-import std.nat { Nat }
-import std.types { NonEmptyStr, Bool, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn h(s: NonEmptyStr) -> ContentHash {
-  content_hash_of_value(value: s)
+fn h(s: std.types.NonEmptyStr) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: s)
 }
 
-fn ax<T>(v: T) -> AxisResolution<T> {
-  AxisResolved { resolved: ResolvedAxis { value: v, receipt: "obs-graph" } }
+fn ax<T>(v: T) -> product.training.resolution.AxisResolution<T> {
+  product.training.resolution.AxisResolved { resolved: product.training.resolution.ResolvedAxis { value: v, receipt: "obs-graph" } }
 }
 
-fn dp(n: Nat) -> DropoutPermille? {
-  match dropout_permille(permille: n) {
-    DropoutPermilleAdmitted { value: v } => Present { value: v }
-    DropoutPermilleOutOfRange { offered: _ } => none
+fn dp(n: std.nat.Nat) -> product.training.resolution.DropoutPermille? {
+  match product.training.resolution.dropout_permille(permille: n) {
+    product.training.resolution.DropoutPermilleAdmitted { value: v } => Present { value: v }
+    product.training.resolution.DropoutPermilleOutOfRange { offered: _ } => none
   }
 }
 
-data fixture_requirements: ExecutionRequirements = ExecutionRequirements {
-  capacity_class: CustomerExecutableCapacity,
-  shape: Shape {
-    hard: HardRequirements { threads: hardware_thread_count(count: 8) },
-    envelope: ResourceEnvelope { cpu: none, gpu: none, memory: none, storage: none, network: none },
+data fixture_requirements: product.fabric.work.ExecutionRequirements = product.fabric.work.ExecutionRequirements {
+  capacity_class: product.fabric.work.CustomerExecutableCapacity,
+  shape: product.fabric.work.Shape {
+    hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 8) },
+    envelope: product.fabric.envelope.ResourceEnvelope { cpu: none, gpu: none, memory: none, storage: none, network: none },
   },
   capabilities: "linux-arm64",
   trust_domain: "fleet-owned",
-  isolation: shared_kernel_sandbox_profile(),
-  revocation: WarmResidencyRequired,
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+  revocation: product.fabric.work.WarmResidencyRequired,
 }
 
-fn fixture_observations(d: DropoutPermille) -> TrainingResolutionObservations {
-  TrainingResolutionObservations {
+fn fixture_observations(d: product.training.resolution.DropoutPermille) -> product.training.resolution.TrainingResolutionObservations {
+  product.training.resolution.TrainingResolutionObservations {
     base_artifact: ax(v: h(s: "base-A")),
     dataset_manifest: ax(v: h(s: "dataset-1")),
     tokenizer: ax(v: h(s: "tok-1")),
@@ -93,12 +45,12 @@ fn fixture_observations(d: DropoutPermille) -> TrainingResolutionObservations {
     scaling: ax(v: 32),
     dropout_permille: ax(v: d),
     sequence_length: ax(v: 4096),
-    packing: ax(v: NoPacking),
-    loss_mask: ax(v: MaskPromptTokens),
+    packing: ax(v: product.training.resolution.NoPacking),
+    loss_mask: ax(v: product.training.resolution.MaskPromptTokens),
     mixture: ax(v: h(s: "mix-1")),
     micro_batch: ax(v: 2),
     gradient_accumulation: ax(v: 8),
-    numeric_format: ax(v: Bf16),
+    numeric_format: ax(v: product.training.resolution.Bf16),
     seed: ax(v: 7),
     data_order_seed: ax(v: 99),
     checkpoint_format: ax(v: h(s: "ckpt-v1")),
@@ -106,23 +58,23 @@ fn fixture_observations(d: DropoutPermille) -> TrainingResolutionObservations {
   }
 }
 
-fn demand_for(work_key: NonEmptyStr) -> Demand<NonEmptyStr> {
-  Demand {
-    id: FabricIdentity { principal: "brian", key: "demand-1" },
-    work: FabricIdentity { principal: "gunbai", key: work_key },
+fn demand_for(work_key: std.types.NonEmptyStr) -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
+  product.fabric.demand.Demand {
+    id: product.fabric.identity.FabricIdentity { principal: "brian", key: "demand-1" },
+    work: product.fabric.identity.FabricIdentity { principal: "gunbai", key: work_key },
     origin: "gunbc.observation.training-graph",
     submitted_at: "2026-08-28T00:00:00Z",
-    admission: admission_terms(
-      buy: BuyTerms {
+    admission: product.fabric.demand.admission_terms(
+      buy: product.fabric.demand.BuyTerms {
         budget_account: "training",
-        currency: Usd,
-        reservation_price: money_amount_micro(count: 1),
-        maximum_buy_order: money_amount_micro(count: 1000),
+        currency: extdeps.currency.currency.Usd,
+        reservation_price: std.measure.money_amount_micro(count: 1),
+        maximum_buy_order: std.measure.money_amount_micro(count: 1000),
       },
       deadline: none,
-      objective: debt_payoff_objective,
+      objective: product.fabric.demand.debt_payoff_objective,
     ),
-    satisfaction: SatisfactionRequirement {
+    satisfaction: product.fabric.demand.SatisfactionRequirement {
       terminal_receipt_may_satisfy: true,
       new_attempt_required: false,
       step_reuse_permitted: true,
@@ -130,48 +82,48 @@ fn demand_for(work_key: NonEmptyStr) -> Demand<NonEmptyStr> {
   }
 }
 
-fn subject_fixture() -> TrainingRunSubject<NonEmptyStr>? {
+fn subject_fixture() -> product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>? {
   match dp(n: 50) {
     none => none
     Present { value: d } =>
-      match resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
-        TrainingResolutionRefused { axis: _, cause: _ } => none
-        TrainingResolved { resolved: r } => {
-          let k = training_work_for(principal: "gunbai" as NonEmptyStr, resolved: r).id.key
-          match admit_training_run_desired(demand: demand_for(work_key: k as NonEmptyStr), resolved: r) {
-            TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
-            TrainingRunDesiredAdmitted { desired: dd } => Present { value: subject_of_desired(desired: dd) }
+      match product.training.resolution.resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
+        product.training.resolution.TrainingResolutionRefused { axis: _, cause: _ } => none
+        product.training.resolution.TrainingResolved { resolved: r } => {
+          let k = product.training.resolution.training_work_for(principal: "gunbai" as std.types.NonEmptyStr, resolved: r).id.key
+          match product.training.resolution.admit_training_run_desired(demand: demand_for(work_key: k as std.types.NonEmptyStr), resolved: r) {
+            product.training.resolution.TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
+            product.training.resolution.TrainingRunDesiredAdmitted { desired: dd } => Present { value: product.training.readback.subject_of_desired(desired: dd) }
           }
         }
       }
   }
 }
 
-fn attempt_id(k: NonEmptyStr) -> FabricIdentity<NonEmptyStr, ExecutionAttemptKey> {
-  FabricIdentity { principal: "gunbai", key: k }
+fn attempt_id(k: std.types.NonEmptyStr) -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey> {
+  product.fabric.identity.FabricIdentity { principal: "gunbai", key: k }
 }
 
 fn attempt_of(
-  s: TrainingRunSubject<NonEmptyStr>,
-  k: NonEmptyStr,
-  lineage: ExecutionAttemptLineage<NonEmptyStr>,
-) -> Attempt<NonEmptyStr> {
-  Attempt { id: attempt_id(k: k), work: s.work, lineage: lineage, created_at: "2026-08-28T01:00:00Z" }
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+  k: std.types.NonEmptyStr,
+  lineage: product.fabric.execution.ExecutionAttemptLineage<std.types.NonEmptyStr>,
+) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
+  product.fabric.execution.Attempt { id: attempt_id(k: k), work: s.work, lineage: lineage, created_at: "2026-08-28T01:00:00Z" }
 }
 
-fn initial(s: TrainingRunSubject<NonEmptyStr>, k: NonEmptyStr) -> Attempt<NonEmptyStr> {
-  attempt_of(s: s, k: k, lineage: InitialAttempt { initiating_demand: s.demand })
+fn initial(s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>, k: std.types.NonEmptyStr) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
+  attempt_of(s: s, k: k, lineage: product.fabric.execution.InitialAttempt { initiating_demand: s.demand })
 }
 
 fn retry_of(
-  s: TrainingRunSubject<NonEmptyStr>,
-  k: NonEmptyStr,
-  prior: NonEmptyStr,
-) -> Attempt<NonEmptyStr> {
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+  k: std.types.NonEmptyStr,
+  prior: std.types.NonEmptyStr,
+) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
   attempt_of(
     s: s,
     k: k,
-    lineage: InfrastructureRetry {
+    lineage: product.fabric.execution.InfrastructureRetry {
       prior_attempt: attempt_id(k: prior),
       cause_receipt: "gunbc.observation.loss",
     },
@@ -179,113 +131,113 @@ fn retry_of(
 }
 
 fn escalation_of(
-  s: TrainingRunSubject<NonEmptyStr>,
-  k: NonEmptyStr,
-  prior: NonEmptyStr,
-) -> Attempt<NonEmptyStr> {
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+  k: std.types.NonEmptyStr,
+  prior: std.types.NonEmptyStr,
+) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
   attempt_of(
     s: s,
     k: k,
-    lineage: CapabilityEscalation {
+    lineage: product.fabric.execution.CapabilityEscalation {
       prior_attempt: attempt_id(k: prior),
       cause_receipt: "gunbc.observation.exceeded",
     },
   )
 }
 
-data digest_hex: NonEmptyStr = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+data digest_hex: std.types.NonEmptyStr = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 
-fn desired_fixture() -> TrainingRunDesired<NonEmptyStr>? {
+fn desired_fixture() -> product.training.resolution.TrainingRunDesired<std.types.NonEmptyStr>? {
   match dp(n: 50) {
     none => none
     Present { value: d } =>
-      match resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
-        TrainingResolutionRefused { axis: _, cause: _ } => none
-        TrainingResolved { resolved: r } => {
-          let k = training_work_for(principal: "gunbai" as NonEmptyStr, resolved: r).id.key
-          match admit_training_run_desired(demand: demand_for(work_key: k as NonEmptyStr), resolved: r) {
-            TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
-            TrainingRunDesiredAdmitted { desired: dd } => Present { value: dd }
+      match product.training.resolution.resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
+        product.training.resolution.TrainingResolutionRefused { axis: _, cause: _ } => none
+        product.training.resolution.TrainingResolved { resolved: r } => {
+          let k = product.training.resolution.training_work_for(principal: "gunbai" as std.types.NonEmptyStr, resolved: r).id.key
+          match product.training.resolution.admit_training_run_desired(demand: demand_for(work_key: k as std.types.NonEmptyStr), resolved: r) {
+            product.training.resolution.TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
+            product.training.resolution.TrainingRunDesiredAdmitted { desired: dd } => Present { value: dd }
           }
         }
       }
   }
 }
 
-fn graph_fixture(s: TrainingRunSubject<NonEmptyStr>) -> TrainingRunAttemptGraph<NonEmptyStr>? {
-  match admit_attempt_graph(
+fn graph_fixture(s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>) -> product.training.attempt_graph.TrainingRunAttemptGraph<std.types.NonEmptyStr>? {
+  match product.training.attempt_graph.admit_attempt_graph(
     subject: s,
     attempts: [
-      Attempt {
+      (product.fabric.execution.Attempt {
         id: attempt_id(k: "e1"),
         work: s.work,
-        lineage: InitialAttempt { initiating_demand: s.demand },
+        lineage: (product.fabric.execution.InitialAttempt { initiating_demand: s.demand }),
         created_at: "2026-08-28T01:00:00Z",
-      },
+      }),
     ],
   ) {
-    AttemptGraphRefused { first: _, more: _ } => none
-    AttemptGraphAdmitted { graph: g } => Present { value: g }
+    product.training.attempt_graph.AttemptGraphRefused { first: _, more: _ } => none
+    product.training.attempt_graph.AttemptGraphAdmitted { graph: g } => Present { value: g }
   }
 }
 
-fn component(c: CheckpointComponent) -> CheckpointComponentReceipt {
-  CheckpointComponentReceipt {
+fn component(c: product.training.checkpoint.CheckpointComponent) -> product.training.checkpoint.CheckpointComponentReceipt {
+  product.training.checkpoint.CheckpointComponentReceipt {
     component: c,
-    artifact: Sha256Digest { hex: digest_hex },
+    artifact: std.content_hash.Sha256Digest { hex: digest_hex },
     materialization: "spark://checkpoints/run/step-500",
     readback: "gunbc.observation.readback",
   }
 }
 
-fn all_components() -> List<CheckpointComponentReceipt> {
-  checkpoint_components().map(c => component(c: c))
+fn all_components() -> std.types.List<product.training.checkpoint.CheckpointComponentReceipt> {
+  product.training.checkpoint.checkpoint_components().map(c => component(c: c))
 }
 
-fn observation_at(a: NonEmptyStr) -> TrainingCheckpointObservation<NonEmptyStr> {
-  TrainingCheckpointObservation {
+fn observation_at(a: std.types.NonEmptyStr) -> product.training.readback.TrainingCheckpointObservation<std.types.NonEmptyStr> {
+  product.training.readback.TrainingCheckpointObservation {
     attempt: attempt_id(k: a),
     global_step: 500,
-    artifact: Sha256Digest { hex: digest_hex },
+    artifact: std.content_hash.Sha256Digest { hex: digest_hex },
     receipt: "gunbc.observation.ckpt",
   }
 }
 
-fn refusal_name(r: CheckpointAdmissionRefusal<NonEmptyStr>) -> NonEmptyStr {
+fn refusal_name(r: product.training.checkpoint.CheckpointAdmissionRefusal<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match r {
-    CheckpointAttemptOutsideRun { attempt: _ } => "attempt-outside-run"
-    CheckpointComponentMissing { component: c } =>
-      join(["missing:", checkpoint_component_name(c: c)], "")
-    CheckpointComponentDigestMismatch { component: _, observed: _, component_artifact: _ } =>
+    product.training.checkpoint.CheckpointAttemptOutsideRun { attempt: _ } => "attempt-outside-run"
+    product.training.checkpoint.CheckpointComponentMissing { component: c } =>
+      join(["missing:", product.training.checkpoint.checkpoint_component_name(c: c)], "")
+    product.training.checkpoint.CheckpointComponentDigestMismatch { component: _, observed: _, component_artifact: _ } =>
       "digest-mismatch"
-    CheckpointPublicationNotAtomic { detail: _ } => "publication-not-atomic"
-    CheckpointPublicationStandingUnobserved { reason: _ } => "publication-unobserved"
-    CheckpointManifestDiverged { coordinate: _ } => "manifest-diverged"
+    product.training.checkpoint.CheckpointPublicationNotAtomic { detail: _ } => "publication-not-atomic"
+    product.training.checkpoint.CheckpointPublicationStandingUnobserved { reason: _ } => "publication-unobserved"
+    product.training.checkpoint.CheckpointManifestDiverged { coordinate: _ } => "manifest-diverged"
   }
 }
 
-fn refusal_names(a: CheckpointAdmission<NonEmptyStr>) -> List<NonEmptyStr> {
+fn refusal_names(a: product.training.checkpoint.CheckpointAdmission<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   match a {
-    CheckpointAdmitted { checkpoint: _ } => []
-    CheckpointRefused { first: f, more: m } =>
+    product.training.checkpoint.CheckpointAdmitted { checkpoint: _ } => []
+    product.training.checkpoint.CheckpointRefused { first: f, more: m } =>
       [[refusal_name(r: f)], m.map(r => refusal_name(r: r))].flat_map(x => x)
   }
 }
 
 fn admit_with(
-  attempt_key: NonEmptyStr,
-  components: List<CheckpointComponentReceipt>,
-  standing: CheckpointPublicationStanding,
-  observed_manifest_gradient_accumulation: PositiveInt,
-) -> CheckpointAdmission<NonEmptyStr>? {
+  attempt_key: std.types.NonEmptyStr,
+  components: std.types.List<product.training.checkpoint.CheckpointComponentReceipt>,
+  standing: product.training.checkpoint.CheckpointPublicationStanding,
+  observed_manifest_gradient_accumulation: std.integer.PositiveInt,
+) -> product.training.checkpoint.CheckpointAdmission<std.types.NonEmptyStr>? {
   match desired_fixture() {
     none => none
     Present { value: d } =>
-      match graph_fixture(s: subject_of_desired(desired: d)) {
+      match graph_fixture(s: product.training.readback.subject_of_desired(desired: d)) {
         none => none
         Present { value: g } => {
-          let intended = resolved_training_manifest(resolved: d.resolved)
-          let observed = TrainingResolvedManifest {
+          let intended = product.training.resolution.resolved_training_manifest(resolved: d.resolved)
+          let observed = product.training.resolution.TrainingResolvedManifest {
             base_artifact: intended.base_artifact,
             dataset_manifest: intended.dataset_manifest,
             tokenizer: intended.tokenizer,
@@ -311,7 +263,7 @@ fn admit_with(
             output_contract: intended.output_contract,
           }
           Present {
-            value: admit_training_checkpoint(
+            value: product.training.checkpoint.admit_training_checkpoint(
               graph: g,
               observation: observation_at(a: attempt_key),
               components: components,
@@ -325,21 +277,21 @@ fn admit_with(
   }
 }
 
-data atomic: CheckpointPublicationStanding = AtomicallyPublished { receipt: "gunbc.observation.pub" }
+data atomic: product.training.checkpoint.CheckpointPublicationStanding = product.training.checkpoint.AtomicallyPublished { receipt: "gunbc.observation.pub" }
 
 test fn a_complete_atomically_published_checkpoint_on_an_in_graph_attempt_is_admitted() -> Bool {
   match admit_with(attempt_key: "e1", components: all_components(), standing: atomic, observed_manifest_gradient_accumulation: 8) {
     none => false
     Present { value: a } =>
       match a {
-        CheckpointAdmitted { checkpoint: c } => c.global_step == 500 && c.components.length() == 5
-        CheckpointRefused { first: _, more: _ } => false
+        product.training.checkpoint.CheckpointAdmitted { checkpoint: c } => c.global_step == 500 && c.components.length() == 5
+        product.training.checkpoint.CheckpointRefused { first: _, more: _ } => false
       }
   }
 }
 
 test fn a_checkpoint_holding_only_weights_is_refused_naming_every_absent_component() -> Bool {
-  match admit_with(attempt_key: "e1", components: [component(c: ModelWeights)], standing: atomic, observed_manifest_gradient_accumulation: 8) {
+  match admit_with(attempt_key: "e1", components: [component(c: product.training.checkpoint.ModelWeights)], standing: atomic, observed_manifest_gradient_accumulation: 8) {
     none => false
     Present { value: a } => {
       let names = refusal_names(a: a)
@@ -357,7 +309,7 @@ test fn incomplete_and_unobserved_publication_do_not_read_as_each_other() -> Boo
   match admit_with(
     attempt_key: "e1",
     components: all_components(),
-    standing: PublicationIncomplete { detail: "3 of 5 objects visible" },
+    standing: (product.training.checkpoint.PublicationIncomplete { detail: "3 of 5 objects visible" }),
     observed_manifest_gradient_accumulation: 8,
   ) {
     none => false
@@ -365,7 +317,7 @@ test fn incomplete_and_unobserved_publication_do_not_read_as_each_other() -> Boo
       match admit_with(
         attempt_key: "e1",
         components: all_components(),
-        standing: PublicationUnobserved { reason: "publication probe unscheduled" },
+        standing: (product.training.checkpoint.PublicationUnobserved { reason: "publication probe unscheduled" }),
         observed_manifest_gradient_accumulation: 8,
       ) {
         none => false
@@ -399,8 +351,8 @@ test fn a_checkpoint_written_under_a_diverged_manifest_is_refused() -> Bool {
 }
 
 test fn independent_checkpoint_defects_are_all_reported() -> Bool {
-  let without_rng = checkpoint_components().filter(c => checkpoint_component_name(c: c) != "rng_state").map(c => component(c: c))
-  match admit_with(attempt_key: "e-FOREIGN", components: without_rng, standing: PublicationIncomplete { detail: "torn" }, observed_manifest_gradient_accumulation: 16) {
+  let without_rng = product.training.checkpoint.checkpoint_components().filter(c => product.training.checkpoint.checkpoint_component_name(c: c) != "rng_state").map(c => component(c: c))
+  match admit_with(attempt_key: "e-FOREIGN", components: without_rng, standing: (product.training.checkpoint.PublicationIncomplete { detail: "torn" }), observed_manifest_gradient_accumulation: 16) {
     none => false
     Present { value: a } => {
       let names = refusal_names(a: a)

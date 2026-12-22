@@ -1,269 +1,230 @@
 module test.claim.approval_google_enrolment_witness
 
-import std.decl_ref { decl_ref }
-import extdeps.filesystem.filesystem_io
-import std.types { String, NonEmptyStr, Timestamp, List, Int }
-import std.algebra { list_append }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  single_module_fixture,
-  tree_file_fixture_module,
-  selector_located,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least,
-  rows_all,
-  row_count, measure_occurrences }import extdeps.apple.app_attest { AppAttestProduction, AttestationVerification, attestation_verification_from_implementation }
-import extdeps.crypto.signature { VerifyingKey, EcdsaP256Sha256, Sec1Uncompressed }
-import extdeps.auth.jwt { JwtStringOrUri, NumericDateWholeSeconds, JwtBareString, JwtAudience, JwtAudienceSingle, JwtAudienceMultiple }
-import extdeps.auth.oidc {
-  OidcIdTokenClaims, OidcStandardClaims, OidcHostedDomain, JsonWebKeyRef,
-  OidcIdTokenSignature, OidcIdTokenSignatureVerified, OidcIdTokenNonceMismatch, OidcIdTokenAudienceNotAdmitted,
-}
-import extdeps.google.workspace { RegisteredIosClient }
-import gunbc.auth.google_workspace_login { google_workspace_issuer }
-import gunbc.auth.tracker_web_oauth_client { approve_ios_oauth_client, approve_ios_oauth_client_id, tracker_web_test_oauth_client_id }
-import gunbc.auth.approval_device_wire { MobileIos }
-import gunbc.auth.approval_google_enrolment {
-  google_enrolment_transcript, google_enrolment_nonce, approval_google_enrolment_policy, google_enrollment_id,
-  GoogleEnrolmentKeys, GoogleApproverAdmission, GoogleApproverAdmitted, GoogleApproverRefused,
-  admit_google_approver_on_roster, admit_google_approver,
-  SubjectPinCreateOrRead, SubjectPinCreatedForPresented, SubjectPinReread,
-  SubjectPinJoined, SubjectPinRefused, join_subject_pin,
-  GoogleDeviceEnrollment, GoogleEnrolmentSlot, GoogleEnrolmentAbsent, GoogleEnrolmentActive, GoogleEnrolmentRevoked,
-  GoogleEnrolmentAdmission, GoogleEnrolmentWrites, GoogleEnrolmentReplays, GoogleEnrolmentRefused,
-  GoogleEnrolmentTokenRefused, GoogleEnrolmentAudienceNotExact, GoogleEnrolmentAuthorizedPartyNotAdmitted,
-  GoogleEnrolmentNotAnApprover, GoogleEnrolmentSubjectMismatch,
-  GoogleEnrolmentAttestationForOtherBytes, GoogleEnrolmentRevokedKey, GoogleEnrolmentStoredMismatch, StoredFieldEnrollmentId, StoredFieldGoogleEmail,
-  google_enrolment_admission, new_device_notice,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data fx_email: std.types.NonEmptyStr = "operator@gunb.ai"
+data fx_second_email: std.types.NonEmptyStr = "second@gunb.ai"
+data fx_subject: std.types.NonEmptyStr = "sub-operator"
+data fx_attest_key_id: std.types.NonEmptyStr = "ATTESTKEY"
+data fx_now: std.types.Timestamp = "2026-10-23T08:00:00Z"
+data key_a: extdeps.crypto.signature.VerifyingKey = extdeps.crypto.signature.VerifyingKey { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.Sec1Uncompressed, point_b64url: "BKEYA" }
+data key_b: extdeps.crypto.signature.VerifyingKey = extdeps.crypto.signature.VerifyingKey { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.Sec1Uncompressed, point_b64url: "BKEYB" }
+
+fn ios_client() -> extdeps.auth.jwt.JwtStringOrUri { extdeps.auth.jwt.JwtBareString { value: gunbc.auth.tracker_web_oauth_client.approve_ios_oauth_client_id } }
+fn dashboard_client() -> extdeps.auth.jwt.JwtStringOrUri { extdeps.auth.jwt.JwtBareString { value: gunbc.auth.tracker_web_oauth_client.tracker_web_test_oauth_client_id } }
+
+fn keys_for(k: extdeps.crypto.signature.VerifyingKey) -> gunbc.auth.approval_google_enrolment.GoogleEnrolmentKeys {
+  gunbc.auth.approval_google_enrolment.GoogleEnrolmentKeys { platform: gunbc.auth.approval_device_wire.MobileIos, decision_key: k, attest_key_id: fx_attest_key_id }
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-data fx_email: NonEmptyStr = "operator@gunb.ai"
-data fx_second_email: NonEmptyStr = "second@gunb.ai"
-data fx_subject: NonEmptyStr = "sub-operator"
-data fx_attest_key_id: NonEmptyStr = "ATTESTKEY"
-data fx_now: Timestamp = "2026-10-23T08:00:00Z"
-data key_a: VerifyingKey = VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: "BKEYA" }
-data key_b: VerifyingKey = VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: "BKEYB" }
-
-fn ios_client() -> JwtStringOrUri { JwtBareString { value: approve_ios_oauth_client_id } }
-fn dashboard_client() -> JwtStringOrUri { JwtBareString { value: tracker_web_test_oauth_client_id } }
-
-fn keys_for(k: VerifyingKey) -> GoogleEnrolmentKeys {
-  GoogleEnrolmentKeys { platform: MobileIos, decision_key: k, attest_key_id: fx_attest_key_id }
-}
-
-fn fx_claims(signed_for: VerifyingKey, audience: JwtAudience, azp: JwtStringOrUri?, email: NonEmptyStr, subject: NonEmptyStr) -> OidcIdTokenClaims {
-  OidcIdTokenClaims {
-    issuer: google_workspace_issuer(),
-    subject: JwtBareString { value: subject },
+fn fx_claims(signed_for: extdeps.crypto.signature.VerifyingKey, audience: extdeps.auth.jwt.JwtAudience, azp: extdeps.auth.jwt.JwtStringOrUri?, email: std.types.NonEmptyStr, subject: std.types.NonEmptyStr) -> extdeps.auth.oidc.OidcIdTokenClaims {
+  extdeps.auth.oidc.OidcIdTokenClaims {
+    issuer: gunbc.auth.google_workspace_login.google_workspace_issuer(),
+    subject: extdeps.auth.jwt.JwtBareString { value: subject },
     audience: audience,
-    expires_at: NumericDateWholeSeconds { seconds: 2000 },
-    issued_at: NumericDateWholeSeconds { seconds: 1000 },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 2000 },
+    issued_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1000 },
     auth_time: none,
-    nonce: Present { value: google_enrolment_nonce(transcript: google_enrolment_transcript(platform: MobileIos, decision_key: signed_for, attest_key_id: fx_attest_key_id)) },
+    nonce: Present { value: gunbc.auth.approval_google_enrolment.google_enrolment_nonce(transcript: gunbc.auth.approval_google_enrolment.google_enrolment_transcript(platform: gunbc.auth.approval_device_wire.MobileIos, decision_key: signed_for, attest_key_id: fx_attest_key_id)) },
     acr: none, amr: none, azp: azp, session_id: none,
-    hosted_domain: Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } },
-    standard: OidcStandardClaims { email: Present { value: email as String }, email_verified: Present { value: true }, name: none, picture: none },
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } },
+    standard: extdeps.auth.oidc.OidcStandardClaims { email: Present { value: email as String }, email_verified: Present { value: true }, name: none, picture: none },
   }
 }
 
-fn claims_as(email: NonEmptyStr, subject: NonEmptyStr, signed_for: VerifyingKey) -> OidcIdTokenClaims {
-  fx_claims(signed_for: signed_for, audience: JwtAudienceSingle { value: ios_client() }, azp: none, email: email, subject: subject)
+fn claims_as(email: std.types.NonEmptyStr, subject: std.types.NonEmptyStr, signed_for: extdeps.crypto.signature.VerifyingKey) -> extdeps.auth.oidc.OidcIdTokenClaims {
+  fx_claims(signed_for: signed_for, audience: extdeps.auth.jwt.JwtAudienceSingle { value: ios_client() }, azp: none, email: email, subject: subject)
 }
 
-fn verified_signature() -> OidcIdTokenSignature {
-  OidcIdTokenSignatureVerified { key: JsonWebKeyRef { issuer: google_workspace_issuer(), key_id: "witness-key" as NonEmptyStr } }
+fn verified_signature() -> extdeps.auth.oidc.OidcIdTokenSignature {
+  extdeps.auth.oidc.OidcIdTokenSignatureVerified { key: extdeps.auth.oidc.JsonWebKeyRef { issuer: gunbc.auth.google_workspace_login.google_workspace_issuer(), key_id: "witness-key" as std.types.NonEmptyStr } }
 }
 
-fn fx_approver_admission(claims: OidcIdTokenClaims, submitted: VerifyingKey) -> GoogleApproverAdmission
+fn fx_approver_admission(claims: extdeps.auth.oidc.OidcIdTokenClaims, submitted: extdeps.crypto.signature.VerifyingKey) -> gunbc.auth.approval_google_enrolment.GoogleApproverAdmission
   admit_callers: [
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "enrol"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "enrol"),
   ]
 {
-  admit_google_approver_on_roster(roster: [fx_email, fx_second_email], claims: claims, signature: verified_signature(), keys: keys_for(k: submitted), observed_at: NumericDateWholeSeconds { seconds: 1500 })
+  gunbc.auth.approval_google_enrolment.admit_google_approver_on_roster(roster: [fx_email, fx_second_email], claims: claims, signature: verified_signature(), keys: keys_for(k: submitted), observed_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1500 })
 }
 
-fn fx_production_approver_admission(claims: OidcIdTokenClaims, submitted: VerifyingKey) -> GoogleApproverAdmission
+fn fx_production_approver_admission(claims: extdeps.auth.oidc.OidcIdTokenClaims, submitted: extdeps.crypto.signature.VerifyingKey) -> gunbc.auth.approval_google_enrolment.GoogleApproverAdmission
   admit_callers: [
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fx_brian_enrolment"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "the_production_roster_refuses_an_address_it_does_not_name"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fx_brian_enrolment"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "the_production_roster_refuses_an_address_it_does_not_name"),
   ]
 {
-  admit_google_approver(claims: claims, signature: verified_signature(), keys: keys_for(k: submitted), observed_at: NumericDateWholeSeconds { seconds: 1500 })
+  gunbc.auth.approval_google_enrolment.admit_google_approver(claims: claims, signature: verified_signature(), keys: keys_for(k: submitted), observed_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1500 })
 }
 
-fn fx_attestation(attested_for: VerifyingKey) -> AttestationVerification
+fn fx_attestation(attested_for: extdeps.crypto.signature.VerifyingKey) -> extdeps.apple.app_attest.AttestationVerification
   admit_callers: [
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "enrol"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fx_brian_enrolment"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "enrol"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fx_brian_enrolment"),
   ]
 {
-  attestation_verification_from_implementation(key_id: fx_attest_key_id, public_key_point_b64url: "BATTEST", receipt_b64: "RECEIPT", environment: AppAttestProduction, client_data: google_enrolment_transcript(platform: MobileIos, decision_key: attested_for, attest_key_id: fx_attest_key_id), refusal: none)
+  extdeps.apple.app_attest.attestation_verification_from_implementation(key_id: fx_attest_key_id, public_key_point_b64url: "BATTEST", receipt_b64: "RECEIPT", environment: extdeps.apple.app_attest.AppAttestProduction, client_data: gunbc.auth.approval_google_enrolment.google_enrolment_transcript(platform: gunbc.auth.approval_device_wire.MobileIos, decision_key: attested_for, attest_key_id: fx_attest_key_id), refusal: none)
 }
 
-fn enrol(claims: OidcIdTokenClaims, submitted: VerifyingKey, attested_for: VerifyingKey, pin: SubjectPinCreateOrRead, slot: GoogleEnrolmentSlot) -> GoogleEnrolmentAdmission
+fn enrol(claims: extdeps.auth.oidc.OidcIdTokenClaims, submitted: extdeps.crypto.signature.VerifyingKey, attested_for: extdeps.crypto.signature.VerifyingKey, pin: gunbc.auth.approval_google_enrolment.SubjectPinCreateOrRead, slot: gunbc.auth.approval_google_enrolment.GoogleEnrolmentSlot) -> gunbc.auth.approval_google_enrolment.GoogleEnrolmentAdmission
   admit_callers: [
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "again"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "an_attestation_over_another_transcript_refuses"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fresh"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "the_loser_of_a_two_subject_pin_race_leaves_no_enrolment"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "again"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "an_attestation_over_another_transcript_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fresh"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "the_loser_of_a_two_subject_pin_race_leaves_no_enrolment"),
   ]
 {
   match fx_approver_admission(claims: claims, submitted: submitted) {
-    GoogleApproverRefused { cause: c } => GoogleEnrolmentRefused { cause: c }
-    GoogleApproverAdmitted { approver: a } =>
-      match join_subject_pin(approver: a, observed: pin) {
-        SubjectPinRefused { cause: c } => GoogleEnrolmentRefused { cause: c }
-        SubjectPinJoined { pinned: p } => google_enrolment_admission(pinned: p, attestation: fx_attestation(attested_for: attested_for), slot: slot, observed_at: fx_now)
+    gunbc.auth.approval_google_enrolment.GoogleApproverRefused { cause: c } => gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: c }
+    gunbc.auth.approval_google_enrolment.GoogleApproverAdmitted { approver: a } =>
+      match gunbc.auth.approval_google_enrolment.join_subject_pin(approver: a, observed: pin) {
+        gunbc.auth.approval_google_enrolment.SubjectPinRefused { cause: c } => gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: c }
+        gunbc.auth.approval_google_enrolment.SubjectPinJoined { pinned: p } => gunbc.auth.approval_google_enrolment.google_enrolment_admission(pinned: p, attestation: fx_attestation(attested_for: attested_for), slot: slot, observed_at: fx_now)
       }
   }
 }
 
-fn fresh(claims: OidcIdTokenClaims, k: VerifyingKey) -> GoogleEnrolmentAdmission
+fn fresh(claims: extdeps.auth.oidc.OidcIdTokenClaims, k: extdeps.crypto.signature.VerifyingKey) -> gunbc.auth.approval_google_enrolment.GoogleEnrolmentAdmission
   admit_callers: [
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_dashboard_authorized_party_refuses"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_dashboard_token_refuses_at_the_audience"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_slot_holding_another_keys_enrolment_refuses_instead_of_replaying"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_stored_record_differing_only_in_email_refuses_instead_of_replaying"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_token_for_both_clients_with_dashboard_azp_refuses"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_token_replayed_beside_another_decision_key_refuses_at_the_nonce"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_workspace_member_off_the_roster_refuses"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "an_ios_authorized_party_is_admitted"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "first_write"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_dashboard_authorized_party_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_dashboard_token_refuses_at_the_audience"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_slot_holding_another_keys_enrolment_refuses_instead_of_replaying"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_stored_record_differing_only_in_email_refuses_instead_of_replaying"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_token_for_both_clients_with_dashboard_azp_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_token_replayed_beside_another_decision_key_refuses_at_the_nonce"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_workspace_member_off_the_roster_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "an_ios_authorized_party_is_admitted"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "first_write"),
   ]
 {
-  enrol(claims: claims, submitted: k, attested_for: k, pin: SubjectPinCreatedForPresented, slot: GoogleEnrolmentAbsent)
+  enrol(claims: claims, submitted: k, attested_for: k, pin: gunbc.auth.approval_google_enrolment.SubjectPinCreatedForPresented, slot: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAbsent)
 }
 
-fn first_write() -> GoogleEnrolmentAdmission
+fn first_write() -> gunbc.auth.approval_google_enrolment.GoogleEnrolmentAdmission
   admit_callers: [
-    decl_ref(module_path: "test.claim.approval_google_enrolment_wet_witness", decl_name: "a_google_enrolment_writes_replays_and_then_refuses_its_revoked_key_through_the_real_store"),
-    decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "witness_device_admission_refuses_an_enrollment_for_an_email_off_the_roster"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_first_sign_in_writes_the_enrolment_and_notifies"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_resent_sign_in_replays_its_own_record_and_does_not_notify"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_revoked_key_cannot_re_enrol"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "the_loser_of_a_two_subject_pin_race_leaves_no_enrolment"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_wet_witness", decl_name: "a_google_enrolment_writes_replays_and_then_refuses_its_revoked_key_through_the_real_store"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "witness_device_admission_refuses_an_enrollment_for_an_email_off_the_roster"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_first_sign_in_writes_the_enrolment_and_notifies"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_resent_sign_in_replays_its_own_record_and_does_not_notify"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_revoked_key_cannot_re_enrol"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "the_loser_of_a_two_subject_pin_race_leaves_no_enrolment"),
   ]
 {
   fresh(claims: claims_as(email: fx_email, subject: fx_subject, signed_for: key_a), k: key_a)
 }
 
-fn again(slot: GoogleEnrolmentSlot) -> GoogleEnrolmentAdmission
+fn again(slot: gunbc.auth.approval_google_enrolment.GoogleEnrolmentSlot) -> gunbc.auth.approval_google_enrolment.GoogleEnrolmentAdmission
   admit_callers: [
-    decl_ref(module_path: "test.claim.approval_google_enrolment_wet_witness", decl_name: "a_google_enrolment_writes_replays_and_then_refuses_its_revoked_key_through_the_real_store"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_lost_pin_cas_whose_reread_is_this_subject_proceeds"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_resent_sign_in_replays_its_own_record_and_does_not_notify"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_revoked_key_cannot_re_enrol"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_slot_holding_another_keys_enrolment_refuses_instead_of_replaying"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_stored_record_differing_only_in_email_refuses_instead_of_replaying"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_wet_witness", decl_name: "a_google_enrolment_writes_replays_and_then_refuses_its_revoked_key_through_the_real_store"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_lost_pin_cas_whose_reread_is_this_subject_proceeds"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_resent_sign_in_replays_its_own_record_and_does_not_notify"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_revoked_key_cannot_re_enrol"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_slot_holding_another_keys_enrolment_refuses_instead_of_replaying"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "a_stored_record_differing_only_in_email_refuses_instead_of_replaying"),
   ]
 {
-  enrol(claims: claims_as(email: fx_email, subject: fx_subject, signed_for: key_a), submitted: key_a, attested_for: key_a, pin: SubjectPinReread { subject: fx_subject }, slot: slot)
+  enrol(claims: claims_as(email: fx_email, subject: fx_subject, signed_for: key_a), submitted: key_a, attested_for: key_a, pin: gunbc.auth.approval_google_enrolment.SubjectPinReread { subject: fx_subject }, slot: slot)
 }
 
-fn fx_brian_enrolment() -> GoogleDeviceEnrollment?
+fn fx_brian_enrolment() -> gunbc.auth.approval_google_enrolment.GoogleDeviceEnrollment?
   admit_callers: [
-    decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "fx_admitted_enrollment"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "fx_admitted_enrollment"),
   ]
 {
   match fx_production_approver_admission(claims: claims_as(email: "brian@gunb.ai", subject: fx_subject, signed_for: key_a), submitted: key_a) {
-    GoogleApproverRefused { cause: _ } => none
-    GoogleApproverAdmitted { approver: a } =>
-      match join_subject_pin(approver: a, observed: SubjectPinCreatedForPresented) {
-        SubjectPinRefused { cause: _ } => none
-        SubjectPinJoined { pinned: p } =>
-          match google_enrolment_admission(pinned: p, attestation: fx_attestation(attested_for: key_a), slot: GoogleEnrolmentAbsent, observed_at: fx_now) {
-            GoogleEnrolmentWrites { enrollment: e } => Present { value: e }
+    gunbc.auth.approval_google_enrolment.GoogleApproverRefused { cause: _ } => none
+    gunbc.auth.approval_google_enrolment.GoogleApproverAdmitted { approver: a } =>
+      match gunbc.auth.approval_google_enrolment.join_subject_pin(approver: a, observed: gunbc.auth.approval_google_enrolment.SubjectPinCreatedForPresented) {
+        gunbc.auth.approval_google_enrolment.SubjectPinRefused { cause: _ } => none
+        gunbc.auth.approval_google_enrolment.SubjectPinJoined { pinned: p } =>
+          match gunbc.auth.approval_google_enrolment.google_enrolment_admission(pinned: p, attestation: fx_attestation(attested_for: key_a), slot: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAbsent, observed_at: fx_now) {
+            gunbc.auth.approval_google_enrolment.GoogleEnrolmentWrites { enrollment: e } => Present { value: e }
             _ => none
           }
       }
   }
 }
 
-fn writes(a: GoogleEnrolmentAdmission) -> Bool {
-  match a { GoogleEnrolmentWrites { enrollment: _ } => true  _ => false }
+fn writes(a: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAdmission) -> Bool {
+  match a { gunbc.auth.approval_google_enrolment.GoogleEnrolmentWrites { enrollment: _ } => true  _ => false }
 }
 
-fn notifies(a: GoogleEnrolmentAdmission) -> Bool {
-  match new_device_notice(a: a) { Present { value: _ } => true  Absent => false }
+fn notifies(a: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAdmission) -> Bool {
+  match gunbc.auth.approval_google_enrolment.new_device_notice(a: a) { Present { value: _ } => true  Absent => false }
 }
 
 test fn a_first_sign_in_writes_the_enrolment_and_notifies() -> Bool {
   let a = first_write()
   match a {
-    GoogleEnrolmentWrites { enrollment: e } =>
-      (e.enrollment_id as String) == (google_enrollment_id(subject: fx_subject, decision_key: key_a) as String) && notifies(a: a)
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentWrites { enrollment: e } =>
+      (e.enrollment_id as String) == (gunbc.auth.approval_google_enrolment.google_enrollment_id(subject: fx_subject, decision_key: key_a) as String) && notifies(a: a)
     _ => false
   }
 }
 
 test fn a_token_replayed_beside_another_decision_key_refuses_at_the_nonce() -> Bool {
   match fresh(claims: claims_as(email: fx_email, subject: fx_subject, signed_for: key_a), k: key_b) {
-    GoogleEnrolmentRefused { cause: GoogleEnrolmentTokenRefused { cause: OidcIdTokenNonceMismatch { presented: _, expected: _ } } } => true
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: gunbc.auth.approval_google_enrolment.GoogleEnrolmentTokenRefused { cause: extdeps.auth.oidc.OidcIdTokenNonceMismatch { presented: _, expected: _ } } } => true
     _ => false
   }
 }
 
 test fn a_dashboard_token_refuses_at_the_audience() -> Bool {
-  match fresh(claims: fx_claims(signed_for: key_a, audience: JwtAudienceSingle { value: dashboard_client() }, azp: none, email: fx_email, subject: fx_subject), k: key_a) {
-    GoogleEnrolmentRefused { cause: GoogleEnrolmentTokenRefused { cause: OidcIdTokenAudienceNotAdmitted { presented: _, admitted: _ } } } => true
+  match fresh(claims: fx_claims(signed_for: key_a, audience: (extdeps.auth.jwt.JwtAudienceSingle { value: dashboard_client() }), azp: none, email: fx_email, subject: fx_subject), k: key_a) {
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: gunbc.auth.approval_google_enrolment.GoogleEnrolmentTokenRefused { cause: extdeps.auth.oidc.OidcIdTokenAudienceNotAdmitted { presented: _, admitted: _ } } } => true
     _ => false
   }
 }
 
 test fn a_token_for_both_clients_with_dashboard_azp_refuses() -> Bool {
-  match fresh(claims: fx_claims(signed_for: key_a, audience: JwtAudienceMultiple { values: [ios_client(), dashboard_client()] }, azp: Present { value: dashboard_client() }, email: fx_email, subject: fx_subject), k: key_a) {
-    GoogleEnrolmentRefused { cause: GoogleEnrolmentAudienceNotExact } => true
+  match fresh(claims: fx_claims(signed_for: key_a, audience: (extdeps.auth.jwt.JwtAudienceMultiple { values: [ios_client(), dashboard_client()] }), azp: Present { value: dashboard_client() }, email: fx_email, subject: fx_subject), k: key_a) {
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAudienceNotExact } => true
     _ => false
   }
 }
 
 test fn a_dashboard_authorized_party_refuses() -> Bool {
-  match fresh(claims: fx_claims(signed_for: key_a, audience: JwtAudienceSingle { value: ios_client() }, azp: Present { value: dashboard_client() }, email: fx_email, subject: fx_subject), k: key_a) {
-    GoogleEnrolmentRefused { cause: GoogleEnrolmentAuthorizedPartyNotAdmitted } => true
+  match fresh(claims: fx_claims(signed_for: key_a, audience: (extdeps.auth.jwt.JwtAudienceSingle { value: ios_client() }), azp: Present { value: dashboard_client() }, email: fx_email, subject: fx_subject), k: key_a) {
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAuthorizedPartyNotAdmitted } => true
     _ => false
   }
 }
 
 test fn an_ios_authorized_party_is_admitted() -> Bool {
-  writes(a: fresh(claims: fx_claims(signed_for: key_a, audience: JwtAudienceSingle { value: ios_client() }, azp: Present { value: ios_client() }, email: fx_email, subject: fx_subject), k: key_a))
+  writes(a: fresh(claims: fx_claims(signed_for: key_a, audience: extdeps.auth.jwt.JwtAudienceSingle { value: ios_client() }, azp: Present { value: ios_client() }, email: fx_email, subject: fx_subject), k: key_a))
 }
 
 test fn a_workspace_member_off_the_roster_refuses() -> Bool {
   match fresh(claims: claims_as(email: "teammate@gunb.ai", subject: "sub-teammate", signed_for: key_a), k: key_a) {
-    GoogleEnrolmentRefused { cause: GoogleEnrolmentNotAnApprover { email: _ } } => true
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: gunbc.auth.approval_google_enrolment.GoogleEnrolmentNotAnApprover { email: _ } } => true
     _ => false
   }
 }
 
 test fn the_loser_of_a_two_subject_pin_race_leaves_no_enrolment() -> Bool {
-  let loser = enrol(claims: claims_as(email: fx_email, subject: "sub-recreated", signed_for: key_a), submitted: key_a, attested_for: key_a, pin: SubjectPinReread { subject: fx_subject }, slot: GoogleEnrolmentAbsent)
+  let loser = enrol(claims: claims_as(email: fx_email, subject: "sub-recreated", signed_for: key_a), submitted: key_a, attested_for: key_a, pin: gunbc.auth.approval_google_enrolment.SubjectPinReread { subject: fx_subject }, slot: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAbsent)
   writes(a: first_write())
-    && (match loser { GoogleEnrolmentRefused { cause: GoogleEnrolmentSubjectMismatch { email: _ } } => true  _ => false })
+    && (match loser { gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: gunbc.auth.approval_google_enrolment.GoogleEnrolmentSubjectMismatch { email: _ } } => true  _ => false })
     && !notifies(a: loser)
 }
 
 test fn a_lost_pin_cas_whose_reread_is_this_subject_proceeds() -> Bool {
-  writes(a: again(slot: GoogleEnrolmentAbsent))
+  writes(a: again(slot: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAbsent))
 }
 
 test fn an_attestation_over_another_transcript_refuses() -> Bool {
-  match enrol(claims: claims_as(email: fx_email, subject: fx_subject, signed_for: key_a), submitted: key_a, attested_for: key_b, pin: SubjectPinCreatedForPresented, slot: GoogleEnrolmentAbsent) {
-    GoogleEnrolmentRefused { cause: GoogleEnrolmentAttestationForOtherBytes } => true
+  match enrol(claims: claims_as(email: fx_email, subject: fx_subject, signed_for: key_a), submitted: key_a, attested_for: key_b, pin: gunbc.auth.approval_google_enrolment.SubjectPinCreatedForPresented, slot: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAbsent) {
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAttestationForOtherBytes } => true
     _ => false
   }
 }
 
 test fn a_resent_sign_in_replays_its_own_record_and_does_not_notify() -> Bool {
   match first_write() {
-    GoogleEnrolmentWrites { enrollment: e } =>
-      match again(slot: GoogleEnrolmentActive { enrollment: e }) {
-        GoogleEnrolmentReplays { enrollment: r } => (r.enrollment_id as String) == (e.enrollment_id as String) && !notifies(a: GoogleEnrolmentReplays { enrollment: r })
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentWrites { enrollment: e } =>
+      match again(slot: (gunbc.auth.approval_google_enrolment.GoogleEnrolmentActive { enrollment: e })) {
+        gunbc.auth.approval_google_enrolment.GoogleEnrolmentReplays { enrollment: r } => (r.enrollment_id as String) == (e.enrollment_id as String) && !notifies(a: gunbc.auth.approval_google_enrolment.GoogleEnrolmentReplays { enrollment: r })
         _ => false
       }
     _ => false
@@ -272,9 +233,9 @@ test fn a_resent_sign_in_replays_its_own_record_and_does_not_notify() -> Bool {
 
 test fn a_slot_holding_another_keys_enrolment_refuses_instead_of_replaying() -> Bool {
   match fresh(claims: claims_as(email: fx_email, subject: fx_subject, signed_for: key_b), k: key_b) {
-    GoogleEnrolmentWrites { enrollment: other } =>
-      match again(slot: GoogleEnrolmentActive { enrollment: other }) {
-        GoogleEnrolmentRefused { cause: GoogleEnrolmentStoredMismatch { field: StoredFieldEnrollmentId } } => true
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentWrites { enrollment: other } =>
+      match again(slot: (gunbc.auth.approval_google_enrolment.GoogleEnrolmentActive { enrollment: other })) {
+        gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: gunbc.auth.approval_google_enrolment.GoogleEnrolmentStoredMismatch { field: gunbc.auth.approval_google_enrolment.StoredFieldEnrollmentId } } => true
         _ => false
       }
     _ => false
@@ -283,9 +244,9 @@ test fn a_slot_holding_another_keys_enrolment_refuses_instead_of_replaying() -> 
 
 test fn a_stored_record_differing_only_in_email_refuses_instead_of_replaying() -> Bool {
   match fresh(claims: claims_as(email: fx_second_email, subject: fx_subject, signed_for: key_a), k: key_a) {
-    GoogleEnrolmentWrites { enrollment: other } =>
-      match again(slot: GoogleEnrolmentActive { enrollment: other }) {
-        GoogleEnrolmentRefused { cause: GoogleEnrolmentStoredMismatch { field: StoredFieldGoogleEmail } } => true
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentWrites { enrollment: other } =>
+      match again(slot: (gunbc.auth.approval_google_enrolment.GoogleEnrolmentActive { enrollment: other })) {
+        gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: gunbc.auth.approval_google_enrolment.GoogleEnrolmentStoredMismatch { field: gunbc.auth.approval_google_enrolment.StoredFieldGoogleEmail } } => true
         _ => false
       }
     _ => false
@@ -294,9 +255,9 @@ test fn a_stored_record_differing_only_in_email_refuses_instead_of_replaying() -
 
 test fn a_revoked_key_cannot_re_enrol() -> Bool {
   match first_write() {
-    GoogleEnrolmentWrites { enrollment: e } =>
-      match again(slot: GoogleEnrolmentRevoked { enrollment: e, revoked_at: fx_now }) {
-        GoogleEnrolmentRefused { cause: GoogleEnrolmentRevokedKey } => true
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentWrites { enrollment: e } =>
+      match again(slot: (gunbc.auth.approval_google_enrolment.GoogleEnrolmentRevoked { enrollment: e, revoked_at: fx_now })) {
+        gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: gunbc.auth.approval_google_enrolment.GoogleEnrolmentRevokedKey } => true
         _ => false
       }
     _ => false
@@ -304,14 +265,14 @@ test fn a_revoked_key_cannot_re_enrol() -> Bool {
 }
 
 test fn the_production_audience_is_the_registered_ios_client() -> Bool {
-  let p = approval_google_enrolment_policy(transcript: "t" as NonEmptyStr, observed_at: NumericDateWholeSeconds { seconds: 1 })
+  let p = gunbc.auth.approval_google_enrolment.approval_google_enrolment_policy(transcript: "t" as std.types.NonEmptyStr, observed_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1 })
   p.admitted_audiences == [ios_client()]
-    && (match approve_ios_oauth_client.registration { RegisteredIosClient { bundle_id: b } => (b as String) == "ai.gunb.approve"  _ => false })
+    && (match gunbc.auth.tracker_web_oauth_client.approve_ios_oauth_client.registration { extdeps.google.workspace.RegisteredIosClient { bundle_id: b } => (b as String) == "ai.gunb.approve"  _ => false })
 }
 
 test fn the_production_roster_refuses_an_address_it_does_not_name() -> Bool {
   match fx_production_approver_admission(claims: claims_as(email: fx_email, subject: fx_subject, signed_for: key_a), submitted: key_a) {
-    GoogleApproverRefused { cause: GoogleEnrolmentNotAnApprover { email: _ } } => true
+    gunbc.auth.approval_google_enrolment.GoogleApproverRefused { cause: gunbc.auth.approval_google_enrolment.GoogleEnrolmentNotAnApprover { email: _ } } => true
     _ => false
   }
 }
@@ -320,38 +281,38 @@ data forged_approver_source: String = "module probe_forged_google_approver\nimpo
 
 data forged_roster_fold_source: String = "module probe_forged_google_roster\nimport std.types { NonEmptyStr }\nimport extdeps.auth.jwt { NumericDateWholeSeconds }\nimport extdeps.auth.oidc { OidcIdTokenClaims, OidcIdTokenSignature }\nimport gunbc.auth.approval_google_enrolment { GoogleEnrolmentKeys, GoogleApproverAdmission, admit_google_approver_on_roster }\nfn forged(c: OidcIdTokenClaims, s: OidcIdTokenSignature, k: GoogleEnrolmentKeys) -> GoogleApproverAdmission {\n  admit_google_approver_on_roster(roster: [\"forger@gunb.ai\" as NonEmptyStr], claims: c, signature: s, keys: k, observed_at: NumericDateWholeSeconds { seconds: 1 })\n}\n"
 
-fn sealed_refusal_at(source: String, callee: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
-    selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: callee, severity: severity_blocking()),
-    cmp: cmp_at_least(),
+fn sealed_refusal_at(source: String, callee: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: callee, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn an_unadmitted_caller_holding_a_verified_signature_cannot_mint_an_approver() -> CompileFixtureRow {
+test fn an_unadmitted_caller_holding_a_verified_signature_cannot_mint_an_approver() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   sealed_refusal_at(source: forged_approver_source, callee: "admit_google_approver")
 }
 
 data laundered_deputy_source: String = "module probe_laundered_google_deputy\nimport std.types { NonEmptyStr }\nimport extdeps.auth.jwt { JwtBareString, JwtAudienceSingle }\nimport extdeps.crypto.signature { VerifyingKey, EcdsaP256Sha256, Sec1Uncompressed }\nimport gunbc.auth.approval_google_enrolment { GoogleEnrolmentAdmission, GoogleApproverAdmission, SubjectPinCreatedForPresented, GoogleEnrolmentAbsent }\nimport test.claim.approval_google_enrolment_witness { enrol, fresh, first_write, again, fx_approver_admission, fx_production_approver_admission, claims_as, key_a }\nfn via_enrol() -> GoogleEnrolmentAdmission {\n  enrol(claims: claims_as(email: \"operator@gunb.ai\" as NonEmptyStr, subject: \"forger\" as NonEmptyStr, signed_for: key_a), submitted: key_a, attested_for: key_a, pin: SubjectPinCreatedForPresented, slot: GoogleEnrolmentAbsent)\n}\nfn via_fresh() -> GoogleEnrolmentAdmission {\n  fresh(claims: claims_as(email: \"operator@gunb.ai\" as NonEmptyStr, subject: \"forger\" as NonEmptyStr, signed_for: key_a), k: key_a)\n}\nfn via_first_write() -> GoogleEnrolmentAdmission {\n  first_write()\n}\nfn via_again() -> GoogleEnrolmentAdmission {\n  again(slot: GoogleEnrolmentAbsent)\n}\nfn via_approver() -> GoogleApproverAdmission {\n  fx_approver_admission(claims: claims_as(email: \"operator@gunb.ai\" as NonEmptyStr, subject: \"forger\" as NonEmptyStr, signed_for: key_a), submitted: key_a)\n}\nfn via_production_approver() -> GoogleApproverAdmission {\n  fx_production_approver_admission(claims: claims_as(email: \"operator@gunb.ai\" as NonEmptyStr, subject: \"forger\" as NonEmptyStr, signed_for: key_a), submitted: key_a)\n}\n"
 
-data sealed_deputies: List<String> = ["enrol", "fresh", "first_write", "again", "fx_approver_admission", "fx_production_approver_admission"]
+data sealed_deputies: std.types.List<String> = ["enrol", "fresh", "first_write", "again", "fx_approver_admission", "fx_production_approver_admission"]
 
-test fn an_outside_module_cannot_launder_an_enrolment_through_a_witness_deputy() -> CompileFixtureRow {
-  rows_all(map(xs: sealed_deputies, f: d => sealed_refusal_at(source: laundered_deputy_source, callee: d)))
+test fn an_outside_module_cannot_launder_an_enrolment_through_a_witness_deputy() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(map(xs: sealed_deputies, f: d => sealed_refusal_at(source: laundered_deputy_source, callee: d)))
 }
 
-test fn an_unadmitted_caller_cannot_supply_its_own_roster() -> CompileFixtureRow {
+test fn an_unadmitted_caller_cannot_supply_its_own_roster() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   sealed_refusal_at(source: forged_roster_fold_source, callee: "admit_google_approver_on_roster")
 }
 
-test fn the_admitted_fixtures_resolve_under_the_seals() -> CompileFixtureRow {
-  let own = single_module_fixture(tree_file_fixture_module(read_from: "dag/test/claim/approval_google_enrolment_witness.dag"))
-  rows_all(list_append(
+test fn the_admitted_fixtures_resolve_under_the_seals() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let own = gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/claim/approval_google_enrolment_witness.dag"))
+  gunbc.instruments.multi_module_compile_fixture.rows_all(std.algebra.list_append(
     left: [
-      row_count(fixture: own, selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_google_approver", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
-      row_count(fixture: own, selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_google_approver_on_roster", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+      gunbc.instruments.multi_module_compile_fixture.row_count(fixture: own, selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_google_approver", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+      gunbc.instruments.multi_module_compile_fixture.row_count(fixture: own, selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_google_approver_on_roster", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
     ],
-    right: map(xs: sealed_deputies, f: d => row_count(fixture: own, selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: d, severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())),
+    right: map(xs: sealed_deputies, f: d => gunbc.instruments.multi_module_compile_fixture.row_count(fixture: own, selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: d, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())),
   ))
 }

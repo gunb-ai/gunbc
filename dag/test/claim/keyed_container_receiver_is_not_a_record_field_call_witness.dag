@@ -1,30 +1,23 @@
 module test.claim.keyed_container_receiver_is_not_a_record_field_call_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
+
+fn w_keyed_receiver_is_not_a_field_call() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module kcf_keyed\n\ntype FinitelySupportedFunction<key, value> {\n  support: List<key>\n  map_keys: fn() -> List<key>\n}\n\nfn kcf_keys(m: FinitelySupportedFunction<String, Int>) -> List<String> {\n  m |> map_keys\n}\n"))
 }
 
-fn w_keyed_receiver_is_not_a_field_call() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module kcf_keyed\n\ntype FinitelySupportedFunction<key, value> {\n  support: List<key>\n  map_keys: fn() -> List<key>\n}\n\nfn kcf_keys(m: FinitelySupportedFunction<String, Int>) -> List<String> {\n  m |> map_keys\n}\n"))
+fn w_record_arrow_field_is_still_a_field_call() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module kcf_record\n\nimport std.types { Int }\n\ntype Stepper {\n  step: fn(Int) -> Int\n}\n\nfn kcf_run(r: Stepper, n: Int) -> Int {\n  r |> step(n)\n}\n"))
 }
 
-fn w_record_arrow_field_is_still_a_field_call() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module kcf_record\n\nimport std.types { Int }\n\ntype Stepper {\n  step: fn(Int) -> Int\n}\n\nfn kcf_run(r: Stepper, n: Int) -> Int {\n  r |> step(n)\n}\n"))
+fn w_record_rendered_keyed_spelling_is_still_a_field_call() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module kcf_partial\n\nimport std.types { Int }\n\ntype PartialFunction<key, value> {\n  lookup: fn(key) -> value?\n}\n\nfn kcf_find(p: PartialFunction<String, Int>, k: String) -> Int? {\n  p |> lookup(k)\n}\n"))
 }
 
-fn w_record_rendered_keyed_spelling_is_still_a_field_call() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module kcf_partial\n\nimport std.types { Int }\n\ntype PartialFunction<key, value> {\n  lookup: fn(key) -> value?\n}\n\nfn kcf_find(p: PartialFunction<String, Int>, k: String) -> Int? {\n  p |> lookup(k)\n}\n"))
-}
+test data a_keyed_container_receiver_is_not_a_record_field_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_keyed_receiver_is_not_a_field_call(), "src/kcf_keyed.rs", [], ["(m.map_keys)()"])
 
-test data a_keyed_container_receiver_is_not_a_record_field_call: CompileFixtureRow =
-  row_with_emitted_text(w_keyed_receiver_is_not_a_field_call(), "src/kcf_keyed.rs", [], ["(m.map_keys)()"])
+test data a_record_receiver_still_calls_its_own_arrow_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_record_arrow_field_is_still_a_field_call(), "src/kcf_record.rs", ["(r.step)("], [])
 
-test data a_record_receiver_still_calls_its_own_arrow_field: CompileFixtureRow =
-  row_with_emitted_text(w_record_arrow_field_is_still_a_field_call(), "src/kcf_record.rs", ["(r.step)("], [])
-
-test data a_record_rendered_keyed_spelling_still_calls_its_own_arrow_field: CompileFixtureRow =
-  row_with_emitted_text(w_record_rendered_keyed_spelling_is_still_a_field_call(), "src/kcf_partial.rs", ["(p.lookup)("], [])
+test data a_record_rendered_keyed_spelling_still_calls_its_own_arrow_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_record_rendered_keyed_spelling_is_still_a_field_call(), "src/kcf_partial.rs", ["(p.lookup)("], [])

@@ -1,70 +1,64 @@
 module gunbc.fleet.fleet_shell_transport_observation
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.disposition { ConstructionMechanism, Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.fleet.fleet_reach { srv3_reach_is_realizable }
 
-data fleet_shell_transport_authority_disposition: ConstructionMechanism = SingleAuthority
+data fleet_shell_transport_authority_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type HostShellTransportObservation
   = ShellTransportSucceeded {
-      observed_on: NonEmptyStr
-      principal: NonEmptyStr
-      detail: NonEmptyStr
+      observed_on: std.types.NonEmptyStr
+      principal: std.types.NonEmptyStr
+      detail: std.types.NonEmptyStr
     }
   | ShellTransportReachRefused {
-      observed_on: NonEmptyStr
-      principal: NonEmptyStr
-      detail: NonEmptyStr
-      gap: NonEmptyStr
+      observed_on: std.types.NonEmptyStr
+      principal: std.types.NonEmptyStr
+      detail: std.types.NonEmptyStr
+      gap: std.types.NonEmptyStr
     }
   | ShellTransportUnobserved { reason: String }
 
 data still_ram_738_srv1_shell_transport: HostShellTransportObservation = ShellTransportReachRefused {
-  observed_on: "2026-08-06" as NonEmptyStr,
-  principal: "node@srv1" as NonEmptyStr,
-  detail: "Permission denied (publickey,password)" as NonEmptyStr,
-  gap: "A1/B2 fleet_subsumption_manual_gaps: fleet-automation key not available to this session principal" as NonEmptyStr,
+  observed_on: "2026-08-06" as std.types.NonEmptyStr,
+  principal: "node@srv1" as std.types.NonEmptyStr,
+  detail: "Permission denied (publickey,password)" as std.types.NonEmptyStr,
+  gap: "A1/B2 fleet_subsumption_manual_gaps: fleet-automation key not available to this session principal" as std.types.NonEmptyStr,
 }
 
 data still_ram_738_srv2_shell_transport: HostShellTransportObservation = ShellTransportReachRefused {
-  observed_on: "2026-08-06" as NonEmptyStr,
-  principal: "node@srv2" as NonEmptyStr,
-  detail: "Permission denied (publickey,password)" as NonEmptyStr,
-  gap: "A1/B2 fleet_subsumption_manual_gaps: fleet-automation key not available to this session principal" as NonEmptyStr,
+  observed_on: "2026-08-06" as std.types.NonEmptyStr,
+  principal: "node@srv2" as std.types.NonEmptyStr,
+  detail: "Permission denied (publickey,password)" as std.types.NonEmptyStr,
+  gap: "A1/B2 fleet_subsumption_manual_gaps: fleet-automation key not available to this session principal" as std.types.NonEmptyStr,
 }
 
 data still_ram_738_srv3_shell_transport: HostShellTransportObservation = ShellTransportReachRefused {
-  observed_on: "2026-08-06" as NonEmptyStr,
-  principal: "node@srv2 (jump) -> ubuntu@192.168.1.221" as NonEmptyStr,
-  detail: "jump host srv2: Permission denied (publickey,password); srv3 B2 gap: fleet-automation authorized for no user on srv3" as NonEmptyStr,
-  gap: "gunbc.plans.fleet_subsumption_manual_gaps B2 + A1 materialized secret for fleet-automation key" as NonEmptyStr,
+  observed_on: "2026-08-06" as std.types.NonEmptyStr,
+  principal: "node@srv2 (jump) -> ubuntu@192.168.1.221" as std.types.NonEmptyStr,
+  detail: "jump host srv2: Permission denied (publickey,password); srv3 B2 gap: fleet-automation authorized for no user on srv3" as std.types.NonEmptyStr,
+  gap: "gunbc.plans.fleet_subsumption_manual_gaps B2 + A1 materialized secret for fleet-automation key" as std.types.NonEmptyStr,
 }
 
 data parent_probe_2026_08_07_srv3_shell_transport: HostShellTransportObservation = ShellTransportSucceeded {
-  observed_on: "2026-08-07" as NonEmptyStr,
-  principal: "srv2 (jump) -> ubuntu@192.168.1.221" as NonEmptyStr,
-  detail: "vivid-eagle-131 reached srv3 on this path (supersedes still_ram_738 2026-08-06 ReachRefused from srv1-as-briansrls direct attempt; srv4 remains only unreachable host)" as NonEmptyStr,
+  observed_on: "2026-08-07" as std.types.NonEmptyStr,
+  principal: "srv2 (jump) -> ubuntu@192.168.1.221" as std.types.NonEmptyStr,
+  detail: "vivid-eagle-131 reached srv3 on this path (supersedes still_ram_738 2026-08-06 ReachRefused from srv1-as-briansrls direct attempt; srv4 remains only unreachable host)" as std.types.NonEmptyStr,
 }
 
 data still_ram_738_srv4_shell_transport: HostShellTransportObservation = ShellTransportReachRefused {
-  observed_on: "2026-08-06" as NonEmptyStr,
-  principal: "node@srv4" as NonEmptyStr,
-  detail: "Permission denied (publickey)" as NonEmptyStr,
-  gap: "A1 fleet_subsumption_manual_gaps: fleet-automation key not available to this session principal (distinct from srv4's prior ReachRefused over jump from srv2 with fleet key)" as NonEmptyStr,
+  observed_on: "2026-08-06" as std.types.NonEmptyStr,
+  principal: "node@srv4" as std.types.NonEmptyStr,
+  detail: "Permission denied (publickey)" as std.types.NonEmptyStr,
+  gap: "A1 fleet_subsumption_manual_gaps: fleet-automation key not available to this session principal (distinct from srv4's prior ReachRefused over jump from srv2 with fleet key)" as std.types.NonEmptyStr,
 }
 
-fn still_ram_738_session_shell_transport(host: HostIdentity) -> HostShellTransportObservation {
-  if (host as String) == (operator_host_srv1 as String) {
+fn still_ram_738_session_shell_transport(host: product.host_identity.HostIdentity) -> HostShellTransportObservation {
+  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String) {
     still_ram_738_srv1_shell_transport
-  } else if (host as String) == (operator_host_srv2 as String) {
+  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv2 as String) {
     still_ram_738_srv2_shell_transport
-  } else if (host as String) == (operator_host_srv3 as String) {
+  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv3 as String) {
     still_ram_738_srv3_shell_transport
-  } else if (host as String) == (operator_host_srv4 as String) {
+  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv4 as String) {
     still_ram_738_srv4_shell_transport
   } else {
     ShellTransportUnobserved {
@@ -73,8 +67,8 @@ fn still_ram_738_session_shell_transport(host: HostIdentity) -> HostShellTranspo
   }
 }
 
-fn fleet_shell_transport_observed_producer(host: HostIdentity) -> HostShellTransportObservation {
-  if (host as String) == (operator_host_srv3 as String) {
+fn fleet_shell_transport_observed_producer(host: product.host_identity.HostIdentity) -> HostShellTransportObservation {
+  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv3 as String) {
     parent_probe_2026_08_07_srv3_shell_transport
   } else {
     ShellTransportUnobserved {
@@ -83,7 +77,7 @@ fn fleet_shell_transport_observed_producer(host: HostIdentity) -> HostShellTrans
   }
 }
 
-fn still_ram_738_session_shell_transport_receipt_note(host: HostIdentity) -> String {
+fn still_ram_738_session_shell_transport_receipt_note(host: product.host_identity.HostIdentity) -> String {
   match still_ram_738_session_shell_transport(host: host) {
     ShellTransportReachRefused { observed_on: o, principal: p, detail: d, gap: g } =>
       concat(
@@ -96,7 +90,7 @@ fn still_ram_738_session_shell_transport_receipt_note(host: HostIdentity) -> Str
   }
 }
 
-fn fleet_shell_transport_observation(host: HostIdentity) -> HostShellTransportObservation {
+fn fleet_shell_transport_observation(host: product.host_identity.HostIdentity) -> HostShellTransportObservation {
   match fleet_shell_transport_observed_producer(host: host) {
     ShellTransportUnobserved { reason: producer_reason } =>
       ShellTransportUnobserved {
@@ -116,14 +110,14 @@ fn fleet_shell_transport_observation(host: HostIdentity) -> HostShellTransportOb
 }
 
 fn srv3_network_reach_realizable() -> Bool {
-  srv3_reach_is_realizable()
+  gunbc.fleet.fleet_reach.srv3_reach_is_realizable()
 }
 
-data fleet_shell_transport_observed_producer_dissolve_on: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data fleet_shell_transport_observed_producer_dissolve_on: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect",
     decl_name: "HostEffectTransport",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }

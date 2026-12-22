@@ -1,24 +1,18 @@
 module test.claim.fleet.health_read_only_fixture_refusal_witness
 
-import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data fixture_path: String = "dag/test/fixture/health_read_only/mutation_probe.dag"
 
-fn fixture_census() -> CompileDiagnosticCensus {
+fn fixture_census() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   compile_dag_diagnostic_census(filesystem_read(path: fixture_path).content)
 }
 
-fn blocking_count(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
+fn blocking_count(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
   match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
       rows
         |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
         |> fold(init: 0, f: (acc, r) => acc + r.count)

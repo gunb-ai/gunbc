@@ -1,22 +1,11 @@
 module test.claim.nullary_field_call_typing_witness
 
-import std.types { Int, String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CensusDeltaCmp,
-  CompileFixtureRow,
-  census_relation_total_blocking_delta,
-  delta_cmp_at_least,
-  delta_cmp_at_most,
-  inline_fixture_module,
-  row_census_pair,
-  single_module_fixture,
-}
 
-fn blocking_delta(hostile: String, cmp: CensusDeltaCmp, k: Int) -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: hostile)),
+fn blocking_delta(hostile: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusDeltaCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: hostile)),
     source_b: baseline_source,
-    relation: census_relation_total_blocking_delta(cmp: cmp, k: k),
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: cmp, k: k),
   )
 }
 
@@ -58,56 +47,56 @@ data nullary_surplus_argument_source: String = "module probe_nullary_field_call_
 
 data baseline_source: String = "module probe_nullary_field_call_baseline\nimport std.types { Bool, Int }\ntype ProbeAnswer = ProbeYes | ProbeNo\ntype OtherAnswer = OtherYes | OtherNo\ntype ProbeOps { ask: fn() -> ProbeAnswer, ask_with: fn(Int) -> ProbeAnswer }\nfn answered(a: ProbeAnswer) -> Bool {\n  match a {\n    ProbeYes => true\n    ProbeNo => false\n  }\n}\nfn f(o: ProbeOps) -> Bool {\n  answered(a: ProbeYes)\n}\n"
 
-test data a_nullary_field_call_as_a_named_argument_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: nullary_named_argument_source, cmp: delta_cmp_at_most(), k: 0)
+test data a_nullary_field_call_as_a_named_argument_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_named_argument_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_let_bound_nullary_field_call_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: nullary_let_bound_source, cmp: delta_cmp_at_most(), k: 0)
+test data a_let_bound_nullary_field_call_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_let_bound_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_nullary_field_call_as_a_positional_argument_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: nullary_positional_argument_source, cmp: delta_cmp_at_most(), k: 0)
+test data a_nullary_field_call_as_a_positional_argument_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_positional_argument_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_nullary_field_call_in_return_position_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: nullary_return_position_source, cmp: delta_cmp_at_most(), k: 0)
+test data a_nullary_field_call_in_return_position_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_return_position_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_nullary_field_call_as_a_record_literal_field_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: nullary_record_literal_field_source, cmp: delta_cmp_at_most(), k: 0)
+test data a_nullary_field_call_as_a_record_literal_field_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_record_literal_field_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_nullary_field_call_as_a_method_argument_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: nullary_method_argument_source, cmp: delta_cmp_at_most(), k: 0)
+test data a_nullary_field_call_as_a_method_argument_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_method_argument_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_nullary_field_call_as_a_list_element_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: nullary_list_element_source, cmp: delta_cmp_at_most(), k: 0)
+test data a_nullary_field_call_as_a_list_element_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_list_element_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data an_alias_typed_nullary_field_call_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: alias_typed_nullary_field_source, cmp: delta_cmp_at_most(), k: 0)
+test data an_alias_typed_nullary_field_call_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: alias_typed_nullary_field_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_field_of_a_nullary_field_call_result_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: nullary_result_field_access_source, cmp: delta_cmp_at_most(), k: 0)
+test data a_field_of_a_nullary_field_call_result_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_result_field_access_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_nullary_field_call_through_a_nested_receiver_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: nullary_nested_receiver_source, cmp: delta_cmp_at_most(), k: 0)
+test data a_nullary_field_call_through_a_nested_receiver_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_nested_receiver_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_nullary_parameter_call_as_a_named_argument_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: nullary_parameter_call_source, cmp: delta_cmp_at_most(), k: 0)
+test data a_nullary_parameter_call_as_a_named_argument_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_parameter_call_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_unary_field_call_as_a_named_argument_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: unary_named_argument_source, cmp: delta_cmp_at_most(), k: 0)
+test data a_unary_field_call_as_a_named_argument_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: unary_named_argument_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_nullary_field_call_matched_with_its_own_arms_is_admitted: CompileFixtureRow =
-  blocking_delta(hostile: nullary_scrutinee_source, cmp: delta_cmp_at_most(), k: 0)
+test data a_nullary_field_call_matched_with_its_own_arms_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_scrutinee_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_match_over_a_nullary_field_call_refuses_foreign_arms: CompileFixtureRow =
-  blocking_delta(hostile: nullary_scrutinee_foreign_arms_source, cmp: delta_cmp_at_least(), k: 1)
+test data a_match_over_a_nullary_field_call_refuses_foreign_arms: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_scrutinee_foreign_arms_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 
-test data a_match_over_a_unary_field_call_refuses_foreign_arms: CompileFixtureRow =
-  blocking_delta(hostile: unary_scrutinee_foreign_arms_source, cmp: delta_cmp_at_least(), k: 1)
+test data a_match_over_a_unary_field_call_refuses_foreign_arms: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: unary_scrutinee_foreign_arms_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 
-test data a_nullary_field_call_of_a_foreign_codomain_refuses: CompileFixtureRow =
-  blocking_delta(hostile: nullary_foreign_codomain_source, cmp: delta_cmp_at_least(), k: 1)
+test data a_nullary_field_call_of_a_foreign_codomain_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_foreign_codomain_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 
-test data an_unapplied_callable_field_as_an_argument_refuses: CompileFixtureRow =
-  blocking_delta(hostile: unapplied_field_argument_source, cmp: delta_cmp_at_least(), k: 1)
+test data an_unapplied_callable_field_as_an_argument_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: unapplied_field_argument_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 
-test data a_nullary_field_call_with_a_surplus_argument_refuses: CompileFixtureRow =
-  blocking_delta(hostile: nullary_surplus_argument_source, cmp: delta_cmp_at_least(), k: 1)
+test data a_nullary_field_call_with_a_surplus_argument_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta(hostile: nullary_surplus_argument_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)

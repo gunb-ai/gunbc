@@ -1,14 +1,7 @@
 module v2.test.claim.compiler.callback_argument_formal
 
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble }
-import v2.compiler.infer { infer }
-import v2.std.diagnostic { Accepted, Diagnostic, Outcome, Rejected, Suggested, Unavailable, diagnostics_fatal, diagnostics_fatal_reason, diagnostics_has_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_equal_ignoring_provenance, Authored, Edge, Node, Positional, StructuralLabel, Symbol }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.types { Bool, String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data caf_prelude: String = "module p\n\ntype Res<T>\n  = Ok { value: T }\n  | Err\n\nfn h() -> Res<Int> {\n  Ok { value: 1 }\n}\n\nfn need_int(n: Int) -> Res<Int> {\n  Ok { value: n }\n}\n\n"
 
@@ -24,79 +17,79 @@ data caf_bool: String = "fn apply_bool(f: fn(Bool) -> Res<Int>) -> Res<Int> {\n 
 
 data caf_bool_declared: String = "fn use_it(x: Bool) -> Res<Int> {\n  need_int(n: x)\n}\n"
 
-fn caf_fatal(src: String) -> Optional<Diagnostic> {
-  match fmi_assemble(src: caf_source(body: src)) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Accepted { value: _, diagnostics: _ } => optional_absent()
-        Rejected { diagnostics: d } => optional_present(value: diagnostics_fatal(d: d))
+fn caf_fatal(src: String) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: caf_source(body: src)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.optional_present(value: v2.std.diagnostic.diagnostics_fatal(d: d))
       }
   }
 }
 
-fn caf_reason(src: String) -> Symbol {
-  match fmi_assemble(src: caf_source(body: src)) {
-    Rejected { diagnostics: _ } => ^caf_assembly_refused
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Accepted { value: _, diagnostics: _ } => ^accepted
-        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+fn caf_reason(src: String) -> v2.std.node.Symbol {
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: caf_source(body: src)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ^caf_assembly_refused
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
       }
   }
 }
 
-fn caf_edge_named(e: Edge, name: Symbol) -> Bool {
+fn caf_edge_named(e: v2.std.node.Edge, name: v2.std.node.Symbol) -> Bool {
   match e.label {
-    Authored { name: n } => n == name
-    Positional => false
-    StructuralLabel { label: _ } => false
+    v2.std.node.Authored { name: n } => n == name
+    v2.std.node.Positional => false
+    v2.std.node.StructuralLabel { label: _ } => false
   }
 }
 
-fn caf_correction_type(d: Diagnostic, name: Symbol) -> Optional<Node> {
+fn caf_correction_type(d: v2.std.diagnostic.Diagnostic, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match d.correction {
-    Unavailable { reason: _ } => optional_absent()
-    Suggested { node: c } =>
-      fold(c.children, init: optional_absent(), f: fn(acc, e) {
+    v2.std.diagnostic.Unavailable { reason: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Suggested { node: c } =>
+      fold(c.children, init: std.optional.optional_absent(), f: fn(acc, e) {
         match acc {
-          Present { value: _ } => acc
-          Absent => if caf_edge_named(e: e, name: name) { optional_present(value: e.target) } else { acc }
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent => if caf_edge_named(e: e, name: name) { std.optional.optional_present(value: e.target) } else { acc }
         }
       })
   }
 }
 
-fn caf_produced_at_n(d: Optional<Diagnostic>) -> Optional<Node> {
+fn caf_produced_at_n(d: std.optional.Optional<v2.std.diagnostic.Diagnostic>) -> std.optional.Optional<v2.std.node.Node> {
   match d {
-    Absent => optional_absent()
-    Present { value: x } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: x } =>
       match caf_correction_type(d: x, name: ^n) {
-        Absent => optional_absent()
-        Present { value: _ } =>
-          if x.reason == ^application_argument_does_not_inhabit { caf_correction_type(d: x, name: ^inhabitance_produced_type) } else { optional_absent() }
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: _ } =>
+          if x.reason == ^application_argument_does_not_inhabit { caf_correction_type(d: x, name: ^inhabitance_produced_type) } else { std.optional.optional_absent() }
       }
   }
 }
 
-fn caf_same_type(a: Optional<Node>, b: Optional<Node>) -> Bool {
+fn caf_same_type(a: std.optional.Optional<v2.std.node.Node>, b: std.optional.Optional<v2.std.node.Node>) -> Bool {
   match a {
-    Absent => false
-    Present { value: x } =>
+    std.optional.Absent => false
+    std.optional.Present { value: x } =>
       match b {
-        Absent => false
-        Present { value: y } => node_equal_ignoring_provenance(a: x, b: y)
+        std.optional.Absent => false
+        std.optional.Present { value: y } => v2.std.node.node_equal_ignoring_provenance(a: x, b: y)
       }
   }
 }
 
 fn caf_accepted_and_decided(src: String) -> Bool {
-  match fmi_assemble(src: caf_source(body: src)) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: _, diagnostics: d } => !diagnostics_has_reason(d: d, reason: ^inhabitance_undecidable_argument_type_not_derived)
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: caf_source(body: src)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: d } => !v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^inhabitance_undecidable_argument_type_not_derived)
       }
   }
 }
@@ -115,13 +108,13 @@ test fn caf_a_callback_parameter_typed_bool_refuses_at_the_inner_int_argument() 
 
 data caf_wrong_return: String = "fn need_bool(b: Bool) -> Res<Bool> {\n  Ok { value: b }\n}\n\nfn apply_int(f: fn(Int) -> Res<Int>) -> Res<Int> {\n  f(1)\n}\n\nfn use_it() -> Res<Int> {\n  apply_int(f: fn(x) { need_bool(b: true) })\n}\n"
 
-fn caf_refused_at(d: Optional<Diagnostic>, name: Symbol) -> Bool {
+fn caf_refused_at(d: std.optional.Optional<v2.std.diagnostic.Diagnostic>, name: v2.std.node.Symbol) -> Bool {
   match d {
-    Absent => false
-    Present { value: x } =>
+    std.optional.Absent => false
+    std.optional.Present { value: x } =>
       match caf_correction_type(d: x, name: name) {
-        Absent => false
-        Present { value: _ } => x.reason == ^application_argument_does_not_inhabit
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => x.reason == ^application_argument_does_not_inhabit
       }
   }
 }

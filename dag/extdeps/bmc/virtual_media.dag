@@ -1,25 +1,19 @@
 module extdeps.bmc.virtual_media
 
-import std.types { NonEmptyStr, Int, String, List, Port }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.bmc.redfish_virtual_media { RedfishVirtualMediaLocator, RedfishVirtualMediaTransferProtocol }
-import extdeps.bmc.megarac { MegaRacImageRedirectionRequired }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "docs.kernel.org/usb/mass-storage.html",
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.virtual_media",
       decl_name: "VirtualMediaIntent",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -27,33 +21,33 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type VirtualMediaSource {
-  iso_path: NonEmptyStr
+  iso_path: std.types.NonEmptyStr
 }
 
 type VirtualMediaIntent {
-  bmc_host: NonEmptyStr
+  bmc_host: std.types.NonEmptyStr
   source: VirtualMediaSource
   read_only: Bool
 }
 
 type ConfigfsGadgetParams {
-  nbd_server_host: NonEmptyStr
-  nbd_port: Port
-  export_name: NonEmptyStr
-  nbd_device: NonEmptyStr
-  udc: NonEmptyStr
+  nbd_server_host: std.types.NonEmptyStr
+  nbd_port: std.types.Port
+  export_name: std.types.NonEmptyStr
+  nbd_device: std.types.NonEmptyStr
+  udc: std.types.NonEmptyStr
 }
 
 type NbdProxyWebsocatParams {
-  session_token: NonEmptyStr
-  ws_path: NonEmptyStr
-  local_nbd_port: Port
+  session_token: std.types.NonEmptyStr
+  ws_path: std.types.NonEmptyStr
+  local_nbd_port: std.types.Port
 }
 
 type RedfishVirtualMediaParams {
-  media: RedfishVirtualMediaLocator
-  image: Uri
-  transfer_protocol: RedfishVirtualMediaTransferProtocol
+  media: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator
+  image: extdeps.uri.Uri
+  transfer_protocol: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol
 }
 
 type MegaRacRemoteShareType
@@ -62,10 +56,10 @@ type MegaRacRemoteShareType
 
 type MegaRacRemoteMediaParams {
   share_type: MegaRacRemoteShareType
-  server_address: NonEmptyStr
-  source_path: NonEmptyStr
-  image_name: NonEmptyStr
-  image_redirection: MegaRacImageRedirectionRequired
+  server_address: std.types.NonEmptyStr
+  source_path: std.types.NonEmptyStr
+  image_name: std.types.NonEmptyStr
+  image_redirection: extdeps.bmc.megarac.MegaRacImageRedirectionRequired
 }
 
 type VirtualMediaTransport
@@ -83,6 +77,6 @@ fn virtual_media_transport_kind(transport: VirtualMediaTransport) -> String {
   }
 }
 
-fn virtual_media_source_iso(intent: VirtualMediaIntent) -> NonEmptyStr {
+fn virtual_media_source_iso(intent: VirtualMediaIntent) -> std.types.NonEmptyStr {
   intent.source.iso_path
 }

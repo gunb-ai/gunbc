@@ -1,25 +1,19 @@
 module test.claim.printer_authorization_census_witness
-import std.types {Bool}
-import gunbc.auth.privileged_effect_registry {privileged_effect_registry,site_verdict,DivergesWithReason,Conforms,printer_start_effect}
-import gunbc.auth.authorization_pattern_selection {select_authorization_pattern,PatternSelected,OperatorApprovedCapability}
-import gunbc.fleet.printer_receipt {execution_source}
-import gunbc.auth.access_token_source {WorkloadIdentityToken,GcloudPrintToken}
-import gunbc.fleet.printer_credential_source {SecretManagerCredentialSource}
 
 test fn physical_print_requires_an_approval_pattern() -> Bool {
- match select_authorization_pattern(e:printer_start_effect()) { PatternSelected {pattern:OperatorApprovedCapability,receipt:_}=>true _=>false }
+ match gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e:gunbc.auth.privileged_effect_registry.printer_start_effect()) { gunbc.auth.authorization_pattern_selection.PatternSelected {pattern:gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability,receipt:_}=>true _=>false }
 }
 test fn every_new_printer_credential_binding_is_censused() -> Bool {
  let names=["gunbc.fleet.printer_workflow_run","gunbc.fleet.printer_operator_run","gunbc.fleet.printer_report"]
  all(names,n=>{
-  let rows=filter(privileged_effect_registry,r=>r.site.module_path==n)
-  length(rows)==1 && all(rows,r=>match site_verdict(row:r).conformance {Conforms=>true DivergesWithReason {reason:_}=>true _=>false})
+  let rows=filter(gunbc.auth.privileged_effect_registry.privileged_effect_registry,r=>r.site.module_path==n)
+  length(rows)==1 && all(rows,r=>match gunbc.auth.privileged_effect_registry.site_verdict(row:r).conformance {gunbc.auth.privileged_effect_registry.Conforms=>true gunbc.auth.privileged_effect_registry.DivergesWithReason {reason:_}=>true _=>false})
  })
 }
 test fn receipt_source_comes_from_the_selected_credential() -> Bool {
- execution_source(credential_source:SecretManagerCredentialSource {token_source:WorkloadIdentityToken})=="github-actions" && execution_source(credential_source:SecretManagerCredentialSource {token_source:GcloudPrintToken})=="operator-gcloud"
+ gunbc.fleet.printer_receipt.execution_source(credential_source:gunbc.fleet.printer_credential_source.SecretManagerCredentialSource {token_source:gunbc.auth.access_token_source.WorkloadIdentityToken})=="github-actions" && gunbc.fleet.printer_receipt.execution_source(credential_source:gunbc.fleet.printer_credential_source.SecretManagerCredentialSource {token_source:gunbc.auth.access_token_source.GcloudPrintToken})=="operator-gcloud"
 }
 test fn exactly_one_entry_may_start_a_printer() -> Bool {
- let starts=filter(privileged_effect_registry,r=>r.effect.subject==printer_start_effect().subject)
+ let starts=filter(gunbc.auth.privileged_effect_registry.privileged_effect_registry,r=>r.effect.subject==gunbc.auth.privileged_effect_registry.printer_start_effect().subject)
  length(starts)==1 && all(starts,r=>r.site.module_path=="gunbc.fleet.printer_workflow_run" && r.site.decl_name=="run")
 }

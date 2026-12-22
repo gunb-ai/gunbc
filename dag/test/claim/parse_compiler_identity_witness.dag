@@ -1,56 +1,39 @@
 module test.claim.parse_compiler_identity_witness
 
-import std.types { Bool }
-import v2.compiler.self_host.seed_retention_frontier {
-  ReasonDeclaredElsewhere,
-  seed_retention_frontier_roster,
-}
-import gunbc.parse_verdict_schema {
-  parse_compiler_identity_entries,
-  parse_compiler_tokenize_entry,
-  parse_compiler_parse_entry,
-  parse_compiler_schema_entry,
-  parse_verdict_request_family,
-  parse_verdict_receipt_accepted,
-  parse_verdict_stored_accepted_line,
-  parse_verdict_pr2_restore_frontier,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.output_policy { ExpectSuccess }
 
 data native_lane_runner_source_path: String = "src/v1/stage0/src/cli_run/native_lane_runner.rs"
 
 data emitted_workspace_host_source_path: String = "src/v1/emitted_workspace.dag"
 
 test fn the_seed_parse_compiler_entries_come_from_the_schema_authority() -> Bool {
-  let runner = Filesystem.Read(path: native_lane_runner_source_path, expect: ExpectSuccess).content
-  let host = Filesystem.Read(path: emitted_workspace_host_source_path, expect: ExpectSuccess).content
-  (parse_compiler_identity_entries()
-    == [parse_compiler_tokenize_entry, parse_compiler_parse_entry, parse_compiler_schema_entry])
-    && string_contains(s: host, pattern: "import gunbc.parse_verdict_schema { parse_compiler_identity_entries }")
-    && string_contains(s: host, pattern: "fn emitted_workspace_parse_compiler_identity_entries() -> List<String>")
-    && string_contains(s: runner, pattern: "crate::v1_compiler_emitted_workspace::emitted_workspace_parse_compiler_identity_entries()")
-    && !string_contains(s: runner, pattern: "PARSE_COMPILER_TOKENIZE_ENTRY")
-    && !string_contains(s: runner, pattern: "PARSE_COMPILER_PARSE_ENTRY")
-    && !string_contains(s: runner, pattern: "PARSE_COMPILER_SCHEMA_ENTRY")
-    && !string_contains(s: runner, pattern: "fn parse_compiler_identity_entries()")
+  let runner = extdeps.filesystem.filesystem_io.Filesystem.Read(path: native_lane_runner_source_path, expect: gunbc.output_policy.ExpectSuccess).content
+  let host = extdeps.filesystem.filesystem_io.Filesystem.Read(path: emitted_workspace_host_source_path, expect: gunbc.output_policy.ExpectSuccess).content
+  (gunbc.parse_verdict_schema.parse_compiler_identity_entries()
+    == [gunbc.parse_verdict_schema.parse_compiler_tokenize_entry, gunbc.parse_verdict_schema.parse_compiler_parse_entry, gunbc.parse_verdict_schema.parse_compiler_schema_entry])
+    && std.algebra.string_contains(s: host, pattern: "gunbc.parse_verdict_schema.parse_compiler_identity_entries()")
+    && std.algebra.string_contains(s: host, pattern: "fn emitted_workspace_parse_compiler_identity_entries() -> std.types.List<String>")
+    && std.algebra.string_contains(s: runner, pattern: "crate::v1_compiler_emitted_workspace::emitted_workspace_parse_compiler_identity_entries")
+    && !std.algebra.string_contains(s: runner, pattern: "PARSE_COMPILER_TOKENIZE_ENTRY")
+    && !std.algebra.string_contains(s: runner, pattern: "PARSE_COMPILER_PARSE_ENTRY")
+    && !std.algebra.string_contains(s: runner, pattern: "PARSE_COMPILER_SCHEMA_ENTRY")
+    && !std.algebra.string_contains(s: runner, pattern: "fn parse_compiler_identity_entries()")
 }
 
 test fn the_stored_line_stamps_compiler() -> Bool {
-  parse_verdict_stored_accepted_line(module_path: "m", source_digest: "abc", compiler: "cid")
-    == join([parse_verdict_request_family, "\tm\tabc\tcid\t", parse_verdict_receipt_accepted], "")
+  gunbc.parse_verdict_schema.parse_verdict_stored_accepted_line(module_path: "m", source_digest: "abc", compiler: "cid")
+    == join([gunbc.parse_verdict_schema.parse_verdict_request_family, "\tm\tabc\tcid\t", gunbc.parse_verdict_schema.parse_verdict_receipt_accepted], "")
 }
 
 test fn pr2_is_the_named_restore_consumer() -> Bool {
-  (parse_verdict_pr2_restore_frontier.declaration.decl_name == "parse_verdict_request_family")
-    && ((parse_verdict_pr2_restore_frontier.named_consumer as String) != parse_verdict_pr2_restore_frontier.declaration.decl_name)
+  (gunbc.parse_verdict_schema.parse_verdict_pr2_restore_frontier.declaration.decl_name == "parse_verdict_request_family")
+    && ((gunbc.parse_verdict_schema.parse_verdict_pr2_restore_frontier.named_consumer as String) != gunbc.parse_verdict_schema.parse_verdict_pr2_restore_frontier.declaration.decl_name)
 }
 
 test fn the_gen_one_sidecar_writer_is_seed_retained_against_the_hasher_justification() -> Bool {
-  any(seed_retention_frontier_roster, row =>
+  any(v2.compiler.self_host.seed_retention_frontier.seed_retention_frontier_roster, row =>
     (row.crate_relative_path == "src/cli_run/native_lane_runner.rs")
       && match row.reason {
-        ReasonDeclaredElsewhere { authority: a } =>
+        v2.compiler.self_host.seed_retention_frontier.ReasonDeclaredElsewhere { authority: a } =>
           (a.module_path as String) == "gunbc.parse_compiler_identity_seed_growth"
             && (a.decl_name as String) == "parse_compiler_identity_seed_growth_justification"
         _ => false

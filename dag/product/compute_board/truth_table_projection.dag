@@ -1,53 +1,20 @@
 module product.compute_board.truth_table_projection
 
-import std.types { String, NonEmptyStr, List }
-import std.algebra { length }
-import std.integer { Int }
-import product.compute_board.digital_control {
-  Conjunction,
-  DigitalControlIntent,
-  DigitalEquation,
-  DigitalExpr,
-  DigitalInput,
-  DigitalOutput,
-  DigitalSignal,
-  Disjunction,
-  Negation,
-  SignalName,
-  SignalRef,
-  intent_declares_signal,
-  signal_direction_is_output,
-  signal_names_equal,
-}
-import product.compute_board.admission {
-  AdmittedBoardPowerInterfaceArticle,
-  admitted_article,
-}
-import product.compute_board.article { BoardArticleIdentity }
-import std.markdown {
-  AlignRight,
-  MarkdownAlignment,
-  MarkdownTableCell,
-  MarkdownTableRow,
-  TextInline,
-}
-import extdeps.languages.markdown { commonmark_gfm_spellings, md_table }
-import std.optional { Absent, Present }
 
 type SignalAssignment {
-  signal: SignalName
+  signal: product.compute_board.digital_control.SignalName
   value: Bool
 }
 
 type TruthTableRefusal
-  = TruthTableSignalUndeclared { signal: SignalName }
-  | TruthTableDrivenSignalHasNoEquation { signal: SignalName }
-  | TruthTableExpressionCycle { signal: SignalName }
-  | TruthTableNameUnrenderable { signal: SignalName }
+  = TruthTableSignalUndeclared { signal: product.compute_board.digital_control.SignalName }
+  | TruthTableDrivenSignalHasNoEquation { signal: product.compute_board.digital_control.SignalName }
+  | TruthTableExpressionCycle { signal: product.compute_board.digital_control.SignalName }
+  | TruthTableNameUnrenderable { signal: product.compute_board.digital_control.SignalName }
   | TruthTableInputPopulationTooWide { inputs: Int }
 
 type TruthTableEmissionReceipt {
-  source_article: BoardArticleIdentity
+  source_article: product.compute_board.article.BoardArticleIdentity
   source: String
 }
 
@@ -59,50 +26,50 @@ type EvalResult
   = EvalValue { value: Bool }
   | EvalRefused { cause: TruthTableRefusal }
 
-fn signal_is_input(s: DigitalSignal) -> Bool {
-  !signal_direction_is_output(s: s)
+fn signal_is_input(s: product.compute_board.digital_control.DigitalSignal) -> Bool {
+  !product.compute_board.digital_control.signal_direction_is_output(s: s)
 }
 
-fn intent_inputs(intent: DigitalControlIntent) -> List<DigitalSignal> {
+fn intent_inputs(intent: product.compute_board.digital_control.DigitalControlIntent) -> std.types.List<product.compute_board.digital_control.DigitalSignal> {
   filter(intent.signals, s => signal_is_input(s: s))
 }
 
-fn intent_outputs(intent: DigitalControlIntent) -> List<DigitalSignal> {
-  filter(intent.signals, s => signal_direction_is_output(s: s))
+fn intent_outputs(intent: product.compute_board.digital_control.DigitalControlIntent) -> std.types.List<product.compute_board.digital_control.DigitalSignal> {
+  filter(intent.signals, s => product.compute_board.digital_control.signal_direction_is_output(s: s))
 }
 
-fn assignment_for(assignments: List<SignalAssignment>, name: SignalName) -> Bool? {
+fn assignment_for(assignments: std.types.List<SignalAssignment>, name: product.compute_board.digital_control.SignalName) -> Bool? {
   fold(assignments, init: none, f: fn(acc, a) {
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent => if signal_names_equal(a: a.signal, b: name) { Present { value: a.value } } else { none }
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent => if product.compute_board.digital_control.signal_names_equal(a: a.signal, b: name) { std.optional.Present { value: a.value } } else { none }
     }
   })
 }
 
-fn equation_for(intent: DigitalControlIntent, name: SignalName) -> DigitalEquation? {
+fn equation_for(intent: product.compute_board.digital_control.DigitalControlIntent, name: product.compute_board.digital_control.SignalName) -> product.compute_board.digital_control.DigitalEquation? {
   fold(intent.equations, init: none, f: fn(acc, e) {
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent => if signal_names_equal(a: e.driven, b: name) { Present { value: e } } else { none }
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent => if product.compute_board.digital_control.signal_names_equal(a: e.driven, b: name) { std.optional.Present { value: e } } else { none }
     }
   })
 }
 
 fn eval_expr(
-  intent: DigitalControlIntent,
-  e: DigitalExpr,
-  assignments: List<SignalAssignment>,
+  intent: product.compute_board.digital_control.DigitalControlIntent,
+  e: product.compute_board.digital_control.DigitalExpr,
+  assignments: std.types.List<SignalAssignment>,
   depth: Int
 ) -> EvalResult {
   match e {
-    SignalRef { signal: s } => eval_signal(intent: intent, name: s, assignments: assignments, depth: depth)
-    Negation { operand: o } =>
+    product.compute_board.digital_control.SignalRef { signal: s } => eval_signal(intent: intent, name: s, assignments: assignments, depth: depth)
+    product.compute_board.digital_control.Negation { operand: o } =>
       match eval_expr(intent: intent, e: o, assignments: assignments, depth: depth) {
         EvalRefused { cause: c } => EvalRefused { cause: c }
         EvalValue { value: v } => EvalValue { value: !v }
       }
-    Conjunction { left: l, right: r } =>
+    product.compute_board.digital_control.Conjunction { left: l, right: r } =>
       match eval_expr(intent: intent, e: l, assignments: assignments, depth: depth) {
         EvalRefused { cause: c } => EvalRefused { cause: c }
         EvalValue { value: lv } =>
@@ -111,7 +78,7 @@ fn eval_expr(
             EvalValue { value: rv } => EvalValue { value: lv && rv }
           }
       }
-    Disjunction { left: l, right: r } =>
+    product.compute_board.digital_control.Disjunction { left: l, right: r } =>
       match eval_expr(intent: intent, e: l, assignments: assignments, depth: depth) {
         EvalRefused { cause: c } => EvalRefused { cause: c }
         EvalValue { value: lv } =>
@@ -124,22 +91,22 @@ fn eval_expr(
 }
 
 fn eval_signal(
-  intent: DigitalControlIntent,
-  name: SignalName,
-  assignments: List<SignalAssignment>,
+  intent: product.compute_board.digital_control.DigitalControlIntent,
+  name: product.compute_board.digital_control.SignalName,
+  assignments: std.types.List<SignalAssignment>,
   depth: Int
 ) -> EvalResult {
   match assignment_for(assignments: assignments, name: name) {
-    Present { value: v } => EvalValue { value: v }
-    Absent =>
-      if !intent_declares_signal(intent: intent, name: name) {
+    std.optional.Present { value: v } => EvalValue { value: v }
+    std.optional.Absent =>
+      if !product.compute_board.digital_control.intent_declares_signal(intent: intent, name: name) {
         EvalRefused { cause: TruthTableSignalUndeclared { signal: name } }
       } else if depth <= 0 {
         EvalRefused { cause: TruthTableExpressionCycle { signal: name } }
       } else {
         match equation_for(intent: intent, name: name) {
-          Absent => EvalRefused { cause: TruthTableDrivenSignalHasNoEquation { signal: name } }
-          Present { value: eq } =>
+          std.optional.Absent => EvalRefused { cause: TruthTableDrivenSignalHasNoEquation { signal: name } }
+          std.optional.Present { value: eq } =>
             eval_expr(intent: intent, e: eq.expression, assignments: assignments, depth: depth - 1)
         }
       }
@@ -148,14 +115,14 @@ fn eval_signal(
 
 data truth_table_max_inputs: Int = 8
 
-fn extend_rows(rows: List<List<SignalAssignment>>, s: DigitalSignal) -> List<List<SignalAssignment>> {
+fn extend_rows(rows: std.types.List<std.types.List<SignalAssignment>>, s: product.compute_board.digital_control.DigitalSignal) -> std.types.List<std.types.List<SignalAssignment>> {
   concat(
     map(rows, r => concat(r, [SignalAssignment { signal: s.name, value: false }])),
     map(rows, r => concat(r, [SignalAssignment { signal: s.name, value: true }]))
   )
 }
 
-fn input_rows(inputs: List<DigitalSignal>) -> List<List<SignalAssignment>> {
+fn input_rows(inputs: std.types.List<product.compute_board.digital_control.DigitalSignal>) -> std.types.List<std.types.List<SignalAssignment>> {
   fold(inputs, init: [[]], f: fn(acc, s) { extend_rows(rows: acc, s: s) })
 }
 
@@ -163,45 +130,45 @@ fn bit(v: Bool) -> String {
   if v { "1" } else { "0" }
 }
 
-fn name_is_renderable(name: SignalName) -> Bool {
-  !string_contains(s: (name as String), pattern: commonmark_gfm_spellings.table_pipe)
+fn name_is_renderable(name: product.compute_board.digital_control.SignalName) -> Bool {
+  !string_contains(s: (name as String), pattern: extdeps.languages.markdown.commonmark_gfm_spellings.table_pipe)
 }
 
-fn first_unrenderable(signals: List<DigitalSignal>) -> SignalName? {
+fn first_unrenderable(signals: std.types.List<product.compute_board.digital_control.DigitalSignal>) -> product.compute_board.digital_control.SignalName? {
   fold(signals, init: none, f: fn(acc, s) {
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent => if name_is_renderable(name: s.name) { none } else { Present { value: s.name } }
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent => if name_is_renderable(name: s.name) { none } else { std.optional.Present { value: s.name } }
     }
   })
 }
 
-fn text_cell(text: String) -> MarkdownTableCell {
-  MarkdownTableCell { inlines: [TextInline { text: text }] }
+fn text_cell(text: String) -> std.markdown.MarkdownTableCell {
+  std.markdown.MarkdownTableCell { inlines: [std.markdown.TextInline { text: text }] }
 }
 
-fn header_row(signals: List<DigitalSignal>) -> MarkdownTableRow {
-  MarkdownTableRow {
+fn header_row(signals: std.types.List<product.compute_board.digital_control.DigitalSignal>) -> std.markdown.MarkdownTableRow {
+  std.markdown.MarkdownTableRow {
     cells: map(signals, s => text_cell(text: (s.name as String)))
   }
 }
 
-fn right_alignments(signals: List<DigitalSignal>) -> List<MarkdownAlignment> {
-  map(signals, _s => AlignRight)
+fn right_alignments(signals: std.types.List<product.compute_board.digital_control.DigitalSignal>) -> std.types.List<std.markdown.MarkdownAlignment> {
+  map(signals, _s => std.markdown.AlignRight)
 }
 
 type RowRender
-  = RowRendered { row: MarkdownTableRow }
+  = RowRendered { row: std.markdown.MarkdownTableRow }
   | RowRefused { cause: TruthTableRefusal }
 
 fn row_render(
-  intent: DigitalControlIntent,
-  outputs: List<DigitalSignal>,
-  assignments: List<SignalAssignment>
+  intent: product.compute_board.digital_control.DigitalControlIntent,
+  outputs: std.types.List<product.compute_board.digital_control.DigitalSignal>,
+  assignments: std.types.List<SignalAssignment>
 ) -> RowRender {
-  let depth = length(xs: intent.equations) + 1
+  let depth = std.algebra.length(xs: intent.equations) + 1
   let input_cells = map(assignments, a => text_cell(text: bit(v: a.value)))
-  fold(outputs, init: RowRendered { row: MarkdownTableRow { cells: input_cells } }, f: fn(acc, s) {
+  fold(outputs, init: RowRendered { row: std.markdown.MarkdownTableRow { cells: input_cells } }, f: fn(acc, s) {
     match acc {
       RowRefused { cause: c } => RowRefused { cause: c }
       RowRendered { row: r } =>
@@ -209,7 +176,7 @@ fn row_render(
           EvalRefused { cause: c } => RowRefused { cause: c }
           EvalValue { value: v } =>
             RowRendered {
-              row: MarkdownTableRow { cells: concat(r.cells, [text_cell(text: bit(v: v))]) }
+              row: std.markdown.MarkdownTableRow { cells: concat(r.cells, [text_cell(text: bit(v: v))]) }
             }
         }
     }
@@ -217,13 +184,13 @@ fn row_render(
 }
 
 type TableRender
-  = TableRendered { rows: List<MarkdownTableRow> }
+  = TableRendered { rows: std.types.List<std.markdown.MarkdownTableRow> }
   | TableRefused { cause: TruthTableRefusal }
 
 fn render_truth_table_rows(
-  intent: DigitalControlIntent,
-  outputs: List<DigitalSignal>,
-  rows: List<List<SignalAssignment>>
+  intent: product.compute_board.digital_control.DigitalControlIntent,
+  outputs: std.types.List<product.compute_board.digital_control.DigitalSignal>,
+  rows: std.types.List<std.types.List<SignalAssignment>>
 ) -> TableRender {
   fold(rows, init: TableRendered { rows: [] }, f: fn(acc, assignments) {
     match acc {
@@ -238,17 +205,17 @@ fn render_truth_table_rows(
 }
 
 fn project_intent_to_truth_table(
-  article_identity: BoardArticleIdentity,
-  intent: DigitalControlIntent
+  article_identity: product.compute_board.article.BoardArticleIdentity,
+  intent: product.compute_board.digital_control.DigitalControlIntent
 ) -> TruthTableProjection {
   let inputs = intent_inputs(intent: intent)
   let outputs = intent_outputs(intent: intent)
   match first_unrenderable(signals: intent.signals) {
-    Present { value: bad } => TruthTableRefused { cause: TruthTableNameUnrenderable { signal: bad } }
-    Absent =>
-      if length(xs: inputs) > truth_table_max_inputs {
+    std.optional.Present { value: bad } => TruthTableRefused { cause: TruthTableNameUnrenderable { signal: bad } }
+    std.optional.Absent =>
+      if std.algebra.length(xs: inputs) > truth_table_max_inputs {
         TruthTableRefused {
-          cause: TruthTableInputPopulationTooWide { inputs: length(xs: inputs) }
+          cause: TruthTableInputPopulationTooWide { inputs: std.algebra.length(xs: inputs) }
         }
       } else {
         let columns = concat(inputs, outputs)
@@ -262,11 +229,11 @@ fn project_intent_to_truth_table(
             TruthTableProjected {
               receipt: TruthTableEmissionReceipt {
                 source_article: article_identity,
-                source: md_table(
+                source: extdeps.languages.markdown.md_table(
                   header: header_row(signals: columns),
                   alignments: right_alignments(signals: columns),
                   rows: body,
-                  sp: commonmark_gfm_spellings
+                  sp: extdeps.languages.markdown.commonmark_gfm_spellings
                 )
               }
             }
@@ -276,9 +243,9 @@ fn project_intent_to_truth_table(
 }
 
 fn project_article_to_truth_table(
-  admitted: AdmittedBoardPowerInterfaceArticle
+  admitted: product.compute_board.admission.AdmittedBoardPowerInterfaceArticle
 ) -> TruthTableProjection {
-  let article = admitted_article(a: admitted)
+  let article = product.compute_board.admission.admitted_article(a: admitted)
   project_intent_to_truth_table(
     article_identity: article.identity,
     intent: article.digital_control

@@ -1,41 +1,5 @@
 module v1.compiler.emitted_workspace
 
-import std.types { Bool, Int, List, String }
-import std.optional { Absent, Optional, Present }
-import v1.std.core { TextFile }
-import extdeps.rust.cargo { CargoDependency }
-import gunbc.rust_emitted_edge { EmittedEdge }
-import gunbc.rust_emitted_crate { EmittedRustCrate }
-import gunbc.stage0.stage0_crate_partition_generated { GeneratedPartitionCrateRow }
-import v1.compiler.emit_rust {
-  emit_emitted_population_manifest,
-  emitted_population_manifest_path,
-  rust_emitted_module_basename,
-  rust_source_ext,
-  rust_source_root,
-  string_without_suffix
-}
-import v1.compiler.stage0_crates {
-  Stage0CrateBoundaryEmitOk,
-  Stage0CrateBoundaryEmitRefused,
-  emitted_crate_dependencies,
-  partition_crate_boundary_emit_outcome_over,
-  stage0_crate_boundary_emit_refusal_message
-}
-import gunbc.parse_verdict_schema { parse_compiler_identity_entries }
-import gunbc.emitted_crate_workspace {
-  EmittedWorkspaceBuild,
-  EmittedWorkspaceRedDrop,
-  EmittedWorkspaceRedPlanned,
-  EmittedWorkspaceRedRefused,
-  emitted_workspace_red_over,
-  EmittedWorkspaceBuildPlanned,
-  EmittedWorkspaceBuildRefused,
-  EmittedWorkspaceRefusal,
-  emitted_workspace_build,
-  emitted_workspace_refusal_message,
-  emitted_workspace_root_crate_dir
-}
 
 data emitted_workspace_module_dir: String = "src/v1/stage0/src"
 
@@ -43,14 +7,14 @@ type EmittedWorkspaceRealizationRefusal
   = EmittedWorkspaceCrateNotUnique { count: Int }
   | EmittedWorkspaceEntryAbsent
   | EmittedWorkspaceFileUnplaced { path: String }
-  | EmittedWorkspacePlanRefused { cause: EmittedWorkspaceRefusal }
+  | EmittedWorkspacePlanRefused { cause: gunbc.emitted_crate_workspace.EmittedWorkspaceRefusal }
   | EmittedWorkspaceRenderRefused { message: String }
 
 type EmittedWorkspaceRealized {
-  files: List<TextFile>
-  build: EmittedWorkspaceBuild
+  files: std.types.List<v1.std.core.TextFile>
+  build: gunbc.emitted_crate_workspace.EmittedWorkspaceBuild
   module_dir: String
-  registry_dependencies: List<CargoDependency>
+  registry_dependencies: std.types.List<extdeps.rust.cargo.CargoDependency>
 }
 
 type EmittedWorkspaceRealization
@@ -58,38 +22,38 @@ type EmittedWorkspaceRealization
   | EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceRealizationRefusal }
 
 type EmittedFilePlacement
-  = PlacedModule { basename: String, file: TextFile }
+  = PlacedModule { basename: String, file: v1.std.core.TextFile }
   | PlacedEntry { content: String }
-  | PlacedTest { file: TextFile }
+  | PlacedTest { file: v1.std.core.TextFile }
   | PlacedSuperseded
   | PlacedNowhere { path: String }
 
 fn emitted_workspace_entry_path() -> String {
-  concat(rust_source_root(), "main", rust_source_ext())
+  concat(v1.compiler.emit_rust.rust_source_root(), "main", v1.compiler.emit_rust.rust_source_ext())
+}
+
+fn emitted_workspace_parse_compiler_identity_entries() -> std.types.List<String> {
+  gunbc.parse_verdict_schema.parse_compiler_identity_entries()
 }
 
 fn emitted_workspace_crate_root_path() -> String {
-  concat(rust_source_root(), "lib", rust_source_ext())
+  concat(v1.compiler.emit_rust.rust_source_root(), "lib", v1.compiler.emit_rust.rust_source_ext())
 }
 
-fn emitted_workspace_parse_compiler_identity_entries() -> List<String> {
-  parse_compiler_identity_entries()
-}
-
-fn emitted_file_placement(file: TextFile) -> EmittedFilePlacement {
+fn emitted_file_placement(file: v1.std.core.TextFile) -> EmittedFilePlacement {
   let path = file.path
   if path == emitted_workspace_entry_path() {
     PlacedEntry { content: file.content }
-  } else if path == emitted_workspace_crate_root_path() || path == emitted_population_manifest_path() {
+  } else if path == emitted_workspace_crate_root_path() || path == v1.compiler.emit_rust.emitted_population_manifest_path() {
     PlacedSuperseded
-  } else if starts_with(s: path, prefix: "tests/") && (string_without_suffix(value: path, suffix: rust_source_ext()) != none) {
+  } else if starts_with(s: path, prefix: "tests/") && (v1.compiler.emit_rust.string_without_suffix(value: path, suffix: v1.compiler.emit_rust.rust_source_ext()) != none) {
     PlacedTest { file: file }
-  } else if starts_with(s: path, prefix: rust_source_root()) && (string_without_suffix(value: path, suffix: rust_source_ext()) != none)
-    && !string_contains(s: rust_emitted_module_basename(path: path), pattern: "/") {
-    let basename = rust_emitted_module_basename(path: path)
+  } else if starts_with(s: path, prefix: v1.compiler.emit_rust.rust_source_root()) && (v1.compiler.emit_rust.string_without_suffix(value: path, suffix: v1.compiler.emit_rust.rust_source_ext()) != none)
+    && !string_contains(s: v1.compiler.emit_rust.rust_emitted_module_basename(path: path), pattern: "/") {
+    let basename = v1.compiler.emit_rust.rust_emitted_module_basename(path: path)
     PlacedModule {
       basename: basename,
-      file: TextFile { path: concat(emitted_workspace_module_dir, "/", basename, rust_source_ext()), content: file.content }
+      file: v1.std.core.TextFile { path: concat(emitted_workspace_module_dir, "/", basename, v1.compiler.emit_rust.rust_source_ext()), content: file.content }
     }
   } else {
     PlacedNowhere { path: path }
@@ -100,30 +64,30 @@ fn emitted_workspace_relative_path(path: String) -> String {
   if starts_with(s: path, prefix: "./") { replace(path, "./", "") } else { path }
 }
 
-fn emitted_workspace_section(rows: List<GeneratedPartitionCrateRow>) -> String {
+fn emitted_workspace_section(rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> String {
   let members = rows
-    |> filter(r => r.crate_dir != emitted_workspace_root_crate_dir)
+    |> filter(r => r.crate_dir != gunbc.emitted_crate_workspace.emitted_workspace_root_crate_dir)
     |> map(r => concat("    \"", r.crate_dir, "\","))
     |> join(separator: "\n")
   concat("\n[workspace]\nresolver = \"2\"\nmembers = [\n", members, "\n]\n")
 }
 
-fn emitted_workspace_with_section(files: List<TextFile>, rows: List<GeneratedPartitionCrateRow>) -> List<TextFile> {
+fn emitted_workspace_with_section(files: std.types.List<v1.std.core.TextFile>, rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> std.types.List<v1.std.core.TextFile> {
   files |> map(f =>
-    if f.path == "Cargo.toml" { TextFile { path: f.path, content: concat(f.content, emitted_workspace_section(rows: rows)) } }
+    if f.path == "Cargo.toml" { v1.std.core.TextFile { path: f.path, content: concat(f.content, emitted_workspace_section(rows: rows)) } }
     else { f }
   )
 }
 
 fn emitted_workspace_realization(
-  files: List<TextFile>,
-  edges: List<EmittedEdge>,
-  rust_crates: List<EmittedRustCrate>,
+  files: std.types.List<v1.std.core.TextFile>,
+  edges: std.types.List<gunbc.rust_emitted_edge.EmittedEdge>,
+  rust_crates: std.types.List<gunbc.rust_emitted_crate.EmittedRustCrate>,
   bin_name: String
 ) -> EmittedWorkspaceRealization {
   match rust_crates |> first {
-    Absent => EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceCrateNotUnique { count: 0 } }
-    Present { value: rust_crate } =>
+    std.optional.Absent => EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceCrateNotUnique { count: 0 } }
+    std.optional.Present { value: rust_crate } =>
       if (rust_crates |> count) != 1 {
         EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceCrateNotUnique { count: rust_crates |> count } }
       } else {
@@ -133,9 +97,9 @@ fn emitted_workspace_realization(
 }
 
 fn emitted_workspace_realization_of(
-  files: List<TextFile>,
-  edges: List<EmittedEdge>,
-  rust_crate: EmittedRustCrate,
+  files: std.types.List<v1.std.core.TextFile>,
+  edges: std.types.List<gunbc.rust_emitted_edge.EmittedEdge>,
+  rust_crate: gunbc.rust_emitted_crate.EmittedRustCrate,
   bin_name: String
 ) -> EmittedWorkspaceRealization {
   let placements = files |> map(f => emitted_file_placement(file: f))
@@ -145,32 +109,32 @@ fn emitted_workspace_realization_of(
   let basenames = placements |> flat_map(p => match p { PlacedModule { basename: b, file: _ } => [b]  _ => [] })
   let tests = placements |> flat_map(p => match p { PlacedTest { file: f } => [f]  _ => [] })
   match unplaced |> first {
-    Present { value: path } => EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceFileUnplaced { path: path } }
-    Absent =>
+    std.optional.Present { value: path } => EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceFileUnplaced { path: path } }
+    std.optional.Absent =>
       match entries |> first {
-        Absent => EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceEntryAbsent }
-        Present { value: entry } =>
-          match emitted_workspace_build(emitted_basenames: basenames, edges: edges, crate_name: rust_crate.crate_name, bin_name: bin_name) {
-            EmittedWorkspaceBuildRefused { cause: c } => EmittedWorkspaceRealizationRefused { cause: EmittedWorkspacePlanRefused { cause: c } }
-            EmittedWorkspaceBuildPlanned { build: build } => {
-              let registry_dependencies = emitted_crate_dependencies(demand: rust_crate.demand)
-              match partition_crate_boundary_emit_outcome_over(rows: build.rows, registry_dependencies: registry_dependencies) {
-                Stage0CrateBoundaryEmitRefused { cause: cause } =>
-                  EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceRenderRefused { message: stage0_crate_boundary_emit_refusal_message(cause: cause) } }
-                Stage0CrateBoundaryEmitOk { files: rendered } => {
+        std.optional.Absent => EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceEntryAbsent }
+        std.optional.Present { value: entry } =>
+          match gunbc.emitted_crate_workspace.emitted_workspace_build(emitted_basenames: basenames, edges: edges, crate_name: rust_crate.crate_name, bin_name: bin_name) {
+            gunbc.emitted_crate_workspace.EmittedWorkspaceBuildRefused { cause: c } => EmittedWorkspaceRealizationRefused { cause: EmittedWorkspacePlanRefused { cause: c } }
+            gunbc.emitted_crate_workspace.EmittedWorkspaceBuildPlanned { build: build } => {
+              let registry_dependencies = v1.compiler.stage0_crates.emitted_crate_dependencies(demand: rust_crate.demand)
+              match v1.compiler.stage0_crates.partition_crate_boundary_emit_outcome_over(rows: build.rows, registry_dependencies: registry_dependencies) {
+                v1.compiler.stage0_crates.Stage0CrateBoundaryEmitRefused { cause: cause } =>
+                  EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceRenderRefused { message: v1.compiler.stage0_crates.stage0_crate_boundary_emit_refusal_message(cause: cause) } }
+                v1.compiler.stage0_crates.Stage0CrateBoundaryEmitOk { files: rendered } => {
                   let crate_files = emitted_workspace_with_section(
-                    files: rendered |> map(f => TextFile { path: emitted_workspace_relative_path(path: f.path), content: f.content }),
+                    files: rendered |> map(f => v1.std.core.TextFile { path: emitted_workspace_relative_path(path: f.path), content: f.content }),
                     rows: build.rows
                   )
                   let realized = concat(
                     crate_files,
                     modules,
-                    [TextFile { path: build.bin_source_path, content: entry }],
+                    [v1.std.core.TextFile { path: build.bin_source_path, content: entry }],
                     tests
                   )
                   EmittedWorkspaceRealizedOk {
                     workspace: EmittedWorkspaceRealized {
-                      files: concat(realized, [emit_emitted_population_manifest(paths: realized |> map(f => f.path))]),
+                      files: concat(realized, [v1.compiler.emit_rust.emit_emitted_population_manifest(paths: realized |> map(f => f.path))]),
                       build: build,
                       module_dir: emitted_workspace_module_dir,
                       registry_dependencies: registry_dependencies
@@ -189,28 +153,28 @@ fn emitted_workspace_realization_refusal_message(cause: EmittedWorkspaceRealizat
     EmittedWorkspaceCrateNotUnique { count: n } => concat("EmittedCrateNotUnique: the emission names ", to_string(value: n), " Rust crates, not one")
     EmittedWorkspaceEntryAbsent => "EntryFileAbsent: the emission wrote no src/main.rs for the binary"
     EmittedWorkspaceFileUnplaced { path: path } => concat("EmittedFileUnplaced: the workspace has no place for emitted file ", path)
-    EmittedWorkspacePlanRefused { cause: c } => concat("PlanRefused: ", emitted_workspace_refusal_message(cause: c))
+    EmittedWorkspacePlanRefused { cause: c } => concat("PlanRefused: ", gunbc.emitted_crate_workspace.emitted_workspace_refusal_message(cause: c))
     EmittedWorkspaceRenderRefused { message: m } => concat("RenderRefused: ", m)
   }
 }
 
 type EmittedWorkspaceRedRealization
-  = EmittedWorkspaceRedRealized { red: EmittedWorkspaceRedDrop, files: List<TextFile> }
+  = EmittedWorkspaceRedRealized { red: gunbc.emitted_crate_workspace.EmittedWorkspaceRedDrop, files: std.types.List<v1.std.core.TextFile> }
   | EmittedWorkspaceRedRealizationRefused { message: String }
 
 fn emitted_workspace_red_realization(workspace: EmittedWorkspaceRealized) -> EmittedWorkspaceRedRealization {
-  match emitted_workspace_red_over(plan: workspace.build.layout) {
-    EmittedWorkspaceRedRefused { cause: c } => EmittedWorkspaceRedRealizationRefused { message: emitted_workspace_refusal_message(cause: c) }
-    EmittedWorkspaceRedPlanned { red: red, red_rows: red_rows } => {
-      let rows = concat(red_rows, workspace.build.rows |> filter(r => r.crate_dir == emitted_workspace_root_crate_dir))
-      match partition_crate_boundary_emit_outcome_over(rows: rows, registry_dependencies: workspace.registry_dependencies) {
-        Stage0CrateBoundaryEmitRefused { cause: cause } =>
-          EmittedWorkspaceRedRealizationRefused { message: stage0_crate_boundary_emit_refusal_message(cause: cause) }
-        Stage0CrateBoundaryEmitOk { files: rendered } =>
+  match gunbc.emitted_crate_workspace.emitted_workspace_red_over(plan: workspace.build.layout) {
+    gunbc.emitted_crate_workspace.EmittedWorkspaceRedRefused { cause: c } => EmittedWorkspaceRedRealizationRefused { message: gunbc.emitted_crate_workspace.emitted_workspace_refusal_message(cause: c) }
+    gunbc.emitted_crate_workspace.EmittedWorkspaceRedPlanned { red: red, red_rows: red_rows } => {
+      let rows = concat(red_rows, workspace.build.rows |> filter(r => r.crate_dir == gunbc.emitted_crate_workspace.emitted_workspace_root_crate_dir))
+      match v1.compiler.stage0_crates.partition_crate_boundary_emit_outcome_over(rows: rows, registry_dependencies: workspace.registry_dependencies) {
+        v1.compiler.stage0_crates.Stage0CrateBoundaryEmitRefused { cause: cause } =>
+          EmittedWorkspaceRedRealizationRefused { message: v1.compiler.stage0_crates.stage0_crate_boundary_emit_refusal_message(cause: cause) }
+        v1.compiler.stage0_crates.Stage0CrateBoundaryEmitOk { files: rendered } =>
           EmittedWorkspaceRedRealized {
             red: red,
             files: emitted_workspace_with_section(
-              files: rendered |> map(f => TextFile { path: emitted_workspace_relative_path(path: f.path), content: f.content }),
+              files: rendered |> map(f => v1.std.core.TextFile { path: emitted_workspace_relative_path(path: f.path), content: f.content }),
               rows: rows
             )
           }

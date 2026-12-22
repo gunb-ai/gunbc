@@ -1,35 +1,30 @@
 module extdeps.standards.webauthn_authenticator_data
 
-import std.types { Int, List }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.standards.rfc_8949 { CborValue, CborDecode, CborDecoded, CborRefused, CborRefusal, cbor_decode_item }
 
-data webauthn_authenticator_data_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data webauthn_authenticator_data_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/webauthn-3/#sctn-authenticator-data"
   }
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = webauthn_authenticator_data_external_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = webauthn_authenticator_data_external_authority_anchor
 
-data authenticator_data_rp_id_hash_size: ByteSize = byte_size(count: 32)
-data authenticator_data_flags_size: ByteSize = byte_size(count: 1)
-data authenticator_data_sign_count_size: ByteSize = byte_size(count: 4)
-data authenticator_data_aaguid_size: ByteSize = byte_size(count: 16)
-data authenticator_data_credential_id_length_size: ByteSize = byte_size(count: 2)
+data authenticator_data_rp_id_hash_size: std.measure.ByteSize = std.measure.byte_size(count: 32)
+data authenticator_data_flags_size: std.measure.ByteSize = std.measure.byte_size(count: 1)
+data authenticator_data_sign_count_size: std.measure.ByteSize = std.measure.byte_size(count: 4)
+data authenticator_data_aaguid_size: std.measure.ByteSize = std.measure.byte_size(count: 16)
+data authenticator_data_credential_id_length_size: std.measure.ByteSize = std.measure.byte_size(count: 2)
 
 fn authenticator_data_flags_offset() -> Int {
-  byte_size_count(b: authenticator_data_rp_id_hash_size)
+  std.measure.byte_size_count(b: authenticator_data_rp_id_hash_size)
 }
 
 fn authenticator_data_sign_count_offset() -> Int {
-  authenticator_data_flags_offset() + byte_size_count(b: authenticator_data_flags_size)
+  authenticator_data_flags_offset() + std.measure.byte_size_count(b: authenticator_data_flags_size)
 }
 
-data authenticator_data_prefix_size: ByteSize = byte_size(count: byte_size_count(b: authenticator_data_rp_id_hash_size) + byte_size_count(b: authenticator_data_flags_size) + byte_size_count(b: authenticator_data_sign_count_size))
+data authenticator_data_prefix_size: std.measure.ByteSize = std.measure.byte_size(count: std.measure.byte_size_count(b: authenticator_data_rp_id_hash_size) + std.measure.byte_size_count(b: authenticator_data_flags_size) + std.measure.byte_size_count(b: authenticator_data_sign_count_size))
 
 type AuthenticatorFlags {
   user_present: Bool
@@ -75,37 +70,37 @@ fn authenticator_flags_of(octet: Int) -> AuthenticatorFlags {
 }
 
 type AttestedCredentialData {
-  aaguid: List<Int>
-  credential_id: List<Int>
-  credential_public_key: CborValue
+  aaguid: std.types.List<Int>
+  credential_id: std.types.List<Int>
+  credential_public_key: extdeps.standards.rfc_8949.CborValue
 }
 
 type AuthenticatorData {
-  rp_id_hash: List<Int>
+  rp_id_hash: std.types.List<Int>
   flags: AuthenticatorFlags
   sign_count: Int
   attested_credential: AttestedCredentialData?
-  extensions: CborValue?
+  extensions: extdeps.standards.rfc_8949.CborValue?
 }
 
 type AuthenticatorDataRefusal
-  = AuthenticatorDataTruncated { at: Int, needed: ByteSize, available: ByteSize }
-  | AuthenticatorDataCredentialKeyRefused { cause: CborRefusal }
-  | AuthenticatorDataExtensionsRefused { cause: CborRefusal }
-  | AuthenticatorDataTrailingOctets { consumed: ByteSize, total: ByteSize }
+  = AuthenticatorDataTruncated { at: Int, needed: std.measure.ByteSize, available: std.measure.ByteSize }
+  | AuthenticatorDataCredentialKeyRefused { cause: extdeps.standards.rfc_8949.CborRefusal }
+  | AuthenticatorDataExtensionsRefused { cause: extdeps.standards.rfc_8949.CborRefusal }
+  | AuthenticatorDataTrailingOctets { consumed: std.measure.ByteSize, total: std.measure.ByteSize }
 
 type AuthenticatorDataDecode
   = AuthenticatorDataDecoded { data: AuthenticatorData }
   | AuthenticatorDataRefused { cause: AuthenticatorDataRefusal }
 
-fn octet_at(octets: List<Int>, at: Int) -> Int? {
+fn octet_at(octets: std.types.List<Int>, at: Int) -> Int? {
   match octets |> get(at) {
     null => none
     o => Present { value: o }
   }
 }
 
-fn big_endian_at(octets: List<Int>, at: Int, n: Int, acc: Int) -> Int? {
+fn big_endian_at(octets: std.types.List<Int>, at: Int, n: Int, acc: Int) -> Int? {
   if n <= 0 { Present { value: acc } } else {
     match octet_at(octets: octets, at: at) {
       Absent => none
@@ -114,34 +109,34 @@ fn big_endian_at(octets: List<Int>, at: Int, n: Int, acc: Int) -> Int? {
   }
 }
 
-fn slice(octets: List<Int>, at: Int, n: Int) -> List<Int> {
+fn slice(octets: std.types.List<Int>, at: Int, n: Int) -> std.types.List<Int> {
   octets |> skip(at) |> take(n)
 }
 
-fn truncated_if_short(octets: List<Int>, at: Int, needed: Int) -> AuthenticatorDataRefusal? {
+fn truncated_if_short(octets: std.types.List<Int>, at: Int, needed: Int) -> AuthenticatorDataRefusal? {
   let available = count(octets) - at
-  if available < needed { Present { value: AuthenticatorDataTruncated { at: at, needed: byte_size(count: needed), available: byte_size(count: if available < 0 { 0 } else { available }) } } } else { none }
+  if available < needed { Present { value: AuthenticatorDataTruncated { at: at, needed: std.measure.byte_size(count: needed), available: std.measure.byte_size(count: if available < 0 { 0 } else { available }) } } } else { none }
 }
 
 type AttestedCredentialRead
   = AttestedCredentialRead { credential: AttestedCredentialData, next: Int }
   | AttestedCredentialRefused { cause: AuthenticatorDataRefusal }
 
-fn read_attested_credential(octets: List<Int>, at: Int) -> AttestedCredentialRead {
-  match truncated_if_short(octets: octets, at: at, needed: byte_size_count(b: authenticator_data_aaguid_size) + byte_size_count(b: authenticator_data_credential_id_length_size)) {
+fn read_attested_credential(octets: std.types.List<Int>, at: Int) -> AttestedCredentialRead {
+  match truncated_if_short(octets: octets, at: at, needed: std.measure.byte_size_count(b: authenticator_data_aaguid_size) + std.measure.byte_size_count(b: authenticator_data_credential_id_length_size)) {
     Present { value: r } => AttestedCredentialRefused { cause: r }
     Absent => {
-      let aaguid = slice(octets: octets, at: at, n: byte_size_count(b: authenticator_data_aaguid_size))
-      let id_at = at + byte_size_count(b: authenticator_data_aaguid_size) + byte_size_count(b: authenticator_data_credential_id_length_size)
-      match big_endian_at(octets: octets, at: at + byte_size_count(b: authenticator_data_aaguid_size), n: byte_size_count(b: authenticator_data_credential_id_length_size), acc: 0) {
-        Absent => AttestedCredentialRefused { cause: AuthenticatorDataTruncated { at: at + byte_size_count(b: authenticator_data_aaguid_size), needed: byte_size(count: byte_size_count(b: authenticator_data_credential_id_length_size)), available: byte_size(count: 0) } }
+      let aaguid = slice(octets: octets, at: at, n: std.measure.byte_size_count(b: authenticator_data_aaguid_size))
+      let id_at = at + std.measure.byte_size_count(b: authenticator_data_aaguid_size) + std.measure.byte_size_count(b: authenticator_data_credential_id_length_size)
+      match big_endian_at(octets: octets, at: at + std.measure.byte_size_count(b: authenticator_data_aaguid_size), n: std.measure.byte_size_count(b: authenticator_data_credential_id_length_size), acc: 0) {
+        Absent => AttestedCredentialRefused { cause: AuthenticatorDataTruncated { at: at + std.measure.byte_size_count(b: authenticator_data_aaguid_size), needed: std.measure.byte_size(count: std.measure.byte_size_count(b: authenticator_data_credential_id_length_size)), available: std.measure.byte_size(count: 0) } }
         Present { value: id_len } =>
       match truncated_if_short(octets: octets, at: id_at, needed: id_len) {
         Present { value: r } => AttestedCredentialRefused { cause: r }
         Absent =>
-          match cbor_decode_item(octets: octets, at: id_at + id_len, depth: 0) {
-            CborRefused { cause: c } => AttestedCredentialRefused { cause: AuthenticatorDataCredentialKeyRefused { cause: c } }
-            CborDecoded { value: key, next: n } => AttestedCredentialRead {
+          match extdeps.standards.rfc_8949.cbor_decode_item(octets: octets, at: id_at + id_len, depth: 0) {
+            extdeps.standards.rfc_8949.CborRefused { cause: c } => AttestedCredentialRefused { cause: AuthenticatorDataCredentialKeyRefused { cause: c } }
+            extdeps.standards.rfc_8949.CborDecoded { value: key, next: n } => AttestedCredentialRead {
               credential: AttestedCredentialData { aaguid: aaguid, credential_id: slice(octets: octets, at: id_at, n: id_len), credential_public_key: key },
               next: n,
             }
@@ -153,44 +148,44 @@ fn read_attested_credential(octets: List<Int>, at: Int) -> AttestedCredentialRea
 }
 
 type ExtensionsRead
-  = ExtensionsRead { extensions: CborValue?, next: Int }
+  = ExtensionsRead { extensions: extdeps.standards.rfc_8949.CborValue?, next: Int }
   | ExtensionsRefused { cause: AuthenticatorDataRefusal }
 
-fn read_extensions(octets: List<Int>, at: Int, included: Bool) -> ExtensionsRead {
+fn read_extensions(octets: std.types.List<Int>, at: Int, included: Bool) -> ExtensionsRead {
   if !included { ExtensionsRead { extensions: none, next: at } } else {
-    match cbor_decode_item(octets: octets, at: at, depth: 0) {
-      CborRefused { cause: c } => ExtensionsRefused { cause: AuthenticatorDataExtensionsRefused { cause: c } }
-      CborDecoded { value: v, next: n } => ExtensionsRead { extensions: Present { value: v }, next: n }
+    match extdeps.standards.rfc_8949.cbor_decode_item(octets: octets, at: at, depth: 0) {
+      extdeps.standards.rfc_8949.CborRefused { cause: c } => ExtensionsRefused { cause: AuthenticatorDataExtensionsRefused { cause: c } }
+      extdeps.standards.rfc_8949.CborDecoded { value: v, next: n } => ExtensionsRead { extensions: Present { value: v }, next: n }
     }
   }
 }
 
-fn authenticator_data_finish(octets: List<Int>, rp_id_hash: List<Int>, flags: AuthenticatorFlags, sign_count: Int, credential: AttestedCredentialData?, at: Int) -> AuthenticatorDataDecode {
+fn authenticator_data_finish(octets: std.types.List<Int>, rp_id_hash: std.types.List<Int>, flags: AuthenticatorFlags, sign_count: Int, credential: AttestedCredentialData?, at: Int) -> AuthenticatorDataDecode {
   match read_extensions(octets: octets, at: at, included: flags.extension_data_included) {
     ExtensionsRefused { cause: r } => AuthenticatorDataRefused { cause: r }
     ExtensionsRead { extensions: ext, next: n } =>
-      if n != count(octets) { AuthenticatorDataRefused { cause: AuthenticatorDataTrailingOctets { consumed: byte_size(count: n), total: byte_size(count: count(octets)) } } }
+      if n != count(octets) { AuthenticatorDataRefused { cause: AuthenticatorDataTrailingOctets { consumed: std.measure.byte_size(count: n), total: std.measure.byte_size(count: count(octets)) } } }
       else {
         AuthenticatorDataDecoded { data: AuthenticatorData { rp_id_hash: rp_id_hash, flags: flags, sign_count: sign_count, attested_credential: credential, extensions: ext } }
       }
   }
 }
 
-fn decode_authenticator_data(octets: List<Int>) -> AuthenticatorDataDecode {
-  match truncated_if_short(octets: octets, at: 0, needed: byte_size_count(b: authenticator_data_prefix_size)) {
+fn decode_authenticator_data(octets: std.types.List<Int>) -> AuthenticatorDataDecode {
+  match truncated_if_short(octets: octets, at: 0, needed: std.measure.byte_size_count(b: authenticator_data_prefix_size)) {
     Present { value: r } => AuthenticatorDataRefused { cause: r }
     Absent => {
-      match decode_authenticator_data_prefix(octets: octets |> take(byte_size_count(b: authenticator_data_prefix_size))) {
+      match decode_authenticator_data_prefix(octets: octets |> take(std.measure.byte_size_count(b: authenticator_data_prefix_size))) {
         AuthenticatorDataPrefixRefused { cause: r } => AuthenticatorDataRefused { cause: r }
         AuthenticatorDataPrefixDecoded { prefix: p } =>
           if p.flags.attested_credential_data_included {
-            match read_attested_credential(octets: octets, at: byte_size_count(b: authenticator_data_prefix_size)) {
+            match read_attested_credential(octets: octets, at: std.measure.byte_size_count(b: authenticator_data_prefix_size)) {
               AttestedCredentialRefused { cause: r } => AuthenticatorDataRefused { cause: r }
               AttestedCredentialRead { credential: c, next: n } =>
                 authenticator_data_finish(octets: octets, rp_id_hash: p.rp_id_hash, flags: p.flags, sign_count: p.sign_count, credential: Present { value: c }, at: n)
             }
           } else {
-            authenticator_data_finish(octets: octets, rp_id_hash: p.rp_id_hash, flags: p.flags, sign_count: p.sign_count, credential: none, at: byte_size_count(b: authenticator_data_prefix_size))
+            authenticator_data_finish(octets: octets, rp_id_hash: p.rp_id_hash, flags: p.flags, sign_count: p.sign_count, credential: none, at: std.measure.byte_size_count(b: authenticator_data_prefix_size))
           }
       }
     }
@@ -198,7 +193,7 @@ fn decode_authenticator_data(octets: List<Int>) -> AuthenticatorDataDecode {
 }
 
 type AuthenticatorDataPrefix {
-  rp_id_hash: List<Int>
+  rp_id_hash: std.types.List<Int>
   flags: AuthenticatorFlags
   sign_count: Int
 }
@@ -207,21 +202,21 @@ type AuthenticatorDataPrefixDecode
   = AuthenticatorDataPrefixDecoded { prefix: AuthenticatorDataPrefix }
   | AuthenticatorDataPrefixRefused { cause: AuthenticatorDataRefusal }
 
-fn decode_authenticator_data_prefix(octets: List<Int>) -> AuthenticatorDataPrefixDecode {
-  match truncated_if_short(octets: octets, at: 0, needed: byte_size_count(b: authenticator_data_prefix_size)) {
+fn decode_authenticator_data_prefix(octets: std.types.List<Int>) -> AuthenticatorDataPrefixDecode {
+  match truncated_if_short(octets: octets, at: 0, needed: std.measure.byte_size_count(b: authenticator_data_prefix_size)) {
     Present { value: r } => AuthenticatorDataPrefixRefused { cause: r }
     Absent =>
-      if count(octets) != byte_size_count(b: authenticator_data_prefix_size) {
-        AuthenticatorDataPrefixRefused { cause: AuthenticatorDataTrailingOctets { consumed: authenticator_data_prefix_size, total: byte_size(count: count(octets)) } }
+      if count(octets) != std.measure.byte_size_count(b: authenticator_data_prefix_size) {
+        AuthenticatorDataPrefixRefused { cause: AuthenticatorDataTrailingOctets { consumed: authenticator_data_prefix_size, total: std.measure.byte_size(count: count(octets)) } }
       } else {
         match octet_at(octets: octets, at: authenticator_data_flags_offset()) {
-          Absent => AuthenticatorDataPrefixRefused { cause: AuthenticatorDataTruncated { at: authenticator_data_flags_offset(), needed: byte_size(count: byte_size_count(b: authenticator_data_flags_size)), available: byte_size(count: 0) } }
+          Absent => AuthenticatorDataPrefixRefused { cause: AuthenticatorDataTruncated { at: authenticator_data_flags_offset(), needed: std.measure.byte_size(count: std.measure.byte_size_count(b: authenticator_data_flags_size)), available: std.measure.byte_size(count: 0) } }
           Present { value: flags_octet } =>
-            match big_endian_at(octets: octets, at: authenticator_data_sign_count_offset(), n: byte_size_count(b: authenticator_data_sign_count_size), acc: 0) {
-              Absent => AuthenticatorDataPrefixRefused { cause: AuthenticatorDataTruncated { at: authenticator_data_sign_count_offset(), needed: byte_size(count: byte_size_count(b: authenticator_data_sign_count_size)), available: byte_size(count: 0) } }
+            match big_endian_at(octets: octets, at: authenticator_data_sign_count_offset(), n: std.measure.byte_size_count(b: authenticator_data_sign_count_size), acc: 0) {
+              Absent => AuthenticatorDataPrefixRefused { cause: AuthenticatorDataTruncated { at: authenticator_data_sign_count_offset(), needed: std.measure.byte_size(count: std.measure.byte_size_count(b: authenticator_data_sign_count_size)), available: std.measure.byte_size(count: 0) } }
               Present { value: sign_count } =>
                 AuthenticatorDataPrefixDecoded { prefix: AuthenticatorDataPrefix {
-                  rp_id_hash: slice(octets: octets, at: 0, n: byte_size_count(b: authenticator_data_rp_id_hash_size)),
+                  rp_id_hash: slice(octets: octets, at: 0, n: std.measure.byte_size_count(b: authenticator_data_rp_id_hash_size)),
                   flags: authenticator_flags_of(octet: flags_octet),
                   sign_count: sign_count,
                 } }
