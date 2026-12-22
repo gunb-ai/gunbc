@@ -3,7 +3,6 @@
 
 use self::Stage0EmittedEdgeAdmission::*;
 use self::Stage0EmittedModuleOwner::*;
-use self::Stage0PartitionKind::*;
 use self::Stage0PartitionModuleOwner::*;
 use crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::{
     DeclaredImport, InlinePathReference, ReexportFacade, RuntimePrelude, SemanticSourceReference,
@@ -15,8 +14,11 @@ use crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::{
 pub use crate::gunbc_rust_emitted_edge::{EmittedEdge, EmittedEdgeProvenance, EmittedEdgeTarget};
 pub use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow;
 pub use crate::gunbc_stage0_stage0_host_shell_modules::stage0_host_shell_modules;
+use crate::gunbc_stage0_stage0_partition_package_graph::Stage0PartitionKind::*;
 pub use crate::gunbc_stage0_stage0_partition_package_graph::{
-    partition_package_dependency_names_over, stage0_partition_row_is_module_bearing_package,
+    partition_package_dependency_names_over, stage0_partition_kind_is_module_bearing,
+    stage0_partition_kind_of_generated_crate_kind, stage0_partition_row_is_module_bearing_package,
+    Stage0PartitionKind,
 };
 pub use crate::std_types::{Bool, List};
 use crate::v1_rt;
@@ -44,17 +46,6 @@ pub enum Stage0EmittedModuleOwner {
         module_basename: String,
         packages: Rc<Vec<String>>,
     },
-}
-
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(tag = "_variant")]
-pub enum Stage0PartitionKind {
-    PartitionModuleBearingFoundation,
-    PartitionModuleBearingLayeredCore,
-    PartitionEmitCore,
-    PartitionFacade,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -118,15 +109,6 @@ pub enum Stage0EmittedEdgeAdmission {
     },
 }
 
-pub fn stage0_partition_kind_is_module_bearing(kind: Stage0PartitionKind) -> bool {
-    match kind.clone() {
-    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionKind::PartitionModuleBearingFoundation => true,
-    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionKind::PartitionModuleBearingLayeredCore => true,
-    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionKind::PartitionEmitCore => false,
-    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionKind::PartitionFacade => false,
-}
-}
-
 pub fn stage0_partition_module_owner_package_name(
     module_basename: String,
     rows: Rc<Vec<Rc<Stage0PartitionOwnerRow>>>,
@@ -134,29 +116,7 @@ pub fn stage0_partition_module_owner_package_name(
     {
         let owners = Rc::new({
             let mut __result = Vec::new();
-            for row in Rc::new({
-                let mut __result = Vec::new();
-                for row in rows.iter().cloned() {
-                    if (stage0_partition_kind_is_module_bearing(row.kind.clone()) && {
-                        let mut __found = false;
-                        for m in row.modules.clone().iter().cloned() {
-                            if (m.clone() == module_basename.clone()) {
-                                __found = true;
-                                break;
-                            }
-                        }
-                        __found
-                    }) {
-                        __result.push(row);
-                    }
-                }
-                __result
-            })
-            .iter()
-            .cloned()
-            {
-                __result.push(row.package_name.clone());
-            }
+            for row in Rc::new({ let mut __result = Vec::new(); for row in rows.iter().cloned() { if (crate::gunbc_stage0_stage0_partition_package_graph::stage0_partition_kind_is_module_bearing(row.kind.clone()) && { let mut __found = false; for m in row.modules.clone().iter().cloned() { if (m.clone() == module_basename.clone()) { __found = true; break; } } __found }) { __result.push(row); } } __result }).iter().cloned() { __result.push(row.package_name.clone()); }
             __result
         });
         let owner_count = (owners.clone().len() as i64);
@@ -197,12 +157,7 @@ pub fn stage0_generated_partition_row_to_owner_input(
 ) -> Rc<Stage0PartitionOwnerRow> {
     Rc::new(Stage0PartitionOwnerRow {
     package_name: row.package_name.clone(),
-    kind: match row.kind.clone() {
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFoundationCrate => Stage0PartitionKind::PartitionModuleBearingFoundation,
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => Stage0PartitionKind::PartitionModuleBearingLayeredCore,
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => Stage0PartitionKind::PartitionEmitCore,
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFacadeCrate => Stage0PartitionKind::PartitionFacade,
-},
+    kind: crate::gunbc_stage0_stage0_partition_package_graph::stage0_partition_kind_of_generated_crate_kind(row.kind.clone()),
     modules: row.modules.clone(),
 })
 }
@@ -603,12 +558,3 @@ pub fn stage0_emitted_edge_admission_refusal(
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesRefused { crossings: crossings, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat("Stage0EmittedEdgeCrossesCrateBoundary: ".to_string(), ((crossings.clone().len() as i64)).to_string()), " emitted edge(s) name a module in a package their source crate does not depend on (E0432 class):\n".to_string()), Rc::new({ let mut __result = Vec::new(); for c in crossings.iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("  ".to_string(), c.from_module.clone()), " [".to_string()), c.from_package.clone()), "] -> ".to_string()), c.to_module.clone()), " [".to_string()), c.to_package.clone()), "] (".to_string()), stage0_emitted_edge_provenance_name(c.provenance.clone())), ")".to_string())); } __result }).join(&"\n".to_string()))),
 }
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct PartitionModuleBearingFoundation;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct PartitionModuleBearingLayeredCore;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct PartitionEmitCore;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct PartitionFacade;

@@ -17,11 +17,10 @@ use crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::{
     EmittedCrateRootTarget, EmittedModuleTarget,
 };
 pub use crate::gunbc_rust_emitted_edge::{EmittedEdge, EmittedEdgeProvenance, EmittedEdgeTarget};
-use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionKind::{
+pub use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionOwnerRow;
+pub use crate::gunbc_stage0_stage0_partition_package_graph::Stage0PartitionKind;
+use crate::gunbc_stage0_stage0_partition_package_graph::Stage0PartitionKind::{
     PartitionEmitCore, PartitionModuleBearingFoundation, PartitionModuleBearingLayeredCore,
-};
-pub use crate::gunbc_stage0_stage0_emitted_edge_admission::{
-    Stage0PartitionKind, Stage0PartitionOwnerRow,
 };
 pub use crate::std_algebra::{
     collection_concat_shape, collection_count_shape, collection_map_shape, list_push, map_lookup,
