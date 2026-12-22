@@ -1139,10 +1139,7 @@ pub fn global_bare_callable_node(type_env: Rc<TypeEnv>, name: String) -> Option<
         }
         match crate::v1_compiler_infer_env::lookup_binding_by_name(type_env.clone(), name.clone()) {
             Some(binding) => {
-                if (callable_kind_admits(binding.resolved.clone(), true)
-                    && (((binding.resolved.params.clone().len() as i64) > 0)
-                        || (binding.resolved.inferred.clone() != std::option::Option::None)))
-                {
+                if callable_kind_admits(binding.resolved.clone(), true) {
                     Some(binding.resolved.clone())
                 } else {
                     std::option::Option::None
@@ -1153,10 +1150,7 @@ pub fn global_bare_callable_node(type_env: Rc<TypeEnv>, name: String) -> Option<
                 name.clone(),
             ) {
                 Some(node) => {
-                    if (callable_kind_admits(node.clone(), true)
-                        && (((node.params.clone().len() as i64) > 0)
-                            || (node.inferred.clone() != std::option::Option::None)))
-                    {
+                    if callable_kind_admits(node.clone(), true) {
                         Some(node.clone())
                     } else {
                         std::option::Option::None
