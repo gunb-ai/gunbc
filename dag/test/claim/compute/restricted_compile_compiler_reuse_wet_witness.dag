@@ -52,9 +52,7 @@ fn w_make_subject(dir: FilePath) -> Bool {
 }
 
 fn w_write_identity_stub(path: String) -> Bool {
-  w_write(
-    path: path,
-    content: "#!/bin/sh\nprintf '6b0f3c1e9a4d7285b6c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6\\n'\n")
+  w_write(path: path, content: "#!/bin/sh\nif [ $# -lt 1 ] || [ \"$1\" != \"compiler-identity\" ]; then exit 2; fi\nshift\nsubject=\"\"\ntoolchain=\"\"\nseen_subject=0\nseen_toolchain=0\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    --subject-root)\n      if [ $# -lt 2 ]; then exit 2; fi\n      subject=\"$2\"\n      seen_subject=1\n      shift 2\n      ;;\n    --toolchain)\n      if [ $# -lt 2 ]; then exit 2; fi\n      toolchain=\"$2\"\n      seen_toolchain=1\n      shift 2\n      ;;\n    *) exit 2 ;;\n  esac\ndone\nif [ $seen_subject -ne 1 ] || [ $seen_toolchain -ne 1 ]; then exit 2; fi\nprintf 'sha256:6b0f3c1e9a4d7285b6c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6\\n'\n")
     && w_exec(program: "/bin/chmod", workdir: "/tmp", args: ["755", path])
 }
 

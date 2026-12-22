@@ -275,9 +275,9 @@ fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBu
   }
 }
 
-fn restricted_compile_setup_plan_on_host(host: HostIdentity, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, units: List<RestrictedCompileUnitText>, times: RemoteBuildRenderedTimes) -> RestrictedCompileSetupPlan {
+fn restricted_compile_setup_plan_on_host(host: HostIdentity, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, units: List<RestrictedCompileUnitText>, times: RemoteBuildRenderedTimes, serve_binary: String) -> RestrictedCompileSetupPlan {
   let instance = remote_build_serving_instance(host: host)
-  let standing = restricted_compile_compiler_standing_of_subject(serve_binary: instance.serve_binary as String, subject_root: instance.repo_root as String, toolchain: restricted_compile_bundle_rustc(bundle: bundle))
+  let standing = restricted_compile_compiler_standing_of_subject(serve_binary: serve_binary, subject_root: instance.repo_root as String, toolchain: restricted_compile_bundle_rustc(bundle: bundle))
   let reuse = match standing {
     CompilerObserved { observation } =>
       match compute_store(instance: instance) {
@@ -852,7 +852,7 @@ fn restricted_compile_setup_standing(host: String, mode: String, serve_binary: S
       match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: restricted_compile_slots_for_host(host: host as HostIdentity)) {
         RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused: ", reason))
         RestrictedCompileUnitsRendered { units } => {
-          let plan = restricted_compile_setup_plan_on_host(host: host as HostIdentity, bundle: bundle, limits: limits, units: units, times: times)
+          let plan = restricted_compile_setup_plan_on_host(host: host as HostIdentity, bundle: bundle, limits: limits, units: units, times: times, serve_binary: serve_binary)
           match restricted_compile_setup_mode_of(word: mode) {
             RestrictedCompileSetupModeUnknown { word } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: mode is print or apply, not: ", word))
             RestrictedCompileSetupPrint => CliWirePrintable { bytes: concat(restricted_compile_setup_text(host: host as HostIdentity, bundle: bundle, units: units, plan: plan), "\n"), exit: ExitSuccess }

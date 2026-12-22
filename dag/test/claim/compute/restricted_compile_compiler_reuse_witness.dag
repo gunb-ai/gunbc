@@ -219,7 +219,20 @@ test fn an_identity_line_that_is_not_lower_hex_is_refused() -> Bool {
     output: ComputeExecOk { stdout: "not-a-digest\n", stderr: "" }) {
     ReadRefused { path, detail } =>
       path == "/fixture/submitted-tree"
-        && string_contains(s: detail, pattern: "not a 64-digit lower-hex SHA-256")
+        && string_contains(s: detail, pattern: "64-digit lower-hex SHA-256")
+    Read { observation: _ } => false
+  }
+}
+
+test fn a_bare_hex_identity_line_without_the_wire_prefix_is_refused() -> Bool {
+  match restricted_compile_compiler_identity_of_output(
+    serve_binary: "/fixture/serve-binary/gunbc",
+    subject_root: "/fixture/submitted-tree",
+    toolchain_text: "rustc fixture",
+    output: ComputeExecOk { stdout: concat(w_identity_hex(tag: "bare"), "\n"), stderr: "" }) {
+    ReadRefused { path, detail } =>
+      path == "/fixture/submitted-tree"
+        && string_contains(s: detail, pattern: "sha256:")
     Read { observation: _ } => false
   }
 }
@@ -229,7 +242,7 @@ test fn an_identity_line_read_back_is_the_observed_subject_identity() -> Bool {
     serve_binary: "/fixture/serve-binary/gunbc",
     subject_root: "/fixture/submitted-tree",
     toolchain_text: "rustc fixture",
-    output: ComputeExecOk { stdout: concat(w_identity_hex(tag: "observed"), "\n"), stderr: "" }) {
+    output: ComputeExecOk { stdout: concat("sha256:", w_identity_hex(tag: "observed"), "\n"), stderr: "" }) {
     Read { observation } =>
       observation.subject_identity_text == w_identity_hex(tag: "observed")
         && observation.toolchain_identity_text == "rustc fixture"

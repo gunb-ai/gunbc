@@ -7,7 +7,7 @@ import gunbc.compute.remote_build_hosts {RemoteBuildServingAccount, remote_build
 import gunbc.compute.remote_build_serving_identity {remote_build_serving_instance}
 import gunbc.compute.restricted_compile_capacity {restricted_compile_user_slice_memory}
 import gunbc.compute.restricted_compile_compiler_identity {
-  CompilerObserved, RestrictedCompileCompilerStanding, RestrictedCompileServeBinaryReuse, ReuseMiss,
+  CompilerObserved, CompilerUnobserved, RestrictedCompileCompilerStanding, RestrictedCompileServeBinaryReuse, ReuseMiss,
   ReuseRefused, restricted_compile_compiler_observation_of, restricted_compile_serve_binary_commit_plan_of
 }
 import gunbc.compute.restricted_compile_serve {restricted_compile_standing_for_host}
@@ -21,8 +21,9 @@ import gunbc.compute.restricted_compile_setup_rendering {
   restricted_compile_resolved_program_runs, restricted_compile_setup_step_line
 }
 import gunbc.compute.restricted_compile_time_rule {RestrictedCompileTimesDerived, restricted_compile_times_for_host}
+import extdeps.toolchain.types { TargetTriple, X86_64, UnknownVendor, Linux, Gnu }
 import gunbc.compute.restricted_compile_units {
-  RestrictedCompileApproved, RestrictedCompileUnapproved, RestrictedCompileUnitText,
+  RestrictedCompileApproved, RestrictedCompileBundle, RestrictedCompileUnapproved, RestrictedCompileUnitText,
   RestrictedCompileUnitsRefused, RestrictedCompileUnitsRendered, restricted_compile_empty_root,
   restricted_compile_limit_maximums, restricted_compile_service_template_name, restricted_compile_unit_texts
 }
@@ -63,6 +64,25 @@ test fn setup_admits_an_intended_host_before_its_row() -> Bool {
       RestrictedCompileSetupPlanned { steps: _ } => true
     }
     && match restricted_compile_setup_plan(host: operator_host_e2d4b7, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
+      RestrictedCompileSetupUnplannable { reason: _ } => false
+      RestrictedCompileSetupPlanned { steps: _ } => true
+    }
+}
+
+data w_x86_bundle: RestrictedCompileBundle = RestrictedCompileBundle {
+  version: "fixture-x86",
+  lockfile_sha256: Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
+  triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+}
+
+test fn a_setup_plan_without_the_observed_compiler_refuses_naming_the_observation() -> Bool {
+  (match restricted_compile_setup_plan(host: operator_host_e2d4b7, bundle: w_x86_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times, standing: CompilerUnobserved { path: "/staged/gunbc", detail: "the compiler identity command /staged/gunbc exited 2: REFUSED: a required argument was not provided" }, reuse: ReuseRefused { reason: "the compiler observation was refused: /staged/gunbc: the identity command exited 2" }) {
+    RestrictedCompileSetupUnplannable { reason } =>
+      string_contains(s: reason, pattern: "the compiler generation could not be observed on this host")
+        && string_contains(s: reason, pattern: "/staged/gunbc")
+    RestrictedCompileSetupPlanned { steps: _ } => false
+  })
+    && match restricted_compile_setup_plan(host: operator_host_e2d4b7, bundle: w_x86_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
       RestrictedCompileSetupUnplannable { reason: _ } => false
       RestrictedCompileSetupPlanned { steps: _ } => true
     }
