@@ -8,7 +8,7 @@ use crate::v1_rt;
 use crate::NonEmptyVec;
 use crate::NonEmptyBTreeSet;
 pub use crate::extdeps_languages_rust_capabilities::{phantom_opaque_carrier_derive_traits};
-pub use crate::extdeps_languages_rust_emit::{rust_callable_param_type,rust_trait_derive_attr_from_traits,rust_host_bridge_by_runtime_name,rust_host_bridge_exists_by_runtime_name,rust_seam_bridge_for_declaration,rust_host_seam_bridge_by_declaration,rust_host_seam_bridge_selection,rust_host_seam_definition_refusal,rust_host_seam_call_refusal,rust_host_seam_definition_refusal_reason,rust_host_seam_call_refusal_reason,rust_host_seam_call_ambiguity_refusal_reason_for_emission,rust_host_string_op_override_applies,RustHostSeamBridge,RustHostSeamCallShape,rust_host_seam_call_decision,rust_container_templates,rust_simple_method_spec,rust_machine_word_lowering,rust_serde_rename_all_snake_case,rust_serde_rename_all_screaming_snake_case,HigherOrderMethodSpec,rust_higher_order_methods,rust_value_binding_candidate,fresh_rust_value_binding_name,rust_refusing_int_target_type,rust_refusing_int_operator_helper,rust_refusing_int_negation_helper,RustHostSeamBridgeDecision,rust_method_templates};
+pub use crate::extdeps_languages_rust_emit::{rust_callable_param_type, rust_trait_derive_attr_from_traits, rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_bridge_by_declaration, rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal, rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason, rust_host_seam_call_ambiguity_refusal_reason_for_emission, rust_host_string_op_override_applies, RustHostSeamBridge, RustHostSeamCallShape, rust_host_seam_call_decision, rust_container_templates, rust_simple_method_spec, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper, RustHostSeamBridgeDecision};
 pub use crate::extdeps_languages_rust_representation::{rust_exact_type_checkpoint};
 pub use crate::extdeps_languages_rust_types::{box_template, rust_optional_template};
 pub use crate::extdeps_rust_cargo::{CargoFeature};
@@ -49825,7 +49825,10 @@ pub fn run_verb_host_body_slot_argument(sub: Rc<CliSubcommandRow>, slot: String)
         "        host.dry_run,\n".to_string()
     } else {
         {
-            let ty = cli_dispatch_field_type(sub.clone(), slot.clone());
+            let ty = crate::gunbc_cli_dispatch_surface::cli_dispatch_field_type(
+                sub.clone(),
+                slot.clone(),
+            );
             let bound = ((Rc::new({
                 let mut __result = Vec::new();
                 for name in
@@ -49864,7 +49867,10 @@ pub fn emit_run_verb_host_boundary_function(sub: Rc<CliSubcommandRow>, method: S
                         v1_rt::concat(
                             ": ".to_string(),
                             v1_rt::concat(
-                                cli_dispatch_field_type(sub.clone(), field.clone()),
+                                crate::gunbc_cli_dispatch_surface::cli_dispatch_field_type(
+                                    sub.clone(),
+                                    field.clone(),
+                                ),
                                 ",\n".to_string(),
                             ),
                         ),
@@ -49980,79 +49986,6 @@ pub fn emit_candidate_invoke_bound_host_method(
         })
         .join(&"".to_string());
         v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn ".to_string(), method.clone()), "(\n".to_string()), "        &self,\n".to_string()), sig_fields.clone()), "    ) -> ! {\n".to_string()), "        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n".to_string()), "        // added to a request that named none (the route applies the default pair), and no mode\n".to_string()), "        // word is spelled for a request that named none (the route's default is hermetic).\n".to_string()), "        let outcome = cli_run::target_invocation_host::test_verb_checked(\n".to_string()), "            &cli_run::target_invocation_host::TestInvocationOptions {\n".to_string()), request_fields.clone()), "                dry_run: self.dry_run,\n".to_string()), "            },\n".to_string()), "        );\n".to_string()), "        Verdict {\n".to_string()), "            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),\n".to_string()), "            message: Some(outcome.message),\n".to_string()), "        }\n".to_string()), "        .apply()\n".to_string()), "    }\n".to_string())
-    }
-}
-
-pub fn emit_candidate_run_host_method(sub: Rc<CliSubcommandRow>, method: String) -> String {
-    {
-        let fields =
-            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
-        let sig_fields = Rc::new({
-            let mut __result = Vec::new();
-            for field in fields.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    "        ".to_string(),
-                    v1_rt::concat(
-                        field.clone(),
-                        v1_rt::concat(
-                            ": ".to_string(),
-                            v1_rt::concat(
-                                crate::gunbc_cli_dispatch_surface::cli_dispatch_field_type(
-                                    sub.clone(),
-                                    field.clone(),
-                                ),
-                                ",\n".to_string(),
-                            ),
-                        ),
-                    ),
-                ));
-            }
-            __result
-        })
-        .join(&"".to_string());
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        v1_rt::concat(
-                                                            v1_rt::concat(
-                                                                "    fn ".to_string(),
-                                                                method.clone(),
-                                                            ),
-                                                            "(\n".to_string(),
-                                                        ),
-                                                        "        &self,\n".to_string(),
-                                                    ),
-                                                    sig_fields.clone(),
-                                                ),
-                                                "    ) -> ! {\n".to_string(),
-                                            ),
-                                            "        run_verb(\n".to_string(),
-                                        ),
-                                        "            &source_roots,\n".to_string(),
-                                    ),
-                                    "            &functions,\n".to_string(),
-                                ),
-                                "            entry.as_deref(),\n".to_string(),
-                            ),
-                            "            self.dry_run,\n".to_string(),
-                        ),
-                        "            &args,\n".to_string(),
-                    ),
-                    "        )\n".to_string(),
-                ),
-                "        .apply()\n".to_string(),
-            ),
-            "    }\n".to_string(),
-        )
     }
 }
 
