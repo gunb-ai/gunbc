@@ -1,0 +1,13 @@
+module v2.test.claim.compiler.fp_gate_probe.fp_gate_probe_qualified_field
+
+type BoxedLabel {
+  label: std.types.String
+}
+
+fn wrap_qualified(h: v2.test.fixture.gate_qualified_callee.QualifiedHolder) -> BoxedLabel {
+  BoxedLabel { label: v2.std.qualified_name.qualified_name_to_dotted_string(qn: h.meta.name) }
+}
+
+test fn probe_qualified_typed_fixture_field_undeclared_field_off_the_application() -> Bool {
+  wrap_qualified(h: v2.test.fixture.gate_qualified_callee.QualifiedHolder { meta: v2.test.fixture.gate_qualified_callee.QualifiedLeaf { name: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "a.b") } }).nope == "x"
+}
