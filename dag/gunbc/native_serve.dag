@@ -5,6 +5,7 @@ import std.measure { ByteSize, byte_size, byte_size_count, Millisecond, millisec
 import std.algebra { Cons, Empty, trim, list_push }
 import extdeps.http.server { ServeWireResponse, ServeWireHeader }
 import extdeps.tailscale.identity { tailscale_user_login_header }
+import gunbc.cli_refusal_framing { cli_refusal_prefix }
 import gunbc.serve_liveness { serve_liveness_path, serve_liveness_document }
 
 data native_serve_head_limit: ByteSize = byte_size(count: 16384)
@@ -228,7 +229,7 @@ type NativeServeStartup<S>
 data native_serve_startup_refused_exit_code: Int = 3
 
 fn native_serve_startup_refusal_line(reason: String) -> String {
-  concat("REFUSED: startup self-check: ", reason)
+  concat(cli_refusal_prefix, "startup self-check: ", reason)
 }
 
 fn native_serve_startup_passed_line(line: String) -> String {

@@ -1,6 +1,7 @@
 module gunbc.review_sheet_converge_cli
 
 import std.types { NonEmptyStr, String, Bool, Secret, List }
+import gunbc.cli_refusal_framing { cli_refusal_prefix }
 import gunbc.review_sheet_format_actuator {
   FormatConvergeOutcome,
   converge_review_sheet_format,
@@ -291,7 +292,7 @@ fn service_enable_text(o: ServiceEnableOutcome) -> String {
     ServiceAlreadyEnabled { service_id: s } => join(["already enabled: ", s as String], "")
     ServiceEnableAccepted { service_id: s, operation_name: op } =>
       join(["enable ACCEPTED (not yet on): ", s as String, " via ", op], "")
-    ServiceEnableRefused { cause: c } => join(["REFUSED: ", c as String], "")
+    ServiceEnableRefused { cause: c } => concat(cli_refusal_prefix, c as String)
   }
 }
 

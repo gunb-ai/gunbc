@@ -1,0 +1,30 @@
+module test.claim.cli_refusal_frame_owner
+
+import std.types { Bool, NonEmptyStr, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.cli_refusal_framing { cli_refusal_prefix }
+import gunbc.native_serve { native_serve_startup_refusal_line }
+import gunbc.review_sheet_converge_cli { service_enable_text }
+import gunbc.sheets_bootstrap_converge { ServiceEnableRefused }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data frame: String = "REFUSED: "
+data serve_reason: String = "the startup probe wrote the wrong document"
+data serve_refusal_line: String = "REFUSED: startup self-check: the startup probe wrote the wrong document"
+data enable_cause: NonEmptyStr = "the service unit is masked"
+data enable_refusal_line: String = "REFUSED: the service unit is masked"
+
+test fn the_owner_is_the_frame_the_cli_prints() -> Bool {
+  cli_refusal_prefix == frame
+}
+
+test fn native_serve_startup_refusal_prints_the_owner_then_its_cause() -> Bool {
+  let line = native_serve_startup_refusal_line(reason: serve_reason)
+  line == serve_refusal_line && starts_with(s: line, prefix: frame)
+}
+
+test fn service_enable_refusal_prints_the_owner_then_its_cause() -> Bool {
+  let line = service_enable_text(o: ServiceEnableRefused { cause: enable_cause })
+  line == enable_refusal_line && starts_with(s: line, prefix: frame)
+}
