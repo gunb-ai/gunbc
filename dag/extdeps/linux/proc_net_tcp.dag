@@ -1,15 +1,9 @@
 module extdeps.linux.proc_net_tcp
 
-import std.types { NonEmptyStr, List, Bool, Int, Port, checked_port }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import extdeps.numeric.base16 { base16_word_value_upper, base16_text_is_uppercase }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man5/proc.5.html#/proc/net/tcp"
   }
 }
@@ -17,7 +11,7 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 data tcp_listen_state_hex: String = "0A"
 
 type TcpLocalPort
-  = TcpPortBound { port: Port }
+  = TcpPortBound { port: std.types.Port }
   | TcpPortUnbound
 
 type TcpSocketRow {
@@ -29,49 +23,49 @@ type TcpSocketRow {
 }
 
 type ProcNetTcpTable
-  = ProcNetTcpParsed { rows: List<TcpSocketRow> }
+  = ProcNetTcpParsed { rows: std.types.List<TcpSocketRow> }
   | ProcNetTcpUnparseable { line: String }
 
-fn tcp_row_fields(line: String) -> List<String> {
-  filter(split(s: trim(s: line), delimiter: " "), f => f != "")
+fn tcp_row_fields(line: String) -> std.types.List<String> {
+  filter(split(s: std.algebra.trim(s: line), delimiter: " "), f => f != "")
 }
 
 fn tcp_socket_row(line: String) -> TcpSocketRow? {
   let fields = tcp_row_fields(line: line)
   match get(xs: fields, index: 1) {
-    Absent => none
-    Present { value: local } =>
+    std.optional.Absent => none
+    std.optional.Present { value: local } =>
       match get(xs: fields, index: 3) {
-        Absent => none
-        Present { value: st } => match get(xs: fields, index: 9) {
-        Absent => none
-        Present { value: inode } => match get(xs: fields, index: 7) {
-        Absent => none
-        Present { value: uid } => {
+        std.optional.Absent => none
+        std.optional.Present { value: st } => match get(xs: fields, index: 9) {
+        std.optional.Absent => none
+        std.optional.Present { value: inode } => match get(xs: fields, index: 7) {
+        std.optional.Absent => none
+        std.optional.Present { value: uid } => {
           let parts = split(s: local, delimiter: ":")
           if length(parts) != 2 { none } else {
             match get(xs: parts, index: 0) {
-              Absent => none
-              Present { value: addr } =>
-                if string_length(s: addr) == 0 || string_length(s: addr) % 2 != 0 || !base16_text_is_uppercase(hex: addr) {
+              std.optional.Absent => none
+              std.optional.Present { value: addr } =>
+                if string_length(s: addr) == 0 || string_length(s: addr) % 2 != 0 || !extdeps.numeric.base16.base16_text_is_uppercase(hex: addr) {
                   none
                 } else {
                   match get(xs: parts, index: 1) {
-                    Absent => none
-                    Present { value: port_hex } =>
+                    std.optional.Absent => none
+                    std.optional.Present { value: port_hex } =>
                       if string_length(s: port_hex) < 4 {
                         none
                       } else {
-                        match base16_word_value_upper(word: port_hex, max_digits: 4) {
-                          Absent => none
-                          Present { value: port } =>
+                        match extdeps.numeric.base16.base16_word_value_upper(word: port_hex, max_digits: 4) {
+                          std.optional.Absent => none
+                          std.optional.Present { value: port } =>
                             if port == 0 {
-                              Present { value: TcpSocketRow { local_address: local, local_port: TcpPortUnbound, state: st, uid: uid, inode: inode } }
+                              std.optional.Present { value: TcpSocketRow { local_address: local, local_port: TcpPortUnbound, state: st, uid: uid, inode: inode } }
                             } else {
-                              match checked_port(n: port) {
-                                Absent => none
-                                Present { value: bound_port } =>
-                                  Present { value: TcpSocketRow { local_address: local, local_port: TcpPortBound { port: bound_port }, state: st, uid: uid, inode: inode } }
+                              match std.types.checked_port(n: port) {
+                                std.optional.Absent => none
+                                std.optional.Present { value: bound_port } =>
+                                  std.optional.Present { value: TcpSocketRow { local_address: local, local_port: TcpPortBound { port: bound_port }, state: st, uid: uid, inode: inode } }
                               }
                             }
                         }
@@ -88,18 +82,18 @@ fn tcp_socket_row(line: String) -> TcpSocketRow? {
 }
 
 fn proc_net_tcp_table(text: String) -> ProcNetTcpTable {
-  let lines = filter(split(s: text, delimiter: "\n"), l => trim(s: l) != "")
-  fold(lines, init: ProcNetTcpParsed { rows: [] as List<TcpSocketRow> }, f: (acc, line) =>
+  let lines = filter(split(s: text, delimiter: "\n"), l => std.algebra.trim(s: l) != "")
+  fold(lines, init: ProcNetTcpParsed { rows: [] as std.types.List<TcpSocketRow> }, f: (acc, line) =>
     match acc {
       ProcNetTcpUnparseable { line: _ } => acc
       ProcNetTcpParsed { rows: rs } =>
         match get(xs: tcp_row_fields(line: line), index: 0) {
-          Absent => acc
-          Present { value: first } =>
+          std.optional.Absent => acc
+          std.optional.Present { value: first } =>
             if first == "sl" { acc } else {
               match tcp_socket_row(line: line) {
-                Absent => ProcNetTcpUnparseable { line: line }
-                Present { value: r } => ProcNetTcpParsed { rows: concat(rs, [r]) }
+                std.optional.Absent => ProcNetTcpUnparseable { line: line }
+                std.optional.Present { value: r } => ProcNetTcpParsed { rows: concat(rs, [r]) }
               }
             }
         }
@@ -108,16 +102,16 @@ fn proc_net_tcp_table(text: String) -> ProcNetTcpTable {
 
 fn tcp_local_ipv4_dotted_little_endian(local_address: String) -> String? {
   match get(xs: split(s: local_address, delimiter: ":"), index: 0) {
-    Absent => none
-    Present { value: hex } =>
+    std.optional.Absent => none
+    std.optional.Present { value: hex } =>
       if string_length(s: hex) != 8 { none } else {
-        let octets = map([6, 4, 2, 0], i => base16_word_value_upper(word: substring(s: hex, start: i, end: i + 2), max_digits: 2))
-        if any(octets, o => match o { Absent => true  Present { value: _ } => false }) { none }
-        else { Present { value: join(map(octets, o => match o { Present { value: v } => to_string(v)  Absent => "" }), ".") } }
+        let octets = map([6, 4, 2, 0], i => extdeps.numeric.base16.base16_word_value_upper(word: substring(s: hex, start: i, end: i + 2), max_digits: 2))
+        if any(octets, o => match o { std.optional.Absent => true  std.optional.Present { value: _ } => false }) { none }
+        else { std.optional.Present { value: join(map(octets, o => match o { std.optional.Present { value: v } => to_string(v)  std.optional.Absent => "" }), ".") } }
       }
   }
 }
 
-fn tcp_rows_listening_on(rows: List<TcpSocketRow>, port: Port) -> List<TcpSocketRow> {
+fn tcp_rows_listening_on(rows: std.types.List<TcpSocketRow>, port: std.types.Port) -> std.types.List<TcpSocketRow> {
   filter(rows, r => r.state == tcp_listen_state_hex && (match r.local_port { TcpPortBound { port: p } => p == port  TcpPortUnbound => false }))
 }

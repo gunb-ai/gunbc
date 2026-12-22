@@ -1,60 +1,44 @@
 module test.claim.roadmap.roadmap_belt_stale_line_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import gunbc.scm.ancestry { RepositoryCommitRef, repository_commit_ref_eq }
-import gunbc.scm.intake { IntakeRevision, GitIntakeRevision }
-import gunbc.scm.repository_envelope { RepositoryEnvelope }
-import gunbc.scm.squash_merge { SquashMergeBaseRefused, SquashMergeConflicted, SquashMergeRootMissing, SquashMergeRootIsAuthoredSource, SquashMergeRootIsSemanticNode, SquashMergeResultLocatorCollision, SquashMergeAllocatorInvalid, SquashMergeSourceUnrecoverable, squash_merge, SquashMerged }
-import gunbc.roadmap.roadmap_belt_commit { belt_candidate_commit_message, belt_candidate_commit_subject, CandidateCommitSubjectHeld, CandidateCommitSubjectRefused, NotACandidateCommit, CandidateCommitSubject }
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_line_standing, LineClean, IntegratesStale, LineStandingUnderivable,
-  belt_line_integrated_sources, LineSourcesRead, LineSourcesUnreadable,
-  belt_publish_base, PublishBaseDerived, PublishBaseUnderivable,
-  belt_publish_plan, belt_publish_apply, belt_publish_tree_of, belt_publish_binds, belt_publish_deletes, PublishBind,
-}
-import gunbc.scm.object_store { CorpusManifestEntry, AuthoredSourceTarget, scm_object_identity, authored_source_object }
-import test.fixture.scm_repository_builder { MbBuild, MbBuilt, MbSetupFailed, mb_start, mb_stage, mb_commit, mb_head, mb_intake_base, mb_intake_advance }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data stale_line_repository_base: String = "d012e00a3f1accbfbdafa732a7f9eb892ffa1e44"
 data stale_line_captured_base: String = "b7f9070ca82026ba63fbf55960a9e3a0266b3285"
 
 type PlantedLine {
-  repository: RepositoryEnvelope
-  head: RepositoryCommitRef
+  repository: gunbc.scm.repository_envelope.RepositoryEnvelope
+  head: gunbc.scm.ancestry.RepositoryCommitRef
 }
 
-fn rev(hex: String) -> IntakeRevision? {
-  match git_object_id_from_untagged_hex(hex: hex) {
+fn rev(hex: String) -> gunbc.scm.intake.IntakeRevision? {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex) {
     Absent => none
-    Present { value: id } => Present { value: GitIntakeRevision { id: id } }
+    Present { value: id } => Present { value: gunbc.scm.intake.GitIntakeRevision { id: id } }
   }
 }
 
-fn typed_line(r0: IntakeRevision) -> PlantedLine? {
-  let base = mb_intake_base(build: mb_stage(build: mb_start(), path: "src/a.dag", text: "A at the base"), message: "project base", revision: r0)
-  match mb_head(build: base) {
+fn typed_line(r0: gunbc.scm.intake.IntakeRevision) -> PlantedLine? {
+  let base = test.fixture.scm_repository_builder.mb_intake_base(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "src/a.dag", text: "A at the base"), message: "project base", revision: r0)
+  match test.fixture.scm_repository_builder.mb_head(build: base) {
     Absent => none
     Present { value: root } =>
-      match mb_commit(build: mb_stage(build: base, path: "src/a.dag", text: "A as the worker left it"), message: "dispatch candidate: n a1") {
-        MbSetupFailed => none
-        MbBuilt { repository, at } =>
+      match test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: base, path: "src/a.dag", text: "A as the worker left it"), message: "dispatch candidate: n a1") {
+        test.fixture.scm_repository_builder.MbSetupFailed => none
+        test.fixture.scm_repository_builder.MbBuilt { repository, at } =>
           match at {
             Absent => none
             Present { value: source } =>
-              match squash_merge(repository: repository, target: root, source: source, message: "integrate") {
-                SquashMerged { repository: merged, reference } => Present { value: PlantedLine { repository: merged, head: reference } }
-                SquashMergeBaseRefused { refusal: _ } => none
-                SquashMergeConflicted { conflicts: _ } => none
-                SquashMergeRootMissing { side: _, root: _ } => none
-                SquashMergeRootIsAuthoredSource { side: _, root: _ } => none
-                SquashMergeRootIsSemanticNode { side: _, root: _ } => none
-                SquashMergeResultLocatorCollision { identity: _ } => none
-                SquashMergeAllocatorInvalid => none
-                SquashMergeSourceUnrecoverable { cause: _ } => none
+              match gunbc.scm.squash_merge.squash_merge(repository: repository, target: root, source: source, message: "integrate") {
+                gunbc.scm.squash_merge.SquashMerged { repository: merged, reference } => Present { value: PlantedLine { repository: merged, head: reference } }
+                gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => none
+                gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => none
+                gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => none
+                gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => none
+                gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => none
+                gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => none
+                gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => none
+                gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => none
               }
           }
       }
@@ -68,14 +52,14 @@ test fn a_typed_line_is_on_base_without_observing_any_attempt() -> Bool {
       match typed_line(r0: r0) {
         Absent => false
         Present { value: line } =>
-          match belt_line_integrated_sources(commits: line.repository.commits, head: line.head) {
-            LineSourcesUnreadable { detail: _ } => false
-            LineSourcesRead { sources } =>
+          match gunbc.roadmap.roadmap_belt_actuate.belt_line_integrated_sources(commits: line.repository.commits, head: line.head) {
+            gunbc.roadmap.roadmap_belt_actuate.LineSourcesUnreadable { detail: _ } => false
+            gunbc.roadmap.roadmap_belt_actuate.LineSourcesRead { sources } =>
               count(sources) == 1
-                && match belt_line_standing(commits: line.repository.commits, head: line.head) {
-                  LineClean => true
-                  IntegratesStale { integration: _, source: _, captured_against: _, repository_base: _ } => false
-                  LineStandingUnderivable { detail: _ } => false
+                && match gunbc.roadmap.roadmap_belt_actuate.belt_line_standing(commits: line.repository.commits, head: line.head) {
+                  gunbc.roadmap.roadmap_belt_actuate.LineClean => true
+                  gunbc.roadmap.roadmap_belt_actuate.IntegratesStale { integration: _, source: _, captured_against: _, repository_base: _ } => false
+                  gunbc.roadmap.roadmap_belt_actuate.LineStandingUnderivable { detail: _ } => false
                 }
           }
       }
@@ -89,35 +73,35 @@ test fn the_publish_base_is_the_deepest_intake_the_heads_tree_contains() -> Bool
       match rev(hex: stale_line_captured_base) {
         Absent => false
         Present { value: r1 } => {
-          let base = mb_intake_base(build: mb_stage(build: mb_start(), path: "src/a.dag", text: "A at r0"), message: "project base", revision: r0)
-          match mb_head(build: base) {
+          let base = test.fixture.scm_repository_builder.mb_intake_base(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "src/a.dag", text: "A at r0"), message: "project base", revision: r0)
+          match test.fixture.scm_repository_builder.mb_head(build: base) {
             Absent => false
             Present { value: root } => {
-              let advanced = mb_intake_advance(build: mb_stage(build: base, path: "src/up.dag", text: "upstream at r1"), message: "advance", from: r0, to: r1)
-              match mb_head(build: advanced) {
+              let advanced = test.fixture.scm_repository_builder.mb_intake_advance(build: test.fixture.scm_repository_builder.mb_stage(build: base, path: "src/up.dag", text: "upstream at r1"), message: "advance", from: r0, to: r1)
+              match test.fixture.scm_repository_builder.mb_head(build: advanced) {
                 Absent => false
                 Present { value: advance_ref } =>
-                  match mb_commit(build: mb_stage(build: advanced, path: "src/a.dag", text: "A as the worker left it"), message: "dispatch candidate: n a2") {
-                    MbSetupFailed => false
-                    MbBuilt { repository, at } =>
+                  match test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: advanced, path: "src/a.dag", text: "A as the worker left it"), message: "dispatch candidate: n a2") {
+                    test.fixture.scm_repository_builder.MbSetupFailed => false
+                    test.fixture.scm_repository_builder.MbBuilt { repository, at } =>
                       match at {
                         Absent => false
                         Present { value: candidate } =>
-                          match squash_merge(repository: repository, target: root, source: candidate, message: "integrate") {
-                            SquashMerged { repository: merged, reference: head } =>
-                              match belt_publish_base(commits: merged.commits, head: head) {
-                                PublishBaseDerived { base: b } =>
-                                  repository_commit_ref_eq(left: b.commit.reference, right: advance_ref) && b.sha == stale_line_captured_base
-                                PublishBaseUnderivable { detail: _ } => false
+                          match gunbc.scm.squash_merge.squash_merge(repository: repository, target: root, source: candidate, message: "integrate") {
+                            gunbc.scm.squash_merge.SquashMerged { repository: merged, reference: head } =>
+                              match gunbc.roadmap.roadmap_belt_actuate.belt_publish_base(commits: merged.commits, head: head) {
+                                gunbc.roadmap.roadmap_belt_actuate.PublishBaseDerived { base: b } =>
+                                  gunbc.scm.ancestry.repository_commit_ref_eq(left: b.commit.reference, right: advance_ref) && b.sha == stale_line_captured_base
+                                gunbc.roadmap.roadmap_belt_actuate.PublishBaseUnderivable { detail: _ } => false
                               }
-                            SquashMergeBaseRefused { refusal: _ } => false
-                            SquashMergeConflicted { conflicts: _ } => false
-                            SquashMergeRootMissing { side: _, root: _ } => false
-                            SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
-                            SquashMergeRootIsSemanticNode { side: _, root: _ } => false
-                            SquashMergeResultLocatorCollision { identity: _ } => false
-                            SquashMergeAllocatorInvalid => false
-                            SquashMergeSourceUnrecoverable { cause: _ } => false
+                            gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => false
+                            gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => false
+                            gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => false
+                            gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
+                            gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => false
+                            gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => false
+                            gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => false
+                            gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => false
                           }
                       }
                   }
@@ -130,32 +114,32 @@ test fn the_publish_base_is_the_deepest_intake_the_heads_tree_contains() -> Bool
 }
 
 test fn the_candidate_message_reads_back_its_attempt_and_nothing_else() -> Bool {
-  let round_trip = match belt_candidate_commit_subject(message: belt_candidate_commit_message(node_id: "rn_SHELLDAGCIFMTGATELINE", attempt_key: "2e3b67b4c3e38701") as String) {
-    CandidateCommitSubjectHeld { subject } => (subject.node_id as String) == "rn_SHELLDAGCIFMTGATELINE" && subject.attempt_key == "2e3b67b4c3e38701"
-    CandidateCommitSubjectRefused { detail: _ } => false
-    NotACandidateCommit => false
+  let round_trip = match gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_subject(message: gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_message(node_id: "rn_SHELLDAGCIFMTGATELINE", attempt_key: "2e3b67b4c3e38701") as String) {
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectHeld { subject } => (subject.node_id as String) == "rn_SHELLDAGCIFMTGATELINE" && subject.attempt_key == "2e3b67b4c3e38701"
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.NotACandidateCommit => false
   }
-  let foreign = match belt_candidate_commit_subject(message: "integrate 2ccf4dc into shell-typed-invocation") {
-    NotACandidateCommit => true
-    CandidateCommitSubjectHeld { subject: _ } => false
-    CandidateCommitSubjectRefused { detail: _ } => false
+  let foreign = match gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_subject(message: "integrate 2ccf4dc into shell-typed-invocation") {
+    gunbc.roadmap.roadmap_belt_commit.NotACandidateCommit => true
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectHeld { subject: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectRefused { detail: _ } => false
   }
-  let name_keyed = match belt_candidate_commit_subject(message: belt_candidate_commit_message(node_id: "shell-dag-ci-fmt-gate-line", attempt_key: "2e3b67b4c3e38701") as String) {
-    CandidateCommitSubjectRefused { detail } => string_contains(s: detail, pattern: "shell-dag-ci-fmt-gate-line")
-    CandidateCommitSubjectHeld { subject: _ } => false
-    NotACandidateCommit => false
+  let name_keyed = match gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_subject(message: gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_message(node_id: "shell-dag-ci-fmt-gate-line", attempt_key: "2e3b67b4c3e38701") as String) {
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectRefused { detail } => string_contains(s: detail, pattern: "shell-dag-ci-fmt-gate-line")
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectHeld { subject: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.NotACandidateCommit => false
   }
   round_trip && foreign && name_keyed
 }
 
-fn publish_entry(path: String, text: String) -> CorpusManifestEntry {
-  CorpusManifestEntry {
-    path: path as NonEmptyStr,
-    source: AuthoredSourceTarget { locator: scm_object_identity(object: authored_source_object(text: text)) },
+fn publish_entry(path: String, text: String) -> gunbc.scm.object_store.CorpusManifestEntry {
+  gunbc.scm.object_store.CorpusManifestEntry {
+    path: path as std.types.NonEmptyStr,
+    source: gunbc.scm.object_store.AuthoredSourceTarget { locator: gunbc.scm.object_store.scm_object_identity(object: gunbc.scm.object_store.authored_source_object(text: text)) },
   }
 }
 
-fn publish_base() -> List<CorpusManifestEntry> {
+fn publish_base() -> std.types.List<gunbc.scm.object_store.CorpusManifestEntry> {
   [
     publish_entry(path: "src/kept.dag", text: "kept"),
     publish_entry(path: "src/modified.dag", text: "before"),
@@ -165,7 +149,7 @@ fn publish_base() -> List<CorpusManifestEntry> {
   ]
 }
 
-fn publish_head() -> List<CorpusManifestEntry> {
+fn publish_head() -> std.types.List<gunbc.scm.object_store.CorpusManifestEntry> {
   [
     publish_entry(path: "src/kept.dag", text: "kept"),
     publish_entry(path: "src/modified.dag", text: "after"),
@@ -175,13 +159,13 @@ fn publish_head() -> List<CorpusManifestEntry> {
 }
 
 test fn publication_applies_binds_and_deletes_to_reach_the_heads_tree() -> Bool {
-  let plan = belt_publish_plan(head: publish_head(), root: publish_base())
-  belt_publish_apply(base: publish_base(), plan: plan) == belt_publish_tree_of(entries: publish_head())
-    && count(belt_publish_deletes(plan: plan)) == 3
-    && count(belt_publish_binds(plan: plan)) == 3
+  let plan = gunbc.roadmap.roadmap_belt_actuate.belt_publish_plan(head: publish_head(), root: publish_base())
+  gunbc.roadmap.roadmap_belt_actuate.belt_publish_apply(base: publish_base(), plan: plan) == gunbc.roadmap.roadmap_belt_actuate.belt_publish_tree_of(entries: publish_head())
+    && count(gunbc.roadmap.roadmap_belt_actuate.belt_publish_deletes(plan: plan)) == 3
+    && count(gunbc.roadmap.roadmap_belt_actuate.belt_publish_binds(plan: plan)) == 3
 }
 
 test fn publication_without_deletes_resurrects_removed_paths() -> Bool {
-  let binds_only = map(belt_publish_binds(plan: belt_publish_plan(head: publish_head(), root: publish_base())), e => PublishBind { entry: e })
-  belt_publish_apply(base: publish_base(), plan: binds_only) != belt_publish_tree_of(entries: publish_head())
+  let binds_only = map(gunbc.roadmap.roadmap_belt_actuate.belt_publish_binds(plan: gunbc.roadmap.roadmap_belt_actuate.belt_publish_plan(head: publish_head(), root: publish_base())), e => gunbc.roadmap.roadmap_belt_actuate.PublishBind { entry: e })
+  gunbc.roadmap.roadmap_belt_actuate.belt_publish_apply(base: publish_base(), plan: binds_only) != gunbc.roadmap.roadmap_belt_actuate.belt_publish_tree_of(entries: publish_head())
 }

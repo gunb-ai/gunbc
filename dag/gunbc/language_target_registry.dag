@@ -1,76 +1,7 @@
 module gunbc.language_target_registry
 
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.types { Bool, Int, List, String }
-import extdeps.external_authority { ExternalSubjectRef }
-import extdeps.languages.bash.subject { gnu_bash_model_scope }
-import extdeps.languages.c.subject { c_language_model_scope }
-import extdeps.languages.cpp.subject { cpp_language_model_scope }
-import extdeps.languages.css.subject { css_language_model_scope }
-import extdeps.languages.ecmascript.subject { ecmascript_language_model_scope }
-import extdeps.languages.go.subject { go_language_model_scope }
-import extdeps.languages.html.subject { html_language_model_scope }
-import extdeps.languages.java.subject { java_language_model_scope }
-import extdeps.languages.json.subject { json_format_model_scope }
-import extdeps.languages.jsx.subject { jsx_language_model_scope }
-import extdeps.languages.kotlin.subject { kotlin_language_model_scope }
-import extdeps.languages.lean.subject { lean_language_model_scope }
-import extdeps.languages.llvm_ir.subject { llvm_ir_language_model_scope }
-import extdeps.languages.markdown.subject { commonmark_format_model_scope }
-import extdeps.languages.ptx.subject { ptx_language_model_scope }
-import extdeps.languages.python.subject { python_language_model_scope }
-import extdeps.languages.riscv.subject { riscv_isa_model_scope }
-import extdeps.languages.rust.subject { rust_language_model_scope }
-import extdeps.languages.spice.subject { spice_netlist_language_model_scope }
-import extdeps.simulators.icarus_verilog.subject { icarus_verilog_simulator_model_scope }
-import extdeps.simulators.ngspice.subject { ngspice_simulator_model_scope }
-import extdeps.languages.swift.subject { swift_language_model_scope }
-import extdeps.languages.typescript.subject { typescript_language_model_scope }
-import extdeps.languages.verilog.subject { verilog_language_model_scope }
-import extdeps.languages.wasm.subject { webassembly_language_model_scope }
-import extdeps.languages.yaml.subject { yaml_format_model_scope }
-import std.language_target_identity {
-  TargetGrounding,
-  ExternalGrounding,
-  ProjectGrounding,
-  TargetDisposition,
-  TargetActive,
-  TargetParked,
-  TargetDecisionPending,
-  TargetMaintenanceOnly,
-  TargetGovernedByContracts,
-  registration_subject,
-  LanguageTargetProjection,
-  LanguageIdLookup,
-  LanguageIdResolved,
-  LanguageIdUnregistered,
-  LanguageIdAmbiguous,
-  display_name_for_subject,
-  language_id_to_subject,
-  projection_subject_is_registered,
-  LanguageTargetSurfaceAuthority,
-  StdLanguageCatalogue,
-  TargetModelDeclaration,
-  EmitHostExecution,
-  TargetVocabulary,
-  RuntimeChecker,
-  LegacyFrontier,
-  LanguageTargetRegistration,
-  LanguageTargetSurfaceLocus,
-  SurfaceDeclaration,
-  SurfaceModule,
-  LanguageTargetSurfaceRow,
-  LanguageTargetJoinViolation,
-  language_target_join_violations,
-  identified_row_count,
-  missing_identity_violation_count,
-  integrity_violation_count,
-  declared_population_accounting_exact,
-  registry_integrity_clean,
-  count_rows,
-}
 
-data gnu_bash_subject_ref: DeclarationRef = gnu_bash_model_scope.subject.declaration
+data gnu_bash_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.bash.subject.gnu_bash_model_scope.subject.declaration
 
 type TargetNonRegistrationCause
   = UpstreamAuthorityUnreadable { attempted_locator: String, observed: String }
@@ -81,7 +12,7 @@ type UnregisteredTargetFinding {
   cause: TargetNonRegistrationCause
 }
 
-data unregistered_target_findings: List<UnregisteredTargetFinding> = [
+data unregistered_target_findings: std.types.List<UnregisteredTargetFinding> = [
   UnregisteredTargetFinding {
     target_label: "SQL (ISO/IEC 9075)",
     cause: UpstreamAuthorityUnreadable {
@@ -118,7 +49,7 @@ type LegacyLabelFinding {
   consequence: String
 }
 
-data legacy_frontier_label_findings: List<LegacyLabelFinding> = [
+data legacy_frontier_label_findings: std.types.List<LegacyLabelFinding> = [
   LegacyLabelFinding {
     legacy_label: "cpp — Phase-0-C / cpp — full C target",
     distinct_subjects_under_it: "c_language (ISO/IEC 9899) and cpp_language (ISO/IEC 14882)",
@@ -141,158 +72,158 @@ fn unregistered_target_finding_count() -> Int {
 
 data jsx_registry_role_note: String = "JSX'S REGISTRY ROLE IS AN OPEN DECISION, SURFACED RATHER THAN SETTLED BY REGISTRATION (cursor review 48122, P1). This registry registered JSX as a parked P3 target because a live surface is named extdeps.languages.react_jsx and the census must account for it. The reviewer's objection is fair: the web direction treats JSX as an OPTIONAL PROJECTION and React as a projection rather than a second component authority, so quietly adding JSX as an independently supported target enlarges the strategy's target universe by a side effect of census bookkeeping. THE QUESTION, stated so it can be answered rather than inherited: is JSX an independently supported target MEDIUM, or a syntax CAPABILITY of the web/ECMAScript path? WHAT IS NOT IN DOUBT is the subject: the upstream JSX specification states in its own text that JSX is independent of React and has no defined semantics, so citing it separately from React is correct either way and the carrier stands whichever role is chosen. WHAT THE DISPOSITION MEANS TODAY: TargetDecisionPending, not TargetParked. Parked would assert a settled strategy slot awaiting implementation; pending says the slot itself is undecided, which is the honest state. Registering it as pending keeps the surface accounted for — a census that dropped the row would hide a real target-bearing module — without asserting the answer."
 
-data registered_language_targets: List<LanguageTargetRegistration> = [
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: gnu_bash_model_scope },
-    disposition: TargetActive
+data registered_language_targets: std.types.List<std.language_target_identity.LanguageTargetRegistration> = [
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.bash.subject.gnu_bash_model_scope },
+    disposition: std.language_target_identity.TargetActive
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: typescript_language_model_scope },
-    disposition: TargetActive
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.typescript.subject.typescript_language_model_scope },
+    disposition: std.language_target_identity.TargetActive
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: html_language_model_scope },
-    disposition: TargetActive
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.html.subject.html_language_model_scope },
+    disposition: std.language_target_identity.TargetActive
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: css_language_model_scope },
-    disposition: TargetActive
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.css.subject.css_language_model_scope },
+    disposition: std.language_target_identity.TargetActive
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: c_language_model_scope },
-    disposition: TargetActive
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.c.subject.c_language_model_scope },
+    disposition: std.language_target_identity.TargetActive
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: python_language_model_scope },
-    disposition: TargetActive
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.python.subject.python_language_model_scope },
+    disposition: std.language_target_identity.TargetActive
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: verilog_language_model_scope },
-    disposition: TargetActive
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.verilog.subject.verilog_language_model_scope },
+    disposition: std.language_target_identity.TargetActive
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: spice_netlist_language_model_scope },
-    disposition: TargetActive
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.spice.subject.spice_netlist_language_model_scope },
+    disposition: std.language_target_identity.TargetActive
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: rust_language_model_scope },
-    disposition: TargetGovernedByContracts { contract_ids: ["v2.compiler.self_host.emitter_producer_provenance"] }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.rust.subject.rust_language_model_scope },
+    disposition: std.language_target_identity.TargetGovernedByContracts { contract_ids: ["v2.compiler.self_host.emitter_producer_provenance"] }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: ecmascript_language_model_scope },
-    disposition: TargetDecisionPending { decision_id: "docs/plans/language-support-completion-design.md#7 decision 1 — ECMAScript authority" }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.ecmascript.subject.ecmascript_language_model_scope },
+    disposition: std.language_target_identity.TargetDecisionPending { decision_id: "docs/plans/language-support-completion-design.md#7 decision 1 — ECMAScript authority" }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: cpp_language_model_scope },
-    disposition: TargetDecisionPending { decision_id: "docs/plans/language-support-completion-design.md#7 decision 2 — C++ profile" }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.cpp.subject.cpp_language_model_scope },
+    disposition: std.language_target_identity.TargetDecisionPending { decision_id: "docs/plans/language-support-completion-design.md#7 decision 2 — C++ profile" }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: go_language_model_scope },
-    disposition: TargetParked { reason: "P2 second compiled general target; frontier row records the TargetModel as a skeleton needing buildout, so no work is in progress" }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.go.subject.go_language_model_scope },
+    disposition: std.language_target_identity.TargetParked { reason: "P2 second compiled general target; frontier row records the TargetModel as a skeleton needing buildout, so no work is in progress" }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: llvm_ir_language_model_scope },
-    disposition: TargetParked { reason: "P2 backend/validator profile; frontier row records no committed TargetModel" }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.llvm_ir.subject.llvm_ir_language_model_scope },
+    disposition: std.language_target_identity.TargetParked { reason: "P2 backend/validator profile; frontier row records no committed TargetModel" }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: webassembly_language_model_scope },
-    disposition: TargetParked { reason: "P2 backend/runtime profile; a TargetModel exists but bar-c is unreachable until the wasmtime runtime row is configured" }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.wasm.subject.webassembly_language_model_scope },
+    disposition: std.language_target_identity.TargetParked { reason: "P2 backend/runtime profile; a TargetModel exists but bar-c is unreachable until the wasmtime runtime row is configured" }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: lean_language_model_scope },
-    disposition: TargetParked { reason: "P2 proof/checker profile; frontier row records no committed TargetModel, and the expression spine it would stress is itself unbuilt" }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.lean.subject.lean_language_model_scope },
+    disposition: std.language_target_identity.TargetParked { reason: "P2 proof/checker profile; frontier row records no committed TargetModel, and the expression spine it would stress is itself unbuilt" }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: ptx_language_model_scope },
-    disposition: TargetParked { reason: "P1 accelerator seam, but deliberately last in that seam: the existing plan orders CPU fused-kernel oracle then PTX validation then CUDA execution, so PTX is not startable work today" }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.ptx.subject.ptx_language_model_scope },
+    disposition: std.language_target_identity.TargetParked { reason: "P1 accelerator seam, but deliberately last in that seam: the existing plan orders CPU fused-kernel oracle then PTX validation then CUDA execution, so PTX is not startable work today" }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: java_language_model_scope },
-    disposition: TargetParked { reason: "P3 confirm-only fan-out; earns a slot only after the compiled-family self-host proof lands" }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.java.subject.java_language_model_scope },
+    disposition: std.language_target_identity.TargetParked { reason: "P3 confirm-only fan-out; earns a slot only after the compiled-family self-host proof lands" }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: kotlin_language_model_scope },
-    disposition: TargetParked { reason: "P3 confirm-only fan-out; same gate as Java" }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.kotlin.subject.kotlin_language_model_scope },
+    disposition: std.language_target_identity.TargetParked { reason: "P3 confirm-only fan-out; same gate as Java" }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: swift_language_model_scope },
-    disposition: TargetParked { reason: "P3 confirm-only fan-out; same gate as Java" }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.swift.subject.swift_language_model_scope },
+    disposition: std.language_target_identity.TargetParked { reason: "P3 confirm-only fan-out; same gate as Java" }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: jsx_language_model_scope },
-    disposition: TargetDecisionPending { decision_id: "jsx registry role — independently supported target medium, or syntax capability of the web/ECMAScript path (see jsx_registry_role_note)" }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.jsx.subject.jsx_language_model_scope },
+    disposition: std.language_target_identity.TargetDecisionPending { decision_id: "jsx registry role — independently supported target medium, or syntax capability of the web/ECMAScript path (see jsx_registry_role_note)" }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: riscv_isa_model_scope },
-    disposition: TargetParked { reason: "P3 ISA target; registered because its authority verified, but the surface that would consume it fuses three ISAs and must be decomposed first" }
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.riscv.subject.riscv_isa_model_scope },
+    disposition: std.language_target_identity.TargetParked { reason: "P3 ISA target; registered because its authority verified, but the surface that would consume it fuses three ISAs and must be decomposed first" }
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: json_format_model_scope },
-    disposition: TargetMaintenanceOnly
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.json.subject.json_format_model_scope },
+    disposition: std.language_target_identity.TargetMaintenanceOnly
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: yaml_format_model_scope },
-    disposition: TargetMaintenanceOnly
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.yaml.subject.yaml_format_model_scope },
+    disposition: std.language_target_identity.TargetMaintenanceOnly
   },
-  LanguageTargetRegistration {
-    grounding: ExternalGrounding { scope: commonmark_format_model_scope },
-    disposition: TargetMaintenanceOnly
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ExternalGrounding { scope: extdeps.languages.markdown.subject.commonmark_format_model_scope },
+    disposition: std.language_target_identity.TargetMaintenanceOnly
   },
-  LanguageTargetRegistration {
-    grounding: ProjectGrounding { authority: dag_syntax_authority },
-    disposition: TargetActive
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ProjectGrounding { authority: dag_syntax_authority },
+    disposition: std.language_target_identity.TargetActive
   },
-  LanguageTargetRegistration {
-    grounding: ProjectGrounding { authority: english_formal_sentence_authority },
-    disposition: TargetParked {
+  std.language_target_identity.LanguageTargetRegistration {
+    grounding: std.language_target_identity.ProjectGrounding { authority: english_formal_sentence_authority },
+    disposition: std.language_target_identity.TargetParked {
       reason: "controlled-English medium: bounded formal-subset profile, P3 priority; registered so the strategy row stays visible while implementation has not begun"
     }
   }
 ]
 
-data dag_syntax_authority: DeclarationRef = DeclarationRef {
+data dag_syntax_authority: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.languages.dag.syntax",
   decl_name: "dag_item_forms",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-data english_formal_sentence_authority: DeclarationRef = DeclarationRef {
+data english_formal_sentence_authority: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "v2.extdeps.languages.english",
   decl_name: "FormalSentence",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-data dag_subject_ref: DeclarationRef = dag_syntax_authority
+data dag_subject_ref: std.decl_ref.DeclarationRef = dag_syntax_authority
 
-data c_language_subject_ref: DeclarationRef = c_language_model_scope.subject.declaration
-data cpp_language_subject_ref: DeclarationRef = cpp_language_model_scope.subject.declaration
-data css_language_subject_ref: DeclarationRef = css_language_model_scope.subject.declaration
-data ecmascript_language_subject_ref: DeclarationRef = ecmascript_language_model_scope.subject.declaration
-data go_language_subject_ref: DeclarationRef = go_language_model_scope.subject.declaration
-data html_language_subject_ref: DeclarationRef = html_language_model_scope.subject.declaration
-data java_language_subject_ref: DeclarationRef = java_language_model_scope.subject.declaration
-data json_format_subject_ref: DeclarationRef = json_format_model_scope.subject.declaration
-data jsx_language_subject_ref: DeclarationRef = jsx_language_model_scope.subject.declaration
-data kotlin_language_subject_ref: DeclarationRef = kotlin_language_model_scope.subject.declaration
-data lean_language_subject_ref: DeclarationRef = lean_language_model_scope.subject.declaration
-data llvm_ir_language_subject_ref: DeclarationRef = llvm_ir_language_model_scope.subject.declaration
-data commonmark_format_subject_ref: DeclarationRef = commonmark_format_model_scope.subject.declaration
-data ptx_language_subject_ref: DeclarationRef = ptx_language_model_scope.subject.declaration
-data python_language_subject_ref: DeclarationRef = python_language_model_scope.subject.declaration
-data riscv_isa_subject_ref: DeclarationRef = riscv_isa_model_scope.subject.declaration
-data rust_language_subject_ref: DeclarationRef = rust_language_model_scope.subject.declaration
-data spice_netlist_language_subject_ref: DeclarationRef = spice_netlist_language_model_scope.subject.declaration
+data c_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.c.subject.c_language_model_scope.subject.declaration
+data cpp_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.cpp.subject.cpp_language_model_scope.subject.declaration
+data css_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.css.subject.css_language_model_scope.subject.declaration
+data ecmascript_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.ecmascript.subject.ecmascript_language_model_scope.subject.declaration
+data go_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.go.subject.go_language_model_scope.subject.declaration
+data html_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.html.subject.html_language_model_scope.subject.declaration
+data java_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.java.subject.java_language_model_scope.subject.declaration
+data json_format_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.json.subject.json_format_model_scope.subject.declaration
+data jsx_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.jsx.subject.jsx_language_model_scope.subject.declaration
+data kotlin_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.kotlin.subject.kotlin_language_model_scope.subject.declaration
+data lean_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.lean.subject.lean_language_model_scope.subject.declaration
+data llvm_ir_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.llvm_ir.subject.llvm_ir_language_model_scope.subject.declaration
+data commonmark_format_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.markdown.subject.commonmark_format_model_scope.subject.declaration
+data ptx_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.ptx.subject.ptx_language_model_scope.subject.declaration
+data python_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.python.subject.python_language_model_scope.subject.declaration
+data riscv_isa_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.riscv.subject.riscv_isa_model_scope.subject.declaration
+data rust_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.rust.subject.rust_language_model_scope.subject.declaration
+data spice_netlist_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.spice.subject.spice_netlist_language_model_scope.subject.declaration
 
-data ngspice_simulator_subject_ref: DeclarationRef = ngspice_simulator_model_scope.subject.declaration
+data ngspice_simulator_subject_ref: std.decl_ref.DeclarationRef = extdeps.simulators.ngspice.subject.ngspice_simulator_model_scope.subject.declaration
 
-data icarus_verilog_simulator_subject_ref: DeclarationRef = icarus_verilog_simulator_model_scope.subject.declaration
+data icarus_verilog_simulator_subject_ref: std.decl_ref.DeclarationRef = extdeps.simulators.icarus_verilog.subject.icarus_verilog_simulator_model_scope.subject.declaration
 
 type TargetRuntimeBinding {
-  target: DeclarationRef
-  runtime: DeclarationRef
+  target: std.decl_ref.DeclarationRef
+  runtime: std.decl_ref.DeclarationRef
 }
 
-data target_runtime_bindings: List<TargetRuntimeBinding> = [
+data target_runtime_bindings: std.types.List<TargetRuntimeBinding> = [
   TargetRuntimeBinding {
     target: spice_netlist_language_subject_ref,
     runtime: ngspice_simulator_subject_ref
@@ -306,30 +237,30 @@ data target_runtime_bindings: List<TargetRuntimeBinding> = [
 fn target_runtime_binding_count() -> Int {
   fold(target_runtime_bindings, init: 0, f: fn(acc, b) { acc + 1 })
 }
-data swift_language_subject_ref: DeclarationRef = swift_language_model_scope.subject.declaration
-data typescript_language_subject_ref: DeclarationRef = typescript_language_model_scope.subject.declaration
-data verilog_language_subject_ref: DeclarationRef = verilog_language_model_scope.subject.declaration
-data webassembly_language_subject_ref: DeclarationRef = webassembly_language_model_scope.subject.declaration
-data yaml_format_subject_ref: DeclarationRef = yaml_format_model_scope.subject.declaration
+data swift_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.swift.subject.swift_language_model_scope.subject.declaration
+data typescript_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.typescript.subject.typescript_language_model_scope.subject.declaration
+data verilog_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.verilog.subject.verilog_language_model_scope.subject.declaration
+data webassembly_language_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.wasm.subject.webassembly_language_model_scope.subject.declaration
+data yaml_format_subject_ref: std.decl_ref.DeclarationRef = extdeps.languages.yaml.subject.yaml_format_model_scope.subject.declaration
 
-data english_subject_ref: DeclarationRef = english_formal_sentence_authority
+data english_subject_ref: std.decl_ref.DeclarationRef = english_formal_sentence_authority
 
 fn registered_target_count() -> Int {
   fold(registered_language_targets, init: 0, f: fn(a, _r) { a + 1 })
 }
 
 fn unidentified_decl_row(
-  authority: LanguageTargetSurfaceAuthority,
+  authority: std.language_target_identity.LanguageTargetSurfaceAuthority,
   module_path: String,
   decl_name: String
-) -> LanguageTargetSurfaceRow {
-  LanguageTargetSurfaceRow {
+) -> std.language_target_identity.LanguageTargetSurfaceRow {
+  std.language_target_identity.LanguageTargetSurfaceRow {
     authority: authority,
-    surface: SurfaceDeclaration {
-      ref: DeclarationRef {
+    surface: std.language_target_identity.SurfaceDeclaration {
+      ref: std.decl_ref.DeclarationRef {
         module_path: module_path,
         decl_name: decl_name,
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     },
     target: none
@@ -337,81 +268,81 @@ fn unidentified_decl_row(
 }
 
 fn unidentified_module_row(
-  authority: LanguageTargetSurfaceAuthority,
+  authority: std.language_target_identity.LanguageTargetSurfaceAuthority,
   module_path: String
-) -> LanguageTargetSurfaceRow {
-  LanguageTargetSurfaceRow {
+) -> std.language_target_identity.LanguageTargetSurfaceRow {
+  std.language_target_identity.LanguageTargetSurfaceRow {
     authority: authority,
-    surface: SurfaceModule { module_path: module_path },
+    surface: std.language_target_identity.SurfaceModule { module_path: module_path },
     target: none
   }
 }
 
-data std_language_catalogue_rows: List<LanguageTargetSurfaceRow> = [
-  identified_decl_row(authority: StdLanguageCatalogue, module_path: "std.languages", decl_name: "rust_language", subject: rust_language_subject_ref),
-  identified_decl_row(authority: StdLanguageCatalogue, module_path: "std.languages", decl_name: "go_language", subject: go_language_subject_ref),
-  identified_decl_row(authority: StdLanguageCatalogue, module_path: "std.languages", decl_name: "python_language", subject: python_language_subject_ref),
-  identified_decl_row(authority: StdLanguageCatalogue, module_path: "std.languages", decl_name: "typescript_language", subject: typescript_language_subject_ref),
+data std_language_catalogue_rows: std.types.List<std.language_target_identity.LanguageTargetSurfaceRow> = [
+  identified_decl_row(authority: std.language_target_identity.StdLanguageCatalogue, module_path: "std.languages", decl_name: "rust_language", subject: rust_language_subject_ref),
+  identified_decl_row(authority: std.language_target_identity.StdLanguageCatalogue, module_path: "std.languages", decl_name: "go_language", subject: go_language_subject_ref),
+  identified_decl_row(authority: std.language_target_identity.StdLanguageCatalogue, module_path: "std.languages", decl_name: "python_language", subject: python_language_subject_ref),
+  identified_decl_row(authority: std.language_target_identity.StdLanguageCatalogue, module_path: "std.languages", decl_name: "typescript_language", subject: typescript_language_subject_ref),
 ]
 
-data emit_host_execution_rows: List<LanguageTargetSurfaceRow> = [
-  identified_decl_row(authority: EmitHostExecution, module_path: "gunbc.instruments.emit_host_transport", decl_name: "run_rust_smoke", subject: rust_language_subject_ref),
-  identified_decl_row(authority: EmitHostExecution, module_path: "gunbc.instruments.emit_host_transport", decl_name: "run_python_smoke", subject: python_language_subject_ref),
-  identified_decl_row(authority: EmitHostExecution, module_path: "gunbc.instruments.emit_host_transport", decl_name: "run_go_smoke", subject: go_language_subject_ref),
-  identified_decl_row(authority: EmitHostExecution, module_path: "gunbc.instruments.emit_host_transport", decl_name: "run_ts_smoke", subject: typescript_language_subject_ref),
-  identified_decl_row(authority: EmitHostExecution, module_path: "gunbc.instruments.emit_host_transport", decl_name: "run_c_smoke", subject: c_language_subject_ref),
-  identified_decl_row(authority: EmitHostExecution, module_path: "gunbc.instruments.emit_host_transport", decl_name: "run_node_http_serve_smoke", subject: ecmascript_language_subject_ref),
+data emit_host_execution_rows: std.types.List<std.language_target_identity.LanguageTargetSurfaceRow> = [
+  identified_decl_row(authority: std.language_target_identity.EmitHostExecution, module_path: "gunbc.instruments.emit_host_transport", decl_name: "run_rust_smoke", subject: rust_language_subject_ref),
+  identified_decl_row(authority: std.language_target_identity.EmitHostExecution, module_path: "gunbc.instruments.emit_host_transport", decl_name: "run_python_smoke", subject: python_language_subject_ref),
+  identified_decl_row(authority: std.language_target_identity.EmitHostExecution, module_path: "gunbc.instruments.emit_host_transport", decl_name: "run_go_smoke", subject: go_language_subject_ref),
+  identified_decl_row(authority: std.language_target_identity.EmitHostExecution, module_path: "gunbc.instruments.emit_host_transport", decl_name: "run_ts_smoke", subject: typescript_language_subject_ref),
+  identified_decl_row(authority: std.language_target_identity.EmitHostExecution, module_path: "gunbc.instruments.emit_host_transport", decl_name: "run_c_smoke", subject: c_language_subject_ref),
+  identified_decl_row(authority: std.language_target_identity.EmitHostExecution, module_path: "gunbc.instruments.emit_host_transport", decl_name: "run_node_http_serve_smoke", subject: ecmascript_language_subject_ref),
 ]
 
 data machine_code_fusion_note: String = "v2.extdeps.languages.machine_code is the one TargetModel surface that stays UNIDENTIFIED, and it is a finding rather than an omission. It carries a single Isa coproduct with three arms — X86_64Isa, Aarch64Isa, RiscV64Isa — which places three independently governed upstreams in one carrier. gunbc.design_argument::external_upstreams's external-upstream decomposition forbids exactly that: 'one concept, one authority unifies a shared interface or formal shape; it does not merge independently governed entities that inhabit that shape', and its worked rule is that adding a product must not widen a generic enum. So there is no single subject this surface could honestly join, and joining it to any one of the three would be the fusion asserting itself as an identity. RISC-V is registered as its own subject because its authority verified; the other two are recorded in unregistered_target_findings with their causes. DECOMPOSING machine_code is deliberately NOT done here — this change registers subjects, it does not restructure target surfaces."
 
-data target_model_declaration_rows: List<LanguageTargetSurfaceRow> = [
-  identified_module_row(authority: TargetModelDeclaration, module_path: "extdeps.languages.rust", subject: rust_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "extdeps.languages.typescript", subject: typescript_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "extdeps.languages.python", subject: python_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "extdeps.languages.go", subject: go_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "extdeps.languages.c", subject: c_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "extdeps.languages.html", subject: html_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "extdeps.languages.css", subject: css_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "extdeps.languages.json", subject: json_format_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "extdeps.languages.yaml", subject: yaml_format_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "extdeps.languages.markdown", subject: commonmark_format_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "extdeps.languages.lean", subject: lean_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "extdeps.languages.react_jsx", subject: jsx_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "v2.extdeps.languages.cpp", subject: cpp_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "v2.extdeps.languages.verilog", subject: verilog_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "v2.extdeps.languages.wasm", subject: webassembly_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "v2.extdeps.languages.llvm_ir", subject: llvm_ir_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "v2.extdeps.languages.ptx", subject: ptx_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "v2.extdeps.languages.java", subject: java_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "v2.extdeps.languages.kotlin", subject: kotlin_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "v2.extdeps.languages.swift", subject: swift_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "v2.extdeps.languages.ecmascript", subject: ecmascript_language_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "v2.extdeps.languages.english", subject: english_subject_ref),
-  identified_module_row(authority: TargetModelDeclaration, module_path: "v2.extdeps.formats.spice", subject: spice_netlist_language_subject_ref),
-  unidentified_module_row(authority: TargetModelDeclaration, module_path: "v2.extdeps.languages.machine_code"),
+data target_model_declaration_rows: std.types.List<std.language_target_identity.LanguageTargetSurfaceRow> = [
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "extdeps.languages.rust", subject: rust_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "extdeps.languages.typescript", subject: typescript_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "extdeps.languages.python", subject: python_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "extdeps.languages.go", subject: go_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "extdeps.languages.c", subject: c_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "extdeps.languages.html", subject: html_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "extdeps.languages.css", subject: css_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "extdeps.languages.json", subject: json_format_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "extdeps.languages.yaml", subject: yaml_format_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "extdeps.languages.markdown", subject: commonmark_format_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "extdeps.languages.lean", subject: lean_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "extdeps.languages.react_jsx", subject: jsx_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "v2.extdeps.languages.cpp", subject: cpp_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "v2.extdeps.languages.verilog", subject: verilog_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "v2.extdeps.languages.wasm", subject: webassembly_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "v2.extdeps.languages.llvm_ir", subject: llvm_ir_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "v2.extdeps.languages.ptx", subject: ptx_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "v2.extdeps.languages.java", subject: java_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "v2.extdeps.languages.kotlin", subject: kotlin_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "v2.extdeps.languages.swift", subject: swift_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "v2.extdeps.languages.ecmascript", subject: ecmascript_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "v2.extdeps.languages.english", subject: english_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "v2.extdeps.formats.spice", subject: spice_netlist_language_subject_ref),
+  unidentified_module_row(authority: std.language_target_identity.TargetModelDeclaration, module_path: "v2.extdeps.languages.machine_code"),
 ]
 
-data runtime_checker_rows: List<LanguageTargetSurfaceRow> = [
-  identified_module_row(authority: RuntimeChecker, module_path: "extdeps.rust.cargo", subject: rust_language_subject_ref),
-  identified_module_row(authority: RuntimeChecker, module_path: "extdeps.python", subject: python_language_subject_ref),
+data runtime_checker_rows: std.types.List<std.language_target_identity.LanguageTargetSurfaceRow> = [
+  identified_module_row(authority: std.language_target_identity.RuntimeChecker, module_path: "extdeps.rust.cargo", subject: rust_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.RuntimeChecker, module_path: "extdeps.python", subject: python_language_subject_ref),
 ]
 
-data legacy_frontier_rows: List<LanguageTargetSurfaceRow> = []
+data legacy_frontier_rows: std.types.List<std.language_target_identity.LanguageTargetSurfaceRow> = []
 
 fn identified_decl_row(
-  authority: LanguageTargetSurfaceAuthority,
+  authority: std.language_target_identity.LanguageTargetSurfaceAuthority,
   module_path: String,
   decl_name: String,
-  subject: DeclarationRef
-) -> LanguageTargetSurfaceRow {
-  LanguageTargetSurfaceRow {
+  subject: std.decl_ref.DeclarationRef
+) -> std.language_target_identity.LanguageTargetSurfaceRow {
+  std.language_target_identity.LanguageTargetSurfaceRow {
     authority: authority,
-    surface: SurfaceDeclaration {
-      ref: DeclarationRef {
+    surface: std.language_target_identity.SurfaceDeclaration {
+      ref: std.decl_ref.DeclarationRef {
         module_path: module_path,
         decl_name: decl_name,
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     },
     target: Present { value: subject }
@@ -419,24 +350,24 @@ fn identified_decl_row(
 }
 
 fn identified_module_row(
-  authority: LanguageTargetSurfaceAuthority,
+  authority: std.language_target_identity.LanguageTargetSurfaceAuthority,
   module_path: String,
-  subject: DeclarationRef
-) -> LanguageTargetSurfaceRow {
-  LanguageTargetSurfaceRow {
+  subject: std.decl_ref.DeclarationRef
+) -> std.language_target_identity.LanguageTargetSurfaceRow {
+  std.language_target_identity.LanguageTargetSurfaceRow {
     authority: authority,
-    surface: SurfaceModule { module_path: module_path },
+    surface: std.language_target_identity.SurfaceModule { module_path: module_path },
     target: Present { value: subject }
   }
 }
 
-data target_vocabulary_rows: List<LanguageTargetSurfaceRow> = [
-  identified_module_row(authority: TargetVocabulary, module_path: "extdeps.languages.typescript.program", subject: typescript_language_subject_ref),
-  identified_module_row(authority: TargetVocabulary, module_path: "v2.extdeps.languages.bash", subject: gnu_bash_subject_ref),
-  identified_module_row(authority: TargetVocabulary, module_path: "v2.workflow.bash", subject: gnu_bash_subject_ref),
+data target_vocabulary_rows: std.types.List<std.language_target_identity.LanguageTargetSurfaceRow> = [
+  identified_module_row(authority: std.language_target_identity.TargetVocabulary, module_path: "extdeps.languages.typescript.program", subject: typescript_language_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetVocabulary, module_path: "v2.extdeps.languages.bash", subject: gnu_bash_subject_ref),
+  identified_module_row(authority: std.language_target_identity.TargetVocabulary, module_path: "v2.workflow.bash", subject: gnu_bash_subject_ref),
 ]
 
-data language_target_surface_census: List<LanguageTargetSurfaceRow> = concat(
+data language_target_surface_census: std.types.List<std.language_target_identity.LanguageTargetSurfaceRow> = concat(
   concat(
     concat(std_language_catalogue_rows, emit_host_execution_rows),
     concat(target_model_declaration_rows, runtime_checker_rows)
@@ -444,176 +375,176 @@ data language_target_surface_census: List<LanguageTargetSurfaceRow> = concat(
   concat(legacy_frontier_rows, target_vocabulary_rows)
 )
 
-data language_target_projections: List<LanguageTargetProjection> = [
-  LanguageTargetProjection {
+data language_target_projections: std.types.List<std.language_target_identity.LanguageTargetProjection> = [
+  std.language_target_identity.LanguageTargetProjection {
     subject: dag_subject_ref,
     display_name: "dag",
     file_extensions: [".dag"],
     legacy_language_id: none,
     legacy_frontier_label: none
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: gnu_bash_subject_ref,
     display_name: "GNU Bash",
     file_extensions: [".sh", ".bash"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "bash" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: rust_language_subject_ref,
     display_name: "Rust",
     file_extensions: [".rs"],
     legacy_language_id: Present { value: "rust" },
     legacy_frontier_label: Present { value: "rust" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: typescript_language_subject_ref,
     display_name: "TypeScript",
     file_extensions: [".ts", ".tsx"],
     legacy_language_id: Present { value: "typescript" },
     legacy_frontier_label: Present { value: "typescript" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: ecmascript_language_subject_ref,
     display_name: "ECMAScript",
     file_extensions: [".js", ".mjs"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "ecmascript" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: python_language_subject_ref,
     display_name: "Python",
     file_extensions: [".py"],
     legacy_language_id: Present { value: "python" },
     legacy_frontier_label: Present { value: "python" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: go_language_subject_ref,
     display_name: "Go",
     file_extensions: [".go"],
     legacy_language_id: Present { value: "go" },
     legacy_frontier_label: Present { value: "go" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: c_language_subject_ref,
     display_name: "C",
     file_extensions: [".c", ".h"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "cpp — Phase-0-C" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: cpp_language_subject_ref,
     display_name: "C++",
     file_extensions: [".cpp", ".hpp", ".cc"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "cpp — full C target" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: java_language_subject_ref,
     display_name: "Java",
     file_extensions: [".java"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "java" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: kotlin_language_subject_ref,
     display_name: "Kotlin",
     file_extensions: [".kt", ".kts"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "kotlin" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: swift_language_subject_ref,
     display_name: "Swift",
     file_extensions: [".swift"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "swift" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: verilog_language_subject_ref,
     display_name: "Verilog",
     file_extensions: [".v", ".sv"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "verilog" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: spice_netlist_language_subject_ref,
     display_name: "SPICE",
     file_extensions: [".cir", ".sp"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "spice" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: llvm_ir_language_subject_ref,
     display_name: "LLVM IR",
     file_extensions: [".ll"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "llvm_ir" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: webassembly_language_subject_ref,
     display_name: "WebAssembly",
     file_extensions: [".wasm", ".wat"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "wasm" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: ptx_language_subject_ref,
     display_name: "PTX",
     file_extensions: [".ptx"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "machine_code / ptx" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: lean_language_subject_ref,
     display_name: "Lean",
     file_extensions: [".lean"],
     legacy_language_id: none,
     legacy_frontier_label: Present { value: "lean" }
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: html_language_subject_ref,
     display_name: "HTML",
     file_extensions: [".html", ".htm"],
     legacy_language_id: none,
     legacy_frontier_label: none
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: css_language_subject_ref,
     display_name: "CSS",
     file_extensions: [".css"],
     legacy_language_id: none,
     legacy_frontier_label: none
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: json_format_subject_ref,
     display_name: "JSON",
     file_extensions: [".json"],
     legacy_language_id: none,
     legacy_frontier_label: none
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: yaml_format_subject_ref,
     display_name: "YAML",
     file_extensions: [".yaml", ".yml"],
     legacy_language_id: none,
     legacy_frontier_label: none
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: commonmark_format_subject_ref,
     display_name: "CommonMark",
     file_extensions: [".md"],
     legacy_language_id: none,
     legacy_frontier_label: none
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: jsx_language_subject_ref,
     display_name: "JSX",
     file_extensions: [".jsx"],
     legacy_language_id: none,
     legacy_frontier_label: none
   },
-  LanguageTargetProjection {
+  std.language_target_identity.LanguageTargetProjection {
     subject: riscv_isa_subject_ref,
     display_name: "RISC-V",
     file_extensions: [".s"],
@@ -623,62 +554,62 @@ data language_target_projections: List<LanguageTargetProjection> = [
 ]
 
 fn bash_display_name() -> String? {
-  display_name_for_subject(subject: gnu_bash_subject_ref, projections: language_target_projections)
+  std.language_target_identity.display_name_for_subject(subject: gnu_bash_subject_ref, projections: language_target_projections)
 }
 
 fn dag_display_name() -> String? {
-  display_name_for_subject(subject: dag_subject_ref, projections: language_target_projections)
+  std.language_target_identity.display_name_for_subject(subject: dag_subject_ref, projections: language_target_projections)
 }
 
 fn english_display_name() -> String? {
-  display_name_for_subject(subject: english_subject_ref, projections: language_target_projections)
+  std.language_target_identity.display_name_for_subject(subject: english_subject_ref, projections: language_target_projections)
 }
 
-fn lookup_language_id(language_id: String) -> LanguageIdLookup {
-  language_id_to_subject(language_id: language_id, projections: language_target_projections)
+fn lookup_language_id(language_id: String) -> std.language_target_identity.LanguageIdLookup {
+  std.language_target_identity.language_id_to_subject(language_id: language_id, projections: language_target_projections)
 }
 
 fn every_projection_subject_is_registered() -> Bool {
   fold(language_target_projections, init: true, f: fn(acc, p) {
-    acc && projection_subject_is_registered(projection: p, registry: registered_language_targets)
+    acc && std.language_target_identity.projection_subject_is_registered(projection: p, registry: registered_language_targets)
   })
 }
 
-fn language_target_registry_violations() -> List<LanguageTargetJoinViolation> {
-  language_target_join_violations(
+fn language_target_registry_violations() -> std.types.List<std.language_target_identity.LanguageTargetJoinViolation> {
+  std.language_target_identity.language_target_join_violations(
     rows: language_target_surface_census,
     registry: registered_language_targets
   )
 }
 
 fn surface_census_row_count() -> Int {
-  count_rows(rows: language_target_surface_census)
+  std.language_target_identity.count_rows(rows: language_target_surface_census)
 }
 
 fn identified_surface_count() -> Int {
-  identified_row_count(
+  std.language_target_identity.identified_row_count(
     rows: language_target_surface_census,
     registry: registered_language_targets
   )
 }
 
 fn unidentified_surface_count() -> Int {
-  missing_identity_violation_count(vs: language_target_registry_violations())
+  std.language_target_identity.missing_identity_violation_count(vs: language_target_registry_violations())
 }
 
 fn registry_integrity_violation_count() -> Int {
-  integrity_violation_count(vs: language_target_registry_violations())
+  std.language_target_identity.integrity_violation_count(vs: language_target_registry_violations())
 }
 
 fn registry_accounting_total() -> Bool {
-  declared_population_accounting_exact(
+  std.language_target_identity.declared_population_accounting_exact(
     rows: language_target_surface_census,
     registry: registered_language_targets
   )
 }
 
 fn registry_integrity_holds() -> Bool {
-  registry_integrity_clean(
+  std.language_target_identity.registry_integrity_clean(
     rows: language_target_surface_census,
     registry: registered_language_targets,
     projections: language_target_projections
@@ -686,5 +617,5 @@ fn registry_integrity_holds() -> Bool {
 }
 
 fn target_vocabulary_row_count() -> Int {
-  count_rows(rows: target_vocabulary_rows)
+  std.language_target_identity.count_rows(rows: target_vocabulary_rows)
 }

@@ -1,35 +1,30 @@
 module extdeps.nvidia.p4261.netlist
 
-import std.types { List, NonEmptyStr, String }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import extdeps.nvidia.p4261 { P4261AssemblyRevision, p4261_e1 }
-import extdeps.nvidia.p4261.connectors { HousingRow, AwayFromLatchRow }
-import extdeps.nvidia.p4261.population { P4261Position, p4261_position }
 
 type NetRelation
-  = RowReachesPosition { connector: P4261Position, row: HousingRow, target: P4261Position }
-  | SpansInput { component: P4261Position, input: P4261Position }
+  = RowReachesPosition { connector: extdeps.nvidia.p4261.population.P4261Position, row: extdeps.nvidia.p4261.connectors.HousingRow, target: extdeps.nvidia.p4261.population.P4261Position }
+  | SpansInput { component: extdeps.nvidia.p4261.population.P4261Position, input: extdeps.nvidia.p4261.population.P4261Position }
 
 type P4261NetProposition {
-  key: NonEmptyStr
+  key: std.types.NonEmptyStr
   relation: NetRelation
-  standing: CitedFigureStanding
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn net_obligation(revision: P4261AssemblyRevision) -> NonEmptyStr {
-  join(["an NVIDIA schematic or netlist for P4261 assembly ", revision.assembly_part_number as String, " revision ", revision.revision_code as String], "") as NonEmptyStr
+fn net_obligation(revision: extdeps.nvidia.p4261.P4261AssemblyRevision) -> std.types.NonEmptyStr {
+  join(["an NVIDIA schematic or netlist for P4261 assembly ", revision.assembly_part_number as String, " revision ", revision.revision_code as String], "") as std.types.NonEmptyStr
 }
 
-fn reconstructed_relation(revision: P4261AssemblyRevision, key: NonEmptyStr, relation: NetRelation) -> P4261NetProposition {
-  P4261NetProposition { key: key, relation: relation, standing: TranscribedUncited { read_obligation: net_obligation(revision: revision) } }
+fn reconstructed_relation(revision: extdeps.nvidia.p4261.P4261AssemblyRevision, key: std.types.NonEmptyStr, relation: NetRelation) -> P4261NetProposition {
+  P4261NetProposition { key: key, relation: relation, standing: extdeps.external_authority.TranscribedUncited { read_obligation: net_obligation(revision: revision) } }
 }
 
-fn e1_spans_input(key: NonEmptyStr, designator: NonEmptyStr) -> P4261NetProposition {
-  reconstructed_relation(revision: p4261_e1, key: key, relation: SpansInput { component: p4261_position(revision: p4261_e1, designator: designator), input: p4261_position(revision: p4261_e1, designator: "J20") })
+fn e1_spans_input(key: std.types.NonEmptyStr, designator: std.types.NonEmptyStr) -> P4261NetProposition {
+  reconstructed_relation(revision: extdeps.nvidia.p4261.p4261_e1, key: key, relation: SpansInput { component: extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_e1, designator: designator), input: extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_e1, designator: "J20") })
 }
 
-data p4261_net_propositions: List<P4261NetProposition> = [
-  reconstructed_relation(revision: p4261_e1, key: "e1-j20-away-row-reaches-f1", relation: RowReachesPosition { connector: p4261_position(revision: p4261_e1, designator: "J20"), row: AwayFromLatchRow, target: p4261_position(revision: p4261_e1, designator: "F1") }),
+data p4261_net_propositions: std.types.List<P4261NetProposition> = [
+  reconstructed_relation(revision: extdeps.nvidia.p4261.p4261_e1, key: "e1-j20-away-row-reaches-f1", relation: RowReachesPosition { connector: extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_e1, designator: "J20"), row: extdeps.nvidia.p4261.connectors.AwayFromLatchRow, target: extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_e1, designator: "F1") }),
   e1_spans_input(key: "e1-d2-spans-j20-input", designator: "D2"),
   e1_spans_input(key: "e1-d5-spans-j20-input", designator: "D5"),
   e1_spans_input(key: "e1-c10-spans-j20-input", designator: "C10_P5"),

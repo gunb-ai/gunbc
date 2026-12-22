@@ -1,65 +1,47 @@
 module extdeps.realization.artifact_store_fs
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.types { String, Bool, Int, List }
-import std.content_hash { ContentHash, serialize_content_hash }
-import std.access { Permit, Deny }
-import std.effect_grant {
-  Verb, Write, Read,
-  NamespacePosition,
-}
-import std.filesystem_path_grant { absolute_path_position }
-import std.materialization_ladder { Frame }
-import std.disposition { Disposition, Terminal }
-import std.artifact_store_scratch_grant {
-  artifact_store_scratch_read_admissible,
-  artifact_store_scratch_write_admissible,
-  artifact_store_scratch_frame,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc/tree/main/dag/extdeps/realization"
   }
 }
 
-fn artifact_fs_path(store_root: String, key: ContentHash) -> String {
-  concat(store_root, "/", serialize_content_hash(hash: key), ".artifact")
+fn artifact_fs_path(store_root: String, key: std.content_hash.ContentHash) -> String {
+  concat(store_root, "/", std.content_hash.serialize_content_hash(hash: key), ".artifact")
 }
 
 type ArtifactFsLookup
   = ArtifactFsHit { payload: String }
   | ArtifactFsMiss { path: String }
-  | ArtifactFsRefused { verb: Verb, target: NamespacePosition, frame: Frame }
+  | ArtifactFsRefused { verb: std.effect_grant.Verb, target: std.effect_grant.NamespacePosition, frame: std.materialization_ladder.Frame }
 
 type ArtifactFsPutResult
   = ArtifactFsPutOk
-  | ArtifactFsPutRefused { verb: Verb, target: NamespacePosition, frame: Frame }
+  | ArtifactFsPutRefused { verb: std.effect_grant.Verb, target: std.effect_grant.NamespacePosition, frame: std.materialization_ladder.Frame }
   | ArtifactFsPutFailed { path: String }
 
 type ArtifactFsDeleteResult
   = ArtifactFsDeleteOk
-  | ArtifactFsDeleteRefused { verb: Verb, target: NamespacePosition, frame: Frame }
+  | ArtifactFsDeleteRefused { verb: std.effect_grant.Verb, target: std.effect_grant.NamespacePosition, frame: std.materialization_ladder.Frame }
   | ArtifactFsDeleteFailed { path: String }
 
 type ArtifactFsListResult
-  = ArtifactFsListOk { entries: List<String> }
-  | ArtifactFsListRefused { verb: Verb, target: NamespacePosition, frame: Frame }
+  = ArtifactFsListOk { entries: std.types.List<String> }
+  | ArtifactFsListRefused { verb: std.effect_grant.Verb, target: std.effect_grant.NamespacePosition, frame: std.materialization_ladder.Frame }
   | ArtifactFsListFailed { path: String }
 
-fn artifact_fs_put(store_root: String, key: ContentHash, payload: String) -> ArtifactFsPutResult {
-  match artifact_store_scratch_write_admissible(store_root: store_root) {
-    Deny { refusal: refusal } => ArtifactFsPutRefused {
-      verb: Write,
-      target: absolute_path_position(path: store_root),
-      frame: artifact_store_scratch_frame,
+fn artifact_fs_put(store_root: String, key: std.content_hash.ContentHash, payload: String) -> ArtifactFsPutResult {
+  match std.artifact_store_scratch_grant.artifact_store_scratch_write_admissible(store_root: store_root) {
+    std.access.Deny { refusal: refusal } => ArtifactFsPutRefused {
+      verb: std.effect_grant.Write,
+      target: std.filesystem_path_grant.absolute_path_position(path: store_root),
+      frame: std.artifact_store_scratch_grant.artifact_store_scratch_frame,
     }
-    Permit => {
+    std.access.Permit => {
       let path = artifact_fs_path(store_root: store_root, key: key)
-      let w = Filesystem.Write(path: path, content: payload)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: payload)
       if w.success {
         return ArtifactFsPutOk
       }
@@ -68,16 +50,16 @@ fn artifact_fs_put(store_root: String, key: ContentHash, payload: String) -> Art
   }
 }
 
-fn artifact_fs_get(store_root: String, key: ContentHash) -> ArtifactFsLookup {
-  match artifact_store_scratch_read_admissible(store_root: store_root) {
-    Deny { refusal: refusal } => ArtifactFsRefused {
-      verb: Read,
-      target: absolute_path_position(path: store_root),
-      frame: artifact_store_scratch_frame,
+fn artifact_fs_get(store_root: String, key: std.content_hash.ContentHash) -> ArtifactFsLookup {
+  match std.artifact_store_scratch_grant.artifact_store_scratch_read_admissible(store_root: store_root) {
+    std.access.Deny { refusal: refusal } => ArtifactFsRefused {
+      verb: std.effect_grant.Read,
+      target: std.filesystem_path_grant.absolute_path_position(path: store_root),
+      frame: std.artifact_store_scratch_grant.artifact_store_scratch_frame,
     }
-    Permit => {
+    std.access.Permit => {
       let path = artifact_fs_path(store_root: store_root, key: key)
-      let read_out = Filesystem.Read(path: path)
+      let read_out = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
       if read_out.success {
         return ArtifactFsHit { payload: read_out.content }
       }
@@ -86,16 +68,16 @@ fn artifact_fs_get(store_root: String, key: ContentHash) -> ArtifactFsLookup {
   }
 }
 
-fn artifact_fs_delete(store_root: String, key: ContentHash) -> ArtifactFsDeleteResult {
-  match artifact_store_scratch_write_admissible(store_root: store_root) {
-    Deny { refusal: refusal } => ArtifactFsDeleteRefused {
-      verb: Write,
-      target: absolute_path_position(path: store_root),
-      frame: artifact_store_scratch_frame,
+fn artifact_fs_delete(store_root: String, key: std.content_hash.ContentHash) -> ArtifactFsDeleteResult {
+  match std.artifact_store_scratch_grant.artifact_store_scratch_write_admissible(store_root: store_root) {
+    std.access.Deny { refusal: refusal } => ArtifactFsDeleteRefused {
+      verb: std.effect_grant.Write,
+      target: std.filesystem_path_grant.absolute_path_position(path: store_root),
+      frame: std.artifact_store_scratch_grant.artifact_store_scratch_frame,
     }
-    Permit => {
+    std.access.Permit => {
       let path = artifact_fs_path(store_root: store_root, key: key)
-      let d = Filesystem.Delete(path: path)
+      let d = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
       if d.success {
         return ArtifactFsDeleteOk
       }
@@ -105,14 +87,14 @@ fn artifact_fs_delete(store_root: String, key: ContentHash) -> ArtifactFsDeleteR
 }
 
 fn artifact_fs_list(store_root: String) -> ArtifactFsListResult {
-  match artifact_store_scratch_read_admissible(store_root: store_root) {
-    Deny { refusal: refusal } => ArtifactFsListRefused {
-      verb: Read,
-      target: absolute_path_position(path: store_root),
-      frame: artifact_store_scratch_frame,
+  match std.artifact_store_scratch_grant.artifact_store_scratch_read_admissible(store_root: store_root) {
+    std.access.Deny { refusal: refusal } => ArtifactFsListRefused {
+      verb: std.effect_grant.Read,
+      target: std.filesystem_path_grant.absolute_path_position(path: store_root),
+      frame: std.artifact_store_scratch_grant.artifact_store_scratch_frame,
     }
-    Permit => {
-      let l = Filesystem.List(path: store_root)
+    std.access.Permit => {
+      let l = extdeps.filesystem.filesystem_io.Filesystem.List(path: store_root)
       if l.success {
         if l.entries == "" {
           return ArtifactFsListOk { entries: [] }
@@ -125,11 +107,11 @@ fn artifact_fs_list(store_root: String) -> ArtifactFsListResult {
 }
 
 type ArtifactEvictionStep
-  = EvictionDeleted { key: ContentHash }
-  | EvictionRefused { key: ContentHash, verb: Verb, target: NamespacePosition, frame: Frame }
-  | EvictionFailed { key: ContentHash, path: String }
+  = EvictionDeleted { key: std.content_hash.ContentHash }
+  | EvictionRefused { key: std.content_hash.ContentHash, verb: std.effect_grant.Verb, target: std.effect_grant.NamespacePosition, frame: std.materialization_ladder.Frame }
+  | EvictionFailed { key: std.content_hash.ContentHash, path: String }
 
-fn evict_one(store_root: String, key: ContentHash) -> ArtifactEvictionStep {
+fn evict_one(store_root: String, key: std.content_hash.ContentHash) -> ArtifactEvictionStep {
   match artifact_fs_delete(store_root: store_root, key: key) {
     ArtifactFsDeleteOk => EvictionDeleted { key: key }
     ArtifactFsDeleteRefused { verb: v, target: t, frame: f } =>
@@ -138,19 +120,19 @@ fn evict_one(store_root: String, key: ContentHash) -> ArtifactEvictionStep {
   }
 }
 
-fn apply_store_evictions(store_root: String, evicted: List<ContentHash>) -> List<ArtifactEvictionStep> {
+fn apply_store_evictions(store_root: String, evicted: std.types.List<std.content_hash.ContentHash>) -> std.types.List<ArtifactEvictionStep> {
   evicted |> map(key => evict_one(store_root: store_root, key: key))
 }
 
-data eviction_step_reader_contract: Disposition = Terminal {
+data eviction_step_reader_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "eviction_step_fold is the only match over ArtifactEvictionStep; the predicates and counters below derive from it and contain no match of their own, so a fourth outcome is a type error at exactly one site. Same discipline this module's consumer applies to ProviderLookup / ProviderAdmission (std.materialization_provider reader contract) — a new coproduct does not get an exemption for being small (review 44258). Discriminating corpus: dag/test/claim/artifact_store_fs_witness.dag."
 }
 
 fn eviction_step_fold<T>(
   step: ArtifactEvictionStep,
-  deleted: fn(ContentHash) -> T,
-  refused: fn(ContentHash, Verb, NamespacePosition, Frame) -> T,
-  failed: fn(ContentHash, String) -> T
+  deleted: fn(std.content_hash.ContentHash) -> T,
+  refused: fn(std.content_hash.ContentHash, std.effect_grant.Verb, std.effect_grant.NamespacePosition, std.materialization_ladder.Frame) -> T,
+  failed: fn(std.content_hash.ContentHash, String) -> T
 ) -> T {
   match step {
     EvictionDeleted { key: k } => deleted(k)
@@ -177,14 +159,14 @@ fn eviction_step_is_refused(s: ArtifactEvictionStep) -> Bool {
   )
 }
 
-fn eviction_deleted_count(steps: List<ArtifactEvictionStep>) -> Int {
+fn eviction_deleted_count(steps: std.types.List<ArtifactEvictionStep>) -> Int {
   steps |> filter(s => eviction_step_is_deleted(s: s)) |> count()
 }
 
-fn eviction_refusal_count(steps: List<ArtifactEvictionStep>) -> Int {
+fn eviction_refusal_count(steps: std.types.List<ArtifactEvictionStep>) -> Int {
   steps |> filter(s => eviction_step_is_refused(s: s)) |> count()
 }
 
-fn eviction_all_applied(steps: List<ArtifactEvictionStep>) -> Bool {
+fn eviction_all_applied(steps: std.types.List<ArtifactEvictionStep>) -> Bool {
   steps |> fold(init: true, f: (acc, s) => acc && eviction_step_is_deleted(s: s))
 }

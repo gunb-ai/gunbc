@@ -1,29 +1,23 @@
 module gunbc.machine_intake.ampere_checkpoint_console_observation
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { trim }
-import std.optional { Present }
-import extdeps.tools.sha256sum { Sha256FileDigest }
-import gunbc.machine_intake.pre_os_bringup_verdict { firmware_checkpoint_line_prefix }
-import gunbc.machine_intake.ampere_dram_console_observation { ampere_dram_fw_version_marker, ampere_dram_console_line }
 
 data ampere_checkpoint_token_digits: Int = 8
 
 data ampere_checkpoint_hex_digits: String = "0123456789abcdefABCDEF"
 
 type AmpereCheckpointToken {
-  digits: NonEmptyStr
+  digits: std.types.NonEmptyStr
 }
 
 type AmpereCheckpointSpan {
   index: Int
   opened_by_banner: Bool
-  tokens: List<AmpereCheckpointToken>
-  malformed: List<String>
+  tokens: std.types.List<AmpereCheckpointToken>
+  malformed: std.types.List<String>
 }
 
 type AmpereCheckpointConsoleObservation {
-  spans: List<AmpereCheckpointSpan>
+  spans: std.types.List<AmpereCheckpointSpan>
 }
 
 fn is_hex_digit(c: String) -> Bool {
@@ -31,10 +25,10 @@ fn is_hex_digit(c: String) -> Bool {
 }
 
 fn checkpoint_token_of(text: String) -> AmpereCheckpointToken? {
-  let t = trim(text)
+  let t = std.algebra.trim(text)
   if t.length() != ampere_checkpoint_token_digits { none }
   else if any(map([0, 1, 2, 3, 4, 5, 6, 7], i => char_at(s: t, pos: i)), c => !is_hex_digit(c: c)) { none }
-  else { Present { value: AmpereCheckpointToken { digits: t as NonEmptyStr } } }
+  else { std.optional.Present { value: AmpereCheckpointToken { digits: t as std.types.NonEmptyStr } } }
 }
 
 type AmpereCheckpointLine
@@ -44,25 +38,25 @@ type AmpereCheckpointLine
   | CheckpointUnrelatedLine
 
 fn ampere_checkpoint_line_of(raw: String) -> AmpereCheckpointLine {
-  let line = trim(ampere_dram_console_line(raw: raw))
-  if string_contains(s: line, pattern: ampere_dram_fw_version_marker) { CheckpointSpanOpens }
-  else if !starts_with(s: line, prefix: firmware_checkpoint_line_prefix as String) { CheckpointUnrelatedLine }
+  let line = std.algebra.trim(gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_console_line(raw: raw))
+  if string_contains(s: line, pattern: gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_fw_version_marker) { CheckpointSpanOpens }
+  else if !starts_with(s: line, prefix: gunbc.machine_intake.pre_os_bringup_verdict.firmware_checkpoint_line_prefix as String) { CheckpointUnrelatedLine }
   else {
-    match checkpoint_token_of(text: substring(s: line, start: (firmware_checkpoint_line_prefix as String).length(), end: line.length())) {
-      Present { value: t } => CheckpointTokenLine { token: t }
+    match checkpoint_token_of(text: substring(s: line, start: (gunbc.machine_intake.pre_os_bringup_verdict.firmware_checkpoint_line_prefix as String).length(), end: line.length())) {
+      std.optional.Present { value: t } => CheckpointTokenLine { token: t }
       Absent => CheckpointMalformedLine { line: line }
     }
   }
 }
 
 type AmpereCheckpointFold {
-  closed: List<AmpereCheckpointSpan>
+  closed: std.types.List<AmpereCheckpointSpan>
   current: AmpereCheckpointSpan
 }
 
 fn empty_span(index: Int, opened_by_banner: Bool) -> AmpereCheckpointSpan {
-  let ts: List<AmpereCheckpointToken> = []
-  let ms: List<String> = []
+  let ts: std.types.List<AmpereCheckpointToken> = []
+  let ms: std.types.List<String> = []
   AmpereCheckpointSpan { index: index, opened_by_banner: opened_by_banner, tokens: ts, malformed: ms }
 }
 
@@ -85,8 +79,8 @@ fn checkpoint_fold_step(acc: AmpereCheckpointFold, raw: String) -> AmpereCheckpo
   }
 }
 
-fn ampere_checkpoint_console_observation(lines: List<String>) -> AmpereCheckpointConsoleObservation {
-  let none_closed: List<AmpereCheckpointSpan> = []
+fn ampere_checkpoint_console_observation(lines: std.types.List<String>) -> AmpereCheckpointConsoleObservation {
+  let none_closed: std.types.List<AmpereCheckpointSpan> = []
   let done = fold(lines, init: AmpereCheckpointFold { closed: none_closed, current: empty_span(index: 0, opened_by_banner: false) }, f: (acc, l) => checkpoint_fold_step(acc: acc, raw: l))
   let keep = done.current.opened_by_banner || !span_printed_nothing(s: done.current)
   AmpereCheckpointConsoleObservation { spans: if keep { concat(done.closed, [done.current]) } else { done.closed } }
@@ -94,28 +88,28 @@ fn ampere_checkpoint_console_observation(lines: List<String>) -> AmpereCheckpoin
 
 type AmpereConsoleSpanLines {
   span: Int
-  lines: List<String>
+  lines: std.types.List<String>
 }
 
 type SpanLinesFold {
   spans: AmpereCheckpointFold
-  groups: List<AmpereConsoleSpanLines>
+  groups: std.types.List<AmpereConsoleSpanLines>
 }
 
 fn span_lines_step(acc: SpanLinesFold, raw: String) -> SpanLinesFold {
   let spans = checkpoint_fold_step(acc: acc.spans, raw: raw)
   let k = spans.current.index
-  let none_lines: List<String> = []
+  let none_lines: std.types.List<String> = []
   let groups = match acc.groups.last() {
-    Present { value: g } => if g.span == k { concat(acc.groups.take(n: count(acc.groups) - 1), [AmpereConsoleSpanLines { span: k, lines: concat(g.lines, [raw]) }]) } else { concat(acc.groups, [AmpereConsoleSpanLines { span: k, lines: concat(none_lines, [raw]) }]) }
+    std.optional.Present { value: g } => if g.span == k { concat(acc.groups.take(n: count(acc.groups) - 1), [AmpereConsoleSpanLines { span: k, lines: concat(g.lines, [raw]) }]) } else { concat(acc.groups, [AmpereConsoleSpanLines { span: k, lines: concat(none_lines, [raw]) }]) }
     Absent => [AmpereConsoleSpanLines { span: k, lines: concat(none_lines, [raw]) }]
   }
   SpanLinesFold { spans: spans, groups: groups }
 }
 
-fn ampere_console_span_lines(lines: List<String>) -> List<AmpereConsoleSpanLines> {
-  let none_closed: List<AmpereCheckpointSpan> = []
-  let none_groups: List<AmpereConsoleSpanLines> = []
+fn ampere_console_span_lines(lines: std.types.List<String>) -> std.types.List<AmpereConsoleSpanLines> {
+  let none_closed: std.types.List<AmpereCheckpointSpan> = []
+  let none_groups: std.types.List<AmpereConsoleSpanLines> = []
   fold(lines, init: SpanLinesFold { spans: AmpereCheckpointFold { closed: none_closed, current: empty_span(index: 0, opened_by_banner: false) }, groups: none_groups }, f: (acc, l) => span_lines_step(acc: acc, raw: l)).groups
 }
 
@@ -128,10 +122,10 @@ fn ampere_checkpoint_banner_spans(o: AmpereCheckpointConsoleObservation) -> Int 
 }
 
 type AmpereCheckpointReference {
-  path: NonEmptyStr
-  digest: Sha256FileDigest
-  firmware_scope: NonEmptyStr
-  configuration_scope: NonEmptyStr
+  path: std.types.NonEmptyStr
+  digest: extdeps.tools.sha256sum.Sha256FileDigest
+  firmware_scope: std.types.NonEmptyStr
+  configuration_scope: std.types.NonEmptyStr
   observation: AmpereCheckpointConsoleObservation
 }
 
@@ -143,12 +137,12 @@ type AmpereCheckpointContinuation
 
 type AmpereCheckpointRelation {
   span: Int
-  capture: Sha256FileDigest
+  capture: extdeps.tools.sha256sum.Sha256FileDigest
   last: AmpereCheckpointToken
-  reference_path: NonEmptyStr
-  reference_digest: Sha256FileDigest
-  reference_firmware: NonEmptyStr
-  reference_configuration: NonEmptyStr
+  reference_path: std.types.NonEmptyStr
+  reference_digest: extdeps.tools.sha256sum.Sha256FileDigest
+  reference_firmware: std.types.NonEmptyStr
+  reference_configuration: std.types.NonEmptyStr
   continuation: AmpereCheckpointContinuation
 }
 
@@ -157,31 +151,31 @@ type TokenSearch {
   found: Int?
 }
 
-fn first_index(tokens: List<AmpereCheckpointToken>, t: AmpereCheckpointToken) -> Int? {
+fn first_index(tokens: std.types.List<AmpereCheckpointToken>, t: AmpereCheckpointToken) -> Int? {
   fold(tokens, init: TokenSearch { at: 0, found: none }, f: (acc, x) => TokenSearch {
     at: acc.at + 1,
-    found: match acc.found { Present { value: i } => Present { value: i } Absent => if (x.digits as String) == (t.digits as String) { Present { value: acc.at } } else { none } },
+    found: match acc.found { std.optional.Present { value: i } => std.optional.Present { value: i } Absent => if (x.digits as String) == (t.digits as String) { std.optional.Present { value: acc.at } } else { none } },
   }).found
 }
 
-fn continuation_in(tokens: List<AmpereCheckpointToken>, last: AmpereCheckpointToken) -> AmpereCheckpointContinuation {
+fn continuation_in(tokens: std.types.List<AmpereCheckpointToken>, last: AmpereCheckpointToken) -> AmpereCheckpointContinuation {
   match first_index(tokens: tokens, t: last) {
     Absent => NotInReference
-    Present { value: i } => {
+    std.optional.Present { value: i } => {
       let after = tokens.skip(n: i + 1)
       let occurrences = count(filter(tokens, x => (x.digits as String) == (last.digits as String)))
       match after.first() {
         Absent => ReferenceEndsThere
-        Present { value: next } => ReferenceContinues { next: next, remaining: count(after), occurrences: occurrences }
+        std.optional.Present { value: next } => ReferenceContinues { next: next, remaining: count(after), occurrences: occurrences }
       }
     }
   }
 }
 
-fn ampere_checkpoint_relation(span: AmpereCheckpointSpan, capture: Sha256FileDigest, reference: AmpereCheckpointReference) -> AmpereCheckpointRelation? {
+fn ampere_checkpoint_relation(span: AmpereCheckpointSpan, capture: extdeps.tools.sha256sum.Sha256FileDigest, reference: AmpereCheckpointReference) -> AmpereCheckpointRelation? {
   match ampere_checkpoint_last_token(s: span) {
     Absent => none
-    Present { value: last } => Present { value: AmpereCheckpointRelation {
+    std.optional.Present { value: last } => std.optional.Present { value: AmpereCheckpointRelation {
       span: span.index, capture: capture, last: last,
       reference_path: reference.path, reference_digest: reference.digest,
       reference_firmware: reference.firmware_scope, reference_configuration: reference.configuration_scope,
@@ -190,10 +184,10 @@ fn ampere_checkpoint_relation(span: AmpereCheckpointSpan, capture: Sha256FileDig
   }
 }
 
-fn ampere_checkpoint_relation_unread(span: AmpereCheckpointSpan, capture: Sha256FileDigest, path: NonEmptyStr, digest: Sha256FileDigest, firmware_scope: NonEmptyStr, configuration_scope: NonEmptyStr, detail: String) -> AmpereCheckpointRelation? {
+fn ampere_checkpoint_relation_unread(span: AmpereCheckpointSpan, capture: extdeps.tools.sha256sum.Sha256FileDigest, path: std.types.NonEmptyStr, digest: extdeps.tools.sha256sum.Sha256FileDigest, firmware_scope: std.types.NonEmptyStr, configuration_scope: std.types.NonEmptyStr, detail: String) -> AmpereCheckpointRelation? {
   match ampere_checkpoint_last_token(s: span) {
     Absent => none
-    Present { value: last } => Present { value: AmpereCheckpointRelation {
+    std.optional.Present { value: last } => std.optional.Present { value: AmpereCheckpointRelation {
       span: span.index, capture: capture, last: last,
       reference_path: path, reference_digest: digest, reference_firmware: firmware_scope, reference_configuration: configuration_scope,
       continuation: ReferenceUnread { detail: detail },
@@ -201,13 +195,13 @@ fn ampere_checkpoint_relation_unread(span: AmpereCheckpointSpan, capture: Sha256
   }
 }
 
-fn digest_text(d: Sha256FileDigest) -> String {
-  match d { Sha256FileDigest { digest: x } => concat("sha256 ", x.hex as String) Sha256FileDigestUnavailable { path: _, reason: r } => concat("digest unavailable: ", r) }
+fn digest_text(d: extdeps.tools.sha256sum.Sha256FileDigest) -> String {
+  match d { extdeps.tools.sha256sum.Sha256FileDigest { digest: x } => concat("sha256 ", x.hex as String) Sha256FileDigestUnavailable { path: _, reason: r } => concat("digest unavailable: ", r) }
 }
 
 fn ampere_checkpoint_span_text(s: AmpereCheckpointSpan) -> String {
   concat("span ", to_string(s.index), if s.opened_by_banner { " (banner)" } else { " (before any banner)" }, ": ", to_string(count(s.tokens)), " token(s), last ",
-    match ampere_checkpoint_last_token(s: s) { Absent => "none" Present { value: t } => t.digits as String },
+    match ampere_checkpoint_last_token(s: s) { Absent => "none" std.optional.Present { value: t } => t.digits as String },
     if count(s.malformed) == 0 { "" } else { concat("; MALFORMED: ", join(s.malformed, " | ")) })
 }
 

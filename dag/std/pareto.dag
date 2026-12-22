@@ -1,9 +1,5 @@
 module std.pareto
 
-import std.types { Int, List, NonEmptyStr }
-import std.algebra { Ordering, Equal, Greater, Less }
-import std.decl_ref { DeclarationRef, declaration_ref_eq, declaration_ref_display_key }
-import std.interval { OrderedClosedInterval, interval_low, interval_high, degenerate_interval }
 
 type DominanceVerdict
   = Dominates
@@ -14,35 +10,35 @@ type DominanceVerdict
 
 type AxisGoal = HigherIsBetter | LowerIsBetter
 
-fn axis_goal_compare(a: AxisGoal, b: AxisGoal) -> Ordering {
+fn axis_goal_compare(a: AxisGoal, b: AxisGoal) -> std.algebra.Ordering {
   match a {
-    HigherIsBetter => match b { HigherIsBetter => Equal LowerIsBetter => Less }
-    LowerIsBetter => match b { HigherIsBetter => Greater LowerIsBetter => Equal }
+    HigherIsBetter => match b { HigherIsBetter => std.algebra.Equal LowerIsBetter => std.algebra.Less }
+    LowerIsBetter => match b { HigherIsBetter => std.algebra.Greater LowerIsBetter => std.algebra.Equal }
   }
 }
 
 type AxisComparison = Better | Same | Worse | UndecidedOnEvidence
 
-fn compare_int(a: Int, b: Int) -> Ordering {
-  if a < b { Less } else { if a > b { Greater } else { Equal } }
+fn compare_int(a: Int, b: Int) -> std.algebra.Ordering {
+  if a < b { std.algebra.Less } else { if a > b { std.algebra.Greater } else { std.algebra.Equal } }
 }
 
-fn oriented_ordering(goal: AxisGoal, value_order: Ordering) -> Ordering {
+fn oriented_ordering(goal: AxisGoal, value_order: std.algebra.Ordering) -> std.algebra.Ordering {
   match goal {
     HigherIsBetter => value_order
     LowerIsBetter => match value_order {
-      Greater => Less
-      Equal => Equal
-      Less => Greater
+      std.algebra.Greater => std.algebra.Less
+      std.algebra.Equal => std.algebra.Equal
+      std.algebra.Less => std.algebra.Greater
     }
   }
 }
 
-fn axis_comparison(goal: AxisGoal, value_order: Ordering) -> AxisComparison {
+fn axis_comparison(goal: AxisGoal, value_order: std.algebra.Ordering) -> AxisComparison {
   match oriented_ordering(goal: goal, value_order: value_order) {
-    Greater => Better
-    Equal => Same
-    Less => Worse
+    std.algebra.Greater => Better
+    std.algebra.Equal => Same
+    std.algebra.Less => Worse
   }
 }
 
@@ -50,25 +46,25 @@ fn axis_comparison_int(goal: AxisGoal, a: Int, b: Int) -> AxisComparison {
   axis_comparison(goal: goal, value_order: compare_int(a: a, b: b))
 }
 
-fn intervals_are_equal_points(a: OrderedClosedInterval<Int>, b: OrderedClosedInterval<Int>) -> Bool {
-  interval_low(interval: a) == interval_high(interval: a)
-    && interval_low(interval: b) == interval_high(interval: b)
-    && interval_low(interval: a) == interval_low(interval: b)
+fn intervals_are_equal_points(a: std.interval.OrderedClosedInterval<Int>, b: std.interval.OrderedClosedInterval<Int>) -> Bool {
+  std.interval.interval_low(interval: a) == std.interval.interval_high(interval: a)
+    && std.interval.interval_low(interval: b) == std.interval.interval_high(interval: b)
+    && std.interval.interval_low(interval: a) == std.interval.interval_low(interval: b)
 }
 
 fn axis_comparison_interval(
   goal: AxisGoal,
-  a: OrderedClosedInterval<Int>,
-  b: OrderedClosedInterval<Int>,
+  a: std.interval.OrderedClosedInterval<Int>,
+  b: std.interval.OrderedClosedInterval<Int>,
 ) -> AxisComparison {
   if intervals_are_equal_points(a: a, b: b) {
     Same
   } else {
-    if interval_high(interval: a) < interval_low(interval: b) {
-      axis_comparison(goal: goal, value_order: Less)
+    if std.interval.interval_high(interval: a) < std.interval.interval_low(interval: b) {
+      axis_comparison(goal: goal, value_order: std.algebra.Less)
     } else {
-      if interval_high(interval: b) < interval_low(interval: a) {
-        axis_comparison(goal: goal, value_order: Greater)
+      if std.interval.interval_high(interval: b) < std.interval.interval_low(interval: a) {
+        axis_comparison(goal: goal, value_order: std.algebra.Greater)
       } else {
         UndecidedOnEvidence
       }
@@ -103,7 +99,7 @@ fn tally_verdict(t: DominanceTally) -> DominanceVerdict {
   }
 }
 
-fn dominance_of_comparisons(comparisons: List<AxisComparison>) -> DominanceVerdict {
+fn dominance_of_comparisons(comparisons: std.types.List<AxisComparison>) -> DominanceVerdict {
   tally_verdict(
     t: fold(
       comparisons,
@@ -153,11 +149,11 @@ fn verdict_is_incomparable(v: DominanceVerdict) -> Bool {
   }
 }
 
-fn any_dominates(verdicts: List<DominanceVerdict>) -> Bool {
+fn any_dominates(verdicts: std.types.List<DominanceVerdict>) -> Bool {
   fold(verdicts, init: false, f: (acc, v) => acc || verdict_dominates(v: v))
 }
 
-fn any_undecided(verdicts: List<DominanceVerdict>) -> Bool {
+fn any_undecided(verdicts: std.types.List<DominanceVerdict>) -> Bool {
   fold(verdicts, init: false, f: (acc, v) => acc || match v {
     DominanceUndecided => true
     Dominates => false
@@ -169,7 +165,7 @@ fn any_undecided(verdicts: List<DominanceVerdict>) -> Bool {
 
 type FrontStanding = OnFront | OffFront | FrontPendingEvidence
 
-fn front_standing(verdicts: List<DominanceVerdict>) -> FrontStanding {
+fn front_standing(verdicts: std.types.List<DominanceVerdict>) -> FrontStanding {
   if any_dominates(verdicts: verdicts) {
     OffFront
   } else {
@@ -178,62 +174,62 @@ fn front_standing(verdicts: List<DominanceVerdict>) -> FrontStanding {
 }
 
 type SelectionAxis {
-  identity: DeclarationRef
+  identity: std.decl_ref.DeclarationRef
   goal: AxisGoal
 }
 
 type AxisReading {
-  axis: DeclarationRef
-  interval_micro: OrderedClosedInterval<Int>
+  axis: std.decl_ref.DeclarationRef
+  interval_micro: std.interval.OrderedClosedInterval<Int>
 }
 
-fn axis_point_reading(axis: DeclarationRef, point_micro: Int) -> AxisReading {
-  AxisReading { axis: axis, interval_micro: degenerate_interval(point: point_micro) }
+fn axis_point_reading(axis: std.decl_ref.DeclarationRef, point_micro: Int) -> AxisReading {
+  AxisReading { axis: axis, interval_micro: std.interval.degenerate_interval(point: point_micro) }
 }
 
 type AxisGap {
-  axis: DeclarationRef
-  cause: NonEmptyStr
+  axis: std.decl_ref.DeclarationRef
+  cause: std.types.NonEmptyStr
 }
 
 type ParetoEntry {
-  identity: DeclarationRef
-  display_label: NonEmptyStr
-  readings: List<AxisReading>
-  missing_inputs: List<AxisGap>
+  identity: std.decl_ref.DeclarationRef
+  display_label: std.types.NonEmptyStr
+  readings: std.types.List<AxisReading>
+  missing_inputs: std.types.List<AxisGap>
 }
 
 type Domination {
-  candidate: DeclarationRef
-  winning_axes: List<DeclarationRef>
+  candidate: std.decl_ref.DeclarationRef
+  winning_axes: std.types.List<std.decl_ref.DeclarationRef>
 }
 
 type ParetoStanding
-  = ProvisionallyNonDominated { sensitivities: List<NonEmptyStr> }
-  | DominatedBy { dominators: List<Domination> }
-  | NotComputable { missing: NonEmptyStr }
-  | PendingEvidence { undecided: NonEmptyStr }
-  | SelectionRefused { cause: NonEmptyStr }
+  = ProvisionallyNonDominated { sensitivities: std.types.List<std.types.NonEmptyStr> }
+  | DominatedBy { dominators: std.types.List<Domination> }
+  | NotComputable { missing: std.types.NonEmptyStr }
+  | PendingEvidence { undecided: std.types.NonEmptyStr }
+  | SelectionRefused { cause: std.types.NonEmptyStr }
 
 type ReadingLookup
-  = ReadingFound { interval_micro: OrderedClosedInterval<Int> }
-  | ReadingAbsent { absent_axis: DeclarationRef }
-  | ReadingDuplicated { duplicated_axis: DeclarationRef }
+  = ReadingFound { interval_micro: std.interval.OrderedClosedInterval<Int> }
+  | ReadingAbsent { absent_axis: std.decl_ref.DeclarationRef }
+  | ReadingDuplicated { duplicated_axis: std.decl_ref.DeclarationRef }
 
 type PairStanding
-  = PairDominates { winning_axes: List<DeclarationRef> }
+  = PairDominates { winning_axes: std.types.List<std.decl_ref.DeclarationRef> }
   | PairNoDominance
-  | PairPendingEvidence { undecided_axes: List<DeclarationRef> }
-  | PairEvidenceIncomplete { missing: NonEmptyStr }
-  | PairRefused { cause: NonEmptyStr }
+  | PairPendingEvidence { undecided_axes: std.types.List<std.decl_ref.DeclarationRef> }
+  | PairEvidenceIncomplete { missing: std.types.NonEmptyStr }
+  | PairRefused { cause: std.types.NonEmptyStr }
 
-fn reading_matches(e: ParetoEntry, wanted: DeclarationRef) -> Int {
+fn reading_matches(e: ParetoEntry, wanted: std.decl_ref.DeclarationRef) -> Int {
   fold(e.readings, init: 0, f: fn(acc, r) {
-    if declaration_ref_eq(a: r.axis, b: wanted) { acc + 1 } else { acc }
+    if std.decl_ref.declaration_ref_eq(a: r.axis, b: wanted) { acc + 1 } else { acc }
   })
 }
 
-fn reading_for(e: ParetoEntry, wanted: DeclarationRef) -> ReadingLookup {
+fn reading_for(e: ParetoEntry, wanted: std.decl_ref.DeclarationRef) -> ReadingLookup {
   let matches = reading_matches(e: e, wanted: wanted)
   if matches > 1 {
     ReadingDuplicated { duplicated_axis: wanted }
@@ -243,44 +239,44 @@ fn reading_for(e: ParetoEntry, wanted: DeclarationRef) -> ReadingLookup {
         ReadingFound { interval_micro } => acc,
         ReadingDuplicated { duplicated_axis } => acc,
         ReadingAbsent { absent_axis } =>
-          if declaration_ref_eq(a: r.axis, b: absent_axis) { ReadingFound { interval_micro: r.interval_micro } } else { acc },
+          if std.decl_ref.declaration_ref_eq(a: r.axis, b: absent_axis) { ReadingFound { interval_micro: r.interval_micro } } else { acc },
       }
     })
   }
 }
 
 type PairAccum {
-  refusal_causes: List<NonEmptyStr>
+  refusal_causes: std.types.List<std.types.NonEmptyStr>
   a_worse_somewhere: Bool
-  winning_axes: List<DeclarationRef>
-  undecided_axes: List<DeclarationRef>
+  winning_axes: std.types.List<std.decl_ref.DeclarationRef>
+  undecided_axes: std.types.List<std.decl_ref.DeclarationRef>
 }
 
-data no_names: List<NonEmptyStr> = []
-data no_axis_ids: List<DeclarationRef> = []
-data no_dominators: List<Domination> = []
+data no_names: std.types.List<std.types.NonEmptyStr> = []
+data no_axis_ids: std.types.List<std.decl_ref.DeclarationRef> = []
+data no_dominators: std.types.List<Domination> = []
 
-fn one_name(name: NonEmptyStr) -> List<NonEmptyStr> { [name] }
+fn one_name(name: std.types.NonEmptyStr) -> std.types.List<std.types.NonEmptyStr> { [name] }
 
-data no_gaps: List<AxisGap> = []
+data no_gaps: std.types.List<AxisGap> = []
 
-fn gap_causes(gaps: List<AxisGap>) -> List<NonEmptyStr> {
+fn gap_causes(gaps: std.types.List<AxisGap>) -> std.types.List<std.types.NonEmptyStr> {
   fold(gaps, init: no_names, f: fn(acc, g) { concat(acc, one_name(name: g.cause)) })
 }
 
-fn gap_on_axis(gaps: List<AxisGap>, wanted: DeclarationRef) -> Bool {
-  fold(gaps, init: false, f: fn(acc, g) { acc || declaration_ref_eq(a: g.axis, b: wanted) })
+fn gap_on_axis(gaps: std.types.List<AxisGap>, wanted: std.decl_ref.DeclarationRef) -> Bool {
+  fold(gaps, init: false, f: fn(acc, g) { acc || std.decl_ref.declaration_ref_eq(a: g.axis, b: wanted) })
 }
 
-fn axis_is_funded(axes: List<SelectionAxis>, wanted: DeclarationRef) -> Bool {
-  fold(axes, init: false, f: fn(acc, ax) { acc || declaration_ref_eq(a: ax.identity, b: wanted) })
+fn axis_is_funded(axes: std.types.List<SelectionAxis>, wanted: std.decl_ref.DeclarationRef) -> Bool {
+  fold(axes, init: false, f: fn(acc, ax) { acc || std.decl_ref.declaration_ref_eq(a: ax.identity, b: wanted) })
 }
 
-fn one_axis_id(id: DeclarationRef) -> List<DeclarationRef> { [id] }
+fn one_axis_id(id: std.decl_ref.DeclarationRef) -> std.types.List<std.decl_ref.DeclarationRef> { [id] }
 
-fn accum_refusal(acc: PairAccum, axis: SelectionAxis, defect: NonEmptyStr) -> PairAccum {
+fn accum_refusal(acc: PairAccum, axis: SelectionAxis, defect: std.types.NonEmptyStr) -> PairAccum {
   PairAccum {
-    refusal_causes: concat(acc.refusal_causes, one_name(name: join(["axis ", declaration_ref_display_key(ref: axis.identity), " ", defect], ""))),
+    refusal_causes: concat(acc.refusal_causes, one_name(name: join(["axis ", std.decl_ref.declaration_ref_display_key(ref: axis.identity), " ", defect], ""))),
     a_worse_somewhere: acc.a_worse_somewhere,
     winning_axes: acc.winning_axes,
     undecided_axes: acc.undecided_axes,
@@ -290,8 +286,8 @@ fn accum_refusal(acc: PairAccum, axis: SelectionAxis, defect: NonEmptyStr) -> Pa
 fn accum_both_read(
   acc: PairAccum,
   axis: SelectionAxis,
-  a_interval: OrderedClosedInterval<Int>,
-  b_interval: OrderedClosedInterval<Int>,
+  a_interval: std.interval.OrderedClosedInterval<Int>,
+  b_interval: std.interval.OrderedClosedInterval<Int>,
 ) -> PairAccum {
   match axis_comparison_interval(goal: axis.goal, a: a_interval, b: b_interval) {
     Better => PairAccum {
@@ -316,7 +312,7 @@ fn accum_both_read(
   }
 }
 
-fn accum_with_a(acc: PairAccum, axis: SelectionAxis, a_interval: OrderedClosedInterval<Int>, b_read: ReadingLookup) -> PairAccum {
+fn accum_with_a(acc: PairAccum, axis: SelectionAxis, a_interval: std.interval.OrderedClosedInterval<Int>, b_read: ReadingLookup) -> PairAccum {
   match b_read {
     ReadingAbsent { absent_axis } => accum_refusal(acc: acc, axis: axis, defect: "has no reading on one side"),
     ReadingDuplicated { duplicated_axis } => accum_refusal(acc: acc, axis: axis, defect: "has duplicate readings on one side"),
@@ -349,17 +345,17 @@ fn pair_from_accum(folded: PairAccum) -> PairStanding {
   }
 }
 
-fn declared_gap_cause(a: ParetoEntry, b: ParetoEntry) -> List<NonEmptyStr> {
+fn declared_gap_cause(a: ParetoEntry, b: ParetoEntry) -> std.types.List<std.types.NonEmptyStr> {
   let from_a = if count(a.missing_inputs) > 0 {
-    one_name(name: join([declaration_ref_display_key(ref: a.identity), " declares missing inputs, so it is not eligible to be shown dominating: ", join(gap_causes(gaps: a.missing_inputs), " ; ")], ""))
+    one_name(name: join([std.decl_ref.declaration_ref_display_key(ref: a.identity), " declares missing inputs, so it is not eligible to be shown dominating: ", join(gap_causes(gaps: a.missing_inputs), " ; ")], ""))
   } else { no_names }
   let from_b = if count(b.missing_inputs) > 0 {
-    one_name(name: join([declaration_ref_display_key(ref: b.identity), " declares missing inputs, so it cannot be shown dominated: ", join(gap_causes(gaps: b.missing_inputs), " ; ")], ""))
+    one_name(name: join([std.decl_ref.declaration_ref_display_key(ref: b.identity), " declares missing inputs, so it cannot be shown dominated: ", join(gap_causes(gaps: b.missing_inputs), " ; ")], ""))
   } else { no_names }
   concat(from_a, from_b)
 }
 
-fn compare_pair(a: ParetoEntry, b: ParetoEntry, axes: List<SelectionAxis>) -> PairStanding {
+fn compare_pair(a: ParetoEntry, b: ParetoEntry, axes: std.types.List<SelectionAxis>) -> PairStanding {
   let axis_defects = axis_roster_contradiction(axes: axes)
   if count(axis_defects) > 0 {
     PairRefused { cause: join(axis_defects, " ; ") }
@@ -367,7 +363,7 @@ fn compare_pair(a: ParetoEntry, b: ParetoEntry, axes: List<SelectionAxis>) -> Pa
     let malformed = concat(entry_contradicts_its_declaration(e: a, axes: axes), entry_contradicts_its_declaration(e: b, axes: axes))
     if count(malformed) > 0 {
       PairRefused { cause: join(malformed, " ; ") }
-    } else if declaration_ref_eq(a: a.identity, b: b.identity) {
+    } else if std.decl_ref.declaration_ref_eq(a: a.identity, b: b.identity) {
       PairNoDominance
     } else {
       let gaps = declared_gap_cause(a: a, b: b)
@@ -382,41 +378,41 @@ fn compare_pair(a: ParetoEntry, b: ParetoEntry, axes: List<SelectionAxis>) -> Pa
   }
 }
 
-type AxisScan = { prefix: List<DeclarationRef>, causes: List<NonEmptyStr> }
+type AxisScan = { prefix: std.types.List<std.decl_ref.DeclarationRef>, causes: std.types.List<std.types.NonEmptyStr> }
 
-fn count_identity_in(seen: List<DeclarationRef>, id: DeclarationRef) -> Int {
-  fold(seen, init: 0, f: fn(acc, s) { if declaration_ref_eq(a: s, b: id) { acc + 1 } else { acc } })
+fn count_identity_in(seen: std.types.List<std.decl_ref.DeclarationRef>, id: std.decl_ref.DeclarationRef) -> Int {
+  fold(seen, init: 0, f: fn(acc, s) { if std.decl_ref.declaration_ref_eq(a: s, b: id) { acc + 1 } else { acc } })
 }
 
-fn axis_roster_contradiction(axes: List<SelectionAxis>) -> List<NonEmptyStr> {
+fn axis_roster_contradiction(axes: std.types.List<SelectionAxis>) -> std.types.List<std.types.NonEmptyStr> {
   fold(axes, init: AxisScan { prefix: no_axis_ids, causes: no_names }, f: fn(acc, ax) {
     AxisScan {
       prefix: concat(acc.prefix, [ax.identity]),
       causes: if count_identity_in(seen: acc.prefix, id: ax.identity) == 1 {
         concat(acc.causes, one_name(name: join([
           "two selection axes share one identity ",
-          declaration_ref_display_key(ref: ax.identity),
+          std.decl_ref.declaration_ref_display_key(ref: ax.identity),
           " - a duplicate axis would resolve first-one-wins, so the selection refuses"], "")))
       } else { acc.causes },
     }
   }).causes
 }
 
-fn count_entry_identity(field: List<ParetoEntry>, id: DeclarationRef) -> Int {
-  fold(field, init: 0, f: fn(acc, e) { if declaration_ref_eq(a: e.identity, b: id) { acc + 1 } else { acc } })
+fn count_entry_identity(field: std.types.List<ParetoEntry>, id: std.decl_ref.DeclarationRef) -> Int {
+  fold(field, init: 0, f: fn(acc, e) { if std.decl_ref.declaration_ref_eq(a: e.identity, b: id) { acc + 1 } else { acc } })
 }
 
-fn field_has_duplicate_identity(field: List<ParetoEntry>) -> Bool {
+fn field_has_duplicate_identity(field: std.types.List<ParetoEntry>) -> Bool {
   fold(field, init: false, f: fn(acc, e) { acc || count_entry_identity(field: field, id: e.identity) > 1 })
 }
 
-fn entry_contradicts_its_declaration(e: ParetoEntry, axes: List<SelectionAxis>) -> List<NonEmptyStr> {
+fn entry_contradicts_its_declaration(e: ParetoEntry, axes: std.types.List<SelectionAxis>) -> std.types.List<std.types.NonEmptyStr> {
   let unfunded_gaps = fold(e.missing_inputs, init: no_names, f: fn(acc, g) {
     if axis_is_funded(axes: axes, wanted: g.axis) { acc } else {
       concat(acc, one_name(name: join([
-        declaration_ref_display_key(ref: e.identity),
+        std.decl_ref.declaration_ref_display_key(ref: e.identity),
         " declares a gap on ",
-        declaration_ref_display_key(ref: g.axis),
+        std.decl_ref.declaration_ref_display_key(ref: g.axis),
         ", which this selection does not fund - a gap must name a funded axis or it excuses and blocks nothing"], "")))
     }
   })
@@ -428,38 +424,38 @@ fn entry_contradicts_its_declaration(e: ParetoEntry, axes: List<SelectionAxis>) 
           acc
         } else {
           concat(acc, one_name(name: join([
-            declaration_ref_display_key(ref: e.identity),
+            std.decl_ref.declaration_ref_display_key(ref: e.identity),
             " has no reading on funded axis ",
-            declaration_ref_display_key(ref: absent_axis),
+            std.decl_ref.declaration_ref_display_key(ref: absent_axis),
             " and declares no gap naming it"], "")))
         }
       ReadingDuplicated { duplicated_axis } => concat(acc, one_name(name: join([
-        declaration_ref_display_key(ref: e.identity),
+        std.decl_ref.declaration_ref_display_key(ref: e.identity),
         " has duplicate readings on funded axis ",
-        declaration_ref_display_key(ref: duplicated_axis)], "")))
+        std.decl_ref.declaration_ref_display_key(ref: duplicated_axis)], "")))
     }
   }))
 }
 
-fn field_contradictions(field: List<ParetoEntry>, axes: List<SelectionAxis>) -> List<NonEmptyStr> {
+fn field_contradictions(field: std.types.List<ParetoEntry>, axes: std.types.List<SelectionAxis>) -> std.types.List<std.types.NonEmptyStr> {
   fold(field, init: no_names, f: fn(acc, e) {
     concat(acc, entry_contradicts_its_declaration(e: e, axes: axes))
   })
 }
 
 fn challenger_applies(subject: ParetoEntry, other: ParetoEntry) -> Bool {
-  !declaration_ref_eq(a: other.identity, b: subject.identity)
+  !std.decl_ref.declaration_ref_eq(a: other.identity, b: subject.identity)
 }
 
 type FieldAccum {
-  refusal_causes: List<NonEmptyStr>
-  dominators: List<Domination>
-  pending_causes: List<NonEmptyStr>
+  refusal_causes: std.types.List<std.types.NonEmptyStr>
+  dominators: std.types.List<Domination>
+  pending_causes: std.types.List<std.types.NonEmptyStr>
 }
 
-fn one_domination(d: Domination) -> List<Domination> { [d] }
+fn one_domination(d: Domination) -> std.types.List<Domination> { [d] }
 
-fn field_step(subject: ParetoEntry, other: ParetoEntry, axes: List<SelectionAxis>, acc: FieldAccum) -> FieldAccum {
+fn field_step(subject: ParetoEntry, other: ParetoEntry, axes: std.types.List<SelectionAxis>, acc: FieldAccum) -> FieldAccum {
   if challenger_applies(subject: subject, other: other) {
     match compare_pair(a: other, b: subject, axes: axes) {
       PairDominates { winning_axes } => FieldAccum {
@@ -472,14 +468,14 @@ fn field_step(subject: ParetoEntry, other: ParetoEntry, axes: List<SelectionAxis
         refusal_causes: acc.refusal_causes,
         dominators: acc.dominators,
         pending_causes: concat(acc.pending_causes, one_name(name: join([
-          "challenger ", declaration_ref_display_key(ref: other.identity),
+          "challenger ", std.decl_ref.declaration_ref_display_key(ref: other.identity),
           " is not shown either way on ",
-          join(fold(undecided_axes, init: no_names, f: fn(a2, ax) { concat(a2, one_name(name: declaration_ref_display_key(ref: ax))) }), ", "),
+          join(fold(undecided_axes, init: no_names, f: fn(a2, ax) { concat(a2, one_name(name: std.decl_ref.declaration_ref_display_key(ref: ax))) }), ", "),
           " - the readings overlap, so whether it dominates is undecided on this evidence"], ""))),
       },
       PairEvidenceIncomplete { missing } => acc,
       PairRefused { cause } => FieldAccum {
-        refusal_causes: concat(acc.refusal_causes, one_name(name: join(["comparison against ", declaration_ref_display_key(ref: other.identity), " refused - ", cause, " - a field entry lacking a funded-axis reading while declaring complete inputs is a projector contradiction, and no standing in its field is computable until it is fixed"], ""))),
+        refusal_causes: concat(acc.refusal_causes, one_name(name: join(["comparison against ", std.decl_ref.declaration_ref_display_key(ref: other.identity), " refused - ", cause, " - a field entry lacking a funded-axis reading while declaring complete inputs is a projector contradiction, and no standing in its field is computable until it is fixed"], ""))),
         dominators: acc.dominators,
         pending_causes: acc.pending_causes,
       },
@@ -487,7 +483,7 @@ fn field_step(subject: ParetoEntry, other: ParetoEntry, axes: List<SelectionAxis
   } else { acc }
 }
 
-fn standing_from_accum(folded: FieldAccum, sensitivities: List<NonEmptyStr>) -> ParetoStanding {
+fn standing_from_accum(folded: FieldAccum, sensitivities: std.types.List<std.types.NonEmptyStr>) -> ParetoStanding {
   if count(folded.refusal_causes) > 0 {
     SelectionRefused { cause: join(folded.refusal_causes, " ; ") }
   } else {
@@ -503,7 +499,7 @@ fn standing_from_accum(folded: FieldAccum, sensitivities: List<NonEmptyStr>) -> 
   }
 }
 
-fn scanned_population(subject: ParetoEntry, field: List<ParetoEntry>) -> List<ParetoEntry> {
+fn scanned_population(subject: ParetoEntry, field: std.types.List<ParetoEntry>) -> std.types.List<ParetoEntry> {
   if count_entry_identity(field: field, id: subject.identity) > 0 {
     field
   } else {
@@ -511,7 +507,7 @@ fn scanned_population(subject: ParetoEntry, field: List<ParetoEntry>) -> List<Pa
   }
 }
 
-fn entry_standing(subject: ParetoEntry, field: List<ParetoEntry>, axes: List<SelectionAxis>, sensitivities: List<NonEmptyStr>) -> ParetoStanding {
+fn entry_standing(subject: ParetoEntry, field: std.types.List<ParetoEntry>, axes: std.types.List<SelectionAxis>, sensitivities: std.types.List<std.types.NonEmptyStr>) -> ParetoStanding {
   let axis_defects = axis_roster_contradiction(axes: axes)
   if count(axis_defects) > 0 {
     SelectionRefused { cause: join(axis_defects, " ; ") }
@@ -538,11 +534,11 @@ fn entry_standing(subject: ParetoEntry, field: List<ParetoEntry>, axes: List<Sel
   }
 }
 
-fn dominator_names(dominators: List<Domination>) -> List<NonEmptyStr> {
-  fold(dominators, init: no_names, f: fn(acc, d) { concat(acc, one_name(name: declaration_ref_display_key(ref: d.candidate))) })
+fn dominator_names(dominators: std.types.List<Domination>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(dominators, init: no_names, f: fn(acc, d) { concat(acc, one_name(name: std.decl_ref.declaration_ref_display_key(ref: d.candidate))) })
 }
 
-fn pareto_label(s: ParetoStanding) -> NonEmptyStr {
+fn pareto_label(s: ParetoStanding) -> std.types.NonEmptyStr {
   match s {
     ProvisionallyNonDominated { sensitivities } => "on the frontier",
     DominatedBy { dominators } => join(["dominated by ", join(dominator_names(dominators: dominators), ", ")], ""),

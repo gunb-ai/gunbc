@@ -1,60 +1,55 @@
 module extdeps.cloud.aws_price_list
 
-import std.types { Int, NonEmptyStr, String, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_pricing_GetProducts.html" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_pricing_GetProducts.html" }
 }
 
-data aws_price_list_filter_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_pricing_Filter.html" }
+data aws_price_list_filter_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_pricing_Filter.html" }
 }
 
-data aws_price_list_query_api: NonEmptyStr = "AWS Price List Query API"
+data aws_price_list_query_api: std.types.NonEmptyStr = "AWS Price List Query API"
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.aws_price_list",
       decl_name: "aws_price_list_query_api",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [aws_price_list_filter_page]
 }
 
-data aws_price_list_api_version: NonEmptyStr = "2017-10-15"
+data aws_price_list_api_version: std.types.NonEmptyStr = "2017-10-15"
 
-data aws_price_list_flex_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "Dissolves when product.fabric imports extdeps.cloud.aws_price_list for the on-demand candidate price of the flex AWS supplier row (gunbc.plans.flex_supplier_generalization PR 4) and a Plan-mode pass executes over these shapes.")
+data aws_price_list_flex_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Dissolves when product.fabric imports extdeps.cloud.aws_price_list for the on-demand candidate price of the flex AWS supplier row (gunbc.plans.flex_supplier_generalization PR 4) and a Plan-mode pass executes over these shapes.")
 
-data aws_price_list_ec2_service_code: NonEmptyStr = "AmazonEC2"
+data aws_price_list_ec2_service_code: std.types.NonEmptyStr = "AmazonEC2"
 
 type AwsPriceListFilterType
   = | AwsPriceListTermMatch
 
 type AwsPriceListFilter {
   filter_type: AwsPriceListFilterType
-  field: NonEmptyStr
-  value: NonEmptyStr
+  field: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type AwsPriceListGetProductsRequest {
-  service_code: NonEmptyStr
-  filters: List<AwsPriceListFilter>
-  format_version: NonEmptyStr
+  service_code: std.types.NonEmptyStr
+  filters: std.types.List<AwsPriceListFilter>
+  format_version: std.types.NonEmptyStr
   max_results: Int?
   next_token: String?
 }
 
 type AwsPriceListGetProductsResponse {
-  format_version: NonEmptyStr
-  price_list: List<String>
+  format_version: std.types.NonEmptyStr
+  price_list: std.types.List<String>
   next_token: String?
 }
 
-data aws_price_list_format_version: NonEmptyStr = "aws_v1"
+data aws_price_list_format_version: std.types.NonEmptyStr = "aws_v1"

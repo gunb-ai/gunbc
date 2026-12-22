@@ -1,45 +1,35 @@
 module test.claim.runner.provider_guest_incarnation_witness
 
-import std.types { Bool, List, String }
-import product.fabric.isolation { IsolationGuarantee, AttemptScopedSecrets, DefaultDenyEgress }
-import gunbc.fleet.fleet_host_identity { operator_host_183527, operator_host_3dde7f, operator_host_srv1 }
-import gunbc.runner.runner_isolation_admission { SandboxOffer, DedicatedKernelSandboxProvider, GeneralCiWorkload }
-import gunbc.runner.provider_guest_incarnation {
-  IncarnationAdmitted, IncarnationAdmissionRefused, admit_offer_on_host, excuse_covers,
-  provider_guest_isolation_excuses, provider_guest_egress_excuse,
-}
-import gunbc.runner.provider_guest_launch { provider_guest_launch_evidenced, provider_guest_launch_withheld }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn same_set(a: List<IsolationGuarantee>, b: List<IsolationGuarantee>) -> Bool {
+fn same_set(a: std.types.List<product.fabric.isolation.IsolationGuarantee>, b: std.types.List<product.fabric.isolation.IsolationGuarantee>) -> Bool {
   count(a) == count(b) && (a |> all(x => (filter(b, y => y == x) |> count) == 1))
 }
 
-fn launch_offer() -> SandboxOffer {
-  SandboxOffer {
-    provider_class: DedicatedKernelSandboxProvider,
-    evidenced: provider_guest_launch_evidenced,
-    withheld: provider_guest_launch_withheld,
+fn launch_offer() -> gunbc.runner.runner_isolation_admission.SandboxOffer {
+  gunbc.runner.runner_isolation_admission.SandboxOffer {
+    provider_class: gunbc.runner.runner_isolation_admission.DedicatedKernelSandboxProvider,
+    evidenced: gunbc.runner.provider_guest_launch.provider_guest_launch_evidenced,
+    withheld: gunbc.runner.provider_guest_launch.provider_guest_launch_withheld,
     standing: "the launch offer's guarantee lists",
   }
 }
 
 test fn general_ci_is_refused_for_attempt_secrets_even_under_the_egress_excuse() -> Bool {
-  match admit_offer_on_host(host: operator_host_183527, offer: launch_offer(), work: GeneralCiWorkload, excuses: provider_guest_isolation_excuses) {
-    IncarnationAdmissionRefused { missing: m } => same_set(a: m, b: [AttemptScopedSecrets])
-    IncarnationAdmitted { excused: _ } => false
+  match gunbc.runner.provider_guest_incarnation.admit_offer_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_183527, offer: launch_offer(), work: gunbc.runner.runner_isolation_admission.GeneralCiWorkload, excuses: gunbc.runner.provider_guest_incarnation.provider_guest_isolation_excuses) {
+    gunbc.runner.provider_guest_incarnation.IncarnationAdmissionRefused { missing: m } => same_set(a: m, b: [product.fabric.isolation.AttemptScopedSecrets])
+    gunbc.runner.provider_guest_incarnation.IncarnationAdmitted { excused: _ } => false
   }
-    && match admit_offer_on_host(host: operator_host_183527, offer: launch_offer(), work: GeneralCiWorkload, excuses: []) {
-      IncarnationAdmissionRefused { missing: m } => same_set(a: m, b: [AttemptScopedSecrets, DefaultDenyEgress])
-      IncarnationAdmitted { excused: _ } => false
+    && match gunbc.runner.provider_guest_incarnation.admit_offer_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_183527, offer: launch_offer(), work: gunbc.runner.runner_isolation_admission.GeneralCiWorkload, excuses: []) {
+      gunbc.runner.provider_guest_incarnation.IncarnationAdmissionRefused { missing: m } => same_set(a: m, b: [product.fabric.isolation.AttemptScopedSecrets, product.fabric.isolation.DefaultDenyEgress])
+      gunbc.runner.provider_guest_incarnation.IncarnationAdmitted { excused: _ } => false
     }
 }
 
 test fn the_egress_excuse_covers_only_egress_on_the_two_guests() -> Bool {
-  excuse_covers(excuse: provider_guest_egress_excuse, host: operator_host_183527, g: DefaultDenyEgress)
-    && excuse_covers(excuse: provider_guest_egress_excuse, host: operator_host_3dde7f, g: DefaultDenyEgress)
-    && !excuse_covers(excuse: provider_guest_egress_excuse, host: operator_host_srv1, g: DefaultDenyEgress)
-    && !excuse_covers(excuse: provider_guest_egress_excuse, host: operator_host_183527, g: AttemptScopedSecrets)
+  gunbc.runner.provider_guest_incarnation.excuse_covers(excuse: gunbc.runner.provider_guest_incarnation.provider_guest_egress_excuse, host: gunbc.fleet.fleet_host_identity.operator_host_183527, g: product.fabric.isolation.DefaultDenyEgress)
+    && gunbc.runner.provider_guest_incarnation.excuse_covers(excuse: gunbc.runner.provider_guest_incarnation.provider_guest_egress_excuse, host: gunbc.fleet.fleet_host_identity.operator_host_3dde7f, g: product.fabric.isolation.DefaultDenyEgress)
+    && !gunbc.runner.provider_guest_incarnation.excuse_covers(excuse: gunbc.runner.provider_guest_incarnation.provider_guest_egress_excuse, host: gunbc.fleet.fleet_host_identity.operator_host_srv1, g: product.fabric.isolation.DefaultDenyEgress)
+    && !gunbc.runner.provider_guest_incarnation.excuse_covers(excuse: gunbc.runner.provider_guest_incarnation.provider_guest_egress_excuse, host: gunbc.fleet.fleet_host_identity.operator_host_183527, g: product.fabric.isolation.AttemptScopedSecrets)
 }

@@ -1,53 +1,37 @@
 module gunbc.workspace_allocation_admission
 
-import std.types { NonEmptyStr, String, Timestamp, List }
-import std.optional { Optional, Absent, Present }
-import gunbc.workspace_allocation { WorkspaceRequest, WorkspaceAllocationId, workspace_profile_parse, workspace_policy_ref, workspace_lease_bound_seconds }
-import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_seconds_after }
-import std.access { AccessDecision, Permit, Deny, AccessActionNotGranted, decision_meet }
-import extdeps.http.server { RequestSecurityContext }
-import gunbc.principal_projection { PrincipalRef, principal_ref_eq, principal_ref_label }
-import std.list { distinct_by_key }
-import extdeps.ssh.keys { SshPublicKey, Ed25519, ssh_ed25519_key_identity }
-import gunbc.workspace_ssh_access { WorkspaceSshAccess, WorkspaceSshFromHost, WorkspaceSshThroughGateway }
-import gunbc.roadmap.roadmap_allocation_location { allocation_page_path }
-import gunbc.auth.request_authentication { RequestAccessPath,
-  RequestAuthenticationEvidence, GoogleOidcSession, FabricServiceEvidence, HostAccountPeerEvidence, SessionStandingInvalid, AuthAbsent, DeploymentAccessPolicy,
-  ServeActionCreateAllocation, ServeActionReleaseAllocation, ServeActionAssignIssue, ServeActionCommentIssue, ServeActionSaveOwnView, ServeActionApproveDecision, ServeActionDispatchNode, ServeActionStopNode, ServeActionPublishNode, ServeActionCloseNode, ServeActionRetireNode, ServeActionRecordNodeEvent, ServeActionRecordAcceptance, ServeRouteAction,
-  human_authentication_decision, csrf_write_decision, deployment_path_decision, write_refused,
-}
 
-type WorkspaceOwnerEnrollment { principal: PrincipalRef, public_key_ref: NonEmptyStr, ssh_access: WorkspaceSshAccess }
-type WorkspaceEnrollmentRoster { enrollments: List<WorkspaceOwnerEnrollment> }
-type WorkspacePublicKeyCatalogRow { reference: NonEmptyStr, key: SshPublicKey }
-type WorkspaceAuthorizationPolicy sole_constructor { enrollments: List<WorkspaceOwnerEnrollment>, catalog: List<WorkspacePublicKeyCatalogRow> }
+type WorkspaceOwnerEnrollment { principal: gunbc.principal_projection.PrincipalRef, public_key_ref: std.types.NonEmptyStr, ssh_access: gunbc.workspace_ssh_access.WorkspaceSshAccess }
+type WorkspaceEnrollmentRoster { enrollments: std.types.List<WorkspaceOwnerEnrollment> }
+type WorkspacePublicKeyCatalogRow { reference: std.types.NonEmptyStr, key: extdeps.ssh.keys.SshPublicKey }
+type WorkspaceAuthorizationPolicy sole_constructor { enrollments: std.types.List<WorkspaceOwnerEnrollment>, catalog: std.types.List<WorkspacePublicKeyCatalogRow> }
 type WorkspacePolicyAdmission
   = WorkspacePolicyAdmitted { policy: WorkspaceAuthorizationPolicy }
   | WorkspacePolicyRefused { reason: String }
 
-fn workspace_policy_admit(roster: WorkspaceEnrollmentRoster, catalog: List<WorkspacePublicKeyCatalogRow>) -> WorkspacePolicyAdmission {
+fn workspace_policy_admit(roster: WorkspaceEnrollmentRoster, catalog: std.types.List<WorkspacePublicKeyCatalogRow>) -> WorkspacePolicyAdmission {
   let enrolled = count(roster.enrollments)
   let refs = map(roster.enrollments, e => e.public_key_ref as String)
   let catalog_refs = map(catalog, r => r.reference as String)
-  if count(distinct_by_key(roster.enrollments, e => principal_ref_label(p: e.principal))) != enrolled {
+  if count(std.list.distinct_by_key(roster.enrollments, e => gunbc.principal_projection.principal_ref_label(p: e.principal))) != enrolled {
     WorkspacePolicyRefused { reason: "a workspace principal is enrolled more than once" }
-  } else if count(distinct_by_key(refs, r => r)) != enrolled {
+  } else if count(std.list.distinct_by_key(refs, r => r)) != enrolled {
     WorkspacePolicyRefused { reason: "a workspace public key reference is enrolled for more than one principal" }
-  } else if count(distinct_by_key(catalog_refs, r => r)) != count(catalog) {
+  } else if count(std.list.distinct_by_key(catalog_refs, r => r)) != count(catalog) {
     WorkspacePolicyRefused { reason: "a workspace public key reference names more than one catalog line" }
-  } else if count(catalog) != enrolled || count(distinct_by_key(concat(refs, catalog_refs), r => r)) != enrolled {
+  } else if count(catalog) != enrolled || count(std.list.distinct_by_key(concat(refs, catalog_refs), r => r)) != enrolled {
     WorkspacePolicyRefused { reason: "enrolled key references and catalog lines are not one-to-one" }
-  } else if !all(catalog, r => r.key.algorithm == Ed25519) {
+  } else if !all(catalog, r => r.key.algorithm == extdeps.ssh.keys.Ed25519) {
     WorkspacePolicyRefused { reason: "a workspace catalog key uses an unsupported algorithm" }
-  } else if !all(catalog, r => match ssh_ed25519_key_identity(material: r.key.material) { Present { value: _ } => true Absent => false }) {
+  } else if !all(catalog, r => match extdeps.ssh.keys.ssh_ed25519_key_identity(material: r.key.material) { std.optional.Present { value: _ } => true std.optional.Absent => false }) {
     WorkspacePolicyRefused { reason: "a workspace catalog key is not one exactly parsed ssh-ed25519 public key" }
   } else if any(catalog, r => string_contains(s: r.key.comment, pattern: "\n") || string_contains(s: r.key.comment, pattern: "\r")) {
     WorkspacePolicyRefused { reason: "a workspace catalog key comment contains a record separator" }
-  } else if count(distinct_by_key(catalog, r => r.key.material as String)) != count(catalog) {
+  } else if count(std.list.distinct_by_key(catalog, r => r.key.material as String)) != count(catalog) {
     WorkspacePolicyRefused { reason: "two workspace key references carry the same key material" }
   } else if any(roster.enrollments, e => match e.ssh_access {
-    WorkspaceSshThroughGateway => false
-    WorkspaceSshFromHost { identity_file } => !starts_with(s: identity_file as String, prefix: "/")
+    gunbc.workspace_ssh_access.WorkspaceSshThroughGateway => false
+    gunbc.workspace_ssh_access.WorkspaceSshFromHost { identity_file } => !starts_with(s: identity_file as String, prefix: "/")
       || string_contains(s: identity_file as String, pattern: "\n") || string_contains(s: identity_file as String, pattern: "\r")
   }) {
     WorkspacePolicyRefused { reason: "host-local SSH requires an absolute single-line identity-file path" }
@@ -56,122 +40,122 @@ fn workspace_policy_admit(roster: WorkspaceEnrollmentRoster, catalog: List<Works
   }
 }
 
-fn workspace_owner_enrollment(policy: WorkspaceAuthorizationPolicy, owner: PrincipalRef) -> Optional<WorkspaceOwnerEnrollment> {
-  first(filter(policy.enrollments, e => principal_ref_eq(a: e.principal, b: owner)))
+fn workspace_owner_enrollment(policy: WorkspaceAuthorizationPolicy, owner: gunbc.principal_projection.PrincipalRef) -> std.optional.Optional<WorkspaceOwnerEnrollment> {
+  first(filter(policy.enrollments, e => gunbc.principal_projection.principal_ref_eq(a: e.principal, b: owner)))
 }
 
-fn workspace_enrolled_owners(policy: WorkspaceAuthorizationPolicy) -> List<PrincipalRef> {
+fn workspace_enrolled_owners(policy: WorkspaceAuthorizationPolicy) -> std.types.List<gunbc.principal_projection.PrincipalRef> {
   map(policy.enrollments, e => e.principal)
 }
 
 fn workspace_owner_admission(
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
-  owner: PrincipalRef,
+  security: extdeps.http.server.RequestSecurityContext<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>,
+  owner: gunbc.principal_projection.PrincipalRef,
   policy: WorkspaceAuthorizationPolicy,
-  observed_at: Timestamp,
-  route_path: NonEmptyStr,
-  action: ServeRouteAction,
-) -> AccessDecision {
-  decision_meet(
-    human_authentication_decision(route_path: route_path, action: action, security: security, observed_at: fn() { observed_at }),
+  observed_at: std.types.Timestamp,
+  route_path: std.types.NonEmptyStr,
+  action: gunbc.auth.request_authentication.ServeRouteAction,
+) -> std.access.AccessDecision {
+  std.access.decision_meet(
+    gunbc.auth.request_authentication.human_authentication_decision(route_path: route_path, action: action, security: security, observed_at: fn() { observed_at }),
     match security.authentication {
-      GoogleOidcSession { session } =>
-        if principal_ref_eq(a: session.principal, b: owner) && any(policy.enrollments, e => principal_ref_eq(a: e.principal, b: session.principal)) { Permit }
-        else { write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "workspace owner and explicit allocation authorization required" }) }
-      FabricServiceEvidence { kind: _, authenticated_at: _ } => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "workspace requires authenticated owner" })
-      HostAccountPeerEvidence { account: _, principal: _ } => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "workspace requires authenticated owner" })
-      SessionStandingInvalid { standing: _ } => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "workspace requires authenticated owner" })
-      AuthAbsent => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "workspace requires authenticated owner" })
+      gunbc.auth.request_authentication.GoogleOidcSession { session } =>
+        if gunbc.principal_projection.principal_ref_eq(a: session.principal, b: owner) && any(policy.enrollments, e => gunbc.principal_projection.principal_ref_eq(a: e.principal, b: session.principal)) { std.access.Permit }
+        else { gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "workspace owner and explicit allocation authorization required" }) }
+      gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "workspace requires authenticated owner" })
+      gunbc.auth.request_authentication.HostAccountPeerEvidence { account: _, principal: _ } => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "workspace requires authenticated owner" })
+      gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "workspace requires authenticated owner" })
+      gunbc.auth.request_authentication.AuthAbsent => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "workspace requires authenticated owner" })
     },
   )
 }
 
 fn workspace_write_admission(
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
-  owner: PrincipalRef,
+  security: extdeps.http.server.RequestSecurityContext<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>,
+  owner: gunbc.principal_projection.PrincipalRef,
   policy: WorkspaceAuthorizationPolicy,
-  deployment_policy: DeploymentAccessPolicy,
-  observed_at: Timestamp,
-  route_path: NonEmptyStr,
-  action: ServeRouteAction,
+  deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy,
+  observed_at: std.types.Timestamp,
+  route_path: std.types.NonEmptyStr,
+  action: gunbc.auth.request_authentication.ServeRouteAction,
   csrf_presented: String,
-) -> AccessDecision {
+) -> std.access.AccessDecision {
   match action {
-    ServeActionCreateAllocation => workspace_mutation_admission(security: security, owner: owner, policy: policy, deployment_policy: deployment_policy, observed_at: observed_at, route_path: route_path, action: action, csrf_presented: csrf_presented)
-    ServeActionReleaseAllocation => workspace_mutation_admission(security: security, owner: owner, policy: policy, deployment_policy: deployment_policy, observed_at: observed_at, route_path: route_path, action: action, csrf_presented: csrf_presented)
-    ServeActionAssignIssue => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "not a workspace action" })
-    ServeActionCommentIssue => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "not a workspace action" })
-    ServeActionSaveOwnView => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "not a workspace action" })
-    ServeActionApproveDecision => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "not a workspace action" })
-    ServeActionDispatchNode => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "not a workspace action" })
-    ServeActionStopNode => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "not a workspace action" })
-    ServeActionPublishNode => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "not a workspace action" })
-    ServeActionCloseNode => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "not a workspace action" })
-    ServeActionRetireNode => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "not a workspace action" })
-    ServeActionRecordNodeEvent => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "not a workspace action" })
-    ServeActionRecordAcceptance => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "not a workspace action" })
+    gunbc.auth.request_authentication.ServeActionCreateAllocation => workspace_mutation_admission(security: security, owner: owner, policy: policy, deployment_policy: deployment_policy, observed_at: observed_at, route_path: route_path, action: action, csrf_presented: csrf_presented)
+    gunbc.auth.request_authentication.ServeActionReleaseAllocation => workspace_mutation_admission(security: security, owner: owner, policy: policy, deployment_policy: deployment_policy, observed_at: observed_at, route_path: route_path, action: action, csrf_presented: csrf_presented)
+    gunbc.auth.request_authentication.ServeActionAssignIssue => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "not a workspace action" })
+    gunbc.auth.request_authentication.ServeActionCommentIssue => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "not a workspace action" })
+    gunbc.auth.request_authentication.ServeActionSaveOwnView => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "not a workspace action" })
+    gunbc.auth.request_authentication.ServeActionApproveDecision => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "not a workspace action" })
+    gunbc.auth.request_authentication.ServeActionDispatchNode => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "not a workspace action" })
+    gunbc.auth.request_authentication.ServeActionStopNode => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "not a workspace action" })
+    gunbc.auth.request_authentication.ServeActionPublishNode => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "not a workspace action" })
+    gunbc.auth.request_authentication.ServeActionCloseNode => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "not a workspace action" })
+    gunbc.auth.request_authentication.ServeActionRetireNode => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "not a workspace action" })
+    gunbc.auth.request_authentication.ServeActionRecordNodeEvent => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "not a workspace action" })
+    gunbc.auth.request_authentication.ServeActionRecordAcceptance => gunbc.auth.request_authentication.write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "not a workspace action" })
   }
 }
 
 fn workspace_mutation_admission(
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>, owner: PrincipalRef,
-  policy: WorkspaceAuthorizationPolicy, deployment_policy: DeploymentAccessPolicy,
-  observed_at: Timestamp, route_path: NonEmptyStr, action: ServeRouteAction, csrf_presented: String,
-) -> AccessDecision {
-  decision_meet(
+  security: extdeps.http.server.RequestSecurityContext<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>, owner: gunbc.principal_projection.PrincipalRef,
+  policy: WorkspaceAuthorizationPolicy, deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy,
+  observed_at: std.types.Timestamp, route_path: std.types.NonEmptyStr, action: gunbc.auth.request_authentication.ServeRouteAction, csrf_presented: String,
+) -> std.access.AccessDecision {
+  std.access.decision_meet(
     workspace_owner_admission(security: security, owner: owner, policy: policy, observed_at: observed_at, route_path: route_path, action: action),
-    decision_meet(
-      csrf_write_decision(route_path: route_path, action: action, security: security, csrf_presented: csrf_presented),
-      deployment_path_decision(route_path: route_path, action: action, security: security, policy: deployment_policy),
+    std.access.decision_meet(
+      gunbc.auth.request_authentication.csrf_write_decision(route_path: route_path, action: action, security: security, csrf_presented: csrf_presented),
+      gunbc.auth.request_authentication.deployment_path_decision(route_path: route_path, action: action, security: security, policy: deployment_policy),
     ),
   )
 }
 
 type WorkspaceRequestAdmission
-  = WorkspaceRequestAdmitted { request: WorkspaceRequest }
-  | WorkspaceRequestAdmissionRefused { decision: AccessDecision }
-  | WorkspaceRequestPolicyRefused { reason: NonEmptyStr }
+  = WorkspaceRequestAdmitted { request: gunbc.workspace_allocation.WorkspaceRequest }
+  | WorkspaceRequestAdmissionRefused { decision: std.access.AccessDecision }
+  | WorkspaceRequestPolicyRefused { reason: std.types.NonEmptyStr }
 
 fn workspace_request_admit(
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
-  policy: WorkspaceAuthorizationPolicy, deployment_policy: DeploymentAccessPolicy,
-  observed_at: Timestamp, expires_at: Timestamp, csrf_presented: String,
-  idempotency_key: WorkspaceAllocationId, profile_wire: String,
-  pinned_image: NonEmptyStr,
+  security: extdeps.http.server.RequestSecurityContext<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>,
+  policy: WorkspaceAuthorizationPolicy, deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy,
+  observed_at: std.types.Timestamp, expires_at: std.types.Timestamp, csrf_presented: String,
+  idempotency_key: gunbc.workspace_allocation.WorkspaceAllocationId, profile_wire: String,
+  pinned_image: std.types.NonEmptyStr,
 ) -> WorkspaceRequestAdmission {
   match security.authentication {
-    GoogleOidcSession { session } => {
+    gunbc.auth.request_authentication.GoogleOidcSession { session } => {
       let decision = workspace_write_admission(security: security, owner: session.principal,
         policy: policy, deployment_policy: deployment_policy, observed_at: observed_at,
-        route_path: allocation_page_path, action: ServeActionCreateAllocation, csrf_presented: csrf_presented)
+        route_path: gunbc.roadmap.roadmap_allocation_location.allocation_page_path, action: gunbc.auth.request_authentication.ServeActionCreateAllocation, csrf_presented: csrf_presented)
       match decision {
-        Permit => match workspace_owner_enrollment(policy: policy, owner: session.principal) {
-          Absent => WorkspaceRequestPolicyRefused { reason: "owner has no enrolled guest public key" }
-          Present { value: enrollment } => workspace_request_compose(owner: session.principal, observed_at: observed_at, expires_at: expires_at,
+        std.access.Permit => match workspace_owner_enrollment(policy: policy, owner: session.principal) {
+          std.optional.Absent => WorkspaceRequestPolicyRefused { reason: "owner has no enrolled guest public key" }
+          std.optional.Present { value: enrollment } => workspace_request_compose(owner: session.principal, observed_at: observed_at, expires_at: expires_at,
             idempotency_key: idempotency_key, profile_wire: profile_wire, pinned_image: pinned_image,
             enrolled_public_key_ref: enrollment.public_key_ref)
         }
-        Deny { refusal: r } => WorkspaceRequestAdmissionRefused { decision: Deny { refusal: r } }
+        std.access.Deny { refusal: r } => WorkspaceRequestAdmissionRefused { decision: std.access.Deny { refusal: r } }
       }
     }
-    FabricServiceEvidence { kind: _, authenticated_at: _ } => WorkspaceRequestAdmissionRefused { decision: human_authentication_decision(route_path: allocation_page_path, action: ServeActionCreateAllocation, security: security, observed_at: fn() { observed_at }) }
-    HostAccountPeerEvidence { account: _, principal: _ } => WorkspaceRequestAdmissionRefused { decision: write_refused(route_path: allocation_page_path, action: ServeActionCreateAllocation, security: security, cause: AccessActionNotGranted { action: "workspace requires authenticated owner" }) }
-    SessionStandingInvalid { standing: _ } => WorkspaceRequestAdmissionRefused { decision: human_authentication_decision(route_path: allocation_page_path, action: ServeActionCreateAllocation, security: security, observed_at: fn() { observed_at }) }
-    AuthAbsent => WorkspaceRequestAdmissionRefused { decision: human_authentication_decision(route_path: allocation_page_path, action: ServeActionCreateAllocation, security: security, observed_at: fn() { observed_at }) }
+    gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => WorkspaceRequestAdmissionRefused { decision: gunbc.auth.request_authentication.human_authentication_decision(route_path: gunbc.roadmap.roadmap_allocation_location.allocation_page_path, action: gunbc.auth.request_authentication.ServeActionCreateAllocation, security: security, observed_at: fn() { observed_at }) }
+    gunbc.auth.request_authentication.HostAccountPeerEvidence { account: _, principal: _ } => WorkspaceRequestAdmissionRefused { decision: gunbc.auth.request_authentication.write_refused(route_path: gunbc.roadmap.roadmap_allocation_location.allocation_page_path, action: gunbc.auth.request_authentication.ServeActionCreateAllocation, security: security, cause: std.access.AccessActionNotGranted { action: "workspace requires authenticated owner" }) }
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => WorkspaceRequestAdmissionRefused { decision: gunbc.auth.request_authentication.human_authentication_decision(route_path: gunbc.roadmap.roadmap_allocation_location.allocation_page_path, action: gunbc.auth.request_authentication.ServeActionCreateAllocation, security: security, observed_at: fn() { observed_at }) }
+    gunbc.auth.request_authentication.AuthAbsent => WorkspaceRequestAdmissionRefused { decision: gunbc.auth.request_authentication.human_authentication_decision(route_path: gunbc.roadmap.roadmap_allocation_location.allocation_page_path, action: gunbc.auth.request_authentication.ServeActionCreateAllocation, security: security, observed_at: fn() { observed_at }) }
   }
 }
 
-fn workspace_request_compose(owner: PrincipalRef, observed_at: Timestamp, expires_at: Timestamp,
-  idempotency_key: WorkspaceAllocationId, profile_wire: String,
-  pinned_image: NonEmptyStr, enrolled_public_key_ref: NonEmptyStr) -> WorkspaceRequestAdmission {
-  if !utc_instant_is_canonical(t: observed_at) || !utc_instant_is_canonical(t: expires_at) { WorkspaceRequestPolicyRefused { reason: "canonical UTC lease instants required" } }
-  else if utc_instant_seconds_after(later: expires_at, earlier: observed_at) <= 0 || utc_instant_seconds_after(later: expires_at, earlier: observed_at) > workspace_lease_bound_seconds() { WorkspaceRequestPolicyRefused { reason: "workspace lease must be positive and at most sixty minutes" } }
-  else { match workspace_profile_parse(value: profile_wire) {
-    Absent => WorkspaceRequestPolicyRefused { reason: "choose a supported workspace profile" }
-    Present { value: selected_profile } => WorkspaceRequestAdmitted { request: WorkspaceRequest {
+fn workspace_request_compose(owner: gunbc.principal_projection.PrincipalRef, observed_at: std.types.Timestamp, expires_at: std.types.Timestamp,
+  idempotency_key: gunbc.workspace_allocation.WorkspaceAllocationId, profile_wire: String,
+  pinned_image: std.types.NonEmptyStr, enrolled_public_key_ref: std.types.NonEmptyStr) -> WorkspaceRequestAdmission {
+  if !gunbc.auth.approval_capability.utc_instant_is_canonical(t: observed_at) || !gunbc.auth.approval_capability.utc_instant_is_canonical(t: expires_at) { WorkspaceRequestPolicyRefused { reason: "canonical UTC lease instants required" } }
+  else if gunbc.auth.approval_capability.utc_instant_seconds_after(later: expires_at, earlier: observed_at) <= 0 || gunbc.auth.approval_capability.utc_instant_seconds_after(later: expires_at, earlier: observed_at) > gunbc.workspace_allocation.workspace_lease_bound_seconds() { WorkspaceRequestPolicyRefused { reason: "workspace lease must be positive and at most sixty minutes" } }
+  else { match gunbc.workspace_allocation.workspace_profile_parse(value: profile_wire) {
+    std.optional.Absent => WorkspaceRequestPolicyRefused { reason: "choose a supported workspace profile" }
+    std.optional.Present { value: selected_profile } => WorkspaceRequestAdmitted { request: gunbc.workspace_allocation.WorkspaceRequest {
       owner: owner, idempotency_key: idempotency_key.value,
       profile: selected_profile, image: pinned_image, public_key_ref: enrolled_public_key_ref,
-      expires_at: expires_at, policy: workspace_policy_ref(),
+      expires_at: expires_at, policy: gunbc.workspace_allocation.workspace_policy_ref(),
     } }
   } }
 }

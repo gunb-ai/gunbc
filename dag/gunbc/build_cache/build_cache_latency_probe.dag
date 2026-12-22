@@ -1,94 +1,87 @@
 module gunbc.build_cache.build_cache_latency_probe
 
-import std.types { NonEmptyStr, String, Int, Bool, List }
-import std.measure { Millisecond, millisecond, measure_count }
-import std.disposition { ConstructionMechanism, Disposition, Terminal, SingleAuthority }
-import gunbc.runner.runner_registration_host { host_from_runner_in }
-import gunbc.hostname_allocation { fleet_machine_registry }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
 
-data build_cache_latency_probe_disposition: Disposition = Terminal {
+data build_cache_latency_probe_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "The acceptance metric for the srvN build-cache placement lane, and the falsifier for any fix to it. It measures ONE thing — how long the CI `build` job takes, per host — because that duration is dominated by whether cache-miss compiles are served by a healthy sccache server, and because it is derivable from GitHub Actions job timings that already exist. No host access, no new instrumentation, no agent on the box."
 }
 
 type BuildLatencySample {
-  host: HostIdentity
-  run_id: NonEmptyStr
-  job_id: NonEmptyStr
-  duration: Millisecond
+  host: product.host_identity.HostIdentity
+  run_id: std.types.NonEmptyStr
+  job_id: std.types.NonEmptyStr
+  duration: std.measure.Millisecond
 }
 
 type BuildLatencyPopulation {
-  host: HostIdentity
-  observation_window: NonEmptyStr
-  durations: List<Millisecond>
+  host: product.host_identity.HostIdentity
+  observation_window: std.types.NonEmptyStr
+  durations: std.types.List<std.measure.Millisecond>
 }
 
-data build_latency_observation_window: NonEmptyStr = "workflow=ci.yml job=build conclusion=success, all runs on 2026-08-05 UTC reachable from `gh run list --workflow ci.yml --limit 600` (285 completed runs, 937 job placements); duration = completed_at - started_at from the Actions jobs API"
+data build_latency_observation_window: std.types.NonEmptyStr = "workflow=ci.yml job=build conclusion=success, all runs on 2026-08-05 UTC reachable from `gh run list --workflow ci.yml --limit 600` (285 completed runs, 937 job placements); duration = completed_at - started_at from the Actions jobs API"
 
 data srv1_build_latency: BuildLatencyPopulation = BuildLatencyPopulation {
-  host: operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
   observation_window: build_latency_observation_window,
   durations: [
-    millisecond(count: 78000), millisecond(count: 80000), millisecond(count: 80000),
-    millisecond(count: 81000), millisecond(count: 81000), millisecond(count: 83000),
-    millisecond(count: 85000), millisecond(count: 86000), millisecond(count: 87000),
-    millisecond(count: 112000), millisecond(count: 505000), millisecond(count: 527000),
-    millisecond(count: 552000), millisecond(count: 555000), millisecond(count: 570000),
-    millisecond(count: 581000), millisecond(count: 584000), millisecond(count: 593000),
-    millisecond(count: 598000), millisecond(count: 604000), millisecond(count: 605000),
-    millisecond(count: 607000), millisecond(count: 611000), millisecond(count: 614000),
-    millisecond(count: 616000), millisecond(count: 626000), millisecond(count: 627000),
-    millisecond(count: 629000), millisecond(count: 632000), millisecond(count: 640000),
-    millisecond(count: 680000), millisecond(count: 790000), millisecond(count: 874000),
-    millisecond(count: 877000), millisecond(count: 904000), millisecond(count: 946000),
-    millisecond(count: 977000), millisecond(count: 1018000), millisecond(count: 1035000),
-    millisecond(count: 1107000), millisecond(count: 1135000), millisecond(count: 1350000),
-    millisecond(count: 1359000), millisecond(count: 1640000),
+    std.measure.millisecond(count: 78000), std.measure.millisecond(count: 80000), std.measure.millisecond(count: 80000),
+    std.measure.millisecond(count: 81000), std.measure.millisecond(count: 81000), std.measure.millisecond(count: 83000),
+    std.measure.millisecond(count: 85000), std.measure.millisecond(count: 86000), std.measure.millisecond(count: 87000),
+    std.measure.millisecond(count: 112000), std.measure.millisecond(count: 505000), std.measure.millisecond(count: 527000),
+    std.measure.millisecond(count: 552000), std.measure.millisecond(count: 555000), std.measure.millisecond(count: 570000),
+    std.measure.millisecond(count: 581000), std.measure.millisecond(count: 584000), std.measure.millisecond(count: 593000),
+    std.measure.millisecond(count: 598000), std.measure.millisecond(count: 604000), std.measure.millisecond(count: 605000),
+    std.measure.millisecond(count: 607000), std.measure.millisecond(count: 611000), std.measure.millisecond(count: 614000),
+    std.measure.millisecond(count: 616000), std.measure.millisecond(count: 626000), std.measure.millisecond(count: 627000),
+    std.measure.millisecond(count: 629000), std.measure.millisecond(count: 632000), std.measure.millisecond(count: 640000),
+    std.measure.millisecond(count: 680000), std.measure.millisecond(count: 790000), std.measure.millisecond(count: 874000),
+    std.measure.millisecond(count: 877000), std.measure.millisecond(count: 904000), std.measure.millisecond(count: 946000),
+    std.measure.millisecond(count: 977000), std.measure.millisecond(count: 1018000), std.measure.millisecond(count: 1035000),
+    std.measure.millisecond(count: 1107000), std.measure.millisecond(count: 1135000), std.measure.millisecond(count: 1350000),
+    std.measure.millisecond(count: 1359000), std.measure.millisecond(count: 1640000),
   ],
 }
 
-data srv1_build_latency_exemplars: List<BuildLatencySample> = [
+data srv1_build_latency_exemplars: std.types.List<BuildLatencySample> = [
   BuildLatencySample {
-    host: operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     run_id: "31001447946",
     job_id: "92291104649",
-    duration: millisecond(count: 78000),
+    duration: std.measure.millisecond(count: 78000),
   },
   BuildLatencySample {
-    host: operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     run_id: "31040650507",
     job_id: "92423873975",
-    duration: millisecond(count: 1640000),
+    duration: std.measure.millisecond(count: 1640000),
   },
 ]
 
 type BuildLatencyReference {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   sample_count: Int
-  median: Millisecond
+  median: std.measure.Millisecond
 }
 
-data peer_build_latency_references: List<BuildLatencyReference> = [
-  BuildLatencyReference { host: operator_host_srv2, sample_count: 57, median: millisecond(count: 255000) },
-  BuildLatencyReference { host: operator_host_srv3, sample_count: 86, median: millisecond(count: 240000) },
-  BuildLatencyReference { host: operator_host_srv4, sample_count: 58, median: millisecond(count: 229000) },
+data peer_build_latency_references: std.types.List<BuildLatencyReference> = [
+  BuildLatencyReference { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, sample_count: 57, median: std.measure.millisecond(count: 255000) },
+  BuildLatencyReference { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, sample_count: 86, median: std.measure.millisecond(count: 240000) },
+  BuildLatencyReference { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, sample_count: 58, median: std.measure.millisecond(count: 229000) },
 ]
 
-data peer_combined_median: Millisecond = millisecond(count: 238000)
+data peer_combined_median: std.measure.Millisecond = std.measure.millisecond(count: 238000)
 
 type MedianScan {
   index: Int
-  picked: Millisecond?
+  picked: std.measure.Millisecond?
 }
 
-fn population_median(p: BuildLatencyPopulation) -> Millisecond? {
+fn population_median(p: BuildLatencyPopulation) -> std.measure.Millisecond? {
   let n = p.durations |> length
   if n == 0 {
     none
   } else {
-    let sorted = p.durations |> sort_by(d => measure_count(m: d))
+    let sorted = p.durations |> sort_by(d => std.measure.measure_count(m: d))
     let target = (n - 1) / 2
     fold(
       sorted,
@@ -114,13 +107,13 @@ data gunbc_build_latency_divergence_policy: BuildLatencyDivergencePolicy = Build
 }
 
 type BuildLatencyVerdict
-  = BuildLatencyConverged { host: HostIdentity, host_median: Millisecond, reference: Millisecond }
-  | BuildLatencyDiverged { host: HostIdentity, host_median: Millisecond, reference: Millisecond }
-  | BuildLatencyUnmeasured { host: HostIdentity, reason: NonEmptyStr }
+  = BuildLatencyConverged { host: product.host_identity.HostIdentity, host_median: std.measure.Millisecond, reference: std.measure.Millisecond }
+  | BuildLatencyDiverged { host: product.host_identity.HostIdentity, host_median: std.measure.Millisecond, reference: std.measure.Millisecond }
+  | BuildLatencyUnmeasured { host: product.host_identity.HostIdentity, reason: std.types.NonEmptyStr }
 
 fn build_latency_verdict(
   p: BuildLatencyPopulation,
-  reference: Millisecond,
+  reference: std.measure.Millisecond,
   policy: BuildLatencyDivergencePolicy
 ) -> BuildLatencyVerdict {
   match population_median(p: p) {
@@ -130,7 +123,7 @@ fn build_latency_verdict(
         reason: "no successful build-job samples in the observation window: the host either took no build work or completed none, and neither is a latency verdict — refuse rather than reporting convergence for a host that produced no evidence",
       }
     Present { value: m } =>
-      if measure_count(m: m) * policy.ratio_denominator > measure_count(m: reference) * policy.ratio_numerator {
+      if std.measure.measure_count(m: m) * policy.ratio_denominator > std.measure.measure_count(m: reference) * policy.ratio_numerator {
         BuildLatencyDiverged { host: p.host, host_median: m, reference: reference }
       } else {
         BuildLatencyConverged { host: p.host, host_median: m, reference: reference }
@@ -152,36 +145,36 @@ data srv1_verdict_2026_08_05: BuildLatencyVerdict = build_latency_verdict(
   policy: gunbc_build_latency_divergence_policy
 )
 
-data build_cache_latency_producer_disposition: ConstructionMechanism = SingleAuthority
+data build_cache_latency_producer_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type ActionsBuildJobObservation {
-  run_id: NonEmptyStr
-  job_id: NonEmptyStr
-  runner_name: NonEmptyStr
-  job_name: NonEmptyStr
-  conclusion: NonEmptyStr
-  duration: Millisecond
+  run_id: std.types.NonEmptyStr
+  job_id: std.types.NonEmptyStr
+  runner_name: std.types.NonEmptyStr
+  job_name: std.types.NonEmptyStr
+  conclusion: std.types.NonEmptyStr
+  duration: std.measure.Millisecond
 }
 
 fn actions_build_job_matches(
   job: ActionsBuildJobObservation,
-  job_name: NonEmptyStr,
-  conclusion: NonEmptyStr,
+  job_name: std.types.NonEmptyStr,
+  conclusion: std.types.NonEmptyStr,
 ) -> Bool {
   (job.job_name as String) == (job_name as String)
     && (job.conclusion as String) == (conclusion as String)
 }
 
-fn host_from_runner_name(runner: NonEmptyStr) -> HostIdentity? {
-  host_from_runner_in(runner: runner, machines: fleet_machine_registry)
+fn host_from_runner_name(runner: std.types.NonEmptyStr) -> product.host_identity.HostIdentity? {
+  gunbc.runner.runner_registration_host.host_from_runner_in(runner: runner, machines: gunbc.hostname_allocation.fleet_machine_registry)
 }
 
 fn build_latency_population_for_host(
-  jobs: List<ActionsBuildJobObservation>,
-  host: HostIdentity,
-  job_name: NonEmptyStr,
-  conclusion: NonEmptyStr,
-  window: NonEmptyStr,
+  jobs: std.types.List<ActionsBuildJobObservation>,
+  host: product.host_identity.HostIdentity,
+  job_name: std.types.NonEmptyStr,
+  conclusion: std.types.NonEmptyStr,
+  window: std.types.NonEmptyStr,
 ) -> BuildLatencyPopulation {
   BuildLatencyPopulation {
     host: host,
@@ -198,14 +191,14 @@ fn build_latency_population_for_host(
   }
 }
 
-data gunbc_ci_build_job_name: NonEmptyStr = "build" as NonEmptyStr
+data gunbc_ci_build_job_name: std.types.NonEmptyStr = "build" as std.types.NonEmptyStr
 
-data gunbc_ci_build_success_conclusion: NonEmptyStr = "success" as NonEmptyStr
+data gunbc_ci_build_success_conclusion: std.types.NonEmptyStr = "success" as std.types.NonEmptyStr
 
 fn build_latency_population_from_actions_api(
-  jobs: List<ActionsBuildJobObservation>,
-  window: NonEmptyStr,
-) -> List<BuildLatencyPopulation> {
+  jobs: std.types.List<ActionsBuildJobObservation>,
+  window: std.types.NonEmptyStr,
+) -> std.types.List<BuildLatencyPopulation> {
   let population = concat([srv1_build_latency.host], map(peer_build_latency_references, reference => reference.host))
   map(population, host => build_latency_population_for_host(
     jobs: jobs,

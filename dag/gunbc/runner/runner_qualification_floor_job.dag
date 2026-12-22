@@ -1,27 +1,12 @@
 module gunbc.runner.runner_qualification_floor_job
 
-import gunbc.ci.ci_bash_step { gunbc_ci_bash_rendered }
-import v2.std.diagnostic { Outcome, bind_outcome, outcome_accepted, sequence_outcome, StageDiagnosticPolicy, ShortCircuit }
-import std.optional { Absent, Present }
-import std.types { Int, List, NonEmptyStr, String }
-import extdeps.github.actions { Job, Step, RunStep, DispatchInput, InputString, RunsOnExpression }
-import extdeps.languages.yaml.types { kv, yaml_string }
-import v2.std.node { Node }
-import v2.extdeps.languages.bash_build {
-  BracketQuoted,
-  bash_build_command_with_words, bash_build_command_from_lits, bash_build_word_lit, bash_build_word_var, bash_build_word_concat_from_nodes,
-  bash_build_word_cmdsubst, bash_build_test_bracket, bash_build_if_from_stmts, bash_build_with_redir, bash_build_exit, bash_build_assign,
-}
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.git { git_init_quiet_command, git_fetch_shallow_revision_command, git_checkout_revision_command, git_rev_parse_head_command }
-import gunbc.witness.compiler_gate_workflow { compiler_gate_floor_steps_after_checkout, compiler_gate_required_job_env }
 
-data qualification_attempt_dispatch_input: DispatchInput = DispatchInput {
+data qualification_attempt_dispatch_input: extdeps.github.actions.DispatchInput = extdeps.github.actions.DispatchInput {
   name: "runner_attempt_label",
-  description: Present { value: "qualification_floor only: the attempt label the ephemeral qualification slot registered with; the floor job's runs-on reads it" },
+  description: std.optional.Present { value: "qualification_floor only: the attempt label the ephemeral qualification slot registered with; the floor job's runs-on reads it" },
   required: false,
   default: none,
-  type: InputString,
+  type: extdeps.github.actions.InputString,
 }
 
 data qualification_revision_env_name: String = "QUALIFICATION_REVISION"
@@ -34,56 +19,56 @@ fn qualification_guard_revision_ref() -> String { concat("$", qualification_revi
 
 fn qualification_guard_remote_ref() -> String { "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" }
 
-fn qualification_guard_word(w: String) -> Node {
+fn qualification_guard_word(w: String) -> v2.std.node.Node {
   if w == qualification_guard_revision_ref() {
-    bash_build_word_var(name: qualification_revision_env_name)
+    v2.extdeps.languages.bash_build.bash_build_word_var(name: qualification_revision_env_name)
   } else if w == qualification_guard_remote_ref() {
-    bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "GITHUB_SERVER_URL"), bash_build_word_lit(text: "/"), bash_build_word_var(name: "GITHUB_REPOSITORY")])
+    v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [v2.extdeps.languages.bash_build.bash_build_word_var(name: "GITHUB_SERVER_URL"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "GITHUB_REPOSITORY")])
   } else {
-    bash_build_word_lit(text: w)
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: w)
   }
 }
 
-fn qualification_guard_command(command: ArgvCommand) -> Node {
-  bash_build_command_with_words(words: map(argv_words(command: command), w => qualification_guard_word(w: w)))
+fn qualification_guard_command(command: extdeps.exec.command.ArgvCommand) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_command_with_words(words: map(extdeps.exec.command.argv_words(command: command), w => qualification_guard_word(w: w)))
 }
 
-fn qualification_guard_statements() -> List<Node> {
+fn qualification_guard_statements() -> std.types.List<v2.std.node.Node> {
   [
-    qualification_guard_command(command: git_init_quiet_command(repository_dir: ".")),
-    qualification_guard_command(command: git_fetch_shallow_revision_command(repository_dir: ".", remote: qualification_guard_remote_ref(), revision: qualification_guard_revision_ref())),
-    qualification_guard_command(command: git_checkout_revision_command(repository_dir: ".", revision: "FETCH_HEAD")),
-    bash_build_assign(name: qualification_observed_env_name, value: bash_build_word_cmdsubst(body: qualification_guard_command(command: git_rev_parse_head_command(repository_dir: ".")))),
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(words: [
-        bash_build_word_var(name: qualification_observed_env_name),
-        bash_build_word_lit(text: "!="),
-        bash_build_word_var(name: qualification_revision_env_name),
-      ], spelling: BracketQuoted),
+    qualification_guard_command(command: extdeps.git.git_init_quiet_command(repository_dir: ".")),
+    qualification_guard_command(command: extdeps.git.git_fetch_shallow_revision_command(repository_dir: ".", remote: qualification_guard_remote_ref(), revision: qualification_guard_revision_ref())),
+    qualification_guard_command(command: extdeps.git.git_checkout_revision_command(repository_dir: ".", revision: "FETCH_HEAD")),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: qualification_observed_env_name, value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: qualification_guard_command(command: extdeps.git.git_rev_parse_head_command(repository_dir: ".")))),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: qualification_observed_env_name),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!="),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: qualification_revision_env_name),
+      ], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
       then_stmts: [
-        bash_build_with_redir(
-          inner: bash_build_command_from_lits(lits: ["echo", qualification_guard_mismatch_marker]),
+        v2.extdeps.languages.bash_build.bash_build_with_redir(
+          inner: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["echo", qualification_guard_mismatch_marker]),
           redir: ^bash_production_fold_redir_stdout_to_stderr,
         ),
-        bash_build_exit(code: "1"),
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1"),
       ],
     ),
   ]
 }
 
-fn qualification_guard_script() -> Outcome<String> {
-  gunbc_ci_bash_rendered(stmts: qualification_guard_statements(), set_e: true)
+fn qualification_guard_script() -> v2.std.diagnostic.Outcome<String> {
+  gunbc.ci.ci_bash_step.gunbc_ci_bash_rendered(stmts: qualification_guard_statements(), set_e: true)
 }
 
-fn qualification_floor_revision_guard_step(revision_input: DispatchInput) -> Outcome<Step> {
-  bind_outcome(
+fn qualification_floor_revision_guard_step(revision_input: extdeps.github.actions.DispatchInput) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
     o: qualification_guard_script(),
-    f: fn(run_text) { outcome_accepted(value: RunStep {
-    name: Present { value: "Check out the pinned qualification revision and refuse on any mismatch" },
-    id: Present { value: "qualification_revision_guard" },
+    f: fn(run_text) { v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Check out the pinned qualification revision and refuse on any mismatch" },
+    id: std.optional.Present { value: "qualification_revision_guard" },
     run: run_text,
     shell: none,
-    env: Present { value: [kv(key: qualification_revision_env_name, value: yaml_string(s: join(["${{ inputs.", revision_input.name, " }}"], "")))] },
+    env: std.optional.Present { value: [extdeps.languages.yaml.types.kv(key: qualification_revision_env_name, value: extdeps.languages.yaml.types.yaml_string(s: join(["${{ inputs.", revision_input.name, " }}"], "")))] },
     working_directory: none,
     if_condition: none,
     continue_on_error: none,
@@ -92,29 +77,29 @@ fn qualification_floor_revision_guard_step(revision_input: DispatchInput) -> Out
   )
 }
 
-data qualification_floor_job_id: NonEmptyStr = "qualification-floor"
+data qualification_floor_job_id: std.types.NonEmptyStr = "qualification-floor"
 
 data qualification_floor_job_name: String = "qualification floor"
 
-fn qualification_floor_job(revision_input: DispatchInput, if_condition: String, timeout_minutes: Int) -> Outcome<Job> {
-  bind_outcome(
-    o: compiler_gate_floor_steps_after_checkout(),
+fn qualification_floor_job(revision_input: extdeps.github.actions.DispatchInput, if_condition: String, timeout_minutes: Int) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.witness.compiler_gate_workflow.compiler_gate_floor_steps_after_checkout(),
     f: fn(floor_steps) {
-      bind_outcome(
-        o: sequence_outcome(
-          xs: concat([qualification_floor_revision_guard_step(revision_input: revision_input)], map(floor_steps, s => outcome_accepted(value: s))),
-          policy: StageDiagnosticPolicy { accumulation: ShortCircuit }),
-        f: fn(steps) { outcome_accepted(value: Job {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.diagnostic.sequence_outcome(
+          xs: concat([qualification_floor_revision_guard_step(revision_input: revision_input)], map(floor_steps, s => v2.std.diagnostic.outcome_accepted(value: s))),
+          policy: v2.std.diagnostic.StageDiagnosticPolicy { accumulation: v2.std.diagnostic.ShortCircuit }),
+        f: fn(steps) { v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
         id: qualification_floor_job_id as String,
-        name: Present { value: qualification_floor_job_name },
-        runner: RunsOnExpression { expression: join(["${{ inputs.", qualification_attempt_dispatch_input.name, " }}"], "") },
+        name: std.optional.Present { value: qualification_floor_job_name },
+        runner: extdeps.github.actions.RunsOnExpression { expression: join(["${{ inputs.", qualification_attempt_dispatch_input.name, " }}"], "") },
         environment: none,
         steps: steps,
         needs: [],
-        env: Present { value: compiler_gate_required_job_env() },
+        env: std.optional.Present { value: gunbc.witness.compiler_gate_workflow.compiler_gate_required_job_env() },
         outputs: none,
-        if_condition: Present { value: if_condition },
-        timeout_minutes: Present { value: timeout_minutes },
+        if_condition: std.optional.Present { value: if_condition },
+        timeout_minutes: std.optional.Present { value: timeout_minutes },
         continue_on_error: none,
         concurrency: none,
         permissions: none,
@@ -124,6 +109,6 @@ fn qualification_floor_job(revision_input: DispatchInput, if_condition: String, 
   )
 }
 
-data qualification_attempt_subject_env_name: NonEmptyStr = "QUALIFICATION_SUBJECT_HOST"
+data qualification_attempt_subject_env_name: std.types.NonEmptyStr = "QUALIFICATION_SUBJECT_HOST"
 
 data qualification_attempt_artifact_glob: String = "artifacts/qualification-attempt-*"

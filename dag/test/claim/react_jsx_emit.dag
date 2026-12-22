@@ -1,18 +1,9 @@
 module test.claim.react_jsx_emit
-import std.live_tree { LiveTreeDisposition }
-import gunbc.gunbhub_serve { gunbhub_browse_page, gunbhub_hostile_page }
-import extdeps.languages.react_jsx {
-  serialize_jsx_component,
-  try_serialize_jsx_component,
-  JsxOk,
-  JsxRejected,
-}
-import test.fixture.markup_render { render_html, render_markup, render_jsx }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
 
 fn browse_page_jsx() -> String {
-  render_jsx(serialize_jsx_component(fn_name: "GunbhubBrowsePage", node: gunbhub_browse_page()))
+  test.fixture.markup_render.render_jsx(extdeps.languages.react_jsx.serialize_jsx_component(fn_name: "GunbhubBrowsePage", node: gunbc.gunbhub_serve.gunbhub_browse_page()))
 }
 
 test fn witness_browse_page_jsx_exact_bytes() -> Bool {
@@ -21,24 +12,24 @@ test fn witness_browse_page_jsx_exact_bytes() -> Bool {
 }
 
 test fn witness_fn_name_in_output() -> Bool {
-  let a = render_jsx(serialize_jsx_component(fn_name: "PageA", node: gunbhub_browse_page()))
-  let b = render_jsx(serialize_jsx_component(fn_name: "PageB", node: gunbhub_browse_page()))
+  let a = test.fixture.markup_render.render_jsx(extdeps.languages.react_jsx.serialize_jsx_component(fn_name: "PageA", node: gunbc.gunbhub_serve.gunbhub_browse_page()))
+  let b = test.fixture.markup_render.render_jsx(extdeps.languages.react_jsx.serialize_jsx_component(fn_name: "PageB", node: gunbc.gunbhub_serve.gunbhub_browse_page()))
   a.starts_with(prefix: "export function PageA():") &&
   b.starts_with(prefix: "export function PageB():") &&
   !(a == b)
 }
 
 test fn witness_hostile_href_rejected() -> Bool {
-  match try_serialize_jsx_component(fn_name: "HostilePage", node: gunbhub_hostile_page()) {
-    JsxRejected { reason: _ } => true
-    JsxOk { tsx: _ } => false
+  match extdeps.languages.react_jsx.try_serialize_jsx_component(fn_name: "HostilePage", node: gunbc.gunbhub_serve.gunbhub_hostile_page()) {
+    extdeps.languages.react_jsx.JsxRejected { reason: _ } => true
+    extdeps.languages.react_jsx.JsxOk { tsx: _ } => false
   }
 }
 
 test fn witness_safe_page_emits_ok() -> Bool {
-  match try_serialize_jsx_component(fn_name: "GunbhubBrowsePage", node: gunbhub_browse_page()) {
-    JsxOk { tsx: s } => s.starts_with(prefix: "export function GunbhubBrowsePage():")
-    JsxRejected { reason: _ } => false
+  match extdeps.languages.react_jsx.try_serialize_jsx_component(fn_name: "GunbhubBrowsePage", node: gunbc.gunbhub_serve.gunbhub_browse_page()) {
+    extdeps.languages.react_jsx.JsxOk { tsx: s } => s.starts_with(prefix: "export function GunbhubBrowsePage():")
+    extdeps.languages.react_jsx.JsxRejected { reason: _ } => false
   }
 }
 

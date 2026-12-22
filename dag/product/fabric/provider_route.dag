@@ -1,32 +1,29 @@
 module product.fabric.provider_route
 
-import std.types { List, Timestamp }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import std.content_hash { ContentHash }
 
 type ProviderRoute {
-  provider: DeclarationRef
-  service: DeclarationRef
-  region: DeclarationRef
+  provider: std.decl_ref.DeclarationRef
+  service: std.decl_ref.DeclarationRef
+  region: std.decl_ref.DeclarationRef
 }
 
 fn provider_route_eq(a: ProviderRoute, b: ProviderRoute) -> Bool {
-  declaration_ref_eq(a: a.provider, b: b.provider)
-    && declaration_ref_eq(a: a.service, b: b.service)
-    && declaration_ref_eq(a: a.region, b: b.region)
+  std.decl_ref.declaration_ref_eq(a: a.provider, b: b.provider)
+    && std.decl_ref.declaration_ref_eq(a: a.service, b: b.service)
+    && std.decl_ref.declaration_ref_eq(a: a.region, b: b.region)
 }
 
 type ProviderRegionObservation
-  = ProviderRegionRead { region: DeclarationRef }
-  | ProviderRegionUnread { obligation: DeclarationRef }
+  = ProviderRegionRead { region: std.decl_ref.DeclarationRef }
+  | ProviderRegionUnread { obligation: std.decl_ref.DeclarationRef }
 
 type ProviderRouteStanding
   = ProviderRouteObserved { route: ProviderRoute }
-  | ProviderRouteRegionUnobserved { obligation: DeclarationRef }
+  | ProviderRouteRegionUnobserved { obligation: std.decl_ref.DeclarationRef }
 
 fn provider_route_from_region(
-  provider: DeclarationRef,
-  service: DeclarationRef,
+  provider: std.decl_ref.DeclarationRef,
+  service: std.decl_ref.DeclarationRef,
   region: ProviderRegionObservation,
 ) -> ProviderRouteStanding {
   match region {
@@ -44,45 +41,45 @@ fn provider_route_from_region(
 }
 
 type CompliancePostureRevision {
-  authority: DeclarationRef
-  revision: ContentHash
+  authority: std.decl_ref.DeclarationRef
+  revision: std.content_hash.ContentHash
   permitted_jurisdictions: PermittedJurisdictionPopulation
-  jurisdiction_drop_enrollments: List<JurisdictionDropEnrollment>
+  jurisdiction_drop_enrollments: std.types.List<JurisdictionDropEnrollment>
 }
 
 type PermittedJurisdictionPopulation
   = PermittedJurisdictionsEnumerated {
-      first: DeclarationRef,
-      further: List<DeclarationRef>,
+      first: std.decl_ref.DeclarationRef,
+      further: std.types.List<std.decl_ref.DeclarationRef>,
     }
-  | PermittedJurisdictionsUnread { obligation: DeclarationRef }
+  | PermittedJurisdictionsUnread { obligation: std.decl_ref.DeclarationRef }
 
 type JurisdictionDropEnrollment {
-  path_evidence: DeclarationRef
-  jurisdiction: DeclarationRef
-  drop: DeclarationRef
+  path_evidence: std.decl_ref.DeclarationRef
+  jurisdiction: std.decl_ref.DeclarationRef
+  drop: std.decl_ref.DeclarationRef
 }
 
 fn jurisdiction_drop_enrolled(
-  enrollments: List<JurisdictionDropEnrollment>,
-  path_evidence: DeclarationRef,
-  jurisdiction: DeclarationRef,
+  enrollments: std.types.List<JurisdictionDropEnrollment>,
+  path_evidence: std.decl_ref.DeclarationRef,
+  jurisdiction: std.decl_ref.DeclarationRef,
 ) -> Bool {
   count(filter(
     enrollments,
-    e => declaration_ref_eq(a: e.path_evidence, b: path_evidence)
-      && declaration_ref_eq(a: e.jurisdiction, b: jurisdiction),
+    e => std.decl_ref.declaration_ref_eq(a: e.path_evidence, b: path_evidence)
+      && std.decl_ref.declaration_ref_eq(a: e.jurisdiction, b: jurisdiction),
   )) > 0
 }
 
 type ProviderPathStanding
   = ProviderPathLocated {
-      operator: DeclarationRef,
-      jurisdiction: DeclarationRef,
-      evidence: DeclarationRef,
+      operator: std.decl_ref.DeclarationRef,
+      jurisdiction: std.decl_ref.DeclarationRef,
+      evidence: std.decl_ref.DeclarationRef,
     }
-  | ProviderPathAbsent { evidence: DeclarationRef }
-  | ProviderPathUnread { obligation: DeclarationRef, consulted: List<DeclarationRef> }
+  | ProviderPathAbsent { evidence: std.decl_ref.DeclarationRef }
+  | ProviderPathUnread { obligation: std.decl_ref.DeclarationRef, consulted: std.types.List<std.decl_ref.DeclarationRef> }
 
 type ProviderDataPathClosure {
   execution: ProviderPathStanding
@@ -97,24 +94,24 @@ type ProviderDataPathClosure {
 }
 
 type DownstreamProviderPopulation
-  = NoDownstreamProviders { evidence: DeclarationRef }
+  = NoDownstreamProviders { evidence: std.decl_ref.DeclarationRef }
   | DownstreamProvidersEnumerated {
-      first: DeclarationRef,
-      further: List<DeclarationRef>,
-      coverage: DeclarationRef,
+      first: std.decl_ref.DeclarationRef,
+      further: std.types.List<std.decl_ref.DeclarationRef>,
+      coverage: std.decl_ref.DeclarationRef,
     }
-  | DownstreamProvidersUnread { obligation: DeclarationRef }
+  | DownstreamProvidersUnread { obligation: std.decl_ref.DeclarationRef }
 
 type ProviderRouteFacts {
   route: ProviderRoute
-  contract_terms: DeclarationRef
+  contract_terms: std.decl_ref.DeclarationRef
   data_paths: ProviderDataPathClosure
   downstream: DownstreamProviderPopulation
-  observed_at: Timestamp
-  facts_revision: ContentHash
+  observed_at: std.types.Timestamp
+  facts_revision: std.content_hash.ContentHash
 }
 
-fn first_unread_standing(c: ProviderDataPathClosure) -> List<ProviderPathStanding> {
+fn first_unread_standing(c: ProviderDataPathClosure) -> std.types.List<ProviderPathStanding> {
   fold(
     concat(data_bearing_paths(c: c), provider_access_paths(c: c)),
     init: [],
@@ -132,7 +129,7 @@ fn first_unread_standing(c: ProviderDataPathClosure) -> List<ProviderPathStandin
   )
 }
 
-fn downstream_obligation(d: DownstreamProviderPopulation) -> List<DeclarationRef> {
+fn downstream_obligation(d: DownstreamProviderPopulation) -> std.types.List<std.decl_ref.DeclarationRef> {
   match d {
     NoDownstreamProviders { evidence } => [],
     DownstreamProvidersEnumerated { first, further, coverage } => [],
@@ -140,10 +137,10 @@ fn downstream_obligation(d: DownstreamProviderPopulation) -> List<DeclarationRef
   }
 }
 
-fn data_bearing_paths(c: ProviderDataPathClosure) -> List<ProviderPathStanding> {
+fn data_bearing_paths(c: ProviderDataPathClosure) -> std.types.List<ProviderPathStanding> {
   [c.execution, c.durable_storage, c.backups, c.logs, c.telemetry, c.spill]
 }
 
-fn provider_access_paths(c: ProviderDataPathClosure) -> List<ProviderPathStanding> {
+fn provider_access_paths(c: ProviderDataPathClosure) -> std.types.List<ProviderPathStanding> {
   [c.control_plane, c.support_access, c.administrative_access]
 }

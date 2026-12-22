@@ -1,87 +1,74 @@
 module gunbc.instruments.native_crypto_cost
 
-import std.types { Int, List, String, Bool, NonEmptyStr }
-import std.measure { Nanosecond, nanosecond, bit_width }
-import std.bignat { BigNat, bignat_one, bignat_sub, bignat_zero_limbs, bignat_add_scaled, bignat_pad, bignat_drop_lowest, montgomery_step }
-import extdeps.crypto.sha2 { sha256 }
-import extdeps.crypto.signature {
-  SignatureSuite, EcdsaP256Sha256, PublicKeyEncoding, Sec1Uncompressed, SignatureEncoding, P1363FixedWidth,
-  VerifyingKey, SignatureBytes, SignatureVerification, SignatureVerified, verify_signature,
-}
-import extdeps.crypto.nist_p256 { p256_curve, p256_gx, p256_gy, p256_n, p256_affine, p256_double_scalar }
-import extdeps.crypto.nist_prime_curve { curve_fmul, curve_double, curve_add, JacobianPoint, jacobian_is_infinity }
-import extdeps.apple.app_attest { verify_attestation, verify_assertion, base64_of, decode_attestation, AttestationDecodeOk, AttestationDecodeRefused }
-import extdeps.standards.rfc_6979 { rfc6979_a25_p256_public_key, rfc6979_a25_message_sample, rfc6979_a25_p256_sha256_sample_signature }
-import gunbc.instruments.app_attest_sample_rows { ios_14_4_sample, assertion_expectation, AppAttestSample, owed_attestation_holds, owed_assertion_holds }
 
 type CostRow {
   identity: String
   held: Bool
-  nanos: Nanosecond
+  nanos: std.measure.Nanosecond
 }
 
-fn octet_run(n: Int, acc: List<Int>) -> List<Int> {
+fn octet_run(n: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   if n <= 0 { acc } else { octet_run(n: n - 1, acc: acc |> list_push((n * 7) % 251)) }
 }
 
 fn sha256_row(n: Int) -> CostRow {
   let message = octet_run(n: n, acc: [])
   let t0 = observed_monotonic_nanos(concat("sha256-start-", to_string(n)))
-  let digest = sha256(message: message)
+  let digest = extdeps.crypto.sha2.sha256(message: message)
   let t1 = observed_monotonic_nanos(concat("sha256-end-", to_string(n)))
-  CostRow { identity: concat("sha256_over_", concat(to_string(n), "_octets")), held: count(digest) == 32, nanos: nanosecond(count: t1 - t0) }
+  CostRow { identity: concat("sha256_over_", concat(to_string(n), "_octets")), held: count(digest) == 32, nanos: std.measure.nanosecond(count: t1 - t0) }
 }
 
-fn fmul_chain(a: BigNat, n: Int) -> BigNat {
-  fold(octet_run(n: n, acc: []), init: a, f: (acc, _) => curve_fmul(c: p256_curve, a: acc, b: a))
+fn fmul_chain(a: std.bignat.BigNat, n: Int) -> std.bignat.BigNat {
+  fold(octet_run(n: n, acc: []), init: a, f: (acc, _) => extdeps.crypto.nist_prime_curve.curve_fmul(c: extdeps.crypto.nist_p256.p256_curve, a: acc, b: a))
 }
 
 fn fmul_row() -> CostRow {
-  let g = p256_affine(x: p256_gx, y: p256_gy)
+  let g = extdeps.crypto.nist_p256.p256_affine(x: extdeps.crypto.nist_p256.p256_gx, y: extdeps.crypto.nist_p256.p256_gy)
   let t0 = observed_monotonic_nanos("fmul-start")
   let out = fmul_chain(a: g.x, n: 200)
   let t1 = observed_monotonic_nanos("fmul-end")
-  CostRow { identity: "p256_field_multiplication_x200", held: !(out == g.x), nanos: nanosecond(count: t1 - t0) }
+  CostRow { identity: "p256_field_multiplication_x200", held: !(out == g.x), nanos: std.measure.nanosecond(count: t1 - t0) }
 }
 
-fn point_chain_double(p: JacobianPoint, n: Int) -> JacobianPoint {
-  fold(octet_run(n: n, acc: []), init: p, f: (acc, _) => curve_double(c: p256_curve, p: acc))
+fn point_chain_double(p: extdeps.crypto.nist_prime_curve.JacobianPoint, n: Int) -> extdeps.crypto.nist_prime_curve.JacobianPoint {
+  fold(octet_run(n: n, acc: []), init: p, f: (acc, _) => extdeps.crypto.nist_prime_curve.curve_double(c: extdeps.crypto.nist_p256.p256_curve, p: acc))
 }
 
-fn point_chain_add(p: JacobianPoint, q: JacobianPoint, n: Int) -> JacobianPoint {
-  fold(octet_run(n: n, acc: []), init: p, f: (acc, _) => curve_add(c: p256_curve, p: acc, q: q))
+fn point_chain_add(p: extdeps.crypto.nist_prime_curve.JacobianPoint, q: extdeps.crypto.nist_prime_curve.JacobianPoint, n: Int) -> extdeps.crypto.nist_prime_curve.JacobianPoint {
+  fold(octet_run(n: n, acc: []), init: p, f: (acc, _) => extdeps.crypto.nist_prime_curve.curve_add(c: extdeps.crypto.nist_p256.p256_curve, p: acc, q: q))
 }
 
 fn point_double_row() -> CostRow {
-  let g = p256_affine(x: p256_gx, y: p256_gy)
+  let g = extdeps.crypto.nist_p256.p256_affine(x: extdeps.crypto.nist_p256.p256_gx, y: extdeps.crypto.nist_p256.p256_gy)
   let t0 = observed_monotonic_nanos("double-start")
   let out = point_chain_double(p: g, n: 50)
   let t1 = observed_monotonic_nanos("double-end")
-  CostRow { identity: "p256_point_doubling_x50", held: !jacobian_is_infinity(p: out), nanos: nanosecond(count: t1 - t0) }
+  CostRow { identity: "p256_point_doubling_x50", held: !extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: out), nanos: std.measure.nanosecond(count: t1 - t0) }
 }
 
 fn point_add_row() -> CostRow {
-  let g = p256_affine(x: p256_gx, y: p256_gy)
-  let two_g = curve_double(c: p256_curve, p: g)
+  let g = extdeps.crypto.nist_p256.p256_affine(x: extdeps.crypto.nist_p256.p256_gx, y: extdeps.crypto.nist_p256.p256_gy)
+  let two_g = extdeps.crypto.nist_prime_curve.curve_double(c: extdeps.crypto.nist_p256.p256_curve, p: g)
   let t0 = observed_monotonic_nanos("add-start")
   let out = point_chain_add(p: two_g, q: g, n: 50)
   let t1 = observed_monotonic_nanos("add-end")
-  CostRow { identity: "p256_point_addition_x50", held: !jacobian_is_infinity(p: out), nanos: nanosecond(count: t1 - t0) }
+  CostRow { identity: "p256_point_addition_x50", held: !extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: out), nanos: std.measure.nanosecond(count: t1 - t0) }
 }
 
 fn scalar_row() -> CostRow {
-  let g = p256_affine(x: p256_gx, y: p256_gy)
-  let one = bignat_one()
-  match bignat_sub(a: p256_n, b: one) {
-    Absent => CostRow { identity: "p256_double_scalar_multiplication", held: false, nanos: nanosecond(count: 0) }
+  let g = extdeps.crypto.nist_p256.p256_affine(x: extdeps.crypto.nist_p256.p256_gx, y: extdeps.crypto.nist_p256.p256_gy)
+  let one = std.bignat.bignat_one()
+  match std.bignat.bignat_sub(a: extdeps.crypto.nist_p256.p256_n, b: one) {
+    Absent => CostRow { identity: "p256_double_scalar_multiplication", held: false, nanos: std.measure.nanosecond(count: 0) }
     Present { value: nm1 } => {
-      match bignat_sub(a: nm1, b: one) {
-        Absent => CostRow { identity: "p256_double_scalar_multiplication", held: false, nanos: nanosecond(count: 0) }
+      match std.bignat.bignat_sub(a: nm1, b: one) {
+        Absent => CostRow { identity: "p256_double_scalar_multiplication", held: false, nanos: std.measure.nanosecond(count: 0) }
         Present { value: nm2 } => {
           let t0 = observed_monotonic_nanos("scalar-start")
-          let out = p256_double_scalar(u1: nm1, g: g, u2: nm2, q: g)
+          let out = extdeps.crypto.nist_p256.p256_double_scalar(u1: nm1, g: g, u2: nm2, q: g)
           let t1 = observed_monotonic_nanos("scalar-end")
-          CostRow { identity: "p256_double_scalar_multiplication", held: !jacobian_is_infinity(p: out), nanos: nanosecond(count: t1 - t0) }
+          CostRow { identity: "p256_double_scalar_multiplication", held: !extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: out), nanos: std.measure.nanosecond(count: t1 - t0) }
         }
       }
     }
@@ -89,67 +76,67 @@ fn scalar_row() -> CostRow {
 }
 
 fn verify_signature_row() -> CostRow {
-  match base64_of(octets: rfc6979_a25_p256_public_key, url_safe: true) {
-    Absent => CostRow { identity: "signature_verify_p256", held: false, nanos: nanosecond(count: 0) }
+  match extdeps.apple.app_attest.base64_of(octets: extdeps.standards.rfc_6979.rfc6979_a25_p256_public_key, url_safe: true) {
+    Absent => CostRow { identity: "signature_verify_p256", held: false, nanos: std.measure.nanosecond(count: 0) }
     Present { value: key_b64 } =>
-      match base64_of(octets: rfc6979_a25_p256_sha256_sample_signature, url_safe: true) {
-        Absent => CostRow { identity: "signature_verify_p256", held: false, nanos: nanosecond(count: 0) }
+      match extdeps.apple.app_attest.base64_of(octets: extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_sample_signature, url_safe: true) {
+        Absent => CostRow { identity: "signature_verify_p256", held: false, nanos: std.measure.nanosecond(count: 0) }
         Present { value: sig_b64 } => {
-          let key = VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: key_b64 as NonEmptyStr }
-          let signature = SignatureBytes { suite: EcdsaP256Sha256, encoding: P1363FixedWidth, b64url: sig_b64 as NonEmptyStr }
+          let key = extdeps.crypto.signature.VerifyingKey { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.Sec1Uncompressed, point_b64url: key_b64 as std.types.NonEmptyStr }
+          let signature = extdeps.crypto.signature.SignatureBytes { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.P1363FixedWidth, b64url: sig_b64 as std.types.NonEmptyStr }
           let t0 = observed_monotonic_nanos("verify-signature-start")
-          let v = verify_signature(key: key, signature: signature, message: rfc6979_a25_message_sample as NonEmptyStr)
+          let v = extdeps.crypto.signature.verify_signature(key: key, signature: signature, message: extdeps.standards.rfc_6979.rfc6979_a25_message_sample as std.types.NonEmptyStr)
           let t1 = observed_monotonic_nanos("verify-signature-end")
-          CostRow { identity: "signature_verify_p256", held: signature_verified(v: v), nanos: nanosecond(count: t1 - t0) }
+          CostRow { identity: "signature_verify_p256", held: signature_verified(v: v), nanos: std.measure.nanosecond(count: t1 - t0) }
         }
       }
   }
 }
 
-fn signature_verified(v: SignatureVerification) -> Bool {
+fn signature_verified(v: extdeps.crypto.signature.SignatureVerification) -> Bool {
   match v {
-    SignatureVerified { verified: _ } => true
+    extdeps.crypto.signature.SignatureVerified { verified: _ } => true
     _ => false
   }
 }
 
-fn attestation_rows(s: AppAttestSample) -> List<CostRow> {
+fn attestation_rows(s: gunbc.instruments.app_attest_sample_rows.AppAttestSample) -> std.types.List<CostRow> {
   let t0 = observed_monotonic_nanos("verify-attestation-start")
-  let whole = verify_attestation(object: s.attestation, e: s.expectation)
+  let whole = extdeps.apple.app_attest.verify_attestation(object: s.attestation, e: s.expectation)
   let t1 = observed_monotonic_nanos("verify-attestation-end")
-  let first = CostRow { identity: "app_attest_verify_attestation", held: owed_attestation_holds(owed: s.owed_attestation, v: whole), nanos: nanosecond(count: t1 - t0) }
-  match decode_attestation(object: s.attestation) {
-    AttestationDecodeRefused { cause: _ } => [first, CostRow { identity: "app_attest_verify_assertion", held: false, nanos: nanosecond(count: 0) }]
-    AttestationDecodeOk { decoded: d } =>
-      match assertion_expectation(s: s, d: d) {
-        Absent => [first, CostRow { identity: "app_attest_verify_assertion", held: false, nanos: nanosecond(count: 0) }]
+  let first = CostRow { identity: "app_attest_verify_attestation", held: gunbc.instruments.app_attest_sample_rows.owed_attestation_holds(owed: s.owed_attestation, v: whole), nanos: std.measure.nanosecond(count: t1 - t0) }
+  match extdeps.apple.app_attest.decode_attestation(object: s.attestation) {
+    extdeps.apple.app_attest.AttestationDecodeRefused { cause: _ } => [first, CostRow { identity: "app_attest_verify_assertion", held: false, nanos: std.measure.nanosecond(count: 0) }]
+    extdeps.apple.app_attest.AttestationDecodeOk { decoded: d } =>
+      match gunbc.instruments.app_attest_sample_rows.assertion_expectation(s: s, d: d) {
+        Absent => [first, CostRow { identity: "app_attest_verify_assertion", held: false, nanos: std.measure.nanosecond(count: 0) }]
         Present { value: e } =>
           match s.assertion {
-            Absent => [first, CostRow { identity: "app_attest_verify_assertion", held: false, nanos: nanosecond(count: 0) }]
+            Absent => [first, CostRow { identity: "app_attest_verify_assertion", held: false, nanos: std.measure.nanosecond(count: 0) }]
             Present { value: object } => {
               let a0 = observed_monotonic_nanos("verify-assertion-start")
-              let a = verify_assertion(object: object, e: e)
+              let a = extdeps.apple.app_attest.verify_assertion(object: object, e: e)
               let a1 = observed_monotonic_nanos("verify-assertion-end")
-              [first, CostRow { identity: "app_attest_verify_assertion", held: owed_assertion_holds(owed: s.owed_assertion, v: a), nanos: nanosecond(count: a1 - a0) }]
+              [first, CostRow { identity: "app_attest_verify_assertion", held: gunbc.instruments.app_attest_sample_rows.owed_assertion_holds(owed: s.owed_assertion, v: a), nanos: std.measure.nanosecond(count: a1 - a0) }]
             }
           }
       }
   }
 }
 
-fn limb_run(w: Int) -> List<Int> {
+fn limb_run(w: Int) -> std.types.List<Int> {
   fold(octet_run(n: w, acc: []), init: [], f: (acc, o) => acc |> list_push(16777000 - o))
 }
 
 fn piece_row(identity: String, held: Bool, t0: Int, t1: Int) -> CostRow {
-  CostRow { identity: identity, held: held, nanos: nanosecond(count: t1 - t0) }
+  CostRow { identity: identity, held: held, nanos: std.measure.nanosecond(count: t1 - t0) }
 }
 
 fn add_scaled_row() -> CostRow {
   let t = limb_run(w: 11)
   let x = limb_run(w: 11)
   let t0 = observed_monotonic_nanos("add-scaled-start")
-  let n = fold(octet_run(n: 1000, acc: []), init: 0, f: (acc, _) => acc + count(bignat_add_scaled(t: t, x: x, k: 16777000, carry: 0, acc: [])))
+  let n = fold(octet_run(n: 1000, acc: []), init: 0, f: (acc, _) => acc + count(std.bignat.bignat_add_scaled(t: t, x: x, k: 16777000, carry: 0, acc: [])))
   let t1 = observed_monotonic_nanos("add-scaled-end")
   piece_row(identity: "bignat_add_scaled_x1000", held: n >= 11000, t0: t0, t1: t1)
 }
@@ -157,7 +144,7 @@ fn add_scaled_row() -> CostRow {
 fn pad_row() -> CostRow {
   let t = limb_run(w: 11)
   let t0 = observed_monotonic_nanos("pad-start")
-  let n = fold(octet_run(n: 1000, acc: []), init: 0, f: (acc, _) => acc + count(bignat_pad(limbs: t, width: bit_width(count: 288))))
+  let n = fold(octet_run(n: 1000, acc: []), init: 0, f: (acc, _) => acc + count(std.bignat.bignat_pad(limbs: t, width: std.measure.bit_width(count: 288))))
   let t1 = observed_monotonic_nanos("pad-end")
   piece_row(identity: "bignat_pad_x1000", held: n == 12000, t0: t0, t1: t1)
 }
@@ -165,7 +152,7 @@ fn pad_row() -> CostRow {
 fn drop_lowest_row() -> CostRow {
   let t = limb_run(w: 12)
   let t0 = observed_monotonic_nanos("drop-start")
-  let n = fold(octet_run(n: 1000, acc: []), init: 0, f: (acc, _) => acc + count(bignat_drop_lowest(limbs: t)))
+  let n = fold(octet_run(n: 1000, acc: []), init: 0, f: (acc, _) => acc + count(std.bignat.bignat_drop_lowest(limbs: t)))
   let t1 = observed_monotonic_nanos("drop-end")
   piece_row(identity: "bignat_drop_lowest_x1000", held: n == 11000, t0: t0, t1: t1)
 }
@@ -174,19 +161,19 @@ fn montgomery_step_row() -> CostRow {
   let t = limb_run(w: 12)
   let b = limb_run(w: 11)
   let t0 = observed_monotonic_nanos("step-start")
-  let n = fold(octet_run(n: 1000, acc: []), init: 0, f: (acc, _) => acc + count(montgomery_step(ctx: p256_curve.field, t: t, ai: 12345, b: b)))
+  let n = fold(octet_run(n: 1000, acc: []), init: 0, f: (acc, _) => acc + count(std.bignat.montgomery_step(ctx: extdeps.crypto.nist_p256.p256_curve.field, t: t, ai: 12345, b: b)))
   let t1 = observed_monotonic_nanos("step-end")
   piece_row(identity: "montgomery_step_x1000", held: n == 12000, t0: t0, t1: t1)
 }
 
-fn native_crypto_cost_rows() -> List<CostRow> {
+fn native_crypto_cost_rows() -> std.types.List<CostRow> {
   concat(
     [sha256_row(n: 4096), sha256_row(n: 16384), sha256_row(n: 65536), fmul_row(), add_scaled_row(), pad_row(), drop_lowest_row(), montgomery_step_row(), point_double_row(), point_add_row(), scalar_row(), verify_signature_row()],
-    attestation_rows(s: ios_14_4_sample())
+    attestation_rows(s: gunbc.instruments.app_attest_sample_rows.ios_14_4_sample())
   )
 }
 
-data native_crypto_cost_expected_identities: List<String> = [
+data native_crypto_cost_expected_identities: std.types.List<String> = [
   "sha256_over_4096_octets",
   "sha256_over_16384_octets",
   "sha256_over_65536_octets",

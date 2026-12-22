@@ -1,91 +1,62 @@
 module test.claim.fleet.gpu_power_cap_boot_state_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Absent, Present, optional_is_absent }
-import std.measure { hertz_count, watt, watt_count }
-import std.algebra { string_contains }
-import gunbc.fleet.fleet_host_identity {
-  HostIdentity, operator_host_6ce85c, operator_host_e2d4b7, operator_host_srv1, operator_host_srv3,
-  operator_host_srv4,
-}
-import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_04, gpu_board_05, gpu_board_06 }
-import gunbc.fleet.gpu_device_observation {
-  GpuDeviceEnumerated, GpuDeviceNotEnumerated, current_gpu_device_observations_of,
-}
-import gunbc.fleet.gpu_power_cap_boot_state {
-  BootCapCommand, BootCommandLine, PowerCapBootUnit,
-  GunbcCapUnitAbsent, GunbcCapUnitPresent, GunbcCapUnitUnread,
-  srv1_power_cap_boot_units, srv1_gunbc_cap_unit_presence,
-  boot_unit_addresses, cap_application_claims_on, cap_boot_unit_for, device_uuid_of,
-  gunbc_cap_unit_is_installed, installed_unit_addresses_board, unit_lines_can_fail,
-  unit_lines_run_with_full_privileges, boot_unit_restores_unpriced_cap,
-  CapDropInOnUnit, CapUnitDigestMarkedOnly, CapUnitDigestRead, CapUnitOfItsOwn, EveryCardOnTheHost,
-  HandAppliedCapMechanism, HandAppliedScript, ReportedUnsaid, SmClockLocked, SmClockUnlocked,
-  ken_t10_hand_applied_gpu_cap, srv3_hand_applied_gpu_cap, srv4_hand_applied_gpu_cap,
-  cap_card_selector, cap_unit_digest_discharge_read, declared_path_host_hash_read,
-  hand_applied_cap_mechanisms, hand_applied_cap_mechanisms_on, host_wide_gpu_cap_watts,
-  cap_mechanisms_with_unread_lines, hand_applied_digest_read, ken_t10_power_cap_script_sha256,
-  ken_t10_script_transcription_is_the_host_file, srv4_cap_unit_render_is_the_host_file,
-  srv4_gpu_power_cap_unit_sha256, the_unread_lines_row_is_the_unreachable_digest,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_installed_unit_caps_the_workstation_card_by_uuid_and_not_the_max_q() -> Bool {
-  match cap_boot_unit_for(host: operator_host_srv1) {
-    Absent => false
-    Present { value: u } =>
-      srv1_power_cap_boot_units.length() == 1
-        && installed_unit_addresses_board(host: operator_host_srv1, board: gpu_board_01)
-        && !installed_unit_addresses_board(host: operator_host_srv1, board: gpu_board_04)
+  match gunbc.fleet.gpu_power_cap_boot_state.cap_boot_unit_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: u } =>
+      gunbc.fleet.gpu_power_cap_boot_state.srv1_power_cap_boot_units.length() == 1
+        && gunbc.fleet.gpu_power_cap_boot_state.installed_unit_addresses_board(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
+        && !gunbc.fleet.gpu_power_cap_boot_state.installed_unit_addresses_board(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_04)
         && u.cap_commands.length() == 1
         && match u.cap_commands.first() {
-          Absent => false
-          Present { value: c } => watt_count(w: c.target_watts) == 300
-            && string_contains(s: c.addressed_gpu_uuid as String, pattern: "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750")
-            && !string_contains(s: c.addressed_gpu_uuid as String, pattern: "GPU-7b58568e")
-            && string_contains(s: c.line.as_written as String, pattern: "-pl 300")
-            && string_contains(s: c.line.as_written as String, pattern: "GPU-96b749dc")
+          std.optional.Absent => false
+          std.optional.Present { value: c } => std.measure.watt_count(w: c.target_watts) == 300
+            && std.algebra.string_contains(s: c.addressed_gpu_uuid as String, pattern: "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750")
+            && !std.algebra.string_contains(s: c.addressed_gpu_uuid as String, pattern: "GPU-7b58568e")
+            && std.algebra.string_contains(s: c.line.as_written as String, pattern: "-pl 300")
+            && std.algebra.string_contains(s: c.line.as_written as String, pattern: "GPU-96b749dc")
             && !c.line.tolerates_failure
             && !c.line.runs_with_full_privileges
         }
-        && match device_uuid_of(host: operator_host_srv1, board: gpu_board_01) {
-          Absent => false
-          Present { value: uuid } => match boot_unit_addresses(unit: u, gpu_uuid: uuid) {
-            Absent => false
-            Present { value: c } => watt_count(w: c.target_watts) == 300
+        && match gunbc.fleet.gpu_power_cap_boot_state.device_uuid_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_01) {
+          std.optional.Absent => false
+          std.optional.Present { value: uuid } => match gunbc.fleet.gpu_power_cap_boot_state.boot_unit_addresses(unit: u, gpu_uuid: uuid) {
+            std.optional.Absent => false
+            std.optional.Present { value: c } => std.measure.watt_count(w: c.target_watts) == 300
           }
         }
-        && match device_uuid_of(host: operator_host_srv1, board: gpu_board_04) {
-          Absent => true
-          Present { value: uuid } => match boot_unit_addresses(unit: u, gpu_uuid: uuid) {
-            Absent => true
-            Present { value: _ } => false
+        && match gunbc.fleet.gpu_power_cap_boot_state.device_uuid_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_04) {
+          std.optional.Absent => true
+          std.optional.Present { value: uuid } => match gunbc.fleet.gpu_power_cap_boot_state.boot_unit_addresses(unit: u, gpu_uuid: uuid) {
+            std.optional.Absent => true
+            std.optional.Present { value: _ } => false
           }
         }
-        && match device_uuid_of(host: operator_host_srv1, board: gpu_board_05) {
-          Absent => true
-          Present { value: _ } => false
+        && match gunbc.fleet.gpu_power_cap_boot_state.device_uuid_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_05) {
+          std.optional.Absent => true
+          std.optional.Present { value: _ } => false
         }
   }
 }
 
-fn line(text: NonEmptyStr, tolerates: Bool, privileged: Bool) -> BootCommandLine {
-  BootCommandLine {
+fn line(text: std.types.NonEmptyStr, tolerates: Bool, privileged: Bool) -> gunbc.fleet.gpu_power_cap_boot_state.BootCommandLine {
+  gunbc.fleet.gpu_power_cap_boot_state.BootCommandLine {
     as_written: text,
     tolerates_failure: tolerates,
     runs_with_full_privileges: privileged,
   }
 }
 
-fn unit_with(pre: BootCommandLine, cap: BootCapCommand) -> PowerCapBootUnit {
-  PowerCapBootUnit {
-    host: operator_host_srv1,
-    unit_path: "/etc/systemd/system/a-fixture.service" as NonEmptyStr,
-    content_sha256: "0" as NonEmptyStr,
-    description: "fixture" as NonEmptyStr,
-    unit_type: "oneshot" as NonEmptyStr,
+fn unit_with(pre: gunbc.fleet.gpu_power_cap_boot_state.BootCommandLine, cap: gunbc.fleet.gpu_power_cap_boot_state.BootCapCommand) -> gunbc.fleet.gpu_power_cap_boot_state.PowerCapBootUnit {
+  gunbc.fleet.gpu_power_cap_boot_state.PowerCapBootUnit {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    unit_path: "/etc/systemd/system/a-fixture.service" as std.types.NonEmptyStr,
+    content_sha256: "0" as std.types.NonEmptyStr,
+    description: "fixture" as std.types.NonEmptyStr,
+    unit_type: "oneshot" as std.types.NonEmptyStr,
     wants: [],
     after: [],
     wanted_by: [],
@@ -93,308 +64,308 @@ fn unit_with(pre: BootCommandLine, cap: BootCapCommand) -> PowerCapBootUnit {
     persistence_requested: false,
     cap_commands: [cap],
     enabled: true,
-    active_state: "active (exited)" as NonEmptyStr,
-    since: "n/a" as NonEmptyStr,
-    read_on: "fixture" as NonEmptyStr,
+    active_state: "active (exited)" as std.types.NonEmptyStr,
+    since: "n/a" as std.types.NonEmptyStr,
+    read_on: "fixture" as std.types.NonEmptyStr,
   }
 }
 
 test fn the_installed_unit_can_fail_and_no_line_runs_privileged() -> Bool {
-  let installed = match cap_boot_unit_for(host: operator_host_srv1) {
-    Absent => false
-    Present { value: u } => unit_lines_can_fail(unit: u) && !unit_lines_run_with_full_privileges(unit: u)
+  let installed = match gunbc.fleet.gpu_power_cap_boot_state.cap_boot_unit_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: u } => gunbc.fleet.gpu_power_cap_boot_state.unit_lines_can_fail(unit: u) && !gunbc.fleet.gpu_power_cap_boot_state.unit_lines_run_with_full_privileges(unit: u)
       && u.pre_commands.length() == 2 && u.cap_commands.length() == 1
   }
   let tolerated = unit_with(
-    pre: line(text: "/usr/bin/nvidia-smi -pm 1" as NonEmptyStr, tolerates: true, privileged: false),
-    cap: BootCapCommand {
-      addressed_gpu_uuid: "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750" as NonEmptyStr,
-      target_watts: watt(count: 300),
-      line: line(text: "/usr/bin/nvidia-smi -i GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750 -pl 300" as NonEmptyStr,
+    pre: line(text: "/usr/bin/nvidia-smi -pm 1" as std.types.NonEmptyStr, tolerates: true, privileged: false),
+    cap: gunbc.fleet.gpu_power_cap_boot_state.BootCapCommand {
+      addressed_gpu_uuid: "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750" as std.types.NonEmptyStr,
+      target_watts: std.measure.watt(count: 300),
+      line: line(text: "/usr/bin/nvidia-smi -i GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750 -pl 300" as std.types.NonEmptyStr,
         tolerates: false, privileged: false),
     },
   )
   let privileged = unit_with(
-    pre: line(text: "/sbin/modprobe nvidia" as NonEmptyStr, tolerates: false, privileged: false),
-    cap: BootCapCommand {
-      addressed_gpu_uuid: "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750" as NonEmptyStr,
-      target_watts: watt(count: 300),
-      line: line(text: "/usr/bin/nvidia-smi -pl 300" as NonEmptyStr, tolerates: false, privileged: true),
+    pre: line(text: "/sbin/modprobe nvidia" as std.types.NonEmptyStr, tolerates: false, privileged: false),
+    cap: gunbc.fleet.gpu_power_cap_boot_state.BootCapCommand {
+      addressed_gpu_uuid: "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750" as std.types.NonEmptyStr,
+      target_watts: std.measure.watt(count: 300),
+      line: line(text: "/usr/bin/nvidia-smi -pl 300" as std.types.NonEmptyStr, tolerates: false, privileged: true),
     },
   )
-  installed && !unit_lines_can_fail(unit: tolerated) && unit_lines_run_with_full_privileges(unit: privileged)
+  installed && !gunbc.fleet.gpu_power_cap_boot_state.unit_lines_can_fail(unit: tolerated) && gunbc.fleet.gpu_power_cap_boot_state.unit_lines_run_with_full_privileges(unit: privileged)
 }
 
 test fn the_units_own_record_and_its_journals_claim_stay_apart() -> Bool {
-  let claims = cap_application_claims_on(host: operator_host_srv1)
-  let u = cap_boot_unit_for(host: operator_host_srv1)
+  let claims = gunbc.fleet.gpu_power_cap_boot_state.cap_application_claims_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let u = gunbc.fleet.gpu_power_cap_boot_state.cap_boot_unit_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
   claims.length() == 1
     && match claims.first() {
-      Absent => false
-      Present { value: c } => watt_count(w: c.to_watts) == 300 && watt_count(w: c.from_watts) == 600
-        && string_contains(s: c.said_by as String, pattern: "was set to 300.00 W from 600.00 W")
-        && string_contains(s: c.read_on as String, pattern: "journalctl")
+      std.optional.Absent => false
+      std.optional.Present { value: c } => std.measure.watt_count(w: c.to_watts) == 300 && std.measure.watt_count(w: c.from_watts) == 600
+        && std.algebra.string_contains(s: c.said_by as String, pattern: "was set to 300.00 W from 600.00 W")
+        && std.algebra.string_contains(s: c.read_on as String, pattern: "journalctl")
     }
     && match u {
-      Absent => false
-      Present { value: unit } => string_contains(s: unit.read_on as String, pattern: "sha256sum")
-        && !string_contains(s: unit.read_on as String, pattern: "journalctl")
-        && string_contains(s: unit.content_sha256 as String, pattern: "47337218")
+      std.optional.Absent => false
+      std.optional.Present { value: unit } => std.algebra.string_contains(s: unit.read_on as String, pattern: "sha256sum")
+        && !std.algebra.string_contains(s: unit.read_on as String, pattern: "journalctl")
+        && std.algebra.string_contains(s: unit.content_sha256 as String, pattern: "47337218")
     }
 }
 
 test fn gunbs_own_converge_backed_cap_unit_is_recorded_absent() -> Bool {
-  !gunbc_cap_unit_is_installed(p: srv1_gunbc_cap_unit_presence)
-    && match srv1_gunbc_cap_unit_presence {
-      GunbcCapUnitAbsent { observed_by: o, read_on: _ } => string_contains(s: o as String, pattern: "gunbc-srv1-gpu-power-cap.service")
-      GunbcCapUnitPresent { observed_by: _, read_on: _ } => false
-      GunbcCapUnitUnread { read_obligation: _ } => false
+  !gunbc.fleet.gpu_power_cap_boot_state.gunbc_cap_unit_is_installed(p: gunbc.fleet.gpu_power_cap_boot_state.srv1_gunbc_cap_unit_presence)
+    && match gunbc.fleet.gpu_power_cap_boot_state.srv1_gunbc_cap_unit_presence {
+      gunbc.fleet.gpu_power_cap_boot_state.GunbcCapUnitAbsent { observed_by: o, read_on: _ } => std.algebra.string_contains(s: o as String, pattern: "gunbc-srv1-gpu-power-cap.service")
+      gunbc.fleet.gpu_power_cap_boot_state.GunbcCapUnitPresent { observed_by: _, read_on: _ } => false
+      gunbc.fleet.gpu_power_cap_boot_state.GunbcCapUnitUnread { read_obligation: _ } => false
     }
-    && gunbc_cap_unit_is_installed(p: GunbcCapUnitPresent {
-      observed_by: "fixture" as NonEmptyStr, read_on: "fixture" as NonEmptyStr })
-    && !gunbc_cap_unit_is_installed(p: GunbcCapUnitUnread {
-      read_obligation: "fixture" as NonEmptyStr })
+    && gunbc.fleet.gpu_power_cap_boot_state.gunbc_cap_unit_is_installed(p: gunbc.fleet.gpu_power_cap_boot_state.GunbcCapUnitPresent {
+      observed_by: "fixture" as std.types.NonEmptyStr, read_on: "fixture" as std.types.NonEmptyStr })
+    && !gunbc.fleet.gpu_power_cap_boot_state.gunbc_cap_unit_is_installed(p: gunbc.fleet.gpu_power_cap_boot_state.GunbcCapUnitUnread {
+      read_obligation: "fixture" as std.types.NonEmptyStr })
 }
 
 test fn agreeing_numbers_do_not_become_an_act_this_module_didnt_record() -> Bool {
-  let max_q_reports_300 = match current_gpu_device_observations_of(board: gpu_board_04).first() {
-    Absent => false
-    Present { value: o } => match o {
-      GpuDeviceEnumerated { host: _, board: _, gpu_uuid: _, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: c, power_limit_default: d, power_limit_control: _, read_on: _ } =>
-        watt_count(w: c) == 300 && match d {
-          Present { value: dv } => watt_count(w: dv) == 300
-          Absent => false
+  let max_q_reports_300 = match gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: gunbc.fleet.fleet_asset_identity.gpu_board_04).first() {
+    std.optional.Absent => false
+    std.optional.Present { value: o } => match o {
+      gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: _, board: _, gpu_uuid: _, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: c, power_limit_default: d, power_limit_control: _, read_on: _ } =>
+        std.measure.watt_count(w: c) == 300 && match d {
+          std.optional.Present { value: dv } => std.measure.watt_count(w: dv) == 300
+          std.optional.Absent => false
         }
-      GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => false
+      gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => false
     }
   }
   max_q_reports_300
-    && !installed_unit_addresses_board(host: operator_host_srv1, board: gpu_board_04)
-    && installed_unit_addresses_board(host: operator_host_srv1, board: gpu_board_01)
+    && !gunbc.fleet.gpu_power_cap_boot_state.installed_unit_addresses_board(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_04)
+    && gunbc.fleet.gpu_power_cap_boot_state.installed_unit_addresses_board(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
 }
 
 test fn a_unit_that_pins_the_clock_refuses_its_own_line() -> Bool {
-  let clock_unit = PowerCapBootUnit {
-    host: operator_host_srv1,
-    unit_path: "/etc/systemd/system/gpu-cap-clock@fixture.service" as NonEmptyStr,
-    content_sha256: "fixture: authored for the witness; no host read" as NonEmptyStr,
-    description: "fixture unit that pins the SM clock beside the cap" as NonEmptyStr,
-    unit_type: "service" as NonEmptyStr,
+  let clock_unit = gunbc.fleet.gpu_power_cap_boot_state.PowerCapBootUnit {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    unit_path: "/etc/systemd/system/gpu-cap-clock@fixture.service" as std.types.NonEmptyStr,
+    content_sha256: "fixture: authored for the witness; no host read" as std.types.NonEmptyStr,
+    description: "fixture unit that pins the SM clock beside the cap" as std.types.NonEmptyStr,
+    unit_type: "service" as std.types.NonEmptyStr,
     wants: [],
     after: [],
     wanted_by: [],
     pre_commands: [],
     persistence_requested: true,
     cap_commands: [
-      BootCapCommand {
-        addressed_gpu_uuid: "GPU-fixture-clock-pinned" as NonEmptyStr,
-        target_watts: watt(count: 30),
-        line: BootCommandLine {
-          as_written: "/usr/bin/nvidia-smi -i GPU-fixture-clock-pinned -pl 30 -lgc 1500" as NonEmptyStr,
+      gunbc.fleet.gpu_power_cap_boot_state.BootCapCommand {
+        addressed_gpu_uuid: "GPU-fixture-clock-pinned" as std.types.NonEmptyStr,
+        target_watts: std.measure.watt(count: 30),
+        line: gunbc.fleet.gpu_power_cap_boot_state.BootCommandLine {
+          as_written: "/usr/bin/nvidia-smi -i GPU-fixture-clock-pinned -pl 30 -lgc 1500" as std.types.NonEmptyStr,
           tolerates_failure: false,
           runs_with_full_privileges: false,
         },
       },
     ],
     enabled: true,
-    active_state: "active (exited)" as NonEmptyStr,
-    since: "fixture" as NonEmptyStr,
-    read_on: "fixture: authored for the witness; no host read" as NonEmptyStr,
+    active_state: "active (exited)" as std.types.NonEmptyStr,
+    since: "fixture" as std.types.NonEmptyStr,
+    read_on: "fixture: authored for the witness; no host read" as std.types.NonEmptyStr,
   }
-  match boot_unit_restores_unpriced_cap(unit: clock_unit, candidates: [], ask: Absent) {
-    Present { value: why } =>
-      string_contains(s: why as String, pattern: "-lgc 1500")
-        && string_contains(s: why as String, pattern: "no typed ceiling")
-    Absent => false
-  } && match boot_unit_restores_unpriced_cap(unit: clock_unit, candidates: [], ask: Absent) {
-    Present { value: why } => !string_contains(s: why as String, pattern: "decode")
-    Absent => false
-  }
-}
-
-fn nothing_transcribed_on(h: HostIdentity) -> Bool {
-  match cap_boot_unit_for(host: h) {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.fleet.gpu_power_cap_boot_state.boot_unit_restores_unpriced_cap(unit: clock_unit, candidates: [], ask: std.optional.Absent) {
+    std.optional.Present { value: why } =>
+      std.algebra.string_contains(s: why as String, pattern: "-lgc 1500")
+        && std.algebra.string_contains(s: why as String, pattern: "no typed ceiling")
+    std.optional.Absent => false
+  } && match gunbc.fleet.gpu_power_cap_boot_state.boot_unit_restores_unpriced_cap(unit: clock_unit, candidates: [], ask: std.optional.Absent) {
+    std.optional.Present { value: why } => !std.algebra.string_contains(s: why as String, pattern: "decode")
+    std.optional.Absent => false
   }
 }
 
-fn host_caps_every_card_at(host: HostIdentity, watts: Watt) -> Bool {
-  match host_wide_gpu_cap_watts(host: host) {
-    Absent => false
-    Present { value: w } => watt_count(w: w) == watt_count(w: watts)
+fn nothing_transcribed_on(h: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.fleet.gpu_power_cap_boot_state.cap_boot_unit_for(host: h) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
-fn no_host_wide_cap_read(host: HostIdentity) -> Bool {
-  match host_wide_gpu_cap_watts(host: host) {
-    Absent => true
-    Present { value: _ } => false
+fn host_caps_every_card_at(host: product.host_identity.HostIdentity, watts: Watt) -> Bool {
+  match gunbc.fleet.gpu_power_cap_boot_state.host_wide_gpu_cap_watts(host: host) {
+    std.optional.Absent => false
+    std.optional.Present { value: w } => std.measure.watt_count(w: w) == std.measure.watt_count(w: watts)
+  }
+}
+
+fn no_host_wide_cap_read(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.fleet.gpu_power_cap_boot_state.host_wide_gpu_cap_watts(host: host) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn the_hand_applied_caps_reach_every_card_at_the_minimum_the_cards_report() -> Bool {
-  let srv4_pair_minimum_is_30 = [gpu_board_05, gpu_board_06].all(b =>
-    match current_gpu_device_observations_of(board: b).first() {
-      Absent => false
-      Present { value: o } => match o {
-        GpuDeviceEnumerated {
+  let srv4_pair_minimum_is_30 = [gunbc.fleet.fleet_asset_identity.gpu_board_05, gunbc.fleet.fleet_asset_identity.gpu_board_06].all(b =>
+    match gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: b).first() {
+      std.optional.Absent => false
+      std.optional.Present { value: o } => match o {
+        gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated {
           host: _, board: _, gpu_uuid: _, pci_address: _, power_limit_minimum: minimum, power_limit_maximum: _,
           power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _,
-        } => watt_count(w: minimum) == 30
-        GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => false
+        } => std.measure.watt_count(w: minimum) == 30
+        gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => false
       }
     })
-  let ken_rule = match hand_applied_cap_mechanisms_on(host: operator_host_e2d4b7).first() {
-    Absent => false
-    Present { value: m } =>
-      watt_count(w: m.target_watts) == 100
-        && optional_is_absent(opt: cap_card_selector(m: m))
+  let ken_rule = match gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms_on(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7).first() {
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      std.measure.watt_count(w: m.target_watts) == 100
+        && std.optional.optional_is_absent(opt: gunbc.fleet.gpu_power_cap_boot_state.cap_card_selector(m: m))
         && m.persists_across_boot
         && match m.placement {
-          CapUnitOfItsOwn { unit_path } =>
+          gunbc.fleet.gpu_power_cap_boot_state.CapUnitOfItsOwn { unit_path } =>
             (unit_path as String) == "/etc/systemd/system/t10-power-cap.service"
-          CapDropInOnUnit { drop_in_path: _, modifies_unit: _, runs_before_the_units_own_start: _ } => false
+          gunbc.fleet.gpu_power_cap_boot_state.CapDropInOnUnit { drop_in_path: _, modifies_unit: _, runs_before_the_units_own_start: _ } => false
         }
         && match m.runs_script {
-          Absent => false
-          Present { value: s } =>
+          std.optional.Absent => false
+          std.optional.Present { value: s } =>
             (s.path as String) == "/usr/local/sbin/t10-power-cap.sh"
               && match s.content_digest {
-                CapUnitDigestRead { sha256 } =>
+                gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestRead { sha256 } =>
                   (sha256 as String) == "a3ce006ba5f283b47c99a0419ed14d9725dc14befb6d62984cc16d6fcf825a0a"
-                CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
+                gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
               }
         }
         && match m.sm_clock {
-          SmClockLocked { low, high, chosen_from: _, decided_on: _ } =>
-            hertz_count(h: low) == 300000000 && hertz_count(h: high) == 1000000000
-          SmClockUnlocked { why: _ } => false
+          gunbc.fleet.gpu_power_cap_boot_state.SmClockLocked { low, high, chosen_from: _, decided_on: _ } =>
+            std.measure.hertz_count(h: low) == 300000000 && std.measure.hertz_count(h: high) == 1000000000
+          gunbc.fleet.gpu_power_cap_boot_state.SmClockUnlocked { why: _ } => false
         }
   }
-  match hand_applied_cap_mechanisms_on(host: operator_host_srv4).first() {
-    Absent => false
-    Present { value: m } =>
-      watt_count(w: m.target_watts) == 30
-        && optional_is_absent(opt: cap_card_selector(m: m))
+  match gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv4).first() {
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      std.measure.watt_count(w: m.target_watts) == 30
+        && std.optional.optional_is_absent(opt: gunbc.fleet.gpu_power_cap_boot_state.cap_card_selector(m: m))
         && m.persists_across_boot
         && srv4_pair_minimum_is_30
         && match m.placement {
-          CapUnitOfItsOwn { unit_path } =>
+          gunbc.fleet.gpu_power_cap_boot_state.CapUnitOfItsOwn { unit_path } =>
             (unit_path as String) == "/etc/systemd/system/gpu-power-cap.service"
-          CapDropInOnUnit { drop_in_path: _, modifies_unit: _, runs_before_the_units_own_start: _ } => false
+          gunbc.fleet.gpu_power_cap_boot_state.CapDropInOnUnit { drop_in_path: _, modifies_unit: _, runs_before_the_units_own_start: _ } => false
         }
         && match m.sm_clock {
-          SmClockLocked { low, high, chosen_from: _, decided_on: _ } =>
-            hertz_count(h: low) == 210000000 && hertz_count(h: high) == 1500000000
-          SmClockUnlocked { why: _ } => false
+          gunbc.fleet.gpu_power_cap_boot_state.SmClockLocked { low, high, chosen_from: _, decided_on: _ } =>
+            std.measure.hertz_count(h: low) == 210000000 && std.measure.hertz_count(h: high) == 1500000000
+          gunbc.fleet.gpu_power_cap_boot_state.SmClockUnlocked { why: _ } => false
         }
         && ken_rule
   }
 }
 
 test fn srv3_cap_is_a_drop_in_on_the_serving_engine_running_before_its_start() -> Bool {
-  match hand_applied_cap_mechanisms_on(host: operator_host_srv3).first() {
-    Absent => false
-    Present { value: m } =>
-      watt_count(w: m.target_watts) == 40
+  match gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv3).first() {
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      std.measure.watt_count(w: m.target_watts) == 40
         && (m.cap_marking as String) == "-pl 40"
-        && optional_is_absent(opt: cap_card_selector(m: m))
+        && std.optional.optional_is_absent(opt: gunbc.fleet.gpu_power_cap_boot_state.cap_card_selector(m: m))
         && m.persists_across_boot
         && !m.lines_read
         && match m.sm_clock {
-          SmClockUnlocked { why } => string_contains(s: why as String, pattern: "clock lock")
-          SmClockLocked { low: _, high: _, chosen_from: _, decided_on: _ } => false
+          gunbc.fleet.gpu_power_cap_boot_state.SmClockUnlocked { why } => std.algebra.string_contains(s: why as String, pattern: "clock lock")
+          gunbc.fleet.gpu_power_cap_boot_state.SmClockLocked { low: _, high: _, chosen_from: _, decided_on: _ } => false
         }
         && match m.content_digest {
-          CapUnitDigestRead { sha256 } =>
+          gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestRead { sha256 } =>
             (sha256 as String) == "253ba1cb38070757ea89b64e8fe8d3c07939f617057ee5ea2b313254cb187636"
-          CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
+          gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
         }
         && match m.placement {
-          CapDropInOnUnit { drop_in_path, modifies_unit, runs_before_the_units_own_start } =>
+          gunbc.fleet.gpu_power_cap_boot_state.CapDropInOnUnit { drop_in_path, modifies_unit, runs_before_the_units_own_start } =>
             (drop_in_path as String) == "/etc/systemd/system/strata-pool.service.d/power-cap.conf"
               && (modifies_unit as String) == "strata-pool.service"
               && runs_before_the_units_own_start
-          CapUnitOfItsOwn { unit_path: _ } => false
+          gunbc.fleet.gpu_power_cap_boot_state.CapUnitOfItsOwn { unit_path: _ } => false
         }
   }
 }
 
 test fn a_reported_mechanism_never_answers_the_question_a_transcription_answers() -> Bool {
-  hand_applied_cap_mechanisms.length() == 3
-    && nothing_transcribed_on(operator_host_srv3)
-    && nothing_transcribed_on(operator_host_srv4)
-    && nothing_transcribed_on(operator_host_e2d4b7)
-    && nothing_transcribed_on(operator_host_6ce85c)
-    && host_caps_every_card_at(host: operator_host_srv3, watts: watt(count: 40))
-    && host_caps_every_card_at(host: operator_host_srv4, watts: watt(count: 30))
-    && host_caps_every_card_at(host: operator_host_e2d4b7, watts: watt(count: 100))
-    && no_host_wide_cap_read(operator_host_srv1)
-    && no_host_wide_cap_read(operator_host_6ce85c)
+  gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms.length() == 3
+    && nothing_transcribed_on(gunbc.fleet.fleet_host_identity.operator_host_srv3)
+    && nothing_transcribed_on(gunbc.fleet.fleet_host_identity.operator_host_srv4)
+    && nothing_transcribed_on(gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+    && nothing_transcribed_on(gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
+    && host_caps_every_card_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, watts: std.measure.watt(count: 40))
+    && host_caps_every_card_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, watts: std.measure.watt(count: 30))
+    && host_caps_every_card_at(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, watts: std.measure.watt(count: 100))
+    && no_host_wide_cap_read(gunbc.fleet.fleet_host_identity.operator_host_srv1)
+    && no_host_wide_cap_read(gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
 }
 
 test fn every_hand_applied_digest_is_a_whole_value_the_folds_stand_behind() -> Bool {
-  hand_applied_cap_mechanisms.length() == 3
-    && hand_applied_cap_mechanisms.all(m =>
-      optional_is_absent(opt: cap_unit_digest_discharge_read(d: m.content_digest))
+  gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms.length() == 3
+    && gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms.all(m =>
+      std.optional.optional_is_absent(opt: gunbc.fleet.gpu_power_cap_boot_state.cap_unit_digest_discharge_read(d: m.content_digest))
         && match m.content_digest {
-          CapUnitDigestRead { sha256: _ } => true
-          CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
+          gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestRead { sha256: _ } => true
+          gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
         })
-    && match srv4_hand_applied_gpu_cap.content_digest {
-      CapUnitDigestRead { sha256 } =>
+    && match gunbc.fleet.gpu_power_cap_boot_state.srv4_hand_applied_gpu_cap.content_digest {
+      gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestRead { sha256 } =>
         (sha256 as String) == "2c8966d65ee15a83d13c25d1c6898321e53b98db4443c6a5c985379950b23e2a"
-      CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
+      gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
     }
-    && match srv3_hand_applied_gpu_cap.content_digest {
-      CapUnitDigestRead { sha256 } =>
+    && match gunbc.fleet.gpu_power_cap_boot_state.srv3_hand_applied_gpu_cap.content_digest {
+      gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestRead { sha256 } =>
         (sha256 as String) == "253ba1cb38070757ea89b64e8fe8d3c07939f617057ee5ea2b313254cb187636"
-      CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
+      gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
     }
-    && match ken_t10_hand_applied_gpu_cap.content_digest {
-      CapUnitDigestRead { sha256 } =>
+    && match gunbc.fleet.gpu_power_cap_boot_state.ken_t10_hand_applied_gpu_cap.content_digest {
+      gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestRead { sha256 } =>
         (sha256 as String) == "a3ce006ba5f283b47c99a0419ed14d9725dc14befb6d62984cc16d6fcf825a0a"
-      CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
+      gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
     }
-    && srv4_cap_unit_render_is_the_host_file()
-    && ken_t10_script_transcription_is_the_host_file()
+    && gunbc.fleet.gpu_power_cap_boot_state.srv4_cap_unit_render_is_the_host_file()
+    && gunbc.fleet.gpu_power_cap_boot_state.ken_t10_script_transcription_is_the_host_file()
 }
 
 test fn the_srv4_cap_unit_is_one_file_with_one_producer() -> Bool {
-  srv4_cap_unit_render_is_the_host_file()
-    && (srv4_gpu_power_cap_unit_sha256() as String)
+  gunbc.fleet.gpu_power_cap_boot_state.srv4_cap_unit_render_is_the_host_file()
+    && (gunbc.fleet.gpu_power_cap_boot_state.srv4_gpu_power_cap_unit_sha256() as String)
       == "2c8966d65ee15a83d13c25d1c6898321e53b98db4443c6a5c985379950b23e2a"
 }
 
 test fn the_ken_cap_script_transcription_is_the_host_file() -> Bool {
-  ken_t10_script_transcription_is_the_host_file()
-    && (ken_t10_power_cap_script_sha256() as String)
+  gunbc.fleet.gpu_power_cap_boot_state.ken_t10_script_transcription_is_the_host_file()
+    && (gunbc.fleet.gpu_power_cap_boot_state.ken_t10_power_cap_script_sha256() as String)
       == "a3ce006ba5f283b47c99a0419ed14d9725dc14befb6d62984cc16d6fcf825a0a"
 }
 
 test fn the_unread_bytes_are_named_not_absorbed() -> Bool {
-  the_unread_lines_row_is_the_unreachable_digest()
-    && cap_mechanisms_with_unread_lines().length() == 1
-    && match cap_mechanisms_with_unread_lines().first() {
-      Absent => false
-      Present { value: row } => match hand_applied_digest_read(m: row) {
-        Absent => false
-        Present { value: sha } =>
+  gunbc.fleet.gpu_power_cap_boot_state.the_unread_lines_row_is_the_unreachable_digest()
+    && gunbc.fleet.gpu_power_cap_boot_state.cap_mechanisms_with_unread_lines().length() == 1
+    && match gunbc.fleet.gpu_power_cap_boot_state.cap_mechanisms_with_unread_lines().first() {
+      std.optional.Absent => false
+      std.optional.Present { value: row } => match gunbc.fleet.gpu_power_cap_boot_state.hand_applied_digest_read(m: row) {
+        std.optional.Absent => false
+        std.optional.Present { value: sha } =>
           (sha as String) == "253ba1cb38070757ea89b64e8fe8d3c07939f617057ee5ea2b313254cb187636"
       }
     }
 }
 
 test fn a_whole_digest_carries_no_open_read_and_a_marking_carries_one() -> Bool {
-  let whole_digest_read = CapUnitDigestRead {
-    sha256: "0000000000000000000000000000000000000000000000000000000000000000" as NonEmptyStr,
+  let whole_digest_read = gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestRead {
+    sha256: "0000000000000000000000000000000000000000000000000000000000000000" as std.types.NonEmptyStr,
   }
-  let digest_still_marked = CapUnitDigestMarkedOnly {
-    head: "921f0a92" as NonEmptyStr,
-    tail: "e892" as NonEmptyStr,
-    what_would_discharge_it: declared_path_host_hash_read,
+  let digest_still_marked = gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestMarkedOnly {
+    head: "921f0a92" as std.types.NonEmptyStr,
+    tail: "e892" as std.types.NonEmptyStr,
+    what_would_discharge_it: gunbc.fleet.gpu_power_cap_boot_state.declared_path_host_hash_read,
   }
-  optional_is_absent(opt: cap_unit_digest_discharge_read(d: whole_digest_read))
-    && !optional_is_absent(opt: cap_unit_digest_discharge_read(d: digest_still_marked))
+  std.optional.optional_is_absent(opt: gunbc.fleet.gpu_power_cap_boot_state.cap_unit_digest_discharge_read(d: whole_digest_read))
+    && !std.optional.optional_is_absent(opt: gunbc.fleet.gpu_power_cap_boot_state.cap_unit_digest_discharge_read(d: digest_still_marked))
 }

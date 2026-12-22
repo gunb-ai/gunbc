@@ -1,24 +1,10 @@
 module std.native_test_realization
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { contains, length }
-import std.content_hash { ContentHash, content_hash_equal, serialize_content_hash }
-import std.cache_identity { native_test_verdict_artifact_kind }
-import std.judgment_contract { DeclaredInput, DemandIdentity, identity_digest_component, identity_text_component, length_prefixed_encode }
-import std.decl_ref { decl_ref }
-import std.materialization_provider {
-  EvaluationIdentity,
-  EvaluationResultBinding,
-  EvaluationResultBindingOutcome,
-  ResultContentIdentity,
-  evaluation_identity_canonical,
-  evaluation_result_binding_outcome
-}
 
 type RustNativeRealization {
-  generator: ContentHash
-  target_model: ContentHash
-  toolchain: ContentHash
+  generator: std.content_hash.ContentHash
+  target_model: std.content_hash.ContentHash
+  toolchain: std.content_hash.ContentHash
 }
 
 type NativeHandlerUnavailableCause =
@@ -42,23 +28,23 @@ fn admit_native_test_handler(handler: NativeTestRealizationHandler) -> NativeHan
 }
 
 type NativeTestEvaluationSubject {
-  test: NonEmptyStr
-  context: ContentHash
-  reached_declarations: ContentHash
-  read_set: ContentHash
-  semantics_version: ContentHash
+  test: std.types.NonEmptyStr
+  context: std.content_hash.ContentHash
+  reached_declarations: std.content_hash.ContentHash
+  read_set: std.content_hash.ContentHash
+  semantics_version: std.content_hash.ContentHash
 }
 
-fn native_test_evaluation_identity(subject: NativeTestEvaluationSubject) -> EvaluationIdentity {
-  EvaluationIdentity {
-    demand: DemandIdentity {
-      kind: native_test_verdict_artifact_kind,
-      subject: identity_text_component(content: subject.test),
+fn native_test_evaluation_identity(subject: NativeTestEvaluationSubject) -> std.materialization_provider.EvaluationIdentity {
+  std.materialization_provider.EvaluationIdentity {
+    demand: std.judgment_contract.DemandIdentity {
+      kind: std.cache_identity.native_test_verdict_artifact_kind,
+      subject: std.judgment_contract.identity_text_component(content: subject.test),
       declared_inputs: [
-        DeclaredInput { ref: "native_test.context", component: identity_digest_component(hash: subject.context) },
-        DeclaredInput { ref: "native_test.reached_declarations", component: identity_digest_component(hash: subject.reached_declarations) },
-        DeclaredInput { ref: "native_test.read_set", component: identity_digest_component(hash: subject.read_set) },
-        DeclaredInput { ref: "native_test.semantics_version", component: identity_digest_component(hash: subject.semantics_version) }
+        std.judgment_contract.DeclaredInput { ref: "native_test.context", component: std.judgment_contract.identity_digest_component(hash: subject.context) },
+        std.judgment_contract.DeclaredInput { ref: "native_test.reached_declarations", component: std.judgment_contract.identity_digest_component(hash: subject.reached_declarations) },
+        std.judgment_contract.DeclaredInput { ref: "native_test.read_set", component: std.judgment_contract.identity_digest_component(hash: subject.read_set) },
+        std.judgment_contract.DeclaredInput { ref: "native_test.semantics_version", component: std.judgment_contract.identity_digest_component(hash: subject.semantics_version) }
       ]
     }
   }
@@ -66,9 +52,9 @@ fn native_test_evaluation_identity(subject: NativeTestEvaluationSubject) -> Eval
 
 type RealizationProductIdentity sole_constructor {
   realization: RustNativeRealization
-  partition: ContentHash
-  build_configuration: ContentHash
-  packaged_declarations: List<ContentHash>
+  partition: std.content_hash.ContentHash
+  build_configuration: std.content_hash.ContentHash
+  packaged_declarations: std.types.List<std.content_hash.ContentHash>
 }
 
 type RealizationProductFormation
@@ -77,9 +63,9 @@ type RealizationProductFormation
 
 fn form_realization_product(
   handler: NativeTestRealizationHandler,
-  partition: ContentHash,
-  build_configuration: ContentHash,
-  packaged_declarations: List<ContentHash>
+  partition: std.content_hash.ContentHash,
+  build_configuration: std.content_hash.ContentHash,
+  packaged_declarations: std.types.List<std.content_hash.ContentHash>
 ) -> RealizationProductFormation {
   match admit_native_test_handler(handler: handler) {
     NativeHandlerAdmitted { realization: r } =>
@@ -88,31 +74,31 @@ fn form_realization_product(
           realization: r,
           partition: partition,
           build_configuration: build_configuration,
-          packaged_declarations: packaged_declarations |> sort_by(d => serialize_content_hash(hash: d) as String)
+          packaged_declarations: packaged_declarations |> sort_by(d => std.content_hash.serialize_content_hash(hash: d) as String)
         }
       }
     NativeHandlerRefused { handler: _, cause: c } => RealizationProductRefused { cause: c }
   }
 }
 
-fn realization_product_identity_canonical(product: RealizationProductIdentity) -> NonEmptyStr {
+fn realization_product_identity_canonical(product: RealizationProductIdentity) -> std.types.NonEmptyStr {
   join([
-    length_prefixed_encode(s: "realization_product"),
-    length_prefixed_encode(s: serialize_content_hash(hash: product.realization.generator) as String),
-    length_prefixed_encode(s: serialize_content_hash(hash: product.realization.target_model) as String),
-    length_prefixed_encode(s: serialize_content_hash(hash: product.realization.toolchain) as String),
-    length_prefixed_encode(s: serialize_content_hash(hash: product.partition) as String),
-    length_prefixed_encode(s: serialize_content_hash(hash: product.build_configuration) as String),
-    join(product.packaged_declarations |> map(d => length_prefixed_encode(s: serialize_content_hash(hash: d) as String)), "")
-  ], "") as NonEmptyStr
+    std.judgment_contract.length_prefixed_encode(s: "realization_product"),
+    std.judgment_contract.length_prefixed_encode(s: std.content_hash.serialize_content_hash(hash: product.realization.generator) as String),
+    std.judgment_contract.length_prefixed_encode(s: std.content_hash.serialize_content_hash(hash: product.realization.target_model) as String),
+    std.judgment_contract.length_prefixed_encode(s: std.content_hash.serialize_content_hash(hash: product.realization.toolchain) as String),
+    std.judgment_contract.length_prefixed_encode(s: std.content_hash.serialize_content_hash(hash: product.partition) as String),
+    std.judgment_contract.length_prefixed_encode(s: std.content_hash.serialize_content_hash(hash: product.build_configuration) as String),
+    join(product.packaged_declarations |> map(d => std.judgment_contract.length_prefixed_encode(s: std.content_hash.serialize_content_hash(hash: d) as String)), "")
+  ], "") as std.types.NonEmptyStr
 }
 
 type CompositionIndependenceEvidence sole_constructor {
   realization: RustNativeRealization
-  partition: ContentHash
-  build_configuration: ContentHash
-  population: List<ContentHash>
-  adversarial_controls: List<NonEmptyStr>
+  partition: std.content_hash.ContentHash
+  build_configuration: std.content_hash.ContentHash
+  population: std.types.List<std.content_hash.ContentHash>
+  adversarial_controls: std.types.List<std.types.NonEmptyStr>
 }
 
 type CompositionEvidenceRefusal =
@@ -125,16 +111,16 @@ type CompositionEvidenceAdmission
 
 fn admit_composition_independence_evidence(
   realization: RustNativeRealization,
-  partition: ContentHash,
-  build_configuration: ContentHash,
-  population: List<ContentHash>,
-  adversarial_controls: List<NonEmptyStr>
+  partition: std.content_hash.ContentHash,
+  build_configuration: std.content_hash.ContentHash,
+  population: std.types.List<std.content_hash.ContentHash>,
+  adversarial_controls: std.types.List<std.types.NonEmptyStr>
 ) -> CompositionEvidenceAdmission admit_callers: [
-  decl_ref(module_path: "test.claim.native_test_realization_witness", decl_name: "ntr_evidence")
+  std.decl_ref.decl_ref(module_path: "test.claim.native_test_realization_witness", decl_name: "ntr_evidence")
 ] {
-  if length(xs: adversarial_controls) == 0 {
+  if std.algebra.length(xs: adversarial_controls) == 0 {
     CompositionEvidenceRefused { cause: NoAdversarialControls }
-  } else if length(xs: population) == 0 {
+  } else if std.algebra.length(xs: population) == 0 {
     CompositionEvidenceRefused { cause: EmptyDeclarationPopulation }
   } else {
     CompositionEvidenceAdmitted {
@@ -154,20 +140,20 @@ type CompositionStanding
   | CompositionIndependenceAdmitted { evidence: CompositionIndependenceEvidence }
 
 fn composition_evidence_covers(evidence: CompositionIndependenceEvidence, product: RealizationProductIdentity) -> Bool {
-  content_hash_equal(left: evidence.realization.generator, right: product.realization.generator)
-    && content_hash_equal(left: evidence.realization.target_model, right: product.realization.target_model)
-    && content_hash_equal(left: evidence.realization.toolchain, right: product.realization.toolchain)
-    && content_hash_equal(left: evidence.partition, right: product.partition)
-    && content_hash_equal(left: evidence.build_configuration, right: product.build_configuration)
-    && (product.packaged_declarations |> all(d => contains(xs: evidence.population, item: d, eq: content_hash_equal)))
+  std.content_hash.content_hash_equal(left: evidence.realization.generator, right: product.realization.generator)
+    && std.content_hash.content_hash_equal(left: evidence.realization.target_model, right: product.realization.target_model)
+    && std.content_hash.content_hash_equal(left: evidence.realization.toolchain, right: product.realization.toolchain)
+    && std.content_hash.content_hash_equal(left: evidence.partition, right: product.partition)
+    && std.content_hash.content_hash_equal(left: evidence.build_configuration, right: product.build_configuration)
+    && (product.packaged_declarations |> all(d => std.algebra.contains(xs: evidence.population, item: d, eq: std.content_hash.content_hash_equal)))
 }
 
 type VerdictLookupKey
-  = SemanticVerdictKey { evaluation: EvaluationIdentity }
-  | ProductScopedVerdictKey { evaluation: EvaluationIdentity, product: RealizationProductIdentity }
+  = SemanticVerdictKey { evaluation: std.materialization_provider.EvaluationIdentity }
+  | ProductScopedVerdictKey { evaluation: std.materialization_provider.EvaluationIdentity, product: RealizationProductIdentity }
 
 fn verdict_lookup_key(
-  evaluation: EvaluationIdentity,
+  evaluation: std.materialization_provider.EvaluationIdentity,
   product: RealizationProductIdentity,
   standing: CompositionStanding
 ) -> VerdictLookupKey {
@@ -183,37 +169,37 @@ fn verdict_lookup_key(
   }
 }
 
-fn verdict_lookup_key_canonical(key: VerdictLookupKey) -> NonEmptyStr {
+fn verdict_lookup_key_canonical(key: VerdictLookupKey) -> std.types.NonEmptyStr {
   match key {
     SemanticVerdictKey { evaluation: e } =>
-      join([length_prefixed_encode(s: "semantic"), evaluation_identity_canonical(evaluation: e) as String], "") as NonEmptyStr
+      join([std.judgment_contract.length_prefixed_encode(s: "semantic"), std.materialization_provider.evaluation_identity_canonical(evaluation: e) as String], "") as std.types.NonEmptyStr
     ProductScopedVerdictKey { evaluation: e, product: p } =>
       join([
-        length_prefixed_encode(s: "product_scoped"),
-        evaluation_identity_canonical(evaluation: e) as String,
+        std.judgment_contract.length_prefixed_encode(s: "product_scoped"),
+        std.materialization_provider.evaluation_identity_canonical(evaluation: e) as String,
         realization_product_identity_canonical(product: p) as String
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
   }
 }
 
 type NativeTestVerdictReceipt {
-  evaluation: EvaluationIdentity
+  evaluation: std.materialization_provider.EvaluationIdentity
   product: RealizationProductIdentity
-  result: ResultContentIdentity
+  result: std.materialization_provider.ResultContentIdentity
 }
 
-fn native_test_verdict_receipt_binding(receipt: NativeTestVerdictReceipt) -> EvaluationResultBinding {
-  EvaluationResultBinding { evaluation_identity: receipt.evaluation, result_content_identity: receipt.result }
+fn native_test_verdict_receipt_binding(receipt: NativeTestVerdictReceipt) -> std.materialization_provider.EvaluationResultBinding {
+  std.materialization_provider.EvaluationResultBinding { evaluation_identity: receipt.evaluation, result_content_identity: receipt.result }
 }
 
 type NativeTestVerdictReceiptJoin
-  = ReceiptsJudged { outcome: EvaluationResultBindingOutcome }
+  = ReceiptsJudged { outcome: std.materialization_provider.EvaluationResultBindingOutcome }
   | ReceiptsJudgeDifferentEvaluations
 
 fn join_native_test_verdict_receipts(first: NativeTestVerdictReceipt, second: NativeTestVerdictReceipt) -> NativeTestVerdictReceiptJoin {
-  if (evaluation_identity_canonical(evaluation: first.evaluation) as String) == (evaluation_identity_canonical(evaluation: second.evaluation) as String) {
+  if (std.materialization_provider.evaluation_identity_canonical(evaluation: first.evaluation) as String) == (std.materialization_provider.evaluation_identity_canonical(evaluation: second.evaluation) as String) {
     ReceiptsJudged {
-      outcome: evaluation_result_binding_outcome(binding: native_test_verdict_receipt_binding(receipt: first), observed: second.result)
+      outcome: std.materialization_provider.evaluation_result_binding_outcome(binding: native_test_verdict_receipt_binding(receipt: first), observed: second.result)
     }
   } else {
     ReceiptsJudgeDifferentEvaluations
@@ -221,24 +207,24 @@ fn join_native_test_verdict_receipts(first: NativeTestVerdictReceipt, second: Na
 }
 
 type PerTestEvaluationResultBinding {
-  test: NonEmptyStr
-  binding: EvaluationResultBinding
+  test: std.types.NonEmptyStr
+  binding: std.materialization_provider.EvaluationResultBinding
 }
 
 type NativeModuleVerdictManifest {
-  module: ContentHash
-  bindings: List<PerTestEvaluationResultBinding>
-  preparation_diagnostics: ContentHash
+  module: std.content_hash.ContentHash
+  bindings: std.types.List<PerTestEvaluationResultBinding>
+  preparation_diagnostics: std.content_hash.ContentHash
 }
 
 type PerTestEmittedFnBinding {
-  test: NonEmptyStr
-  emitted_fn: NonEmptyStr
+  test: std.types.NonEmptyStr
+  emitted_fn: std.types.NonEmptyStr
 }
 
 type NativeModuleEmittedFnManifest sole_constructor {
-  module: ContentHash
-  rows: List<PerTestEmittedFnBinding>
+  module: std.content_hash.ContentHash
+  rows: std.types.List<PerTestEmittedFnBinding>
 }
 
 type EmittedFnManifestRefusal =
@@ -252,32 +238,32 @@ type EmittedFnManifestAdmission
   = EmittedFnManifestAdmitted { manifest: NativeModuleEmittedFnManifest }
   | EmittedFnManifestRefused { cause: EmittedFnManifestRefusal }
 
-fn emitted_fn_rows_are_not_empty(rows: List<PerTestEmittedFnBinding>) -> Bool {
-  length(xs: rows) > 0
+fn emitted_fn_rows_are_not_empty(rows: std.types.List<PerTestEmittedFnBinding>) -> Bool {
+  std.algebra.length(xs: rows) > 0
 }
 
-fn emitted_fn_rows_have_tests(rows: List<PerTestEmittedFnBinding>) -> Bool {
+fn emitted_fn_rows_have_tests(rows: std.types.List<PerTestEmittedFnBinding>) -> Bool {
   rows |> all(r => (r.test as String) != "")
 }
 
-fn emitted_fn_rows_have_fns(rows: List<PerTestEmittedFnBinding>) -> Bool {
+fn emitted_fn_rows_have_fns(rows: std.types.List<PerTestEmittedFnBinding>) -> Bool {
   rows |> all(r => (r.emitted_fn as String) != "")
 }
 
-fn emitted_fn_rows_bind_each_test_once(rows: List<PerTestEmittedFnBinding>) -> Bool {
-  rows |> all(r => length(xs: filter(xs: rows, predicate: fn(s) { (s.test as String) == (r.test as String) })) == 1)
+fn emitted_fn_rows_bind_each_test_once(rows: std.types.List<PerTestEmittedFnBinding>) -> Bool {
+  rows |> all(r => std.algebra.length(xs: filter(xs: rows, predicate: fn(s) { (s.test as String) == (r.test as String) })) == 1)
 }
 
-fn emitted_fn_rows_name_each_fn_once(rows: List<PerTestEmittedFnBinding>) -> Bool {
-  rows |> all(r => length(xs: filter(xs: rows, predicate: fn(s) { (s.emitted_fn as String) == (r.emitted_fn as String) })) == 1)
+fn emitted_fn_rows_name_each_fn_once(rows: std.types.List<PerTestEmittedFnBinding>) -> Bool {
+  rows |> all(r => std.algebra.length(xs: filter(xs: rows, predicate: fn(s) { (s.emitted_fn as String) == (r.emitted_fn as String) })) == 1)
 }
 
 fn mint_native_module_emitted_fn_manifest(
-  module: ContentHash,
-  rows: List<PerTestEmittedFnBinding>
+  module: std.content_hash.ContentHash,
+  rows: std.types.List<PerTestEmittedFnBinding>
 ) -> EmittedFnManifestAdmission admit_callers: [
-  decl_ref(module_path: "test.claim.native_test_realization_witness", decl_name: "ntr_emitted_fn_manifest"),
-  decl_ref(module_path: "v2.compiler.self_host.native_test_verdict_realization", decl_name: "realization_roster")
+  std.decl_ref.decl_ref(module_path: "test.claim.native_test_realization_witness", decl_name: "ntr_emitted_fn_manifest"),
+  std.decl_ref.decl_ref(module_path: "v2.compiler.self_host.native_test_verdict_realization", decl_name: "realization_roster")
 ] {
   if !(emitted_fn_rows_are_not_empty(rows: rows)) {
     EmittedFnManifestRefused { cause: EmptyManifest }

@@ -1,86 +1,16 @@
 module gunbc.read_set_restore
 
-import std.types { Bool, Int, List, String }
-import std.algebra { fold_list, list_map, list_append, list_find_first }
-import std.integer { int_to_decimal_string }
-import std.optional { Optional, Present, Absent }
-import std.content_hash { lower_hex_64, sha256_hex_digit_count }
-import v2.std.node { Node }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import v2.extdeps.languages.bash_build {
-  BracketQuoted,
-  bash_build_word_lit, bash_build_word_var, bash_build_word_cmdsubst, bash_build_word_concat_from_nodes,
-  bash_build_assign, bash_build_pipe, bash_build_command_with_words, bash_build_or_else, bash_build_exit,
-  bash_build_and_then, bash_build_if_else_from_stmts,
-  bash_build_negation, bash_build_if_from_stmts, bash_build_test_bracket,
-  bash_build_word_exit_status,
-  bash_build_with_redir_to_file, bash_build_with_redir_from_file,
-}
-import extdeps.languages.yaml.types { yaml_string, kv }
-import extdeps.github.actions { Step, RunStep, UsesStep }
-import extdeps.github.expressions {
-  Expression,
-  ContextAccess,
-  Steps,
-  ExpressionTemplate,
-  Interpolation,
-  NotEquals,
-  StringLiteral,
-  serialize_expression,
-  serialize_template,
-}
-import gunbc.source_layout { layout_module_storage_path }
-import gunbc.instrument_targets { v2_native_cli_source_roots }
-import v2.cli.population_verb_names { cli_verb_check_layout, cli_verb_check_references }
-import v2.cli.parse_verdict_invocation { parse_verdict_invocation_command, parse_verdict_invocation_source_root_args }
-import gunbc.parse_verdict_schema { parse_verdict_restore_ancestor_ordinals }
-import gunbc.read_set_schema {
-  read_set_receipt_basename,
-  fast_lane_native_cli_basename,
-  fast_lane_compiler_identity_basename,
-  fast_lane_decision_step_id,
-  fast_lane_skip_output,
-  fast_lane_skip_true,
-  fast_lane_skip_false,
-  fast_lane_compiler_identity_output,
-}
-import v2.std.read_set {
-  ReadSetMember, ReadSetFile, ReadSetDir,
-  ReadSetOrigin, ReadSetDeclared, ReadSetEntry,
-  ReadSetChangeObservation, ReadSetUnestablishedCause, ReadSetRecordingLineUnreadable,
-  ReadSetValidity, ReadSetValid, ReadSetInvalidated, ReadSetUnestablished,
-  ReadSetRecordingRead, ReadSetRecordingUnreadable,
-  read_set_recording_of_lines, validate_read_set, read_set_exact_paths, read_set_dir_prefixes,
-  read_set_kind_dir, read_set_exact_kinds, read_set_kind_separator,
-}
-import gunbc.seed_build_inputs { seed_build_input_members }
-import gunbc.read_set_publish { fast_lane_unit_path, fast_lane_unit_cache_key }
-import gunbc.parse_verdict_publish {
-  native_cli_bin,
-  native_cli_reused_expression,
-  parse_verdict_publish_memory_env,
-}
-import gunbc.parse_verdict_restore {
-  materialization_restore_step_id,
-  materialization_restore_chain_condition,
-  materialization_restored_ancestor_expression,
-  parse_verdict_ancestor_sha_expr,
-  parse_verdict_cache_restore_step,
-  parse_verdict_restore_if,
-  parse_verdict_tee_append,
-}
 
 type FastLaneDeclaredInput
   = FastLaneFixedInput
   | FastLaneDecisionImplementation
 
-data fast_lane_fixed_input_members: List<ReadSetMember> = concat(seed_build_input_members, [
-  ReadSetDir { path: "fixtures" },
-  ReadSetDir { path: ".github" },
+data fast_lane_fixed_input_members: std.types.List<v2.std.read_set.ReadSetMember> = concat(gunbc.seed_build_inputs.seed_build_input_members, [
+  v2.std.read_set.ReadSetDir { path: "fixtures" },
+  v2.std.read_set.ReadSetDir { path: ".github" },
 ])
 
-data fast_lane_decision_implementation_modules: List<String> = [
+data fast_lane_decision_implementation_modules: std.types.List<String> = [
   "v2.std.read_set",
   "gunbc.seed_build_inputs",
   "gunbc.read_set_schema",
@@ -96,17 +26,17 @@ data fast_lane_decision_implementation_modules: List<String> = [
   "gunbc.layout_namespace_row.gunbc_tree",
 ]
 
-fn fast_lane_unplaceable_modules() -> List<String> {
-  filter(fast_lane_decision_implementation_modules, m => layout_module_storage_path(module: m) == Absent)
+fn fast_lane_unplaceable_modules() -> std.types.List<String> {
+  filter(fast_lane_decision_implementation_modules, m => gunbc.source_layout.layout_module_storage_path(module: m) == std.optional.Absent)
 }
 
-fn fast_lane_declared_entries() -> List<ReadSetEntry<FastLaneDeclaredInput>> {
-  list_append(
-    left: list_map(xs: fast_lane_fixed_input_members, f: fn(m) { ReadSetEntry { member: m, origin: ReadSetDeclared { reason: FastLaneFixedInput } } }),
-    right: fold_list(xs: fast_lane_decision_implementation_modules, empty: [], cons: fn(acc, m) {
-      match layout_module_storage_path(module: m) {
-        Present { value: p } => concat(acc, [ReadSetEntry { member: ReadSetFile { path: p }, origin: ReadSetDeclared { reason: FastLaneDecisionImplementation } }])
-        Absent => acc
+fn fast_lane_declared_entries() -> std.types.List<v2.std.read_set.ReadSetEntry<FastLaneDeclaredInput>> {
+  std.algebra.list_append(
+    left: std.algebra.list_map(xs: fast_lane_fixed_input_members, f: fn(m) { v2.std.read_set.ReadSetEntry { member: m, origin: v2.std.read_set.ReadSetDeclared { reason: FastLaneFixedInput } } }),
+    right: std.algebra.fold_list(xs: fast_lane_decision_implementation_modules, empty: [], cons: fn(acc, m) {
+      match gunbc.source_layout.layout_module_storage_path(module: m) {
+        std.optional.Present { value: p } => concat(acc, [v2.std.read_set.ReadSetEntry { member: v2.std.read_set.ReadSetFile { path: p }, origin: v2.std.read_set.ReadSetDeclared { reason: FastLaneDecisionImplementation } }])
+        std.optional.Absent => acc
       }
     })
   )
@@ -114,7 +44,7 @@ fn fast_lane_declared_entries() -> List<ReadSetEntry<FastLaneDeclaredInput>> {
 
 type FastLaneUnitObservation
   = FastLaneUnitAbsent
-  | FastLaneUnitRestored { receipt_lines: List<String>, binary_executable: Bool, identity_text: String }
+  | FastLaneUnitRestored { receipt_lines: std.types.List<String>, binary_executable: Bool, identity_text: String }
 
 type FastLaneFullRunCause
   = FastLaneNoUnitRestored
@@ -122,30 +52,30 @@ type FastLaneFullRunCause
   | FastLaneBinaryNotExecutable
   | FastLaneIdentityMalformed
   | FastLaneImplementationUnplaceable { module: String }
-  | FastLaneReadSetUnestablished { cause: ReadSetUnestablishedCause }
-  | FastLaneInputChanged { path: String, entry: ReadSetEntry<FastLaneDeclaredInput> }
+  | FastLaneReadSetUnestablished { cause: v2.std.read_set.ReadSetUnestablishedCause }
+  | FastLaneInputChanged { path: String, entry: v2.std.read_set.ReadSetEntry<FastLaneDeclaredInput> }
 
 type FastLaneVerdict
   = FastLaneReuse
   | FastLaneFullRun { cause: FastLaneFullRunCause }
 
-fn fast_lane_identity_file_bytes() -> Int { sha256_hex_digit_count + 1 }
+fn fast_lane_identity_file_bytes() -> Int { std.content_hash.sha256_hex_digit_count + 1 }
 
 fn fast_lane_identity_is_well_formed(identity_text: String) -> Bool {
   string_length(s: identity_text) == fast_lane_identity_file_bytes()
-    && substring(s: identity_text, start: sha256_hex_digit_count, end: fast_lane_identity_file_bytes()) == "\n"
-    && lower_hex_64(value: substring(s: identity_text, start: 0, end: sha256_hex_digit_count))
+    && substring(s: identity_text, start: std.content_hash.sha256_hex_digit_count, end: fast_lane_identity_file_bytes()) == "\n"
+    && std.content_hash.lower_hex_64(value: substring(s: identity_text, start: 0, end: std.content_hash.sha256_hex_digit_count))
 }
 
-fn fast_lane_verdict_of_validity(validity: ReadSetValidity<FastLaneDeclaredInput>) -> FastLaneVerdict {
+fn fast_lane_verdict_of_validity(validity: v2.std.read_set.ReadSetValidity<FastLaneDeclaredInput>) -> FastLaneVerdict {
   match validity {
-    ReadSetValid => FastLaneReuse
-    ReadSetInvalidated { path: p, entry: e } => FastLaneFullRun { cause: FastLaneInputChanged { path: p, entry: e } }
-    ReadSetUnestablished { cause: c } => FastLaneFullRun { cause: FastLaneReadSetUnestablished { cause: c } }
+    v2.std.read_set.ReadSetValid => FastLaneReuse
+    v2.std.read_set.ReadSetInvalidated { path: p, entry: e } => FastLaneFullRun { cause: FastLaneInputChanged { path: p, entry: e } }
+    v2.std.read_set.ReadSetUnestablished { cause: c } => FastLaneFullRun { cause: FastLaneReadSetUnestablished { cause: c } }
   }
 }
 
-fn fast_lane_decide(unit: FastLaneUnitObservation, changes: ReadSetChangeObservation) -> FastLaneVerdict {
+fn fast_lane_decide(unit: FastLaneUnitObservation, changes: v2.std.read_set.ReadSetChangeObservation) -> FastLaneVerdict {
   match unit {
     FastLaneUnitAbsent => FastLaneFullRun { cause: FastLaneNoUnitRestored }
     FastLaneUnitRestored { receipt_lines: receipt, binary_executable: executable, identity_text: identity } =>
@@ -157,13 +87,13 @@ fn fast_lane_decide(unit: FastLaneUnitObservation, changes: ReadSetChangeObserva
         FastLaneFullRun { cause: FastLaneIdentityMalformed }
       } else {
         match fast_lane_unplaceable_modules() |> first {
-          Present { value: m } => FastLaneFullRun { cause: FastLaneImplementationUnplaceable { module: m } }
-          Absent =>
-            match read_set_recording_of_lines(lines: receipt) {
-              ReadSetRecordingUnreadable { line: l } =>
-                FastLaneFullRun { cause: FastLaneReadSetUnestablished { cause: ReadSetRecordingLineUnreadable { line: l } } }
-              ReadSetRecordingRead { entries: recorded } =>
-                fast_lane_verdict_of_validity(validity: validate_read_set(entries: list_append(left: fast_lane_declared_entries(), right: recorded), changes: changes))
+          std.optional.Present { value: m } => FastLaneFullRun { cause: FastLaneImplementationUnplaceable { module: m } }
+          std.optional.Absent =>
+            match v2.std.read_set.read_set_recording_of_lines(lines: receipt) {
+              v2.std.read_set.ReadSetRecordingUnreadable { line: l } =>
+                FastLaneFullRun { cause: FastLaneReadSetUnestablished { cause: v2.std.read_set.ReadSetRecordingLineUnreadable { line: l } } }
+              v2.std.read_set.ReadSetRecordingRead { entries: recorded } =>
+                fast_lane_verdict_of_validity(validity: v2.std.read_set.validate_read_set(entries: std.algebra.list_append(left: fast_lane_declared_entries(), right: recorded), changes: changes))
             }
         }
       }
@@ -186,120 +116,120 @@ data fast_lane_class_full_indeterminate: String = "full_indeterminate"
 
 
 fn fast_lane_restore_step_name(ordinal: Int) -> String {
-  join(["Restore fast-lane unit for base ancestor ", int_to_decimal_string(value: ordinal)], "")
+  join(["Restore fast-lane unit for base ancestor ", std.integer.int_to_decimal_string(value: ordinal)], "")
 }
 
 fn fast_lane_restore_key(ordinal: Int) -> String {
-  fast_lane_unit_cache_key(commit: parse_verdict_ancestor_sha_expr(ordinal: ordinal))
+  gunbc.read_set_publish.fast_lane_unit_cache_key(commit: gunbc.parse_verdict_restore.parse_verdict_ancestor_sha_expr(ordinal: ordinal))
 }
 
-fn fast_lane_restore_step(ordinal: Int) -> Step {
-  parse_verdict_cache_restore_step(
+fn fast_lane_restore_step(ordinal: Int) -> extdeps.github.actions.Step {
+  gunbc.parse_verdict_restore.parse_verdict_cache_restore_step(
     name: fast_lane_restore_step_name(ordinal: ordinal),
-    id: Present { value: materialization_restore_step_id(id_prefix: fast_lane_restore_id_prefix, ordinal: ordinal) },
-    path: fast_lane_unit_path(),
+    id: std.optional.Present { value: gunbc.parse_verdict_restore.materialization_restore_step_id(id_prefix: fast_lane_restore_id_prefix, ordinal: ordinal) },
+    path: gunbc.read_set_publish.fast_lane_unit_path(),
     cache_key: fast_lane_restore_key(ordinal: ordinal),
-    restore_keys: Absent,
-    condition: materialization_restore_chain_condition(id_prefix: fast_lane_restore_id_prefix, ordinal: ordinal)
+    restore_keys: std.optional.Absent,
+    condition: gunbc.parse_verdict_restore.materialization_restore_chain_condition(id_prefix: fast_lane_restore_id_prefix, ordinal: ordinal)
   )
 }
 
-fn fast_lane_restore_steps() -> List<Step> {
-  list_map(xs: parse_verdict_restore_ancestor_ordinals, f: fn(o) { fast_lane_restore_step(ordinal: o) })
+fn fast_lane_restore_steps() -> std.types.List<extdeps.github.actions.Step> {
+  std.algebra.list_map(xs: gunbc.parse_verdict_schema.parse_verdict_restore_ancestor_ordinals, f: fn(o) { fast_lane_restore_step(ordinal: o) })
 }
 
 fn fast_lane_restored_ancestor_template() -> String {
-  serialize_template(template: ExpressionTemplate {
-    segments: [Interpolation { expression: materialization_restored_ancestor_expression(id_prefix: fast_lane_restore_id_prefix) }]
+  extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
+    segments: [extdeps.github.expressions.Interpolation { expression: gunbc.parse_verdict_restore.materialization_restored_ancestor_expression(id_prefix: fast_lane_restore_id_prefix) }]
   })
 }
 
 fn fast_lane_receipt_kind_alternation() -> String {
-  join(["(", join(concat(read_set_exact_kinds, [read_set_kind_dir]), "|"), ")"], "")
+  join(["(", join(concat(v2.std.read_set.read_set_exact_kinds, [v2.std.read_set.read_set_kind_dir]), "|"), ")"], "")
 }
 
 fn fast_lane_receipt_readable_regex() -> String {
-  join(["^", fast_lane_receipt_kind_alternation(), read_set_kind_separator, "[^/]"], "")
+  join(["^", fast_lane_receipt_kind_alternation(), v2.std.read_set.read_set_kind_separator, "[^/]"], "")
 }
 
 fn fast_lane_receipt_abnormal_regex() -> String {
-  join(["^", fast_lane_receipt_kind_alternation(), read_set_kind_separator, "\\.\\.?(/|$)|/\\.\\.?(/|$)|//|/$"], "")
+  join(["^", fast_lane_receipt_kind_alternation(), v2.std.read_set.read_set_kind_separator, "\\.\\.?(/|$)|/\\.\\.?(/|$)|//|/$"], "")
 }
 
 fn fast_lane_receipt_exact_sed() -> String {
-  join(["s/^(", join(read_set_exact_kinds, "|"), ")", read_set_kind_separator, "//p"], "")
+  join(["s/^(", join(v2.std.read_set.read_set_exact_kinds, "|"), ")", v2.std.read_set.read_set_kind_separator, "//p"], "")
 }
 
 fn fast_lane_receipt_dir_sed() -> String {
-  join(["s/^", read_set_kind_dir, read_set_kind_separator, "(.*)$/\\1\\//p"], "")
+  join(["s/^", v2.std.read_set.read_set_kind_dir, v2.std.read_set.read_set_kind_separator, "(.*)$/\\1\\//p"], "")
 }
 
 fn fast_lane_identity_regex() -> String {
-  join(["[0-9a-f]{", int_to_decimal_string(value: sha256_hex_digit_count), "}"], "")
+  join(["[0-9a-f]{", std.integer.int_to_decimal_string(value: std.content_hash.sha256_hex_digit_count), "}"], "")
 }
 
-fn fl_lit(t: String) -> Node { bash_build_word_lit(text: t) }
-fn fl_var(n: String) -> Node { bash_build_word_var(name: n) }
-fn fl_cmd(ws: List<Node>) -> Node { bash_build_command_with_words(words: ws) }
-fn fl_test(ws: List<Node>) -> Node { bash_build_test_bracket(words: ws, spelling: BracketQuoted) }
+fn fl_lit(t: String) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_lit(text: t) }
+fn fl_var(n: String) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_var(name: n) }
+fn fl_cmd(ws: std.types.List<v2.std.node.Node>) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_command_with_words(words: ws) }
+fn fl_test(ws: std.types.List<v2.std.node.Node>) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_test_bracket(words: ws, spelling: v2.extdeps.languages.bash_build.BracketQuoted) }
 
-fn fl_scratch(basename: String) -> Node {
-  bash_build_word_concat_from_nodes(parts: [fl_var(n: "RUNNER_TEMP"), fl_lit(t: join(["/gunbc-fast-lane-", basename], ""))])
+fn fl_scratch(basename: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [fl_var(n: "RUNNER_TEMP"), fl_lit(t: join(["/gunbc-fast-lane-", basename], ""))])
 }
 
-fn fl_output(name: String, value: Node) -> Node {
-  parse_verdict_tee_append(
-    line: bash_build_word_concat_from_nodes(parts: [fl_lit(t: join([name, "="], "")), value]),
+fn fl_output(name: String, value: v2.std.node.Node) -> v2.std.node.Node {
+  gunbc.parse_verdict_restore.parse_verdict_tee_append(
+    line: v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [fl_lit(t: join([name, "="], "")), value]),
     path: fl_var(n: "GITHUB_OUTPUT")
   )
 }
 
-fn fl_say(text: String) -> Node { fl_cmd(ws: [fl_lit(t: "echo"), fl_lit(t: join(["fast lane: ", text], ""))]) }
+fn fl_say(text: String) -> v2.std.node.Node { fl_cmd(ws: [fl_lit(t: "echo"), fl_lit(t: join(["fast lane: ", text], ""))]) }
 
-fn fl_classify(category: String) -> Node {
+fn fl_classify(category: String) -> v2.std.node.Node {
   fl_cmd(ws: [fl_lit(t: "echo"), fl_lit(t: join([fast_lane_class_prefix, category], ""))])
 }
 
-fn fl_decline(reason: String, category: String) -> List<Node> {
+fn fl_decline(reason: String, category: String) -> std.types.List<v2.std.node.Node> {
   [
     fl_say(text: join(["full run -- ", reason], "")),
     fl_classify(category: category),
-    fl_output(name: fast_lane_skip_output, value: fl_lit(t: fast_lane_skip_false)),
-    bash_build_exit(code: "0")
+    fl_output(name: gunbc.read_set_schema.fast_lane_skip_output, value: fl_lit(t: gunbc.read_set_schema.fast_lane_skip_false)),
+    v2.extdeps.languages.bash_build.bash_build_exit(code: "0")
   ]
 }
 
-fn fl_decline_when(cond: Node, reason: String, category: String) -> Node {
-  bash_build_if_from_stmts(cond: cond, then_stmts: fl_decline(reason: reason, category: category))
+fn fl_decline_when(cond: v2.std.node.Node, reason: String, category: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: cond, then_stmts: fl_decline(reason: reason, category: category))
 }
 
-fn fl_decline_listing(cond: Node, reason: String, listing: Node, category: String) -> Node {
-  bash_build_if_from_stmts(
+fn fl_decline_listing(cond: v2.std.node.Node, reason: String, listing: v2.std.node.Node, category: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
     cond: cond,
     then_stmts: [
       fl_say(text: join(["full run -- ", reason], "")),
       fl_cmd(ws: [fl_lit(t: "cat"), listing]),
       fl_classify(category: category),
-      fl_output(name: fast_lane_skip_output, value: fl_lit(t: fast_lane_skip_false)),
-      bash_build_exit(code: "0")
+      fl_output(name: gunbc.read_set_schema.fast_lane_skip_output, value: fl_lit(t: gunbc.read_set_schema.fast_lane_skip_false)),
+      v2.extdeps.languages.bash_build.bash_build_exit(code: "0")
     ]
   )
 }
 
-fn fl_compute_pr_own(pr_own: Node, pr_own_ok: Node) -> Node {
-  bash_build_or_else(
-    left: bash_build_and_then(
-      left: bash_build_and_then(
-        left: bash_build_assign(
+fn fl_compute_pr_own(pr_own: v2.std.node.Node, pr_own_ok: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_or_else(
+    left: v2.extdeps.languages.bash_build.bash_build_and_then(
+      left: v2.extdeps.languages.bash_build.bash_build_and_then(
+        left: v2.extdeps.languages.bash_build.bash_build_assign(
           name: "FAST_LANE_FORK",
-          value: bash_build_word_cmdsubst(body: fl_cmd(ws: [
+          value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: fl_cmd(ws: [
             fl_lit(t: "git"), fl_lit(t: "merge-base"), fl_lit(t: "HEAD"), fl_lit(t: "origin/main")
           ]))
         ),
         right: fl_cmd(ws: [fl_lit(t: "test"), fl_lit(t: "-n"), fl_var(n: "FAST_LANE_FORK")])
       ),
-      right: bash_build_and_then(
-        left: bash_build_with_redir_to_file(
+      right: v2.extdeps.languages.bash_build.bash_build_and_then(
+        left: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
           inner: fl_cmd(
             ws: [
               fl_lit(t: "git"), fl_lit(t: "diff"), fl_lit(t: "--name-only"), fl_lit(t: "--no-renames"),
@@ -308,18 +238,18 @@ fn fl_compute_pr_own(pr_own: Node, pr_own_ok: Node) -> Node {
           ),
           path: pr_own
         ),
-        right: bash_build_with_redir_to_file(inner: fl_cmd(ws: [fl_lit(t: "echo"), fl_lit(t: "ok")]), path: pr_own_ok)
+        right: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: fl_cmd(ws: [fl_lit(t: "echo"), fl_lit(t: "ok")]), path: pr_own_ok)
       )
     ),
     right: fl_cmd(ws: [fl_lit(t: ":")])
   )
 }
 
-fn fl_classify_input_hit(listing: Node, pr_own: Node, pr_own_ok: Node) -> Node {
-  bash_build_if_else_from_stmts(
+fn fl_classify_input_hit(listing: v2.std.node.Node, pr_own: v2.std.node.Node, pr_own_ok: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_if_else_from_stmts(
     cond: fl_test(ws: [fl_lit(t: "-s"), pr_own_ok]),
     then_stmts: [
-      bash_build_if_else_from_stmts(
+      v2.extdeps.languages.bash_build.bash_build_if_else_from_stmts(
         cond: fl_cmd(ws: [fl_lit(t: "grep"), fl_lit(t: "-Fxq"), fl_lit(t: "-f"), pr_own, listing]),
         then_stmts: [ fl_classify(category: fast_lane_class_full_own) ],
         else_stmts: [ fl_classify(category: fast_lane_class_full_stale_unit) ]
@@ -329,40 +259,40 @@ fn fl_classify_input_hit(listing: Node, pr_own: Node, pr_own_ok: Node) -> Node {
   )
 }
 
-fn fl_decline_input_hit(cond: Node, reason: String, listing: Node, pr_own: Node, pr_own_ok: Node) -> Node {
-  bash_build_if_from_stmts(
+fn fl_decline_input_hit(cond: v2.std.node.Node, reason: String, listing: v2.std.node.Node, pr_own: v2.std.node.Node, pr_own_ok: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
     cond: cond,
     then_stmts: [
       fl_say(text: join(["full run -- ", reason], "")),
       fl_cmd(ws: [fl_lit(t: "cat"), listing]),
       fl_classify_input_hit(listing: listing, pr_own: pr_own, pr_own_ok: pr_own_ok),
-      fl_output(name: fast_lane_skip_output, value: fl_lit(t: fast_lane_skip_false)),
-      bash_build_exit(code: "0")
+      fl_output(name: gunbc.read_set_schema.fast_lane_skip_output, value: fl_lit(t: gunbc.read_set_schema.fast_lane_skip_false)),
+      v2.extdeps.languages.bash_build.bash_build_exit(code: "0")
     ]
   )
 }
 
 
-fn fl_grep_into(words: List<Node>, out: Node) -> Node {
-  bash_build_or_else(
-    left: bash_build_with_redir_to_file(inner: fl_cmd(ws: words), path: out),
-    right: fl_test(ws: [bash_build_word_exit_status(), fl_lit(t: "="), fl_lit(t: "1")])
+fn fl_grep_into(words: std.types.List<v2.std.node.Node>, out: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_or_else(
+    left: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: fl_cmd(ws: words), path: out),
+    right: fl_test(ws: [v2.extdeps.languages.bash_build.bash_build_word_exit_status(), fl_lit(t: "="), fl_lit(t: "1")])
   )
 }
 
-fn fl_append_lines(lines: List<String>, file: Node) -> Node {
-  bash_build_with_redir_to_file(
-    inner: bash_build_pipe(
-      left: fl_cmd(ws: concat([fl_lit(t: "printf"), fl_lit(t: "%s\\n")], list_map(xs: lines, f: fn(l) { fl_lit(t: l) }))),
+fn fl_append_lines(lines: std.types.List<String>, file: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+    inner: v2.extdeps.languages.bash_build.bash_build_pipe(
+      left: fl_cmd(ws: concat([fl_lit(t: "printf"), fl_lit(t: "%s\\n")], std.algebra.list_map(xs: lines, f: fn(l) { fl_lit(t: l) }))),
       right: fl_cmd(ws: [fl_lit(t: "tee"), fl_lit(t: "-a"), file])
     ),
     path: fl_lit(t: "/dev/null")
   )
 }
 
-fn fast_lane_decision_statements() -> List<Node> {
-  let receipt = fl_lit(t: read_set_receipt_basename)
-  let identity = fl_lit(t: fast_lane_compiler_identity_basename)
+fn fast_lane_decision_statements() -> std.types.List<v2.std.node.Node> {
+  let receipt = fl_lit(t: gunbc.read_set_schema.read_set_receipt_basename)
+  let identity = fl_lit(t: gunbc.read_set_schema.fast_lane_compiler_identity_basename)
   let changed_z = fl_scratch(basename: "changed.z")
   let changed = fl_scratch(basename: "changed.txt")
   let exact = fl_scratch(basename: "exact.txt")
@@ -382,7 +312,7 @@ fn fast_lane_decision_statements() -> List<Node> {
       category: fast_lane_class_integrity
     ),
     fl_decline_when(
-      cond: fl_test(ws: [fl_lit(t: "!"), fl_lit(t: "-x"), fl_lit(t: fast_lane_native_cli_basename)]),
+      cond: fl_test(ws: [fl_lit(t: "!"), fl_lit(t: "-x"), fl_lit(t: gunbc.read_set_schema.fast_lane_native_cli_basename)]),
       reason: "the restored native CLI is not an executable file",
       category: fast_lane_class_integrity
     ),
@@ -391,16 +321,16 @@ fn fast_lane_decision_statements() -> List<Node> {
       reason: "the restored compiler identity is empty or absent",
       category: fast_lane_class_integrity
     ),
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "IDENTITY_BYTES",
-      value: bash_build_word_cmdsubst(body: bash_build_with_redir_from_file(inner: fl_cmd(ws: [fl_lit(t: "wc"), fl_lit(t: "-c")]), path: identity))
+      value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_with_redir_from_file(inner: fl_cmd(ws: [fl_lit(t: "wc"), fl_lit(t: "-c")]), path: identity))
     ),
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "IDENTITY_NEWLINES",
-      value: bash_build_word_cmdsubst(body: bash_build_with_redir_from_file(inner: fl_cmd(ws: [fl_lit(t: "wc"), fl_lit(t: "-l")]), path: identity))
+      value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_with_redir_from_file(inner: fl_cmd(ws: [fl_lit(t: "wc"), fl_lit(t: "-l")]), path: identity))
     ),
     fl_decline_when(
-      cond: fl_test(ws: [fl_var(n: "IDENTITY_BYTES"), fl_lit(t: "!="), fl_lit(t: int_to_decimal_string(value: fast_lane_identity_file_bytes()))]),
+      cond: fl_test(ws: [fl_var(n: "IDENTITY_BYTES"), fl_lit(t: "!="), fl_lit(t: std.integer.int_to_decimal_string(value: fast_lane_identity_file_bytes()))]),
       reason: "the restored compiler identity file is not exactly one digest and its newline",
       category: fast_lane_class_integrity
     ),
@@ -410,8 +340,8 @@ fn fast_lane_decision_statements() -> List<Node> {
       category: fast_lane_class_integrity
     ),
     fl_decline_when(
-      cond: bash_build_negation(inner: bash_build_pipe(
-        left: fl_cmd(ws: [fl_lit(t: "head"), fl_lit(t: "-c"), fl_lit(t: int_to_decimal_string(value: sha256_hex_digit_count)), identity]),
+      cond: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_pipe(
+        left: fl_cmd(ws: [fl_lit(t: "head"), fl_lit(t: "-c"), fl_lit(t: std.integer.int_to_decimal_string(value: std.content_hash.sha256_hex_digit_count)), identity]),
         right: fl_cmd(ws: [fl_lit(t: "grep"), fl_lit(t: "-Eqx"), fl_lit(t: fast_lane_identity_regex())])
       )),
       reason: "the restored compiler identity is not a lowercase hex sha256 digest",
@@ -432,7 +362,7 @@ fn fast_lane_decision_statements() -> List<Node> {
       category: fast_lane_class_integrity
     ),
     fl_decline_when(
-      cond: bash_build_negation(inner: bash_build_with_redir_to_file(
+      cond: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
         inner: fl_cmd(ws: [
           fl_lit(t: "git"), fl_lit(t: "diff"), fl_lit(t: "--name-only"), fl_lit(t: "--no-renames"), fl_lit(t: "-z"),
           fl_var(n: fast_lane_ancestor_env), fl_lit(t: "HEAD")
@@ -442,12 +372,12 @@ fn fast_lane_decision_statements() -> List<Node> {
       reason: "git could not diff the restored ancestor against the judged commit",
       category: fast_lane_class_integrity
     ),
-    bash_build_with_redir_to_file(
-      inner: bash_build_with_redir_from_file(inner: fl_cmd(ws: [fl_lit(t: "tr"), fl_lit(t: "\\0"), fl_lit(t: "\\n")]), path: changed_z),
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+      inner: v2.extdeps.languages.bash_build.bash_build_with_redir_from_file(inner: fl_cmd(ws: [fl_lit(t: "tr"), fl_lit(t: "\\0"), fl_lit(t: "\\n")]), path: changed_z),
       path: changed
     ),
-    bash_build_with_redir_to_file(
-      inner: bash_build_with_redir_from_file(inner: fl_cmd(ws: [fl_lit(t: "tr"), fl_lit(t: "-cd"), fl_lit(t: "\\n")]), path: changed_z),
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+      inner: v2.extdeps.languages.bash_build.bash_build_with_redir_from_file(inner: fl_cmd(ws: [fl_lit(t: "tr"), fl_lit(t: "-cd"), fl_lit(t: "\\n")]), path: changed_z),
       path: fl_scratch(basename: "newlines.txt")
     ),
     fl_decline_when(
@@ -455,11 +385,11 @@ fn fast_lane_decision_statements() -> List<Node> {
       reason: "a changed path contains a newline, so no line-wise rule can decide it",
       category: fast_lane_class_integrity
     ),
-    bash_build_with_redir_to_file(inner: fl_cmd(ws: [fl_lit(t: "sed"), fl_lit(t: "-En"), fl_lit(t: fast_lane_receipt_exact_sed()), receipt]), path: exact),
-    fl_append_lines(lines: read_set_exact_paths(entries: fast_lane_declared_entries()), file: exact),
-    bash_build_with_redir_to_file(inner: fl_cmd(ws: [fl_lit(t: "sed"), fl_lit(t: "-En"), fl_lit(t: fast_lane_receipt_dir_sed()), receipt]), path: prefixes),
-    fl_append_lines(lines: read_set_dir_prefixes(entries: fast_lane_declared_entries()), file: prefixes),
-    bash_build_with_redir_to_file(
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: fl_cmd(ws: [fl_lit(t: "sed"), fl_lit(t: "-En"), fl_lit(t: fast_lane_receipt_exact_sed()), receipt]), path: exact),
+    fl_append_lines(lines: v2.std.read_set.read_set_exact_paths(entries: fast_lane_declared_entries()), file: exact),
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: fl_cmd(ws: [fl_lit(t: "sed"), fl_lit(t: "-En"), fl_lit(t: fast_lane_receipt_dir_sed()), receipt]), path: prefixes),
+    fl_append_lines(lines: v2.std.read_set.read_set_dir_prefixes(entries: fast_lane_declared_entries()), file: prefixes),
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
       inner: fl_cmd(ws: [fl_lit(t: "sed"), fl_lit(t: "-e"), fl_lit(t: "s/[.[\\*^$]/\\\\&/g"), fl_lit(t: "-e"), fl_lit(t: "s/^/^/"), prefixes]),
       path: prefix_patterns
     ),
@@ -481,31 +411,31 @@ fn fast_lane_decision_statements() -> List<Node> {
       pr_own: pr_own,
       pr_own_ok: pr_own_ok
     ),
-    bash_build_assign(name: "IDENTITY", value: bash_build_word_cmdsubst(body: fl_cmd(ws: [fl_lit(t: "cat"), identity]))),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "IDENTITY", value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: fl_cmd(ws: [fl_lit(t: "cat"), identity]))),
     fl_cmd(ws: [
       fl_lit(t: "echo"),
-      bash_build_word_concat_from_nodes(parts: [
+      v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [
         fl_lit(t: "fast lane: reuse -- no path changed since "),
         fl_var(n: fast_lane_ancestor_env),
         fl_lit(t: " is an input of its unit; the closure-dependent steps are skipped and the whole-tree checks run with the native CLI main built at that commit (REUSED, not fresh), compiler identity "),
         fl_var(n: "IDENTITY")
       ])
     ]),
-    fl_output(name: fast_lane_compiler_identity_output, value: fl_var(n: "IDENTITY")),
+    fl_output(name: gunbc.read_set_schema.fast_lane_compiler_identity_output, value: fl_var(n: "IDENTITY")),
     fl_classify(category: fast_lane_class_reuse),
-    fl_output(name: fast_lane_skip_output, value: fl_lit(t: fast_lane_skip_true))
+    fl_output(name: gunbc.read_set_schema.fast_lane_skip_output, value: fl_lit(t: gunbc.read_set_schema.fast_lane_skip_true))
   ]
 }
 
-fn fast_lane_decision_script_outcome() -> Optional<String> {
-  match bash_emit_stmts(statements: fast_lane_decision_statements(), set_e: true) {
-    Accepted { value: v, diagnostics: _ } => Present { value: v }
-    Rejected { diagnostics: _ } => Absent
+fn fast_lane_decision_script_outcome() -> std.optional.Optional<String> {
+  match v2.workflow.bash_emit.bash_emit_stmts(statements: fast_lane_decision_statements(), set_e: true) {
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => std.optional.Present { value: v }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
 fn fast_lane_decision_script_is_renderable() -> Bool {
-  fast_lane_decision_script_outcome() != Absent
+  fast_lane_decision_script_outcome() != std.optional.Absent
 }
 
 fn fast_lane_decision_script() -> String {
@@ -513,80 +443,80 @@ fn fast_lane_decision_script() -> String {
     fast_lane_decision_unemittable_marker
   } else {
     match fast_lane_decision_script_outcome() {
-      Present { value: v } => v
-      Absent => fast_lane_decision_unemittable_marker
+      std.optional.Present { value: v } => v
+      std.optional.Absent => fast_lane_decision_unemittable_marker
     }
   }
 }
 
-fn fast_lane_decision_step() -> Step {
-  RunStep {
-    name: Present { value: fast_lane_decision_step_name },
-    id: Present { value: fast_lane_decision_step_id },
+fn fast_lane_decision_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: fast_lane_decision_step_name },
+    id: std.optional.Present { value: gunbc.read_set_schema.fast_lane_decision_step_id },
     run: fast_lane_decision_script(),
     shell: none,
-    env: Present { value: [
-      kv(key: fast_lane_ancestor_env, value: yaml_string(s: fast_lane_restored_ancestor_template())),
+    env: std.optional.Present { value: [
+      extdeps.languages.yaml.types.kv(key: fast_lane_ancestor_env, value: extdeps.languages.yaml.types.yaml_string(s: fast_lane_restored_ancestor_template())),
     ] },
     working_directory: none,
-    if_condition: Present { value: parse_verdict_restore_if() },
-    continue_on_error: Present { value: true },
+    if_condition: std.optional.Present { value: gunbc.parse_verdict_restore.parse_verdict_restore_if() },
+    continue_on_error: std.optional.Present { value: true },
     timeout_minutes: none
   }
 }
 
-fn fast_lane_full_run_expression() -> Expression {
-  NotEquals {
-    left: ContextAccess { context: Steps, path: [fast_lane_decision_step_id, "outputs", fast_lane_skip_output] },
-    right: StringLiteral { value: fast_lane_skip_true }
+fn fast_lane_full_run_expression() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.NotEquals {
+    left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Steps, path: [gunbc.read_set_schema.fast_lane_decision_step_id, "outputs", gunbc.read_set_schema.fast_lane_skip_output] },
+    right: extdeps.github.expressions.StringLiteral { value: gunbc.read_set_schema.fast_lane_skip_true }
   }
 }
 
-fn fast_lane_full_run_if() -> String { serialize_expression(expression: fast_lane_full_run_expression()) }
+fn fast_lane_full_run_if() -> String { extdeps.github.expressions.serialize_expression(expression: fast_lane_full_run_expression()) }
 
-fn fast_lane_reused_if() -> String { serialize_expression(expression: native_cli_reused_expression()) }
+fn fast_lane_reused_if() -> String { extdeps.github.expressions.serialize_expression(expression: gunbc.parse_verdict_publish.native_cli_reused_expression()) }
 
-fn fast_lane_unless_reused(step: Step) -> Step {
+fn fast_lane_unless_reused(step: extdeps.github.actions.Step) -> extdeps.github.actions.Step {
   match step {
-    RunStep { name: n, id: i, run: r, shell: sh, env: e, working_directory: w, if_condition: c, continue_on_error: co, timeout_minutes: t } =>
+    extdeps.github.actions.RunStep { name: n, id: i, run: r, shell: sh, env: e, working_directory: w, if_condition: c, continue_on_error: co, timeout_minutes: t } =>
       match c {
-        Present { value: _ } => step
-        Absent => RunStep { name: n, id: i, run: r, shell: sh, env: e, working_directory: w, if_condition: Present { value: fast_lane_full_run_if() }, continue_on_error: co, timeout_minutes: t }
+        std.optional.Present { value: _ } => step
+        std.optional.Absent => extdeps.github.actions.RunStep { name: n, id: i, run: r, shell: sh, env: e, working_directory: w, if_condition: std.optional.Present { value: fast_lane_full_run_if() }, continue_on_error: co, timeout_minutes: t }
       }
-    UsesStep { name: n, id: i, uses: u, with: wi, env: e, if_condition: c, continue_on_error: co, timeout_minutes: t } =>
+    extdeps.github.actions.UsesStep { name: n, id: i, uses: u, with: wi, env: e, if_condition: c, continue_on_error: co, timeout_minutes: t } =>
       match c {
-        Present { value: _ } => step
-        Absent => UsesStep { name: n, id: i, uses: u, with: wi, env: e, if_condition: Present { value: fast_lane_full_run_if() }, continue_on_error: co, timeout_minutes: t }
+        std.optional.Present { value: _ } => step
+        std.optional.Absent => extdeps.github.actions.UsesStep { name: n, id: i, uses: u, with: wi, env: e, if_condition: std.optional.Present { value: fast_lane_full_run_if() }, continue_on_error: co, timeout_minutes: t }
       }
   }
 }
 
 fn fast_lane_check_command(verb: String) -> String {
-  parse_verdict_invocation_command(
-    bin: native_cli_bin(),
+  v2.cli.parse_verdict_invocation.parse_verdict_invocation_command(
+    bin: gunbc.parse_verdict_publish.native_cli_bin(),
     verb: verb,
-    args: parse_verdict_invocation_source_root_args(roots: v2_native_cli_source_roots())
+    args: v2.cli.parse_verdict_invocation.parse_verdict_invocation_source_root_args(roots: gunbc.instrument_targets.v2_native_cli_source_roots())
   )
 }
 
-fn fast_lane_check_step(name: String, verb: String) -> Step {
-  RunStep {
-    name: Present { value: name },
+fn fast_lane_check_step(name: String, verb: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: name },
     id: none,
     run: concat(fast_lane_check_command(verb: verb), "\n"),
     shell: none,
-    env: Present { value: parse_verdict_publish_memory_env() },
+    env: std.optional.Present { value: gunbc.parse_verdict_publish.parse_verdict_publish_memory_env() },
     working_directory: none,
-    if_condition: Present { value: fast_lane_reused_if() },
+    if_condition: std.optional.Present { value: fast_lane_reused_if() },
     continue_on_error: none,
     timeout_minutes: none
   }
 }
 
-fn fast_lane_layout_check_step() -> Step {
-  fast_lane_check_step(name: fast_lane_layout_check_step_name, verb: cli_verb_check_layout)
+fn fast_lane_layout_check_step() -> extdeps.github.actions.Step {
+  fast_lane_check_step(name: fast_lane_layout_check_step_name, verb: v2.cli.population_verb_names.cli_verb_check_layout)
 }
 
-fn fast_lane_reference_check_step() -> Step {
-  fast_lane_check_step(name: fast_lane_reference_check_step_name, verb: cli_verb_check_references)
+fn fast_lane_reference_check_step() -> extdeps.github.actions.Step {
+  fast_lane_check_step(name: fast_lane_reference_check_step_name, verb: v2.cli.population_verb_names.cli_verb_check_references)
 }

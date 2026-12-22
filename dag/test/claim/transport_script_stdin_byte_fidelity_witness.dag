@@ -1,19 +1,13 @@
 module test.claim.transport_script_stdin_byte_fidelity_witness
 
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.bash_materialized_transport { bash_materialized_transport }
-import v2.std.effect_plan { Call, EffectPlan }
-import v2.std.orchestration { FailFast }
-import v2.workflow.effect_plan_bash_materialize { effect_plan_bash_materialize }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn stdin_exact_bytes(payload: String) -> String {
-  match bash_materialized_transport(materialization: effect_plan_bash_materialize(plan: EffectPlan {
-    steps: [Call { callee: "printf", args: ["%s", payload] }],
-    on_failure: FailFast,
-  })) {
+  match gunbc.bash_materialized_transport.bash_materialized_transport(materialization: v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: (v2.std.effect_plan.EffectPlan {
+    steps: [(v2.std.effect_plan.Call { callee: "printf", args: ["%s", payload] })],
+    on_failure: v2.std.orchestration.FailFast,
+  }))) {
     Present { value: script } => shell.Exec.Run(script: script).stdout
     Absent => "REFUSED-TO-MATERIALIZE"
   }

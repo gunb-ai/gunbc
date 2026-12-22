@@ -1,12 +1,9 @@
 module std.nat
-import std.optional { Present }
 
-import std.types { List, Bool, Int, String }
-import std.algebra { CommutativeMonoid, CommutativeSemiring, Ordering, Less, Equal, Greater, collection_concat_shape }
 
 type Nat
   = Zero
-  | Succ { prev: Nat }
+  | Succ { prev: std.nat.Nat }
 
 fn nat_cata<A>(n: Nat, zero: A, succ: fn(A) -> A) -> A {
   match n {
@@ -23,8 +20,8 @@ fn nat_mul(a: Nat, b: Nat) -> Nat {
   a * b
 }
 
-fn nat_compare(a: Nat, b: Nat) -> Ordering {
-  if a < b { Less } else { if a > b { Greater } else { Equal } }
+fn nat_compare(a: Nat, b: Nat) -> std.algebra.Ordering {
+  if a < b { std.algebra.Less } else { if a > b { std.algebra.Greater } else { std.algebra.Equal } }
 }
 
 fn nat_max(a: Nat, b: Nat) -> Nat {
@@ -73,7 +70,7 @@ fn nat_div_rem_by_succ(a: Nat, divisor_prev: Nat) -> NatQuotient {
 fn nat_ceil_div(a: Nat, b: Nat) -> Nat? {
   match b {
     Zero => none
-    Succ { prev: divisor_prev } => Present { value: nat_ceil_div_by_succ(a: a, divisor_prev: divisor_prev) }
+    Succ { prev: divisor_prev } => std.optional.Present { value: nat_ceil_div_by_succ(a: a, divisor_prev: divisor_prev) }
   }
 }
 
@@ -90,22 +87,22 @@ fn nat_saturating_sub(a: Nat, b: Nat) -> Nat {
   }
 }
 
-data nat_additive_commutative_monoid: CommutativeMonoid<Nat> = CommutativeMonoid {
+data nat_additive_commutative_monoid: std.algebra.CommutativeMonoid<Nat> = std.algebra.CommutativeMonoid {
   op: nat_add,
   identity: Zero
 }
-data nat_semiring: CommutativeSemiring<Nat> = CommutativeSemiring {
+data nat_semiring: std.algebra.CommutativeSemiring<Nat> = std.algebra.CommutativeSemiring {
   add: nat_add,
   zero: Zero,
   mul: nat_mul,
   one: Succ { prev: Zero }
 }
 
-fn nat_range_inclusive(lo: Nat, hi: Nat) -> List<Nat> {
+fn nat_range_inclusive(lo: Nat, hi: Nat) -> std.types.List<Nat> {
   nat_range_accumulate(lo: lo, hi: hi, acc: [])
 }
 
-fn nat_range_accumulate(lo: Nat, hi: Nat, acc: List<Nat>) -> List<Nat> {
+fn nat_range_accumulate(lo: Nat, hi: Nat, acc: std.types.List<Nat>) -> std.types.List<Nat> {
   if lo > hi {
     acc
   } else {

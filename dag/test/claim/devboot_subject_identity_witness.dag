@@ -1,105 +1,7 @@
 module test.claim.devboot_subject_identity_witness
 
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { byte_size }
-import std.materialization_store_grant { materialization_store_staging_root_path, DurableHostVolume }
-import std.content_hash {
-  ContentHash,
-  Sha256Digest,
-  sha256_hex_digest,
-  compare_content_hash,
-  ContentHashEqual,
-  ContentHashDifferent,
-  ContentHashCrossFamilyIncomparable,
-}
 
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
-import gunbc.host.host_layout { srv1_devboot_artifact_store_root }
-import gunbc.live_deploy.spec {
-  DeploymentStep,
-  Dependency,
-  ArtifactStep,
-  DeploymentDependencyStep,
-  EnsuredPackage,
-  ensured_subject_identity,
-  deployment_ensured_steps,
-  deployment_step_teardown_disposition,
-  deployment_steps_apply_order,
-  TeardownRefuses,
-  TeardownActs,
-  TeardownOutsideOwnership,
-  deployment_srv1_target,
-  deployment_srv1_host_directories,
-  deployment_directory_demands,
-}
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import gunbc.owned_directory { OwnedDirectoryTarget, owned_directory_path }
-import extdeps.toolchain.types {
-  TargetTriple,
-  ToolchainRequirement,
-  X86_64,
-  UnknownVendor,
-  Linux,
-  Gnu,
-  Musl,
-}
-import extdeps.gnu.libc { PlatformCLibrary, GnuLibc, LibcUnobserved }
-import extdeps.rust.cargo { CargoTarget, Bin, Lib }
-import gunbc.devboot.produce {
-  BuildPlan,
-  BuildPlanReady,
-  BuildPlanRefused,
-  BuildPlanRefusalCause,
-  CargoTargetNotRealized,
-  ProfileNotRealized,
-  CrossTargetNotRealized,
-  BuildEnvironmentNotRealized,
-  build_plan_for_subject,
-}
 
-import gunbc.devboot.subject {
-  BuildSubject,
-  RawCargoConfigEntry,
-  admit_build_subject,
-  build_subject_digest,
-  build_subject_equal,
-  SubjectAdmitted,
-  SubjectRefused,
-  FeatureNameEmpty,
-  DuplicateFeature,
-  ProfileNameEmpty,
-  RustflagEmpty,
-}
-import gunbc.devboot.outcome {
-  StoredArtifact,
-  StoredArtifactRecord,
-  ArtifactAvailability,
-  ArtifactAvailable,
-  ArtifactMissing,
-  ArtifactCorrupt,
-  ArtifactUnreadable,
-  BuildExecutionOutcome,
-  ExecutionProduced,
-  ExecutionFailed,
-  ExecutionRefused,
-  ExecutionInterrupted,
-  CompilationFailed,
-  DevbootWorkStatus,
-  DevbootWorkId,
-  availability_permits_retrieval,
-  status_reports_retrievable_artifact,
-  execution_is_settled,
-  record_matches_request,
-  SubjectMatches,
-  SubjectDiffers,
-  reuse_decision,
-  reuse_grants_artifact,
-  ReuseGranted,
-  ReuseNoCandidate,
-  ReuseSubjectMismatch,
-  ReuseUnavailable,
-}
 
 data clean_tree_hex: String = "4a712980497e1d0a45374185b2184a094cca4c8f"
 data parent_tree_hex: String = "96817c95aa43c3aead837ca3a8f37d77f6fc2d61"
@@ -107,36 +9,36 @@ data dirty_tree_hex: String = "b8084eb2bd437b9b3fb503996604d4d0d45ede1a"
 data blob_hex: String = "2d964d3995eb862e98255555d858bb970bac1b99"
 data pack_sha256_hex: String = "c145cdcad67185c86b487c5d1e9caed689a5b4efd4c8512268ea6f4ae085e47b"
 
-fn witness_toolchain() -> ToolchainRequirement {
-  ToolchainRequirement { name: "rustup" as NonEmptyStr, version: "1.89.0" as NonEmptyStr }
+fn witness_toolchain() -> extdeps.toolchain.types.ToolchainRequirement {
+  extdeps.toolchain.types.ToolchainRequirement { name: "rustup" as std.types.NonEmptyStr, version: "1.89.0" as std.types.NonEmptyStr }
 }
 
-fn witness_target(gnu_abi: Bool) -> TargetTriple {
-  TargetTriple {
-    arch: X86_64,
-    vendor: UnknownVendor,
-    os: Linux,
-    env: if gnu_abi { Present { value: Gnu } } else { Present { value: Musl } },
+fn witness_target(gnu_abi: Bool) -> extdeps.toolchain.types.TargetTriple {
+  extdeps.toolchain.types.TargetTriple {
+    arch: extdeps.toolchain.types.X86_64,
+    vendor: extdeps.toolchain.types.UnknownVendor,
+    os: extdeps.toolchain.types.Linux,
+    env: if gnu_abi { Present { value: extdeps.toolchain.types.Gnu } } else { Present { value: extdeps.toolchain.types.Musl } },
   }
 }
 
-fn witness_oid(hex: String) -> GitObjectId? {
-  git_object_id_from_untagged_hex(hex: hex)
+fn witness_oid(hex: String) -> extdeps.git.object_store.GitObjectId? {
+  extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex)
 }
 
 fn witness_subject_full(
   tree_hex: String,
   gnu_abi: Bool,
-  features: List<String>,
+  features: std.types.List<String>,
   package: String,
-  cargo_target: CargoTarget,
+  cargo_target: extdeps.rust.cargo.CargoTarget,
   profile: String,
-  rustflags: List<String>,
-) -> BuildSubject? {
+  rustflags: std.types.List<String>,
+) -> gunbc.devboot.subject.BuildSubject? {
   match witness_oid(hex: tree_hex) {
     Absent => none
     Present { value: oid } =>
-      match admit_build_subject(
+      match gunbc.devboot.subject.admit_build_subject(
         tree_oid: oid,
         package: package,
         cargo_target: cargo_target,
@@ -148,30 +50,30 @@ fn witness_subject_full(
         linker: none,
         sysroot: none,
         cargo_config: [],
-        platform_c_library: GnuLibc { version: "2.36" as NonEmptyStr },
+        platform_c_library: (extdeps.gnu.libc.GnuLibc { version: "2.36" as std.types.NonEmptyStr }),
       ) {
-        SubjectRefused { cause } => none
-        SubjectAdmitted { subject } => Present { value: subject }
+        gunbc.devboot.subject.SubjectRefused { cause } => none
+        gunbc.devboot.subject.SubjectAdmitted { subject } => Present { value: subject }
       }
   }
 }
 
-fn witness_subject(tree_hex: String, gnu_abi: Bool, features: List<String>) -> BuildSubject? {
+fn witness_subject(tree_hex: String, gnu_abi: Bool, features: std.types.List<String>) -> gunbc.devboot.subject.BuildSubject? {
   witness_subject_full(
     tree_hex: tree_hex,
     gnu_abi: gnu_abi,
     features: features,
     package: "gunbc",
-    cargo_target: Bin { name: "gunbc" },
+    cargo_target: extdeps.rust.cargo.Bin { name: "gunbc" },
     profile: "release",
     rustflags: [],
   )
 }
 
-fn witness_subject_digest(tree_hex: String, gnu_abi: Bool, features: List<String>) -> ContentHash? {
+fn witness_subject_digest(tree_hex: String, gnu_abi: Bool, features: std.types.List<String>) -> std.content_hash.ContentHash? {
   match witness_subject(tree_hex: tree_hex, gnu_abi: gnu_abi, features: features) {
     Absent => none
-    Present { value: subject } => Present { value: build_subject_digest(subject: subject) }
+    Present { value: subject } => Present { value: gunbc.devboot.subject.build_subject_digest(subject: subject) }
   }
 }
 
@@ -180,23 +82,23 @@ type DigestComparison
   | BothPresentDifferent
   | ComparisonUnavailable
 
-fn compare_optional_digests(left: ContentHash?, right: ContentHash?) -> DigestComparison {
+fn compare_optional_digests(left: std.content_hash.ContentHash?, right: std.content_hash.ContentHash?) -> DigestComparison {
   match left {
     Absent => ComparisonUnavailable
     Present { value: l } =>
       match right {
         Absent => ComparisonUnavailable
         Present { value: r } =>
-          match compare_content_hash(left: l, right: r) {
-            ContentHashEqual => BothPresentEqual
-            ContentHashDifferent => BothPresentDifferent
-            ContentHashCrossFamilyIncomparable => ComparisonUnavailable
+          match std.content_hash.compare_content_hash(left: l, right: r) {
+            std.content_hash.ContentHashEqual => BothPresentEqual
+            std.content_hash.ContentHashDifferent => BothPresentDifferent
+            std.content_hash.ContentHashCrossFamilyIncomparable => ComparisonUnavailable
           }
       }
   }
 }
 
-fn digests_are_equal(left: ContentHash?, right: ContentHash?) -> Bool {
+fn digests_are_equal(left: std.content_hash.ContentHash?, right: std.content_hash.ContentHash?) -> Bool {
   match compare_optional_digests(left: left, right: right) {
     BothPresentEqual => true
     BothPresentDifferent => false
@@ -204,7 +106,7 @@ fn digests_are_equal(left: ContentHash?, right: ContentHash?) -> Bool {
   }
 }
 
-fn digests_are_different(left: ContentHash?, right: ContentHash?) -> Bool {
+fn digests_are_different(left: std.content_hash.ContentHash?, right: std.content_hash.ContentHash?) -> Bool {
   match compare_optional_digests(left: left, right: right) {
     BothPresentEqual => false
     BothPresentDifferent => true
@@ -258,7 +160,7 @@ test fn the_product_being_built_participates_in_identity() -> Bool {
     gnu_abi: true,
     features: [],
     package: "gunbc",
-    cargo_target: Bin { name: "gunbc" },
+    cargo_target: extdeps.rust.cargo.Bin { name: "gunbc" },
     profile: "release",
     rustflags: [],
   )
@@ -267,7 +169,7 @@ test fn the_product_being_built_participates_in_identity() -> Bool {
     gnu_abi: true,
     features: [],
     package: "gunbc",
-    cargo_target: Bin { name: "claim_executor" },
+    cargo_target: extdeps.rust.cargo.Bin { name: "claim_executor" },
     profile: "release",
     rustflags: [],
   )
@@ -276,7 +178,7 @@ test fn the_product_being_built_participates_in_identity() -> Bool {
     gnu_abi: true,
     features: [],
     package: "gunbc",
-    cargo_target: Lib,
+    cargo_target: extdeps.rust.cargo.Lib,
     profile: "release",
     rustflags: [],
   )
@@ -290,10 +192,10 @@ test fn the_product_being_built_participates_in_identity() -> Bool {
     )
 }
 
-fn optional_digest(subject: BuildSubject?) -> ContentHash? {
+fn optional_digest(subject: gunbc.devboot.subject.BuildSubject?) -> std.content_hash.ContentHash? {
   match subject {
     Absent => none
-    Present { value: s } => Present { value: build_subject_digest(subject: s) }
+    Present { value: s } => Present { value: gunbc.devboot.subject.build_subject_digest(subject: s) }
   }
 }
 
@@ -303,7 +205,7 @@ test fn build_environment_participates_in_identity() -> Bool {
     gnu_abi: true,
     features: [],
     package: "gunbc",
-    cargo_target: Bin { name: "gunbc" },
+    cargo_target: extdeps.rust.cargo.Bin { name: "gunbc" },
     profile: "release",
     rustflags: [],
   )
@@ -312,7 +214,7 @@ test fn build_environment_participates_in_identity() -> Bool {
     gnu_abi: true,
     features: [],
     package: "gunbc",
-    cargo_target: Bin { name: "gunbc" },
+    cargo_target: extdeps.rust.cargo.Bin { name: "gunbc" },
     profile: "release",
     rustflags: ["-Copt-level=3"],
   )
@@ -321,7 +223,7 @@ test fn build_environment_participates_in_identity() -> Bool {
     gnu_abi: true,
     features: [],
     package: "gunbc",
-    cargo_target: Bin { name: "gunbc" },
+    cargo_target: extdeps.rust.cargo.Bin { name: "gunbc" },
     profile: "release",
     rustflags: ["-Cdebuginfo=2", "-Copt-level=3"],
   )
@@ -330,7 +232,7 @@ test fn build_environment_participates_in_identity() -> Bool {
     gnu_abi: true,
     features: [],
     package: "gunbc",
-    cargo_target: Bin { name: "gunbc" },
+    cargo_target: extdeps.rust.cargo.Bin { name: "gunbc" },
     profile: "release",
     rustflags: ["-Copt-level=3", "-Cdebuginfo=2"],
   )
@@ -345,10 +247,10 @@ test fn duplicate_feature_refuses() -> Bool {
   match witness_oid(hex: clean_tree_hex) {
     Absent => false
     Present { value: oid } =>
-      match admit_build_subject(
+      match gunbc.devboot.subject.admit_build_subject(
         tree_oid: oid,
         package: "gunbc",
-        cargo_target: Bin { name: "gunbc" },
+        cargo_target: (extdeps.rust.cargo.Bin { name: "gunbc" }),
         toolchain: witness_toolchain(),
         target: witness_target(gnu_abi: true),
         profile: "release",
@@ -357,12 +259,12 @@ test fn duplicate_feature_refuses() -> Bool {
         linker: none,
         sysroot: none,
         cargo_config: [],
-        platform_c_library: GnuLibc { version: "2.36" as NonEmptyStr },
+        platform_c_library: (extdeps.gnu.libc.GnuLibc { version: "2.36" as std.types.NonEmptyStr }),
       ) {
-        SubjectAdmitted { subject } => false
-        SubjectRefused { cause } =>
+        gunbc.devboot.subject.SubjectAdmitted { subject } => false
+        gunbc.devboot.subject.SubjectRefused { cause } =>
           match cause {
-            DuplicateFeature { name } => name == "tracing"
+            gunbc.devboot.subject.DuplicateFeature { name } => name == "tracing"
             _ => false
           }
       }
@@ -373,10 +275,10 @@ test fn empty_feature_name_refuses() -> Bool {
   match witness_oid(hex: clean_tree_hex) {
     Absent => false
     Present { value: oid } =>
-      match admit_build_subject(
+      match gunbc.devboot.subject.admit_build_subject(
         tree_oid: oid,
         package: "gunbc",
-        cargo_target: Bin { name: "gunbc" },
+        cargo_target: (extdeps.rust.cargo.Bin { name: "gunbc" }),
         toolchain: witness_toolchain(),
         target: witness_target(gnu_abi: true),
         profile: "release",
@@ -385,12 +287,12 @@ test fn empty_feature_name_refuses() -> Bool {
         linker: none,
         sysroot: none,
         cargo_config: [],
-        platform_c_library: GnuLibc { version: "2.36" as NonEmptyStr },
+        platform_c_library: (extdeps.gnu.libc.GnuLibc { version: "2.36" as std.types.NonEmptyStr }),
       ) {
-        SubjectAdmitted { subject } => false
-        SubjectRefused { cause } =>
+        gunbc.devboot.subject.SubjectAdmitted { subject } => false
+        gunbc.devboot.subject.SubjectRefused { cause } =>
           match cause {
-            FeatureNameEmpty => true
+            gunbc.devboot.subject.FeatureNameEmpty => true
             _ => false
           }
       }
@@ -405,10 +307,10 @@ fn empty_profile_refuses() -> Bool {
   match witness_oid(hex: clean_tree_hex) {
     Absent => false
     Present { value: oid } =>
-      match admit_build_subject(
+      match gunbc.devboot.subject.admit_build_subject(
         tree_oid: oid,
         package: "gunbc",
-        cargo_target: Bin { name: "gunbc" },
+        cargo_target: (extdeps.rust.cargo.Bin { name: "gunbc" }),
         toolchain: witness_toolchain(),
         target: witness_target(gnu_abi: true),
         profile: "",
@@ -417,12 +319,12 @@ fn empty_profile_refuses() -> Bool {
         linker: none,
         sysroot: none,
         cargo_config: [],
-        platform_c_library: GnuLibc { version: "2.36" as NonEmptyStr },
+        platform_c_library: (extdeps.gnu.libc.GnuLibc { version: "2.36" as std.types.NonEmptyStr }),
       ) {
-        SubjectAdmitted { subject } => false
-        SubjectRefused { cause } =>
+        gunbc.devboot.subject.SubjectAdmitted { subject } => false
+        gunbc.devboot.subject.SubjectRefused { cause } =>
           match cause {
-            ProfileNameEmpty => true
+            gunbc.devboot.subject.ProfileNameEmpty => true
             _ => false
           }
       }
@@ -433,10 +335,10 @@ fn empty_rustflag_refuses() -> Bool {
   match witness_oid(hex: clean_tree_hex) {
     Absent => false
     Present { value: oid } =>
-      match admit_build_subject(
+      match gunbc.devboot.subject.admit_build_subject(
         tree_oid: oid,
         package: "gunbc",
-        cargo_target: Bin { name: "gunbc" },
+        cargo_target: (extdeps.rust.cargo.Bin { name: "gunbc" }),
         toolchain: witness_toolchain(),
         target: witness_target(gnu_abi: true),
         profile: "release",
@@ -445,42 +347,42 @@ fn empty_rustflag_refuses() -> Bool {
         linker: none,
         sysroot: none,
         cargo_config: [],
-        platform_c_library: GnuLibc { version: "2.36" as NonEmptyStr },
+        platform_c_library: (extdeps.gnu.libc.GnuLibc { version: "2.36" as std.types.NonEmptyStr }),
       ) {
-        SubjectAdmitted { subject } => false
-        SubjectRefused { cause } =>
+        gunbc.devboot.subject.SubjectAdmitted { subject } => false
+        gunbc.devboot.subject.SubjectRefused { cause } =>
           match cause {
-            RustflagEmpty => true
+            gunbc.devboot.subject.RustflagEmpty => true
             _ => false
           }
       }
   }
 }
 
-fn witness_artifact(for_subject: BuildSubject) -> StoredArtifact? {
+fn witness_artifact(for_subject: gunbc.devboot.subject.BuildSubject) -> gunbc.devboot.outcome.StoredArtifact? {
   match witness_oid(hex: blob_hex) {
     Absent => none
     Present { value: blob } =>
-      match sha256_hex_digest(hex: pack_sha256_hex) {
+      match std.content_hash.sha256_hex_digest(hex: pack_sha256_hex) {
         Absent => none
         Present { value: digest } =>
           Present {
-            value: StoredArtifact {
-              subject_digest: build_subject_digest(subject: for_subject),
+            value: gunbc.devboot.outcome.StoredArtifact {
+              subject_digest: gunbc.devboot.subject.build_subject_digest(subject: for_subject),
               blob_oid: blob,
               sha256: digest,
-              bytes: byte_size(count: 97371648),
+              bytes: std.measure.byte_size(count: 97371648),
             },
           }
       }
   }
 }
 
-fn witness_record(for_subject: BuildSubject) -> StoredArtifactRecord? {
+fn witness_record(for_subject: gunbc.devboot.subject.BuildSubject) -> gunbc.devboot.outcome.StoredArtifactRecord? {
   match witness_artifact(for_subject: for_subject) {
     Absent => none
     Present { value: artifact } =>
-      Present { value: StoredArtifactRecord { subject: for_subject, artifact: artifact } }
+      Present { value: gunbc.devboot.outcome.StoredArtifactRecord { subject: for_subject, artifact: artifact } }
   }
 }
 
@@ -494,14 +396,14 @@ test fn a_record_built_for_another_subject_is_refused_even_when_bytes_are_availa
           match witness_record(for_subject: built_for) {
             Absent => false
             Present { value: record } =>
-              match record_matches_request(record: record, requested: requested) {
-                SubjectMatches => false
-                SubjectDiffers =>
-                  !reuse_grants_artifact(
-                    decision: reuse_decision(
+              match gunbc.devboot.outcome.record_matches_request(record: record, requested: requested) {
+                gunbc.devboot.outcome.SubjectMatches => false
+                gunbc.devboot.outcome.SubjectDiffers =>
+                  !gunbc.devboot.outcome.reuse_grants_artifact(
+                    decision: gunbc.devboot.outcome.reuse_decision(
                       candidate: Present { value: record },
                       requested: requested,
-                      availability: ArtifactAvailable { artifact: record.artifact },
+                      availability: gunbc.devboot.outcome.ArtifactAvailable { artifact: record.artifact },
                     ),
                   )
               }
@@ -517,11 +419,11 @@ test fn a_record_built_for_the_request_reuses_when_bytes_are_available() -> Bool
       match witness_record(for_subject: subject) {
         Absent => false
         Present { value: record } =>
-          reuse_grants_artifact(
-            decision: reuse_decision(
+          gunbc.devboot.outcome.reuse_grants_artifact(
+            decision: gunbc.devboot.outcome.reuse_decision(
               candidate: Present { value: record },
               requested: subject,
-              availability: ArtifactAvailable { artifact: record.artifact },
+              availability: gunbc.devboot.outcome.ArtifactAvailable { artifact: record.artifact },
             ),
           )
       }
@@ -535,18 +437,18 @@ test fn a_matching_record_without_bytes_does_not_reuse() -> Bool {
       match witness_record(for_subject: subject) {
         Absent => false
         Present { value: record } =>
-          !reuse_grants_artifact(
-            decision: reuse_decision(
+          !gunbc.devboot.outcome.reuse_grants_artifact(
+            decision: gunbc.devboot.outcome.reuse_decision(
               candidate: Present { value: record },
               requested: subject,
-              availability: ArtifactMissing,
+              availability: gunbc.devboot.outcome.ArtifactMissing,
             ),
           )
-            && !reuse_grants_artifact(
-              decision: reuse_decision(
+            && !gunbc.devboot.outcome.reuse_grants_artifact(
+              decision: gunbc.devboot.outcome.reuse_decision(
                 candidate: none,
                 requested: subject,
-                availability: ArtifactAvailable { artifact: record.artifact },
+                availability: gunbc.devboot.outcome.ArtifactAvailable { artifact: record.artifact },
               ),
             )
       }
@@ -554,28 +456,28 @@ test fn a_matching_record_without_bytes_does_not_reuse() -> Bool {
 }
 
 fn witness_status(
-  subject: BuildSubject,
+  subject: gunbc.devboot.subject.BuildSubject,
   id: String,
-  execution: BuildExecutionOutcome,
-  availability: ArtifactAvailability,
-) -> DevbootWorkStatus {
-  DevbootWorkStatus {
-    work_id: id as NonEmptyStr as DevbootWorkId,
+  execution: gunbc.devboot.outcome.BuildExecutionOutcome,
+  availability: gunbc.devboot.outcome.ArtifactAvailability,
+) -> gunbc.devboot.outcome.DevbootWorkStatus {
+  gunbc.devboot.outcome.DevbootWorkStatus {
+    work_id: id as std.types.NonEmptyStr as gunbc.devboot.outcome.DevbootWorkId,
     subject: subject,
     execution: execution,
     availability: availability,
   }
 }
 
-fn produced_but_missing_status_holds(subject: BuildSubject) -> Bool {
+fn produced_but_missing_status_holds(subject: gunbc.devboot.subject.BuildSubject) -> Bool {
   let status = witness_status(
     subject: subject,
     id: "w-1",
-    execution: ExecutionProduced,
-    availability: ArtifactMissing,
+    execution: gunbc.devboot.outcome.ExecutionProduced,
+    availability: gunbc.devboot.outcome.ArtifactMissing,
   )
-  execution_is_settled(execution: status.execution)
-    && !status_reports_retrievable_artifact(status: status)
+  gunbc.devboot.outcome.execution_is_settled(execution: status.execution)
+    && !gunbc.devboot.outcome.status_reports_retrievable_artifact(status: status)
 }
 
 test fn produced_yesterday_with_missing_bytes_today_is_representable() -> Bool {
@@ -592,33 +494,33 @@ test fn only_observed_available_bytes_permit_retrieval() -> Bool {
       match witness_artifact(for_subject: subject) {
         Absent => false
         Present { value: artifact } =>
-          match sha256_hex_digest(hex: pack_sha256_hex) {
+          match std.content_hash.sha256_hex_digest(hex: pack_sha256_hex) {
             Absent => false
             Present { value: digest } =>
-              availability_permits_retrieval(
-                availability: ArtifactAvailable { artifact: artifact },
+              gunbc.devboot.outcome.availability_permits_retrieval(
+                availability: gunbc.devboot.outcome.ArtifactAvailable { artifact: artifact },
               )
-                && !availability_permits_retrieval(availability: ArtifactMissing)
-                && !availability_permits_retrieval(
-                  availability: ArtifactCorrupt { expected: digest, observed: digest },
+                && !gunbc.devboot.outcome.availability_permits_retrieval(availability: gunbc.devboot.outcome.ArtifactMissing)
+                && !gunbc.devboot.outcome.availability_permits_retrieval(
+                  availability: gunbc.devboot.outcome.ArtifactCorrupt { expected: digest, observed: digest },
                 )
-                && !availability_permits_retrieval(
-                  availability: ArtifactUnreadable { detail: "store unreadable" },
+                && !gunbc.devboot.outcome.availability_permits_retrieval(
+                  availability: gunbc.devboot.outcome.ArtifactUnreadable { detail: "store unreadable" },
                 )
           }
       }
   }
 }
 
-fn failed_build_status_holds(subject: BuildSubject) -> Bool {
+fn failed_build_status_holds(subject: gunbc.devboot.subject.BuildSubject) -> Bool {
   let status = witness_status(
     subject: subject,
     id: "w-2",
-    execution: ExecutionFailed { cause: CompilationFailed { detail: "type error" } },
-    availability: ArtifactMissing,
+    execution: gunbc.devboot.outcome.ExecutionFailed { cause: gunbc.devboot.outcome.CompilationFailed { detail: "type error" } },
+    availability: gunbc.devboot.outcome.ArtifactMissing,
   )
-  !status_reports_retrievable_artifact(status: status)
-    && execution_is_settled(execution: status.execution)
+  !gunbc.devboot.outcome.status_reports_retrievable_artifact(status: status)
+    && gunbc.devboot.outcome.execution_is_settled(execution: status.execution)
 }
 
 test fn a_failed_build_never_reports_retrievable() -> Bool {
@@ -629,40 +531,40 @@ test fn a_failed_build_never_reports_retrievable() -> Bool {
 }
 
 test fn an_interrupted_build_is_not_settled() -> Bool {
-  !execution_is_settled(execution: ExecutionInterrupted { detail: "producer died" })
+  !gunbc.devboot.outcome.execution_is_settled(execution: gunbc.devboot.outcome.ExecutionInterrupted { detail: "producer died" })
 }
 
-fn devboot_root_count(ts: List<OwnedDirectoryTarget>) -> Int {
-  count(filter(xs: ts, predicate: t => (owned_directory_path(t: t) as String) == (srv1_devboot_artifact_store_root as String)))
+fn devboot_root_count(ts: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>) -> Int {
+  count(filter(xs: ts, predicate: t => (gunbc.owned_directory.owned_directory_path(t: t) as String) == (gunbc.host.host_layout.srv1_devboot_artifact_store_root as String)))
 }
 
-fn store_staging_count(ts: List<OwnedDirectoryTarget>) -> Int {
-  count(filter(xs: ts, predicate: t => (owned_directory_path(t: t) as String) == materialization_store_staging_root_path(root: DurableHostVolume)))
+fn store_staging_count(ts: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>) -> Int {
+  count(filter(xs: ts, predicate: t => (gunbc.owned_directory.owned_directory_path(t: t) as String) == std.materialization_store_grant.materialization_store_staging_root_path(root: std.materialization_store_grant.DurableHostVolume)))
 }
 
 test fn the_store_staging_sibling_is_a_host_directory_demand() -> Bool {
-  store_staging_count(ts: deployment_srv1_host_directories()) == 1
+  store_staging_count(ts: gunbc.live_deploy.spec.deployment_srv1_host_directories()) == 1
 }
 
 test fn the_store_staging_sibling_reaches_the_deploy_apply_path() -> Bool {
-  store_staging_count(ts: deployment_directory_demands(spec: deployment_spec_srv1())) == 1
+  store_staging_count(ts: gunbc.live_deploy.spec.deployment_directory_demands(spec: gunbc.live_deploy.desired.deployment_spec_srv1())) == 1
 }
 
 test fn the_devboot_store_root_is_a_host_directory_demand_projecting_the_layout_row() -> Bool {
-  devboot_root_count(ts: deployment_srv1_host_directories()) == 1
+  devboot_root_count(ts: gunbc.live_deploy.spec.deployment_srv1_host_directories()) == 1
 }
 
 test fn the_devboot_store_root_reaches_the_deploy_apply_path() -> Bool {
-  devboot_root_count(ts: deployment_directory_demands(spec: deployment_spec_srv1())) == 1
+  devboot_root_count(ts: gunbc.live_deploy.spec.deployment_directory_demands(spec: gunbc.live_deploy.desired.deployment_spec_srv1())) == 1
 }
 
-fn step_is_devboot_root(step: DeploymentStep) -> Bool {
+fn step_is_devboot_root(step: gunbc.live_deploy.spec.DeploymentStep) -> Bool {
   match step {
-    ArtifactStep { step: art } => (art.path as String) == (srv1_devboot_artifact_store_root as String)
-    Dependency { step: _ } => false
+    gunbc.live_deploy.spec.ArtifactStep { step: art } => (art.path as String) == (gunbc.host.host_layout.srv1_devboot_artifact_store_root as String)
+    gunbc.live_deploy.spec.Dependency { step: _ } => false
   }
 }
 
 test fn no_retract_can_remove_the_devboot_store_root() -> Bool {
-  !any(deployment_spec_srv1().steps, step => step_is_devboot_root(step: step))
+  !any(gunbc.live_deploy.desired.deployment_spec_srv1().steps, step => step_is_devboot_root(step: step))
 }

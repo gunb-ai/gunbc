@@ -1,21 +1,5 @@
 module gunbc.runner.runner_isolation_admission
 
-import std.types { Bool, List, NonEmptyStr, String }
-import product.fabric.isolation {
-  AttemptScopedSecrets,
-  DedicatedKernel,
-  DefaultDenyEgress,
-  FreshWritableRoot,
-  IsolationGuarantee,
-  IsolationProfile,
-  PrivateNetworkNamespace,
-  PrivateProcessNamespace,
-  PrivateUserNamespace,
-  dedicated_kernel_sandbox_profile,
-  isolation_guarantee_label,
-  shared_kernel_sandbox_profile,
-  unsatisfied_isolation_guarantees,
-}
 
 type RunnerWorkProvenance
   = GeneralCiWorkload
@@ -24,7 +8,7 @@ type RunnerWorkProvenance
   | PullRequestControlledWorkflow
   | ThirdPartyAction
   | ArbitraryShellStep
-  | QualifiedFixedOperation { qualification: NonEmptyStr }
+  | QualifiedFixedOperation { qualification: std.types.NonEmptyStr }
   | HostControlAgent
 
 fn runner_work_provenance_label(p: RunnerWorkProvenance) -> String {
@@ -40,17 +24,17 @@ fn runner_work_provenance_label(p: RunnerWorkProvenance) -> String {
   }
 }
 
-fn runner_work_isolation_requirement(p: RunnerWorkProvenance) -> IsolationProfile {
+fn runner_work_isolation_requirement(p: RunnerWorkProvenance) -> product.fabric.isolation.IsolationProfile {
   match p {
     QualifiedFixedOperation { qualification: _ } =>
-      IsolationProfile {
+      product.fabric.isolation.IsolationProfile {
         guarantees: [
-          FreshWritableRoot,
-          PrivateProcessNamespace,
-          PrivateNetworkNamespace,
-          PrivateUserNamespace,
-          AttemptScopedSecrets,
-          DefaultDenyEgress,
+          product.fabric.isolation.FreshWritableRoot,
+          product.fabric.isolation.PrivateProcessNamespace,
+          product.fabric.isolation.PrivateNetworkNamespace,
+          product.fabric.isolation.PrivateUserNamespace,
+          product.fabric.isolation.AttemptScopedSecrets,
+          product.fabric.isolation.DefaultDenyEgress,
         ],
       }
     GeneralCiWorkload => runner_dedicated_kernel_isolation()
@@ -63,16 +47,16 @@ fn runner_work_isolation_requirement(p: RunnerWorkProvenance) -> IsolationProfil
   }
 }
 
-fn runner_dedicated_kernel_isolation() -> IsolationProfile {
-  IsolationProfile {
+fn runner_dedicated_kernel_isolation() -> product.fabric.isolation.IsolationProfile {
+  product.fabric.isolation.IsolationProfile {
     guarantees: [
-      FreshWritableRoot,
-      PrivateProcessNamespace,
-      PrivateNetworkNamespace,
-      PrivateUserNamespace,
-      AttemptScopedSecrets,
-      DefaultDenyEgress,
-      DedicatedKernel,
+      product.fabric.isolation.FreshWritableRoot,
+      product.fabric.isolation.PrivateProcessNamespace,
+      product.fabric.isolation.PrivateNetworkNamespace,
+      product.fabric.isolation.PrivateUserNamespace,
+      product.fabric.isolation.AttemptScopedSecrets,
+      product.fabric.isolation.DefaultDenyEgress,
+      product.fabric.isolation.DedicatedKernel,
     ],
   }
 }
@@ -88,58 +72,58 @@ fn sandbox_provider_label(p: SandboxProvider) -> String {
   }
 }
 
-fn sandbox_provider_class_profile(p: SandboxProvider) -> IsolationProfile {
+fn sandbox_provider_class_profile(p: SandboxProvider) -> product.fabric.isolation.IsolationProfile {
   match p {
-    DedicatedKernelSandboxProvider => dedicated_kernel_sandbox_profile()
-    SharedKernelSandboxProvider => shared_kernel_sandbox_profile()
+    DedicatedKernelSandboxProvider => product.fabric.isolation.dedicated_kernel_sandbox_profile()
+    SharedKernelSandboxProvider => product.fabric.isolation.shared_kernel_sandbox_profile()
   }
 }
 
 type GuaranteeEvidence
-  = GuaranteeHeldByReceipt { receipt: NonEmptyStr }
-  | GuaranteeNotYetEvidenced { blocking: NonEmptyStr }
+  = GuaranteeHeldByReceipt { receipt: std.types.NonEmptyStr }
+  | GuaranteeNotYetEvidenced { blocking: std.types.NonEmptyStr }
 
 type SandboxOffer {
   provider_class: SandboxProvider
-  evidenced: List<IsolationGuarantee>
-  withheld: List<IsolationGuarantee>
-  standing: NonEmptyStr
+  evidenced: std.types.List<product.fabric.isolation.IsolationGuarantee>
+  withheld: std.types.List<product.fabric.isolation.IsolationGuarantee>
+  standing: std.types.NonEmptyStr
 }
 
 data mtcollins_dedicated_kernel_offer: SandboxOffer = SandboxOffer {
   provider_class: DedicatedKernelSandboxProvider,
   evidenced: [
-    PrivateProcessNamespace,
-    PrivateUserNamespace,
-    AttemptScopedSecrets,
-    DedicatedKernel,
-    DefaultDenyEgress,
+    product.fabric.isolation.PrivateProcessNamespace,
+    product.fabric.isolation.PrivateUserNamespace,
+    product.fabric.isolation.AttemptScopedSecrets,
+    product.fabric.isolation.DedicatedKernel,
+    product.fabric.isolation.DefaultDenyEgress,
   ],
-  withheld: [PrivateNetworkNamespace, FreshWritableRoot],
+  withheld: [product.fabric.isolation.PrivateNetworkNamespace, product.fabric.isolation.FreshWritableRoot],
   standing: "FreshWritableRoot is WITHHELD because this offer deliberately does not provide it: the guest root is an immutable read-only squashfs verified by digest, and the attempt gets a separate fresh writable workspace mounted under the runner tree. That is stronger than a writable root for the property tenants care about and DIFFERENT from what the name asserts, and GitHub's own runner reads it as zero free space on the root device. The vocabulary needs splitting into an immutable-root guarantee and a fresh-attempt-workspace guarantee; that is a fabric-wide coproduct change affecting the shared-kernel offers too, so it is named here rather than smuggled into a canary receipt. DefaultDenyEgress moved from withheld to evidenced on build filtered-egress-4: gunbc.runner.runner_filtered_egress_receipt records four denials and two grants each proven by BOTH the guest's outcome and its own rule counter, with the default-drop never firing. PrivateNetworkNamespace stays withheld and is a different fact -- the VMM still shares the host network namespace, which no amount of forward filtering supplies",
 }
 
-fn offer_profile(o: SandboxOffer) -> IsolationProfile {
-  IsolationProfile { guarantees: o.evidenced }
+fn offer_profile(o: SandboxOffer) -> product.fabric.isolation.IsolationProfile {
+  product.fabric.isolation.IsolationProfile { guarantees: o.evidenced }
 }
 
 type ProviderSelection
   = ProviderSelected { provider: SandboxProvider }
-  | NoProviderSatisfies { missing: List<IsolationGuarantee> }
+  | NoProviderSatisfies { missing: std.types.List<product.fabric.isolation.IsolationGuarantee> }
 
-fn offer_admits(offer: SandboxOffer, required: IsolationProfile) -> Bool {
-  (unsatisfied_isolation_guarantees(
+fn offer_admits(offer: SandboxOffer, required: product.fabric.isolation.IsolationProfile) -> Bool {
+  (product.fabric.isolation.unsatisfied_isolation_guarantees(
      required: required,
      provided: offer_profile(o: offer),
    ) |> count) == 0
 }
 
-fn select_sandbox_offer(offer: SandboxOffer, required: IsolationProfile) -> ProviderSelection {
+fn select_sandbox_offer(offer: SandboxOffer, required: product.fabric.isolation.IsolationProfile) -> ProviderSelection {
   if offer_admits(offer: offer, required: required) {
     ProviderSelected { provider: offer.provider_class }
   } else {
     NoProviderSatisfies {
-      missing: unsatisfied_isolation_guarantees(required: required, provided: offer_profile(o: offer)),
+      missing: product.fabric.isolation.unsatisfied_isolation_guarantees(required: required, provided: offer_profile(o: offer)),
     }
   }
 }
@@ -175,7 +159,7 @@ fn host_surface_claim(provider: SandboxProvider) -> HostSurfaceClaimUnderProvide
   }
 }
 
-data axes_the_provider_does_not_supply: List<NonEmptyStr> = [
+data axes_the_provider_does_not_supply: std.types.List<std.types.NonEmptyStr> = [
   "resource bounds -- cgroups, under either provider; observed absent on the 2026-09-06 microVM attempt",
   "lifetime -- the supervisor's deadline and reap, tracked by pidfd",
   "network exposure -- namespace, routes and filter policy",

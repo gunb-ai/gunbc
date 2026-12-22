@@ -1,56 +1,5 @@
 module gunbc.runner.runner_lost_boot_sweep_run
 
-import gunbc.host.host_boot_id { HostBootId, host_boot_id_of_capture_run, BootIdReadEstablished, BootIdReadUnreadable, boot_id_read_verdict }
-import gunbc.runner.runner_user_session_receipt { RunnerUserSessionReceiptInput }
-import gunbc.runner.runner_user_session_receipt_observed { runner_user_session_receipt_observed }
-import std.optional { Absent, Present }
-import std.types { Bool, Int, NonEmptyStr, String, List, Secret }
-import std.measure { Second, second, second_count, Minute, minute }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.decl_ref { decl_ref }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.resources { Network }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadRefused, FilesystemReadSucceeded, filesystem_read_outcome }
-import extdeps.transports.rest { RestResult, RestAnswered }
-import product.host_identity { HostIdentity }
-import gunbc.actions_run_binding { actions_variable_trimmed }
-import gunbc.host.anchored_host_transport { AnchoredBindingBound, anchored_host_binding_refusal_reason }
-import gunbc.runner.runner_initialization { runner_host_pinned_binding }
-import extdeps.shell.credentials { env_credential }
-import gunbc.auth.github_apps { GitHubAppControlPlaneState, gunbai_ci_declared, gunbai_ci_declared_installation_id }
-import gunbc.auth.github_app_control_plane_observe { observe_github_app_control_plane }
-import gunbc.auth.github_credential { GitHubCredentialAuthority, ManagedAppInstallationCredential, GitHubCredentialProfileRef }
-import gunbc.fleet.app_control_plane_inspection { gunbai_ci_registration_goal }
-import gunbc.fleet.fleet_runner_connectivity { github_organization_ref, RosterObserved, RosterObservedPartial, RosterReadUnavailable }
-import gunbc.fleet.organization_runner_roster_read { OrganizationRunnerRosterReport, organization_runner_roster_report_via_rest }
-import extdeps.github.pagination { github_max_page_size }
-import extdeps.github.actions_self_hosted_runners { OrganizationRunnerListWire, OrganizationRunnerWire }
-import gunbc.host.host_bound_transport { HostBoundTransport }
-import gunbc.host.host_operation_exec { HostOperationOutcome, host_operation_exec, ProcfsReadBootId }
-import gunbc.host.managed_host { managed_host_binding_for, ManagedHostFound, ManagedHostFoundUnderDeclaredDrop, ManagedHostNotManaged }
-import gunbc.host.host_control_route { HostControlStanding, bmc_controlled_host }
-import extdeps.github.effect { GitHubOrganizationRef }
-import gunbc.runner.runner_host_medium {
-  runner_host_up_readback_of, runner_host_medium_volume_id, runner_host_up_refusal_text,
-  RunnerHostUpPending, RunnerHostUpRefused, RunnerHostUpObserved,
-}
-import gunbc.runner.runner_host_unit_slot { current_service_population, CurrentServicePopulation, CurrentServicePopulationDerived, CurrentServicePopulationRefused, CurrentServicePopulationRefusal, CurrentPopulationWidthUnresolved, CurrentPopulationHostNotControlled, CurrentPopulationSlotRefused, CurrentPopulationEmpty }
-import gunbc.github_effect_perform {
-  ControllerTokenMinted, ControllerTokenNotMinted, mint_controller_installation_token,
-  ControllerInstallationToken,
-  ControllerKeyStaged, ControllerKeyNotStaged, stage_controller_app_key, remove_staged_controller_key,
-}
-import gunbc.runner.runner_lost_boot_sweep_plan {
-  lost_boot_sweep_registration_ceiling, sweep_authority, sweep_refusal_text,
-  SweepListing, SweepListingObserved, SweepListingNotObserved, sweep_listing_of_roster,
-  SweepSelection, SweepPlan, SweepPlanRefused, SweepPlanSelected, sweep_plan, deregister_selection,
-}
-import gunbc.runner.runner_jit_deregistration {
-  JitRegistration, JitDeregistration, JitDeregistrationSubject, JitRunnerDeregistered, JitDeregistrationRefused, JitDeregistrationRefusal,
-  JitSlotExit, SlotLostBoot, ensure_jit_runner_deregistered,
-  LostBootSweep, LostBootSweepSelected, LostBootSweepRefused, LostBootSweepRefusal,
-  SweepListingUnreadable, SweepRegistrationRefused, deregistration_name, lost_boot_sweep, jit_runner_deregistered,
-}
 
 data lost_boot_sweep_host_env_name: String = "FLEET_CONVERGE_LOST_BOOT_SWEEP_HOST"
 data lost_boot_sweep_capture_path_env_name: String = "FLEET_CONVERGE_HOST_CAPTURE_PATH"
@@ -63,50 +12,50 @@ data lost_boot_sweep_dry_run_receipt_path: String = "artifacts/service-runner-lo
 data lost_boot_sweep_attempt_prefix: String = "lost-boot-sweep"
 data lost_boot_sweep_artifact_glob: String = "artifacts/service-runner-lost-boot-sweep-*"
 
-data lost_boot_sweep_prelude_allowance: Second = second(count: 120)
-data lost_boot_sweep_per_registration_allowance: Second = second(count: 60)
-fn lost_boot_sweep_step_timeout_minutes() -> Minute {
-  let secs = second_count(s: lost_boot_sweep_prelude_allowance)
-    + lost_boot_sweep_registration_ceiling * second_count(s: lost_boot_sweep_per_registration_allowance)
-  minute(count: (secs + 59) / 60)
+data lost_boot_sweep_prelude_allowance: std.measure.Second = std.measure.second(count: 120)
+data lost_boot_sweep_per_registration_allowance: std.measure.Second = std.measure.second(count: 60)
+fn lost_boot_sweep_step_timeout_minutes() -> std.measure.Minute {
+  let secs = std.measure.second_count(s: lost_boot_sweep_prelude_allowance)
+    + gunbc.runner.runner_lost_boot_sweep_plan.lost_boot_sweep_registration_ceiling * std.measure.second_count(s: lost_boot_sweep_per_registration_allowance)
+  std.measure.minute(count: (secs + 59) / 60)
 }
 
 type LostBootCurrentInput
-  = LostBootCurrentPresent { host: NonEmptyStr, boot: HostBootId }
+  = LostBootCurrentPresent { host: std.types.NonEmptyStr, boot: gunbc.host.host_boot_id.HostBootId }
   | LostBootCurrentRefused { cause: String }
 
 type CurrentBootEvidence sole_constructor {
   host: String
-  boot: HostBootId
+  boot: gunbc.host.host_boot_id.HostBootId
 }
 
 type CurrentBootObservation
   = CurrentBootObserved { evidence: CurrentBootEvidence }
   | CurrentBootUnobserved { cause: String }
 
-fn mint_current_boot_evidence(host: String, boot: HostBootId) -> CurrentBootEvidence admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "lost_boot_observed_over"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "observed_on"),
-  decl_ref(module_path: "test.claim.runner.runner_machine_boot_teardown_witness", decl_name: "observed_boot"),
+fn mint_current_boot_evidence(host: String, boot: gunbc.host.host_boot_id.HostBootId) -> CurrentBootEvidence admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "lost_boot_observed_over"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "observed_on"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_machine_boot_teardown_witness", decl_name: "observed_boot"),
 ] {
   CurrentBootEvidence { host: host, boot: boot }
 }
 
-fn lost_boot_observe_current_boot(transport: HostBoundTransport?) -> CurrentBootObservation {
+fn lost_boot_observe_current_boot(transport: gunbc.host.host_bound_transport.HostBoundTransport?) -> CurrentBootObservation {
   match transport {
-    Absent => CurrentBootUnobserved { cause: "no host-bound transport is held by this run, so its current kernel boot id is not observed" }
-    Present { value: t } => lost_boot_observed_over(bound: t, read: host_operation_exec(transport: t.transport, operation: ProcfsReadBootId))
+    std.optional.Absent => CurrentBootUnobserved { cause: "no host-bound transport is held by this run, so its current kernel boot id is not observed" }
+    std.optional.Present { value: t } => lost_boot_observed_over(bound: t, read: gunbc.host.host_operation_exec.host_operation_exec(transport: t.transport, operation: gunbc.host.host_operation_exec.ProcfsReadBootId))
   }
 }
 
-fn lost_boot_observed_over(bound: HostBoundTransport, read: HostOperationOutcome) -> CurrentBootObservation {
-  match boot_id_read_verdict(host: bound.host as String, read: read) {
-    BootIdReadUnreadable { cause: c } => CurrentBootUnobserved { cause: c }
-    BootIdReadEstablished { boot: b } => CurrentBootObserved { evidence: mint_current_boot_evidence(host: bound.host as String, boot: b) }
+fn lost_boot_observed_over(bound: gunbc.host.host_bound_transport.HostBoundTransport, read: gunbc.host.host_operation_exec.HostOperationOutcome) -> CurrentBootObservation {
+  match gunbc.host.host_boot_id.boot_id_read_verdict(host: bound.host as String, read: read) {
+    gunbc.host.host_boot_id.BootIdReadUnreadable { cause: c } => CurrentBootUnobserved { cause: c }
+    gunbc.host.host_boot_id.BootIdReadEstablished { boot: b } => CurrentBootObserved { evidence: mint_current_boot_evidence(host: bound.host as String, boot: b) }
   }
 }
 
-fn lost_boot_current_joined(host: NonEmptyStr, recorded: HostBootId, observed: CurrentBootObservation) -> LostBootCurrentInput {
+fn lost_boot_current_joined(host: std.types.NonEmptyStr, recorded: gunbc.host.host_boot_id.HostBootId, observed: CurrentBootObservation) -> LostBootCurrentInput {
   match observed {
     CurrentBootUnobserved { cause: c } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the capture records a boot but the current boot is unobserved: ", c) }
     CurrentBootObserved { evidence: e } =>
@@ -120,14 +69,14 @@ fn lost_boot_current_joined(host: NonEmptyStr, recorded: HostBootId, observed: C
   }
 }
 
-fn lost_boot_current_from_capture(host: NonEmptyStr, capture: String, observed: CurrentBootObservation) -> LostBootCurrentInput {
-  match runner_host_up_readback_of(capture: capture, machine: host, label: runner_host_medium_volume_id) {
-    RunnerHostUpPending { reason: r } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host capture is not a closed envelope: ", r) }
-    RunnerHostUpRefused { refusals: rs } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host capture does not establish runner-host-up: ", join(map(rs, x => runner_host_up_refusal_text(refusal: x)), "; ")) }
-    RunnerHostUpObserved { up: up } =>
-      match host_boot_id_of_capture_run(run: up.run) {
-        Present { value: b } => lost_boot_current_joined(host: host, recorded: b, observed: observed)
-        Absent => LostBootCurrentRefused { cause: "lost-boot sweep: the host capture names a historical attempt ordinal, not a kernel boot id" }
+fn lost_boot_current_from_capture(host: std.types.NonEmptyStr, capture: String, observed: CurrentBootObservation) -> LostBootCurrentInput {
+  match gunbc.runner.runner_host_medium.runner_host_up_readback_of(capture: capture, machine: host, label: gunbc.runner.runner_host_medium.runner_host_medium_volume_id) {
+    gunbc.runner.runner_host_medium.RunnerHostUpPending { reason: r } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host capture is not a closed envelope: ", r) }
+    gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host capture does not establish runner-host-up: ", join(map(rs, x => gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: x)), "; ")) }
+    gunbc.runner.runner_host_medium.RunnerHostUpObserved { up: up } =>
+      match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: up.run) {
+        std.optional.Present { value: b } => lost_boot_current_joined(host: host, recorded: b, observed: observed)
+        std.optional.Absent => LostBootCurrentRefused { cause: "lost-boot sweep: the host capture names a historical attempt ordinal, not a kernel boot id" }
       }
   }
 }
@@ -136,15 +85,15 @@ fn lost_boot_current_input(host: String, capture_path: String, observed: Current
   if host == "" || capture_path == "" {
     LostBootCurrentRefused { cause: join(["lost-boot sweep: ", lost_boot_sweep_host_env_name, " and ", lost_boot_sweep_capture_path_env_name, " are required and never defaulted"], "") }
   } else {
-    let read = Filesystem.Read(path: capture_path)
-    match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-      FilesystemReadRefused { error: e } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host capture is unreadable: ", e) }
-      FilesystemReadSucceeded { content: text } => lost_boot_current_from_capture(host: host as NonEmptyStr, capture: text, observed: observed)
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
+    match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host capture is unreadable: ", e) }
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => lost_boot_current_from_capture(host: host as std.types.NonEmptyStr, capture: text, observed: observed)
     }
   }
 }
 
-fn deregistration_refusal_text(refusal: JitDeregistrationRefusal) -> String {
+fn deregistration_refusal_text(refusal: gunbc.runner.runner_jit_deregistration.JitDeregistrationRefusal) -> String {
   match refusal {
     DeregistrationTokenForAnotherInstallation { app: _, installation: _ } => "token-for-another-installation"
     DeregistrationAuthorityForAnotherInstallation => "authority-for-another-installation"
@@ -155,12 +104,12 @@ fn deregistration_refusal_text(refusal: JitDeregistrationRefusal) -> String {
   }
 }
 
-fn deregistration_line(outcome: JitDeregistration) -> String {
+fn deregistration_line(outcome: gunbc.runner.runner_jit_deregistration.JitDeregistration) -> String {
   match outcome {
-    JitRunnerDeregistered { receipt: r } =>
-      join(["lost-boot-sweep runner=", deregistration_name(subject: r.subject).value as String, " deregistered=absent-on-readback deletes=", to_string(count(r.deletes))], "")
-    JitDeregistrationRefused { subject: sub, exit: _, refusal: refusal } =>
-      join(["lost-boot-sweep runner=", deregistration_name(subject: sub).value as String, " refused=", deregistration_refusal_text(refusal: refusal)], "")
+    gunbc.runner.runner_jit_deregistration.JitRunnerDeregistered { receipt: r } =>
+      join(["lost-boot-sweep runner=", gunbc.runner.runner_jit_deregistration.deregistration_name(subject: r.subject).value as String, " deregistered=absent-on-readback deletes=", to_string(count(r.deletes))], "")
+    gunbc.runner.runner_jit_deregistration.JitDeregistrationRefused { subject: sub, exit: _, refusal: refusal } =>
+      join(["lost-boot-sweep runner=", gunbc.runner.runner_jit_deregistration.deregistration_name(subject: sub).value as String, " refused=", deregistration_refusal_text(refusal: refusal)], "")
   }
 }
 
@@ -168,73 +117,73 @@ fn untouched_line(name: String) -> String {
   concat("lost-boot-sweep runner=", concat(name, " untouched"))
 }
 
-fn sweep_report_lines(outcomes: List<JitDeregistration>, untouched: List<String>) -> List<String> {
+fn sweep_report_lines(outcomes: std.types.List<gunbc.runner.runner_jit_deregistration.JitDeregistration>, untouched: std.types.List<String>) -> std.types.List<String> {
   concat(outcomes |> map(o => deregistration_line(outcome: o)), untouched |> map(n => untouched_line(name: n)))
 }
 
-fn sweep_all_deregistered(outcomes: List<JitDeregistration>) -> Bool {
-  fold(outcomes, init: true, f: (ok, o) => ok && jit_runner_deregistered(result: o))
+fn sweep_all_deregistered(outcomes: std.types.List<gunbc.runner.runner_jit_deregistration.JitDeregistration>) -> Bool {
+  fold(outcomes, init: true, f: (ok, o) => ok && gunbc.runner.runner_jit_deregistration.jit_runner_deregistered(result: o))
 }
 
-fn population_refusal_text(refusal: CurrentServicePopulationRefusal) -> String {
+fn population_refusal_text(refusal: gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefusal) -> String {
   match refusal {
-    CurrentPopulationWidthUnresolved { cause: _ } => "lost-boot sweep: the current boot's slot population is not derivable: runner width unresolved"
-    CurrentPopulationHostNotControlled { refusal: _ } => "lost-boot sweep: the current boot's slot population is not derivable: host not controlled"
-    CurrentPopulationSlotRefused { refusal: _ } => "lost-boot sweep: the current boot's slot population is not derivable: a slot was refused"
-    CurrentPopulationEmpty => "lost-boot sweep: the current boot's slot population is empty"
+    gunbc.runner.runner_host_unit_slot.CurrentPopulationWidthUnresolved { cause: _ } => "lost-boot sweep: the current boot's slot population is not derivable: runner width unresolved"
+    gunbc.runner.runner_host_unit_slot.CurrentPopulationHostNotControlled { refusal: _ } => "lost-boot sweep: the current boot's slot population is not derivable: host not controlled"
+    gunbc.runner.runner_host_unit_slot.CurrentPopulationSlotRefused { refusal: _ } => "lost-boot sweep: the current boot's slot population is not derivable: a slot was refused"
+    gunbc.runner.runner_host_unit_slot.CurrentPopulationEmpty => "lost-boot sweep: the current boot's slot population is empty"
   }
 }
 
 type SweepHostStanding
-  = SweepHostBound { host: HostIdentity, standing: HostControlStanding }
+  = SweepHostBound { host: product.host_identity.HostIdentity, standing: gunbc.host.host_control_route.HostControlStanding }
   | SweepHostNotManaged { host: String }
 
-fn sweep_host_standing(host: NonEmptyStr) -> SweepHostStanding {
-  match managed_host_binding_for(host: host) {
-    ManagedHostNotManaged { host: h } => SweepHostNotManaged { host: h as String }
-    ManagedHostFound { host: _, control: c } => SweepHostBound { host: host as HostIdentity, standing: bmc_controlled_host(host: host as HostIdentity, standing: c) }
-    ManagedHostFoundUnderDeclaredDrop { host: _, control: c, drop: _, standing_subject: _, current_subject: _ } =>
-      SweepHostBound { host: host as HostIdentity, standing: bmc_controlled_host(host: host as HostIdentity, standing: c) }
+fn sweep_host_standing(host: std.types.NonEmptyStr) -> SweepHostStanding {
+  match gunbc.host.managed_host.managed_host_binding_for(host: host) {
+    gunbc.host.managed_host.ManagedHostNotManaged { host: h } => SweepHostNotManaged { host: h as String }
+    gunbc.host.managed_host.ManagedHostFound { host: _, control: c } => SweepHostBound { host: host as product.host_identity.HostIdentity, standing: gunbc.host.host_control_route.bmc_controlled_host(host: host as product.host_identity.HostIdentity, standing: c) }
+    gunbc.host.managed_host.ManagedHostFoundUnderDeclaredDrop { host: _, control: c, drop: _, standing_subject: _, current_subject: _ } =>
+      SweepHostBound { host: host as product.host_identity.HostIdentity, standing: gunbc.host.host_control_route.bmc_controlled_host(host: host as product.host_identity.HostIdentity, standing: c) }
   }
 }
 
-fn write_sweep_receipt(lines: List<String>) -> ProcessExit {
-  let kept = Filesystem.Write(path: lost_boot_sweep_receipt_path, content: concat(join(lines, "\n"), "\n"))
-  if kept.success { ExitSuccess } else { exit_failure(reason: concat("lost-boot sweep: receipt write refused: ", kept.error)) }
+fn write_sweep_receipt(lines: std.types.List<String>) -> std.process.ProcessExit {
+  let kept = extdeps.filesystem.filesystem_io.Filesystem.Write(path: lost_boot_sweep_receipt_path, content: concat(join(lines, "\n"), "\n"))
+  if kept.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("lost-boot sweep: receipt write refused: ", kept.error)) }
 }
 
-data lost_boot_sweep_github_token_env_name: NonEmptyStr = "GITHUB_TOKEN"
+data lost_boot_sweep_github_token_env_name: std.types.NonEmptyStr = "GITHUB_TOKEN"
 
 fn lost_boot_live_observation(host: String, token: Secret?) -> CurrentBootObservation {
   if host == "" {
     CurrentBootUnobserved { cause: concat(lost_boot_sweep_host_env_name, " is unset, so no host is reached") }
   } else {
     match token {
-      Absent => CurrentBootUnobserved { cause: concat(lost_boot_sweep_github_token_env_name as String, " is unset, so the host's running-OS receipt, which carries its per-boot pin, is not read and no host is reached") }
-      Present { value: t } =>
-        match runner_host_pinned_binding(host: host as HostIdentity, prefix: lost_boot_sweep_attempt_prefix, token: t) {
-          AnchoredBindingBound { bound: b, anchor: _ } => lost_boot_observe_current_boot(transport: Present { value: b })
-          other => CurrentBootUnobserved { cause: concat("no host-authenticated transport: ", anchored_host_binding_refusal_reason(b: other)) }
+      std.optional.Absent => CurrentBootUnobserved { cause: concat(lost_boot_sweep_github_token_env_name as String, " is unset, so the host's running-OS receipt, which carries its per-boot pin, is not read and no host is reached") }
+      std.optional.Present { value: t } =>
+        match gunbc.runner.runner_initialization.runner_host_pinned_binding(host: host as product.host_identity.HostIdentity, prefix: lost_boot_sweep_attempt_prefix, token: t) {
+          gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: b, anchor: _ } => lost_boot_observe_current_boot(transport: std.optional.Present { value: b })
+          other => CurrentBootUnobserved { cause: concat("no host-authenticated transport: ", gunbc.host.anchored_host_transport.anchored_host_binding_refusal_reason(b: other)) }
         }
     }
   }
 }
 
 type LostBootSweepAdmission
-  = SweepAdmitted { host: HostIdentity, standing: HostControlStanding, current: HostBootId, wif: Secret, temp: String }
+  = SweepAdmitted { host: product.host_identity.HostIdentity, standing: gunbc.host.host_control_route.HostControlStanding, current: gunbc.host.host_boot_id.HostBootId, wif: Secret, temp: String }
   | SweepNotAdmitted { cause: String }
 
 fn lost_boot_sweep_admission() -> LostBootSweepAdmission {
-  let host_name = actions_variable_trimmed(name: lost_boot_sweep_host_env_name)
-  let capture_path = actions_variable_trimmed(name: lost_boot_sweep_capture_path_env_name)
+  let host_name = gunbc.actions_run_binding.actions_variable_trimmed(name: lost_boot_sweep_host_env_name)
+  let capture_path = gunbc.actions_run_binding.actions_variable_trimmed(name: lost_boot_sweep_capture_path_env_name)
   if host_name == "" || capture_path == "" {
     SweepNotAdmitted { cause: join(["lost-boot sweep: ", lost_boot_sweep_host_env_name, " and ", lost_boot_sweep_capture_path_env_name, " are required and never defaulted"], "") }
   } else {
-    match lost_boot_current_input(host: host_name, capture_path: capture_path, observed: lost_boot_live_observation(host: host_name, token: env_credential(env_var: lost_boot_sweep_github_token_env_name).token)) {
+    match lost_boot_current_input(host: host_name, capture_path: capture_path, observed: lost_boot_live_observation(host: host_name, token: extdeps.shell.credentials.env_credential(env_var: lost_boot_sweep_github_token_env_name).token)) {
       LostBootCurrentRefused { cause } => SweepNotAdmitted { cause: cause }
       LostBootCurrentPresent { host: admitted, boot } => {
-        let wif = actions_variable_trimmed(name: lost_boot_sweep_wif_access_token_env_name)
-        let temp = actions_variable_trimmed(name: lost_boot_sweep_runner_temp_env_name)
+        let wif = gunbc.actions_run_binding.actions_variable_trimmed(name: lost_boot_sweep_wif_access_token_env_name)
+        let temp = gunbc.actions_run_binding.actions_variable_trimmed(name: lost_boot_sweep_runner_temp_env_name)
         if wif == "" || temp == "" {
           SweepNotAdmitted { cause: "lost-boot sweep: the run's federation token or RUNNER_TEMP is unset" }
         } else {
@@ -249,139 +198,139 @@ fn lost_boot_sweep_admission() -> LostBootSweepAdmission {
 }
 
 type LostBootSweepApplyStanding
-  = SweepApplyGated { reason: NonEmptyStr }
-  | SweepApplyAdmitted { ruling: NonEmptyStr }
+  = SweepApplyGated { reason: std.types.NonEmptyStr }
+  | SweepApplyAdmitted { ruling: std.types.NonEmptyStr }
 
 data lost_boot_sweep_apply_standing: LostBootSweepApplyStanding = SweepApplyGated {
-  reason: "GATED: the deleting lost-boot sweep refuses until the operator's go, relayed by merry-fox-82 after the read-only service_runner_lost_boot_sweep_dry_run has recorded its receipt; nothing was read or deleted" as NonEmptyStr,
+  reason: "GATED: the deleting lost-boot sweep refuses until the operator's go, relayed by merry-fox-82 after the read-only service_runner_lost_boot_sweep_dry_run has recorded its receipt; nothing was read or deleted" as std.types.NonEmptyStr,
 }
 
-fn lost_boot_sweep_wet() -> ProcessExit
+fn lost_boot_sweep_wet() -> std.process.ProcessExit
   uses net: Network
 {
   match lost_boot_sweep_apply_standing {
-    SweepApplyGated { reason: r } => exit_failure(reason: r as String)
+    SweepApplyGated { reason: r } => std.process.exit_failure(reason: r as String)
     SweepApplyAdmitted { ruling: _ } =>
       match lost_boot_sweep_admission() {
-        SweepNotAdmitted { cause } => exit_failure(reason: cause)
+        SweepNotAdmitted { cause } => std.process.exit_failure(reason: cause)
         SweepAdmitted { host, standing, current, wif, temp } =>
-          sweep_under_staged_key(host: host, standing: standing, current: current, wif: wif, key_path: join([temp, "/", lost_boot_sweep_key_file_name], "") as NonEmptyStr)
+          sweep_under_staged_key(host: host, standing: standing, current: current, wif: wif, key_path: join([temp, "/", lost_boot_sweep_key_file_name], "") as std.types.NonEmptyStr)
       }
   }
 }
 
-fn dry_run_boot_line(host: HostIdentity, current: HostBootId) -> String {
+fn dry_run_boot_line(host: product.host_identity.HostIdentity, current: gunbc.host.host_boot_id.HostBootId) -> String {
   join(["lost-boot-sweep-dry-run current-boot host=", host as String, " boot=", current.boot_id as String, " observed=boot-id-over-anchored-transport"], "")
 }
 
-fn dry_run_report_lines(host: HostIdentity, current: HostBootId, selection: SweepSelection) -> List<String> {
+fn dry_run_report_lines(host: product.host_identity.HostIdentity, current: gunbc.host.host_boot_id.HostBootId, selection: gunbc.runner.runner_lost_boot_sweep_plan.SweepSelection) -> std.types.List<String> {
   concat(
-    concat([dry_run_boot_line(host: host, current: current)], selection.subjects |> map(sub => join(["lost-boot-sweep-dry-run runner=", deregistration_name(subject: sub).value as String, " would-deregister"], ""))),
+    concat([dry_run_boot_line(host: host, current: current)], selection.subjects |> map(sub => join(["lost-boot-sweep-dry-run runner=", gunbc.runner.runner_jit_deregistration.deregistration_name(subject: sub).value as String, " would-deregister"], ""))),
     concat(selection.untouched |> map(n => join(["lost-boot-sweep-dry-run runner=", n, " untouched"], "")), ["lost-boot-sweep-dry-run deletion-requests=0"]),
   )
 }
 
-fn dry_run_refused_lines(host: HostIdentity, current: HostBootId, cause: String) -> List<String> {
+fn dry_run_refused_lines(host: product.host_identity.HostIdentity, current: gunbc.host.host_boot_id.HostBootId, cause: String) -> std.types.List<String> {
   [dry_run_boot_line(host: host, current: current), concat("lost-boot-sweep-dry-run plan-refused: ", cause), "lost-boot-sweep-dry-run deletion-requests=0"]
 }
 
-fn write_dry_run_receipt(lines: List<String>) -> ProcessExit {
-  let kept = Filesystem.Write(path: lost_boot_sweep_dry_run_receipt_path, content: concat(join(lines, "\n"), "\n"))
-  if kept.success { ExitSuccess } else { exit_failure(reason: concat("lost-boot sweep dry run: receipt write refused: ", kept.error)) }
+fn write_dry_run_receipt(lines: std.types.List<String>) -> std.process.ProcessExit {
+  let kept = extdeps.filesystem.filesystem_io.Filesystem.Write(path: lost_boot_sweep_dry_run_receipt_path, content: concat(join(lines, "\n"), "\n"))
+  if kept.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("lost-boot sweep dry run: receipt write refused: ", kept.error)) }
 }
 
-fn lost_boot_sweep_dry_run_wet() -> ProcessExit
+fn lost_boot_sweep_dry_run_wet() -> std.process.ProcessExit
   uses net: Network
 {
   match lost_boot_sweep_admission() {
-    SweepNotAdmitted { cause } => exit_failure(reason: cause)
+    SweepNotAdmitted { cause } => std.process.exit_failure(reason: cause)
     SweepAdmitted { host, standing, current, wif, temp } =>
-      dry_run_under_staged_key(host: host, standing: standing, current: current, wif: wif, key_path: join([temp, "/", lost_boot_sweep_dry_run_key_file_name], "") as NonEmptyStr)
+      dry_run_under_staged_key(host: host, standing: standing, current: current, wif: wif, key_path: join([temp, "/", lost_boot_sweep_dry_run_key_file_name], "") as std.types.NonEmptyStr)
   }
 }
 
-fn dry_run_under_staged_key(host: HostIdentity, standing: HostControlStanding, current: HostBootId, wif: Secret, key_path: NonEmptyStr) -> ProcessExit
+fn dry_run_under_staged_key(host: product.host_identity.HostIdentity, standing: gunbc.host.host_control_route.HostControlStanding, current: gunbc.host.host_boot_id.HostBootId, wif: Secret, key_path: std.types.NonEmptyStr) -> std.process.ProcessExit
   uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "lost_boot_sweep_dry_run_wet")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "lost_boot_sweep_dry_run_wet")]
 {
-  match stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
-    ControllerKeyNotStaged { cause } => exit_failure(reason: cause)
-    ControllerKeyStaged { key } => {
-      let exit = match mint_controller_installation_token(installation: gunbai_ci_declared_installation_id, key: key) {
-        ControllerTokenNotMinted { performance: _ } => exit_failure(reason: "lost-boot sweep dry run: the gunbai-ci installation token was not minted")
-        ControllerTokenMinted { token } => plan_without_deleting(host: host, standing: standing, current: current, token: token, receipt: runner_user_session_receipt_observed(host: host))
+  match gunbc.github_effect_perform.stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
+    gunbc.github_effect_perform.ControllerKeyNotStaged { cause } => std.process.exit_failure(reason: cause)
+    gunbc.github_effect_perform.ControllerKeyStaged { key } => {
+      let exit = match gunbc.github_effect_perform.mint_controller_installation_token(installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id, key: key) {
+        gunbc.github_effect_perform.ControllerTokenNotMinted { performance: _ } => std.process.exit_failure(reason: "lost-boot sweep dry run: the gunbai-ci installation token was not minted")
+        gunbc.github_effect_perform.ControllerTokenMinted { token } => plan_without_deleting(host: host, standing: standing, current: current, token: token, receipt: gunbc.runner.runner_user_session_receipt_observed.runner_user_session_receipt_observed(host: host))
       }
-      match remove_staged_controller_key(key_path: key_path) {
-        Present { value: cause } => exit_failure(reason: cause)
-        Absent => exit
+      match gunbc.github_effect_perform.remove_staged_controller_key(key_path: key_path) {
+        std.optional.Present { value: cause } => std.process.exit_failure(reason: cause)
+        std.optional.Absent => exit
       }
     }
   }
 }
 
-fn plan_without_deleting(host: HostIdentity, standing: HostControlStanding, current: HostBootId, token: ControllerInstallationToken, receipt: RunnerUserSessionReceiptInput) -> ProcessExit
+fn plan_without_deleting(host: product.host_identity.HostIdentity, standing: gunbc.host.host_control_route.HostControlStanding, current: gunbc.host.host_boot_id.HostBootId, token: gunbc.github_effect_perform.ControllerInstallationToken, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> std.process.ProcessExit
   uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "dry_run_under_staged_key")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "dry_run_under_staged_key")]
 {
-  let organization = github_organization_ref()
-  match current_service_population(host: standing, boot: current, receipt: receipt) {
-    CurrentServicePopulationRefused { refusal } => exit_failure(reason: population_refusal_text(refusal: refusal))
-    CurrentServicePopulationDerived { population } =>
-      match sweep_plan(organization: organization, population: population, report: organization_runner_roster_report_via_rest(org: organization.login, page_size: github_max_page_size, token: token.token)) {
-        SweepPlanRefused { cause } => {
+  let organization = gunbc.fleet.fleet_runner_connectivity.github_organization_ref()
+  match gunbc.runner.runner_host_unit_slot.current_service_population(host: standing, boot: current, receipt: receipt) {
+    gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal } => std.process.exit_failure(reason: population_refusal_text(refusal: refusal))
+    gunbc.runner.runner_host_unit_slot.CurrentServicePopulationDerived { population } =>
+      match gunbc.runner.runner_lost_boot_sweep_plan.sweep_plan(organization: organization, population: population, report: gunbc.fleet.organization_runner_roster_read.organization_runner_roster_report_via_rest(org: organization.login, page_size: extdeps.github.pagination.github_max_page_size, token: token.token)) {
+        gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanRefused { cause } => {
           let wrote = write_dry_run_receipt(lines: dry_run_refused_lines(host: host, current: current, cause: cause))
           match wrote {
-            ExitSuccess => exit_failure(reason: cause)
-            ExitFailure { code: _, reason: _ } => wrote
+            std.process.ExitSuccess => std.process.exit_failure(reason: cause)
+            std.process.ExitFailure { code: _, reason: _ } => wrote
           }
         }
-        SweepPlanSelected { selection } => write_dry_run_receipt(lines: dry_run_report_lines(host: host, current: current, selection: selection))
+        gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanSelected { selection } => write_dry_run_receipt(lines: dry_run_report_lines(host: host, current: current, selection: selection))
       }
   }
 }
 
-fn sweep_under_staged_key(host: HostIdentity, standing: HostControlStanding, current: HostBootId, wif: Secret, key_path: NonEmptyStr) -> ProcessExit
+fn sweep_under_staged_key(host: product.host_identity.HostIdentity, standing: gunbc.host.host_control_route.HostControlStanding, current: gunbc.host.host_boot_id.HostBootId, wif: Secret, key_path: std.types.NonEmptyStr) -> std.process.ProcessExit
   uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "lost_boot_sweep_wet")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "lost_boot_sweep_wet")]
 {
-  match stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
-    ControllerKeyNotStaged { cause } => exit_failure(reason: cause)
-    ControllerKeyStaged { key } => {
-      let exit = match mint_controller_installation_token(installation: gunbai_ci_declared_installation_id, key: key) {
-        ControllerTokenNotMinted { performance: _ } => exit_failure(reason: "lost-boot sweep: the gunbai-ci installation token was not minted")
-        ControllerTokenMinted { token } => {
-          let control_plane = observe_github_app_control_plane(
-            app: gunbai_ci_declared,
+  match gunbc.github_effect_perform.stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
+    gunbc.github_effect_perform.ControllerKeyNotStaged { cause } => std.process.exit_failure(reason: cause)
+    gunbc.github_effect_perform.ControllerKeyStaged { key } => {
+      let exit = match gunbc.github_effect_perform.mint_controller_installation_token(installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id, key: key) {
+        gunbc.github_effect_perform.ControllerTokenNotMinted { performance: _ } => std.process.exit_failure(reason: "lost-boot sweep: the gunbai-ci installation token was not minted")
+        gunbc.github_effect_perform.ControllerTokenMinted { token } => {
+          let control_plane = gunbc.auth.github_app_control_plane_observe.observe_github_app_control_plane(
+            app: gunbc.auth.github_apps.gunbai_ci_declared,
             key: key,
-            installation: gunbai_ci_declared_installation_id,
-            required: gunbai_ci_registration_goal.required_permissions,
-            reason: "the lost-boot sweep observes the gunbai-ci App control plane before deregistering stale registrations" as NonEmptyStr,
+            installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id,
+            required: gunbc.fleet.app_control_plane_inspection.gunbai_ci_registration_goal.required_permissions,
+            reason: "the lost-boot sweep observes the gunbai-ci App control plane before deregistering stale registrations" as std.types.NonEmptyStr,
           )
-          sweep_and_deregister(standing: standing, current: current, token: token, control_plane: control_plane, receipt: runner_user_session_receipt_observed(host: host))
+          sweep_and_deregister(standing: standing, current: current, token: token, control_plane: control_plane, receipt: gunbc.runner.runner_user_session_receipt_observed.runner_user_session_receipt_observed(host: host))
         }
       }
-      match remove_staged_controller_key(key_path: key_path) {
-        Present { value: cause } => exit_failure(reason: cause)
-        Absent => exit
+      match gunbc.github_effect_perform.remove_staged_controller_key(key_path: key_path) {
+        std.optional.Present { value: cause } => std.process.exit_failure(reason: cause)
+        std.optional.Absent => exit
       }
     }
   }
 }
 
-fn sweep_and_deregister(standing: HostControlStanding, current: HostBootId, token: ControllerInstallationToken, control_plane: GitHubAppControlPlaneState, receipt: RunnerUserSessionReceiptInput) -> ProcessExit
+fn sweep_and_deregister(standing: gunbc.host.host_control_route.HostControlStanding, current: gunbc.host.host_boot_id.HostBootId, token: gunbc.github_effect_perform.ControllerInstallationToken, control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> std.process.ProcessExit
   uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "sweep_under_staged_key")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "sweep_under_staged_key")]
 {
-  let organization = github_organization_ref()
-  match current_service_population(host: standing, boot: current, receipt: receipt) {
-    CurrentServicePopulationRefused { refusal } => exit_failure(reason: population_refusal_text(refusal: refusal))
-    CurrentServicePopulationDerived { population } =>
-      match sweep_plan(organization: organization, population: population, report: organization_runner_roster_report_via_rest(org: organization.login, page_size: github_max_page_size, token: token.token)) {
-        SweepPlanRefused { cause } => exit_failure(reason: cause)
-        SweepPlanSelected { selection } => {
-          let outcomes = deregister_selection(selection: selection, token: token, control_plane: control_plane, current: current)
+  let organization = gunbc.fleet.fleet_runner_connectivity.github_organization_ref()
+  match gunbc.runner.runner_host_unit_slot.current_service_population(host: standing, boot: current, receipt: receipt) {
+    gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal } => std.process.exit_failure(reason: population_refusal_text(refusal: refusal))
+    gunbc.runner.runner_host_unit_slot.CurrentServicePopulationDerived { population } =>
+      match gunbc.runner.runner_lost_boot_sweep_plan.sweep_plan(organization: organization, population: population, report: gunbc.fleet.organization_runner_roster_read.organization_runner_roster_report_via_rest(org: organization.login, page_size: extdeps.github.pagination.github_max_page_size, token: token.token)) {
+        gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanRefused { cause } => std.process.exit_failure(reason: cause)
+        gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanSelected { selection } => {
+          let outcomes = gunbc.runner.runner_lost_boot_sweep_plan.deregister_selection(selection: selection, token: token, control_plane: control_plane, current: current)
           let wrote = write_sweep_receipt(lines: sweep_report_lines(outcomes: outcomes, untouched: selection.untouched))
-          if sweep_all_deregistered(outcomes: outcomes) { wrote } else { exit_failure(reason: "lost-boot sweep: at least one selected registration was not deregistered; see the receipt") }
+          if sweep_all_deregistered(outcomes: outcomes) { wrote } else { std.process.exit_failure(reason: "lost-boot sweep: at least one selected registration was not deregistered; see the receipt") }
         }
       }
   }

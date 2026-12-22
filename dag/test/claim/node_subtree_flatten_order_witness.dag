@@ -1,44 +1,29 @@
 module test.claim.node_subtree_flatten_order_witness
 
-import std.algebra { fold_list, string_contains }
-import std.process { ExitFailure, ExitSuccess, ProcessExit }
-import std.types { Bool, List, String }
-import v2.std.node {
-  Atom,
-  Authored,
-  Edge,
-  Node,
-  NotADeclaration,
-  Symbol,
-  TypeNode,
-  node_subtree_nodes,
-  node_synthetic,
-  symbol_lexeme
-}
 
 data nsf_expected_trace: String = "nsf_root;nsf_left;nsf_left_first;nsf_left_first_only;nsf_left_second;nsf_right;nsf_right_first;nsf_right_second;"
 
-fn nsf_leaf(identity: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
+fn nsf_leaf(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [])
 }
 
-fn nsf_edge(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn nsf_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn nsf_tree() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Atom { identity: ^nsf_root } },
+fn nsf_tree() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^nsf_root } },
     children: [
       nsf_edge(
         name: ^left,
-        target: node_synthetic(
-          kind: TypeNode { connective: Atom { identity: ^nsf_left } },
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^nsf_left } },
           children: [
             nsf_edge(
               name: ^first,
-              target: node_synthetic(
-                kind: TypeNode { connective: Atom { identity: ^nsf_left_first } },
+              target: v2.std.node.node_synthetic(
+                kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^nsf_left_first } },
                 children: [nsf_edge(name: ^only, target: nsf_leaf(identity: ^nsf_left_first_only))]
               )
             ),
@@ -48,8 +33,8 @@ fn nsf_tree() -> Node {
       ),
       nsf_edge(
         name: ^right,
-        target: node_synthetic(
-          kind: TypeNode { connective: Atom { identity: ^nsf_right } },
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^nsf_right } },
           children: [
             nsf_edge(name: ^first, target: nsf_leaf(identity: ^nsf_right_first)),
             nsf_edge(name: ^second, target: nsf_leaf(identity: ^nsf_right_second))
@@ -60,8 +45,8 @@ fn nsf_tree() -> Node {
   )
 }
 
-fn nsf_trace(nodes: List<Node>) -> String {
-  fold_list(
+fn nsf_trace(nodes: std.types.List<v2.std.node.Node>) -> String {
+  std.algebra.fold_list(
     xs: nodes,
     empty: "",
     cons: fn(acc, n) {
@@ -70,19 +55,19 @@ fn nsf_trace(nodes: List<Node>) -> String {
   )
 }
 
-fn nsf_identity_text(node: Node) -> String {
+fn nsf_identity_text(node: v2.std.node.Node) -> String {
   match node.kind {
-    TypeNode { connective: Atom { identity: identity } } => symbol_lexeme(sym: identity)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } } => v2.std.node.symbol_lexeme(sym: identity)
     _ => "nsf_NOT_AN_ATOM"
   }
 }
 
-test fn node_subtree_nodes_flattens_the_authored_tree_in_pre_order() -> ProcessExit {
-  let trace = nsf_trace(nodes: node_subtree_nodes(root: nsf_tree()))
+test fn node_subtree_nodes_flattens_the_authored_tree_in_pre_order() -> std.process.ProcessExit {
+  let trace = nsf_trace(nodes: v2.std.node.node_subtree_nodes(root: nsf_tree()))
   if trace == nsf_expected_trace {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    ExitFailure { code: 1, reason: concat("flatten order: expected ", concat(nsf_expected_trace, concat(" got ", trace))) }
+    std.process.ExitFailure { code: 1, reason: concat("flatten order: expected ", concat(nsf_expected_trace, concat(" got ", trace))) }
   }
 }
 
@@ -90,32 +75,32 @@ fn nsf_matches(trace: String, expected: String) -> Bool {
   trace == expected
 }
 
-test fn node_subtree_order_comparison_refuses_a_rotated_expectation() -> ProcessExit {
-  let trace = nsf_trace(nodes: node_subtree_nodes(root: nsf_tree()))
+test fn node_subtree_order_comparison_refuses_a_rotated_expectation() -> std.process.ProcessExit {
+  let trace = nsf_trace(nodes: v2.std.node.node_subtree_nodes(root: nsf_tree()))
   let rotated = "nsf_root;nsf_right;nsf_right_first;nsf_right_second;nsf_left;nsf_left_first;nsf_left_first_only;nsf_left_second;"
   if nsf_matches(trace: trace, expected: rotated) {
-    ExitFailure { code: 1, reason: "the order comparison accepted a rotation of the sibling subtrees" }
+    std.process.ExitFailure { code: 1, reason: "the order comparison accepted a rotation of the sibling subtrees" }
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
-test fn node_subtree_order_comparison_refuses_a_reversed_expectation() -> ProcessExit {
-  let trace = nsf_trace(nodes: node_subtree_nodes(root: nsf_tree()))
+test fn node_subtree_order_comparison_refuses_a_reversed_expectation() -> std.process.ProcessExit {
+  let trace = nsf_trace(nodes: v2.std.node.node_subtree_nodes(root: nsf_tree()))
   let reversed = "nsf_right_second;nsf_right_first;nsf_right;nsf_left_second;nsf_left_first_only;nsf_left_first;nsf_left;nsf_root;"
   if nsf_matches(trace: trace, expected: reversed) {
-    ExitFailure { code: 1, reason: "the order comparison accepted the reversal of the pre-order" }
+    std.process.ExitFailure { code: 1, reason: "the order comparison accepted the reversal of the pre-order" }
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
-test fn node_subtree_nodes_visits_the_deepest_subtree_before_its_sibling() -> ProcessExit {
-  let trace = nsf_trace(nodes: node_subtree_nodes(root: nsf_tree()))
+test fn node_subtree_nodes_visits_the_deepest_subtree_before_its_sibling() -> std.process.ProcessExit {
+  let trace = nsf_trace(nodes: v2.std.node.node_subtree_nodes(root: nsf_tree()))
   let expected = "nsf_left_first;nsf_left_first_only;nsf_left_second;"
-  if string_contains(s: trace, pattern: expected) {
-    ExitSuccess
+  if std.algebra.string_contains(s: trace, pattern: expected) {
+    std.process.ExitSuccess
   } else {
-    ExitFailure { code: 1, reason: concat("the deepest sibling pair is not contiguous in the flattening: ", trace) }
+    std.process.ExitFailure { code: 1, reason: concat("the deepest sibling pair is not contiguous in the flattening: ", trace) }
   }
 }

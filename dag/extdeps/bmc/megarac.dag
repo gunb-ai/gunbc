@@ -1,54 +1,39 @@
 module extdeps.bmc.megarac
 
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_field_ref }
-import std.types { Bool, Int, NonEmptyStr, List, Unit, Secret, String, PathSegment }
-import std.credentials { FactoryLogin }
-import extdeps.bmc.endpoint { AmiMegaRac, BmcProtocol, Ipmi }
-import extdeps.bmc.capability {
-  BmcFirmwareReleaseIdentity,
-  bmc_firmware_release_identity_eq,
-  bmc_firmware_release_identity_of_wire,
-}
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.vendor.ami { ami }
-import std.resources { Network }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.ami.com/megarac/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.megarac",
       decl_name: "megarac_api_operations",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data megarac_vendor: Vendor<Hardware> = ami
+data megarac_vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware> = extdeps.vendor.ami.ami
 
 
-data megarac_factory_login: FactoryLogin = FactoryLogin {
+data megarac_factory_login: std.credentials.FactoryLogin = std.credentials.FactoryLogin {
   username: "admin",
   published_password: "admin",
 }
 
-data megarac_supported_protocols_floor: List<BmcProtocol> = [Ipmi]
+data megarac_supported_protocols_floor: std.types.List<extdeps.bmc.endpoint.BmcProtocol> = [extdeps.bmc.endpoint.Ipmi]
 
 type MegaRacApiOperation {
-  http_method: NonEmptyStr
-  path: NonEmptyStr
-  contract_note: NonEmptyStr
+  http_method: std.types.NonEmptyStr
+  path: std.types.NonEmptyStr
+  contract_note: std.types.NonEmptyStr
 }
 
 data megarac_op_session_login: MegaRacApiOperation = MegaRacApiOperation {
@@ -111,7 +96,7 @@ data megarac_op_fan_set_fan_speed: MegaRacApiOperation = MegaRacApiOperation {
   contract_note: "FanControlView updateFanPWMs in source.min.js (gzip sha256 prefix ee9b14cbf7141b78): JSON.stringify fan_pwm_all r where r is the string from select#fan_all_speed (example fan_pwm_all: \"25\"); no per-fan write; UI offers 20..100 step 5; takes effect only while manager_disabled is 1; success handler re-reads get_fan_info; not yet executed by this repository; not a megarac_api_operations row",
 }
 
-data megarac_api_operations: List<MegaRacApiOperation> = [
+data megarac_api_operations: std.types.List<MegaRacApiOperation> = [
   megarac_op_session_login,
   megarac_op_media_config,
   megarac_op_media_images,
@@ -127,24 +112,24 @@ type MegaRacImageRedirection
 type MegaRacImageRedirectionRequired
   = | MegaRacImageRedirectionOn
 
-fn megarac_image_redirection_wire(r: MegaRacImageRedirectionRequired) -> NonEmptyStr {
+fn megarac_image_redirection_wire(r: MegaRacImageRedirectionRequired) -> std.types.NonEmptyStr {
   match r {
     MegaRacImageRedirectionOn => "1"
   }
 }
 
-data megarac_firmware_0_32: BmcFirmwareReleaseIdentity = bmc_firmware_release_identity_of_wire(
-  family: AmiMegaRac,
+data megarac_firmware_0_32: extdeps.bmc.capability.BmcFirmwareReleaseIdentity = extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(
+  family: extdeps.bmc.endpoint.AmiMegaRac,
   wire: "0.32",
 )
 
-data megarac_firmware_0_45_3: BmcFirmwareReleaseIdentity = bmc_firmware_release_identity_of_wire(
-  family: AmiMegaRac,
+data megarac_firmware_0_45_3: extdeps.bmc.capability.BmcFirmwareReleaseIdentity = extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(
+  family: extdeps.bmc.endpoint.AmiMegaRac,
   wire: "0.45.3",
 )
 
-data megarac_firmware_0_45_reported: BmcFirmwareReleaseIdentity = bmc_firmware_release_identity_of_wire(
-  family: AmiMegaRac,
+data megarac_firmware_0_45_reported: extdeps.bmc.capability.BmcFirmwareReleaseIdentity = extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(
+  family: extdeps.bmc.endpoint.AmiMegaRac,
   wire: "0.45",
 )
 
@@ -156,14 +141,14 @@ type MegaRacRedirectionStatus
   | RedirectionWireUncatalogued { wire: Int }
 
 type MegaRacRedirectionStatusLookup
-  = RedirectionStatusKnown { firmware: BmcFirmwareReleaseIdentity, status: MegaRacRedirectionStatus }
-  | RedirectionStatusFirmwareUncatalogued { firmware: BmcFirmwareReleaseIdentity, wire: Int }
+  = RedirectionStatusKnown { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, status: MegaRacRedirectionStatus }
+  | RedirectionStatusFirmwareUncatalogued { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, wire: Int }
 
 fn megarac_redirection_status_of_wire(
-  firmware: BmcFirmwareReleaseIdentity,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   wire: Int,
 ) -> MegaRacRedirectionStatusLookup {
-  if bmc_firmware_release_identity_eq(a: firmware, b: megarac_firmware_0_32) {
+  if extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: firmware, b: megarac_firmware_0_32) {
     let status = if wire == 0 {
       RedirectionStopped
     } else if wire == 1 {
@@ -174,7 +159,7 @@ fn megarac_redirection_status_of_wire(
       RedirectionWireUncatalogued { wire: wire }
     }
     RedirectionStatusKnown { firmware: firmware, status: status }
-  } else if bmc_firmware_release_identity_eq(a: firmware, b: megarac_firmware_0_45_reported) {
+  } else if extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: firmware, b: megarac_firmware_0_45_reported) {
     let status = if wire == 1 {
       RedirectionStartedConnectionAccepted
     } else if wire == 100 {
@@ -188,7 +173,7 @@ fn megarac_redirection_status_of_wire(
   }
 }
 
-data megarac_0_45_redirection_100_ground: DeclarationRef = decl_field_ref(
+data megarac_0_45_redirection_100_ground: std.decl_ref.DeclarationRef = std.decl_ref.decl_field_ref(
   module_path: "gunbc.machine_intake.megarac_media_row_reading",
   decl_name: "mtcollins1_ui_status_100_rendering",
   field_name: "standing",
@@ -197,7 +182,7 @@ data megarac_0_45_redirection_100_ground: DeclarationRef = decl_field_ref(
 data megarac_no_redirection_session_index: Int = 255
 
 fn megarac_redirection_status_of_row(
-  firmware: BmcFirmwareReleaseIdentity,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   wire: Int,
   session_index: Int?,
 ) -> MegaRacRedirectionStatusLookup {
@@ -206,9 +191,9 @@ fn megarac_redirection_status_of_row(
     Absent => false
   }
   let by_wire_table = megarac_redirection_status_of_wire(firmware: firmware, wire: wire)
-  if bmc_firmware_release_identity_eq(a: firmware, b: megarac_firmware_0_45_reported) && wire == 16 && no_session {
+  if extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: firmware, b: megarac_firmware_0_45_reported) && wire == 16 && no_session {
     RedirectionStatusKnown { firmware: firmware, status: RedirectionStopped }
-  } else if bmc_firmware_release_identity_eq(a: firmware, b: megarac_firmware_0_45_reported) && wire == 0 && no_session {
+  } else if extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: firmware, b: megarac_firmware_0_45_reported) && wire == 0 && no_session {
     RedirectionStatusKnown { firmware: firmware, status: RedirectionNotActive }
   } else {
     by_wire_table
@@ -246,7 +231,7 @@ data megarac_web_event_log_layout: MegaRacEventLogLayout = MegaRacWebEventLogOem
 
 data megarac_ipmi_sel_layout: MegaRacEventLogLayout = MegaRacIpmiSelPayloadPreserved
 
-data megarac_csrf_header_file_name: PathSegment = "megarac-csrf" as PathSegment
+data megarac_csrf_header_file_name: std.types.PathSegment = "megarac-csrf" as std.types.PathSegment
 
 fn megarac_csrf_header_content(token: String) -> String {
   concat("X-CSRFTOKEN: ", concat(token, "\n"))
@@ -254,8 +239,8 @@ fn megarac_csrf_header_content(token: String) -> String {
 service megarac.Media {
 
   operation OpenSession {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, cookie_jar: NonEmptyStr, max_time: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, cookie_jar: std.types.NonEmptyStr, max_time: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     transport shell {
       argv: ["curl", "--fail-with-body", "-sS", "-k", "--max-time", "{max_time}", "-c", "{cookie_jar}", "-X", "POST", "--data-urlencode", "username={username}", "--data-urlencode", "password@{password_file}", "https://{bmc_host}/api/session"]
@@ -267,8 +252,8 @@ service megarac.Media {
   }
 
   operation ProbeSessionOnMediaRoute {
-    requires Network
-    input { bmc_host: NonEmptyStr, cookie_jar: NonEmptyStr, csrf_header_file: NonEmptyStr, max_time: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, cookie_jar: std.types.NonEmptyStr, csrf_header_file: std.types.NonEmptyStr, max_time: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -281,8 +266,8 @@ service megarac.Media {
   }
 
   operation GetMediaGeneral {
-    requires Network
-    input { bmc_host: NonEmptyStr, cookie_jar: NonEmptyStr, csrf_header_file: NonEmptyStr, max_time: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, cookie_jar: std.types.NonEmptyStr, csrf_header_file: std.types.NonEmptyStr, max_time: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -295,8 +280,8 @@ service megarac.Media {
   }
 
   operation GetRemoteImages {
-    requires Network
-    input { bmc_host: NonEmptyStr, cookie_jar: NonEmptyStr, csrf_header_file: NonEmptyStr, max_time: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, cookie_jar: std.types.NonEmptyStr, csrf_header_file: std.types.NonEmptyStr, max_time: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -309,8 +294,8 @@ service megarac.Media {
   }
 
   operation GetRemoteConfigurations {
-    requires Network
-    input { bmc_host: NonEmptyStr, cookie_jar: NonEmptyStr, csrf_header_file: NonEmptyStr, max_time: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, cookie_jar: std.types.NonEmptyStr, csrf_header_file: std.types.NonEmptyStr, max_time: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -323,8 +308,8 @@ service megarac.Media {
   }
 
   operation StartMedia {
-    requires Network
-    input { bmc_host: NonEmptyStr, cookie_jar: NonEmptyStr, csrf_header_file: NonEmptyStr, json_body: NonEmptyStr, max_time: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, cookie_jar: std.types.NonEmptyStr, csrf_header_file: std.types.NonEmptyStr, json_body: std.types.NonEmptyStr, max_time: std.types.NonEmptyStr }
     output { body: String from "stdout", stderr: String from "stderr", exit_code: Int from "exit_code", success: Bool from "exit_success" }
     transport shell {
       argv: ["curl", "--fail-with-body", "-sS", "-k", "--max-time", "{max_time}", "-b", "{cookie_jar}", "-H", "@{csrf_header_file}", "-H", "Content-Type: application/json", "-X", "POST", "-d", "{json_body}", "https://{bmc_host}/api/settings/media/remote/start-media"]
@@ -336,8 +321,8 @@ service megarac.Media {
   }
 
   operation StopMedia {
-    requires Network
-    input { bmc_host: NonEmptyStr, cookie_jar: NonEmptyStr, csrf_header_file: NonEmptyStr, json_body: NonEmptyStr, max_time: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, cookie_jar: std.types.NonEmptyStr, csrf_header_file: std.types.NonEmptyStr, json_body: std.types.NonEmptyStr, max_time: std.types.NonEmptyStr }
     output { body: String from "stdout", stderr: String from "stderr", exit_code: Int from "exit_code", success: Bool from "exit_success" }
     transport shell {
       argv: ["curl", "--fail-with-body", "-sS", "-k", "--max-time", "{max_time}", "-b", "{cookie_jar}", "-H", "@{csrf_header_file}", "-H", "Content-Type: application/json", "-X", "POST", "-d", "{json_body}", "https://{bmc_host}/api/settings/media/remote/stop-media"]
@@ -349,8 +334,8 @@ service megarac.Media {
   }
 
   operation CloseSession {
-    requires Network
-    input { bmc_host: NonEmptyStr, cookie_jar: NonEmptyStr, csrf_header_file: NonEmptyStr, max_time: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, cookie_jar: std.types.NonEmptyStr, csrf_header_file: std.types.NonEmptyStr, max_time: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     transport shell {
       argv: ["curl", "--fail-with-body", "-sS", "-k", "--max-time", "{max_time}", "-b", "{cookie_jar}", "-H", "@{csrf_header_file}", "-X", "DELETE", "https://{bmc_host}/api/session"]
@@ -362,8 +347,8 @@ service megarac.Media {
   }
 
   operation GetUiResource {
-    requires Network
-    input { bmc_host: NonEmptyStr, cookie_jar: NonEmptyStr, csrf_header_file: NonEmptyStr, path: NonEmptyStr, max_time: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, cookie_jar: std.types.NonEmptyStr, csrf_header_file: std.types.NonEmptyStr, path: std.types.NonEmptyStr, max_time: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {

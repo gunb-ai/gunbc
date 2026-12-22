@@ -1,90 +1,78 @@
 module test.claim.printed_chassis_stack_mechanics_witness
-import std.types { Bool, List, String }
-import std.nat { Nat }
-import std.measure { gram, gram_count, watt, newton, newton_count, percent, millinewton_count, kilopascal_count, micrometre_per_second_squared, micrometre_per_second_squared_count }
-import std.optional { Present, Absent }
-import product.printed_chassis.stack_mechanics {
-  DeclaredMass, StackPolicy, tip_acceleration, tip_force, stack_screening, StackAdmission, StackScreeningOnly, StackLimited, StackRefusedUnweighed,
-  StackLimit, PillarBucklingExceeded, TipsUnderServicePush, TipsUnderServiceAcceleration, max_screened_height, mass_roster, MassRosterReading, MassRosterComplete, MassRosterIncomplete,
-}
-import product.printed_chassis.stack_geometry { stack_pitch, pillar_height, tallest_cassette_part_top, lowest_cassette_part_bottom }
-import product.printed_chassis.power_cassette { PowerCassette, TopOfColumn, BottomOfColumn, BesideColumn }
-import extdeps.power.eighty_plus { Gold }
-import extdeps.printing.bambu_lab_filament { bambu_pla_basic_tds, bambu_petg_hf_tds }
 
-fn station(top: Bool) -> PowerCassette {
-  PowerCassette { nodes_fed: 4, placement: if top { TopOfColumn } else { BottomOfColumn }, supply_rated_output: watt(count: 1600), supply_efficiency: Gold, mass: gram(count: 4000) }
+fn station(top: Bool) -> product.printed_chassis.power_cassette.PowerCassette {
+  product.printed_chassis.power_cassette.PowerCassette { nodes_fed: 4, placement: if top { product.printed_chassis.power_cassette.TopOfColumn } else { product.printed_chassis.power_cassette.BottomOfColumn }, supply_rated_output: std.measure.watt(count: 1600), supply_efficiency: extdeps.power.eighty_plus.Gold, mass: std.measure.gram(count: 4000) }
 }
 
-fn declared() -> List<DeclaredMass> {
-  [DeclaredMass { part_id: "BOARD", mass: gram(count: 1200), basis: "witness hypothesis: typical deep micro-ATX server board; weigh the held board to retire" },
-   DeclaredMass { part_id: "RAM1", mass: gram(count: 200), basis: "witness hypothesis: four RDIMMs at 50 g; weigh to retire" },
-   DeclaredMass { part_id: "RAM2", mass: gram(count: 200), basis: "witness hypothesis: four RDIMMs at 50 g; weigh to retire" }]
+fn declared() -> std.types.List<product.printed_chassis.stack_mechanics.DeclaredMass> {
+  [product.printed_chassis.stack_mechanics.DeclaredMass { part_id: "BOARD", mass: std.measure.gram(count: 1200), basis: "witness hypothesis: typical deep micro-ATX server board; weigh the held board to retire" },
+   product.printed_chassis.stack_mechanics.DeclaredMass { part_id: "RAM1", mass: std.measure.gram(count: 200), basis: "witness hypothesis: four RDIMMs at 50 g; weigh to retire" },
+   product.printed_chassis.stack_mechanics.DeclaredMass { part_id: "RAM2", mass: std.measure.gram(count: 200), basis: "witness hypothesis: four RDIMMs at 50 g; weigh to retire" }]
 }
 
-fn policy(push_n: Nat) -> StackPolicy {
-  StackPolicy { effective_length_factor_percent: 100, service_push: newton(count: push_n), service_acceleration: micrometre_per_second_squared(count: 196133) }
+fn policy(push_n: std.nat.Nat) -> product.printed_chassis.stack_mechanics.StackPolicy {
+  product.printed_chassis.stack_mechanics.StackPolicy { effective_length_factor_percent: 100, service_push: std.measure.newton(count: push_n), service_acceleration: std.measure.micrometre_per_second_squared(count: 196133) }
 }
-fn policy_g(hundredths_of_g: Nat) -> StackPolicy {
-  StackPolicy { effective_length_factor_percent: 100, service_push: newton(count: 1), service_acceleration: micrometre_per_second_squared(count: 9806650 * hundredths_of_g / 100) }
+fn policy_g(hundredths_of_g: std.nat.Nat) -> product.printed_chassis.stack_mechanics.StackPolicy {
+  product.printed_chassis.stack_mechanics.StackPolicy { effective_length_factor_percent: 100, service_push: std.measure.newton(count: 1), service_acceleration: std.measure.micrometre_per_second_squared(count: 9806650 * hundredths_of_g / 100) }
 }
 
 test fn the_pitch_is_derived_from_the_cassette_parts() -> Bool {
-  tallest_cassette_part_top() > 90000 && lowest_cassette_part_bottom() < 0
-  && stack_pitch() == tallest_cassette_part_top() - lowest_cassette_part_bottom() + 20000
-  && pillar_height() < stack_pitch()
+  product.printed_chassis.stack_geometry.tallest_cassette_part_top() > 90000 && product.printed_chassis.stack_geometry.lowest_cassette_part_bottom() < 0
+  && product.printed_chassis.stack_geometry.stack_pitch() == product.printed_chassis.stack_geometry.tallest_cassette_part_top() - product.printed_chassis.stack_geometry.lowest_cassette_part_bottom() + 20000
+  && product.printed_chassis.stack_geometry.pillar_height() < product.printed_chassis.stack_geometry.stack_pitch()
 }
 
 test fn an_unweighed_board_refuses_the_admission_by_name() -> Bool {
-  match stack_screening(sheet: bambu_petg_hf_tds, declared: [], station: station(top: false), policy: policy(push_n: 1), node_count: 4) {
-    StackRefusedUnweighed { unweighed: u } => any(u, id => id == "BOARD") && any(u, id => id == "RAM1")
-    StackScreeningOnly { verdict: _, creep_unqualified: _ } => false
-    StackLimited { first_limit: _, verdict: _ } => false
+  match product.printed_chassis.stack_mechanics.stack_screening(sheet: extdeps.printing.bambu_lab_filament.bambu_petg_hf_tds, declared: [], station: station(top: false), policy: policy(push_n: 1), node_count: 4) {
+    product.printed_chassis.stack_mechanics.StackRefusedUnweighed { unweighed: u } => any(u, id => id == "BOARD") && any(u, id => id == "RAM1")
+    product.printed_chassis.stack_mechanics.StackScreeningOnly { verdict: _, creep_unqualified: _ } => false
+    product.printed_chassis.stack_mechanics.StackLimited { first_limit: _, verdict: _ } => false
   }
 }
 
 test fn four_nodes_screen_on_declared_masses_and_report_the_dependence() -> Bool {
-  match stack_screening(sheet: bambu_petg_hf_tds, declared: declared(), station: station(top: false), policy: policy(push_n: 1), node_count: 4) {
-    StackScreeningOnly { verdict: v, creep_unqualified: _ } => v.rests_on_declared_masses == 3 && v.node_count == 4
-      && gram_count(g: v.unit_mass) > 3000 && gram_count(g: v.unit_mass) < 8000
-      && millinewton_count(f: v.bottom_pillar_load) > 0 && kilopascal_count(p: v.bottom_bearing_stress) > 0
-      && millinewton_count(f: v.pillar_critical_load) > millinewton_count(f: v.bottom_pillar_load)
-      && newton_count(f: v.tip_force) > 1
-    StackRefusedUnweighed { unweighed: _ } => false
-    StackLimited { first_limit: _, verdict: _ } => false
+  match product.printed_chassis.stack_mechanics.stack_screening(sheet: extdeps.printing.bambu_lab_filament.bambu_petg_hf_tds, declared: declared(), station: station(top: false), policy: policy(push_n: 1), node_count: 4) {
+    product.printed_chassis.stack_mechanics.StackScreeningOnly { verdict: v, creep_unqualified: _ } => v.rests_on_declared_masses == 3 && v.node_count == 4
+      && std.measure.gram_count(g: v.unit_mass) > 3000 && std.measure.gram_count(g: v.unit_mass) < 8000
+      && std.measure.millinewton_count(f: v.bottom_pillar_load) > 0 && std.measure.kilopascal_count(p: v.bottom_bearing_stress) > 0
+      && std.measure.millinewton_count(f: v.pillar_critical_load) > std.measure.millinewton_count(f: v.bottom_pillar_load)
+      && std.measure.newton_count(f: v.tip_force) > 1
+    product.printed_chassis.stack_mechanics.StackRefusedUnweighed { unweighed: _ } => false
+    product.printed_chassis.stack_mechanics.StackLimited { first_limit: _, verdict: _ } => false
   }
 }
 
 test fn tipping_binds_first_and_a_top_station_tips_sooner() -> Bool {
-  let limited = match stack_screening(sheet: bambu_petg_hf_tds, declared: declared(), station: station(top: true), policy: policy(push_n: 100000), node_count: 8) {
-    StackLimited { first_limit: l, verdict: _ } => match l { TipsUnderServicePush { tip_force: _, push: _ } => true PillarBucklingExceeded { level_from_bottom: _, pillar_load: _, critical: _ } => false TipsUnderServiceAcceleration { tip_acceleration: _, required: _ } => false }
-    StackScreeningOnly { verdict: _, creep_unqualified: _ } => false
-    StackRefusedUnweighed { unweighed: _ } => false
+  let limited = match product.printed_chassis.stack_mechanics.stack_screening(sheet: extdeps.printing.bambu_lab_filament.bambu_petg_hf_tds, declared: declared(), station: station(top: true), policy: policy(push_n: 100000), node_count: 8) {
+    product.printed_chassis.stack_mechanics.StackLimited { first_limit: l, verdict: _ } => match l { product.printed_chassis.stack_mechanics.TipsUnderServicePush { tip_force: _, push: _ } => true product.printed_chassis.stack_mechanics.PillarBucklingExceeded { level_from_bottom: _, pillar_load: _, critical: _ } => false product.printed_chassis.stack_mechanics.TipsUnderServiceAcceleration { tip_acceleration: _, required: _ } => false }
+    product.printed_chassis.stack_mechanics.StackScreeningOnly { verdict: _, creep_unqualified: _ } => false
+    product.printed_chassis.stack_mechanics.StackRefusedUnweighed { unweighed: _ } => false
   }
-  let top = micrometre_per_second_squared_count(a:tip_acceleration(unit:gram(count:2000),station:station(top:true),node_count:8))
-  let bottom = micrometre_per_second_squared_count(a:tip_acceleration(unit:gram(count:2000),station:station(top:false),node_count:8))
+  let top = std.measure.micrometre_per_second_squared_count(a:product.printed_chassis.stack_mechanics.tip_acceleration(unit:std.measure.gram(count:2000),station:station(top:true),node_count:8))
+  let bottom = std.measure.micrometre_per_second_squared_count(a:product.printed_chassis.stack_mechanics.tip_acceleration(unit:std.measure.gram(count:2000),station:station(top:false),node_count:8))
   limited && bottom > top && top > 0
-  && newton_count(f:tip_force(unit:gram(count:2000),station:station(top:true),node_count:8))==newton_count(f:tip_force(unit:gram(count:2000),station:station(top:false),node_count:8))
+  && std.measure.newton_count(f:product.printed_chassis.stack_mechanics.tip_force(unit:std.measure.gram(count:2000),station:station(top:true),node_count:8))==std.measure.newton_count(f:product.printed_chassis.stack_mechanics.tip_force(unit:std.measure.gram(count:2000),station:station(top:false),node_count:8))
 
 }
 
 test fn the_screened_height_answers_the_operator_question() -> Bool {
-  let bottom = max_screened_height(sheet: bambu_petg_hf_tds, declared: declared(), station: station(top: false), policy: policy_g(hundredths_of_g: 20), ceiling: 16)
-  let top = max_screened_height(sheet: bambu_petg_hf_tds, declared: declared(), station: station(top: true), policy: policy_g(hundredths_of_g: 20), ceiling: 16)
-  let pla = max_screened_height(sheet: bambu_pla_basic_tds, declared: declared(), station: station(top: false), policy: policy_g(hundredths_of_g: 20), ceiling: 16)
-  let lax = max_screened_height(sheet: bambu_petg_hf_tds, declared: declared(), station: station(top: false), policy: policy_g(hundredths_of_g: 5), ceiling: 16)
+  let bottom = product.printed_chassis.stack_mechanics.max_screened_height(sheet: extdeps.printing.bambu_lab_filament.bambu_petg_hf_tds, declared: declared(), station: station(top: false), policy: policy_g(hundredths_of_g: 20), ceiling: 16)
+  let top = product.printed_chassis.stack_mechanics.max_screened_height(sheet: extdeps.printing.bambu_lab_filament.bambu_petg_hf_tds, declared: declared(), station: station(top: true), policy: policy_g(hundredths_of_g: 20), ceiling: 16)
+  let pla = product.printed_chassis.stack_mechanics.max_screened_height(sheet: extdeps.printing.bambu_lab_filament.bambu_pla_basic_tds, declared: declared(), station: station(top: false), policy: policy_g(hundredths_of_g: 20), ceiling: 16)
+  let lax = product.printed_chassis.stack_mechanics.max_screened_height(sheet: extdeps.printing.bambu_lab_filament.bambu_petg_hf_tds, declared: declared(), station: station(top: false), policy: policy_g(hundredths_of_g: 5), ceiling: 16)
   bottom >= 4 && bottom < 16 && bottom >= top && pla == bottom && lax > bottom
-  && max_screened_height(sheet: bambu_petg_hf_tds, declared: [], station: station(top: false), policy: policy_g(hundredths_of_g: 20), ceiling: 16) == 0
+  && product.printed_chassis.stack_mechanics.max_screened_height(sheet: extdeps.printing.bambu_lab_filament.bambu_petg_hf_tds, declared: [], station: station(top: false), policy: policy_g(hundredths_of_g: 20), ceiling: 16) == 0
 }
 
-fn screened_height_at_0_2g_bottom_station() -> Nat {
-  max_screened_height(sheet: bambu_petg_hf_tds, declared: declared(), station: station(top: false), policy: policy_g(hundredths_of_g: 20), ceiling: 16)
+fn screened_height_at_0_2g_bottom_station() -> std.nat.Nat {
+  product.printed_chassis.stack_mechanics.max_screened_height(sheet: extdeps.printing.bambu_lab_filament.bambu_petg_hf_tds, declared: declared(), station: station(top: false), policy: policy_g(hundredths_of_g: 20), ceiling: 16)
 }
 test fn the_0_2g_height_is_reported_not_guessed() -> Bool {
   let n = screened_height_at_0_2g_bottom_station()
-  match stack_screening(sheet: bambu_petg_hf_tds, declared: declared(), station: station(top: false), policy: policy_g(hundredths_of_g: 20), node_count: n + 1) {
-    StackLimited { first_limit: l, verdict: _ } => match l { TipsUnderServiceAcceleration { tip_acceleration: _, required: _ } => true TipsUnderServicePush { tip_force: _, push: _ } => false PillarBucklingExceeded { level_from_bottom: _, pillar_load: _, critical: _ } => false }
-    StackScreeningOnly { verdict: _, creep_unqualified: _ } => false
-    StackRefusedUnweighed { unweighed: _ } => false
+  match product.printed_chassis.stack_mechanics.stack_screening(sheet: extdeps.printing.bambu_lab_filament.bambu_petg_hf_tds, declared: declared(), station: station(top: false), policy: policy_g(hundredths_of_g: 20), node_count: n + 1) {
+    product.printed_chassis.stack_mechanics.StackLimited { first_limit: l, verdict: _ } => match l { product.printed_chassis.stack_mechanics.TipsUnderServiceAcceleration { tip_acceleration: _, required: _ } => true product.printed_chassis.stack_mechanics.TipsUnderServicePush { tip_force: _, push: _ } => false product.printed_chassis.stack_mechanics.PillarBucklingExceeded { level_from_bottom: _, pillar_load: _, critical: _ } => false }
+    product.printed_chassis.stack_mechanics.StackScreeningOnly { verdict: _, creep_unqualified: _ } => false
+    product.printed_chassis.stack_mechanics.StackRefusedUnweighed { unweighed: _ } => false
   }
 }

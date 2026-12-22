@@ -1,10 +1,5 @@
 module gunbc.primitive_egress.disposition
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref }
-import v2.std.decl_index { ItemKind }
-import std.primitive_projection { PrimitiveIdentity, primitive_identity_slug }
-import gunbc.primitive_egress.category { PrimitiveCategory, ReplacementLane, category_owner_lane }
 
 type DispositionClass
   = PureDagComputationClass
@@ -28,56 +23,56 @@ fn disposition_class_eq(a: DispositionClass, b: DispositionClass) -> Bool {
 }
 
 type OperationAuthorityStanding
-  = AuthorityDeclared { declaration: DeclarationRef }
-  | AuthorityRequired { home: NonEmptyStr }
+  = AuthorityDeclared { declaration: std.decl_ref.DeclarationRef }
+  | AuthorityRequired { home: std.types.NonEmptyStr }
 
 type DagBodyStanding
-  = DagBodyExists { declaration: DeclarationRef }
+  = DagBodyExists { declaration: std.decl_ref.DeclarationRef }
   | DagBodyRequired
 
 type ProviderInterfaceStanding
-  = ProviderInterfaceDeclared { declaration: DeclarationRef }
-  | ProviderInterfaceRequired { shape: NonEmptyStr }
+  = ProviderInterfaceDeclared { declaration: std.decl_ref.DeclarationRef }
+  | ProviderInterfaceRequired { shape: std.types.NonEmptyStr }
 
 type ReferenceBodyStanding
-  = ReferenceBodyExists { declaration: DeclarationRef }
+  = ReferenceBodyExists { declaration: std.decl_ref.DeclarationRef }
   | ReferenceBodyAbsent
 
 type EquivalenceQualification
-  = QualifiedByWitness { declaration: DeclarationRef }
-  | EquivalenceUnqualified { obligation: NonEmptyStr }
+  = QualifiedByWitness { declaration: std.decl_ref.DeclarationRef }
+  | EquivalenceUnqualified { obligation: std.types.NonEmptyStr }
 
 type ExternalSubjectStanding
   = NoExternalSubject
   | ObservesOrMutates {
-      operation: NonEmptyStr
-      subject: NonEmptyStr
+      operation: std.types.NonEmptyStr
+      subject: std.types.NonEmptyStr
       provider: ProviderInterfaceStanding
-      ambient_realization: NonEmptyStr
+      ambient_realization: std.types.NonEmptyStr
     }
-  | ExternalSubjectUnestablished { detail: NonEmptyStr }
+  | ExternalSubjectUnestablished { detail: std.types.NonEmptyStr }
 
 type ComputationStanding
   = PureComputationOverInputs {
       authority: OperationAuthorityStanding
-      inputs: NonEmptyStr
-      result: NonEmptyStr
+      inputs: std.types.NonEmptyStr
+      result: std.types.NonEmptyStr
       body: DagBodyStanding
     }
   | NoPureComputationHalf
-  | ComputationUnestablished { detail: NonEmptyStr }
+  | ComputationUnestablished { detail: std.types.NonEmptyStr }
 
 type RefusalStanding
   = RefusalsTyped
-  | RefusalsUnmodeled { detail: NonEmptyStr }
+  | RefusalsUnmodeled { detail: std.types.NonEmptyStr }
   | RefusalsNotApplicable
 
 type RealizationStanding
   = NoNativeRealizationClaim
   | NativeRealizationOfModeledOperation {
-      authority: DeclarationRef
-      required_semantics: NonEmptyStr
-      target_realization: NonEmptyStr
+      authority: std.decl_ref.DeclarationRef
+      required_semantics: std.types.NonEmptyStr
+      target_realization: std.types.NonEmptyStr
       reference: ReferenceBodyStanding
       equivalence: EquivalenceQualification
     }
@@ -85,121 +80,121 @@ type RealizationStanding
 type CompilerQueryStanding
   = NotACompilerQuery
   | QueryOverAcceptedProduct {
-      judgment_subject: NonEmptyStr
-      accepted_compiler_product: NonEmptyStr
-      current_host_producer: DeclarationRef
-      deletion_trigger: NonEmptyStr
+      judgment_subject: std.types.NonEmptyStr
+      accepted_compiler_product: std.types.NonEmptyStr
+      current_host_producer: std.decl_ref.DeclarationRef
+      deletion_trigger: std.types.NonEmptyStr
     }
 
 type MeaningConflict
   = NoMeaningConflict
-  | SurfacesDisagree { detail: NonEmptyStr }
+  | SurfacesDisagree { detail: std.types.NonEmptyStr }
 
 type SeedGrowthOwnership
-  = SeedGrowthRows { declarations: List<DeclarationRef> }
+  = SeedGrowthRows { declarations: std.types.List<std.decl_ref.DeclarationRef> }
   | NoSeedGrowthRow
 
 type PrimitiveEvidence {
-  identity: PrimitiveIdentity
-  category: PrimitiveCategory
+  identity: std.primitive_projection.PrimitiveIdentity
+  category: gunbc.primitive_egress.category.PrimitiveCategory
   external_subject: ExternalSubjectStanding
   computation: ComputationStanding
   refusals: RefusalStanding
   realization: RealizationStanding
   compiler_query: CompilerQueryStanding
   conflict: MeaningConflict
-  located_evidence: NonEmptyStr
-  next_observation: NonEmptyStr
+  located_evidence: std.types.NonEmptyStr
+  next_observation: std.types.NonEmptyStr
 }
 
 type QualifiedAuthority
-  = AuthorityVerified { declaration: DeclarationRef, kind: ItemKind }
-  | AuthorityRequiredHome { home: NonEmptyStr }
-  | AuthorityUnresolved { reference: DeclarationRef, cause: NonEmptyStr }
+  = AuthorityVerified { declaration: std.decl_ref.DeclarationRef, kind: v2.std.decl_index.ItemKind }
+  | AuthorityRequiredHome { home: std.types.NonEmptyStr }
+  | AuthorityUnresolved { reference: std.decl_ref.DeclarationRef, cause: std.types.NonEmptyStr }
 
 type QualifiedBody
-  = BodyVerified { declaration: DeclarationRef }
+  = BodyVerified { declaration: std.decl_ref.DeclarationRef }
   | BodyRequired
-  | BodyUnresolved { reference: DeclarationRef, cause: NonEmptyStr }
+  | BodyUnresolved { reference: std.decl_ref.DeclarationRef, cause: std.types.NonEmptyStr }
 
 type QualifiedComputation
-  = ComputationVerified { authority: QualifiedAuthority, inputs: NonEmptyStr, result: NonEmptyStr, body: QualifiedBody }
+  = ComputationVerified { authority: QualifiedAuthority, inputs: std.types.NonEmptyStr, result: std.types.NonEmptyStr, body: QualifiedBody }
   | NoComputationHalf
-  | ComputationNotEstablished { detail: NonEmptyStr }
+  | ComputationNotEstablished { detail: std.types.NonEmptyStr }
 
 type QualifiedExternal
-  = ExternalAbsentVerified { by: NonEmptyStr }
-  | ExternalPresentVerified { operation: NonEmptyStr, subject: NonEmptyStr, provider: DeclarationRef, ambient: NonEmptyStr }
-  | ExternalUnverified { detail: NonEmptyStr }
-  | ExternalClaimedUnverified { detail: NonEmptyStr }
+  = ExternalAbsentVerified { by: std.types.NonEmptyStr }
+  | ExternalPresentVerified { operation: std.types.NonEmptyStr, subject: std.types.NonEmptyStr, provider: std.decl_ref.DeclarationRef, ambient: std.types.NonEmptyStr }
+  | ExternalUnverified { detail: std.types.NonEmptyStr }
+  | ExternalClaimedUnverified { detail: std.types.NonEmptyStr }
 
 type QualifiedRefusals
-  = RefusalsVerified { by: NonEmptyStr }
-  | RefusalsUnverified { detail: NonEmptyStr }
+  = RefusalsVerified { by: std.types.NonEmptyStr }
+  | RefusalsUnverified { detail: std.types.NonEmptyStr }
 
 type QualifiedRealization
   = NoRealizationClaim
-  | RealizationVerified { authority: DeclarationRef, required_semantics: NonEmptyStr, target_realization: NonEmptyStr, reference: DeclarationRef, witness: DeclarationRef }
-  | RealizationUnqualified { detail: NonEmptyStr }
+  | RealizationVerified { authority: std.decl_ref.DeclarationRef, required_semantics: std.types.NonEmptyStr, target_realization: std.types.NonEmptyStr, reference: std.decl_ref.DeclarationRef, witness: std.decl_ref.DeclarationRef }
+  | RealizationUnqualified { detail: std.types.NonEmptyStr }
 
 type QualifiedConflict
   = NoConflictDerived
-  | ConflictDerived { detail: NonEmptyStr }
+  | ConflictDerived { detail: std.types.NonEmptyStr }
 
 type QualifiedEvidence {
-  identity: PrimitiveIdentity
-  category: PrimitiveCategory
+  identity: std.primitive_projection.PrimitiveIdentity
+  category: gunbc.primitive_egress.category.PrimitiveCategory
   external: QualifiedExternal
   computation: QualifiedComputation
   refusals: QualifiedRefusals
   realization: QualifiedRealization
   compiler_query: CompilerQueryStanding
   conflict: QualifiedConflict
-  located_evidence: NonEmptyStr
-  next_observation: NonEmptyStr
+  located_evidence: std.types.NonEmptyStr
+  next_observation: std.types.NonEmptyStr
 }
 
 type UnresolvedCause
-  = MixedSemanticQuestions { questions: List<NonEmptyStr> }
-  | ConflictingRealizations { detail: NonEmptyStr }
-  | SubjectUnestablished { detail: NonEmptyStr }
-  | ExternalSubjectUnverified { detail: NonEmptyStr }
-  | RefusalContractIncomplete { detail: NonEmptyStr }
-  | OperationAuthorityAbsent { home: NonEmptyStr }
-  | OwningFactUnresolved { premise: NonEmptyStr, reference: DeclarationRef, cause: NonEmptyStr }
-  | TargetKernelUnqualified { detail: NonEmptyStr }
-  | SeedGrowthOwnershipAbsent { producer: DeclarationRef }
+  = MixedSemanticQuestions { questions: std.types.List<std.types.NonEmptyStr> }
+  | ConflictingRealizations { detail: std.types.NonEmptyStr }
+  | SubjectUnestablished { detail: std.types.NonEmptyStr }
+  | ExternalSubjectUnverified { detail: std.types.NonEmptyStr }
+  | RefusalContractIncomplete { detail: std.types.NonEmptyStr }
+  | OperationAuthorityAbsent { home: std.types.NonEmptyStr }
+  | OwningFactUnresolved { premise: std.types.NonEmptyStr, reference: std.decl_ref.DeclarationRef, cause: std.types.NonEmptyStr }
+  | TargetKernelUnqualified { detail: std.types.NonEmptyStr }
+  | SeedGrowthOwnershipAbsent { producer: std.decl_ref.DeclarationRef }
 
 type PrimitiveDisposition
   = PureDagComputation {
-      operation_authority: DeclarationRef
-      modeled_inputs: NonEmptyStr
-      result_contract: NonEmptyStr
+      operation_authority: std.decl_ref.DeclarationRef
+      modeled_inputs: std.types.NonEmptyStr
+      result_contract: std.types.NonEmptyStr
       dag_body: DagBodyStanding
     }
   | BoundHostEffect {
-      operation_identity: NonEmptyStr
-      logical_subject: NonEmptyStr
+      operation_identity: std.types.NonEmptyStr
+      logical_subject: std.types.NonEmptyStr
       provider_interface: ProviderInterfaceStanding
-      current_ambient_realization: NonEmptyStr
+      current_ambient_realization: std.types.NonEmptyStr
     }
   | TargetKernelRealization {
-      semantic_operation_authority: DeclarationRef
-      required_semantics: NonEmptyStr
-      target_realization: NonEmptyStr
-      reference_body: DeclarationRef
-      equivalence_witness: DeclarationRef
+      semantic_operation_authority: std.decl_ref.DeclarationRef
+      required_semantics: std.types.NonEmptyStr
+      target_realization: std.types.NonEmptyStr
+      reference_body: std.decl_ref.DeclarationRef
+      equivalence_witness: std.decl_ref.DeclarationRef
     }
   | CompilerQueryFrontier {
-      judgment_subject: NonEmptyStr
-      accepted_compiler_product: NonEmptyStr
-      current_host_producer: DeclarationRef
-      seed_growth_rows: List<DeclarationRef>
-      deletion_trigger: NonEmptyStr
+      judgment_subject: std.types.NonEmptyStr
+      accepted_compiler_product: std.types.NonEmptyStr
+      current_host_producer: std.decl_ref.DeclarationRef
+      seed_growth_rows: std.types.List<std.decl_ref.DeclarationRef>
+      deletion_trigger: std.types.NonEmptyStr
     }
   | Unresolved {
       cause: UnresolvedCause
-      candidate_classes: List<DispositionClass>
+      candidate_classes: std.types.List<DispositionClass>
     }
 
 fn disposition_class(d: PrimitiveDisposition) -> DispositionClass {
@@ -212,13 +207,13 @@ fn disposition_class(d: PrimitiveDisposition) -> DispositionClass {
   }
 }
 
-fn unresolved(cause: UnresolvedCause, candidates: List<DispositionClass>) -> PrimitiveDisposition {
+fn unresolved(cause: UnresolvedCause, candidates: std.types.List<DispositionClass>) -> PrimitiveDisposition {
   Unresolved { cause: cause, candidate_classes: candidates }
 }
 
-fn egress_nonempty(s: String) -> NonEmptyStr { s as NonEmptyStr }
+fn egress_nonempty(s: String) -> std.types.NonEmptyStr { s as std.types.NonEmptyStr }
 
-fn partial_candidates(e: QualifiedEvidence) -> List<DispositionClass> {
+fn partial_candidates(e: QualifiedEvidence) -> std.types.List<DispositionClass> {
   let a = match e.external { ExternalPresentVerified { operation: _, subject: _, provider: _, ambient: _ } => [BoundHostEffectClass]  ExternalClaimedUnverified { detail: _ } => [BoundHostEffectClass]  ExternalAbsentVerified { by: _ } => []  ExternalUnverified { detail: _ } => [] }
   let b = match e.computation { ComputationVerified { authority: _, inputs: _, result: _, body: _ } => [PureDagComputationClass]  NoComputationHalf => []  ComputationNotEstablished { detail: _ } => [] }
   let c = match e.realization { RealizationVerified { authority: _, required_semantics: _, target_realization: _, reference: _, witness: _ } => [TargetKernelRealizationClass]  RealizationUnqualified { detail: _ } => [TargetKernelRealizationClass]  NoRealizationClaim => [] }
@@ -264,7 +259,7 @@ fn derive_by_external(e: QualifiedEvidence, ownership: SeedGrowthOwnership) -> P
       }
 }
 
-fn derive_with_external_subject(e: QualifiedEvidence, op: NonEmptyStr, subj: NonEmptyStr, prov: DeclarationRef, amb: NonEmptyStr) -> PrimitiveDisposition {
+fn derive_with_external_subject(e: QualifiedEvidence, op: std.types.NonEmptyStr, subj: std.types.NonEmptyStr, prov: std.decl_ref.DeclarationRef, amb: std.types.NonEmptyStr) -> PrimitiveDisposition {
   let computation_half = match e.computation {
     ComputationVerified { authority: _, inputs: _, result: _, body: _ } => Present { value: egress_nonempty(s: "what is computed over what was acquired: a pure fold (or a lens over compiler products) that must take the acquired inventory as an input") }
     NoComputationHalf => none
@@ -350,7 +345,7 @@ fn realization_beside_query(e: QualifiedEvidence) -> PrimitiveDisposition {
   unresolved(cause: SubjectUnestablished { detail: egress_nonempty(s: "a native-realization claim beside a compiler-query claim: a query is realized by the seed by definition, so the realization relation is not a separate fact") }, candidates: partial_candidates(e: e))
 }
 
-fn derive_pure(e: QualifiedEvidence, decl: DeclarationRef, i: NonEmptyStr, res: NonEmptyStr, body: DagBodyStanding) -> PrimitiveDisposition {
+fn derive_pure(e: QualifiedEvidence, decl: std.decl_ref.DeclarationRef, i: std.types.NonEmptyStr, res: std.types.NonEmptyStr, body: DagBodyStanding) -> PrimitiveDisposition {
   match e.refusals {
     RefusalsVerified { by: _ } => PureDagComputation { operation_authority: decl, modeled_inputs: i, result_contract: res, dag_body: body }
     RefusalsUnverified { detail: d } => unresolved(cause: RefusalContractIncomplete { detail: d }, candidates: [PureDagComputationClass])
@@ -359,7 +354,7 @@ fn derive_pure(e: QualifiedEvidence, decl: DeclarationRef, i: NonEmptyStr, res: 
 
 fn evidence_row(
   name: String,
-  category: PrimitiveCategory,
+  category: gunbc.primitive_egress.category.PrimitiveCategory,
   external_subject: ExternalSubjectStanding,
   computation: ComputationStanding,
   refusals: RefusalStanding,
@@ -370,7 +365,7 @@ fn evidence_row(
   next: String,
 ) -> PrimitiveEvidence {
   PrimitiveEvidence {
-    identity: primitive_identity_slug(name: name),
+    identity: std.primitive_projection.primitive_identity_slug(name: name),
     category: category,
     external_subject: external_subject,
     computation: computation,
@@ -378,43 +373,43 @@ fn evidence_row(
     realization: realization,
     compiler_query: compiler_query,
     conflict: conflict,
-    located_evidence: located as NonEmptyStr,
-    next_observation: next as NonEmptyStr,
+    located_evidence: located as std.types.NonEmptyStr,
+    next_observation: next as std.types.NonEmptyStr,
   }
 }
 
-fn row_owner_lane(row: PrimitiveEvidence) -> ReplacementLane {
-  category_owner_lane(category: row.category)
+fn row_owner_lane(row: PrimitiveEvidence) -> gunbc.primitive_egress.category.ReplacementLane {
+  gunbc.primitive_egress.category.category_owner_lane(category: row.category)
 }
 
 fn computes(authority: OperationAuthorityStanding, inputs: String, result: String, body: DagBodyStanding) -> ComputationStanding {
-  PureComputationOverInputs { authority: authority, inputs: inputs as NonEmptyStr, result: result as NonEmptyStr, body: body }
+  PureComputationOverInputs { authority: authority, inputs: inputs as std.types.NonEmptyStr, result: result as std.types.NonEmptyStr, body: body }
 }
 
 fn observes(operation: String, subject: String, provider: ProviderInterfaceStanding, ambient: String) -> ExternalSubjectStanding {
-  ObservesOrMutates { operation: operation as NonEmptyStr, subject: subject as NonEmptyStr, provider: provider, ambient_realization: ambient as NonEmptyStr }
+  ObservesOrMutates { operation: operation as std.types.NonEmptyStr, subject: subject as std.types.NonEmptyStr, provider: provider, ambient_realization: ambient as std.types.NonEmptyStr }
 }
 
 fn realizes(module_path: String, decl_name: String, semantics: String, realization: String, reference: ReferenceBodyStanding, equivalence: EquivalenceQualification) -> RealizationStanding {
-  NativeRealizationOfModeledOperation { authority: decl_ref(module_path: module_path, decl_name: decl_name), required_semantics: semantics as NonEmptyStr, target_realization: realization as NonEmptyStr, reference: reference, equivalence: equivalence }
+  NativeRealizationOfModeledOperation { authority: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name), required_semantics: semantics as std.types.NonEmptyStr, target_realization: realization as std.types.NonEmptyStr, reference: reference, equivalence: equivalence }
 }
 
-fn queries(subject: String, product: String, producer: DeclarationRef, trigger: String) -> CompilerQueryStanding {
-  QueryOverAcceptedProduct { judgment_subject: subject as NonEmptyStr, accepted_compiler_product: product as NonEmptyStr, current_host_producer: producer, deletion_trigger: trigger as NonEmptyStr }
+fn queries(subject: String, product: String, producer: std.decl_ref.DeclarationRef, trigger: String) -> CompilerQueryStanding {
+  QueryOverAcceptedProduct { judgment_subject: subject as std.types.NonEmptyStr, accepted_compiler_product: product as std.types.NonEmptyStr, current_host_producer: producer, deletion_trigger: trigger as std.types.NonEmptyStr }
 }
 
-fn refusals_unmodeled(detail: String) -> RefusalStanding { RefusalsUnmodeled { detail: detail as NonEmptyStr } }
-fn subject_unestablished(detail: String) -> ExternalSubjectStanding { ExternalSubjectUnestablished { detail: detail as NonEmptyStr } }
-fn computation_unestablished(detail: String) -> ComputationStanding { ComputationUnestablished { detail: detail as NonEmptyStr } }
-fn surfaces_disagree(detail: String) -> MeaningConflict { SurfacesDisagree { detail: detail as NonEmptyStr } }
-fn declared_authority(module_path: String, decl_name: String) -> OperationAuthorityStanding { AuthorityDeclared { declaration: decl_ref(module_path: module_path, decl_name: decl_name) } }
-fn authority_required(home: String) -> OperationAuthorityStanding { AuthorityRequired { home: home as NonEmptyStr } }
-fn body_at(module_path: String, decl_name: String) -> DagBodyStanding { DagBodyExists { declaration: decl_ref(module_path: module_path, decl_name: decl_name) } }
-fn provider_required(shape: String) -> ProviderInterfaceStanding { ProviderInterfaceRequired { shape: shape as NonEmptyStr } }
-fn provider_declared(module_path: String, decl_name: String) -> ProviderInterfaceStanding { ProviderInterfaceDeclared { declaration: decl_ref(module_path: module_path, decl_name: decl_name) } }
-fn reference_at(module_path: String, decl_name: String) -> ReferenceBodyStanding { ReferenceBodyExists { declaration: decl_ref(module_path: module_path, decl_name: decl_name) } }
-fn unqualified(obligation: String) -> EquivalenceQualification { EquivalenceUnqualified { obligation: obligation as NonEmptyStr } }
-fn qualified_by(module_path: String, decl_name: String) -> EquivalenceQualification { QualifiedByWitness { declaration: decl_ref(module_path: module_path, decl_name: decl_name) } }
-fn host(decl_name: String) -> DeclarationRef { decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: decl_name) }
-fn rt(decl_name: String) -> DeclarationRef { decl_ref(module_path: "v1_compiler.v1_rt", decl_name: decl_name) }
-fn cli_run(decl_name: String) -> DeclarationRef { decl_ref(module_path: "v1_compiler.cli_run", decl_name: decl_name) }
+fn refusals_unmodeled(detail: String) -> RefusalStanding { RefusalsUnmodeled { detail: detail as std.types.NonEmptyStr } }
+fn subject_unestablished(detail: String) -> ExternalSubjectStanding { ExternalSubjectUnestablished { detail: detail as std.types.NonEmptyStr } }
+fn computation_unestablished(detail: String) -> ComputationStanding { ComputationUnestablished { detail: detail as std.types.NonEmptyStr } }
+fn surfaces_disagree(detail: String) -> MeaningConflict { SurfacesDisagree { detail: detail as std.types.NonEmptyStr } }
+fn declared_authority(module_path: String, decl_name: String) -> OperationAuthorityStanding { AuthorityDeclared { declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) } }
+fn authority_required(home: String) -> OperationAuthorityStanding { AuthorityRequired { home: home as std.types.NonEmptyStr } }
+fn body_at(module_path: String, decl_name: String) -> DagBodyStanding { DagBodyExists { declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) } }
+fn provider_required(shape: String) -> ProviderInterfaceStanding { ProviderInterfaceRequired { shape: shape as std.types.NonEmptyStr } }
+fn provider_declared(module_path: String, decl_name: String) -> ProviderInterfaceStanding { ProviderInterfaceDeclared { declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) } }
+fn reference_at(module_path: String, decl_name: String) -> ReferenceBodyStanding { ReferenceBodyExists { declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) } }
+fn unqualified(obligation: String) -> EquivalenceQualification { EquivalenceUnqualified { obligation: obligation as std.types.NonEmptyStr } }
+fn qualified_by(module_path: String, decl_name: String) -> EquivalenceQualification { QualifiedByWitness { declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) } }
+fn host(decl_name: String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: decl_name) }
+fn rt(decl_name: String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "v1_compiler.v1_rt", decl_name: decl_name) }
+fn cli_run(decl_name: String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: decl_name) }

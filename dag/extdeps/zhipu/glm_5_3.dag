@@ -1,50 +1,44 @@
 module extdeps.zhipu.glm_5_3
 
-import std.types { NonEmptyStr }
-import std.nat { Nat }
-import std.measure { TokenCount, token_count, byte_size }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.huggingface.hub { HubRepoId, HubModelRepo, hub_repo_https_uri, HubCheckpointManifest, hub_checkpoint_manifest }
 
-data glm_5_3_hub_repo: HubRepoId = HubRepoId {
-  kind: HubModelRepo,
-  path: "zai-org/GLM-5.3" as NonEmptyStr,
+data glm_5_3_hub_repo: extdeps.huggingface.hub.HubRepoId = extdeps.huggingface.hub.HubRepoId {
+  kind: extdeps.huggingface.hub.HubModelRepo,
+  path: "zai-org/GLM-5.3" as std.types.NonEmptyStr,
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: hub_repo_https_uri(repo: glm_5_3_hub_repo),
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.huggingface.hub.hub_repo_https_uri(repo: glm_5_3_hub_repo),
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.zhipu.glm_5_3",
       decl_name: "glm_5_3_hub_repo",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [],
 }
 
-data glm_5_3_architecture_class: NonEmptyStr = "GlmMoeDsaForCausalLM" as NonEmptyStr
+data glm_5_3_architecture_class: std.types.NonEmptyStr = "GlmMoeDsaForCausalLM" as std.types.NonEmptyStr
 
 type GlmMoeDsaShape sole_constructor {
-  num_hidden_layers: Nat
-  first_k_dense_replace: Nat
-  hidden_size: Nat
-  intermediate_size: Nat
-  moe_intermediate_size: Nat
-  n_routed_experts: Nat
-  num_experts_per_tok: Nat
-  n_shared_experts: Nat
-  num_nextn_predict_layers: Nat
-  vocab_size: Nat
-  kv_lora_rank: Nat
-  q_lora_rank: Nat
-  max_position_embeddings: TokenCount
-  read_by: NonEmptyStr
+  num_hidden_layers: std.nat.Nat
+  first_k_dense_replace: std.nat.Nat
+  hidden_size: std.nat.Nat
+  intermediate_size: std.nat.Nat
+  moe_intermediate_size: std.nat.Nat
+  n_routed_experts: std.nat.Nat
+  num_experts_per_tok: std.nat.Nat
+  n_shared_experts: std.nat.Nat
+  num_nextn_predict_layers: std.nat.Nat
+  vocab_size: std.nat.Nat
+  kv_lora_rank: std.nat.Nat
+  q_lora_rank: std.nat.Nat
+  max_position_embeddings: std.measure.TokenCount
+  read_by: std.types.NonEmptyStr
 }
 
 data glm_5_3_shape: GlmMoeDsaShape = GlmMoeDsaShape {
@@ -60,11 +54,11 @@ data glm_5_3_shape: GlmMoeDsaShape = GlmMoeDsaShape {
   vocab_size: 154880,
   kv_lora_rank: 512,
   q_lora_rank: 2048,
-  max_position_embeddings: token_count(count: 1048576),
-  read_by: "config.json fetched from the Hub at revision aca966e4e02791568aa6a4ced368624b3d897f42 on 2026-09-18, each field copied under its own key; the same keys in RadixArk/GLM-5.3-NVFP4's config.json at 6e389189d564d9d3e4ea7fa284fe91f136d8ae2a were diffed against these and agree" as NonEmptyStr,
+  max_position_embeddings: std.measure.token_count(count: 1048576),
+  read_by: "config.json fetched from the Hub at revision aca966e4e02791568aa6a4ced368624b3d897f42 on 2026-09-18, each field copied under its own key; the same keys in RadixArk/GLM-5.3-NVFP4's config.json at 6e389189d564d9d3e4ea7fa284fe91f136d8ae2a were diffed against these and agree" as std.types.NonEmptyStr,
 }
 
-fn glm_5_3_moe_layer_count(s: GlmMoeDsaShape) -> Nat? {
+fn glm_5_3_moe_layer_count(s: GlmMoeDsaShape) -> std.nat.Nat? {
   if s.num_hidden_layers >= s.first_k_dense_replace {
     Present { value: s.num_hidden_layers - s.first_k_dense_replace }
   } else {
@@ -72,25 +66,25 @@ fn glm_5_3_moe_layer_count(s: GlmMoeDsaShape) -> Nat? {
   }
 }
 
-fn glm_5_3_routed_expert_projection_count() -> Nat {
+fn glm_5_3_routed_expert_projection_count() -> std.nat.Nat {
   3
 }
 
-fn glm_5_3_routed_expert_params(s: GlmMoeDsaShape) -> Nat {
+fn glm_5_3_routed_expert_params(s: GlmMoeDsaShape) -> std.nat.Nat {
   glm_5_3_routed_expert_projection_count() * s.hidden_size * s.moe_intermediate_size
 }
 
-fn glm_5_3_routed_expert_visits_per_token(s: GlmMoeDsaShape) -> Nat? {
+fn glm_5_3_routed_expert_visits_per_token(s: GlmMoeDsaShape) -> std.nat.Nat? {
   match glm_5_3_moe_layer_count(s: s) {
     Absent => none
     Present { value: layers } => Present { value: s.num_experts_per_tok * layers }
   }
 }
 
-data glm_5_3_native_manifest: HubCheckpointManifest = hub_checkpoint_manifest(
-  revision: "aca966e4e02791568aa6a4ced368624b3d897f42" as NonEmptyStr,
+data glm_5_3_native_manifest: extdeps.huggingface.hub.HubCheckpointManifest = extdeps.huggingface.hub.hub_checkpoint_manifest(
+  revision: "aca966e4e02791568aa6a4ced368624b3d897f42" as std.types.NonEmptyStr,
   safetensors_shard_count: 141,
-  safetensors_bytes: byte_size(count: 755632050320),
-  repository_total_bytes: byte_size(count: 755663689206),
-  read_by: "the Hub model API for zai-org/GLM-5.3 with blobs enabled, summed over the 141 safetensors siblings of its 155 files, read 2026-09-18. The response's own sha is the revision above and its lastModified was 2026-09-04T06:41:23Z" as NonEmptyStr,
+  safetensors_bytes: std.measure.byte_size(count: 755632050320),
+  repository_total_bytes: std.measure.byte_size(count: 755663689206),
+  read_by: "the Hub model API for zai-org/GLM-5.3 with blobs enabled, summed over the 141 safetensors siblings of its 155 files, read 2026-09-18. The response's own sha is the revision above and its lastModified was 2026-09-04T06:41:23Z" as std.types.NonEmptyStr,
 )

@@ -1,114 +1,101 @@
 module gunbc.serving.t10_pair_strata_bench_receipt
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.interval { OrderedClosedInterval, closed_interval, degenerate_interval, interval_low, interval_high, interval_construction_fold, IntervalConstructionFold }
-import std.measure {
-  Watt, watt, watt_count, Celsius, celsius, celsius_count, Millisecond, millisecond, millisecond_count,
-  Hertz, hertz, MilliTokensPerSecond, milli_tokens_per_second, milli_tokens_per_second_count,
-  CelsiusDelta, celsius_delta, celsius_delta_count,
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv14 }
 
 type ReadingPrecision = AsReported | Approximate
 
 type BenchReading<T>
-  = Read { span: OrderedClosedInterval<T>, precision: ReadingPrecision }
+  = Read { span: std.interval.OrderedClosedInterval<T>, precision: ReadingPrecision }
   | NotMeasured
-  | ReadingRefused { reason: NonEmptyStr }
+  | ReadingRefused { reason: std.types.NonEmptyStr }
 
 fn bench_point<T>(value: T, precision: ReadingPrecision) -> BenchReading<T> {
-  Read { span: degenerate_interval(point: value), precision: precision }
+  Read { span: std.interval.degenerate_interval(point: value), precision: precision }
 }
 
 fn bench_span<T>(low: T, high: T, le: fn(T, T) -> Bool, precision: ReadingPrecision) -> BenchReading<T> {
-  interval_construction_fold(
-    construction: closed_interval(low: low, high: high, le: le),
-    fold: IntervalConstructionFold {
+  std.interval.interval_construction_fold(
+    construction: std.interval.closed_interval(low: low, high: high, le: le),
+    fold: std.interval.IntervalConstructionFold {
       ready: i => Read { span: i, precision: precision },
       refused: r => ReadingRefused { reason: r },
     },
   )
 }
 
-fn rate_le(a: MilliTokensPerSecond, b: MilliTokensPerSecond) -> Bool {
-  milli_tokens_per_second_count(r: a) <= milli_tokens_per_second_count(r: b)
+fn rate_le(a: std.measure.MilliTokensPerSecond, b: std.measure.MilliTokensPerSecond) -> Bool {
+  std.measure.milli_tokens_per_second_count(r: a) <= std.measure.milli_tokens_per_second_count(r: b)
 }
 
-fn ms_le(a: Millisecond, b: Millisecond) -> Bool {
-  millisecond_count(m: a) <= millisecond_count(m: b)
+fn ms_le(a: std.measure.Millisecond, b: std.measure.Millisecond) -> Bool {
+  std.measure.millisecond_count(m: a) <= std.measure.millisecond_count(m: b)
 }
 
-fn watt_le(a: Watt, b: Watt) -> Bool {
-  watt_count(w: a) <= watt_count(w: b)
+fn watt_le(a: std.measure.Watt, b: std.measure.Watt) -> Bool {
+  std.measure.watt_count(w: a) <= std.measure.watt_count(w: b)
 }
 
-fn celsius_le(a: Celsius, b: Celsius) -> Bool {
-  celsius_count(c: a) <= celsius_count(c: b)
+fn celsius_le(a: std.measure.Celsius, b: std.measure.Celsius) -> Bool {
+  std.measure.celsius_count(c: a) <= std.measure.celsius_count(c: b)
 }
 
-fn rate(milli: Nat, p: ReadingPrecision) -> BenchReading<MilliTokensPerSecond> {
-  bench_point(value: milli_tokens_per_second(count: milli), precision: p)
+fn rate(milli: std.nat.Nat, p: ReadingPrecision) -> BenchReading<std.measure.MilliTokensPerSecond> {
+  bench_point(value: std.measure.milli_tokens_per_second(count: milli), precision: p)
 }
 
-fn rate_range(low: Nat, high: Nat, p: ReadingPrecision) -> BenchReading<MilliTokensPerSecond> {
-  bench_span(low: milli_tokens_per_second(count: low), high: milli_tokens_per_second(count: high), le: rate_le, precision: p)
+fn rate_range(low: std.nat.Nat, high: std.nat.Nat, p: ReadingPrecision) -> BenchReading<std.measure.MilliTokensPerSecond> {
+  bench_span(low: std.measure.milli_tokens_per_second(count: low), high: std.measure.milli_tokens_per_second(count: high), le: rate_le, precision: p)
 }
 
-fn tpj(milli: Nat, p: ReadingPrecision) -> BenchReading<Nat> {
+fn tpj(milli: std.nat.Nat, p: ReadingPrecision) -> BenchReading<std.nat.Nat> {
   bench_point(value: milli, precision: p)
 }
 
-fn ms(count: Nat, p: ReadingPrecision) -> BenchReading<Millisecond> {
-  bench_point(value: millisecond(count: count), precision: p)
+fn ms(count: std.nat.Nat, p: ReadingPrecision) -> BenchReading<std.measure.Millisecond> {
+  bench_point(value: std.measure.millisecond(count: count), precision: p)
 }
 
-fn ms_range(low: Nat, high: Nat, p: ReadingPrecision) -> BenchReading<Millisecond> {
-  bench_span(low: millisecond(count: low), high: millisecond(count: high), le: ms_le, precision: p)
+fn ms_range(low: std.nat.Nat, high: std.nat.Nat, p: ReadingPrecision) -> BenchReading<std.measure.Millisecond> {
+  bench_span(low: std.measure.millisecond(count: low), high: std.measure.millisecond(count: high), le: ms_le, precision: p)
 }
 
 type PairBenchHost
-  = FleetHost { host: HostIdentity }
-  | HostWithoutIdentity { name: NonEmptyStr, obligation: NonEmptyStr }
+  = FleetHost { host: product.host_identity.HostIdentity }
+  | HostWithoutIdentity { name: std.types.NonEmptyStr, obligation: std.types.NonEmptyStr }
 
 type PairCard = RtxTwoThousandAdaPair | NvidiaA2Pair | TeslaT10Pair
 
 type PairBenchRow {
   cards: PairCard
   host: PairBenchHost
-  standing: CitedFigureStanding
-  c1_aggregate: BenchReading<MilliTokensPerSecond>
-  c1_decode: BenchReading<MilliTokensPerSecond>
-  c1_time_to_first_token: BenchReading<Millisecond>
-  c4_aggregate: BenchReading<MilliTokensPerSecond>
-  c8_aggregate: BenchReading<MilliTokensPerSecond>
-  long_context_cold_first_turn: BenchReading<Millisecond>
-  long_context_warm_decode: BenchReading<MilliTokensPerSecond>
-  long_context_warm_time_to_first_token: BenchReading<Millisecond>
-  c4_tokens_per_gpu_joule: BenchReading<Nat>
-  c8_tokens_per_gpu_joule: BenchReading<Nat>
-  pair_power_under_load: BenchReading<Watt>
-  pair_power_cap: Watt?
+  standing: extdeps.external_authority.CitedFigureStanding
+  c1_aggregate: BenchReading<std.measure.MilliTokensPerSecond>
+  c1_decode: BenchReading<std.measure.MilliTokensPerSecond>
+  c1_time_to_first_token: BenchReading<std.measure.Millisecond>
+  c4_aggregate: BenchReading<std.measure.MilliTokensPerSecond>
+  c8_aggregate: BenchReading<std.measure.MilliTokensPerSecond>
+  long_context_cold_first_turn: BenchReading<std.measure.Millisecond>
+  long_context_warm_decode: BenchReading<std.measure.MilliTokensPerSecond>
+  long_context_warm_time_to_first_token: BenchReading<std.measure.Millisecond>
+  c4_tokens_per_gpu_joule: BenchReading<std.nat.Nat>
+  c8_tokens_per_gpu_joule: BenchReading<std.nat.Nat>
+  pair_power_under_load: BenchReading<std.measure.Watt>
+  pair_power_cap: std.measure.Watt?
 }
 
-fn relayed_standing(host_files: NonEmptyStr) -> CitedFigureStanding {
-  TranscribedUncited { read_obligation: join([
+fn relayed_standing(host_files: std.types.NonEmptyStr) -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.TranscribedUncited { read_obligation: join([
     "Relayed by the operator's benching session on 2026-11-16 as a summary table; no file is committed. Commit the raw outputs under artifacts/host-observations/ with a SHA256SUMS and re-point this row at them: ",
     host_files as String,
-  ], "") as NonEmptyStr }
+  ], "") as std.types.NonEmptyStr }
 }
 
-data t10_pair_bench_host_obligation: NonEmptyStr = "h11-new (h11-new.mynetworksettings.com) has no row in gunbc.fleet.fleet_host_identity. Bind it to the HostIdentity of the board it is (gunbc.machine_intake keys the H11SSL units by BMC MAC) before any fleet fold reads this row." as NonEmptyStr
+data t10_pair_bench_host_obligation: std.types.NonEmptyStr = "h11-new (h11-new.mynetworksettings.com) has no row in gunbc.fleet.fleet_host_identity. Bind it to the HostIdentity of the board it is (gunbc.machine_intake keys the H11SSL units by BMC MAC) before any fleet fold reads this row." as std.types.NonEmptyStr
 
-data t10_pair_bench_rows: List<PairBenchRow> = [
+data t10_pair_bench_rows: std.types.List<PairBenchRow> = [
   PairBenchRow {
     cards: RtxTwoThousandAdaPair,
-    host: FleetHost { host: operator_host_srv3 },
-    standing: relayed_standing(host_files: "the srv3 Ada-pair run this column was taken from (its date and files were not named by the relaying session)." as NonEmptyStr),
+    host: FleetHost { host: gunbc.fleet.fleet_host_identity.operator_host_srv3 },
+    standing: relayed_standing(host_files: "the srv3 Ada-pair run this column was taken from (its date and files were not named by the relaying session)." as std.types.NonEmptyStr),
     c1_aggregate: rate(milli: 31200, p: AsReported),
     c1_decode: rate(milli: 38400, p: AsReported),
     c1_time_to_first_token: ms(count: 1600, p: AsReported),
@@ -119,13 +106,13 @@ data t10_pair_bench_rows: List<PairBenchRow> = [
     long_context_warm_time_to_first_token: ms_range(low: 1900, high: 2300, p: Approximate),
     c4_tokens_per_gpu_joule: tpj(milli: 540, p: AsReported),
     c8_tokens_per_gpu_joule: tpj(milli: 690, p: AsReported),
-    pair_power_under_load: bench_point(value: watt(count: 110), precision: Approximate),
-    pair_power_cap: Absent,
+    pair_power_under_load: bench_point(value: std.measure.watt(count: 110), precision: Approximate),
+    pair_power_cap: std.optional.Absent,
   },
   PairBenchRow {
     cards: NvidiaA2Pair,
-    host: FleetHost { host: operator_host_srv14 },
-    standing: relayed_standing(host_files: "the butch (srv14) A2 2x2 server run this column was taken from (its date and files were not named by the relaying session)." as NonEmptyStr),
+    host: FleetHost { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa },
+    standing: relayed_standing(host_files: "the butch (srv14) A2 2x2 server run this column was taken from (its date and files were not named by the relaying session)." as std.types.NonEmptyStr),
     c1_aggregate: rate(milli: 18700, p: AsReported),
     c1_decode: rate(milli: 21800, p: AsReported),
     c1_time_to_first_token: ms(count: 2000, p: AsReported),
@@ -136,13 +123,13 @@ data t10_pair_bench_rows: List<PairBenchRow> = [
     long_context_warm_time_to_first_token: ms_range(low: 2100, high: 2600, p: AsReported),
     c4_tokens_per_gpu_joule: tpj(milli: 270, p: Approximate),
     c8_tokens_per_gpu_joule: NotMeasured,
-    pair_power_under_load: bench_point(value: watt(count: 70), precision: Approximate),
-    pair_power_cap: Present { value: watt(count: 70) },
+    pair_power_under_load: bench_point(value: std.measure.watt(count: 70), precision: Approximate),
+    pair_power_cap: std.optional.Present { value: std.measure.watt(count: 70) },
   },
   PairBenchRow {
     cards: TeslaT10Pair,
-    host: HostWithoutIdentity { name: "h11-new" as NonEmptyStr, obligation: t10_pair_bench_host_obligation },
-    standing: relayed_standing(host_files: "h11-new:~/strata-test/ (t10_check.sh and the warm-run outputs it wrote, plus the cold first run kept for the page-cache comparison)." as NonEmptyStr),
+    host: HostWithoutIdentity { name: "h11-new" as std.types.NonEmptyStr, obligation: t10_pair_bench_host_obligation },
+    standing: relayed_standing(host_files: "h11-new:~/strata-test/ (t10_check.sh and the warm-run outputs it wrote, plus the cold first run kept for the page-cache comparison)." as std.types.NonEmptyStr),
     c1_aggregate: rate(milli: 25000, p: AsReported),
     c1_decode: rate(milli: 32500, p: AsReported),
     c1_time_to_first_token: ms(count: 2400, p: AsReported),
@@ -153,73 +140,73 @@ data t10_pair_bench_rows: List<PairBenchRow> = [
     long_context_warm_time_to_first_token: ms_range(low: 3000, high: 3400, p: AsReported),
     c4_tokens_per_gpu_joule: tpj(milli: 300, p: AsReported),
     c8_tokens_per_gpu_joule: tpj(milli: 330, p: AsReported),
-    pair_power_under_load: bench_span(low: watt(count: 150), high: watt(count: 175), le: watt_le, precision: AsReported),
-    pair_power_cap: Present { value: watt(count: 200) },
+    pair_power_under_load: bench_span(low: std.measure.watt(count: 150), high: std.measure.watt(count: 175), le: watt_le, precision: AsReported),
+    pair_power_cap: std.optional.Present { value: std.measure.watt(count: 200) },
   },
 ]
 
-data t10_relayed_power_min_limit_per_card: Watt = watt(count: 100)
-data t10_relayed_power_min_limit_standing: CitedFigureStanding = relayed_standing(host_files: "an nvidia-smi --query-gpu=power.min_limit,power.max_limit,power.default_limit,vbios_version reading of both T10s on h11-new, committed and folded into gunbc.fleet.gpu_device_observation." as NonEmptyStr)
+data t10_relayed_power_min_limit_per_card: std.measure.Watt = std.measure.watt(count: 100)
+data t10_relayed_power_min_limit_standing: extdeps.external_authority.CitedFigureStanding = relayed_standing(host_files: "an nvidia-smi --query-gpu=power.min_limit,power.max_limit,power.default_limit,vbios_version reading of both T10s on h11-new, committed and folded into gunbc.fleet.gpu_device_observation." as std.types.NonEmptyStr)
 
 type T10Cooling = ChassisFansOnly | DeltaBlowerHeldByHand
 
 type T10ThrottleReading
-  = ThrottledTo { clock: Hertz, within: BenchReading<Millisecond> }
+  = ThrottledTo { clock: std.measure.Hertz, within: BenchReading<std.measure.Millisecond> }
   | NoThrottleReported
 
 type T10CoolingEvent
-  = BlowerSlipped { peak_during: BenchReading<Celsius> }
+  = BlowerSlipped { peak_during: BenchReading<std.measure.Celsius> }
 
-fn celsius_delta_le(a: CelsiusDelta, b: CelsiusDelta) -> Bool {
-  celsius_delta_count(delta: a) <= celsius_delta_count(delta: b)
+fn celsius_delta_le(a: std.measure.CelsiusDelta, b: std.measure.CelsiusDelta) -> Bool {
+  std.measure.celsius_delta_count(delta: a) <= std.measure.celsius_delta_count(delta: b)
 }
 
 type T10ThermalRow {
   cooling: T10Cooling
-  gpu_temperature_band: BenchReading<Celsius>
-  gpu_temperature_peak: BenchReading<Celsius>
-  gpu1_over_gpu0: BenchReading<CelsiusDelta>
+  gpu_temperature_band: BenchReading<std.measure.Celsius>
+  gpu_temperature_peak: BenchReading<std.measure.Celsius>
+  gpu1_over_gpu0: BenchReading<std.measure.CelsiusDelta>
   throttle: T10ThrottleReading
-  events: List<T10CoolingEvent>
+  events: std.types.List<T10CoolingEvent>
 }
 
-data t10_operator_stated_max_operating_temperature: Celsius = celsius(count: 87)
-data t10_operator_stated_max_operating_temperature_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "Stated by the operator's benching session on 2026-11-16 as the T10's maximum operating temperature. Ground it in an NVIDIA document for the Tesla T10 (none was reachable: extdeps.gpu.nvidia_t10), or in nvidia-smi -q's 'GPU Max Operating Temp' / 'GPU Slowdown Temp' on both cards on h11-new, committed as a capture." as NonEmptyStr,
+data t10_operator_stated_max_operating_temperature: std.measure.Celsius = std.measure.celsius(count: 87)
+data t10_operator_stated_max_operating_temperature_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "Stated by the operator's benching session on 2026-11-16 as the T10's maximum operating temperature. Ground it in an NVIDIA document for the Tesla T10 (none was reachable: extdeps.gpu.nvidia_t10), or in nvidia-smi -q's 'GPU Max Operating Temp' / 'GPU Slowdown Temp' on both cards on h11-new, committed as a capture." as std.types.NonEmptyStr,
 }
 
-data t10_pair_thermal_rows: List<T10ThermalRow> = [
+data t10_pair_thermal_rows: std.types.List<T10ThermalRow> = [
   T10ThermalRow {
     cooling: ChassisFansOnly,
     gpu_temperature_band: NotMeasured,
     gpu_temperature_peak: NotMeasured,
     gpu1_over_gpu0: NotMeasured,
-    throttle: ThrottledTo { clock: hertz(count: 300000000), within: ms(count: 90000, p: Approximate) },
+    throttle: ThrottledTo { clock: std.measure.hertz(count: 300000000), within: ms(count: 90000, p: Approximate) },
     events: [],
   },
   T10ThermalRow {
     cooling: DeltaBlowerHeldByHand,
-    gpu_temperature_band: bench_span(low: celsius(count: 81), high: celsius(count: 85), le: celsius_le, precision: AsReported),
-    gpu_temperature_peak: bench_point(value: celsius(count: 87), precision: AsReported),
-    gpu1_over_gpu0: bench_span(low: celsius_delta(count: 1), high: celsius_delta(count: 5), le: celsius_delta_le, precision: AsReported),
+    gpu_temperature_band: bench_span(low: std.measure.celsius(count: 81), high: std.measure.celsius(count: 85), le: celsius_le, precision: AsReported),
+    gpu_temperature_peak: bench_point(value: std.measure.celsius(count: 87), precision: AsReported),
+    gpu1_over_gpu0: bench_span(low: std.measure.celsius_delta(count: 1), high: std.measure.celsius_delta(count: 5), le: celsius_delta_le, precision: AsReported),
     throttle: NoThrottleReported,
-    events: [BlowerSlipped { peak_during: bench_point(value: celsius(count: 87), precision: AsReported) }],
+    events: [BlowerSlipped { peak_during: bench_point(value: std.measure.celsius(count: 87), precision: AsReported) }],
   },
 ]
 
-data t10_pair_thermal_standing: CitedFigureStanding = relayed_standing(host_files: "the nvidia-smi temperature, clock and clocks_event_reasons samples t10_check.sh recorded on h11-new during the hand-held-blower bench and the chassis-fans-only attempt." as NonEmptyStr)
+data t10_pair_thermal_standing: extdeps.external_authority.CitedFigureStanding = relayed_standing(host_files: "the nvidia-smi temperature, clock and clocks_event_reasons samples t10_check.sh recorded on h11-new during the hand-held-blower bench and the chassis-fans-only attempt." as std.types.NonEmptyStr)
 
-fn reported_rate_point(r: BenchReading<MilliTokensPerSecond>) -> Nat? {
+fn reported_rate_point(r: BenchReading<std.measure.MilliTokensPerSecond>) -> std.nat.Nat? {
   match r {
     Read { span: s, precision: p } => match p {
       AsReported =>
-        if milli_tokens_per_second_count(r: interval_low(interval: s)) == milli_tokens_per_second_count(r: interval_high(interval: s)) {
-          Present { value: milli_tokens_per_second_count(r: interval_low(interval: s)) }
-        } else { Absent }
-      Approximate => Absent
+        if std.measure.milli_tokens_per_second_count(r: std.interval.interval_low(interval: s)) == std.measure.milli_tokens_per_second_count(r: std.interval.interval_high(interval: s)) {
+          std.optional.Present { value: std.measure.milli_tokens_per_second_count(r: std.interval.interval_low(interval: s)) }
+        } else { std.optional.Absent }
+      Approximate => std.optional.Absent
     }
-    NotMeasured => Absent
-    ReadingRefused { reason: _ } => Absent
+    NotMeasured => std.optional.Absent
+    ReadingRefused { reason: _ } => std.optional.Absent
   }
 }
 
@@ -235,6 +222,6 @@ fn reading_refused<T>(r: BenchReading<T>) -> Bool {
   match r { ReadingRefused { reason: _ } => true _ => false }
 }
 
-data t10_pair_bench_receipt_frontier: DissolutionCondition = unbound_dissolution(
-  description: "gunbc.design_argument::consumption: read today by test.claim.serving.t10_pair_strata_bench_receipt_witness (the T10 pair sits between the A2 and Ada pairs on every exactly-stated aggregate; its tokens per joule sit between them too; its relayed 100 W floor is the cap it ran at; the hand-held blower kept it out of throttle only to an 87 C peak). TRIGGER: the raw outputs on h11-new are committed under artifacts/host-observations/ and these rows are re-pointed at them (standing ObservedByReceipt, not TranscribedUncited), and then the home-serving selection (gunbc.serving.home_serving_candidate_field, whose applied rungs are TranscribedUncited today) reads its T10 and A2 cells' throughput from this receipt. Until then these rows are relayed evidence for the operator's capex comparison only." as NonEmptyStr
+data t10_pair_bench_receipt_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.design_argument::consumption: read today by test.claim.serving.t10_pair_strata_bench_receipt_witness (the T10 pair sits between the A2 and Ada pairs on every exactly-stated aggregate; its tokens per joule sit between them too; its relayed 100 W floor is the cap it ran at; the hand-held blower kept it out of throttle only to an 87 C peak). TRIGGER: the raw outputs on h11-new are committed under artifacts/host-observations/ and these rows are re-pointed at them (standing ObservedByReceipt, not TranscribedUncited), and then the home-serving selection (gunbc.serving.home_serving_candidate_field, whose applied rungs are TranscribedUncited today) reads its T10 and A2 cells' throughput from this receipt. Until then these rows are relayed evidence for the operator's capex comparison only." as std.types.NonEmptyStr
 )

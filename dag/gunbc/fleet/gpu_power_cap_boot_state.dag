@@ -1,90 +1,67 @@
 module gunbc.fleet.gpu_power_cap_boot_state
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Absent, Optional, Present, optional_is_absent }
-import std.measure { Hertz, Watt, hertz, watt, watt_count }
-import std.content_hash { sha256_hex_of_text }
-import product.host_identity { HostIdentity, host_identity_eq }
-import product.placement_supply { PhysicalAssetIdentity }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_e2d4b7, operator_host_srv1, operator_host_srv3, operator_host_srv4,
-}
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, Description, After, Requires, ServiceType, OneshotMode, RemainAfterExit,
-  ExecStart, Installable, WantedBy, serialize_systemd_unit_file,
-}
-import gunbc.fleet.gpu_device_observation {
-  GpuDeviceObservation, GpuDeviceEnumerated, GpuDeviceNotEnumerated,
-  current_gpu_device_observations, current_gpu_device_observations_of,
-  gpu_device_observation_board, gpu_device_observation_default,
-}
-import gunbc.serving.gpu_power_cap_pricing { CapCandidate, PowerAsk }
-import gunbc.fleet.gpu_cap_priced_actuation {
-  ActuationAdmission, ActuationRequest, actuation_admits, actuation_refusal_text, price_the_request,
-  ClockLineUnpricedRefused,
-}
 
 type BootCommandLine {
-  as_written: NonEmptyStr
+  as_written: std.types.NonEmptyStr
   tolerates_failure: Bool
   runs_with_full_privileges: Bool
 }
 
 type BootCapCommand {
-  addressed_gpu_uuid: NonEmptyStr
-  target_watts: Watt
+  addressed_gpu_uuid: std.types.NonEmptyStr
+  target_watts: std.measure.Watt
   line: BootCommandLine
 }
 
 type PowerCapBootUnit {
-  host: HostIdentity
-  unit_path: NonEmptyStr
-  content_sha256: NonEmptyStr
-  description: NonEmptyStr
-  unit_type: NonEmptyStr
-  wants: List<NonEmptyStr>
-  after: List<NonEmptyStr>
-  wanted_by: List<NonEmptyStr>
-  pre_commands: List<BootCommandLine>
+  host: product.host_identity.HostIdentity
+  unit_path: std.types.NonEmptyStr
+  content_sha256: std.types.NonEmptyStr
+  description: std.types.NonEmptyStr
+  unit_type: std.types.NonEmptyStr
+  wants: std.types.List<std.types.NonEmptyStr>
+  after: std.types.List<std.types.NonEmptyStr>
+  wanted_by: std.types.List<std.types.NonEmptyStr>
+  pre_commands: std.types.List<BootCommandLine>
   persistence_requested: Bool
-  cap_commands: List<BootCapCommand>
+  cap_commands: std.types.List<BootCapCommand>
   enabled: Bool
-  active_state: NonEmptyStr
-  since: NonEmptyStr
-  read_on: NonEmptyStr
+  active_state: std.types.NonEmptyStr
+  since: std.types.NonEmptyStr
+  read_on: std.types.NonEmptyStr
 }
 
 type CapApplicationClaim {
-  host: HostIdentity
-  addressed_pci: NonEmptyStr
-  from_watts: Watt
-  to_watts: Watt
-  said_by: NonEmptyStr
-  read_on: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  addressed_pci: std.types.NonEmptyStr
+  from_watts: std.measure.Watt
+  to_watts: std.measure.Watt
+  said_by: std.types.NonEmptyStr
+  read_on: std.types.NonEmptyStr
 }
 
 type BootCapActuation {
   command: BootCapCommand
-  board: PhysicalAssetIdentity?
-  admission: ActuationAdmission
+  board: product.placement_supply.PhysicalAssetIdentity?
+  admission: gunbc.fleet.gpu_cap_priced_actuation.ActuationAdmission
 }
 
 fn boot_command_actuation(
   unit: PowerCapBootUnit,
   command: BootCapCommand,
-  candidates: List<CapCandidate>,
-  ask: PowerAsk?,
+  candidates: std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate>,
+  ask: gunbc.serving.gpu_power_cap_pricing.PowerAsk?,
 ) -> BootCapActuation {
   BootCapActuation {
     command: command,
     board: board_addressed_by(unit: unit, uuid: command.addressed_gpu_uuid),
     admission: if string_contains(s: command.line.as_written as String, pattern: "-lgc") {
-      ClockLineUnpricedRefused {
+      gunbc.fleet.gpu_cap_priced_actuation.ClockLineUnpricedRefused {
         request: boot_command_request(unit: unit, command: command),
         line: command.line.as_written,
       }
     } else {
-      price_the_request(
+      gunbc.fleet.gpu_cap_priced_actuation.price_the_request(
         request: boot_command_request(unit: unit, command: command),
         candidates: candidates,
         ask: ask,
@@ -93,64 +70,64 @@ fn boot_command_actuation(
   }
 }
 
-fn boot_command_request(unit: PowerCapBootUnit, command: BootCapCommand) -> ActuationRequest {
-  ActuationRequest {
+fn boot_command_request(unit: PowerCapBootUnit, command: BootCapCommand) -> gunbc.fleet.gpu_cap_priced_actuation.ActuationRequest {
+  gunbc.fleet.gpu_cap_priced_actuation.ActuationRequest {
     host: unit.host,
     board: board_addressed_by(unit: unit, uuid: command.addressed_gpu_uuid),
     gpu_uuid: command.addressed_gpu_uuid,
     cap: command.target_watts,
-    ceiling: Absent,
+    ceiling: std.optional.Absent,
   }
 }
 
 fn boot_unit_cap_actuations(
   unit: PowerCapBootUnit,
-  candidates: List<CapCandidate>,
-  ask: PowerAsk?,
-) -> List<BootCapActuation> {
+  candidates: std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate>,
+  ask: gunbc.serving.gpu_power_cap_pricing.PowerAsk?,
+) -> std.types.List<BootCapActuation> {
   map(unit.cap_commands, c => boot_command_actuation(unit: unit, command: c, candidates: candidates, ask: ask))
 }
 
 fn boot_unit_unpriced_commands(
   unit: PowerCapBootUnit,
-  candidates: List<CapCandidate>,
-  ask: PowerAsk?,
-) -> List<BootCapActuation> {
-  filter(boot_unit_cap_actuations(unit: unit, candidates: candidates, ask: ask), a => !actuation_admits(a: a.admission))
+  candidates: std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate>,
+  ask: gunbc.serving.gpu_power_cap_pricing.PowerAsk?,
+) -> std.types.List<BootCapActuation> {
+  filter(boot_unit_cap_actuations(unit: unit, candidates: candidates, ask: ask), a => !gunbc.fleet.gpu_cap_priced_actuation.actuation_admits(a: a.admission))
 }
 
 fn boot_unit_admits_every_command(
   unit: PowerCapBootUnit,
-  candidates: List<CapCandidate>,
-  ask: PowerAsk?,
+  candidates: std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate>,
+  ask: gunbc.serving.gpu_power_cap_pricing.PowerAsk?,
 ) -> Bool {
   boot_unit_unpriced_commands(unit: unit, candidates: candidates, ask: ask).length() == 0
 }
 
 fn boot_unit_restores_unpriced_cap(
   unit: PowerCapBootUnit,
-  candidates: List<CapCandidate>,
-  ask: PowerAsk?,
-) -> NonEmptyStr? {
+  candidates: std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate>,
+  ask: gunbc.serving.gpu_power_cap_pricing.PowerAsk?,
+) -> std.types.NonEmptyStr? {
   let unpriced = boot_unit_unpriced_commands(unit: unit, candidates: candidates, ask: ask)
   match unpriced.first() {
-    Absent => Absent
-    Present { value: a } => Present {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: a } => std.optional.Present {
       value: join([
         "its cap line for ", a.command.addressed_gpu_uuid as String, " at ",
-        to_string(watt_count(w: a.command.target_watts)), " W is refused by the pricing gate: ",
-        actuation_refusal_text(a: a.admission),
+        to_string(std.measure.watt_count(w: a.command.target_watts)), " W is refused by the pricing gate: ",
+        gunbc.fleet.gpu_cap_priced_actuation.actuation_refusal_text(a: a.admission),
         "; the unit would write it at the next boot (", unit.unit_path as String, ")",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   }
 }
 
-fn cap_boot_unit_for(host: HostIdentity) -> PowerCapBootUnit? {
-  filter(srv1_power_cap_boot_units, u => host_identity_eq(a: u.host, b: host)).first()
+fn cap_boot_unit_for(host: product.host_identity.HostIdentity) -> PowerCapBootUnit? {
+  filter(srv1_power_cap_boot_units, u => product.host_identity.host_identity_eq(a: u.host, b: host)).first()
 }
 
-fn boot_unit_addresses(unit: PowerCapBootUnit, gpu_uuid: NonEmptyStr) -> BootCapCommand? {
+fn boot_unit_addresses(unit: PowerCapBootUnit, gpu_uuid: std.types.NonEmptyStr) -> BootCapCommand? {
   filter(unit.cap_commands, c => (c.addressed_gpu_uuid as String) == (gpu_uuid as String)).first()
 }
 
@@ -164,42 +141,42 @@ fn unit_lines_run_with_full_privileges(unit: PowerCapBootUnit) -> Bool {
     || unit.cap_commands.any(c => c.line.runs_with_full_privileges)
 }
 
-fn cap_application_claims_on(host: HostIdentity) -> List<CapApplicationClaim> {
-  filter(srv1_cap_application_claims, c => host_identity_eq(a: c.host, b: host))
+fn cap_application_claims_on(host: product.host_identity.HostIdentity) -> std.types.List<CapApplicationClaim> {
+  filter(srv1_cap_application_claims, c => product.host_identity.host_identity_eq(a: c.host, b: host))
 }
 
-fn device_uuid_of(host: HostIdentity, board: PhysicalAssetIdentity) -> NonEmptyStr? {
-  match current_gpu_device_observations_of(board: board).first() {
-    Absent => Absent
-    Present { value: o } => match o {
-      GpuDeviceEnumerated { host: h, board: _, gpu_uuid: u, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } =>
-        if host_identity_eq(a: h, b: host) { u } else { Absent }
-      GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => Absent
+fn device_uuid_of(host: product.host_identity.HostIdentity, board: product.placement_supply.PhysicalAssetIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: board).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: o } => match o {
+      gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: h, board: _, gpu_uuid: u, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } =>
+        if product.host_identity.host_identity_eq(a: h, b: host) { u } else { std.optional.Absent }
+      gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => std.optional.Absent
     }
   }
 }
 
-fn installed_unit_addresses_board(host: HostIdentity, board: PhysicalAssetIdentity) -> Bool {
+fn installed_unit_addresses_board(host: product.host_identity.HostIdentity, board: product.placement_supply.PhysicalAssetIdentity) -> Bool {
   match device_uuid_of(host: host, board: board) {
-    Absent => false
-    Present { value: uuid } => match cap_boot_unit_for(host: host) {
-      Absent => false
-      Present { value: u } => match boot_unit_addresses(unit: u, gpu_uuid: uuid) {
-        Absent => false
-        Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: uuid } => match cap_boot_unit_for(host: host) {
+      std.optional.Absent => false
+      std.optional.Present { value: u } => match boot_unit_addresses(unit: u, gpu_uuid: uuid) {
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => true
       }
     }
   }
 }
 
 type BootMechanismPresence
-  = GunbcCapUnitAbsent { observed_by: NonEmptyStr, read_on: NonEmptyStr }
-  | GunbcCapUnitPresent { observed_by: NonEmptyStr, read_on: NonEmptyStr }
-  | GunbcCapUnitUnread { read_obligation: NonEmptyStr }
+  = GunbcCapUnitAbsent { observed_by: std.types.NonEmptyStr, read_on: std.types.NonEmptyStr }
+  | GunbcCapUnitPresent { observed_by: std.types.NonEmptyStr, read_on: std.types.NonEmptyStr }
+  | GunbcCapUnitUnread { read_obligation: std.types.NonEmptyStr }
 
 data srv1_gunbc_cap_unit_presence: BootMechanismPresence = GunbcCapUnitAbsent {
-  observed_by: "sudo ls /etc/systemd/system/gunbc-srv1-gpu-power-cap.service on srv1: No such file or directory; the gunbc-* units present there are the roadmap, green-belt, converge and lab-feedback units, none of them a power-cap unit" as NonEmptyStr,
-  read_on: "2026-11-08 srv1" as NonEmptyStr,
+  observed_by: "sudo ls /etc/systemd/system/gunbc-srv1-gpu-power-cap.service on srv1: No such file or directory; the gunbc-* units present there are the roadmap, green-belt, converge and lab-feedback units, none of them a power-cap unit" as std.types.NonEmptyStr,
+  read_on: "2026-11-08 srv1" as std.types.NonEmptyStr,
 }
 
 fn gunbc_cap_unit_is_installed(p: BootMechanismPresence) -> Bool {
@@ -210,24 +187,24 @@ fn gunbc_cap_unit_is_installed(p: BootMechanismPresence) -> Bool {
   }
 }
 
-data srv1_power_cap_boot_units: List<PowerCapBootUnit> = [
+data srv1_power_cap_boot_units: std.types.List<PowerCapBootUnit> = [
   PowerCapBootUnit {
-    host: operator_host_srv1,
-    unit_path: "/etc/systemd/system/gpu-power-limit.service" as NonEmptyStr,
-    content_sha256: "473372180065e6b313dc6266a477e37cc6845b386789eb407bff2fc77b6f4e2a" as NonEmptyStr,
-    description: "Cap RTX PRO 6000 Workstation (non-Max-Q) to 300W + enable persistence mode" as NonEmptyStr,
-    unit_type: "oneshot" as NonEmptyStr,
-    wants: ["systemd-modules-load.service" as NonEmptyStr],
-    after: ["systemd-modules-load.service" as NonEmptyStr],
-    wanted_by: ["multi-user.target" as NonEmptyStr],
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    unit_path: "/etc/systemd/system/gpu-power-limit.service" as std.types.NonEmptyStr,
+    content_sha256: "473372180065e6b313dc6266a477e37cc6845b386789eb407bff2fc77b6f4e2a" as std.types.NonEmptyStr,
+    description: "Cap RTX PRO 6000 Workstation (non-Max-Q) to 300W + enable persistence mode" as std.types.NonEmptyStr,
+    unit_type: "oneshot" as std.types.NonEmptyStr,
+    wants: ["systemd-modules-load.service" as std.types.NonEmptyStr],
+    after: ["systemd-modules-load.service" as std.types.NonEmptyStr],
+    wanted_by: ["multi-user.target" as std.types.NonEmptyStr],
     pre_commands: [
       BootCommandLine {
-        as_written: "/sbin/modprobe nvidia" as NonEmptyStr,
+        as_written: "/sbin/modprobe nvidia" as std.types.NonEmptyStr,
         tolerates_failure: false,
         runs_with_full_privileges: false,
       },
       BootCommandLine {
-        as_written: "/usr/bin/nvidia-smi -pm 1" as NonEmptyStr,
+        as_written: "/usr/bin/nvidia-smi -pm 1" as std.types.NonEmptyStr,
         tolerates_failure: false,
         runs_with_full_privileges: false,
       },
@@ -235,334 +212,334 @@ data srv1_power_cap_boot_units: List<PowerCapBootUnit> = [
     persistence_requested: true,
     cap_commands: [
       BootCapCommand {
-        addressed_gpu_uuid: "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750" as NonEmptyStr,
-        target_watts: watt(count: 300),
+        addressed_gpu_uuid: "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750" as std.types.NonEmptyStr,
+        target_watts: std.measure.watt(count: 300),
         line: BootCommandLine {
-          as_written: "/usr/bin/nvidia-smi -i GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750 -pl 300" as NonEmptyStr,
+          as_written: "/usr/bin/nvidia-smi -i GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750 -pl 300" as std.types.NonEmptyStr,
           tolerates_failure: false,
           runs_with_full_privileges: false,
         },
       },
     ],
     enabled: true,
-    active_state: "active (exited)" as NonEmptyStr,
-    since: "2026-11-08 18:39:25 UTC" as NonEmptyStr,
-    read_on: "2026-11-08 srv1 sudo cat, sha256sum, systemctl is-enabled and is-active" as NonEmptyStr,
+    active_state: "active (exited)" as std.types.NonEmptyStr,
+    since: "2026-11-08 18:39:25 UTC" as std.types.NonEmptyStr,
+    read_on: "2026-11-08 srv1 sudo cat, sha256sum, systemctl is-enabled and is-active" as std.types.NonEmptyStr,
   },
 ]
 
-data srv1_cap_application_claims: List<CapApplicationClaim> = [
+data srv1_cap_application_claims: std.types.List<CapApplicationClaim> = [
   CapApplicationClaim {
-    host: operator_host_srv1,
-    addressed_pci: "00000004:01:00.0" as NonEmptyStr,
-    from_watts: watt(count: 600),
-    to_watts: watt(count: 300),
-    said_by: "nvidia-smi, in gpu-power-limit.service's journal at 2026-11-08 18:39:25 UTC: \"Power limit for GPU 00000004:01:00.0 was set to 300.00 W from 600.00 W. All done.\"" as NonEmptyStr,
-    read_on: "2026-11-08 srv1 journalctl -u gpu-power-limit.service" as NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    addressed_pci: "00000004:01:00.0" as std.types.NonEmptyStr,
+    from_watts: std.measure.watt(count: 600),
+    to_watts: std.measure.watt(count: 300),
+    said_by: "nvidia-smi, in gpu-power-limit.service's journal at 2026-11-08 18:39:25 UTC: \"Power limit for GPU 00000004:01:00.0 was set to 300.00 W from 600.00 W. All done.\"" as std.types.NonEmptyStr,
+    read_on: "2026-11-08 srv1 journalctl -u gpu-power-limit.service" as std.types.NonEmptyStr,
   },
 ]
 
 type CapMechanismPlacement
-  = CapUnitOfItsOwn { unit_path: NonEmptyStr }
+  = CapUnitOfItsOwn { unit_path: std.types.NonEmptyStr }
   | CapDropInOnUnit {
-      drop_in_path: NonEmptyStr
-      modifies_unit: NonEmptyStr
+      drop_in_path: std.types.NonEmptyStr
+      modifies_unit: std.types.NonEmptyStr
       runs_before_the_units_own_start: Bool
     }
 
 type ReportedPresence
-  = ReportedPresent { detail: NonEmptyStr }
+  = ReportedPresent { detail: std.types.NonEmptyStr }
   | ReportedAbsent
-  | ReportedUnsaid { why: NonEmptyStr }
+  | ReportedUnsaid { why: std.types.NonEmptyStr }
 
 type CapUnitContentDigest
-  = CapUnitDigestRead { sha256: NonEmptyStr }
+  = CapUnitDigestRead { sha256: std.types.NonEmptyStr }
   | CapUnitDigestMarkedOnly {
-      head: NonEmptyStr
-      tail: NonEmptyStr
-      what_would_discharge_it: NonEmptyStr
+      head: std.types.NonEmptyStr
+      tail: std.types.NonEmptyStr
+      what_would_discharge_it: std.types.NonEmptyStr
     }
 
-data declared_path_host_hash_read: NonEmptyStr = "a fleet-converge observe leg that runs sha256sum at a DECLARED path on the subject host and returns the value. Mode runner_host_file_observe visits only the files the model declares (gunbc.runner.runner_host_file_converge runner_host_file_desired_population_from_uid_reading) and reports standing against declared content, never a hash of an arbitrary path, and none of these cap-unit files is in any declared population. Typing more characters into a row is NOT the discharge: an invented digest is worse than an unread one." as NonEmptyStr
+data declared_path_host_hash_read: std.types.NonEmptyStr = "a fleet-converge observe leg that runs sha256sum at a DECLARED path on the subject host and returns the value. Mode runner_host_file_observe visits only the files the model declares (gunbc.runner.runner_host_file_converge runner_host_file_desired_population_from_uid_reading) and reports standing against declared content, never a hash of an arbitrary path, and none of these cap-unit files is in any declared population. Typing more characters into a row is NOT the discharge: an invented digest is worse than an unread one." as std.types.NonEmptyStr
 
 type CapCardReach
   = EveryCardOnTheHost
-  | OneCardByUuid { gpu_uuid: NonEmptyStr }
+  | OneCardByUuid { gpu_uuid: std.types.NonEmptyStr }
 
 type AppliedSmClockLock
   = SmClockLocked {
-      low: Hertz
-      high: Hertz
-      chosen_from: NonEmptyStr
-      decided_on: NonEmptyStr
+      low: std.measure.Hertz
+      high: std.measure.Hertz
+      chosen_from: std.types.NonEmptyStr
+      decided_on: std.types.NonEmptyStr
     }
-  | SmClockUnlocked { why: NonEmptyStr }
+  | SmClockUnlocked { why: std.types.NonEmptyStr }
 
 type HandAppliedScript {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   content_digest: CapUnitContentDigest
-  lines: List<NonEmptyStr>
-  instrument: NonEmptyStr
+  lines: std.types.List<std.types.NonEmptyStr>
+  instrument: std.types.NonEmptyStr
 }
 
 type HandAppliedCapMechanism {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   placement: CapMechanismPlacement
   content_digest: CapUnitContentDigest
-  cap_marking: NonEmptyStr
-  target_watts: Watt
+  cap_marking: std.types.NonEmptyStr
+  target_watts: std.measure.Watt
   reaches: CapCardReach
   persists_across_boot: Bool
   backup_copy_beside: ReportedPresence
   lines_read: Bool
   sm_clock: AppliedSmClockLock
-  runs_script: Optional<HandAppliedScript>
-  read_on: NonEmptyStr
+  runs_script: std.optional.Optional<HandAppliedScript>
+  read_on: std.types.NonEmptyStr
 }
 
 data srv4_hand_applied_gpu_cap: HandAppliedCapMechanism = HandAppliedCapMechanism {
-  host: operator_host_srv4,
-  placement: CapUnitOfItsOwn { unit_path: "/etc/systemd/system/gpu-power-cap.service" as NonEmptyStr },
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  placement: CapUnitOfItsOwn { unit_path: "/etc/systemd/system/gpu-power-cap.service" as std.types.NonEmptyStr },
   content_digest: CapUnitDigestRead {
-    sha256: "2c8966d65ee15a83d13c25d1c6898321e53b98db4443c6a5c985379950b23e2a" as NonEmptyStr,
+    sha256: "2c8966d65ee15a83d13c25d1c6898321e53b98db4443c6a5c985379950b23e2a" as std.types.NonEmptyStr,
   },
-  cap_marking: "-pl 30" as NonEmptyStr,
-  target_watts: watt(count: 30),
+  cap_marking: "-pl 30" as std.types.NonEmptyStr,
+  target_watts: std.measure.watt(count: 30),
   reaches: EveryCardOnTheHost,
   persists_across_boot: true,
   backup_copy_beside: ReportedPresent {
-    detail: "the operator reports a backup of the pre-cap unit sitting beside it; the backup's file name was not read" as NonEmptyStr,
+    detail: "the operator reports a backup of the pre-cap unit sitting beside it; the backup's file name was not read" as std.types.NonEmptyStr,
   },
   lines_read: true,
   sm_clock: SmClockLocked {
-    low: hertz(count: 210000000),
-    high: hertz(count: 1500000000),
+    low: std.measure.hertz(count: 210000000),
+    high: std.measure.hertz(count: 1500000000),
     chosen_from: "clocksweep.sh under live serving traffic, 150 s per level (nvidia-smi power.draw, clocks.sm, utilization, clocks_throttle_reasons at 1 Hz; decode from the engine's per-second progress lines): unlocked 29.1 W at 869 MHz average and 96% of the time power-capped; locked to 1500 MHz, 27.0 W at 906 MHz and 87%; the sweep's chosen level. The per-window decode medians (26.1 tok/s locked against 28.0 unlocked) were too noisy to decide on -- the sweep's own note -- so those numbers are recorded, not used, and every figure here is a single window average, not an envelope.",
     decided_on: "2026-11-24 ~22:45 UTC",
   },
-  runs_script: Absent,
-  read_on: "applied by the operator by hand on 2026-11-24 (their words: gunbc.design_ruling::operator_hand_applied_srv3_srv4_power_caps_2026_11_24); re-read at the operator's final-state ssh pass of 2026-11-24 22:03-22:05 UTC, which brought back the unit's exact bytes and its sha256sum" as NonEmptyStr,
+  runs_script: std.optional.Absent,
+  read_on: "applied by the operator by hand on 2026-11-24 (their words: gunbc.design_ruling::operator_hand_applied_srv3_srv4_power_caps_2026_11_24); re-read at the operator's final-state ssh pass of 2026-11-24 22:03-22:05 UTC, which brought back the unit's exact bytes and its sha256sum" as std.types.NonEmptyStr,
 }
 
 data srv3_hand_applied_gpu_cap: HandAppliedCapMechanism = HandAppliedCapMechanism {
-  host: operator_host_srv3,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
   placement: CapDropInOnUnit {
-    drop_in_path: "/etc/systemd/system/strata-pool.service.d/power-cap.conf" as NonEmptyStr,
-    modifies_unit: "strata-pool.service" as NonEmptyStr,
+    drop_in_path: "/etc/systemd/system/strata-pool.service.d/power-cap.conf" as std.types.NonEmptyStr,
+    modifies_unit: "strata-pool.service" as std.types.NonEmptyStr,
     runs_before_the_units_own_start: true,
   },
   content_digest: CapUnitDigestRead {
-    sha256: "253ba1cb38070757ea89b64e8fe8d3c07939f617057ee5ea2b313254cb187636" as NonEmptyStr,
+    sha256: "253ba1cb38070757ea89b64e8fe8d3c07939f617057ee5ea2b313254cb187636" as std.types.NonEmptyStr,
   },
-  cap_marking: "-pl 40" as NonEmptyStr,
-  target_watts: watt(count: 40),
+  cap_marking: "-pl 40" as std.types.NonEmptyStr,
+  target_watts: std.measure.watt(count: 40),
   reaches: EveryCardOnTheHost,
   persists_across_boot: true,
   backup_copy_beside: ReportedUnsaid {
-    why: "the 2026-11-24 report names no backup beside the drop-in, and its absence was not checked" as NonEmptyStr,
+    why: "the 2026-11-24 report names no backup beside the drop-in, and its absence was not checked" as std.types.NonEmptyStr,
   },
   lines_read: false,
   sm_clock: SmClockUnlocked {
-    why: "the day moved under this file: 30 W (~09:34), 40 W (~19:24), 30 W (~22:02), and a same-evening version carrying a 210-1500 MHz lock like srv4's; the final-state read is 40 W with NO clock lock, so the lock the evening applied is not what stands. The nvidia-smi power.limit readings of ~06:10 UTC on 2026-11-25 saw 40 W on both cards, agreeing. Whether the lock returns is the operator's; the readings behind srv4's chosen level were taken on srv4's cards, not these." as NonEmptyStr,
+    why: "the day moved under this file: 30 W (~09:34), 40 W (~19:24), 30 W (~22:02), and a same-evening version carrying a 210-1500 MHz lock like srv4's; the final-state read is 40 W with NO clock lock, so the lock the evening applied is not what stands. The nvidia-smi power.limit readings of ~06:10 UTC on 2026-11-25 saw 40 W on both cards, agreeing. Whether the lock returns is the operator's; the readings behind srv4's chosen level were taken on srv4's cards, not these." as std.types.NonEmptyStr,
   },
-  runs_script: Absent,
-  read_on: "applied by the operator by hand on 2026-11-24 (their words: gunbc.design_ruling::operator_hand_applied_srv3_srv4_power_caps_2026_11_24); final digest and final wattage from the operator's final-state ssh pass of 2026-11-24 22:03-22:05 UTC, confirmed by the nvidia-smi power.limit re-read of the 2026-11-25 ~06:10 UTC pass" as NonEmptyStr,
+  runs_script: std.optional.Absent,
+  read_on: "applied by the operator by hand on 2026-11-24 (their words: gunbc.design_ruling::operator_hand_applied_srv3_srv4_power_caps_2026_11_24); final digest and final wattage from the operator's final-state ssh pass of 2026-11-24 22:03-22:05 UTC, confirmed by the nvidia-smi power.limit re-read of the 2026-11-25 ~06:10 UTC pass" as std.types.NonEmptyStr,
 }
 
 data ken_t10_hand_applied_gpu_cap: HandAppliedCapMechanism = HandAppliedCapMechanism {
-  host: operator_host_e2d4b7,
-  placement: CapUnitOfItsOwn { unit_path: "/etc/systemd/system/t10-power-cap.service" as NonEmptyStr },
+  host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+  placement: CapUnitOfItsOwn { unit_path: "/etc/systemd/system/t10-power-cap.service" as std.types.NonEmptyStr },
   content_digest: CapUnitDigestRead {
-    sha256: "a3ce006ba5f283b47c99a0419ed14d9725dc14befb6d62984cc16d6fcf825a0a" as NonEmptyStr,
+    sha256: "a3ce006ba5f283b47c99a0419ed14d9725dc14befb6d62984cc16d6fcf825a0a" as std.types.NonEmptyStr,
   },
-  cap_marking: "-pl $min (each card's own power.min_limit; these three T10s report 100 W), per enumerated index" as NonEmptyStr,
-  target_watts: watt(count: 100),
+  cap_marking: "-pl $min (each card's own power.min_limit; these three T10s report 100 W), per enumerated index" as std.types.NonEmptyStr,
+  target_watts: std.measure.watt(count: 100),
   reaches: EveryCardOnTheHost,
   persists_across_boot: true,
   backup_copy_beside: ReportedUnsaid {
-    why: "the pass named no backup beside the script or its unit, and their absence was not checked" as NonEmptyStr,
+    why: "the pass named no backup beside the script or its unit, and their absence was not checked" as std.types.NonEmptyStr,
   },
   lines_read: true,
   sm_clock: SmClockLocked {
-    low: hertz(count: 300000000),
-    high: hertz(count: 1000000000),
+    low: std.measure.hertz(count: 300000000),
+    high: std.measure.hertz(count: 1000000000),
     chosen_from: "kensweep.sh under live serving traffic, 150 s per level: unlocked, the cards swung 510-1575 MHz pinned at the cap at 92-96 W; locked at 1000 MHz the two cooler cards held ~990 MHz power-capped only 1% of the time at 68-80 W, while GPU1 (81:00.0, 82 C) stayed power-bound at every level (~790 MHz at 83 W, 83-88 W even at 600-800 MHz -- leakage) and set the pace for the 3-way split. Single readings under live load, not averages; the window decode rate was too noisy to decide on, the sweep's own note.",
     decided_on: "2026-11-24 ~22:45 UTC",
   },
-  runs_script: Present {
+  runs_script: std.optional.Present {
     value: HandAppliedScript {
-      path: "/usr/local/sbin/t10-power-cap.sh" as NonEmptyStr,
+      path: "/usr/local/sbin/t10-power-cap.sh" as std.types.NonEmptyStr,
       content_digest: CapUnitDigestRead {
-        sha256: "a3ce006ba5f283b47c99a0419ed14d9725dc14befb6d62984cc16d6fcf825a0a" as NonEmptyStr,
+        sha256: "a3ce006ba5f283b47c99a0419ed14d9725dc14befb6d62984cc16d6fcf825a0a" as std.types.NonEmptyStr,
       },
       lines: ken_t10_power_cap_script_lines,
-      instrument: "t10-power-cap.service executes it; sha256sum over ssh and the quoted lines are the operator's 2026-11-24 22:03-22:05 UTC pass" as NonEmptyStr,
+      instrument: "t10-power-cap.service executes it; sha256sum over ssh and the quoted lines are the operator's 2026-11-24 22:03-22:05 UTC pass" as std.types.NonEmptyStr,
     },
   },
-  read_on: "the script was applied earlier and re-read at the operator's final-state ssh pass of 2026-11-24 22:03-22:05 UTC; the unit is left in place even though the T10 ENGINE service h11-strata-t10.service was stopped and disabled ~09:30 UTC 2026-11-24 -- is-enabled and is-active were not re-run against the cap unit, so persists_across_boot carries the install-time word, not a fresh systemctl read" as NonEmptyStr,
+  read_on: "the script was applied earlier and re-read at the operator's final-state ssh pass of 2026-11-24 22:03-22:05 UTC; the unit is left in place even though the T10 ENGINE service h11-strata-t10.service was stopped and disabled ~09:30 UTC 2026-11-24 -- is-enabled and is-active were not re-run against the cap unit, so persists_across_boot carries the install-time word, not a fresh systemctl read" as std.types.NonEmptyStr,
 }
 
-data hand_applied_cap_mechanisms: List<HandAppliedCapMechanism> = [
+data hand_applied_cap_mechanisms: std.types.List<HandAppliedCapMechanism> = [
   srv4_hand_applied_gpu_cap, srv3_hand_applied_gpu_cap, ken_t10_hand_applied_gpu_cap,
 ]
 
-fn cap_unit_digest_discharge_read(d: CapUnitContentDigest) -> NonEmptyStr? {
+fn cap_unit_digest_discharge_read(d: CapUnitContentDigest) -> std.types.NonEmptyStr? {
   match d {
-    CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it } => Present { value: what_would_discharge_it }
-    CapUnitDigestRead { sha256: _ } => Absent
+    CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it } => std.optional.Present { value: what_would_discharge_it }
+    CapUnitDigestRead { sha256: _ } => std.optional.Absent
   }
 }
 
-fn cap_card_selector(m: HandAppliedCapMechanism) -> NonEmptyStr? {
+fn cap_card_selector(m: HandAppliedCapMechanism) -> std.types.NonEmptyStr? {
   match m.reaches {
-    EveryCardOnTheHost => Absent
-    OneCardByUuid { gpu_uuid } => Present { value: gpu_uuid }
+    EveryCardOnTheHost => std.optional.Absent
+    OneCardByUuid { gpu_uuid } => std.optional.Present { value: gpu_uuid }
   }
 }
 
-fn hand_applied_cap_mechanisms_on(host: HostIdentity) -> List<HandAppliedCapMechanism> {
-  filter(hand_applied_cap_mechanisms, m => host_identity_eq(a: m.host, b: host))
+fn hand_applied_cap_mechanisms_on(host: product.host_identity.HostIdentity) -> std.types.List<HandAppliedCapMechanism> {
+  filter(hand_applied_cap_mechanisms, m => product.host_identity.host_identity_eq(a: m.host, b: host))
 }
 
-fn host_wide_gpu_cap_watts(host: HostIdentity) -> Watt? {
+fn host_wide_gpu_cap_watts(host: product.host_identity.HostIdentity) -> std.measure.Watt? {
   match filter(hand_applied_cap_mechanisms, m =>
-    host_identity_eq(a: m.host, b: host)
-      && optional_is_absent(opt: cap_card_selector(m: m))).first() {
-    Absent => Absent
-    Present { value: m } => Present { value: m.target_watts }
+    product.host_identity.host_identity_eq(a: m.host, b: host)
+      && std.optional.optional_is_absent(opt: cap_card_selector(m: m))).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: m } => std.optional.Present { value: m.target_watts }
   }
 }
 
-fn board_addressed_by(unit: PowerCapBootUnit, uuid: NonEmptyStr) -> PhysicalAssetIdentity? {
-  match current_gpu_device_observations.filter(o => device_row_is_this_device(o: o, host: unit.host, uuid: uuid)).first() {
-    Absent => Absent
-    Present { value: o } => Present { value: gpu_device_observation_board(o: o) }
+fn board_addressed_by(unit: PowerCapBootUnit, uuid: std.types.NonEmptyStr) -> product.placement_supply.PhysicalAssetIdentity? {
+  match gunbc.fleet.gpu_device_observation.current_gpu_device_observations.filter(o => device_row_is_this_device(o: o, host: unit.host, uuid: uuid)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: o } => std.optional.Present { value: gunbc.fleet.gpu_device_observation.gpu_device_observation_board(o: o) }
   }
 }
 
-fn device_row_is_this_device(o: GpuDeviceObservation, host: HostIdentity, uuid: NonEmptyStr) -> Bool {
+fn device_row_is_this_device(o: gunbc.fleet.gpu_device_observation.GpuDeviceObservation, host: product.host_identity.HostIdentity, uuid: std.types.NonEmptyStr) -> Bool {
   match o {
-    GpuDeviceEnumerated { host: h, board: _, gpu_uuid: u, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } =>
-      host_identity_eq(a: h, b: host) && match u {
-        Present { value: uu } => (uu as String) == (uuid as String)
-        Absent => false
+    gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: h, board: _, gpu_uuid: u, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } =>
+      product.host_identity.host_identity_eq(a: h, b: host) && match u {
+        std.optional.Present { value: uu } => (uu as String) == (uuid as String)
+        std.optional.Absent => false
       }
-    GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => false
+    gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => false
   }
 }
 
-fn installed_cap_boot_unit_device_default(unit: PowerCapBootUnit, uuid: NonEmptyStr) -> Watt? {
+fn installed_cap_boot_unit_device_default(unit: PowerCapBootUnit, uuid: std.types.NonEmptyStr) -> std.measure.Watt? {
   match board_addressed_by(unit: unit, uuid: uuid) {
-    Absent => Absent
-    Present { value: b } => match current_gpu_device_observations_of(board: b).first() {
-      Absent => Absent
-      Present { value: o } => gpu_device_observation_default(o: o)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: b } => match gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: b).first() {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: o } => gunbc.fleet.gpu_device_observation.gpu_device_observation_default(o: o)
     }
   }
 }
 
 fn boot_cap_actually_reduces_the_device_default(unit: PowerCapBootUnit) -> Bool {
   unit.cap_commands.all(c => match installed_cap_boot_unit_device_default(unit: unit, uuid: c.addressed_gpu_uuid) {
-    Absent => false
-    Present { value: d } => watt_count(w: c.target_watts) < watt_count(w: d)
+    std.optional.Absent => false
+    std.optional.Present { value: d } => std.measure.watt_count(w: c.target_watts) < std.measure.watt_count(w: d)
   })
 }
 
-fn board_rests_on_its_own_default(board: PhysicalAssetIdentity) -> Bool {
-  match current_gpu_device_observations_of(board: board).first() {
-    Absent => false
-    Present { value: o } => match o {
-      GpuDeviceEnumerated { host: h, board: _, gpu_uuid: u, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: c, power_limit_default: d, power_limit_control: _, read_on: _ } =>
+fn board_rests_on_its_own_default(board: product.placement_supply.PhysicalAssetIdentity) -> Bool {
+  match gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: board).first() {
+    std.optional.Absent => false
+    std.optional.Present { value: o } => match o {
+      gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: h, board: _, gpu_uuid: u, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: c, power_limit_default: d, power_limit_control: _, read_on: _ } =>
         match u {
-          Absent => false
-          Present { value: uu } => match d {
-            Absent => false
-            Present { value: dv } =>
-              watt_count(w: c) == watt_count(w: dv)
-                && !srv1_power_cap_boot_units.any(unit => boot_unit_has_command_for(unit: unit, uuid: uu) && host_identity_eq(a: unit.host, b: h))
+          std.optional.Absent => false
+          std.optional.Present { value: uu } => match d {
+            std.optional.Absent => false
+            std.optional.Present { value: dv } =>
+              std.measure.watt_count(w: c) == std.measure.watt_count(w: dv)
+                && !srv1_power_cap_boot_units.any(unit => boot_unit_has_command_for(unit: unit, uuid: uu) && product.host_identity.host_identity_eq(a: unit.host, b: h))
           }
         }
-      GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => false
+      gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => false
     }
   }
 }
 
-fn boot_unit_has_command_for(unit: PowerCapBootUnit, uuid: NonEmptyStr) -> Bool {
+fn boot_unit_has_command_for(unit: PowerCapBootUnit, uuid: std.types.NonEmptyStr) -> Bool {
   match boot_unit_addresses(unit: unit, gpu_uuid: uuid) {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
 fn cap_application_claim_starts_from_the_device_default(claim: CapApplicationClaim) -> Bool {
   match default_for_pci(host: claim.host, pci: claim.addressed_pci) {
-    Absent => false
-    Present { value: dv } => watt_count(w: claim.from_watts) == watt_count(w: dv)
+    std.optional.Absent => false
+    std.optional.Present { value: dv } => std.measure.watt_count(w: claim.from_watts) == std.measure.watt_count(w: dv)
   }
 }
 
-fn default_for_pci(host: HostIdentity, pci: NonEmptyStr) -> Watt? {
-  match current_gpu_device_observations.filter(o => device_row_is_on_host_at_pci(o: o, host: host, pci: pci)).first() {
-    Absent => Absent
-    Present { value: o } => gpu_device_observation_default(o: o)
+fn default_for_pci(host: product.host_identity.HostIdentity, pci: std.types.NonEmptyStr) -> std.measure.Watt? {
+  match gunbc.fleet.gpu_device_observation.current_gpu_device_observations.filter(o => device_row_is_on_host_at_pci(o: o, host: host, pci: pci)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: o } => gunbc.fleet.gpu_device_observation.gpu_device_observation_default(o: o)
   }
 }
 
-fn device_row_is_on_host_at_pci(o: GpuDeviceObservation, host: HostIdentity, pci: NonEmptyStr) -> Bool {
+fn device_row_is_on_host_at_pci(o: gunbc.fleet.gpu_device_observation.GpuDeviceObservation, host: product.host_identity.HostIdentity, pci: std.types.NonEmptyStr) -> Bool {
   match o {
-    GpuDeviceEnumerated { host: h, board: _, gpu_uuid: _, pci_address: p, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } =>
-      host_identity_eq(a: h, b: host) && string_contains(s: pci as String, pattern: p as String)
-    GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => false
+    gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: h, board: _, gpu_uuid: _, pci_address: p, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } =>
+      product.host_identity.host_identity_eq(a: h, b: host) && string_contains(s: pci as String, pattern: p as String)
+    gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => false
   }
 }
 
-data srv4_gpu_power_cap_unit: SystemdUnitFile = ServiceUnitFile {
+data srv4_gpu_power_cap_unit: extdeps.systemd.unit_file.SystemdUnitFile = extdeps.systemd.unit_file.ServiceUnitFile {
   unit: [
-    Description {
-      text: "Cap the RTX 2000 Ada GPUs at 30 W (operator 2026-10-26 noise/heat at 40 W; lowered to 30 W 2026-11-24 for power after surge-strip trips; matches srv3); SM clock locked to 210-1500 MHz 2026-11-24 so it does not boost then throttle at 30 W (measured: avg 906 vs 869 MHz unlocked at 27.0 vs 29.1 W). Hand edit, recorded for gunbc.plans.gpu_card_host_program." as NonEmptyStr,
+    extdeps.systemd.unit_file.Description {
+      text: "Cap the RTX 2000 Ada GPUs at 30 W (operator 2026-10-26 noise/heat at 40 W; lowered to 30 W 2026-11-24 for power after surge-strip trips; matches srv3); SM clock locked to 210-1500 MHz 2026-11-24 so it does not boost then throttle at 30 W (measured: avg 906 vs 869 MHz unlocked at 27.0 vs 29.1 W). Hand edit, recorded for gunbc.plans.gpu_card_host_program." as std.types.NonEmptyStr,
     },
-    After { target: "nvidia-persistenced.service" as NonEmptyStr },
-    Requires { target: "nvidia-persistenced.service" as NonEmptyStr },
+    extdeps.systemd.unit_file.After { target: "nvidia-persistenced.service" as std.types.NonEmptyStr },
+    extdeps.systemd.unit_file.Requires { target: "nvidia-persistenced.service" as std.types.NonEmptyStr },
   ],
   service: [
-    ServiceType { mode: OneshotMode },
-    RemainAfterExit { active: true },
-    ExecStart { command: "/usr/bin/nvidia-smi -pl 30" as NonEmptyStr },
-    ExecStart { command: "/usr/bin/nvidia-smi -lgc 210,1500" as NonEmptyStr },
+    extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+    extdeps.systemd.unit_file.RemainAfterExit { active: true },
+    extdeps.systemd.unit_file.ExecStart { command: "/usr/bin/nvidia-smi -pl 30" as std.types.NonEmptyStr },
+    extdeps.systemd.unit_file.ExecStart { command: "/usr/bin/nvidia-smi -lgc 210,1500" as std.types.NonEmptyStr },
   ],
-  install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
+  install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
 }
 
 fn srv4_gpu_power_cap_unit_bytes() -> String {
-  serialize_systemd_unit_file(file: srv4_gpu_power_cap_unit)
+  extdeps.systemd.unit_file.serialize_systemd_unit_file(file: srv4_gpu_power_cap_unit)
 }
 
 fn srv4_gpu_power_cap_unit_sha256() -> String {
-  sha256_hex_of_text(text: srv4_gpu_power_cap_unit_bytes())
+  std.content_hash.sha256_hex_of_text(text: srv4_gpu_power_cap_unit_bytes())
 }
 
-data ken_t10_power_cap_script_lines: List<NonEmptyStr> = [
-  "#!/bin/sh" as NonEmptyStr,
-  "# Cap every NVIDIA GPU at its own minimum power limit (operator 2026-11-15: \"lower their power as low as possible\"), read back, fail if not applied." as NonEmptyStr,
-  "# ken carries three Tesla T10s since 2026-11-17 (SLOT4 01:00.0, SLOT6 81:00.0, SLOT2 c1:00.0); fewer than EXPECT fails the unit." as NonEmptyStr,
-  "set -eu" as NonEmptyStr,
-  "EXPECT=3" as NonEmptyStr,
-  "# SM clock ceiling (2026-11-24): at 100 W the T10s boost to 1575 then throttle to ~500; locked at 1000 the cool cards hold ~990 MHz" as NonEmptyStr,
-  "# at 68-80 W instead of 92-96 W, and the hot one is power-bound either way." as NonEmptyStr,
-  "CLOCK_MAX=1000" as NonEmptyStr,
-  "nvidia-smi -pm 1 >/dev/null" as NonEmptyStr,
-  "n=0" as NonEmptyStr,
-  "for i in $(nvidia-smi --query-gpu=index --format=csv,noheader); do" as NonEmptyStr,
-  "  min=$(nvidia-smi -i $i --query-gpu=power.min_limit --format=csv,noheader,nounits | cut -d. -f1)" as NonEmptyStr,
-  "  nvidia-smi -i $i -pl $min >/dev/null" as NonEmptyStr,
-  "  got=$(nvidia-smi -i $i --query-gpu=power.limit --format=csv,noheader,nounits | cut -d. -f1)" as NonEmptyStr,
-  "  echo \"gpu $i ($(nvidia-smi -i $i --query-gpu=pci.bus_id --format=csv,noheader)): limit $got W (min $min W)\"" as NonEmptyStr,
-  "  [ \"$got\" = \"$min\" ] || { echo \"gpu $i readback $got != $min\" >&2; exit 1; }" as NonEmptyStr,
-  "  nvidia-smi -i $i -lgc 300,$CLOCK_MAX >/dev/null" as NonEmptyStr,
-  "  echo \"gpu $i: SM clock locked to 300-$CLOCK_MAX MHz\"" as NonEmptyStr,
-  "  n=$((n+1))" as NonEmptyStr,
-  "done" as NonEmptyStr,
-  "[ $n -eq $EXPECT ] || { echo \"expected $EXPECT GPUs, saw $n\" >&2; exit 1; }" as NonEmptyStr,
+data ken_t10_power_cap_script_lines: std.types.List<std.types.NonEmptyStr> = [
+  "#!/bin/sh" as std.types.NonEmptyStr,
+  "# Cap every NVIDIA GPU at its own minimum power limit (operator 2026-11-15: \"lower their power as low as possible\"), read back, fail if not applied." as std.types.NonEmptyStr,
+  "# ken carries three Tesla T10s since 2026-11-17 (SLOT4 01:00.0, SLOT6 81:00.0, SLOT2 c1:00.0); fewer than EXPECT fails the unit." as std.types.NonEmptyStr,
+  "set -eu" as std.types.NonEmptyStr,
+  "EXPECT=3" as std.types.NonEmptyStr,
+  "# SM clock ceiling (2026-11-24): at 100 W the T10s boost to 1575 then throttle to ~500; locked at 1000 the cool cards hold ~990 MHz" as std.types.NonEmptyStr,
+  "# at 68-80 W instead of 92-96 W, and the hot one is power-bound either way." as std.types.NonEmptyStr,
+  "CLOCK_MAX=1000" as std.types.NonEmptyStr,
+  "nvidia-smi -pm 1 >/dev/null" as std.types.NonEmptyStr,
+  "n=0" as std.types.NonEmptyStr,
+  "for i in $(nvidia-smi --query-gpu=index --format=csv,noheader); do" as std.types.NonEmptyStr,
+  "  min=$(nvidia-smi -i $i --query-gpu=power.min_limit --format=csv,noheader,nounits | cut -d. -f1)" as std.types.NonEmptyStr,
+  "  nvidia-smi -i $i -pl $min >/dev/null" as std.types.NonEmptyStr,
+  "  got=$(nvidia-smi -i $i --query-gpu=power.limit --format=csv,noheader,nounits | cut -d. -f1)" as std.types.NonEmptyStr,
+  "  echo \"gpu $i ($(nvidia-smi -i $i --query-gpu=pci.bus_id --format=csv,noheader)): limit $got W (min $min W)\"" as std.types.NonEmptyStr,
+  "  [ \"$got\" = \"$min\" ] || { echo \"gpu $i readback $got != $min\" >&2; exit 1; }" as std.types.NonEmptyStr,
+  "  nvidia-smi -i $i -lgc 300,$CLOCK_MAX >/dev/null" as std.types.NonEmptyStr,
+  "  echo \"gpu $i: SM clock locked to 300-$CLOCK_MAX MHz\"" as std.types.NonEmptyStr,
+  "  n=$((n+1))" as std.types.NonEmptyStr,
+  "done" as std.types.NonEmptyStr,
+  "[ $n -eq $EXPECT ] || { echo \"expected $EXPECT GPUs, saw $n\" >&2; exit 1; }" as std.types.NonEmptyStr,
 ]
 
 fn ken_t10_power_cap_script_bytes() -> String {
@@ -570,31 +547,31 @@ fn ken_t10_power_cap_script_bytes() -> String {
 }
 
 fn ken_t10_power_cap_script_sha256() -> String {
-  sha256_hex_of_text(text: ken_t10_power_cap_script_bytes())
+  std.content_hash.sha256_hex_of_text(text: ken_t10_power_cap_script_bytes())
 }
 
 fn hand_applied_digest_read(m: HandAppliedCapMechanism) -> String? {
   match m.content_digest {
-    CapUnitDigestRead { sha256 } => Present { value: sha256 as String }
-    CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => Absent
+    CapUnitDigestRead { sha256 } => std.optional.Present { value: sha256 as String }
+    CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => std.optional.Absent
   }
 }
 
-fn cap_mechanisms_with_unread_lines() -> List<HandAppliedCapMechanism> {
+fn cap_mechanisms_with_unread_lines() -> std.types.List<HandAppliedCapMechanism> {
   filter(hand_applied_cap_mechanisms, m => !m.lines_read)
 }
 
 fn srv4_cap_unit_render_is_the_host_file() -> Bool {
   match hand_applied_digest_read(m: srv4_hand_applied_gpu_cap) {
-    Absent => false
-    Present { value: read } => read == srv4_gpu_power_cap_unit_sha256()
+    std.optional.Absent => false
+    std.optional.Present { value: read } => read == srv4_gpu_power_cap_unit_sha256()
   }
 }
 
 fn ken_t10_script_transcription_is_the_host_file() -> Bool {
   match ken_t10_hand_applied_gpu_cap.runs_script {
-    Absent => false
-    Present { value: s } =>
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
       match s.content_digest {
         CapUnitDigestRead { sha256 } => sha256 as String == ken_t10_power_cap_script_sha256()
         CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
@@ -606,12 +583,12 @@ fn the_unread_lines_row_is_the_unreachable_digest() -> Bool {
   let unread = cap_mechanisms_with_unread_lines()
   unread.all(m =>
     match hand_applied_digest_read(m: m) {
-      Present { value: _ } => true
-      Absent => false
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     })
     && unread.length() == 1
     && match unread.first() {
-      Present { value: m } => host_identity_eq(a: m.host, b: operator_host_srv3)
-      Absent => false
+      std.optional.Present { value: m } => product.host_identity.host_identity_eq(a: m.host, b: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+      std.optional.Absent => false
     }
 }

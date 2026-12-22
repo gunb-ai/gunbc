@@ -1,120 +1,100 @@
 module v2.test.claim.branch_slot
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.optional { optional_eq, Absent, Present, optional_absent, optional_present }
-import std.types { Bool }
-import v2.std.node { node_same_occurrence,
-  NotADeclaration,
-  Atom,
-  BranchConditionSlot,
-  BranchElseSlot,
-  BranchThenSlot,
-  ComputationNode,
-  Branch,
-  Edge,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  branch_positional_slot,
-  branch_slot_target
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn bs_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn bs_atom(s: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: s } }, children: [], occurrence_id: OccurrenceSynthetic }
-}
-
-fn bs_branch() -> Node {
-  Node {
-    kind: ComputationNode { behavior: Branch },
+fn bs_branch() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: bs_atom(s: ^bs_shared), declaration: NotADeclaration },
-      Edge { label: Positional, target: bs_atom(s: ^bs_shared), declaration: NotADeclaration },
-      Edge { label: Positional, target: bs_atom(s: ^bs_else), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bs_atom(s: ^bs_shared), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bs_atom(s: ^bs_shared), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bs_atom(s: ^bs_else), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn bs_a_table_maps_ordinals_to_roles_holds() -> Bool {
-  branch_positional_slot(ordinal: 0) == optional_present(value: BranchConditionSlot)
-    && branch_positional_slot(ordinal: 1) == optional_present(value: BranchThenSlot)
-    && branch_positional_slot(ordinal: 2) == optional_present(value: BranchElseSlot)
+  v2.std.node.branch_positional_slot(ordinal: 0) == std.optional.optional_present(value: v2.std.node.BranchConditionSlot)
+    && v2.std.node.branch_positional_slot(ordinal: 1) == std.optional.optional_present(value: v2.std.node.BranchThenSlot)
+    && v2.std.node.branch_positional_slot(ordinal: 2) == std.optional.optional_present(value: v2.std.node.BranchElseSlot)
 }
 
 test fn bs_c_fourth_positional_has_no_role_holds() -> Bool {
-  branch_positional_slot(ordinal: 3) == optional_absent()
-    && branch_positional_slot(ordinal: 9) == optional_absent()
-    && optional_eq(a: branch_slot_target(n: bs_branch_four(), slot: BranchElseSlot), b: optional_absent(), eq: fn(p, q) { node_same_occurrence(a: p, b: q) })
-    && optional_eq(a: branch_slot_target(n: bs_branch_four(), slot: BranchConditionSlot), b: optional_absent(), eq: fn(p, q) { node_same_occurrence(a: p, b: q) })
+  v2.std.node.branch_positional_slot(ordinal: 3) == std.optional.optional_absent()
+    && v2.std.node.branch_positional_slot(ordinal: 9) == std.optional.optional_absent()
+    && std.optional.optional_eq(a: v2.std.node.branch_slot_target(n: bs_branch_four(), slot: v2.std.node.BranchElseSlot), b: std.optional.optional_absent(), eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) })
+    && std.optional.optional_eq(a: v2.std.node.branch_slot_target(n: bs_branch_four(), slot: v2.std.node.BranchConditionSlot), b: std.optional.optional_absent(), eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) })
 }
 
-fn bs_branch_four() -> Node {
-  Node {
-    kind: ComputationNode { behavior: Branch },
+fn bs_branch_four() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: bs_atom(s: ^bs_shared), declaration: NotADeclaration },
-      Edge { label: Positional, target: bs_atom(s: ^bs_shared), declaration: NotADeclaration },
-      Edge { label: Positional, target: bs_atom(s: ^bs_else), declaration: NotADeclaration },
-      Edge { label: Positional, target: bs_atom(s: ^bs_fourth), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bs_atom(s: ^bs_shared), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bs_atom(s: ^bs_shared), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bs_atom(s: ^bs_else), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bs_atom(s: ^bs_fourth), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bs_branch_two() -> Node {
-  Node {
-    kind: ComputationNode { behavior: Branch },
+fn bs_branch_two() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: bs_atom(s: ^bs_shared), declaration: NotADeclaration },
-      Edge { label: Positional, target: bs_atom(s: ^bs_shared), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bs_atom(s: ^bs_shared), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bs_atom(s: ^bs_shared), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bs_branch_one() -> Node {
-  Node {
-    kind: ComputationNode { behavior: Branch },
+fn bs_branch_one() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: bs_atom(s: ^bs_shared), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bs_atom(s: ^bs_shared), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn bs_d_two_positional_branch_reads_as_else_less_holds() -> Bool {
-  match branch_slot_target(n: bs_branch_two(), slot: BranchConditionSlot) {
-    Present { value: c } =>
-      node_same_occurrence(a: c, b: bs_atom(s: ^bs_shared))
-        && match branch_slot_target(n: bs_branch_two(), slot: BranchThenSlot) {
-          Present { value: t } =>
-            node_same_occurrence(a: t, b: bs_atom(s: ^bs_shared))
-              && optional_eq(a: branch_slot_target(n: bs_branch_two(), slot: BranchElseSlot), b: optional_absent(), eq: fn(p, q) { node_same_occurrence(a: p, b: q) })
-              && optional_eq(a: branch_slot_target(n: bs_branch_one(), slot: BranchConditionSlot), b: optional_absent(), eq: fn(p, q) { node_same_occurrence(a: p, b: q) })
-              && optional_eq(a: branch_slot_target(n: bs_branch_one(), slot: BranchThenSlot), b: optional_absent(), eq: fn(p, q) { node_same_occurrence(a: p, b: q) })
-              && optional_eq(a: branch_slot_target(n: bs_branch_one(), slot: BranchElseSlot), b: optional_absent(), eq: fn(p, q) { node_same_occurrence(a: p, b: q) })
-          Absent => false
+  match v2.std.node.branch_slot_target(n: bs_branch_two(), slot: v2.std.node.BranchConditionSlot) {
+    std.optional.Present { value: c } =>
+      v2.std.node.node_same_occurrence(a: c, b: bs_atom(s: ^bs_shared))
+        && match v2.std.node.branch_slot_target(n: bs_branch_two(), slot: v2.std.node.BranchThenSlot) {
+          std.optional.Present { value: t } =>
+            v2.std.node.node_same_occurrence(a: t, b: bs_atom(s: ^bs_shared))
+              && std.optional.optional_eq(a: v2.std.node.branch_slot_target(n: bs_branch_two(), slot: v2.std.node.BranchElseSlot), b: std.optional.optional_absent(), eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) })
+              && std.optional.optional_eq(a: v2.std.node.branch_slot_target(n: bs_branch_one(), slot: v2.std.node.BranchConditionSlot), b: std.optional.optional_absent(), eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) })
+              && std.optional.optional_eq(a: v2.std.node.branch_slot_target(n: bs_branch_one(), slot: v2.std.node.BranchThenSlot), b: std.optional.optional_absent(), eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) })
+              && std.optional.optional_eq(a: v2.std.node.branch_slot_target(n: bs_branch_one(), slot: v2.std.node.BranchElseSlot), b: std.optional.optional_absent(), eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) })
+          std.optional.Absent => false
         }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn bs_b_shared_condition_and_then_resolve_by_slot_holds() -> Bool {
-  match branch_slot_target(n: bs_branch(), slot: BranchElseSlot) {
-    Present { value: e } =>
-      node_same_occurrence(a: e, b: bs_atom(s: ^bs_else))
-        && match branch_slot_target(n: bs_branch(), slot: BranchThenSlot) {
-          Present { value: t } => node_same_occurrence(a: t, b: bs_atom(s: ^bs_shared)) && !node_same_occurrence(a: t, b: e)
-          Absent => false
+  match v2.std.node.branch_slot_target(n: bs_branch(), slot: v2.std.node.BranchElseSlot) {
+    std.optional.Present { value: e } =>
+      v2.std.node.node_same_occurrence(a: e, b: bs_atom(s: ^bs_else))
+        && match v2.std.node.branch_slot_target(n: bs_branch(), slot: v2.std.node.BranchThenSlot) {
+          std.optional.Present { value: t } => v2.std.node.node_same_occurrence(a: t, b: bs_atom(s: ^bs_shared)) && !v2.std.node.node_same_occurrence(a: t, b: e)
+          std.optional.Absent => false
         }
-        && match branch_slot_target(n: bs_branch(), slot: BranchConditionSlot) {
-          Present { value: c } => node_same_occurrence(a: c, b: bs_atom(s: ^bs_shared))
-          Absent => false
+        && match v2.std.node.branch_slot_target(n: bs_branch(), slot: v2.std.node.BranchConditionSlot) {
+          std.optional.Present { value: c } => v2.std.node.node_same_occurrence(a: c, b: bs_atom(s: ^bs_shared))
+          std.optional.Absent => false
         }
-    Absent => false
+    std.optional.Absent => false
   }
 }

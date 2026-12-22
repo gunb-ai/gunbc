@@ -1,35 +1,18 @@
 module gunbc.machine_intake.megarac_fan_mode_observation
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.measure { Celsius, Percent, RevolutionsPerMinute, celsius, percent, percent_count, rpm, rpm_count }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import extdeps.bmc.megarac_fan_policy {
-  CoolingManagerAutomatic,
-  CoolingManagerDisabledManual,
-  MegaRacFanManagerStanding,
-  MegaRacFanPwmAllAdmitted,
-  MegaRacFanPwmAllRefused,
-  MegaRacSdrFanPresence,
-  MegaRacSdrFanPresenceAbsent,
-  MegaRacSdrFanRotatingInBand,
-  megarac_fan_pwm_all_of,
-}
 
 type MegaRacFanInfoRow {
   fan_number: Int
-  fan_pwm: Percent
+  fan_pwm: std.measure.Percent
 }
 
 type MegaRacSdrFanRow {
-  header: NonEmptyStr
-  presence: MegaRacSdrFanPresence
+  header: std.types.NonEmptyStr
+  presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresence
 }
 
 type MegaRacObservationProvenance
-  = OperatorSessionProbe { executor: NonEmptyStr }
+  = OperatorSessionProbe { executor: std.types.NonEmptyStr }
 
 data megarac_operator_session_probe_2026_10_14: MegaRacObservationProvenance = OperatorSessionProbe {
   executor: "operator session curl against the BMC REST API, 2026-10-14; not executed by repository code",
@@ -37,174 +20,174 @@ data megarac_operator_session_probe_2026_10_14: MegaRacObservationProvenance = O
 
 type MegaRacFanModeObservation {
   provenance: MegaRacObservationProvenance
-  host: HostIdentity
-  observed_at: NonEmptyStr
-  manager: MegaRacFanManagerStanding
-  fans: List<MegaRacFanInfoRow>
-  sdr_fans: List<MegaRacSdrFanRow>
+  host: product.host_identity.HostIdentity
+  observed_at: std.types.NonEmptyStr
+  manager: extdeps.bmc.megarac_fan_policy.MegaRacFanManagerStanding
+  fans: std.types.List<MegaRacFanInfoRow>
+  sdr_fans: std.types.List<MegaRacSdrFanRow>
 }
 
 data mtcollins1_megarac_fan_mode_observation_2026_10_14: MegaRacFanModeObservation = MegaRacFanModeObservation {
   provenance: megarac_operator_session_probe_2026_10_14,
-  host: operator_host_mtcollins1,
-  observed_at: "2026-10-14T21:50:00Z" as NonEmptyStr,
-  manager: CoolingManagerAutomatic,
+  host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+  observed_at: "2026-10-14T21:50:00Z" as std.types.NonEmptyStr,
+  manager: extdeps.bmc.megarac_fan_policy.CoolingManagerAutomatic,
   fans: [
-    MegaRacFanInfoRow { fan_number: 1, fan_pwm: percent(0) },
-    MegaRacFanInfoRow { fan_number: 2, fan_pwm: percent(0) },
-    MegaRacFanInfoRow { fan_number: 3, fan_pwm: percent(0) },
-    MegaRacFanInfoRow { fan_number: 4, fan_pwm: percent(0) },
-    MegaRacFanInfoRow { fan_number: 5, fan_pwm: percent(20) },
-    MegaRacFanInfoRow { fan_number: 6, fan_pwm: percent(20) },
+    MegaRacFanInfoRow { fan_number: 1, fan_pwm: std.measure.percent(0) },
+    MegaRacFanInfoRow { fan_number: 2, fan_pwm: std.measure.percent(0) },
+    MegaRacFanInfoRow { fan_number: 3, fan_pwm: std.measure.percent(0) },
+    MegaRacFanInfoRow { fan_number: 4, fan_pwm: std.measure.percent(0) },
+    MegaRacFanInfoRow { fan_number: 5, fan_pwm: std.measure.percent(20) },
+    MegaRacFanInfoRow { fan_number: 6, fan_pwm: std.measure.percent(20) },
   ],
   sdr_fans: [
-    MegaRacSdrFanRow { header: "FAN0_0", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN0_1", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN1_0", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN1_1", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN2_0", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN2_1", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN3_0", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN3_1", presence: MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN0_0", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN0_1", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN1_0", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN1_1", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN2_0", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN2_1", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN3_0", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN3_1", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
     MegaRacSdrFanRow {
       header: "FAN4_0",
-      presence: MegaRacSdrFanRotatingInBand { min_rpm: rpm(5700), max_rpm: rpm(5800) },
+      presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanRotatingInBand { min_rpm: std.measure.rpm(5700), max_rpm: std.measure.rpm(5800) },
     },
     MegaRacSdrFanRow {
       header: "FAN4_1",
-      presence: MegaRacSdrFanRotatingInBand { min_rpm: rpm(5700), max_rpm: rpm(5800) },
+      presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanRotatingInBand { min_rpm: std.measure.rpm(5700), max_rpm: std.measure.rpm(5800) },
     },
     MegaRacSdrFanRow {
       header: "FAN5_0",
-      presence: MegaRacSdrFanRotatingInBand { min_rpm: rpm(5700), max_rpm: rpm(5800) },
+      presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanRotatingInBand { min_rpm: std.measure.rpm(5700), max_rpm: std.measure.rpm(5800) },
     },
     MegaRacSdrFanRow {
       header: "FAN5_1",
-      presence: MegaRacSdrFanRotatingInBand { min_rpm: rpm(5700), max_rpm: rpm(5800) },
+      presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanRotatingInBand { min_rpm: std.measure.rpm(5700), max_rpm: std.measure.rpm(5800) },
     },
   ],
 }
 
 type MegaRacThermalSnapshot {
-  cpu0_soc: Celsius
-  outlet_min: Celsius
-  outlet_max: Celsius
-  system_inlet: Celsius
+  cpu0_soc: std.measure.Celsius
+  outlet_min: std.measure.Celsius
+  outlet_max: std.measure.Celsius
+  system_inlet: std.measure.Celsius
   system_inlet_suspect: Bool
 }
 
 data mtcollins1_megarac_fan_mode_observation_2026_10_14_220918: MegaRacFanModeObservation = MegaRacFanModeObservation {
   provenance: megarac_operator_session_probe_2026_10_14,
-  host: operator_host_mtcollins1,
-  observed_at: "2026-10-14T22:09:18Z" as NonEmptyStr,
-  manager: CoolingManagerDisabledManual,
+  host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+  observed_at: "2026-10-14T22:09:18Z" as std.types.NonEmptyStr,
+  manager: extdeps.bmc.megarac_fan_policy.CoolingManagerDisabledManual,
   fans: [
-    MegaRacFanInfoRow { fan_number: 1, fan_pwm: percent(0) },
-    MegaRacFanInfoRow { fan_number: 2, fan_pwm: percent(0) },
-    MegaRacFanInfoRow { fan_number: 3, fan_pwm: percent(0) },
-    MegaRacFanInfoRow { fan_number: 4, fan_pwm: percent(0) },
-    MegaRacFanInfoRow { fan_number: 5, fan_pwm: percent(20) },
-    MegaRacFanInfoRow { fan_number: 6, fan_pwm: percent(20) },
+    MegaRacFanInfoRow { fan_number: 1, fan_pwm: std.measure.percent(0) },
+    MegaRacFanInfoRow { fan_number: 2, fan_pwm: std.measure.percent(0) },
+    MegaRacFanInfoRow { fan_number: 3, fan_pwm: std.measure.percent(0) },
+    MegaRacFanInfoRow { fan_number: 4, fan_pwm: std.measure.percent(0) },
+    MegaRacFanInfoRow { fan_number: 5, fan_pwm: std.measure.percent(20) },
+    MegaRacFanInfoRow { fan_number: 6, fan_pwm: std.measure.percent(20) },
   ],
   sdr_fans: [
-    MegaRacSdrFanRow { header: "FAN0_0", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN0_1", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN1_0", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN1_1", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN2_0", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN2_1", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN3_0", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN3_1", presence: MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN0_0", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN0_1", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN1_0", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN1_1", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN2_0", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN2_1", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN3_0", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN3_1", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
     MegaRacSdrFanRow {
       header: "FAN4_0",
-      presence: MegaRacSdrFanRotatingInBand { min_rpm: rpm(5600), max_rpm: rpm(5600) },
+      presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanRotatingInBand { min_rpm: std.measure.rpm(5600), max_rpm: std.measure.rpm(5600) },
     },
     MegaRacSdrFanRow {
       header: "FAN4_1",
-      presence: MegaRacSdrFanRotatingInBand { min_rpm: rpm(5700), max_rpm: rpm(5700) },
+      presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanRotatingInBand { min_rpm: std.measure.rpm(5700), max_rpm: std.measure.rpm(5700) },
     },
     MegaRacSdrFanRow {
       header: "FAN5_0",
-      presence: MegaRacSdrFanRotatingInBand { min_rpm: rpm(5700), max_rpm: rpm(5700) },
+      presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanRotatingInBand { min_rpm: std.measure.rpm(5700), max_rpm: std.measure.rpm(5700) },
     },
     MegaRacSdrFanRow {
       header: "FAN5_1",
-      presence: MegaRacSdrFanRotatingInBand { min_rpm: rpm(5700), max_rpm: rpm(5700) },
+      presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanRotatingInBand { min_rpm: std.measure.rpm(5700), max_rpm: std.measure.rpm(5700) },
     },
   ],
 }
 
 type MegaRacOperatorHandSetStanding
   = HandSetObserved { observation: MegaRacFanModeObservation }
-  | HandSetDeclaredUnobserved { declared_at: NonEmptyStr, read_obligation: NonEmptyStr }
+  | HandSetDeclaredUnobserved { declared_at: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
 
 data mtcollins1_megarac_operator_hand_set_2026_10_14_2200: MegaRacOperatorHandSetStanding = HandSetObserved {
   observation: mtcollins1_megarac_fan_mode_observation_2026_10_14_220918,
 }
 
 data mtcollins1_megarac_thermal_snapshot_2026_10_14_220918: MegaRacThermalSnapshot = MegaRacThermalSnapshot {
-  cpu0_soc: celsius(42),
-  outlet_min: celsius(38),
-  outlet_max: celsius(40),
-  system_inlet: celsius(2),
+  cpu0_soc: std.measure.celsius(42),
+  outlet_min: std.measure.celsius(38),
+  outlet_max: std.measure.celsius(40),
+  system_inlet: std.measure.celsius(2),
   system_inlet_suspect: true,
 }
 
 data mtcollins1_megarac_fan_mode_observation_2026_10_14_222352: MegaRacFanModeObservation = MegaRacFanModeObservation {
   provenance: megarac_operator_session_probe_2026_10_14,
-  host: operator_host_mtcollins1,
-  observed_at: "2026-10-14T22:23:52Z" as NonEmptyStr,
-  manager: CoolingManagerDisabledManual,
+  host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+  observed_at: "2026-10-14T22:23:52Z" as std.types.NonEmptyStr,
+  manager: extdeps.bmc.megarac_fan_policy.CoolingManagerDisabledManual,
   fans: [
-    MegaRacFanInfoRow { fan_number: 1, fan_pwm: percent(0) },
-    MegaRacFanInfoRow { fan_number: 2, fan_pwm: percent(0) },
-    MegaRacFanInfoRow { fan_number: 3, fan_pwm: percent(0) },
-    MegaRacFanInfoRow { fan_number: 4, fan_pwm: percent(0) },
-    MegaRacFanInfoRow { fan_number: 5, fan_pwm: percent(20) },
-    MegaRacFanInfoRow { fan_number: 6, fan_pwm: percent(20) },
+    MegaRacFanInfoRow { fan_number: 1, fan_pwm: std.measure.percent(0) },
+    MegaRacFanInfoRow { fan_number: 2, fan_pwm: std.measure.percent(0) },
+    MegaRacFanInfoRow { fan_number: 3, fan_pwm: std.measure.percent(0) },
+    MegaRacFanInfoRow { fan_number: 4, fan_pwm: std.measure.percent(0) },
+    MegaRacFanInfoRow { fan_number: 5, fan_pwm: std.measure.percent(20) },
+    MegaRacFanInfoRow { fan_number: 6, fan_pwm: std.measure.percent(20) },
   ],
   sdr_fans: [
-    MegaRacSdrFanRow { header: "FAN0_0", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN0_1", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN1_0", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN1_1", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN2_0", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN2_1", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN3_0", presence: MegaRacSdrFanPresenceAbsent },
-    MegaRacSdrFanRow { header: "FAN3_1", presence: MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN0_0", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN0_1", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN1_0", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN1_1", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN2_0", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN2_1", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN3_0", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
+    MegaRacSdrFanRow { header: "FAN3_1", presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanPresenceAbsent },
     MegaRacSdrFanRow {
       header: "FAN4_0",
-      presence: MegaRacSdrFanRotatingInBand { min_rpm: rpm(5700), max_rpm: rpm(5700) },
+      presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanRotatingInBand { min_rpm: std.measure.rpm(5700), max_rpm: std.measure.rpm(5700) },
     },
     MegaRacSdrFanRow {
       header: "FAN4_1",
-      presence: MegaRacSdrFanRotatingInBand { min_rpm: rpm(5700), max_rpm: rpm(5700) },
+      presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanRotatingInBand { min_rpm: std.measure.rpm(5700), max_rpm: std.measure.rpm(5700) },
     },
     MegaRacSdrFanRow {
       header: "FAN5_0",
-      presence: MegaRacSdrFanRotatingInBand { min_rpm: rpm(5700), max_rpm: rpm(5700) },
+      presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanRotatingInBand { min_rpm: std.measure.rpm(5700), max_rpm: std.measure.rpm(5700) },
     },
     MegaRacSdrFanRow {
       header: "FAN5_1",
-      presence: MegaRacSdrFanRotatingInBand { min_rpm: rpm(5800), max_rpm: rpm(5800) },
+      presence: extdeps.bmc.megarac_fan_policy.MegaRacSdrFanRotatingInBand { min_rpm: std.measure.rpm(5800), max_rpm: std.measure.rpm(5800) },
     },
   ],
 }
 
 type MegaRacOperatorDutyAudibility
-  = MegaRacDutyAudible { pwm: Percent }
-  | MegaRacDutyInaudible { pwm: Percent }
+  = MegaRacDutyAudible { pwm: std.measure.Percent }
+  | MegaRacDutyInaudible { pwm: std.measure.Percent }
 
-data mtcollins1_operator_duty_audibility_2026_10_14_2220: List<MegaRacOperatorDutyAudibility> = [
-  MegaRacDutyInaudible { pwm: percent(20) },
-  MegaRacDutyAudible { pwm: percent(40) },
+data mtcollins1_operator_duty_audibility_2026_10_14_2220: std.types.List<MegaRacOperatorDutyAudibility> = [
+  MegaRacDutyInaudible { pwm: std.measure.percent(20) },
+  MegaRacDutyAudible { pwm: std.measure.percent(40) },
 ]
 
-data megarac_duty_tach_move_floor: RevolutionsPerMinute = rpm(200)
+data megarac_duty_tach_move_floor: std.measure.RevolutionsPerMinute = std.measure.rpm(200)
 
 type MegaRacFanTachFidelity
   = MegaRacTachFidelityEstablished
-  | MegaRacTachFidelityUnestablished { clears_when: NonEmptyStr }
+  | MegaRacTachFidelityUnestablished { clears_when: std.types.NonEmptyStr }
 
 type MegaRacDutyConvergeVerdict
   = MegaRacDutyConvergedTachMoved
@@ -219,9 +202,9 @@ type MegaRacTachMotion
   | MegaRacTachUnmoved
   | MegaRacTachMoved
 
-fn megarac_rpm_abs_delta(a: RevolutionsPerMinute, b: RevolutionsPerMinute) -> Nat {
-  let ac = rpm_count(r: a)
-  let bc = rpm_count(r: b)
+fn megarac_rpm_abs_delta(a: std.measure.RevolutionsPerMinute, b: std.measure.RevolutionsPerMinute) -> std.nat.Nat {
+  let ac = std.measure.rpm_count(r: a)
+  let bc = std.measure.rpm_count(r: b)
   if (ac >= bc) {
     ac - bc
   } else {
@@ -229,16 +212,16 @@ fn megarac_rpm_abs_delta(a: RevolutionsPerMinute, b: RevolutionsPerMinute) -> Na
   }
 }
 
-fn megarac_tach_rpm_motion(before: List<RevolutionsPerMinute>, after: List<RevolutionsPerMinute>, floor: RevolutionsPerMinute) -> MegaRacTachMotion {
+fn megarac_tach_rpm_motion(before: std.types.List<std.measure.RevolutionsPerMinute>, after: std.types.List<std.measure.RevolutionsPerMinute>, floor: std.measure.RevolutionsPerMinute) -> MegaRacTachMotion {
   if (before.length() != after.length()) {
     MegaRacTachPopulationMismatch
   } else {
     match before.first() {
-      Absent => MegaRacTachUnmoved
-      Present { value: b } => match after.first() {
-        Absent => MegaRacTachPopulationMismatch
-        Present { value: a } =>
-          if (megarac_rpm_abs_delta(a: b, b: a) >= rpm_count(r: floor)) {
+      std.optional.Absent => MegaRacTachUnmoved
+      std.optional.Present { value: b } => match after.first() {
+        std.optional.Absent => MegaRacTachPopulationMismatch
+        std.optional.Present { value: a } =>
+          if (megarac_rpm_abs_delta(a: b, b: a) >= std.measure.rpm_count(r: floor)) {
             MegaRacTachMoved
           } else {
             megarac_tach_rpm_motion(
@@ -256,8 +239,8 @@ fn megarac_duty_converge_verdict(
   fidelity: MegaRacFanTachFidelity,
   pwm_echo_matches_desired: Bool,
   guard_holds_over_dwell: Bool,
-  tach_before_rpm: List<RevolutionsPerMinute>,
-  tach_after_rpm: List<RevolutionsPerMinute>,
+  tach_before_rpm: std.types.List<std.measure.RevolutionsPerMinute>,
+  tach_after_rpm: std.types.List<std.measure.RevolutionsPerMinute>,
 ) -> MegaRacDutyConvergeVerdict {
   match fidelity {
     MegaRacTachFidelityUnestablished { clears_when: _ } =>
@@ -291,12 +274,12 @@ fn megarac_duty_converge_verdict(
   }
 }
 
-fn megarac_fan_boot_pwm_admitted(duty: Percent) -> Bool {
-  let n = percent_count(p: duty) as Int
+fn megarac_fan_boot_pwm_admitted(duty: std.measure.Percent) -> Bool {
+  let n = std.measure.percent_count(p: duty) as Int
   (n == 20 || n == 25 || n == 30)
-    && match megarac_fan_pwm_all_of(duty: duty) {
-      MegaRacFanPwmAllAdmitted { wire: _ } => true
-      MegaRacFanPwmAllRefused { duty: _ } => false
+    && match extdeps.bmc.megarac_fan_policy.megarac_fan_pwm_all_of(duty: duty) {
+      extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllAdmitted { wire: _ } => true
+      extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllRefused { duty: _ } => false
     }
 }
 
@@ -305,10 +288,10 @@ data mtcollins1_megarac_tach_fidelity: MegaRacFanTachFidelity = MegaRacTachFidel
 }
 
 data mtcollins1_megarac_thermal_snapshot_2026_10_14: MegaRacThermalSnapshot = MegaRacThermalSnapshot {
-  cpu0_soc: celsius(36),
-  outlet_min: celsius(33),
-  outlet_max: celsius(35),
-  system_inlet: celsius(2),
+  cpu0_soc: std.measure.celsius(36),
+  outlet_min: std.measure.celsius(33),
+  outlet_max: std.measure.celsius(35),
+  system_inlet: std.measure.celsius(2),
   system_inlet_suspect: true,
 }
 
@@ -318,21 +301,21 @@ type FanPolicyPhase
 
 type MegaRacFanPhaseDesire {
   phase: FanPolicyPhase
-  manager: MegaRacFanManagerStanding
-  manual_pwm_min: Percent
-  manual_pwm_max: Percent
+  manager: extdeps.bmc.megarac_fan_policy.MegaRacFanManagerStanding
+  manual_pwm_min: std.measure.Percent
+  manual_pwm_max: std.measure.Percent
 }
 
 data megarac_fan_boot_phase_desire: MegaRacFanPhaseDesire = MegaRacFanPhaseDesire {
   phase: BootThroughTerminal,
-  manager: CoolingManagerDisabledManual,
-  manual_pwm_min: percent(20),
-  manual_pwm_max: percent(30),
+  manager: extdeps.bmc.megarac_fan_policy.CoolingManagerDisabledManual,
+  manual_pwm_min: std.measure.percent(20),
+  manual_pwm_max: std.measure.percent(30),
 }
 
 data megarac_fan_bringup_phase_desire: MegaRacFanPhaseDesire = MegaRacFanPhaseDesire {
   phase: HostBringupAndAfter,
-  manager: CoolingManagerAutomatic,
-  manual_pwm_min: percent(20),
-  manual_pwm_max: percent(30),
+  manager: extdeps.bmc.megarac_fan_policy.CoolingManagerAutomatic,
+  manual_pwm_min: std.measure.percent(20),
+  manual_pwm_max: std.measure.percent(30),
 }

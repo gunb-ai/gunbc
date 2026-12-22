@@ -1,47 +1,8 @@
 module gunbc.instruments.cross_pr_contradiction_instrument
 
-import std.types { Bool, FilePath, GitRef, Int, NonEmptyStr, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.github.pulls
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject, json_string_value_or_empty }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject }
-import gunbc.cross_pr_contradiction {
-  DiffFileScope,
-  EveryFileInDiff,
-  IdentityExtractionRule,
-  ContradictionReport,
-  PrDiffObservation,
-  PrDiffRead,
-  PrDiffEmptyDerived,
-  PrDiffEmptyCorroborated,
-  PrDiffUnobserved,
-  PrDiffUnobservedCause,
-  HeadRefUnresolved,
-  HeadRefStale,
-  MergeBaseUnavailable,
-  DiffEmptyUnderived,
-  changed_identities,
-  pr_identity_directions,
-  contradiction_report,
-  cross_pr_contradictions,
-  KeyMainPresence,
-  MainPresence,
-  PresentOnMain,
-  AbsentFromMain,
-  MainPresenceUnobserved,
-  contradiction_report_text,
-  report_is_complete,
-  report_unobserved,
-  cross_pr_extraction_rule,
-  identity_lookup_pattern,
-  content_holds_identity
-}
 
 type CrossPrScan
-  = CrossPrScanned { report: ContradictionReport }
+  = CrossPrScanned { report: gunbc.cross_pr_contradiction.ContradictionReport }
   | CrossPrFetchRefused { detail: String }
   | CrossPrListingRefused { detail: String }
   | CrossPrListingUnreadable { detail: String }
@@ -57,12 +18,12 @@ type PullRequestRowsRead
   = PullRequestRowsParsed { rows: List<PullRequestRow> }
   | PullRequestRowsUnreadable { detail: String }
 
-fn json_member_string(value: JsonValue, key: String) -> String {
-  match json_object_unique_member(v: value, key: key) {
-    JsonMemberFound { value: found } => json_string_value_or_empty(v: found)
-    JsonMemberAbsent => ""
-    JsonMemberDuplicated { count: _ } => ""
-    JsonMemberNotAnObject => ""
+fn json_member_string(value: extdeps.languages.json.emit.JsonValue, key: String) -> String {
+  match extdeps.languages.json.parse.json_object_unique_member(v: value, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } => extdeps.languages.json.parse.json_string_value_or_empty(v: found)
+    extdeps.languages.json.parse.JsonMemberAbsent => ""
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ""
+    extdeps.languages.json.parse.JsonMemberNotAnObject => ""
   }
 }
 
@@ -70,24 +31,24 @@ type JsonIntField
   = JsonIntPresent { value: Int }
   | JsonIntUnreadable
 
-fn json_member_int(value: JsonValue, key: String) -> JsonIntField {
-  match json_object_unique_member(v: value, key: key) {
-    JsonMemberFound { value: found } =>
+fn json_member_int(value: extdeps.languages.json.emit.JsonValue, key: String) -> JsonIntField {
+  match extdeps.languages.json.parse.json_object_unique_member(v: value, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonNumber { lexeme: lex } =>
+        extdeps.languages.json.emit.JsonNumber { lexeme: lex } =>
           match parse_int(s: lex as String) {
             Present { value: n } => JsonIntPresent { value: n }
             Absent => JsonIntUnreadable
           }
-        JsonNull => JsonIntUnreadable
-        JsonBool { value: _ } => JsonIntUnreadable
-        JsonString { value: _ } => JsonIntUnreadable
-        JsonArray { elements: _ } => JsonIntUnreadable
-        JsonObject { members: _ } => JsonIntUnreadable
+        extdeps.languages.json.emit.JsonNull => JsonIntUnreadable
+        extdeps.languages.json.emit.JsonBool { value: _ } => JsonIntUnreadable
+        extdeps.languages.json.emit.JsonString { value: _ } => JsonIntUnreadable
+        extdeps.languages.json.emit.JsonArray { elements: _ } => JsonIntUnreadable
+        extdeps.languages.json.emit.JsonObject { members: _ } => JsonIntUnreadable
       }
-    JsonMemberAbsent => JsonIntUnreadable
-    JsonMemberDuplicated { count: _ } => JsonIntUnreadable
-    JsonMemberNotAnObject => JsonIntUnreadable
+    extdeps.languages.json.parse.JsonMemberAbsent => JsonIntUnreadable
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => JsonIntUnreadable
+    extdeps.languages.json.parse.JsonMemberNotAnObject => JsonIntUnreadable
   }
 }
 
@@ -95,7 +56,7 @@ type PullRequestRowRead
   = PullRequestRowOk { row: PullRequestRow }
   | PullRequestRowUnreadable
 
-fn pull_request_row(value: JsonValue) -> PullRequestRowRead {
+fn pull_request_row(value: extdeps.languages.json.emit.JsonValue) -> PullRequestRowRead {
   match json_member_int(value: value, key: "number") {
     JsonIntUnreadable => PullRequestRowUnreadable
     JsonIntPresent { value: number } =>
@@ -139,14 +100,14 @@ fn pull_request_row_read_rows(reads: List<PullRequestRowRead>) -> List<PullReque
 }
 
 fn pull_request_rows(listing: String) -> PullRequestRowsRead {
-  match parse_json_document(s: listing) {
-    JsonDocumentUnreadable { gap: gap } =>
+  match extdeps.languages.json.parse.parse_json_document(s: listing) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
       PullRequestRowsUnreadable {
-        detail: concat("gh pr list --json output is ", json_document_gap_text(gap: gap))
+        detail: concat("gh pr list --json output is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap))
       }
-    JsonDocumentParsed { value: value } =>
+    extdeps.languages.json.parse.JsonDocumentParsed { value: value } =>
       match value {
-        JsonArray { elements: elements } => {
+        extdeps.languages.json.emit.JsonArray { elements: elements } => {
           let reads = map(elements, element => pull_request_row(value: element))
           let rows = pull_request_row_read_rows(reads: reads)
           let broken = filter(reads, read => !pull_request_row_read_is_ok(read: read))
@@ -161,11 +122,11 @@ fn pull_request_rows(listing: String) -> PullRequestRowsRead {
             PullRequestRowsParsed { rows: rows }
           }
         }
-        JsonNull => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON null, not an array" }
-        JsonBool { value: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON boolean, not an array" }
-        JsonNumber { lexeme: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON number, not an array" }
-        JsonString { value: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON string, not an array" }
-        JsonObject { members: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON object, not an array" }
+        extdeps.languages.json.emit.JsonNull => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON null, not an array" }
+        extdeps.languages.json.emit.JsonBool { value: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON boolean, not an array" }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON number, not an array" }
+        extdeps.languages.json.emit.JsonString { value: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON string, not an array" }
+        extdeps.languages.json.emit.JsonObject { members: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON object, not an array" }
       }
   }
 }
@@ -173,59 +134,59 @@ fn pull_request_rows(listing: String) -> PullRequestRowsRead {
 fn observe_pull_request(
   base: String,
   repository_path: String,
-  extraction: IdentityExtractionRule,
+  extraction: gunbc.cross_pr_contradiction.IdentityExtractionRule,
   row: PullRequestRow
-) -> PrDiffObservation {
+) -> gunbc.cross_pr_contradiction.PrDiffObservation {
   let local_ref = concat("origin/", row.head_ref_name)
-  let resolved = git.Inspect.ResolveRefCommit(ref: local_ref as GitRef)
+  let resolved = extdeps.git.inspect.git.Inspect.ResolveRefCommit(ref: local_ref as std.types.GitRef)
   if !resolved.success || (resolved.sha as String) == "" {
-    PrDiffUnobserved {
+    gunbc.cross_pr_contradiction.PrDiffUnobserved {
       pull_number: row.pull_number,
-      cause: HeadRefUnresolved { ref_name: local_ref, detail: resolved.stderr }
+      cause: gunbc.cross_pr_contradiction.HeadRefUnresolved { ref_name: local_ref, detail: resolved.stderr }
     }
   } else {
     let local_oid = resolved.sha as String
     if local_oid != row.head_oid {
-      PrDiffUnobserved {
+      gunbc.cross_pr_contradiction.PrDiffUnobserved {
         pull_number: row.pull_number,
-        cause: HeadRefStale { ref_name: local_ref, expected_oid: row.head_oid, local_oid: local_oid }
+        cause: gunbc.cross_pr_contradiction.HeadRefStale { ref_name: local_ref, expected_oid: row.head_oid, local_oid: local_oid }
       }
     } else {
-      let baseline = git.Inspect.MergeBase(
+      let baseline = extdeps.git.inspect.git.Inspect.MergeBase(
         repository_path: repository_path,
-        left: base as GitRef,
-        right: local_oid as GitRef
+        left: base as std.types.GitRef,
+        right: local_oid as std.types.GitRef
       )
       if !baseline.success || (baseline.sha as String) == "" {
-        PrDiffUnobserved {
+        gunbc.cross_pr_contradiction.PrDiffUnobserved {
           pull_number: row.pull_number,
-          cause: MergeBaseUnavailable { head_oid: local_oid, detail: baseline.stderr }
+          cause: gunbc.cross_pr_contradiction.MergeBaseUnavailable { head_oid: local_oid, detail: baseline.stderr }
         }
       } else {
         if (baseline.sha as String) == local_oid {
-          PrDiffEmptyDerived { pull_number: row.pull_number, head_oid: local_oid }
+          gunbc.cross_pr_contradiction.PrDiffEmptyDerived { pull_number: row.pull_number, head_oid: local_oid }
         } else {
-          let observed = git.Core.Diff(
-            base: (baseline.sha as String) as GitRef,
-            head: local_oid as GitRef
+          let observed = extdeps.git.git.Core.Diff(
+            base: (baseline.sha as String) as std.types.GitRef,
+            head: local_oid as std.types.GitRef
           )
           {
             if observed.diff == "" {
               if row.changed_files == 0 {
-                PrDiffEmptyCorroborated { pull_number: row.pull_number, head_oid: local_oid }
+                gunbc.cross_pr_contradiction.PrDiffEmptyCorroborated { pull_number: row.pull_number, head_oid: local_oid }
               } else {
-                PrDiffUnobserved {
+                gunbc.cross_pr_contradiction.PrDiffUnobserved {
                   pull_number: row.pull_number,
-                  cause: DiffEmptyUnderived { head_oid: local_oid, forge_changed_files: row.changed_files }
+                  cause: gunbc.cross_pr_contradiction.DiffEmptyUnderived { head_oid: local_oid, forge_changed_files: row.changed_files }
                 }
               }
             } else {
-              let changed = changed_identities(diff: observed.diff, rule: extraction)
-              PrDiffRead {
+              let changed = gunbc.cross_pr_contradiction.changed_identities(diff: observed.diff, rule: extraction)
+              gunbc.cross_pr_contradiction.PrDiffRead {
                 pull_number: row.pull_number,
                 head_oid: local_oid,
                 changed_lines: changed.changed_lines,
-                directions: pr_identity_directions(pull_number: row.pull_number, changed: changed)
+                directions: gunbc.cross_pr_contradiction.pr_identity_directions(pull_number: row.pull_number, changed: changed)
               }
             }
           }
@@ -251,14 +212,14 @@ type MainPresenceScan {
 fn main_presence_scan_step(
   acc: MainPresenceScan,
   base: String,
-  extraction: IdentityExtractionRule,
+  extraction: gunbc.cross_pr_contradiction.IdentityExtractionRule,
   identity: String,
   path: String
 ) -> MainPresenceScan {
   if acc.present || !acc.decided {
     acc
   } else {
-    let shown = git.Core.Show(ref: base as GitRef, path: path as FilePath)
+    let shown = extdeps.git.git.Core.Show(ref: base as std.types.GitRef, path: path as std.types.FilePath)
     if !shown.success {
       MainPresenceScan {
         decided: false,
@@ -268,23 +229,23 @@ fn main_presence_scan_step(
     } else {
       MainPresenceScan {
         decided: true,
-        present: content_holds_identity(content: shown.content, identity: identity, rule: extraction),
+        present: gunbc.cross_pr_contradiction.content_holds_identity(content: shown.content, identity: identity, rule: extraction),
         detail: ""
       }
     }
   }
 }
 
-fn observe_main_presence(base: String, extraction: IdentityExtractionRule, identity: String) -> MainPresence {
-  let found = git.Inspect.GrepFixedAtRevision(
-    pattern: identity_lookup_pattern(identity: identity, rule: extraction),
-    ref: base as GitRef
+fn observe_main_presence(base: String, extraction: gunbc.cross_pr_contradiction.IdentityExtractionRule, identity: String) -> gunbc.cross_pr_contradiction.MainPresence {
+  let found = extdeps.git.inspect.git.Inspect.GrepFixedAtRevision(
+    pattern: gunbc.cross_pr_contradiction.identity_lookup_pattern(identity: identity, rule: extraction),
+    ref: base as std.types.GitRef
   )
   if found.exit_code == 1 {
-    AbsentFromMain
+    gunbc.cross_pr_contradiction.AbsentFromMain
   } else {
     if found.exit_code != 0 {
-      MainPresenceUnobserved {
+      gunbc.cross_pr_contradiction.MainPresenceUnobserved {
         detail: concat(
           concat("git grep at ", base),
           concat(" exited ", concat(to_string(found.exit_code), concat(": ", found.stderr)))
@@ -303,22 +264,22 @@ fn observe_main_presence(base: String, extraction: IdentityExtractionRule, ident
         )
       )
       if !scanned.decided {
-        MainPresenceUnobserved { detail: scanned.detail }
+        gunbc.cross_pr_contradiction.MainPresenceUnobserved { detail: scanned.detail }
       } else {
-        if scanned.present { PresentOnMain } else { AbsentFromMain }
+        if scanned.present { gunbc.cross_pr_contradiction.PresentOnMain } else { gunbc.cross_pr_contradiction.AbsentFromMain }
       }
     }
   }
 }
 
 fn scan_open_pull_requests(repo: String, base: String, repository_path: String) -> CrossPrScan {
-  let fetched = git.Core.FetchPrune(remote: "origin")
+  let fetched = extdeps.git.git.Core.FetchPrune(remote: "origin")
   if !fetched.success {
     CrossPrFetchRefused {
       detail: concat("git fetch --prune origin refused: ", fetched.stderr)
     }
   } else {
-    let listing = github.CliPulls.ListOpenJson(repo: repo as NonEmptyStr)
+    let listing = extdeps.github.pulls.github.CliPulls.ListOpenJson(repo: repo as std.types.NonEmptyStr)
     if !listing.success {
       CrossPrListingRefused {
         detail: concat("gh pr list refused: ", listing.stderr)
@@ -332,20 +293,20 @@ fn scan_open_pull_requests(repo: String, base: String, repository_path: String) 
             row => observe_pull_request(
               base: base,
               repository_path: repository_path,
-              extraction: cross_pr_extraction_rule,
+              extraction: gunbc.cross_pr_contradiction.cross_pr_extraction_rule,
               row: row
             )
           )
           CrossPrScanned {
-            report: contradiction_report(
-              file_scope: EveryFileInDiff,
-              extraction: cross_pr_extraction_rule,
+            report: gunbc.cross_pr_contradiction.contradiction_report(
+              file_scope: gunbc.cross_pr_contradiction.EveryFileInDiff,
+              extraction: gunbc.cross_pr_contradiction.cross_pr_extraction_rule,
               observations: observations,
               presences: map(
-                cross_pr_contradictions(observations: observations),
-                key => KeyMainPresence {
+                gunbc.cross_pr_contradiction.cross_pr_contradictions(observations: observations),
+                key => gunbc.cross_pr_contradiction.KeyMainPresence {
                   identity: key.identity,
-                  presence: observe_main_presence(base: base, extraction: cross_pr_extraction_rule, identity: key.identity)
+                  presence: observe_main_presence(base: base, extraction: gunbc.cross_pr_contradiction.cross_pr_extraction_rule, identity: key.identity)
                 }
               )
             )
@@ -358,7 +319,7 @@ fn scan_open_pull_requests(repo: String, base: String, repository_path: String) 
 
 fn cross_pr_scan_text(scan: CrossPrScan) -> String {
   match scan {
-    CrossPrScanned { report: report } => contradiction_report_text(report: report)
+    CrossPrScanned { report: report } => gunbc.cross_pr_contradiction.contradiction_report_text(report: report)
     CrossPrFetchRefused { detail: detail } => concat(concat("scan_refused\tfetch\t", detail), "\n")
     CrossPrListingRefused { detail: detail } => concat(concat("scan_refused\tlisting\t", detail), "\n")
     CrossPrListingUnreadable { detail: detail } => concat(concat("scan_refused\tlisting_shape\t", detail), "\n")
@@ -367,29 +328,29 @@ fn cross_pr_scan_text(scan: CrossPrScan) -> String {
 
 fn cross_pr_scan_complete(scan: CrossPrScan) -> Bool {
   match scan {
-    CrossPrScanned { report: report } => report_is_complete(report: report)
+    CrossPrScanned { report: report } => gunbc.cross_pr_contradiction.report_is_complete(report: report)
     CrossPrFetchRefused { detail: _ } => false
     CrossPrListingRefused { detail: _ } => false
     CrossPrListingUnreadable { detail: _ } => false
   }
 }
 
-fn scan(repo: String, report: String) -> ProcessExit {
+fn scan(repo: String, report: String) -> std.process.ProcessExit {
   if repo == "" {
-    exit_failure(reason: "scan: --arg repo=<owner/name> is required")
+    std.process.exit_failure(reason: "scan: --arg repo=<owner/name> is required")
   } else {
     if report == "" {
-      exit_failure(reason: "scan: --arg report=<path> is required — the scan is written, not printed")
+      std.process.exit_failure(reason: "scan: --arg report=<path> is required — the scan is written, not printed")
     } else {
       let scanned = scan_open_pull_requests(repo: repo, base: "origin/main", repository_path: ".")
-      let write = Filesystem.Write(path: report, content: cross_pr_scan_text(scan: scanned))
+      let write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: report, content: cross_pr_scan_text(scan: scanned))
       if !write.success {
-        exit_failure(reason: concat("scan: could not write the report to ", report))
+        std.process.exit_failure(reason: concat("scan: could not write the report to ", report))
       } else {
         if cross_pr_scan_complete(scan: scanned) {
-          ExitSuccess
+          std.process.ExitSuccess
         } else {
-          exit_failure(
+          std.process.exit_failure(
             reason: concat(
               "scan: the observation is INCOMPLETE — the report at ",
               concat(report, " names every pull request that could not be read; the contradictions it lists are real but are not all of them")

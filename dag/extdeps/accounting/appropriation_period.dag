@@ -1,28 +1,24 @@
 module extdeps.accounting.appropriation_period
 
-import std.types { Int, EpochSecs }
-import std.nat { Nat }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gao.gov/assets/gao-05-734sp.pdf"
   }
 }
 
 type AppropriationPeriod {
-  period_seconds: Nat
-  anchor: EpochSecs
+  period_seconds: std.nat.Nat
+  anchor: std.types.EpochSecs
 }
 
 type PeriodWindow {
-  start: EpochSecs
-  end: EpochSecs
+  start: std.types.EpochSecs
+  end: std.types.EpochSecs
 }
 
-fn appropriation_period_window(period: AppropriationPeriod, at: EpochSecs) -> PeriodWindow? {
+fn appropriation_period_window(period: AppropriationPeriod, at: std.types.EpochSecs) -> PeriodWindow? {
   let anchor = period.anchor
   let length = period.period_seconds
   if at < anchor || length <= 0 {
@@ -34,6 +30,6 @@ fn appropriation_period_window(period: AppropriationPeriod, at: EpochSecs) -> Pe
   }
 }
 
-fn instant_in_window(window: PeriodWindow, at: EpochSecs) -> Bool {
+fn instant_in_window(window: PeriodWindow, at: std.types.EpochSecs) -> Bool {
   window.start <= at && at < window.end
 }

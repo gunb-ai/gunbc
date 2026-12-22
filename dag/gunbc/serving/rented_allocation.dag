@@ -1,101 +1,84 @@
 module gunbc.serving.rented_allocation
 
-import std.types { String, NonEmptyStr, Port, EpochMs }
-import gunbc.principal_projection { PrincipalRef }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef }
-import product.host_identity { HostIdentity }
-import std.content_hash { identity_frame }
-import product.fabric.supply { SupplierOffer }
-import std.measure { MoneyPerHour }
-import extdeps.network.endpoint { SocketAddress, render_uri_host }
-import extdeps.ssh.openssh_port_forwarding { PortForwardSpec, LocalForward }
-import extdeps.ninfer.ninfer_serve { NinferServeLaunch, ninfer_serve_program }
-import gunbc.serving.rented_ninfer_source { NinferEngineRelease }
-import extdeps.ninfer.qwen3_8_27b_nvfp4 { NinferModelRow }
-import gunbc.serving.rented_replica { RentedGpuDevice, RentedReplicaIdentity }
-import gunbc.serving.rented_host_access { RentedHostAccessDeclaration }
-import gunbc.serving.serving_enrollment { ServingRouteEndpoint, CeilingFromRouteLaunch }
-import gunbc.serving.rented_enrollment { RentedEnrollment }
 
 type RentedAllocationIdentity sole_constructor {
-  provider: DeclarationRef
-  contract: NonEmptyStr
+  provider: std.decl_ref.DeclarationRef
+  contract: std.types.NonEmptyStr
 }
 
-fn rented_allocation_identity(provider: DeclarationRef, contract: NonEmptyStr) -> RentedAllocationIdentity {
+fn rented_allocation_identity(provider: std.decl_ref.DeclarationRef, contract: std.types.NonEmptyStr) -> RentedAllocationIdentity {
   RentedAllocationIdentity { provider: provider, contract: contract }
 }
 
-fn rented_allocation_wire(id: RentedAllocationIdentity) -> NonEmptyStr {
+fn rented_allocation_wire(id: RentedAllocationIdentity) -> std.types.NonEmptyStr {
   concat(
-    identity_frame(label: "provider-module", value: id.provider.module_path),
+    std.content_hash.identity_frame(label: "provider-module", value: id.provider.module_path),
     concat(
-      identity_frame(label: "provider-decl", value: id.provider.decl_name),
-      identity_frame(label: "contract", value: id.contract as String)),
-  ) as NonEmptyStr
+      std.content_hash.identity_frame(label: "provider-decl", value: id.provider.decl_name),
+      std.content_hash.identity_frame(label: "contract", value: id.contract as String)),
+  ) as std.types.NonEmptyStr
 }
 
 type RentedAllocationOrigin
-  = RentedAllocationImported { imported_by: PrincipalRef, imported_at: EpochMs, found_running: DeclarationRef }
-  | RentedAllocationAcquired { owner: NonEmptyStr, asked_at: EpochMs, asked_rate: MoneyPerHour }
+  = RentedAllocationImported { imported_by: gunbc.principal_projection.PrincipalRef, imported_at: std.types.EpochMs, found_running: std.decl_ref.DeclarationRef }
+  | RentedAllocationAcquired { owner: std.types.NonEmptyStr, asked_at: std.types.EpochMs, asked_rate: std.measure.MoneyPerHour }
 
 type RentedEndCondition
-  = RentedEndsOnOperatorRelease { decided_by: PrincipalRef }
-  | RentedEndsBy { at: EpochMs }
+  = RentedEndsOnOperatorRelease { decided_by: gunbc.principal_projection.PrincipalRef }
+  | RentedEndsBy { at: std.types.EpochMs }
 
 type RentedDesiredEngine
-  = RentedNinferEngine { engine_release: NinferEngineRelease, launch: NinferServeLaunch, listen_port: Port }
+  = RentedNinferEngine { engine_release: gunbc.serving.rented_ninfer_source.NinferEngineRelease, launch: extdeps.ninfer.ninfer_serve.NinferServeLaunch, listen_port: std.types.Port }
 
 type RentedAccessRoute
-  = RentedDirectPublishedPort { published: SocketAddress, card_port: Port }
-  | RentedSshLocalForward { forward_host: HostIdentity, forward: PortForwardSpec }
+  = RentedDirectPublishedPort { published: extdeps.network.endpoint.SocketAddress, card_port: std.types.Port }
+  | RentedSshLocalForward { forward_host: product.host_identity.HostIdentity, forward: extdeps.ssh.openssh_port_forwarding.PortForwardSpec }
 
 type RentedContractStanding
-  = RentedContractRead { offer: SupplierOffer<NonEmptyStr> }
-  | RentedContractUnread { obligation: NonEmptyStr }
+  = RentedContractRead { offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> }
+  | RentedContractUnread { obligation: std.types.NonEmptyStr }
 
 type RentedServingAllocation {
   identity: RentedAllocationIdentity
   origin: RentedAllocationOrigin
   contract: RentedContractStanding
-  card: RentedGpuDevice
+  card: gunbc.serving.rented_replica.RentedGpuDevice
   end: RentedEndCondition
   engine: RentedDesiredEngine
-  artifact: NinferModelRow
-  host: RentedHostAccessDeclaration
+  artifact: extdeps.ninfer.qwen3_8_27b_nvfp4.NinferModelRow
+  host: gunbc.serving.rented_host_access.RentedHostAccessDeclaration
   route: RentedAccessRoute
 }
 
-data rented_route_lands_off_engine_port_obligation: NonEmptyStr = "the allocation's access route lands on a card port the desired engine does not listen on, so a turn sent through it would reach no engine" as NonEmptyStr
+data rented_route_lands_off_engine_port_obligation: std.types.NonEmptyStr = "the allocation's access route lands on a card port the desired engine does not listen on, so a turn sent through it would reach no engine" as std.types.NonEmptyStr
 
-data rented_route_forward_not_local_obligation: NonEmptyStr = "the allocation's ssh forward is not a local forward, so the harness host has no listener to send a turn to" as NonEmptyStr
+data rented_route_forward_not_local_obligation: std.types.NonEmptyStr = "the allocation's ssh forward is not a local forward, so the harness host has no listener to send a turn to" as std.types.NonEmptyStr
 
 type RentedAllocationEndpoint
-  = RentedEndpointDerived { endpoint: ServingRouteEndpoint }
-  | RentedEndpointRefused { allocation: RentedAllocationIdentity, obligation: NonEmptyStr }
+  = RentedEndpointDerived { endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint }
+  | RentedEndpointRefused { allocation: RentedAllocationIdentity, obligation: std.types.NonEmptyStr }
 
-fn rented_engine_listen_port(engine: RentedDesiredEngine) -> Port {
+fn rented_engine_listen_port(engine: RentedDesiredEngine) -> std.types.Port {
   match engine {
     RentedNinferEngine { engine_release: _, launch: _, listen_port: p } => p
   }
 }
 
-fn rented_engine_served_name(engine: RentedDesiredEngine) -> NonEmptyStr {
+fn rented_engine_served_name(engine: RentedDesiredEngine) -> std.types.NonEmptyStr {
   match engine {
     RentedNinferEngine { engine_release: _, launch: l, listen_port: _ } => l.model_id
   }
 }
 
-fn rented_allocation_replica(a: RentedServingAllocation) -> RentedReplicaIdentity {
-  RentedReplicaIdentity { node: a.host.node, device_index: a.card.index, served_name: rented_engine_served_name(engine: a.engine) }
+fn rented_allocation_replica(a: RentedServingAllocation) -> gunbc.serving.rented_replica.RentedReplicaIdentity {
+  gunbc.serving.rented_replica.RentedReplicaIdentity { node: a.host.node, device_index: a.card.index, served_name: rented_engine_served_name(engine: a.engine) }
 }
 
-fn rented_endpoint_at(a: RentedServingAllocation, connect: SocketAddress, card_port: Port) -> RentedAllocationEndpoint {
+fn rented_endpoint_at(a: RentedServingAllocation, connect: extdeps.network.endpoint.SocketAddress, card_port: std.types.Port) -> RentedAllocationEndpoint {
   if card_port != rented_engine_listen_port(engine: a.engine) {
     RentedEndpointRefused { allocation: a.identity, obligation: rented_route_lands_off_engine_port_obligation }
   } else {
-    RentedEndpointDerived { endpoint: ServingRouteEndpoint { replica: rented_allocation_replica(a: a), address: render_uri_host(host: connect.host), port: connect.port } }
+    RentedEndpointDerived { endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint { replica: rented_allocation_replica(a: a), address: extdeps.network.endpoint.render_uri_host(host: connect.host), port: connect.port } }
   }
 }
 
@@ -104,15 +87,15 @@ fn rented_allocation_endpoint(a: RentedServingAllocation) -> RentedAllocationEnd
     RentedDirectPublishedPort { published: p, card_port: c } => rented_endpoint_at(a: a, connect: p, card_port: c)
     RentedSshLocalForward { forward_host: _, forward: f } =>
       match f.direction {
-        LocalForward => rented_endpoint_at(a: a, connect: f.listener, card_port: f.target.port)
+        extdeps.ssh.openssh_port_forwarding.LocalForward => rented_endpoint_at(a: a, connect: f.listener, card_port: f.target.port)
         _ => RentedEndpointRefused { allocation: a.identity, obligation: rented_route_forward_not_local_obligation }
       }
   }
 }
 
 type RentedAllocationEnrollment
-  = RentedAllocationEnrollable { allocation: RentedAllocationIdentity, enrollment: RentedEnrollment }
-  | RentedAllocationNotEnrollable { allocation: RentedAllocationIdentity, obligation: NonEmptyStr }
+  = RentedAllocationEnrollable { allocation: RentedAllocationIdentity, enrollment: gunbc.serving.rented_enrollment.RentedEnrollment }
+  | RentedAllocationNotEnrollable { allocation: RentedAllocationIdentity, obligation: std.types.NonEmptyStr }
 
 fn rented_allocation_enrollment(a: RentedServingAllocation) -> RentedAllocationEnrollment {
   match rented_allocation_endpoint(a: a) {
@@ -122,11 +105,11 @@ fn rented_allocation_enrollment(a: RentedServingAllocation) -> RentedAllocationE
         RentedNinferEngine { engine_release: _, launch: l, listen_port: _ } =>
           RentedAllocationEnrollable {
             allocation: a.identity,
-            enrollment: RentedEnrollment {
+            enrollment: gunbc.serving.rented_enrollment.RentedEnrollment {
               endpoint: e,
-              ceiling: CeilingFromRouteLaunch { count: l.max_concurrency, basis: "ninfer-serve --max-concurrency of the allocation's desired engine launch" as NonEmptyStr },
+              ceiling: gunbc.serving.serving_enrollment.CeilingFromRouteLaunch { count: l.max_concurrency, basis: "ninfer-serve --max-concurrency of the allocation's desired engine launch" as std.types.NonEmptyStr },
               access: a.host,
-              engine_pattern: ninfer_serve_program,
+              engine_pattern: extdeps.ninfer.ninfer_serve.ninfer_serve_program,
             },
           }
       }

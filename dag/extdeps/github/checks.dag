@@ -1,35 +1,19 @@
 module extdeps.github.checks
-import std.types { Bearer }
 
-import extdeps.ietf.http_semantics { GET, PATCH, POST }
-import extdeps.github.github { default_api_base, default_per_page }
-import std.types { CommitSha, NonEmptyStr, Timestamp, Bool }
-import extdeps.github.errors { GitHubErrorShape }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.github.checks_contracts {
-  check_status_wire_contract,
-  check_conclusion_wire_contract,
-}
-import std.optional { Absent, Present }
-import std.resources { Network }
-import extdeps.ietf.http_semantics { GET, PATCH, POST }
-import extdeps.transports.rest { RestResult }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/checks/runs"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.checks",
       decl_name: "github.Checks",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -62,12 +46,12 @@ data structural_coverage_gap_check_codec_hand_rolled: List<String> = [
 ]
 
 fn parse_check_status(raw: String) -> CheckStatus? {
-  if raw == "queued" { Present { value: Queued } }
-  else { if raw == "in_progress" { Present { value: InProgress } }
-  else { if raw == "completed" { Present { value: Completed } }
-  else { if raw == "waiting" { Present { value: Waiting } }
-  else { if raw == "pending" { Present { value: Pending } }
-  else { if raw == "requested" { Present { value: Requested } }
+  if raw == "queued" { std.optional.Present { value: Queued } }
+  else { if raw == "in_progress" { std.optional.Present { value: InProgress } }
+  else { if raw == "completed" { std.optional.Present { value: Completed } }
+  else { if raw == "waiting" { std.optional.Present { value: Waiting } }
+  else { if raw == "pending" { std.optional.Present { value: Pending } }
+  else { if raw == "requested" { std.optional.Present { value: Requested } }
   else { none } } } } } }
 }
 
@@ -83,14 +67,14 @@ fn check_status_wire_label(s: CheckStatus) -> String {
 }
 
 fn parse_check_conclusion(raw: String) -> CheckConclusion? {
-  if raw == "action_required" { Present { value: ActionRequired } }
-  else { if raw == "cancelled" { Present { value: Cancelled } }
-  else { if raw == "failure" { Present { value: Failure } }
-  else { if raw == "neutral" { Present { value: Neutral } }
-  else { if raw == "skipped" { Present { value: Skipped } }
-  else { if raw == "stale" { Present { value: Stale } }
-  else { if raw == "success" { Present { value: Success } }
-  else { if raw == "timed_out" { Present { value: TimedOut } }
+  if raw == "action_required" { std.optional.Present { value: ActionRequired } }
+  else { if raw == "cancelled" { std.optional.Present { value: Cancelled } }
+  else { if raw == "failure" { std.optional.Present { value: Failure } }
+  else { if raw == "neutral" { std.optional.Present { value: Neutral } }
+  else { if raw == "skipped" { std.optional.Present { value: Skipped } }
+  else { if raw == "stale" { std.optional.Present { value: Stale } }
+  else { if raw == "success" { std.optional.Present { value: Success } }
+  else { if raw == "timed_out" { std.optional.Present { value: TimedOut } }
   else { none } } } } } } } }
 }
 
@@ -109,8 +93,8 @@ fn check_conclusion_wire_label(c: CheckConclusion) -> String {
 
 fn check_conclusion_wire_optional(c: CheckConclusion?) -> String? {
   match c {
-    Present { value: v } => Present { value: check_conclusion_wire_label(c: v) }
-    Absent => none
+    std.optional.Present { value: v } => std.optional.Present { value: check_conclusion_wire_label(c: v) }
+    std.optional.Absent => none
   }
 }
 
@@ -136,13 +120,13 @@ type CheckOutput {
 type CheckRun {
   id: Int
   name: String
-  head_sha: CommitSha
+  head_sha: std.types.CommitSha
   status: CheckStatus
   conclusion: CheckConclusion?
-  started_at: Timestamp?
-  completed_at: Timestamp?
+  started_at: std.types.Timestamp?
+  completed_at: std.types.Timestamp?
   output: CheckOutput
-  html_url: NonEmptyStr
+  html_url: std.types.NonEmptyStr
 }
 
 type CheckRunList {
@@ -152,45 +136,45 @@ type CheckRunList {
 
 service github.Checks {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation ListForRef {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
       ref: String
-      per_page: Int = default_per_page
+      per_page: Int = extdeps.github.github.default_per_page
     }
     output {
       result: CheckRunList
     }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/repos/\{owner\}/\{repo\}/commits/\{ref\}/check-runs",
       query: { per_page: per_page }
     }
     response {
       200 => CheckRunList
-      401 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation CreateRun {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
       name: String
-      head_sha: CommitSha
+      head_sha: std.types.CommitSha
       status: CheckStatus
       details_url: String
       external_id: String
@@ -199,7 +183,7 @@ service github.Checks {
       result: CheckRun
     }
     transport rest {
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       path: "/repos/\{owner\}/\{repo\}/check-runs",
       body: {
         name: name,
@@ -211,16 +195,16 @@ service github.Checks {
     }
     response {
       201 => CheckRun
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation UpdateRun {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -236,7 +220,7 @@ service github.Checks {
       result: CheckRun
     }
     transport rest {
-      method: PATCH,
+      method: extdeps.ietf.http_semantics.PATCH,
       path: "/repos/\{owner\}/\{repo\}/check-runs/\{check_run_id\}",
       body: {
         status: check_status_wire_label(s: status),
@@ -247,11 +231,11 @@ service github.Checks {
     }
     response {
       200 => CheckRun
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 }

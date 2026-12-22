@@ -1,103 +1,72 @@
 module v2.std.arrow_signature
 
-import std.types { List, Map }
-import std.algebra { Cons, Empty, list_snoc_item, empty_map, list_at_optional, map_insert, map_lookup, collection_count_shape }
-import v2.std.anonymous_binder { anonymous_binder_mint_parameter_list }
-import std.optional { Absent, Present }
-import v2.std.list_introduction { list_introduction_head_path, lower_list_introduction }
-import v2.std.qualified_name { declaration_reference_path_optional }
-import v2.std.integer { Int }
-import v2.std.node { positional_child_target_nodes,
-  Arrow,
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  OrderAbsent,
-  OrderLabels,
-  OrderUnreadable,
-  Positional,
-  Symbol,
-  TypeNode,
-  arrow_signature_edges_conform,
-  arrow_signature_order_label,
-  arrow_signature_order_read,
-  edge_label_of,
-  node_with_occurrence_id,
-  ArrowSignatureOrderEdge,
-  core_edge_label,
-  StructuralLabel,
-  NotADeclaration
-}
-import v2.std.node_query { binder_edge, pattern_wildcard_name }
 
-fn signature_order_edge(order: List<Symbol>, source: Node) -> Edge {
-  Edge {
-    label: core_edge_label(marker: ArrowSignatureOrderEdge),
-    target: lower_list_introduction(
-      elements: fold(order, init: Empty, f: fn(acc, sym) {
-        list_snoc_item(xs: acc, item: node_with_occurrence_id(
-          kind: TypeNode { connective: Atom { identity: sym } },
+fn signature_order_edge(order: std.types.List<v2.std.node.Symbol>, source: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.core_edge_label(marker: v2.std.node.ArrowSignatureOrderEdge),
+    target: v2.std.list_introduction.lower_list_introduction(
+      elements: fold(order, init: std.algebra.Empty, f: fn(acc, sym) {
+        std.algebra.list_snoc_item(xs: acc, item: v2.std.node.node_with_occurrence_id(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
           children: [],
           occurrence_id: source.occurrence_id
         ))
       }),
       source: source
     ),
-    declaration: NotADeclaration
+    declaration: v2.std.node.NotADeclaration
   }
 }
 
 type DeclaredSignatureEdges {
-  domain: Edge
-  order: Edge
+  domain: v2.std.node.Edge
+  order: v2.std.node.Edge
 }
 
-fn declared_signature(params: List<Edge>, source: Node) -> DeclaredSignatureEdges {
-  let minted = anonymous_binder_mint_parameter_list(edges: params)
+fn declared_signature(params: std.types.List<v2.std.node.Edge>, source: v2.std.node.Node) -> DeclaredSignatureEdges {
+  let minted = v2.std.anonymous_binder.anonymous_binder_mint_parameter_list(edges: params)
   DeclaredSignatureEdges {
-    domain: Edge {
-      label: Positional,
-      target: node_with_occurrence_id(kind: TypeNode { connective: Conj }, children: minted.edges, occurrence_id: source.occurrence_id),
-      declaration: NotADeclaration
+    domain: v2.std.node.Edge {
+      label: v2.std.node.Positional,
+      target: v2.std.node.node_with_occurrence_id(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: minted.edges, occurrence_id: source.occurrence_id),
+      declaration: v2.std.node.NotADeclaration
     },
     order: signature_order_edge(order: minted.order, source: source)
   }
 }
 
-fn anonymous_signature_arrow(domain_types: List<Node>, codomain: Node, source: Node) -> Node {
+fn anonymous_signature_arrow(domain_types: std.types.List<v2.std.node.Node>, codomain: v2.std.node.Node, source: v2.std.node.Node) -> v2.std.node.Node {
   declared_signature_arrow(
-    params: fold(domain_types, init: Empty, f: fn(acc, t) {
-      list_snoc_item(xs: acc, item: binder_edge(name: pattern_wildcard_name(), type_node: t))
+    params: fold(domain_types, init: std.algebra.Empty, f: fn(acc, t) {
+      std.algebra.list_snoc_item(xs: acc, item: v2.std.node_query.binder_edge(name: v2.std.node_query.pattern_wildcard_name(), type_node: t))
     }),
     codomain: codomain,
     source: source
   )
 }
 
-fn declared_signature_arrow(params: List<Edge>, codomain: Node, source: Node) -> Node {
+fn declared_signature_arrow(params: std.types.List<v2.std.node.Edge>, codomain: v2.std.node.Node, source: v2.std.node.Node) -> v2.std.node.Node {
   let signature = declared_signature(params: params, source: source)
-  node_with_occurrence_id(
-    kind: TypeNode { connective: Arrow },
-    children: [signature.domain, Edge { label: Positional, target: codomain, declaration: NotADeclaration }, signature.order],
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
+    children: [signature.domain, v2.std.node.Edge { label: v2.std.node.Positional, target: codomain, declaration: v2.std.node.NotADeclaration }, signature.order],
     occurrence_id: source.occurrence_id
   )
 }
 
 type ArrowParameterOrder
-  = ArrowParameterOrderDeclared { labels: List<Symbol> }
+  = ArrowParameterOrderDeclared { labels: std.types.List<v2.std.node.Symbol> }
   | ArrowParameterOrderAbsent
   | ArrowParameterOrderMalformed
 
-fn arrow_declared_parameter_order(arrow: Node) -> ArrowParameterOrder {
-  if !arrow_signature_edges_conform(children: arrow.children) {
+fn arrow_declared_parameter_order(arrow: v2.std.node.Node) -> ArrowParameterOrder {
+  if !v2.std.node.arrow_signature_edges_conform(children: arrow.children) {
     ArrowParameterOrderMalformed
   } else {
-    match arrow_signature_order_read(children: arrow.children) {
-      OrderAbsent => ArrowParameterOrderAbsent
-      OrderUnreadable => ArrowParameterOrderMalformed
-      OrderLabels { labels: labels } =>
+    match v2.std.node.arrow_signature_order_read(children: arrow.children) {
+      v2.std.node.OrderAbsent => ArrowParameterOrderAbsent
+      v2.std.node.OrderUnreadable => ArrowParameterOrderMalformed
+      v2.std.node.OrderLabels { labels: labels } =>
         if arrow_signature_order_head_is_list_introduction(arrow: arrow) {
           ArrowParameterOrderDeclared { labels: labels }
         } else {
@@ -107,16 +76,16 @@ fn arrow_declared_parameter_order(arrow: Node) -> ArrowParameterOrder {
   }
 }
 
-fn arrow_signature_order_head_is_list_introduction(arrow: Node) -> Bool {
+fn arrow_signature_order_head_is_list_introduction(arrow: v2.std.node.Node) -> Bool {
   fold(arrow.children, init: false, f: fn(acc, e) {
-    if (edge_label_of(e: e) == arrow_signature_order_label) {
-      match list_at_optional(xs: positional_child_target_nodes(node: e.target), index: 0) {
-        Present { value: head } =>
-          match declaration_reference_path_optional(node: head) {
-            Present { value: path } => path == list_introduction_head_path()
-            Absent => false
+    if (v2.std.node.edge_label_of(e: e) == v2.std.node.arrow_signature_order_label) {
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: e.target), index: 0) {
+        std.optional.Present { value: head } =>
+          match v2.std.qualified_name.declaration_reference_path_optional(node: head) {
+            std.optional.Present { value: path } => path == v2.std.list_introduction.list_introduction_head_path()
+            std.optional.Absent => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
     } else {
       acc
@@ -125,20 +94,20 @@ fn arrow_signature_order_head_is_list_introduction(arrow: Node) -> Bool {
 }
 
 type ApplicationSlot {
-  label: Symbol
+  label: v2.std.node.Symbol
   actual_index: Int
 }
 
 type ApplicationBindingPlan
-  = ApplicationBound { slots: List<ApplicationSlot> }
-  | ApplicationBindingRefused { reason: Symbol, at: Int }
+  = ApplicationBound { slots: std.types.List<ApplicationSlot> }
+  | ApplicationBindingRefused { reason: v2.std.node.Symbol, at: Int }
 
 type ApplicationBindingRefusal {
-  reason: Symbol
+  reason: v2.std.node.Symbol
   at: Int
 }
 
-fn application_binding_plan(arrow: Node, actuals: List<Edge>) -> ApplicationBindingPlan {
+fn application_binding_plan(arrow: v2.std.node.Node, actuals: std.types.List<v2.std.node.Edge>) -> ApplicationBindingPlan {
   match arrow_declared_parameter_order(arrow: arrow) {
     ArrowParameterOrderAbsent => ApplicationBindingRefused { reason: ^application_parameter_order_absent, at: 0 }
     ArrowParameterOrderMalformed => ApplicationBindingRefused { reason: ^application_parameter_order_malformed, at: 0 }
@@ -148,78 +117,78 @@ fn application_binding_plan(arrow: Node, actuals: List<Edge>) -> ApplicationBind
 
 type DeclaredParameterIndex {
   count: Int
-  position_of: Map<Symbol, Int>
-  label_at: Map<Int, Symbol>
+  position_of: std.types.Map<v2.std.node.Symbol, Int>
+  label_at: std.types.Map<Int, v2.std.node.Symbol>
 }
 
 type ApplicationBindingWalk {
   index: Int
   positional_next: Int
-  filled: Map<Symbol, Int>
-  refused: List<ApplicationBindingRefusal>
+  filled: std.types.Map<v2.std.node.Symbol, Int>
+  refused: std.types.List<ApplicationBindingRefusal>
 }
 
-fn declared_parameter_index(labels: List<Symbol>) -> DeclaredParameterIndex {
-  fold(labels, init: DeclaredParameterIndex { count: 0, position_of: empty_map(), label_at: empty_map() }, f: fn(acc, l) {
+fn declared_parameter_index(labels: std.types.List<v2.std.node.Symbol>) -> DeclaredParameterIndex {
+  fold(labels, init: DeclaredParameterIndex { count: 0, position_of: std.algebra.empty_map(), label_at: std.algebra.empty_map() }, f: fn(acc, l) {
     DeclaredParameterIndex {
       count: acc.count + 1,
-      position_of: map_insert(m: acc.position_of, key: l, value: acc.count),
-      label_at: map_insert(m: acc.label_at, key: acc.count, value: l)
+      position_of: std.algebra.map_insert(m: acc.position_of, key: l, value: acc.count),
+      label_at: std.algebra.map_insert(m: acc.label_at, key: acc.count, value: l)
     }
   })
 }
 
-fn application_binding_plan_over(labels: List<Symbol>, actuals: List<Edge>) -> ApplicationBindingPlan {
+fn application_binding_plan_over(labels: std.types.List<v2.std.node.Symbol>, actuals: std.types.List<v2.std.node.Edge>) -> ApplicationBindingPlan {
   let declared = declared_parameter_index(labels: labels)
-  let walk = fold(actuals, init: ApplicationBindingWalk { index: 0, positional_next: 0, filled: empty_map(), refused: [] }, f: fn(acc, e) {
+  let walk = fold(actuals, init: ApplicationBindingWalk { index: 0, positional_next: 0, filled: std.algebra.empty_map(), refused: [] }, f: fn(acc, e) {
     if count(acc.refused) > 0 {
       acc
     } else {
       match e.label {
-        StructuralLabel { label: _ } => application_walk_refuse(acc: acc, reason: ^application_argument_label_unknown)
-        Positional =>
-          match map_lookup(m: declared.label_at, key: acc.positional_next) {
-            Absent => application_walk_refuse(acc: acc, reason: ^application_positional_surplus)
-            Present { value: label } => application_walk_fill(acc: acc, label: label, positional: true)
+        v2.std.node.StructuralLabel { label: _ } => application_walk_refuse(acc: acc, reason: ^application_argument_label_unknown)
+        v2.std.node.Positional =>
+          match std.algebra.map_lookup(m: declared.label_at, key: acc.positional_next) {
+            std.optional.Absent => application_walk_refuse(acc: acc, reason: ^application_positional_surplus)
+            std.optional.Present { value: label } => application_walk_fill(acc: acc, label: label, positional: true)
           }
-        Authored { name: label } =>
-          match map_lookup(m: declared.position_of, key: label) {
-            Absent => application_walk_refuse(acc: acc, reason: ^application_argument_label_unknown)
-            Present { value: _ } => application_walk_fill(acc: acc, label: label, positional: false)
+        v2.std.node.Authored { name: label } =>
+          match std.algebra.map_lookup(m: declared.position_of, key: label) {
+            std.optional.Absent => application_walk_refuse(acc: acc, reason: ^application_argument_label_unknown)
+            std.optional.Present { value: _ } => application_walk_fill(acc: acc, label: label, positional: false)
           }
       }
     }
   })
-  match list_at_optional(xs: walk.refused, index: 0) {
-    Present { value: r } => ApplicationBindingRefused { reason: r.reason, at: r.at }
-    Absent =>
+  match std.algebra.list_at_optional(xs: walk.refused, index: 0) {
+    std.optional.Present { value: r } => ApplicationBindingRefused { reason: r.reason, at: r.at }
+    std.optional.Absent =>
       fold(labels, init: ApplicationBound { slots: [] }, f: fn(acc, label) {
         match acc {
           ApplicationBindingRefused { reason: _, at: _ } => acc
           ApplicationBound { slots: slots } =>
-            match map_lookup(m: walk.filled, key: label) {
-              Present { value: i } => ApplicationBound { slots: list_snoc_item(xs: slots, item: ApplicationSlot { label: label, actual_index: i }) }
-              Absent => ApplicationBindingRefused { reason: ^application_positional_deficit, at: walk.index }
+            match std.algebra.map_lookup(m: walk.filled, key: label) {
+              std.optional.Present { value: i } => ApplicationBound { slots: std.algebra.list_snoc_item(xs: slots, item: ApplicationSlot { label: label, actual_index: i }) }
+              std.optional.Absent => ApplicationBindingRefused { reason: ^application_positional_deficit, at: walk.index }
             }
         }
       })
   }
 }
 
-fn application_walk_fill(acc: ApplicationBindingWalk, label: Symbol, positional: Bool) -> ApplicationBindingWalk {
-  match map_lookup(m: acc.filled, key: label) {
-    Present { value: _ } => application_walk_refuse(acc: acc, reason: ^application_argument_slot_bound_twice)
-    Absent =>
+fn application_walk_fill(acc: ApplicationBindingWalk, label: v2.std.node.Symbol, positional: Bool) -> ApplicationBindingWalk {
+  match std.algebra.map_lookup(m: acc.filled, key: label) {
+    std.optional.Present { value: _ } => application_walk_refuse(acc: acc, reason: ^application_argument_slot_bound_twice)
+    std.optional.Absent =>
       ApplicationBindingWalk {
         index: acc.index + 1,
         positional_next: if positional { acc.positional_next + 1 } else { acc.positional_next },
-        filled: map_insert(m: acc.filled, key: label, value: acc.index),
+        filled: std.algebra.map_insert(m: acc.filled, key: label, value: acc.index),
         refused: []
       }
   }
 }
 
-fn application_walk_refuse(acc: ApplicationBindingWalk, reason: Symbol) -> ApplicationBindingWalk {
+fn application_walk_refuse(acc: ApplicationBindingWalk, reason: v2.std.node.Symbol) -> ApplicationBindingWalk {
   ApplicationBindingWalk {
     index: acc.index + 1,
     positional_next: acc.positional_next,
@@ -228,9 +197,9 @@ fn application_walk_refuse(acc: ApplicationBindingWalk, reason: Symbol) -> Appli
   }
 }
 
-fn application_actual_edges(site: Node) -> List<Edge> {
+fn application_actual_edges(site: v2.std.node.Node) -> std.types.List<v2.std.node.Edge> {
   match site.children {
-    Empty => []
-    Cons { head: _, tail: rest } => rest
+    std.algebra.Empty => []
+    std.algebra.Cons { head: _, tail: rest } => rest
   }
 }

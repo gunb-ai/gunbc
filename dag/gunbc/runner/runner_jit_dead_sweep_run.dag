@@ -1,42 +1,5 @@
 module gunbc.runner.runner_jit_dead_sweep_run
 
-import std.types { Bool, Int, NonEmptyStr, String, List, Secret }
-import std.optional { Absent, Present }
-import std.decl_ref { decl_ref }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.resources { Network }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import product.host_identity { HostIdentity }
-import gunbc.actions_run_binding { actions_variable_trimmed }
-import gunbc.auth.github_apps { GitHubAppControlPlaneState, gunbai_ci_declared, gunbai_ci_declared_installation_id }
-import gunbc.auth.github_app_control_plane_observe { observe_github_app_control_plane }
-import gunbc.auth.github_credential { GitHubCredentialAuthority }
-import gunbc.fleet.app_control_plane_inspection { gunbai_ci_registration_goal }
-import gunbc.fleet.fleet_runner_connectivity {
-  github_organization_ref, RunnerSlotIdentity, fleet_committed_slot_identities,
-}
-import gunbc.fleet.organization_runner_roster_read { organization_runner_roster_report_via_rest }
-import extdeps.github.pagination { github_max_page_size }
-import extdeps.github.effect { GitHubOrganizationRef }
-import extdeps.github.actions_jit_runner { JitRunnerName }
-import gunbc.github_effect_perform {
-  ControllerTokenMinted, ControllerTokenNotMinted, mint_controller_installation_token,
-  ControllerInstallationToken,
-  ControllerKeyStaged, ControllerKeyNotStaged, stage_controller_app_key, remove_staged_controller_key,
-}
-import gunbc.runner.runner_lost_boot_sweep_plan { sweep_authority }
-import gunbc.runner.runner_jit_deregistration {
-  JitDeregistration, JitDeregistrationSubject, JitRunnerDeregistered, JitDeregistrationRefused,
-  RecoveredReservedRegistration, RecoveredReservedServiceRegistration,
-  ensure_jit_runner_deregistered, SlotSweptDeadRegistration, jit_dead_sweep_recovered_subject,
-}
-import gunbc.runner.runner_jit_dead_sweep {
-  JitCurrentIncarnation, JitDeadRow, JitDeadSweep, JitDeadSweepSelected,
-  JitDeadSweepRefused, JitDeadSweepRefusal, jit_dead_registration_sweep,
-  jit_retired_prefix_of,
-  jit_dead_sweep_parse_dispatch_input, JitDispatchInputParse, Parsed, Malformed,
-  jit_dead_sweep_report_lines, jit_dead_sweep_refusal_text,
-}
 
 data jit_dead_sweep_wif_access_token_env_name: String = "WIF_ACCESS_TOKEN"
 data jit_dead_sweep_key_file_name: String = "gunbai-ci-jit-sweep.pem"
@@ -54,70 +17,70 @@ type JitDeadSweepApplyStanding
 data jit_dead_sweep_apply_standing: JitDeadSweepApplyStanding =
   JitDeadSweepApplyGated { reason: "the JIT dead-registration sweep's wet deletion is gated on the operator's explicit go; its first real use is srv4's rename window (fleet_machine_authority P9), scheduled by the program owner -- until then the deleting mode refuses and only the dry run runs" }
 
-fn jit_dead_sweep_slots_for_host(host: HostIdentity) -> List<RunnerSlotIdentity> {
-  let population = fleet_committed_slot_identities()
+fn jit_dead_sweep_slots_for_host(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
+  let population = gunbc.fleet.fleet_runner_connectivity.fleet_committed_slot_identities()
   filter(population.members, s => s.host == host)
 }
 
-fn jit_dead_sweep_no_current_observed() -> List<JitCurrentIncarnation> {
+fn jit_dead_sweep_no_current_observed() -> std.types.List<gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation> {
   []
 }
 
-fn jit_dead_sweep_all_deregistered(outcomes: List<JitDeregistration>) -> Bool {
+fn jit_dead_sweep_all_deregistered(outcomes: std.types.List<gunbc.runner.runner_jit_deregistration.JitDeregistration>) -> Bool {
   fold(outcomes, init: true, f: (acc, o) => acc && jit_dead_sweep_deregistered(outcome: o))
 }
 
-fn jit_dead_sweep_deregistered(outcome: JitDeregistration) -> Bool {
+fn jit_dead_sweep_deregistered(outcome: gunbc.runner.runner_jit_deregistration.JitDeregistration) -> Bool {
   match outcome {
-    JitRunnerDeregistered { receipt: _ } => true
-    JitDeregistrationRefused { subject: _, exit: _, refusal: _ } => false
+    gunbc.runner.runner_jit_deregistration.JitRunnerDeregistered { receipt: _ } => true
+    gunbc.runner.runner_jit_deregistration.JitDeregistrationRefused { subject: _, exit: _, refusal: _ } => false
   }
 }
 
 fn jit_dead_sweep_subjects(
-  organization: GitHubOrganizationRef,
-  selected: List<JitDeadRow>,
-  authority: GitHubCredentialAuthority,
-) -> List<JitDeregistrationSubject>? {
-  fold(selected, init: Present { value: [] } as List<JitDeregistrationSubject>?, f: (acc, row) =>
+  organization: extdeps.github.effect.GitHubOrganizationRef,
+  selected: std.types.List<gunbc.runner.runner_jit_dead_sweep.JitDeadRow>,
+  authority: gunbc.auth.github_credential.GitHubCredentialAuthority,
+) -> std.types.List<gunbc.runner.runner_jit_deregistration.JitDeregistrationSubject>? {
+  fold(selected, init: std.optional.Present { value: [] } as std.types.List<gunbc.runner.runner_jit_deregistration.JitDeregistrationSubject>?, f: (acc, row) =>
     match acc {
-      Absent => none
-      Present { value: subjects } =>
-        match jit_dead_sweep_recovered_subject(organization: organization, name: JitRunnerName { value: row.name }, authority: authority) {
-          Absent => none
-          Present { value: recovered } =>
-            Present { value: concat(subjects, [RecoveredReservedServiceRegistration { recovered: recovered }]) }
+      std.optional.Absent => none
+      std.optional.Present { value: subjects } =>
+        match gunbc.runner.runner_jit_deregistration.jit_dead_sweep_recovered_subject(organization: organization, name: (extdeps.github.actions_jit_runner.JitRunnerName { value: row.name }), authority: authority) {
+          std.optional.Absent => none
+          std.optional.Present { value: recovered } =>
+            std.optional.Present { value: concat(subjects, [gunbc.runner.runner_jit_deregistration.RecoveredReservedServiceRegistration { recovered: recovered }]) }
         }
     }
   )
 }
 
 fn jit_dead_sweep_deregister(
-  subjects: List<JitDeregistrationSubject>,
-  host: HostIdentity,
-  token: ControllerInstallationToken,
-  control_plane: GitHubAppControlPlaneState,
-) -> List<JitDeregistration> uses net: Network admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_apply"),
+  subjects: std.types.List<gunbc.runner.runner_jit_deregistration.JitDeregistrationSubject>,
+  host: product.host_identity.HostIdentity,
+  token: gunbc.github_effect_perform.ControllerInstallationToken,
+  control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState,
+) -> std.types.List<gunbc.runner.runner_jit_deregistration.JitDeregistration> uses net: Network admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_apply"),
 ] {
-  map(subjects, subject => ensure_jit_runner_deregistered(
+  map(subjects, subject => gunbc.runner.runner_jit_deregistration.ensure_jit_runner_deregistered(
     token: token,
-    authority: sweep_authority(),
+    authority: gunbc.runner.runner_lost_boot_sweep_plan.sweep_authority(),
     control_plane: control_plane,
     subject: subject,
-    exit: SlotSweptDeadRegistration { host: host, reason: "retired by the JIT dead-registration sweep" as NonEmptyStr },
+    exit: gunbc.runner.runner_jit_deregistration.SlotSweptDeadRegistration { host: host, reason: "retired by the JIT dead-registration sweep" as std.types.NonEmptyStr },
   ))
 }
 
 fn jit_dead_sweep_plan(
-  host: HostIdentity,
-  current: List<JitCurrentIncarnation>,
-  retired_prefixes: List<NonEmptyStr>,
-  token: ControllerInstallationToken,
-) -> JitDeadSweep {
-  let organization = github_organization_ref()
-  let evidence = organization_runner_roster_report_via_rest(org: organization.login, page_size: github_max_page_size, token: token.token).evidence
-  jit_dead_registration_sweep(
+  host: product.host_identity.HostIdentity,
+  current: std.types.List<gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation>,
+  retired_prefixes: std.types.List<std.types.NonEmptyStr>,
+  token: gunbc.github_effect_perform.ControllerInstallationToken,
+) -> gunbc.runner.runner_jit_dead_sweep.JitDeadSweep {
+  let organization = gunbc.fleet.fleet_runner_connectivity.github_organization_ref()
+  let evidence = gunbc.fleet.organization_runner_roster_read.organization_runner_roster_report_via_rest(org: organization.login, page_size: extdeps.github.pagination.github_max_page_size, token: token.token).evidence
+  gunbc.runner.runner_jit_dead_sweep.jit_dead_registration_sweep(
     host: host,
     slots: jit_dead_sweep_slots_for_host(host: host),
     current: current,
@@ -127,57 +90,57 @@ fn jit_dead_sweep_plan(
 }
 
 fn jit_dead_sweep_dry_run_write(
-  host: HostIdentity,
-  current: List<JitCurrentIncarnation>,
-  retired_prefixes: List<NonEmptyStr>,
-  token: ControllerInstallationToken,
-) -> ProcessExit uses net: Network admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_dry_run_under_staged_key"),
+  host: product.host_identity.HostIdentity,
+  current: std.types.List<gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation>,
+  retired_prefixes: std.types.List<std.types.NonEmptyStr>,
+  token: gunbc.github_effect_perform.ControllerInstallationToken,
+) -> std.process.ProcessExit uses net: Network admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_dry_run_under_staged_key"),
 ] {
   let sweep = jit_dead_sweep_plan(host: host, current: current, retired_prefixes: retired_prefixes, token: token)
-  let content = join(jit_dead_sweep_report_lines(host: host, sweep: sweep), "")
-  let wrote = Filesystem.Write(path: jit_dead_sweep_dry_run_receipt_path, content: content)
+  let content = join(gunbc.runner.runner_jit_dead_sweep.jit_dead_sweep_report_lines(host: host, sweep: sweep), "")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: jit_dead_sweep_dry_run_receipt_path, content: content)
   match sweep {
-    JitDeadSweepRefused { refusal: _ } =>
-      if wrote.success { exit_failure(reason: jit_dead_sweep_refusal_of(sweep: sweep)) } else { exit_failure(reason: concat("jit-dead-sweep dry run: receipt write refused: ", wrote.error)) }
-    JitDeadSweepSelected { host: _, selected: _, preserved: _, counts: _ } =>
-      if wrote.success { ExitSuccess } else { exit_failure(reason: concat("jit-dead-sweep dry run: receipt write refused: ", wrote.error)) }
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepRefused { refusal: _ } =>
+      if wrote.success { std.process.exit_failure(reason: jit_dead_sweep_refusal_of(sweep: sweep)) } else { std.process.exit_failure(reason: concat("jit-dead-sweep dry run: receipt write refused: ", wrote.error)) }
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepSelected { host: _, selected: _, preserved: _, counts: _ } =>
+      if wrote.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("jit-dead-sweep dry run: receipt write refused: ", wrote.error)) }
   }
 }
 
-fn jit_dead_sweep_refusal_of(sweep: JitDeadSweep) -> String {
+fn jit_dead_sweep_refusal_of(sweep: gunbc.runner.runner_jit_dead_sweep.JitDeadSweep) -> String {
   match sweep {
-    JitDeadSweepRefused { refusal: refusal } => jit_dead_sweep_refusal_text(refusal: refusal)
-    JitDeadSweepSelected { host: _, selected: _, preserved: _, counts: _ } => "not refused"
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepRefused { refusal: refusal } => gunbc.runner.runner_jit_dead_sweep.jit_dead_sweep_refusal_text(refusal: refusal)
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepSelected { host: _, selected: _, preserved: _, counts: _ } => "not refused"
   }
 }
 
 fn jit_dead_sweep_apply(
-  host: HostIdentity,
-  current: List<JitCurrentIncarnation>,
-  retired_prefixes: List<NonEmptyStr>,
-  token: ControllerInstallationToken,
-  control_plane: GitHubAppControlPlaneState,
-) -> ProcessExit uses net: Network admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_wet_under_staged_key"),
+  host: product.host_identity.HostIdentity,
+  current: std.types.List<gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation>,
+  retired_prefixes: std.types.List<std.types.NonEmptyStr>,
+  token: gunbc.github_effect_perform.ControllerInstallationToken,
+  control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState,
+) -> std.process.ProcessExit uses net: Network admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_wet_under_staged_key"),
 ] {
-  let organization = github_organization_ref()
+  let organization = gunbc.fleet.fleet_runner_connectivity.github_organization_ref()
   let sweep = jit_dead_sweep_plan(host: host, current: current, retired_prefixes: retired_prefixes, token: token)
   match sweep {
-    JitDeadSweepRefused { refusal: refusal } => exit_failure(reason: jit_dead_sweep_refusal_text(refusal: refusal))
-    JitDeadSweepSelected { host: _, selected: selected, preserved: _, counts: _ } =>
-      match jit_dead_sweep_subjects(organization: organization, selected: selected, authority: sweep_authority()) {
-        none => exit_failure(reason: "jit-dead-sweep: the controller installation credential could not be held for every selected registration; nothing deleted")
-        Present { value: subjects } => {
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepRefused { refusal: refusal } => std.process.exit_failure(reason: gunbc.runner.runner_jit_dead_sweep.jit_dead_sweep_refusal_text(refusal: refusal))
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepSelected { host: _, selected: selected, preserved: _, counts: _ } =>
+      match jit_dead_sweep_subjects(organization: organization, selected: selected, authority: gunbc.runner.runner_lost_boot_sweep_plan.sweep_authority()) {
+        none => std.process.exit_failure(reason: "jit-dead-sweep: the controller installation credential could not be held for every selected registration; nothing deleted")
+        std.optional.Present { value: subjects } => {
           let outcomes = jit_dead_sweep_deregister(subjects: subjects, host: host, token: token, control_plane: control_plane)
-          let content = join(jit_dead_sweep_report_lines(host: host, sweep: sweep), "")
-          let wrote = Filesystem.Write(path: jit_dead_sweep_wet_receipt_path, content: content)
+          let content = join(gunbc.runner.runner_jit_dead_sweep.jit_dead_sweep_report_lines(host: host, sweep: sweep), "")
+          let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: jit_dead_sweep_wet_receipt_path, content: content)
           if !wrote.success {
-            exit_failure(reason: concat("jit-dead-sweep: receipt write refused: ", wrote.error))
+            std.process.exit_failure(reason: concat("jit-dead-sweep: receipt write refused: ", wrote.error))
           } else if jit_dead_sweep_all_deregistered(outcomes: outcomes) {
-            ExitSuccess
+            std.process.ExitSuccess
           } else {
-            exit_failure(reason: "jit-dead-sweep: at least one selected registration was not deregistered; see the receipt")
+            std.process.exit_failure(reason: "jit-dead-sweep: at least one selected registration was not deregistered; see the receipt")
           }
         }
       }
@@ -185,121 +148,121 @@ fn jit_dead_sweep_apply(
 }
 
 fn jit_dead_sweep_dry_run_under_staged_key(
-  host: HostIdentity,
-  current: List<JitCurrentIncarnation>,
-  retired_prefixes: List<NonEmptyStr>,
+  host: product.host_identity.HostIdentity,
+  current: std.types.List<gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation>,
+  retired_prefixes: std.types.List<std.types.NonEmptyStr>,
   wif: Secret,
-  key_path: NonEmptyStr,
-) -> ProcessExit uses net: Network admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_dry_run_wet"),
+  key_path: std.types.NonEmptyStr,
+) -> std.process.ProcessExit uses net: Network admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_dry_run_wet"),
 ] {
-  match stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
-    ControllerKeyNotStaged { cause: cause } => exit_failure(reason: cause)
-    ControllerKeyStaged { key: key } => {
-      let exit = match mint_controller_installation_token(installation: gunbai_ci_declared_installation_id, key: key) {
-        ControllerTokenNotMinted { performance: _ } => exit_failure(reason: "jit-dead-sweep dry run: the gunbai-ci installation token was not minted")
-        ControllerTokenMinted { token: token } =>
+  match gunbc.github_effect_perform.stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
+    gunbc.github_effect_perform.ControllerKeyNotStaged { cause: cause } => std.process.exit_failure(reason: cause)
+    gunbc.github_effect_perform.ControllerKeyStaged { key: key } => {
+      let exit = match gunbc.github_effect_perform.mint_controller_installation_token(installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id, key: key) {
+        gunbc.github_effect_perform.ControllerTokenNotMinted { performance: _ } => std.process.exit_failure(reason: "jit-dead-sweep dry run: the gunbai-ci installation token was not minted")
+        gunbc.github_effect_perform.ControllerTokenMinted { token: token } =>
           jit_dead_sweep_dry_run_write(host: host, current: current, retired_prefixes: retired_prefixes, token: token)
       }
-      match remove_staged_controller_key(key_path: key_path) {
-        Present { value: cause } => exit_failure(reason: cause)
-        Absent => exit
+      match gunbc.github_effect_perform.remove_staged_controller_key(key_path: key_path) {
+        std.optional.Present { value: cause } => std.process.exit_failure(reason: cause)
+        std.optional.Absent => exit
       }
     }
   }
 }
 
 fn jit_dead_sweep_wet_under_staged_key(
-  host: HostIdentity,
-  current: List<JitCurrentIncarnation>,
-  retired_prefixes: List<NonEmptyStr>,
+  host: product.host_identity.HostIdentity,
+  current: std.types.List<gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation>,
+  retired_prefixes: std.types.List<std.types.NonEmptyStr>,
   wif: Secret,
-  key_path: NonEmptyStr,
-) -> ProcessExit uses net: Network admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_wet"),
+  key_path: std.types.NonEmptyStr,
+) -> std.process.ProcessExit uses net: Network admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_wet"),
 ] {
-  match stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
-    ControllerKeyNotStaged { cause: cause } => exit_failure(reason: cause)
-    ControllerKeyStaged { key: key } => {
-      let exit = match mint_controller_installation_token(installation: gunbai_ci_declared_installation_id, key: key) {
-        ControllerTokenNotMinted { performance: _ } => exit_failure(reason: "jit-dead-sweep: the gunbai-ci installation token was not minted")
-        ControllerTokenMinted { token: token } => {
-          let control_plane = observe_github_app_control_plane(
-            app: gunbai_ci_declared,
+  match gunbc.github_effect_perform.stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
+    gunbc.github_effect_perform.ControllerKeyNotStaged { cause: cause } => std.process.exit_failure(reason: cause)
+    gunbc.github_effect_perform.ControllerKeyStaged { key: key } => {
+      let exit = match gunbc.github_effect_perform.mint_controller_installation_token(installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id, key: key) {
+        gunbc.github_effect_perform.ControllerTokenNotMinted { performance: _ } => std.process.exit_failure(reason: "jit-dead-sweep: the gunbai-ci installation token was not minted")
+        gunbc.github_effect_perform.ControllerTokenMinted { token: token } => {
+          let control_plane = gunbc.auth.github_app_control_plane_observe.observe_github_app_control_plane(
+            app: gunbc.auth.github_apps.gunbai_ci_declared,
             key: key,
-            installation: gunbai_ci_declared_installation_id,
-            required: gunbai_ci_registration_goal.required_permissions,
-            reason: "the JIT dead-registration sweep observes the gunbai-ci App control plane before deregistering dead JIT registrations" as NonEmptyStr,
+            installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id,
+            required: gunbc.fleet.app_control_plane_inspection.gunbai_ci_registration_goal.required_permissions,
+            reason: "the JIT dead-registration sweep observes the gunbai-ci App control plane before deregistering dead JIT registrations" as std.types.NonEmptyStr,
           )
           jit_dead_sweep_apply(host: host, current: current, retired_prefixes: retired_prefixes, token: token, control_plane: control_plane)
         }
       }
-      match remove_staged_controller_key(key_path: key_path) {
-        Present { value: cause } => exit_failure(reason: cause)
-        Absent => exit
+      match gunbc.github_effect_perform.remove_staged_controller_key(key_path: key_path) {
+        std.optional.Present { value: cause } => std.process.exit_failure(reason: cause)
+        std.optional.Absent => exit
       }
     }
   }
 }
 
 type JitDeadSweepDispatch {
-  host: HostIdentity
-  current: List<JitCurrentIncarnation>
-  retired_prefixes: List<NonEmptyStr>
+  host: product.host_identity.HostIdentity
+  current: std.types.List<gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation>
+  retired_prefixes: std.types.List<std.types.NonEmptyStr>
   temp: String
 }
 
 type JitDeadSweepReadResult
-  = Refused { reason: NonEmptyStr }
+  = Refused { reason: std.types.NonEmptyStr }
   | Provided { dispatch: JitDeadSweepDispatch }
 
 fn jit_dead_sweep_read_dispatch() -> JitDeadSweepReadResult {
-  let raw = actions_variable_trimmed(name: jit_dead_sweep_host_env_name as NonEmptyStr)
-  let parsed = jit_dead_sweep_parse_dispatch_input(raw: raw)
-  let temp = actions_variable_trimmed(name: "RUNNER_TEMP" as NonEmptyStr)
+  let raw = gunbc.actions_run_binding.actions_variable_trimmed(name: jit_dead_sweep_host_env_name as std.types.NonEmptyStr)
+  let parsed = gunbc.runner.runner_jit_dead_sweep.jit_dead_sweep_parse_dispatch_input(raw: raw)
+  let temp = gunbc.actions_run_binding.actions_variable_trimmed(name: "RUNNER_TEMP" as std.types.NonEmptyStr)
   let retired_prefix = match parsed {
-    Parsed { host: _, retired_token: t } => t
-    Malformed { reason: _ } => ""
+    gunbc.runner.runner_jit_dead_sweep.Parsed { host: _, retired_token: t } => t
+    gunbc.runner.runner_jit_dead_sweep.Malformed { reason: _ } => ""
   }
   match parsed {
-    Malformed { reason: reason } => Refused { reason: reason }
-    Parsed { host: host, retired_token: _ } => Provided {
+    gunbc.runner.runner_jit_dead_sweep.Malformed { reason: reason } => Refused { reason: reason }
+    gunbc.runner.runner_jit_dead_sweep.Parsed { host: host, retired_token: _ } => Provided {
       dispatch: JitDeadSweepDispatch {
-        host: host as HostIdentity,
+        host: host as product.host_identity.HostIdentity,
         current: jit_dead_sweep_no_current_observed(),
-        retired_prefixes: if retired_prefix == "" { [] } else { [jit_retired_prefix_of(old_name: retired_prefix) as NonEmptyStr] },
+        retired_prefixes: if retired_prefix == "" { [] } else { [gunbc.runner.runner_jit_dead_sweep.jit_retired_prefix_of(old_name: retired_prefix) as std.types.NonEmptyStr] },
         temp: temp,
       }
     }
   }
 }
 
-fn jit_dead_sweep_dry_run_wet() -> ProcessExit uses net: Network {
+fn jit_dead_sweep_dry_run_wet() -> std.process.ProcessExit uses net: Network {
   match jit_dead_sweep_read_dispatch() {
-    Refused { reason: reason } => exit_failure(reason: concat("jit-dead-sweep dry run refused a malformed dispatch input: ", reason as String))
+    Refused { reason: reason } => std.process.exit_failure(reason: concat("jit-dead-sweep dry run refused a malformed dispatch input: ", reason as String))
     Provided { dispatch: dispatch } =>
       jit_dead_sweep_dry_run_under_staged_key(
         host: dispatch.host,
         current: dispatch.current,
         retired_prefixes: dispatch.retired_prefixes,
-        wif: actions_variable_trimmed(name: jit_dead_sweep_wif_access_token_env_name as NonEmptyStr) as Secret,
-        key_path: concat(dispatch.temp, "/", jit_dead_sweep_key_file_name) as NonEmptyStr,
+        wif: gunbc.actions_run_binding.actions_variable_trimmed(name: jit_dead_sweep_wif_access_token_env_name as std.types.NonEmptyStr) as Secret,
+        key_path: concat(dispatch.temp, "/", jit_dead_sweep_key_file_name) as std.types.NonEmptyStr,
       )
   }
 }
 
-fn jit_dead_sweep_wet() -> ProcessExit uses net: Network {
+fn jit_dead_sweep_wet() -> std.process.ProcessExit uses net: Network {
   match jit_dead_sweep_apply_standing {
-    JitDeadSweepApplyGated { reason: reason } => exit_failure(reason: reason)
+    JitDeadSweepApplyGated { reason: reason } => std.process.exit_failure(reason: reason)
     JitDeadSweepApplyAdmitted => match jit_dead_sweep_read_dispatch() {
-      Refused { reason: reason } => exit_failure(reason: concat("jit-dead-sweep refused a malformed dispatch input: ", reason as String))
+      Refused { reason: reason } => std.process.exit_failure(reason: concat("jit-dead-sweep refused a malformed dispatch input: ", reason as String))
       Provided { dispatch: dispatch } =>
         jit_dead_sweep_wet_under_staged_key(
           host: dispatch.host,
           current: dispatch.current,
           retired_prefixes: dispatch.retired_prefixes,
-          wif: actions_variable_trimmed(name: jit_dead_sweep_wif_access_token_env_name as NonEmptyStr) as Secret,
-          key_path: concat(dispatch.temp, "/", jit_dead_sweep_key_file_name) as NonEmptyStr,
+          wif: gunbc.actions_run_binding.actions_variable_trimmed(name: jit_dead_sweep_wif_access_token_env_name as std.types.NonEmptyStr) as Secret,
+          key_path: concat(dispatch.temp, "/", jit_dead_sweep_key_file_name) as std.types.NonEmptyStr,
         )
     }
   }

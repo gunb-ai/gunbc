@@ -1,120 +1,84 @@
 module test.claim.fleet.organization_runner_roster_rest_witness
 
-import gunbc.auth.github_app_credential_step { gunbc_ci_org_admin_app_token_prelude }
-import std.integer { PositiveInt }
-import std.types { String, NonEmptyStr, Int, List }
-import std.page_fold { PageCursor, OffsetPage, LinkNext, ContinuationClosed, ContinuationNext }
-import extdeps.transports.rest { RestStatusRefused, RestTransportRefused, RestBodyUndecodable }
-import extdeps.github.pagination { github_max_page_size }
-import extdeps.github.actions_self_hosted_runners {
-  OrganizationRunnerLabelWire,
-  OrganizationRunnerRosterEntryWire,
-  OrganizationRunnerRosterPageWire
-}
-import gunbc.fleet.fleet_runner_connectivity { RosterObserved, RosterObservedPartial, RosterReadUnavailable }
-import gunbc.fleet.organization_runner_roster_read {
-  OrganizationRunnerScope,
-  OrganizationRunnerListing,
-  OrganizationRunnerRosterPageRead,
-  OrganizationRunnerRosterReport,
-  RosterPageDelivered,
-  RosterPageFailed,
-  RosterTransportResponse,
-  RosterTransportAnswered,
-  roster_walk_begin,
-  roster_walk_pump,
-  roster_walk_pump_by,
-  fetch_roster_page_via,
-  classify_roster_walk,
-  roster_page_read_from_wire,
-  rest_page_refusal_cause
-}
-import v2.workflow.gunbc_invoke_step_emit {
-  gunbc_run_step_script_with_prelude_for_target,
-}
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.runner.service_runner_ci_step { gunbc_ci_service_runner_lost_boot_sweep_invoke, gunbc_ci_service_runner_lost_boot_sweep_target }
-import std.algebra { string_contains }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn entry(id: Int, name: String, status: String) -> OrganizationRunnerRosterEntryWire {
-  OrganizationRunnerRosterEntryWire {
+fn entry(id: Int, name: String, status: String) -> extdeps.github.actions_self_hosted_runners.OrganizationRunnerRosterEntryWire {
+  extdeps.github.actions_self_hosted_runners.OrganizationRunnerRosterEntryWire {
     id: id, name: name, os: "Linux", status: status, busy: false,
     ephemeral: none, version: none,
-    labels: [OrganizationRunnerLabelWire { name: "self-hosted" }]
+    labels: [extdeps.github.actions_self_hosted_runners.OrganizationRunnerLabelWire { name: "self-hosted" }]
   }
 }
 
-fn wire_page(total: Int, runners: List<OrganizationRunnerRosterEntryWire>) -> OrganizationRunnerRosterPageWire {
-  OrganizationRunnerRosterPageWire { total_count: total, runners: runners }
+fn wire_page(total: Int, runners: std.types.List<extdeps.github.actions_self_hosted_runners.OrganizationRunnerRosterEntryWire>) -> extdeps.github.actions_self_hosted_runners.OrganizationRunnerRosterPageWire {
+  extdeps.github.actions_self_hosted_runners.OrganizationRunnerRosterPageWire { total_count: total, runners: runners }
 }
 
-data org: NonEmptyStr = "gunb-ai"
+data org: std.types.NonEmptyStr = "gunb-ai"
 
-fn wire_read(page: PositiveInt, per_page: Int, wire: OrganizationRunnerRosterPageWire) -> OrganizationRunnerRosterPageRead {
-  roster_page_read_from_wire(org: org, page: page, per_page: per_page, wire: wire)
+fn wire_read(page: std.integer.PositiveInt, per_page: Int, wire: extdeps.github.actions_self_hosted_runners.OrganizationRunnerRosterPageWire) -> gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterPageRead {
+  gunbc.fleet.organization_runner_roster_read.roster_page_read_from_wire(org: org, page: page, per_page: per_page, wire: wire)
 }
 
 test fn a_page_short_of_total_count_continues_by_the_next_offset() -> Bool {
   match wire_read(page: 1, per_page: 1, wire: wire_page(total: 2, runners: [entry(id: 11, name: "a", status: "online")])) {
-    RosterPageDelivered { page: p, continuation: ContinuationNext { cursor: OffsetPage { page: n } } } => (n as Int) == 2 && length(xs: p.registrations) == 1
+    gunbc.fleet.organization_runner_roster_read.RosterPageDelivered { page: p, continuation: std.page_fold.ContinuationNext { cursor: std.page_fold.OffsetPage { page: n } } } => (n as Int) == 2 && length(xs: p.registrations) == 1
     _ => false
   }
 }
 
 test fn the_page_that_reaches_total_count_closes_the_listing() -> Bool {
   match wire_read(page: 2, per_page: 1, wire: wire_page(total: 2, runners: [entry(id: 12, name: "b", status: "offline")])) {
-    RosterPageDelivered { page: _, continuation: ContinuationClosed } => true
+    gunbc.fleet.organization_runner_roster_read.RosterPageDelivered { page: _, continuation: std.page_fold.ContinuationClosed } => true
     _ => false
   }
 }
 
 test fn an_empty_page_before_total_count_is_a_failure_not_a_closure() -> Bool {
   match wire_read(page: 1, per_page: 1, wire: wire_page(total: 5, runners: [])) {
-    RosterPageFailed { cause: _ } => true
+    gunbc.fleet.organization_runner_roster_read.RosterPageFailed { cause: _ } => true
     _ => false
   }
 }
 
 test fn an_unrecognized_status_refuses_the_page() -> Bool {
   match wire_read(page: 1, per_page: 100, wire: wire_page(total: 1, runners: [entry(id: 11, name: "a", status: "paused")])) {
-    RosterPageFailed { cause: _ } => true
+    gunbc.fleet.organization_runner_roster_read.RosterPageFailed { cause: _ } => true
     _ => false
   }
 }
 
 test fn an_unnamed_label_refuses_the_page() -> Bool {
-  let bad = OrganizationRunnerRosterEntryWire {
+  let bad = extdeps.github.actions_self_hosted_runners.OrganizationRunnerRosterEntryWire {
     id: 11, name: "a", os: "Linux", status: "online", busy: false, ephemeral: none, version: none,
-    labels: [OrganizationRunnerLabelWire { name: "" }]
+    labels: [extdeps.github.actions_self_hosted_runners.OrganizationRunnerLabelWire { name: "" }]
   }
   match wire_read(page: 1, per_page: 100, wire: wire_page(total: 1, runners: [bad])) {
-    RosterPageFailed { cause: _ } => true
+    gunbc.fleet.organization_runner_roster_read.RosterPageFailed { cause: _ } => true
     _ => false
   }
 }
 
-data rest_scripted: List<OrganizationRunnerRosterPageWire> = []
+data rest_scripted: std.types.List<extdeps.github.actions_self_hosted_runners.OrganizationRunnerRosterPageWire> = []
 
-fn scripted_fetch(pages: List<OrganizationRunnerRosterPageWire>) -> fn(PageCursor) -> OrganizationRunnerRosterPageRead {
+fn scripted_fetch(pages: std.types.List<extdeps.github.actions_self_hosted_runners.OrganizationRunnerRosterPageWire>) -> fn(std.page_fold.PageCursor) -> gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterPageRead {
   fn(c) {
     match c {
-      OffsetPage { page: n } => match get(xs: pages, index: (n as Int) - 1) {
+      std.page_fold.OffsetPage { page: n } => match get(xs: pages, index: (n as Int) - 1) {
         Present { value: w } => wire_read(page: n, per_page: 1, wire: w)
-        Absent => RosterPageFailed { cause: "no scripted page" }
+        Absent => gunbc.fleet.organization_runner_roster_read.RosterPageFailed { cause: "no scripted page" }
       }
-      LinkNext { target: _ } => RosterPageFailed { cause: "a Link cursor reached the offset fetch" }
-      _ => RosterPageFailed { cause: "an opaque cursor reached the offset fetch" }
+      std.page_fold.LinkNext { target: _ } => gunbc.fleet.organization_runner_roster_read.RosterPageFailed { cause: "a Link cursor reached the offset fetch" }
+      _ => gunbc.fleet.organization_runner_roster_read.RosterPageFailed { cause: "an opaque cursor reached the offset fetch" }
     }
   }
 }
 
-fn rest_report(pages: List<OrganizationRunnerRosterPageWire>) -> OrganizationRunnerRosterReport {
-  classify_roster_walk(
-    walk: roster_walk_pump_by(walk: roster_walk_begin(), fetch: scripted_fetch(pages: pages)),
-    observed_on: "2026-10-18" as NonEmptyStr
+fn rest_report(pages: std.types.List<extdeps.github.actions_self_hosted_runners.OrganizationRunnerRosterPageWire>) -> gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterReport {
+  gunbc.fleet.organization_runner_roster_read.classify_roster_walk(
+    walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump_by(walk: gunbc.fleet.organization_runner_roster_read.roster_walk_begin(), fetch: scripted_fetch(pages: pages)),
+    observed_on: "2026-10-18" as std.types.NonEmptyStr
   )
 }
 
@@ -123,7 +87,7 @@ test fn a_two_page_offset_walk_that_closes_is_observed() -> Bool {
     wire_page(total: 2, runners: [entry(id: 11, name: "a", status: "online")]),
     wire_page(total: 2, runners: [entry(id: 12, name: "b", status: "offline")]),
   ]).evidence {
-    RosterObserved { observed_on: _, registrations: regs } => length(xs: regs) == 2
+    gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: regs } => length(xs: regs) == 2
     _ => false
   }
 }
@@ -133,7 +97,7 @@ test fn offset_pages_disagreeing_on_total_count_are_partial_not_observed() -> Bo
     wire_page(total: 2, runners: [entry(id: 11, name: "a", status: "online")]),
     wire_page(total: 1, runners: [entry(id: 12, name: "b", status: "offline")]),
   ]).evidence {
-    RosterObservedPartial { observed_on: _, registrations: _, observed_count: _, authority_total: _ } => true
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: _, observed_count: _, authority_total: _ } => true
     _ => false
   }
 }
@@ -143,7 +107,7 @@ test fn a_row_repeated_across_offset_pages_is_not_observed() -> Bool {
     wire_page(total: 2, runners: [entry(id: 11, name: "a", status: "online")]),
     wire_page(total: 2, runners: [entry(id: 11, name: "a", status: "online")]),
   ]).evidence {
-    RosterObserved { observed_on: _, registrations: _ } => false
+    gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: _ } => false
     _ => true
   }
 }
@@ -151,27 +115,27 @@ test fn a_row_repeated_across_offset_pages_is_not_observed() -> Bool {
 data gh_first_target: String = "orgs/gunb-ai/actions/runners?per_page=100"
 data gh_one_runner_page: String = "HTTP/2.0 200 OK\nContent-Type: application/json\n\n\{\"total_count\":1,\"runners\":[\{\"id\":11,\"name\":\"a\",\"os\":\"Linux\",\"status\":\"online\",\"busy\":false,\"labels\":[\{\"name\":\"self-hosted\"}]}]}"
 
-fn gh_respond(t: NonEmptyStr) -> RosterTransportResponse {
-  RosterTransportAnswered { stdout: gh_one_runner_page, stderr: "" }
+fn gh_respond(t: std.types.NonEmptyStr) -> gunbc.fleet.organization_runner_roster_read.RosterTransportResponse {
+  gunbc.fleet.organization_runner_roster_read.RosterTransportAnswered { stdout: gh_one_runner_page, stderr: "" }
 }
 
-data gh_listing: OrganizationRunnerListing = OrganizationRunnerListing {
-  scope: OrganizationRunnerScope { login: "gunb-ai" as NonEmptyStr, id: none },
-  page_size: github_max_page_size
+data gh_listing: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerListing = gunbc.fleet.organization_runner_roster_read.OrganizationRunnerListing {
+  scope: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerScope { login: "gunb-ai" as std.types.NonEmptyStr, id: none },
+  page_size: extdeps.github.pagination.github_max_page_size
 }
 
 test fn the_gh_walk_and_the_generalized_walk_agree_over_a_supplied_response() -> Bool {
-  let direct = classify_roster_walk(
-    walk: roster_walk_pump(listing: gh_listing, walk: roster_walk_begin(), respond: gh_respond),
-    observed_on: "2026-10-18" as NonEmptyStr
+  let direct = gunbc.fleet.organization_runner_roster_read.classify_roster_walk(
+    walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump(listing: gh_listing, walk: gunbc.fleet.organization_runner_roster_read.roster_walk_begin(), respond: gh_respond),
+    observed_on: "2026-10-18" as std.types.NonEmptyStr
   )
-  let general = classify_roster_walk(
-    walk: roster_walk_pump_by(walk: roster_walk_begin(), fetch: fn(c) { fetch_roster_page_via(listing: gh_listing, cursor: c, respond: gh_respond) }),
-    observed_on: "2026-10-18" as NonEmptyStr
+  let general = gunbc.fleet.organization_runner_roster_read.classify_roster_walk(
+    walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump_by(walk: gunbc.fleet.organization_runner_roster_read.roster_walk_begin(), fetch: fn(c) { gunbc.fleet.organization_runner_roster_read.fetch_roster_page_via(listing: gh_listing, cursor: c, respond: gh_respond) }),
+    observed_on: "2026-10-18" as std.types.NonEmptyStr
   )
   match direct.evidence {
-    RosterObserved { observed_on: _, registrations: a } => match general.evidence {
-      RosterObserved { observed_on: _, registrations: b } => length(xs: a) == 1 && length(xs: b) == 1 && direct.pages_read == general.pages_read
+    gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: a } => match general.evidence {
+      gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: b } => length(xs: a) == 1 && length(xs: b) == 1 && direct.pages_read == general.pages_read
       _ => false
     }
     _ => false
@@ -179,8 +143,8 @@ test fn the_gh_walk_and_the_generalized_walk_agree_over_a_supplied_response() ->
 }
 
 test fn a_status_refusal_cause_does_not_echo_the_body() -> Bool {
-  let cause = rest_page_refusal_cause(page: 1, refusal: RestStatusRefused { status: 401, body: "Bad credentials ghs_SECRETTOKEN" }) as String
-  string_contains(s: cause, pattern: "401") && !string_contains(s: cause, pattern: "SECRETTOKEN")
+  let cause = gunbc.fleet.organization_runner_roster_read.rest_page_refusal_cause(page: 1, refusal: extdeps.transports.rest.RestStatusRefused { status: 401, body: "Bad credentials ghs_SECRETTOKEN" }) as String
+  std.algebra.string_contains(s: cause, pattern: "401") && !std.algebra.string_contains(s: cause, pattern: "SECRETTOKEN")
 }
 
 fn prelude_marker() -> String {
@@ -188,26 +152,26 @@ fn prelude_marker() -> String {
 }
 
 test fn the_sweep_step_has_no_prelude_credential_path() -> Bool {
-  match gunbc_run_step_script_with_prelude_for_target(
-    prelude: gunbc_ci_org_admin_app_token_prelude(),
-    source_roots: witness_layer_roots,
-    target: gunbc_ci_service_runner_lost_boot_sweep_target,
+  match v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_with_prelude_for_target(
+    prelude: gunbc.auth.github_app_credential_step.gunbc_ci_org_admin_app_token_prelude(),
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
+    target: gunbc.runner.service_runner_ci_step.gunbc_ci_service_runner_lost_boot_sweep_target,
     receipt_rel: none
   ) {
     Rejected { diagnostics: _ } => false
-    Accepted { value: with_prelude } => match gunbc_ci_service_runner_lost_boot_sweep_invoke() {
+    Accepted { value: with_prelude } => match gunbc.runner.service_runner_ci_step.gunbc_ci_service_runner_lost_boot_sweep_invoke() {
       Rejected { diagnostics: _ } => false
       Accepted { value: sweep } =>
-        string_contains(s: with_prelude, pattern: prelude_marker())
-          && !string_contains(s: sweep, pattern: prelude_marker())
-          && !string_contains(s: sweep, pattern: "GH_TOKEN")
+        std.algebra.string_contains(s: with_prelude, pattern: prelude_marker())
+          && !std.algebra.string_contains(s: sweep, pattern: prelude_marker())
+          && !std.algebra.string_contains(s: sweep, pattern: "GH_TOKEN")
     }
   }
 }
 
 test fn a_negative_id_refuses_the_page() -> Bool {
   match wire_read(page: 1, per_page: 100, wire: wire_page(total: 1, runners: [entry(id: -3, name: "a", status: "online")])) {
-    RosterPageFailed { cause: _ } => true
+    gunbc.fleet.organization_runner_roster_read.RosterPageFailed { cause: _ } => true
     _ => false
   }
 }

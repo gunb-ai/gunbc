@@ -1,47 +1,39 @@
 module extdeps.cloud.aws_budgets
 
-import std.types { Int, NonEmptyStr, String, List }
-import std.decimal { ExactDecimal }
-import std.measure { MoneyAmountMicro }
-import extdeps.currency.currency { CurrencyCode }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_budgets_CreateBudgetAction.html" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_budgets_CreateBudgetAction.html" }
 }
 
-data aws_budgets_create_budget_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_budgets_CreateBudget.html" }
+data aws_budgets_create_budget_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_budgets_CreateBudget.html" }
 }
 
-data aws_budgets_controls_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/cost-management/latest/userguide/budgets-controls.html" }
+data aws_budgets_controls_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.aws.amazon.com/cost-management/latest/userguide/budgets-controls.html" }
 }
 
-data aws_budgets_api: NonEmptyStr = "AWS Budgets API"
+data aws_budgets_api: std.types.NonEmptyStr = "AWS Budgets API"
 
-data aws_budgets_definition_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_budgets_Definition.html" }
+data aws_budgets_definition_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_budgets_Definition.html" }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.aws_budgets",
       decl_name: "aws_budgets_api",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [aws_budgets_create_budget_page, aws_budgets_controls_page, aws_budgets_definition_page]
 }
 
-data aws_budgets_api_version: NonEmptyStr = "2016-10-20"
+data aws_budgets_api_version: std.types.NonEmptyStr = "2016-10-20"
 
-data aws_budgets_flex_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "Dissolves when product.fabric imports extdeps.cloud.aws_budgets for the flex AWS supplier row (gunbc.plans.flex_supplier_generalization PR 4) and a Plan-mode pass executes over these shapes.")
+data aws_budgets_flex_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Dissolves when product.fabric imports extdeps.cloud.aws_budgets for the flex AWS supplier row (gunbc.plans.flex_supplier_generalization PR 4) and a Plan-mode pass executes over these shapes.")
 
 type AwsBudgetTimeUnit
   = AwsBudgetDaily
@@ -50,28 +42,28 @@ type AwsBudgetTimeUnit
   | AwsBudgetAnnually
 
 type AwsBudgetSpend {
-  amount: MoneyAmountMicro
-  unit: CurrencyCode
+  amount: std.measure.MoneyAmountMicro
+  unit: extdeps.currency.currency.CurrencyCode
 }
 
 type AwsBudgetCostFilter {
-  name: NonEmptyStr
-  values: List<String>
+  name: std.types.NonEmptyStr
+  values: std.types.List<String>
 }
 
 type AwsBudgetType
   = | AwsBudgetCost
 
 type AwsBudget {
-  budget_name: NonEmptyStr
+  budget_name: std.types.NonEmptyStr
   budget_type: AwsBudgetType
   budget_limit: AwsBudgetSpend
   time_unit: AwsBudgetTimeUnit
-  cost_filters: List<AwsBudgetCostFilter>
+  cost_filters: std.types.List<AwsBudgetCostFilter>
 }
 
 type AwsCreateBudgetRequest {
-  account_id: NonEmptyStr
+  account_id: std.types.NonEmptyStr
   budget: AwsBudget
 }
 
@@ -84,7 +76,7 @@ type AwsBudgetThresholdType
   | AwsBudgetAbsoluteValue
 
 type AwsBudgetActionThreshold {
-  value: ExactDecimal
+  value: std.decimal.ExactDecimal
   threshold_type: AwsBudgetThresholdType
 }
 
@@ -93,35 +85,35 @@ type AwsBudgetApprovalModel
   | AwsBudgetManual
 
 type AwsBudgetIamActionDefinition {
-  policy_arn: NonEmptyStr
-  roles: List<NonEmptyStr>
-  groups: List<NonEmptyStr>
-  users: List<NonEmptyStr>
+  policy_arn: std.types.NonEmptyStr
+  roles: std.types.List<std.types.NonEmptyStr>
+  groups: std.types.List<std.types.NonEmptyStr>
+  users: std.types.List<std.types.NonEmptyStr>
 }
 
 type AwsBudgetActionDefinition
   = | AwsBudgetApplyIamPolicy { iam_action_definition: AwsBudgetIamActionDefinition }
 
-data aws_budget_action_type_apply_iam_policy: NonEmptyStr = "APPLY_IAM_POLICY"
+data aws_budget_action_type_apply_iam_policy: std.types.NonEmptyStr = "APPLY_IAM_POLICY"
 
 type AwsBudgetSubscriber {
-  subscription_type: NonEmptyStr
-  address: NonEmptyStr
+  subscription_type: std.types.NonEmptyStr
+  address: std.types.NonEmptyStr
 }
 
 type AwsCreateBudgetActionRequest {
-  account_id: NonEmptyStr
-  budget_name: NonEmptyStr
+  account_id: std.types.NonEmptyStr
+  budget_name: std.types.NonEmptyStr
   notification_type: AwsBudgetNotificationType
   action_threshold: AwsBudgetActionThreshold
   definition: AwsBudgetActionDefinition
-  execution_role_arn: NonEmptyStr
+  execution_role_arn: std.types.NonEmptyStr
   approval_model: AwsBudgetApprovalModel
-  subscribers: List<AwsBudgetSubscriber>
+  subscribers: std.types.List<AwsBudgetSubscriber>
 }
 
 type AwsCreateBudgetActionResponse {
-  account_id: NonEmptyStr
-  budget_name: NonEmptyStr
-  action_id: NonEmptyStr
+  account_id: std.types.NonEmptyStr
+  budget_name: std.types.NonEmptyStr
+  action_id: std.types.NonEmptyStr
 }

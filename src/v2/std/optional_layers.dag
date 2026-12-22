@@ -1,77 +1,71 @@
 module v2.std.optional_layers
 
-import std.nat { Nat, NatDifference, NatSubtrahendExceedsMinuend, Succ, Zero, nat_add, nat_sub }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.node { ComputationNode, Edge, Instantiation, Node, Positional, TypeNode, NotADeclaration }
-import v2.std.qualified_name { declaration_denotation_is_optional, declaration_denotation_of_type, optional_declaration_identity }
-import std.algebra { Cons, Empty }
 
 type TypeNodeOccupancyRead
-  = TypeNodeOccupancy { depth: Nat, base: Node }
-  | OccupancyWrapperMalformed { wrapper: Node }
+  = TypeNodeOccupancy { depth: std.nat.Nat, base: v2.std.node.Node }
+  | OccupancyWrapperMalformed { wrapper: v2.std.node.Node }
 
-fn one_optional_layer() -> Nat {
-  Succ { prev: Zero }
+fn one_optional_layer() -> std.nat.Nat {
+  std.nat.Succ { prev: std.nat.Zero }
 }
 
-fn two_optional_layers() -> Nat {
-  Succ { prev: Succ { prev: Zero } }
+fn two_optional_layers() -> std.nat.Nat {
+  std.nat.Succ { prev: std.nat.Succ { prev: std.nat.Zero } }
 }
 
-fn peel_optional_layer(depth: Nat) -> Optional<Nat> {
-  match nat_sub(a: depth, b: one_optional_layer()) {
-    NatSubtrahendExceedsMinuend => optional_absent()
-    NatDifference { value: rest } => optional_present(value: rest)
+fn peel_optional_layer(depth: std.nat.Nat) -> std.optional.Optional<std.nat.Nat> {
+  match std.nat.nat_sub(a: depth, b: one_optional_layer()) {
+    std.nat.NatSubtrahendExceedsMinuend => std.optional.optional_absent()
+    std.nat.NatDifference { value: rest } => std.optional.optional_present(value: rest)
   }
 }
 
-fn type_node_occupancy_child(n: Node) -> Optional<Node> {
-  match declaration_denotation_of_type(t: n) {
-    Absent => optional_absent()
-    Present { value: denotation } =>
-      if declaration_denotation_is_optional(denotation: denotation) {
+fn type_node_occupancy_child(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.qualified_name.declaration_denotation_of_type(t: n) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: denotation } =>
+      if v2.std.qualified_name.declaration_denotation_is_optional(denotation: denotation) {
         match denotation.type_arguments {
-          Cons { head: payload, tail: Empty } => optional_present(value: payload)
-          _ => optional_absent()
+          std.algebra.Cons { head: payload, tail: std.algebra.Empty } => std.optional.optional_present(value: payload)
+          _ => std.optional.optional_absent()
         }
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
   }
 }
 
-fn type_node_occupancy_read(n: Node) -> TypeNodeOccupancyRead {
-  match declaration_denotation_of_type(t: n) {
-    Absent => TypeNodeOccupancy { depth: Zero, base: n }
-    Present { value: denotation } =>
-      if declaration_denotation_is_optional(denotation: denotation) {
+fn type_node_occupancy_read(n: v2.std.node.Node) -> TypeNodeOccupancyRead {
+  match v2.std.qualified_name.declaration_denotation_of_type(t: n) {
+    std.optional.Absent => TypeNodeOccupancy { depth: std.nat.Zero, base: n }
+    std.optional.Present { value: denotation } =>
+      if v2.std.qualified_name.declaration_denotation_is_optional(denotation: denotation) {
         match denotation.type_arguments {
-          Cons { head: payload, tail: Empty } =>
+          std.algebra.Cons { head: payload, tail: std.algebra.Empty } =>
             match type_node_occupancy_read(n: payload) {
               OccupancyWrapperMalformed { wrapper: w } => OccupancyWrapperMalformed { wrapper: w }
               TypeNodeOccupancy { depth: inner_depth, base: base } =>
-                TypeNodeOccupancy { depth: nat_add(a: one_optional_layer(), b: inner_depth), base: base }
+                TypeNodeOccupancy { depth: std.nat.nat_add(a: one_optional_layer(), b: inner_depth), base: base }
             }
           _ => OccupancyWrapperMalformed { wrapper: n }
         }
       } else {
-        TypeNodeOccupancy { depth: Zero, base: n }
+        TypeNodeOccupancy { depth: std.nat.Zero, base: n }
       }
   }
 }
 
-fn wrap_type_node_occupancy(base: Node, depth: Nat) -> Node {
+fn wrap_type_node_occupancy(base: v2.std.node.Node, depth: std.nat.Nat) -> v2.std.node.Node {
   match depth {
-    Zero => base
-    Succ { prev: rest } =>
-      Node {
-        kind: TypeNode { connective: Instantiation },
+    std.nat.Zero => base
+    std.nat.Succ { prev: rest } =>
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
         children: [
-          Edge { label: Positional, target: v2.std.qualified_name.canonical_introduction_reference(t: optional_declaration_identity()), declaration: NotADeclaration },
-          Edge { label: Positional, target: wrap_type_node_occupancy(base: base, depth: rest), declaration: NotADeclaration }
+          v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.qualified_name.canonical_introduction_reference(t: v2.std.qualified_name.optional_declaration_identity()), declaration: v2.std.node.NotADeclaration },
+          v2.std.node.Edge { label: v2.std.node.Positional, target: wrap_type_node_occupancy(base: base, depth: rest), declaration: v2.std.node.NotADeclaration }
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
   }
 }

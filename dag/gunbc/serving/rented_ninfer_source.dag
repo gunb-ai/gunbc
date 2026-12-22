@@ -1,31 +1,21 @@
 module gunbc.serving.rented_ninfer_source
 
-import std.types { String, NonEmptyStr, Bool }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.content_hash { Sha256Digest }
-import extdeps.cloudflare.r2 { R2ObjectLocator, R2S3Endpoint, R2JurisdictionDefault, r2_object_url }
-import extdeps.ninfer.ninfer_serve { NinferSourceRevision, ninfer_qwen35_planner_revision }
-import extdeps.gpu.types { GpuComputeCapability }
-import extdeps.vendor.nvidia { nvidia }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import extdeps.ninfer.qwen3_8_27b_nvfp4 { NinferModelRow, qwen3_8_27b_nvfp4_row }
-import gunbc.cloudflare.r2_origin { fleet_cloudflare_account_id, OriginCredentialStanding, OriginCredentialMintEntryUnbuilt }
 
-data rented_models_bucket_name: NonEmptyStr = "models" as NonEmptyStr
+data rented_models_bucket_name: std.types.NonEmptyStr = "models" as std.types.NonEmptyStr
 
-data rented_models_read_secret_id: NonEmptyStr = "cloudflare-r2-models-read-token" as NonEmptyStr
+data rented_models_read_secret_id: std.types.NonEmptyStr = "cloudflare-r2-models-read-token" as std.types.NonEmptyStr
 
-data rented_models_read_credential: OriginCredentialStanding = OriginCredentialMintEntryUnbuilt { secret_id: rented_models_read_secret_id }
+data rented_models_read_credential: gunbc.cloudflare.r2_origin.OriginCredentialStanding = gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: rented_models_read_secret_id }
 
 type RentedArtifactSource {
-  locator: R2ObjectLocator
-  read_credential: OriginCredentialStanding
+  locator: extdeps.cloudflare.r2.R2ObjectLocator
+  read_credential: gunbc.cloudflare.r2_origin.OriginCredentialStanding
 }
 
-fn rented_models_source(key: NonEmptyStr) -> RentedArtifactSource {
+fn rented_models_source(key: std.types.NonEmptyStr) -> RentedArtifactSource {
   RentedArtifactSource {
-    locator: R2ObjectLocator {
-      endpoint: R2S3Endpoint { account_id: fleet_cloudflare_account_id as String, jurisdiction: R2JurisdictionDefault },
+    locator: extdeps.cloudflare.r2.R2ObjectLocator {
+      endpoint: extdeps.cloudflare.r2.R2S3Endpoint { account_id: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_id as String, jurisdiction: extdeps.cloudflare.r2.R2JurisdictionDefault },
       bucket_name: rented_models_bucket_name,
       key: key,
     },
@@ -34,53 +24,53 @@ fn rented_models_source(key: NonEmptyStr) -> RentedArtifactSource {
 }
 
 type NinferInstalledFile {
-  relative_path: NonEmptyStr
-  bytes: ByteSize
-  sha256: Sha256Digest
+  relative_path: std.types.NonEmptyStr
+  bytes: std.measure.ByteSize
+  sha256: std.content_hash.Sha256Digest
 }
 
 type NinferEngineRelease {
-  release_name: NonEmptyStr
-  source: NinferSourceRevision
-  build_target: GpuComputeCapability
+  release_name: std.types.NonEmptyStr
+  source: extdeps.ninfer.ninfer_serve.NinferSourceRevision
+  build_target: extdeps.gpu.types.GpuComputeCapability
   binary: NinferInstalledFile
   rev_file: NinferInstalledFile
-  standing: CitedFigureStanding
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 data ninfer_serve_81c8ce09_sm120_release: NinferEngineRelease = NinferEngineRelease {
-  release_name: "ninfer-serve-81c8ce09-sm120" as NonEmptyStr,
-  source: ninfer_qwen35_planner_revision,
-  build_target: GpuComputeCapability { vendor: nvidia, major: 12, minor: 0 },
+  release_name: "ninfer-serve-81c8ce09-sm120" as std.types.NonEmptyStr,
+  source: extdeps.ninfer.ninfer_serve.ninfer_qwen35_planner_revision,
+  build_target: extdeps.gpu.types.GpuComputeCapability { vendor: extdeps.vendor.nvidia.nvidia, major: 12, minor: 0 },
   binary: NinferInstalledFile {
-    relative_path: "ninfer/ninfer-serve" as NonEmptyStr,
-    bytes: byte_size(count: 238462696),
-    sha256: Sha256Digest { hex: "4d6b4b5ce8e4f667ffc77a7362817e713ded23946ea996529429202e9c46261b" },
+    relative_path: "ninfer/ninfer-serve" as std.types.NonEmptyStr,
+    bytes: std.measure.byte_size(count: 238462696),
+    sha256: std.content_hash.Sha256Digest { hex: "4d6b4b5ce8e4f667ffc77a7362817e713ded23946ea996529429202e9c46261b" },
   },
   rev_file: NinferInstalledFile {
-    relative_path: "ninfer/rev" as NonEmptyStr,
-    bytes: byte_size(count: 41),
-    sha256: Sha256Digest { hex: "e9ae34b6ca7a2496dfb45d54d2f4bf8517424a872fa2610dee3108ebdb9940dd" },
+    relative_path: "ninfer/rev" as std.types.NonEmptyStr,
+    bytes: std.measure.byte_size(count: 41),
+    sha256: std.content_hash.Sha256Digest { hex: "e9ae34b6ca7a2496dfb45d54d2f4bf8517424a872fa2610dee3108ebdb9940dd" },
   },
-  standing: TranscribedUncited {
-    read_obligation: "Installed-file figures were read read-only from one live card on 2026-10-15 around 04:00Z (paths relative to its /root/serve). Re-derive them by hashing the extracted tarball once the shipped tarball's own digest is read (gunbc.serving.rented_ninfer_source)." as NonEmptyStr
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "Installed-file figures were read read-only from one live card on 2026-10-15 around 04:00Z (paths relative to its /root/serve). Re-derive them by hashing the extracted tarball once the shipped tarball's own digest is read (gunbc.serving.rented_ninfer_source)." as std.types.NonEmptyStr
   },
 }
 
 type RentedTarballPin
-  = RentedTarballUnobserved { read_obligation: NonEmptyStr }
+  = RentedTarballUnobserved { read_obligation: std.types.NonEmptyStr }
 
-data rented_tarball_read_obligation: NonEmptyStr = "Read the sha256 and byte size of the engine tarball at its object key from the store that holds it, by an operator with custody of that store; then replace RentedTarballUnobserved with a pinned arm." as NonEmptyStr
+data rented_tarball_read_obligation: std.types.NonEmptyStr = "Read the sha256 and byte size of the engine tarball at its object key from the store that holds it, by an operator with custody of that store; then replace RentedTarballUnobserved with a pinned arm." as std.types.NonEmptyStr
 
 type RentedEngineArtifact {
   engine_release: NinferEngineRelease
-  object_key: NonEmptyStr
+  object_key: std.types.NonEmptyStr
   tarball: RentedTarballPin
 }
 
 data rented_ninfer_81c8ce09_sm120_engine_artifact: RentedEngineArtifact = RentedEngineArtifact {
   engine_release: ninfer_serve_81c8ce09_sm120_release,
-  object_key: "bin/ninfer-serve-81c8ce09-sm120.tgz" as NonEmptyStr,
+  object_key: "bin/ninfer-serve-81c8ce09-sm120.tgz" as std.types.NonEmptyStr,
   tarball: RentedTarballUnobserved { read_obligation: rented_tarball_read_obligation },
 }
 
@@ -89,13 +79,13 @@ fn rented_engine_source(artifact: RentedEngineArtifact) -> RentedArtifactSource 
 }
 
 type RentedWeightsPlacement {
-  model: NinferModelRow
-  object_key: NonEmptyStr
+  model: extdeps.ninfer.qwen3_8_27b_nvfp4.NinferModelRow
+  object_key: std.types.NonEmptyStr
 }
 
 data rented_qwen3_8_27b_nvfp4_weights_placement: RentedWeightsPlacement = RentedWeightsPlacement {
-  model: qwen3_8_27b_nvfp4_row,
-  object_key: "ninfer/qwen3_8_27b_nvfp4/qwen3_8_27b_nvfp4.ninfer" as NonEmptyStr,
+  model: extdeps.ninfer.qwen3_8_27b_nvfp4.qwen3_8_27b_nvfp4_row,
+  object_key: "ninfer/qwen3_8_27b_nvfp4/qwen3_8_27b_nvfp4.ninfer" as std.types.NonEmptyStr,
 }
 
 fn rented_weights_source(placement: RentedWeightsPlacement) -> RentedArtifactSource {
@@ -104,14 +94,14 @@ fn rented_weights_source(placement: RentedWeightsPlacement) -> RentedArtifactSou
 
 type RentedWeightsPinAgreement
   = RentedWeightsPinAgrees
-  | RentedWeightsDigestDiffers { pinned: Sha256Digest, claimed: Sha256Digest }
-  | RentedWeightsBytesDiffer { pinned: ByteSize, claimed: ByteSize }
+  | RentedWeightsDigestDiffers { pinned: std.content_hash.Sha256Digest, claimed: std.content_hash.Sha256Digest }
+  | RentedWeightsBytesDiffer { pinned: std.measure.ByteSize, claimed: std.measure.ByteSize }
 
-fn rented_weights_pin_agreement(row: NinferModelRow, claimed_bytes: ByteSize, claimed_sha256: Sha256Digest) -> RentedWeightsPinAgreement {
+fn rented_weights_pin_agreement(row: extdeps.ninfer.qwen3_8_27b_nvfp4.NinferModelRow, claimed_bytes: std.measure.ByteSize, claimed_sha256: std.content_hash.Sha256Digest) -> RentedWeightsPinAgreement {
   if (row.container_sha256.hex as String) != (claimed_sha256.hex as String) {
     RentedWeightsDigestDiffers { pinned: row.container_sha256, claimed: claimed_sha256 }
   } else {
-    if byte_size_count(b: row.container_bytes) != byte_size_count(b: claimed_bytes) {
+    if std.measure.byte_size_count(b: row.container_bytes) != std.measure.byte_size_count(b: claimed_bytes) {
       RentedWeightsBytesDiffer { pinned: row.container_bytes, claimed: claimed_bytes }
     } else {
       RentedWeightsPinAgrees
@@ -120,5 +110,5 @@ fn rented_weights_pin_agreement(row: NinferModelRow, claimed_bytes: ByteSize, cl
 }
 
 fn rented_artifact_url(source: RentedArtifactSource) -> String {
-  r2_object_url(locator: source.locator)
+  extdeps.cloudflare.r2.r2_object_url(locator: source.locator)
 }

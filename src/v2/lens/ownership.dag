@@ -1,58 +1,29 @@
 module v2.lens.ownership
-import std.types { List }
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import v2.lens.common.algebraic_composition {
-  BorrowedDependency,
-  OwnedContainment,
-  OwnershipMode,
-  RequiresAccessWitness,
-  SharedRead,
-  UnknownOwnership,
-  ownership_classifier
-}
-import std.disposition { SingleAuthority }
 
-import v2.compiler.infer { InferredTree }
-import std.algebra { list_snoc_item, bag_eq }
-import v2.std.dependency {
-  ClassifiedDependencyView,
-  DependencyView,
-  classify_dependency_view,
-  classified_dependency_view_eq
-}
-import v2.std.diagnostic {
-  AmbiguousIntent,
-  Diagnostic,
-  Textual,
-  Unavailable,
-  WholeFile
-}
-import v2.std.node { Symbol }
-import v2.std.witness { Holds, Violates, Witness }
 
 type OwnershipFact {
-  dependencies: List<ClassifiedDependencyView<OwnershipMode>>
+  dependencies: std.types.List<v2.std.dependency.ClassifiedDependencyView<v2.lens.common.algebraic_composition.OwnershipMode>>
 }
 
-fn ownership_classify(view: DependencyView) -> ClassifiedDependencyView<OwnershipMode> {
-  classify_dependency_view(classifier: ownership_classifier, view: view)
+fn ownership_classify(view: v2.std.dependency.DependencyView) -> v2.std.dependency.ClassifiedDependencyView<v2.lens.common.algebraic_composition.OwnershipMode> {
+  v2.std.dependency.classify_dependency_view(classifier: v2.lens.common.algebraic_composition.ownership_classifier, view: view)
 }
 
-fn ownership_fact(tree: InferredTree, dependencies: List<DependencyView>) -> OwnershipFact {
+fn ownership_fact(tree: v2.compiler.inferred_tree.InferredTree, dependencies: std.types.List<v2.std.dependency.DependencyView>) -> OwnershipFact {
   OwnershipFact {
     dependencies: fold(dependencies, init: [], f: fn(acc, view) {
-      list_snoc_item(xs: acc, item: ownership_classify(view: view))
+      std.algebra.list_snoc_item(xs: acc, item: ownership_classify(view: view))
     })
   }
 }
 
-fn ownership_mode_unresolved(mode: OwnershipMode) -> Bool {
+fn ownership_mode_unresolved(mode: v2.lens.common.algebraic_composition.OwnershipMode) -> Bool {
   match mode {
-    RequiresAccessWitness => true
-    UnknownOwnership => true
-    OwnedContainment => false
-    SharedRead => false
-    BorrowedDependency => false
+    v2.lens.common.algebraic_composition.RequiresAccessWitness => true
+    v2.lens.common.algebraic_composition.UnknownOwnership => true
+    v2.lens.common.algebraic_composition.OwnedContainment => false
+    v2.lens.common.algebraic_composition.SharedRead => false
+    v2.lens.common.algebraic_composition.BorrowedDependency => false
   }
 }
 
@@ -62,34 +33,34 @@ fn ownership_fact_unresolved(fact: OwnershipFact) -> Bool {
   })
 }
 
-fn ownership_witness_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn ownership_witness_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^ownership_reason_unresolved_projection,
-    at: Textual { file: ^ownership_projection_virtual_file, extent: WholeFile },
-    correction: Unavailable { reason: AmbiguousIntent }
+    at: v2.std.diagnostic.Textual { file: ^ownership_projection_virtual_file, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
 
-fn ownership_witness(tree: InferredTree, dependencies: List<DependencyView>) -> Witness<OwnershipFact> {
+fn ownership_witness(tree: v2.compiler.inferred_tree.InferredTree, dependencies: std.types.List<v2.std.dependency.DependencyView>) -> v2.std.witness.Witness<OwnershipFact> {
   let fact = ownership_fact(tree: tree, dependencies: dependencies)
   if ownership_fact_unresolved(fact: fact) {
-    Violates { diagnostic: ownership_witness_diagnostic() }
+    v2.std.witness.Violates { diagnostic: ownership_witness_diagnostic() }
   } else {
-    Holds { value: fact }
+    v2.std.witness.Holds { value: fact }
   }
 }
 
 fn ownership_classified_eq(
-  a: ClassifiedDependencyView<OwnershipMode>,
-  b: ClassifiedDependencyView<OwnershipMode>
+  a: v2.std.dependency.ClassifiedDependencyView<v2.lens.common.algebraic_composition.OwnershipMode>,
+  b: v2.std.dependency.ClassifiedDependencyView<v2.lens.common.algebraic_composition.OwnershipMode>
 ) -> Bool {
-  classified_dependency_view_eq(a: a, b: b, classification_eq: fn(a, b) { a == b })
+  v2.std.dependency.classified_dependency_view_eq(a: a, b: b, classification_eq: fn(a, b) { a == b })
 }
 
 fn ownership_fact_eq(a: OwnershipFact, b: OwnershipFact) -> Bool {
-  bag_eq(xs: a.dependencies, ys: b.dependencies, eq: ownership_classified_eq)
+  std.algebra.bag_eq(xs: a.dependencies, ys: b.dependencies, eq: ownership_classified_eq)
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }
