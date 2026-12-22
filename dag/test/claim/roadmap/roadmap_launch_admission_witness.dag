@@ -1,7 +1,7 @@
 module test.claim.roadmap.roadmap_launch_admission_witness
 
 import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance, srv1_lab_dashboard_instance, srv1_lab_belt_max_concurrent, belt_max_concurrent_default, dashboard_instance_spawn_mode }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, srv1_live_dashboard_instance, srv1_lab_dashboard_instance, srv1_lab_belt_max_concurrent, belt_max_concurrent_default, dashboard_instance_spawn_mode }
 import std.types { String, Int, List, Bool, NonEmptyStr }
 import std.integer { nat_to_int }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId }
@@ -382,17 +382,26 @@ fn refused_cause_not_permitted_in(a: LaunchAdmission, mode_label: String) -> Boo
   }
 }
 
-test fn witness_the_lab_admits_both_causes_and_live_admits_only_the_operator() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let live = srv1_live_dashboard_instance()
-  let lab_standing = launch_fixture_standing(mode: dashboard_instance_spawn_mode(instance: lab), revision: launch_fixture_revision_observed(), live: [], max_concurrent: 3)
-  let live_standing = launch_fixture_standing(mode: dashboard_instance_spawn_mode(instance: live), revision: launch_fixture_revision_observed(), live: [], max_concurrent: 3)
-  (match decide(cause: Timer, standing: lab_standing, g: graph(), node_id: parent_id()) { LaunchAdmitted { identity: _ } => true LaunchRefused { refusal: _ } => false })
-    && (match decide(cause: Operator, standing: lab_standing, g: graph(), node_id: parent_id()) { LaunchAdmitted { identity: _ } => true LaunchRefused { refusal: _ } => false })
-    && refused_cause_not_permitted_in(a: decide(cause: Timer, standing: live_standing, g: graph(), node_id: parent_id()), mode_label: "manual_ready")
-    && (match decide(cause: Operator, standing: live_standing, g: graph(), node_id: parent_id()) { LaunchAdmitted { identity: _ } => true LaunchRefused { refusal: _ } => false })
-    && spawn_mode_label(m: dashboard_instance_spawn_mode(instance: lab)) == "automatic_ready"
-    && spawn_mode_label(m: dashboard_instance_spawn_mode(instance: live)) == spawn_mode_label(m: roadmap_belt_production_spawn_mode)
+fn admitted(a: LaunchAdmission) -> Bool {
+  match a { LaunchAdmitted { identity: _ } => true LaunchRefused { refusal: _ } => false }
+}
+
+fn instance_admits_the_causes_its_mode_permits(instance: HostDashboardInstance) -> Bool {
+  let mode = dashboard_instance_spawn_mode(instance: instance)
+  let standing = launch_fixture_standing(mode: mode, revision: launch_fixture_revision_observed(), live: [], max_concurrent: 3)
+  let timer = decide(cause: Timer, standing: standing, g: graph(), node_id: parent_id())
+  let operator = decide(cause: Operator, standing: standing, g: graph(), node_id: parent_id())
+  match mode {
+    AutomaticReady => admitted(a: timer) && admitted(a: operator)
+    ManualReady => refused_cause_not_permitted_in(a: timer, mode_label: "manual_ready") && admitted(a: operator)
+    Paused => refused_cause_not_permitted_in(a: timer, mode_label: "paused") && refused_cause_not_permitted_in(a: operator, mode_label: "paused")
+  }
+}
+
+test fn witness_each_instance_admits_the_causes_its_spawn_mode_permits() -> Bool {
+  instance_admits_the_causes_its_mode_permits(instance: srv1_lab_dashboard_instance())
+    && instance_admits_the_causes_its_mode_permits(instance: srv1_live_dashboard_instance())
+    && spawn_mode_label(m: dashboard_instance_spawn_mode(instance: srv1_live_dashboard_instance())) == spawn_mode_label(m: roadmap_belt_production_spawn_mode)
 }
 
 test fn witness_reserved_launches_consume_capacity() -> Bool {
