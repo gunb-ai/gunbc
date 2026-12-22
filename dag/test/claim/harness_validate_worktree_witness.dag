@@ -40,10 +40,6 @@ test fn an_unrouted_role_is_refused_and_never_runs_the_work_itself() -> Bool {
 
 test fn a_routed_test_call_runs_on_the_remote_build_route() -> Bool {
   match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote), block: call(kind: "test", target: "not-a-claim-pattern")).outcome {
-    // The prefix is the ONE declared test-command spelling, read from the dispatch surface rather than
-    // restated here: a witness-local literal would keep a second copy of the spelling alive in the very
-    // file whose job is to prove the route is single-sourced. The negative half is what makes the change
-    // observable: had the retirement not happened, the refusal would still open with the stale verb.
     ToolCompleted { text, exit_code, standing: _ } => exit_code == 2 && text.contains(concat(gunbc_cli_test_command(), ":")) && !text.contains("gunbc remote test:")
     ToolJob { id: _, text: _ } => false
     ToolReport { text: _, standing: _ } => false
