@@ -1,14 +1,11 @@
 module test.claim.compute.restricted_compile_compiler_reuse_wet_witness
 
 import std.types { Bool, String, List, FilePath, NonEmptyStr }
-import std.materialization_provider {
-  NativeCompilerArtifactRequest, RequestAddressed, RequestAddressRefused, addressed_request,
-  serialize_content_hash, evaluation_store_address_digest,
-}
+import std.materialization_provider { ArtifactRequest }
 import std.materialization_object { ArtifactPayload, StoreCommitSettled, StoreCommitRefused }
 import std.materialization_store_grant { WitnessScratchRoot }
 import std.fabric_blob { FabricBlobRead, FabricBlobReadRefused, fabric_blob_reading_digest, read_staged_fabric_blob }
-import std.judgment_contract { output_native_compiler_executable, output_native_compiler_build_diagnostics }
+import std.judgment_contract { ArtifactOutputId }
 import std.algebra { string_contains }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -17,14 +14,14 @@ import extdeps.realization.materialization_store_local {
   LocalStoreInitialized, LocalStoreInitializationRefused, LocalStoreOpened, LocalStoreUnavailable
 }
 import gunbc.compute.work_provider_local { ComputeStore, ComputeExecOk, ComputeExecFailed, compute_exec }
-import v2.compiler.self_host.generation { PreMaterializationIdentity }
+import gunbc.compute.restricted_compile_units { restricted_compile_bundle_rustc }
 import gunbc.compute.restricted_compile_compiler_identity {
-  Folded, FoldRefused,
   CompilerObserved, CompilerUnobserved,
   ServeBuildFromTheBuild, ServeBuildFromTheStore,
   RestrictedCompileServeBinaryReuse, ReuseRefused, ReuseMiss, ReusedFromStore,
   restricted_compile_serve_binary_reuse,
-  restricted_compile_compiler_standing_of_subject, restricted_compile_compiler_generation,
+  restricted_compile_compiler_standing_of_subject,
+  restricted_compile_serve_binary_address_text,
   restricted_compile_serve_build_source,
 }
 import test.claim.compute.restricted_compile_reuse_fixture { w_bundle, w_family_budgets }
@@ -110,6 +107,7 @@ fn w_wet_route(dir: FilePath) -> Bool {
   let stub_path = concat(dir, "/bin/gunbc")
   let built_path = concat(dir, "/built/gunbc-serve")
   let store_root = concat(dir, "/store")
+  let store = ComputeStore { root: WitnessScratchRoot { root: store_root }, budgets: w_family_budgets() }
   if !w_exec(program: "/bin/mkdir", workdir: dir, args: ["-p", concat(dir, "/bin")]) {
     false
   } else if !w_make_subject(dir: dir) {
@@ -121,29 +119,26 @@ fn w_wet_route(dir: FilePath) -> Bool {
   } else if !w_exec(program: "/bin/rm", workdir: dir, args: ["-rf", store_root]) {
     false
   } else {
+    let bundle = w_bundle(tag: "wet")
     match restricted_compile_compiler_standing_of_subject(
-      serve_binary: stub_path, subject_root: concat(dir, "/src"), toolchain: "rustc l2b-wet") {
+      serve_binary: stub_path, subject_root: concat(dir, "/src"), toolchain: restricted_compile_bundle_rustc(bundle: bundle)) {
       CompilerUnobserved { path: _, detail: _ } => false
       CompilerObserved { observation } => {
         let identity_seen = observation.subject_identity_text == w_wet_subject_identity
-          && observation.toolchain_identity_text == "rustc l2b-wet"
+          && observation.toolchain_identity_text == restricted_compile_bundle_rustc(bundle: bundle)
         if !identity_seen {
           false
         } else {
-          match restricted_compile_compiler_generation(bundle: w_bundle(tag: "wet"), observed: observation) {
-            FoldRefused { reason: _ } => false
-            Folded { generation } => {
-              let request = NativeCompilerArtifactRequest { generation: generation }
-              let address_text = match addressed_request(req: request) {
-                RequestAddressed { addressed: a } =>
-                  serialize_content_hash(hash: evaluation_store_address_digest(address: a.address)) as String
-                RequestAddressRefused { components: _, scope: _ } => ""
-              }
+          match restricted_compile_serve_binary_reuse(store: store, bundle: bundle, observed: observation) {
+            ReuseRefused { reason: _ } => false
+            ReusedFromStore { install: _ } => false
+            ReuseMiss { plan } => {
+              let address_text = restricted_compile_serve_binary_address_text(addressed: plan.addressed)
               let first = restricted_compile_serve_build_source(
-                bundle: w_bundle(tag: "wet"),
+                bundle: bundle,
                 src: concat(dir, "/src"),
                 consult: stub_path,
-                store: ComputeStore { root: WitnessScratchRoot { root: store_root }, budgets: w_family_budgets() },
+                store: store,
               )
               let store_absent_build = match first {
                 ServeBuildFromTheBuild => true
@@ -152,7 +147,15 @@ fn w_wet_route(dir: FilePath) -> Bool {
               if !store_absent_build || address_text == "" {
                 false
               } else {
-                w_wet_commit_then_hit(dir: dir, stub_path: stub_path, store_root: store_root, built_path: built_path, generation: generation, address_text: address_text)
+                w_wet_commit_then_hit(
+                  dir: dir,
+                  stub_path: stub_path,
+                  store_root: store_root,
+                  built_path: built_path,
+                  request: plan.addressed.request,
+                  executable_output_id: plan.executable_output_id,
+                  diagnostics_output_id: plan.diagnostics_output_id,
+                )
               }
             }
           }
@@ -162,7 +165,7 @@ fn w_wet_route(dir: FilePath) -> Bool {
   }
 }
 
-fn w_wet_commit_then_hit(dir: FilePath, stub_path: String, store_root: String, built_path: String, generation: PreMaterializationIdentity, address_text: String) -> Bool {
+fn w_wet_commit_then_hit(dir: FilePath, stub_path: String, store_root: String, built_path: String, request: ArtifactRequest, executable_output_id: ArtifactOutputId, diagnostics_output_id: ArtifactOutputId) -> Bool {
   if !w_exec(program: "/bin/mkdir", workdir: dir, args: ["-p", concat(dir, "/built")]) {
     false
   } else if !w_write(path: built_path, content: w_wet_exe_bytes) {
@@ -179,9 +182,9 @@ fn w_wet_commit_then_hit(dir: FilePath, stub_path: String, store_root: String, b
         LocalStoreOpened { capability, durability: _ } => {
           let commit = local_store_commit(
             capability: capability,
-            req: NativeCompilerArtifactRequest { generation: generation },
-            payloads: [ArtifactPayload { id: output_native_compiler_build_diagnostics, content: w_wet_diagnostics_text }],
-            parts: [LocalStoreStagedPart { id: output_native_compiler_executable, staged: built_path as NonEmptyStr }],
+            req: request,
+            payloads: [ArtifactPayload { id: diagnostics_output_id, content: w_wet_diagnostics_text }],
+            parts: [LocalStoreStagedPart { id: executable_output_id, staged: built_path as NonEmptyStr }],
           ).commit
           if match commit {
             StoreCommitSettled { receipt: _ } => true
