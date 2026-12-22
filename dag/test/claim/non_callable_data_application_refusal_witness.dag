@@ -7,75 +7,50 @@ import gunbc.compile_diagnostic_census {
   CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
 }
 
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data probe_dir: String = "dag/test/probe/"
+
 fn probe_source(name: String) -> String {
-  match filesystem_io.read_text(path: concat("dag/test/probe/", concat(name, ".dag"))) {
-    Ok { value: body } => body
-    Err { value: _ } => ""
-  }
+  filesystem_read(path: probe_dir + name + ".dag").content
 }
 
 fn census_of(source: String) -> CompileDiagnosticCensus {
-  CompileDiagnosticCensus {
-    outcome: CensusObserved { rows: compile_diagnostic_census_rows(diagnostics: compile_fixture_diagnostic_nodes(source: source)) },
-  }
+  compile_dag_diagnostic_census(source)
 }
 
 fn blocking_count_for_class(c: CompileDiagnosticCensus, wanted: String) -> Int {
-  match c.outcome {
+  match c {
+    CensusNotRunnable { cause: _ } => -1
     CensusObserved { rows: rows } =>
       rows
-        |> filter(
-            fn: r => r.diagnostic_class == wanted && r.blocking,
-            over: _,
-          )
-        |> census_total_count(rows: _)
-    CensusNotRunnable { cause: _ } => -1
+        |> filter(r => (r.diagnostic_class as String) == wanted && r.blocking)
+        |> fold(init: 0, f: (acc, r) => acc + r.count)
   }
 }
 
 fn blocking_count_for_class_and_subject(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c.outcome {
+  match c {
+    CensusNotRunnable { cause: _ } => -1
     CensusObserved { rows: rows } =>
       rows
-        |> filter(
-            fn: r => r.diagnostic_class == wanted && r.blocking && r.subject_name == subject,
-            over: _,
-          )
-        |> census_total_count(rows: _)
-    CensusNotRunnable { cause: _ } => -1
+        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
+        |> fold(init: 0, f: (acc, r) => acc + r.count)
   }
 }
 
 fn blocking_count_for_subject(c: CompileDiagnosticCensus, subject: String) -> Int {
-  match c.outcome {
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(
-            fn: r => r.blocking && r.subject_name == subject,
-            over: _,
-          )
-        |> census_total_count(rows: _)
+  match c {
     CensusNotRunnable { cause: _ } => -1
-  }
-}
-
-fn blocking_total(c: CompileDiagnosticCensus) -> Int {
-  match c.outcome {
     CensusObserved { rows: rows } =>
-      rows
-        |> filter(
-            fn: r => r.blocking,
-            over: _,
-          )
-        |> census_total_count(rows: _)
-    CensusNotRunnable { cause: _ } => -1
+      rows |> filter(r => r.subject_name == subject && r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
   }
 }
 
 fn census_ran(c: CompileDiagnosticCensus) -> Bool {
-  match c.outcome {
-    CensusObserved { rows: _ } => true
+  match c {
     CensusNotRunnable { cause: _ } => false
+    CensusObserved { rows: _ } => true
   }
 }
 
