@@ -14,7 +14,21 @@ import gunbc.live_deploy.release_locus {
   InstanceReleaseRecord, instance_release_record, instance_release_current,
   ReleaseReceiptMinted,
   ReleaseReceiptMintRefused,
+  release_locus_parse_receipt,
+  ReceiptParseAdmitted,
+  ReceiptParseRefused,
 }
+import gunbc.persistent_instance_roots { host_held_state_retention, PairPreviousReceiptSlot }
+import gunbc.host.host_held_state_collector {
+  host_held_state_entry_time,
+  host_held_state_decide,
+  host_held_state_retention_seconds,
+  HostHeldStateKeepInsideRetention,
+  HostHeldStateKeepClockBehind,
+  HostHeldStateReleasePastRetention,
+  HostHeldStateReportUnreadable,
+}
+import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import extdeps.shell
 import extdeps.gunbc
@@ -689,11 +703,31 @@ fn dashboard_prepare_staged_binary(instance: HostDashboardInstance, build: Serve
   }
 }
 
+/// What the hold found standing in the previous-receipt slot BEFORE it moved this run's receipt
+/// in. The slot's retention declaration lives on this node's carrier
+/// (gunbc.persistent_instance_roots, class PairPreviousReceiptSlot) and keeps ONE generation: the
+/// receipt the CURRENT run moved aside, at most one entry per run. A zero-second declared retention
+/// is what says that plainly — an entry the current run did not place there has already reached it,
+/// so the next hold replaces it UNDER THAT DECLARATION and reports it by what the entry declares
+/// itself to be. An entry whose age or own declaration cannot be read is never replaced: the hold
+/// refuses and an operator steps.
+type DashboardSlotEntryRelease
+  = NoSlotEntry
+  | ReleasedSlotEntry { declared_revision: String, artifact_digest: String }
+
+/// The verdict on whether the slot's retention declaration releases the entry standing in the slot.
+/// The age decision is the node's own collector decision (host_held_state_decide) applied to the
+/// declaration; nothing here infers from host state what it may remove.
+type DashboardSlotEntryAdmission
+  = EntryReleased { entry: DashboardSlotEntryRelease }
+  | EntryHeldByRetention { detail: String }
+  | EntryUnreadable { detail: String }
+
 // What THIS run moved, recorded TYPED at the step that moved it. The failure disposition admits
 // only these records: it never infers from host state what it may remove or restore, because a slot
 // or a locus entry a PREVIOUS run left behind is not this run's to move.
 type DashboardPairHold
-  = ReceiptMovedAside { slot: String, displaced_slot_entry: Bool }
+  = ReceiptMovedAside { slot: String, displaced_slot_entry: DashboardSlotEntryRelease }
   | NoReceiptAtDestination
   | HoldRefused { detail: String }
 
@@ -750,8 +784,14 @@ fn dashboard_rename_verified_serve_binary(instance: HostDashboardInstance, build
               built_sha256: built_sum,
               installed_sha256: dashboard_target_digest(instance: instance, path: build.install_path),
             ) {
-              ServeBinaryDigestsAgree =>
-                dashboard_publish_pair_receipt(instance: instance, build: build, built_sum: built_sum, renamed: renamed, held: held, binary: binary_aside)
+              ServeBinaryDigestsAgree => {
+                let published = dashboard_publish_pair_receipt(instance: instance, build: build, built_sum: built_sum, renamed: renamed, held: held, binary: binary_aside)
+                if !published.success {
+                  published
+                } else {
+                  dashboard_exec_ok(stdout: concat("the installed binary answers the compiler check with its pair receipt; ", dashboard_slot_displaced_report(held)))
+                }
+              }
               ServeBinaryDigestFaulted { fault: fault } =>
                 dashboard_restore_previous_after_refused_install(
                   instance: instance,
@@ -766,6 +806,100 @@ fn dashboard_rename_verified_serve_binary(instance: HostDashboardInstance, build
         }
       }
     }
+  }
+}
+
+/// Ask the host, through the node's own retention decision, whether the entry standing in the
+/// previous-receipt slot has reached the age its declaration releases; if it has, name it from its
+/// own receipt declaration. An age the host will not give, or a body that will not parse, is
+/// reported — never replaced.
+fn dashboard_pair_slot_entry_admission(
+  instance: HostDashboardInstance,
+  build: ServeBinaryBuild,
+) -> DashboardSlotEntryAdmission {
+  let slot = serve_binary_previous_receipt_slot(build: build)
+  let policy = host_held_state_retention(class: PairPreviousReceiptSlot)
+  match now_epoch_seconds() {
+    Absent => EntryUnreadable {
+      detail: "the host clock would not say what second it is, so no entry's age can be established",
+    }
+    Present { value: now } => match host_held_state_decide(
+      reading: host_held_state_entry_time(entry_path: slot, name: slot, label: "previous-receipt slot entry"),
+      now: now,
+      policy: policy,
+    ) {
+      HostHeldStateKeepInsideRetention { age_seconds } => EntryHeldByRetention {
+        detail: concat(
+          "the previous-receipt slot entry is INSIDE its declared retention (age ",
+          to_string(value: age_seconds),
+          "s against a declared ",
+          to_string(host_held_state_retention_seconds(policy: policy)),
+          "s, at most ",
+          to_string(value: policy.max_entries_per_run),
+          " per run); the slot keeps one generation — the receipt the current run moved aside — so this run refuses to replace it",
+        ),
+      }
+      HostHeldStateKeepClockBehind { age_seconds } => EntryHeldByRetention {
+        detail: concat(
+          "the previous-receipt slot entry reads NEWER than the host clock (age ",
+          to_string(value: age_seconds),
+          "s); this run refuses to replace an entry whose age the clock cannot order",
+        ),
+      }
+      HostHeldStateReportUnreadable { reason } => EntryUnreadable { detail: reason }
+      HostHeldStateReleasePastRetention { age_seconds } => {
+        let read = dashboard_target_exec(instance: instance, program: "/bin/cat" as FilePath, args: ["--", slot])
+        if !read.success {
+          EntryUnreadable { detail: concat("reading the slot entry was refused: ", trim(read.stderr)) }
+        } else {
+          match release_locus_parse_receipt(body: read.stdout) {
+            ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } => EntryReleased {
+              entry: ReleasedSlotEntry { declared_revision: revision as String, artifact_digest: installed_digest as String },
+            }
+            ReceiptParseRefused { cause } => EntryUnreadable {
+              detail: concat("the slot holds an entry whose own declaration cannot be read (", cause as String, ")"),
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// Move the current sibling pair receipt into the previous slot, carrying what the retention
+/// declaration released from it.
+fn dashboard_move_receipt_into_previous_slot(
+  instance: HostDashboardInstance,
+  build: ServeBinaryBuild,
+  displaced_slot_entry: DashboardSlotEntryRelease,
+) -> DashboardPairHold {
+  let destination = release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
+  let previous_slot = serve_binary_previous_receipt_slot(build: build)
+  let moved = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: ["-f", destination, previous_slot])
+  if !moved.success {
+    HoldRefused { detail: trim(moved.stderr) }
+  } else {
+    ReceiptMovedAside { slot: previous_slot, displaced_slot_entry: displaced_slot_entry }
+  }
+}
+
+/// Name what this run released from the previous-receipt slot under its retention declaration, or
+/// say that it released nothing. The lane reports this on the success path; the disposition reports
+/// it on the refusal path.
+fn dashboard_slot_displaced_report(held: DashboardPairHold) -> String {
+  match held {
+    ReceiptMovedAside {
+      displaced_slot_entry: ReleasedSlotEntry { declared_revision, artifact_digest },
+    } => concat(
+      "the previous-receipt slot kept an entry from an EARLIER run (declared for artifact ",
+      artifact_digest,
+      " from revision ",
+      declared_revision,
+      "); its retention declaration (class PairPreviousReceiptSlot: one generation, the receipt the current run moved aside) released it, and this run replaced it",
+    )
+    ReceiptMovedAside { displaced_slot_entry: NoSlotEntry } => "nothing stood in the previous-receipt slot"
+    NoReceiptAtDestination => "nothing stood in the previous-receipt slot"
+    HoldRefused { detail: _ } => "this run moved nothing into the previous-receipt slot"
   }
 }
 
@@ -786,23 +920,32 @@ fn dashboard_hold_previous_pair_receipt(
   } else if dashboard_target_path_observe(instance: instance, flag: "-L", path: previous_slot as FilePath) != PathObservedAbsent {
     HoldRefused { detail: "the previous-receipt slot is a link, or could not be observed — an operator step is required before the swap (fail-closed)" }
   } else {
-    // A regular entry already standing in the slot belongs to an EARLIER run and was refused by the
-    // belt then; this run may overwrite it (that is what forward convergence needs), but it REPORTS it.
-    let slot_held_an_entry = dashboard_target_path_observe(instance: instance, flag: "-f", path: previous_slot as FilePath) == PathObservedPresent
+    // An entry already standing in the slot belongs to an EARLIER run. It is this run's to replace
+    // ONLY because the slot's retention declaration on the node's carrier releases it — and only
+    // once this run has read what it declares itself to be, so the report can name it. An entry the
+    // declaration has not released, or whose age or identity cannot be read, is never replaced.
     match dashboard_target_path_observe(instance: instance, flag: "-e", path: destination as FilePath) {
       PathObservedAbsent => NoReceiptAtDestination
       PathObservationRefused { reason: reason } =>
         HoldRefused { detail: concat("the receipt destination could not be observed — this run refuses to move or overwrite what it cannot read (fail-closed); ", reason) }
-      PathObservedPresent => {
-        let moved = dashboard_target_exec(
+      PathObservedPresent => match dashboard_target_path_observe(instance: instance, flag: "-f", path: previous_slot as FilePath) {
+        PathObservedAbsent => dashboard_move_receipt_into_previous_slot(
           instance: instance,
-          program: "/usr/bin/mv" as FilePath,
-          args: ["-f", destination, previous_slot],
+          build: build,
+          displaced_slot_entry: NoSlotEntry,
         )
-        if !moved.success {
-          HoldRefused { detail: trim(moved.stderr) }
-        } else {
-          ReceiptMovedAside { slot: previous_slot, displaced_slot_entry: slot_held_an_entry }
+        PathObservationRefused { reason: reason } =>
+          HoldRefused { detail: concat("the previous-receipt slot could not be observed — this run refuses to replace what it cannot read (fail-closed); ", reason) }
+        PathObservedPresent => match dashboard_pair_slot_entry_admission(instance: instance, build: build) {
+          EntryReleased { entry } => dashboard_move_receipt_into_previous_slot(
+            instance: instance,
+            build: build,
+            displaced_slot_entry: entry,
+          )
+          EntryHeldByRetention { detail } => HoldRefused { detail: detail }
+          EntryUnreadable { detail } => HoldRefused {
+            detail: concat("this run refuses to replace state whose age or identity it cannot establish (fail-closed; an operator step is required): ", detail),
+          }
         }
       }
     }
@@ -853,7 +996,7 @@ fn dashboard_restore_previous_after_refused_install(
     _ => ""
   }
   let overwrote_a_stale_slot_entry = match held {
-    ReceiptMovedAside { slot: _, displaced_slot_entry: displaced } => displaced
+    ReceiptMovedAside { displaced_slot_entry: ReleasedSlotEntry { declared_revision, artifact_digest } } => true
     _ => false
   }
   // (1) The LOCUS: remove an entry only when THIS run wrote it, and only while it stands there.
@@ -911,7 +1054,7 @@ fn dashboard_restore_previous_after_refused_install(
       concat("; and clearing the sibling receipt FAILED, the refused receipt is live: ", trim(cleared.stderr))
     } else if admitted && receipt_restored.success {
       if overwrote_a_stale_slot_entry {
-        "; the previous receipt names the binary standing at the locus (the belt's own read admits it); the pair was restored together — an entry an earlier run left in the slot was overwritten by this run's held-aside receipt"
+        concat("; the previous receipt names the binary standing at the locus (the belt's own read admits it); the pair was restored together — ", dashboard_slot_displaced_report(held))
       } else {
         "; the previous receipt names the binary standing at the locus (the belt's own read admits it); the pair was restored together"
       }
@@ -938,6 +1081,9 @@ fn dashboard_restore_previous_after_refused_install(
       } else { "nothing of this run was written at the receipt locus; nothing was removed from it" },
       binary_detail,
       receipt_detail,
+      if overwrote_a_stale_slot_entry && !restored_together {
+        concat("; ", dashboard_slot_displaced_report(held))
+      } else { "" },
       pair_detail,
     ),
   )

@@ -7,7 +7,7 @@ import std.integer { nat_to_int }
 import std.measure { second_count }
 import std.optional { Present, Absent }
 import gunbc.persistent_instance_roots {
-  HostHeldStateClass, ExitSpoolDoneStage, FailedAttemptUnit, HostHeldStateRetention, host_held_state_retention,
+  HostHeldStateClass, ExitSpoolDoneStage, FailedAttemptUnit, PairPreviousReceiptSlot, HostHeldStateRetention, host_held_state_retention,
   host_held_state_exit_spool_done_retention_days, host_held_state_failed_attempt_unit_retention_days,
   host_held_state_roadmap_event_snapshot_retention_days, host_held_state_collection_max_entries_per_run,
 }
@@ -148,6 +148,7 @@ fn host_held_state_class_wire(class: HostHeldStateClass) -> String {
     ExitSpoolDoneStage => "exit-spool-done-stage"
     FailedAttemptUnit => "failed-attempt-unit"
     RoadmapEventSnapshotWorktree => "roadmap-event-snapshot-worktree"
+    PairPreviousReceiptSlot => "pair-previous-receipt-slot"
   }
 }
 
@@ -358,6 +359,7 @@ fn host_held_state_unit_review(class: HostHeldStateClass, actions: List<HostHeld
   match class {
     ExitSpoolDoneStage => actions
     RoadmapEventSnapshotWorktree => actions
+    PairPreviousReceiptSlot => actions
     FailedAttemptUnit => map(actions, a => match a {
       HostStateReleaseAction { entry, age_seconds, effect } =>
         match attempt_exit_entry_decode(entry_name: entry) {
@@ -612,6 +614,7 @@ fn label_of(class: HostHeldStateClass) -> String {
     ExitSpoolDoneStage => "done entry"
     FailedAttemptUnit => "exit record"
     RoadmapEventSnapshotWorktree => "event-snapshot worktree"
+    PairPreviousReceiptSlot => "previous-receipt slot entry"
   }
 }
 
