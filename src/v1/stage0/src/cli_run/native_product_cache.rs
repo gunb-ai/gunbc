@@ -1704,7 +1704,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&build);
     }
 
-    // ROUND-9 CONTROL (side-chat P1, cargo's home skip, key level): with CARGO_HOME naming the
+    // ROUND-10 CONTROL (side-chat P1, cargo's home skip, key level): with CARGO_HOME naming the
     // ancestor's own `.cargo` directory the build's cargo reads one config; naming a different
     // directory with identical bytes it reads two. The key must tell the two runs apart.
     // Pre-change both minted the same digest. Runs under --test-threads=1, like this module's
@@ -1720,17 +1720,14 @@ mod tests {
         std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
         std::fs::write(
             ancestor_cargo.join("config"),
-            "paths = { mycrate = \"vendor/mycrate\" }\n",
+            "paths = [\"vendor/mycrate\"]\n",
         )
         .expect("ancestor config");
         let build = base.join("build");
         std::fs::create_dir_all(&build).expect("build dir");
         let other_home = build_at("r9inj-home");
-        std::fs::write(
-            other_home.join("config"),
-            "paths = { mycrate = \"vendor/mycrate\" }\n",
-        )
-        .expect("home config");
+        std::fs::write(other_home.join("config"), "paths = [\"vendor/mycrate\"]\n")
+            .expect("home config");
         std::env::set_var("CARGO_HOME", &ancestor_cargo);
         let met = derive_key(&[], "dag/e", &workspace, &build)
             .expect("a home the ancestor walk met mints at key level");
