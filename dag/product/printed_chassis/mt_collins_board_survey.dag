@@ -16,7 +16,7 @@ import std.claim_evidence { RecordedFact, EvidenceProvenance }
 import extdeps.units.nist_sp811 { nanometres_per_inch }
 import extdeps.standards.ocp_nic_3_0 { OcpNic3BaseboardGuideReference, ocp_nic_3_0_cad_0v91_authority }
 import extdeps.external_authority { CitedFigureStanding, ObservedByReceipt, observed_receipt }
-import product.printed_chassis.board_mechanical_reference { MeasuredCentreReading, StandardFeatureCorrespondence, StandardSpacingCheck, CorrespondenceInferredDespiteUnexplainedOffset, LabelRowOrderInferredFromPhotograph, OffsetFromEachSurveyedWall, SpanAssignmentStanding, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ReadingResolutionStanding, ResolutionAssumedFromStatedUnit }
+import product.printed_chassis.board_mechanical_reference { MeasuredCentreReading, StandardFeatureCorrespondence, StandardSpacingCheck, CorrespondenceInferredDespiteUnexplainedOffset, LabelRowOrderInferredFromPhotograph, OffsetFromEachSurveyedWall, SpanAssignmentStanding, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ReadingResolutionStanding, ResolutionAssumedFromStatedUnit, MeasuredMountFastening, KeyholeLocatorsWithLockScrews, ConeFormChosenByOperator, BackplateProtrusionOnly, MeasuredLockScrew, LockScrewPositionUnsurveyed }
 
 type CollinsBoardEdge
   = CollinsEdgeA | CollinsEdgeB | CollinsEdgeC | CollinsEdgeD | CollinsEdgeE
@@ -628,6 +628,45 @@ data collins_ocp_guide_spacing_2026_12_21: RecordedFact<List<GuideSpacingReading
 data collins_ocp_guide_hole_diameter_2026_12_21: RecordedFact<LengthReading> = RecordedFact {
   id: "mt-collins-ocp-guide-hole-diameter-2026-12-21",
   value: RulerMillimetres { millimetres: 2 },
+}
+
+data collins_backplate_protrusion_2026_12_22: RecordedFact<LengthReading> = RecordedFact {
+  id: "mt-collins-backplate-protrusion-2026-12-22",
+  value: RulerMillimetres { millimetres: 3 },
+}
+
+data collins_lock_screw_thread_diameter_2026_12_22: RecordedFact<LengthReading> = RecordedFact {
+  id: "mt-collins-lock-screw-thread-diameter-2026-12-22",
+  value: RulerMillimetres { millimetres: 3 },
+}
+
+data collins_lock_screw_silkscreens: List<NonEmptyStr> = ["N1", "N2"]
+
+data collins_locator_cone_base_diameter: Micrometer = micrometer(count: 9000)
+
+data collins_locator_cone_slant_height: Micrometer = micrometer(count: 9000)
+
+fn reading_low_nm(r: LengthReading) -> Int { reading_nanometres(r: r) - (reading_half_width_nanometres(r: r) as Int) }
+
+fn reading_high_nm(r: LengthReading) -> Int { reading_nanometres(r: r) + (reading_half_width_nanometres(r: r) as Int) }
+
+fn collins_fastening() -> MeasuredMountFastening {
+  let underside = collins_backplate_protrusion_2026_12_22.value
+  let thread = collins_lock_screw_thread_diameter_2026_12_22.value
+  KeyholeLocatorsWithLockScrews {
+    locator: ConeFormChosenByOperator,
+    cone_base_diameter: collins_locator_cone_base_diameter,
+    cone_slant_height: collins_locator_cone_slant_height,
+    underside_protrusion_low_nm: reading_low_nm(r: underside),
+    underside_protrusion_high_nm: reading_high_nm(r: underside),
+    underside_coverage: BackplateProtrusionOnly,
+    locks: map(collins_lock_screw_silkscreens, n => MeasuredLockScrew {
+      silkscreen: n,
+      thread_diameter_low_nm: reading_low_nm(r: thread),
+      thread_diameter_high_nm: reading_high_nm(r: thread),
+      position: LockScrewPositionUnsurveyed,
+    }),
+  }
 }
 
 fn um(m: Micrometer) -> Int { micrometer_count(m: m) as Int }
