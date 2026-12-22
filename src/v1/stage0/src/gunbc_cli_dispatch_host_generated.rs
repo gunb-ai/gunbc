@@ -82,3 +82,40 @@ pub fn stage0_verb_host_body(
         },
     ))
 }
+
+pub fn invoke_bound_target_producer_host_body(
+    cli_host: &RetainedCliHost,
+    operands: Vec<String>,
+    hermetic: bool,
+    wet: bool,
+    record: bool,
+    fixture_store: Option<String>,
+    source_roots: Vec<String>,
+    eval_step_standing: bool,
+    local: bool,
+    host: Option<String>,
+) -> ! {
+    // The body the seed kept by hand, now emitted. The command grammar, this parameter
+    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is
+    // host-side is what the body REACHES: the routing it decides, the producer kernel it
+    // hands the request to, and the test verdict that decides the exit through the host's
+    // own apply, which is the one place the exit code becomes a process exit.
+    let disposition =
+        v1_compiler::cli_run::target_invocation_host::invoke_bound_target_producer_kernel(
+            cli_host.dry_run,
+            operands,
+            hermetic,
+            wet,
+            record,
+            fixture_store,
+            source_roots,
+            eval_step_standing,
+            local,
+            host,
+        );
+    super::Verdict {
+        status: disposition.status,
+        message: disposition.message,
+    }
+    .apply()
+}
