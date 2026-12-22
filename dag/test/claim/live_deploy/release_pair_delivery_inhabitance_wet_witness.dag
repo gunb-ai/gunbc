@@ -225,7 +225,7 @@ test fn the_production_installed_leg_delivers_second_pair_forward_and_the_launch
     let heads_valid = inh_is_hex40(value: head_a_str) && inh_is_hex40(value: head_b_str) && head_a_str != head_b_str
     let head_a = head_a_str as std.types.CommitSha
     let head_b = head_b_str as std.types.CommitSha
-    let test.claim.live_deploy.deploy_pair_delivery_activates_delivered_pair_witness.locus_a = gunbc.live_deploy.release_locus.release_locus_dir(root: root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_a })
+    let locus_a = gunbc.live_deploy.release_locus.release_locus_dir(root: root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_a })
     let locus_b = gunbc.live_deploy.release_locus.release_locus_dir(root: root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_b })
     let seeded =
       extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
@@ -243,7 +243,7 @@ test fn the_production_installed_leg_delivers_second_pair_forward_and_the_launch
       ExitFailure { code: _, reason: reason } => reason as String
     }
     let first_leg_ran = (std.algebra.string_contains(s: leg1_reason, pattern: "restart of the serve unit was refused") || inh_reason_probe(reason: leg1_reason))
-      && readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == test.claim.live_deploy.deploy_pair_delivery_activates_delivered_pair_witness.locus_a
+      && readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == locus_a
       && sibling_says(serve_binary: serve_binary, revision: head_a_str, digest: digest_a)
     let plan_b = plan_for(base_root: root, serving: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: digest_b)
     let leg2_reason = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: repo, instance: isolated_instance(root: root), plan: plan_b) {
@@ -287,7 +287,7 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
     let heads_valid = inh_is_hex40(value: head_a_str) && inh_is_hex40(value: head_b_str) && head_a_str != head_b_str
     let head_a = head_a_str as std.types.CommitSha
     let head_b = head_b_str as std.types.CommitSha
-    let test.claim.live_deploy.deploy_pair_delivery_activates_delivered_pair_witness.locus_a = gunbc.live_deploy.release_locus.release_locus_dir(root: root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_a })
+    let locus_a = gunbc.live_deploy.release_locus.release_locus_dir(root: root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_a })
     let locus_b = gunbc.live_deploy.release_locus.release_locus_dir(root: root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_b })
     let seeded =
       extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
@@ -305,7 +305,7 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
       ExitFailure { code: _, reason: reason } => reason as String
     }
     let first_leg_ran = (std.algebra.string_contains(s: f5leg1_reason, pattern: "restart of the serve unit was refused") || inh_reason_probe(reason: f5leg1_reason))
-      && readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == test.claim.live_deploy.deploy_pair_delivery_activates_delivered_pair_witness.locus_a
+      && readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == locus_a
     let plan_b = plan_for(base_root: root, serving: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: digest_b)
     let staging_planted = sh_ok(script: concat("ln -s \"", concat(locus_b, concat("\" \"", concat(gunbc.live_deploy.release_pair_delivery.release_pair_selector_next_path(base_root: root), "\"")))), arg: root)
     let locked = sh_ok(script: "chmod 0555 \"$1/serving\"", arg: root)
@@ -319,7 +319,7 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
       ExitSuccess => false
     }
     let unlocked = sh_ok(script: "chmod 0755 \"$1/serving\"", arg: root)
-    let selector_not_moved = readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == test.claim.live_deploy.deploy_pair_delivery_activates_delivered_pair_witness.locus_a
+    let selector_not_moved = readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == locus_a
     let launcher_still_names_a = match gunbc.live_deploy.release_pair_activation_exec.exec_launcher_admit(base_root: root, serve_binary: serve_binary) {
       StartupAdmissionBound { plan: _, revision: r } => (r as String) == head_a_str
       StartupAdmissionRefused { cause: _ } => false

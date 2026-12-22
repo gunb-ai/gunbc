@@ -368,14 +368,14 @@ fn dashboard_reuse_seed(instance: gunbc.roadmap.roadmap_dashboard_instance.HostD
   } else if (previous.source_revision as String) == build.revision {
     prepared
   } else {
-    match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_hold_previous_pair_receipt(instance: instance, build: build) {
-      gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: detail } =>
+    match dashboard_hold_previous_pair_receipt(instance: instance, build: build) {
+      HoldRefused { detail: detail } =>
         gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: concat("could not move the installed receipt to its slot — the reused pair is left whole (fail-closed); ", detail))
       held =>
-        gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_publish_pair_receipt(
+        dashboard_publish_pair_receipt(
           instance: instance, build: build, built_sum: previous.artifact_digest as String,
           renamed: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: concat("reused verified compiler for ", build.revision)),
-          held: held, binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
+          held: held, binary: NoBinaryAtInstall,
         )
     }
   }
@@ -489,49 +489,49 @@ fn dashboard_prepare_staged_binary(instance: gunbc.roadmap.roadmap_dashboard_ins
   }
 }
 
-type gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardSlotEntryRelease
-  = gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry
-  | gunbc.roadmap.roadmap_dashboard_instance_apply.ReleasedSlotEntry { declared_revision: String, artifact_digest: String }
+type DashboardSlotEntryRelease
+  = NoSlotEntry
+  | ReleasedSlotEntry { declared_revision: String, artifact_digest: String }
 
-type gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardSlotEntryAdmission
-  = gunbc.roadmap.roadmap_dashboard_instance_apply.EntryReleased { entry: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardSlotEntryRelease }
-  | gunbc.roadmap.roadmap_dashboard_instance_apply.EntryHeldByRetention { detail: String }
-  | gunbc.roadmap.roadmap_dashboard_instance_apply.EntryUnreadable { detail: String }
+type DashboardSlotEntryAdmission
+  = EntryReleased { entry: DashboardSlotEntryRelease }
+  | EntryHeldByRetention { detail: String }
+  | EntryUnreadable { detail: String }
 
-type gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardPairHold
-  = gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { slot: String, displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardSlotEntryRelease }
-  | gunbc.roadmap.roadmap_dashboard_instance_apply.NoReceiptAtDestination
-  | gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: String }
+type DashboardPairHold
+  = ReceiptMovedAside { slot: String, displaced_slot_entry: DashboardSlotEntryRelease }
+  | NoReceiptAtDestination
+  | HoldRefused { detail: String }
 
-type gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardBinaryAside
-  = gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside { previous: String }
-  | gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall
-  | gunbc.roadmap.roadmap_dashboard_instance_apply.KeepRefused { detail: String }
+type DashboardBinaryAside
+  = BinaryMovedAside { previous: String }
+  | NoBinaryAtInstall
+  | KeepRefused { detail: String }
 
-type gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardLocusWrite
-  = gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus
-  | gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus
+type DashboardLocusWrite
+  = WroteReceiptAtLocus
+  | NothingWrittenAtLocus
 
 fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild, built_sum: String) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
-  match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_hold_previous_pair_receipt(instance: instance, build: build) {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: detail } =>
+  match dashboard_hold_previous_pair_receipt(instance: instance, build: build) {
+    HoldRefused { detail: detail } =>
       dashboard_restore_previous_after_refused_install(
         instance: instance,
         build: build,
-        held: gunbc.roadmap.roadmap_dashboard_instance_apply.NoReceiptAtDestination,
-        binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
-        published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
+        held: NoReceiptAtDestination,
+        binary: NoBinaryAtInstall,
+        published: NothingWrittenAtLocus,
         refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: concat("the current sibling receipt could not be kept in its slot — no replacement is installed (fail-closed); ", detail) },
       )
     held => {
-      match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_keep_previous_serve_binary(instance: instance, build: build) {
-        gunbc.roadmap.roadmap_dashboard_instance_apply.KeepRefused { detail: detail } =>
+      match dashboard_keep_previous_serve_binary(instance: instance, build: build) {
+        KeepRefused { detail: detail } =>
           dashboard_restore_previous_after_refused_install(
             instance: instance,
             build: build,
             held: held,
-            binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
-            published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
+            binary: NoBinaryAtInstall,
+            published: NothingWrittenAtLocus,
             refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedBinaryMove { detail: detail },
           )
         binary_aside => {
@@ -546,7 +546,7 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
               build: build,
               held: held,
               binary: binary_aside,
-              published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
+              published: NothingWrittenAtLocus,
               refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedBinaryMove { detail: std.algebra.trim(renamed.stderr) },
             )
           } else {
@@ -555,11 +555,11 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
               installed_sha256: dashboard_target_digest(instance: instance, path: build.install_path),
             ) {
               gunbc.live_deploy.serve_binary_build.ServeBinaryDigestsAgree => {
-                let published = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_publish_pair_receipt(instance: instance, build: build, built_sum: built_sum, renamed: renamed, held: held, binary: binary_aside)
+                let published = dashboard_publish_pair_receipt(instance: instance, build: build, built_sum: built_sum, renamed: renamed, held: held, binary: binary_aside)
                 if !published.success {
                   published
                 } else {
-                  gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: concat("the installed binary answers the compiler check with its pair receipt; ", gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_slot_displaced_report(held)))
+                  gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: concat("the installed binary answers the compiler check with its pair receipt; ", dashboard_slot_displaced_report(held)))
                 }
               }
               gunbc.live_deploy.serve_binary_build.ServeBinaryDigestFaulted { fault: fault } =>
@@ -568,7 +568,7 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
                   build: build,
                   held: held,
                   binary: binary_aside,
-                  published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
+                  published: NothingWrittenAtLocus,
                   refusal: gunbc.live_deploy.serve_binary_build.serve_binary_digest_refusal(fault: fault),
                 )
             }
@@ -582,11 +582,11 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
 fn dashboard_pair_slot_entry_admission(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild,
-) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardSlotEntryAdmission {
+) -> DashboardSlotEntryAdmission {
   let slot = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
   let policy = gunbc.persistent_instance_roots.host_held_state_retention(extdeps.standards.ieee_754_2019.class: gunbc.persistent_instance_roots.PairPreviousReceiptSlot)
   match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
-    std.optional.Absent => gunbc.roadmap.roadmap_dashboard_instance_apply.EntryUnreadable {
+    std.optional.Absent => EntryUnreadable {
       detail: "the host clock would not say what second it is, so no entry's age can be established",
     }
     std.optional.Present { value: now } => match gunbc.host.host_held_state_collector.host_held_state_decide(
@@ -594,7 +594,7 @@ fn dashboard_pair_slot_entry_admission(
       now: now,
       policy: policy,
     ) {
-      gunbc.host.host_held_state_collector.HostHeldStateKeepInsideRetention { age_seconds } => gunbc.roadmap.roadmap_dashboard_instance_apply.EntryHeldByRetention {
+      gunbc.host.host_held_state_collector.HostHeldStateKeepInsideRetention { age_seconds } => EntryHeldByRetention {
         detail: concat(
           "the previous-receipt slot entry is INSIDE its declared retention (age ",
           to_string(value: age_seconds),
@@ -605,24 +605,24 @@ fn dashboard_pair_slot_entry_admission(
           " per run); the slot keeps one generation — the receipt the current run moved aside — so this run refuses to replace it (RULED by gunbc.design_ruling::pair_previous_receipt_slot_retention_is_one_generation_operator_ruled_2026_12_22)",
         ),
       }
-      gunbc.host.host_held_state_collector.HostHeldStateKeepClockBehind { age_seconds } => gunbc.roadmap.roadmap_dashboard_instance_apply.EntryHeldByRetention {
+      gunbc.host.host_held_state_collector.HostHeldStateKeepClockBehind { age_seconds } => EntryHeldByRetention {
         detail: concat(
           "the previous-receipt slot entry reads NEWER than the host clock (age ",
           to_string(value: age_seconds),
           "s); this run refuses to replace an entry whose age the clock cannot order",
         ),
       }
-      gunbc.host.host_held_state_collector.HostHeldStateReportUnreadable { reason } => gunbc.roadmap.roadmap_dashboard_instance_apply.EntryUnreadable { detail: reason }
+      gunbc.host.host_held_state_collector.HostHeldStateReportUnreadable { reason } => EntryUnreadable { detail: reason }
       gunbc.host.host_held_state_collector.HostHeldStateReleasePastRetention { age_seconds } => {
         let read = dashboard_target_exec(instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", slot])
         if !read.success {
-          gunbc.roadmap.roadmap_dashboard_instance_apply.EntryUnreadable { detail: concat("reading the slot entry was refused: ", std.algebra.trim(read.stderr)) }
+          EntryUnreadable { detail: concat("reading the slot entry was refused: ", std.algebra.trim(read.stderr)) }
         } else {
           match gunbc.live_deploy.release_locus.release_locus_parse_receipt(body: read.stdout) {
-            gunbc.live_deploy.release_locus.ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } => gunbc.roadmap.roadmap_dashboard_instance_apply.EntryReleased {
-              entry: gunbc.roadmap.roadmap_dashboard_instance_apply.ReleasedSlotEntry { declared_revision: revision as String, artifact_digest: installed_digest as String },
+            gunbc.live_deploy.release_locus.ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } => EntryReleased {
+              entry: ReleasedSlotEntry { declared_revision: revision as String, artifact_digest: installed_digest as String },
             }
-            gunbc.live_deploy.release_locus.ReceiptParseRefused { cause } => gunbc.roadmap.roadmap_dashboard_instance_apply.EntryUnreadable {
+            gunbc.live_deploy.release_locus.ReceiptParseRefused { cause } => EntryUnreadable {
               detail: concat("the slot holds an entry whose own declaration cannot be read (", cause as String, ")"),
             }
           }
@@ -635,22 +635,22 @@ fn dashboard_pair_slot_entry_admission(
 fn dashboard_move_receipt_into_previous_slot(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild,
-  displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardSlotEntryRelease,
-) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardPairHold {
+  displaced_slot_entry: DashboardSlotEntryRelease,
+) -> DashboardPairHold {
   let destination = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
   let previous_slot = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
   let moved = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as std.types.FilePath, args: ["-f", destination, previous_slot])
   if !moved.success {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: std.algebra.trim(moved.stderr) }
+    HoldRefused { detail: std.algebra.trim(moved.stderr) }
   } else {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { slot: previous_slot, displaced_slot_entry: displaced_slot_entry }
+    ReceiptMovedAside { slot: previous_slot, displaced_slot_entry: displaced_slot_entry }
   }
 }
 
-fn gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_slot_displaced_report(held: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardPairHold) -> String {
+fn dashboard_slot_displaced_report(held: DashboardPairHold) -> String {
   match held {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
-      displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.ReleasedSlotEntry { declared_revision, artifact_digest },
+    ReceiptMovedAside {
+      displaced_slot_entry: ReleasedSlotEntry { declared_revision, artifact_digest },
     } => concat(
       "the previous-receipt slot kept an entry from an EARLIER run (declared for artifact ",
       artifact_digest,
@@ -658,49 +658,49 @@ fn gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_slot_displaced_repor
       declared_revision,
       "); its retention declaration (class PairPreviousReceiptSlot: one generation, the receipt the current run moved aside) released it, and this run replaced it (RULED by gunbc.design_ruling::pair_previous_receipt_slot_retention_is_one_generation_operator_ruled_2026_12_22)",
     )
-    gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry } => "nothing stood in the previous-receipt slot"
-    gunbc.roadmap.roadmap_dashboard_instance_apply.NoReceiptAtDestination => "nothing stood in the previous-receipt slot"
-    gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: _ } => "this run moved nothing into the previous-receipt slot"
+    ReceiptMovedAside { displaced_slot_entry: NoSlotEntry } => "nothing stood in the previous-receipt slot"
+    NoReceiptAtDestination => "nothing stood in the previous-receipt slot"
+    HoldRefused { detail: _ } => "this run moved nothing into the previous-receipt slot"
   }
 }
 
-fn gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_hold_previous_pair_receipt(
+fn dashboard_hold_previous_pair_receipt(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild,
-) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardPairHold {
+) -> DashboardPairHold {
   let destination = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
   let previous_slot = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
   if destination == "" {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: "the declared serve binary has no parent for the pair receipt" }
+    HoldRefused { detail: "the declared serve binary has no parent for the pair receipt" }
   } else if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-L", path: destination as std.types.FilePath) != gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: "the receipt destination is a link, or could not be observed — the pair receipt must live on a fixed path (fail-closed)" }
+    HoldRefused { detail: "the receipt destination is a link, or could not be observed — the pair receipt must live on a fixed path (fail-closed)" }
   } else if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-d", path: destination as std.types.FilePath) == gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: "the receipt destination is a directory — refusing to bury the receipt inside it (fail-closed)" }
+    HoldRefused { detail: "the receipt destination is a directory — refusing to bury the receipt inside it (fail-closed)" }
   } else if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-d", path: previous_slot as std.types.FilePath) != gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: "the previous-receipt slot is a directory, or could not be observed — refusing to move a receipt where it could be buried (fail-closed)" }
+    HoldRefused { detail: "the previous-receipt slot is a directory, or could not be observed — refusing to move a receipt where it could be buried (fail-closed)" }
   } else if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-L", path: previous_slot as std.types.FilePath) != gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: "the previous-receipt slot is a link, or could not be observed — an operator step is required before the swap (fail-closed)" }
+    HoldRefused { detail: "the previous-receipt slot is a link, or could not be observed — an operator step is required before the swap (fail-closed)" }
   } else {
     match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-e", path: destination as std.types.FilePath) {
-      gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => gunbc.roadmap.roadmap_dashboard_instance_apply.NoReceiptAtDestination
+      gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => NoReceiptAtDestination
       gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason: reason } =>
-        gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: concat("the receipt destination could not be observed — this run refuses to move or overwrite what it cannot read (fail-closed); ", reason) }
+        HoldRefused { detail: concat("the receipt destination could not be observed — this run refuses to move or overwrite what it cannot read (fail-closed); ", reason) }
       gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-f", path: previous_slot as std.types.FilePath) {
         gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => dashboard_move_receipt_into_previous_slot(
           instance: instance,
           build: build,
-          displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
+          displaced_slot_entry: NoSlotEntry,
         )
         gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason: reason } =>
-          gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: concat("the previous-receipt slot could not be observed — this run refuses to replace what it cannot read (fail-closed); ", reason) }
+          HoldRefused { detail: concat("the previous-receipt slot could not be observed — this run refuses to replace what it cannot read (fail-closed); ", reason) }
         gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => match dashboard_pair_slot_entry_admission(instance: instance, build: build) {
-          gunbc.roadmap.roadmap_dashboard_instance_apply.EntryReleased { entry } => dashboard_move_receipt_into_previous_slot(
+          EntryReleased { entry } => dashboard_move_receipt_into_previous_slot(
             instance: instance,
             build: build,
             displaced_slot_entry: entry,
           )
-          gunbc.roadmap.roadmap_dashboard_instance_apply.EntryHeldByRetention { detail } => gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail: detail }
-          gunbc.roadmap.roadmap_dashboard_instance_apply.EntryUnreadable { detail } => gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused {
+          EntryHeldByRetention { detail } => HoldRefused { detail: detail }
+          EntryUnreadable { detail } => HoldRefused {
             detail: concat("this run refuses to replace state whose age or identity it cannot establish (fail-closed; an operator step is required): ", detail),
           }
         }
@@ -709,17 +709,17 @@ fn gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_hold_previous_pair_r
   }
 }
 
-fn gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_keep_previous_serve_binary(
+fn dashboard_keep_previous_serve_binary(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild,
-) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardBinaryAside {
+) -> DashboardBinaryAside {
   let previous_binary = gunbc.live_deploy.serve_binary_build.serve_binary_previous_path(build: build)
   match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-f", path: build.install_path as std.types.FilePath) {
-    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => NoBinaryAtInstall
     gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason: reason } =>
-      gunbc.roadmap.roadmap_dashboard_instance_apply.KeepRefused { detail: concat("the installed binary could not be observed — this run refuses to move what it cannot read (fail-closed); ", reason) }
+      KeepRefused { detail: concat("the installed binary could not be observed — this run refuses to move what it cannot read (fail-closed); ", reason) }
     gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => if previous_binary == "" {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.KeepRefused { detail: "the declared serve binary has no parent for the previous slot" }
+    KeepRefused { detail: "the declared serve binary has no parent for the previous slot" }
   } else {
       let kept = dashboard_target_exec(
         instance: instance,
@@ -727,9 +727,9 @@ fn gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_keep_previous_serve_
         args: gunbc.live_deploy.serve_binary_build.serve_binary_keep_previous_argv(build: build),
       )
       if !kept.success {
-        gunbc.roadmap.roadmap_dashboard_instance_apply.KeepRefused { detail: std.algebra.trim(kept.stderr) }
+        KeepRefused { detail: std.algebra.trim(kept.stderr) }
       } else {
-        gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside { previous: previous_binary }
+        BinaryMovedAside { previous: previous_binary }
       }
     }
   }
@@ -738,28 +738,28 @@ fn gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_keep_previous_serve_
 fn dashboard_restore_previous_after_refused_install(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild,
-  held: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardPairHold,
-  binary: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardBinaryAside,
-  published: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardLocusWrite,
+  held: DashboardPairHold,
+  binary: DashboardBinaryAside,
+  published: DashboardLocusWrite,
   refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryBuildVerdict,
 ) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   let destination = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
   let slot = match held {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { slot: slot, displaced_slot_entry: _ } => slot
+    ReceiptMovedAside { slot: slot, displaced_slot_entry: _ } => slot
     _ => ""
   }
   let moved_previous = match binary {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside { previous: previous } => previous
+    BinaryMovedAside { previous: previous } => previous
     _ => ""
   }
   let overwrote_a_stale_slot_entry = match held {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.ReleasedSlotEntry { declared_revision, artifact_digest } } => true
+    ReceiptMovedAside { displaced_slot_entry: ReleasedSlotEntry { declared_revision, artifact_digest } } => true
     _ => false
   }
   let wrote_here = match published {
-    gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus =>
+    WroteReceiptAtLocus =>
       destination != "" && gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-e", path: destination as std.types.FilePath) == gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent
-    gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus => false
+    NothingWrittenAtLocus => false
   }
   let cleared = if wrote_here {
     dashboard_target_exec(instance: instance, program: "/usr/bin/rm" as std.types.FilePath, args: ["-f", destination])
@@ -771,7 +771,7 @@ fn dashboard_restore_previous_after_refused_install(
   } else {
     dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as std.types.FilePath, args: ["-f", moved_previous, build.install_path])
   }
-  let record = if slot != "" && cleared.success { gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_pair_receipt_record_at(instance: instance, binary: build.install_path as String, slot: slot) } else { std.optional.Absent }
+  let record = if slot != "" && cleared.success { dashboard_pair_receipt_record_at(instance: instance, binary: build.install_path as String, slot: slot) } else { std.optional.Absent }
   let admitted = match record {
     std.optional.Present { value: _ } => true
     std.optional.Absent => false
@@ -782,7 +782,7 @@ fn dashboard_restore_previous_after_refused_install(
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "the slot receipt is not restored beside a binary it does not name")
   }
   let restored_together = slot != "" && cleared.success && admitted && receipt_restored.success
-  let pair_record = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_pair_receipt_record_at(instance: instance, binary: build.install_path as String, slot: "")
+  let pair_record = dashboard_pair_receipt_record_at(instance: instance, binary: build.install_path as String, slot: "")
   let pair_detail = match pair_record {
     std.optional.Present { value } => if restored_together {
       concat("; the restored sibling receipt names the binary standing at the locus (the belt's own read admits it): ", value.artifact_digest as String)
@@ -803,7 +803,7 @@ fn dashboard_restore_previous_after_refused_install(
       concat("; and clearing the sibling receipt FAILED, the refused receipt is live: ", std.algebra.trim(cleared.stderr))
     } else if admitted && receipt_restored.success {
       if overwrote_a_stale_slot_entry {
-        concat("; the previous receipt names the binary standing at the locus (the belt's own read admits it); the pair was restored together — ", gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_slot_displaced_report(held))
+        concat("; the previous receipt names the binary standing at the locus (the belt's own read admits it); the pair was restored together — ", dashboard_slot_displaced_report(held))
       } else {
         "; the previous receipt names the binary standing at the locus (the belt's own read admits it); the pair was restored together"
       }
@@ -831,32 +831,32 @@ fn dashboard_restore_previous_after_refused_install(
       binary_detail,
       receipt_detail,
       if overwrote_a_stale_slot_entry && !restored_together {
-        concat("; ", gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_slot_displaced_report(held))
+        concat("; ", dashboard_slot_displaced_report(held))
       } else { "" },
       pair_detail,
     ),
   )
 }
 
-fn gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_publish_pair_receipt(
+fn dashboard_publish_pair_receipt(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild,
   built_sum: String,
   renamed: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult,
-  held: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardPairHold,
-  binary: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardBinaryAside,
+  held: DashboardPairHold,
+  binary: DashboardBinaryAside,
 ) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   let destination = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
   if destination == "" || !dashboard_fixed_install_paths(instance: instance, binary: build.install_path as std.types.FilePath) {
     dashboard_restore_previous_after_refused_install(
-      instance: instance, build: build, held: held, binary: binary, published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
+      instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
       refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the binary and its receipt need fixed paths without selector links" },
     )
   } else {
     match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: build.revision, installed_digest: built_sum, metadata_digest: "") {
       gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause } =>
         dashboard_restore_previous_after_refused_install(
-          instance: instance, build: build, held: held, binary: binary, published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
+          instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
           refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: cause as String },
         )
       gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body } => {
@@ -872,24 +872,24 @@ fn gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_publish_pair_receipt
               renamed
             } else {
               dashboard_restore_previous_after_refused_install(
-                instance: instance, build: build, held: held, binary: binary, published: gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus,
+                instance: instance, build: build, held: held, binary: binary, published: WroteReceiptAtLocus,
                 refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the replaced sibling receipt did not read back as the minted body (fail-closed: the swap is not credited)" },
               )
             }
           }
           gunbc.roadmap.roadmap_dashboard_target_write.CreateNewRefused { exit_code, stderr } =>
             dashboard_restore_previous_after_refused_install(
-              instance: instance, build: build, held: held, binary: binary, published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
+              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
               refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive no-follow receipt publish refused (exit ", to_string(exit_code), "): ", std.algebra.trim(stderr)], "") },
             )
           gunbc.roadmap.roadmap_dashboard_target_write.CreateNewNotDispatched { reason } =>
             dashboard_restore_previous_after_refused_install(
-              instance: instance, build: build, held: held, binary: binary, published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
+              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
               refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive no-follow receipt publish could not be dispatched: ", reason], "") },
             )
           gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage, landed, stderr } =>
             dashboard_restore_previous_after_refused_install(
-              instance: instance, build: build, held: held, binary: binary, published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
+              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
               refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive receipt publish left staging residue at ", stage, " (landed: ", if landed { "yes" } else { "no" }, "): ", std.algebra.trim(stderr), " — an operator step is required"], "") },
             )
         }
@@ -2185,7 +2185,7 @@ fn dashboard_verified_seed(instance: gunbc.roadmap.roadmap_dashboard_instance.Ho
 }
 
 fn dashboard_verified_seed_at_fixed_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.live_deploy.release_locus.InstanceReleaseRecord? {
-  match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_pair_receipt_record_at(instance: instance, binary: instance.serve_binary as String, slot: "") {
+  match dashboard_pair_receipt_record_at(instance: instance, binary: instance.serve_binary as String, slot: "") {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value } =>
       if dashboard_compiler_verified(instance: instance, binary: instance.serve_binary) {
@@ -2196,7 +2196,7 @@ fn dashboard_verified_seed_at_fixed_path(instance: gunbc.roadmap.roadmap_dashboa
   }
 }
 
-fn gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_pair_receipt_record_at(
+fn dashboard_pair_receipt_record_at(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   binary: String,
   slot: String

@@ -118,8 +118,8 @@ test fn the_build_in_place_switch_writes_the_sibling_at_the_same_rename() -> Boo
 
 test fn the_honest_pair_lane_ignores_the_retired_staged_path_and_refuses_a_directory_destination() -> Bool {
   let first = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-f4a.XXXXXX")
-  let std.measure.second = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-f4b.XXXXXX")
-  if !first.success || (first.path as String) == "" || !std.measure.second.success || (std.measure.second.path as String) == "" {
+  let second = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-f4b.XXXXXX")
+  if !first.success || (first.path as String) == "" || !second.success || (second.path as String) == "" {
     false
   } else {
   let root1 = first.path as String
@@ -161,7 +161,7 @@ test fn the_honest_pair_lane_ignores_the_retired_staged_path_and_refuses_a_direc
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve1)).content == minted_body(revision: rev_b(), digest: built1)
     && sh_ok2(script: "test -L \"$1\" && test \"$(readlink \"$1\")\" = \"$2/evil\"", arg: staged1, arg2: root1)
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([root1, "/evil"], "")).content == evil_bytes
-  let root2 = std.measure.second.path as String
+  let root2 = second.path as String
   let instance2 = isolated_instance(root: root2)
   let serve2 = instance2.serve_binary as String
   let target2 = gunbc.live_deploy.serve_binary_build.serve_binary_build_target_dir_under(instance_root: root2)
@@ -298,22 +298,22 @@ test fn a_refused_pair_readback_disposition_restores_the_pair_and_names_only_the
   let new_sum = sha256_first(serve_binary)
   let wrote_untrusted_receipt = new_sum != ""
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: minted_body(revision: rev_b(), digest: new_sum)).success
-  let test.claim.spark.spark_oobe_execution_placement_witness.disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
+  let disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
     instance: instance,
     build: build,
     held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { slot: receipt_slot, displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry },
     binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside { previous: previous_binary },
     published: gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus,
-    test.claim.gpu_duct_witness.refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the replaced sibling receipt did not read back as the minted body" },
+    refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the replaced sibling receipt did not read back as the minted body" },
   )
-  let pair_restored = !test.claim.spark.spark_oobe_execution_placement_witness.disposition.success
+  let pair_restored = !disposition.success
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve_binary).content == old_bytes
     && sh_ok(script: "test ! -e \"$1\"", arg: previous_binary)
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).content == minted_body(revision: rev_a(), digest: old_sum)
     && sh_ok(script: "test ! -e \"$1\"", arg: receipt_slot)
-    && std.algebra.string_contains(s: test.claim.spark.spark_oobe_execution_placement_witness.disposition.stderr, pattern: "the untrusted receipt was cleared from the locus")
-    && std.algebra.string_contains(s: test.claim.spark.spark_oobe_execution_placement_witness.disposition.stderr, pattern: "the previous binary was restored")
-    && std.algebra.string_contains(s: test.claim.spark.spark_oobe_execution_placement_witness.disposition.stderr, pattern: "the pair was restored together")
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "the untrusted receipt was cleared from the locus")
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "the previous binary was restored")
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "the pair was restored together")
   let belt_names_restored = sha256_first(serve_binary) == old_sum
     && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_installed_receipt_matches(body: extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).content, desired: rev_a_sha(), installed: old_sum)
     && !gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_installed_receipt_matches(body: extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).content, desired: rev_b_sha(), installed: old_sum)
@@ -354,22 +354,22 @@ test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not
   let drifted_state = standing_sum != "" && standing_sum != other_sum
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: previous_binary, content: left_behind_bytes).success
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_slot, content: minted_body(revision: rev_a(), digest: other_sum)).success
-  let test.claim.spark.spark_oobe_execution_placement_witness.disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
+  let disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
     instance: instance,
     build: build,
     held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { slot: receipt_slot, displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry },
     binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
     published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
-    test.claim.gpu_duct_witness.refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the cross-run drifted pair" },
+    refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the cross-run drifted pair" },
   )
-  let drifted_ok = !test.claim.spark.spark_oobe_execution_placement_witness.disposition.success
+  let drifted_ok = !disposition.success
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve_binary).content == standing_bytes
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: previous_binary).content == left_behind_bytes
     && sh_ok(script: "test ! -e \"$1\"", arg: receipt)
     && sh_ok(script: "test -f \"$1\"", arg: receipt_slot)
-    && std.algebra.string_contains(s: test.claim.spark.spark_oobe_execution_placement_witness.disposition.stderr, pattern: "never restored beside that binary")
-    && std.algebra.string_contains(s: test.claim.spark.spark_oobe_execution_placement_witness.disposition.stderr, pattern: "the next run converges forward")
-    && std.algebra.string_contains(s: test.claim.spark.spark_oobe_execution_placement_witness.disposition.stderr, pattern: "there was no previous binary to restore")
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "never restored beside that binary")
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "the next run converges forward")
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "there was no previous binary to restore")
   let matched_twin = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_slot, content: minted_body(revision: rev_a(), digest: standing_sum)).success
   let twin_disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
     instance: instance,
@@ -377,7 +377,7 @@ test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not
     held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { slot: receipt_slot, displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry },
     binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
     published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
-    test.claim.gpu_duct_witness.refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the matched twin" },
+    refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the matched twin" },
   )
   let twin_restored = !twin_disposition.success
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).content == minted_body(revision: rev_a(), digest: standing_sum)
@@ -393,7 +393,7 @@ test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not
     held: gunbc.roadmap.roadmap_dashboard_instance_apply.NoReceiptAtDestination,
     binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
     published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
-    test.claim.gpu_duct_witness.refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the empty locus and the stale slot" },
+    refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the empty locus and the stale slot" },
   )
   let stale_left_alone = stale_setup && stale_body == minted_body(revision: rev_a(), digest: other_sum)
     && !stale_disposition.success
@@ -409,8 +409,8 @@ test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not
 
 test fn the_pair_lane_refuses_a_destination_link_and_hands_a_file_destination_to_the_slot() -> Bool {
   let first = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-p2a.XXXXXX")
-  let std.measure.second = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-p2b.XXXXXX")
-  if !first.success || (first.path as String) == "" || !std.measure.second.success || (std.measure.second.path as String) == "" {
+  let second = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-p2b.XXXXXX")
+  if !first.success || (first.path as String) == "" || !second.success || (second.path as String) == "" {
     false
   } else {
   let root1 = first.path as String
@@ -455,7 +455,7 @@ test fn the_pair_lane_refuses_a_destination_link_and_hands_a_file_destination_to
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([root1, "/sentinel"], "")).content == sentinel_body
     && sh_ok2(script: "test -L \"$1\" && test \"$(readlink \"$1\")\" = \"$2/sentinel\"", arg: receipt1, arg2: root1)
     && sh_ok2(script: "test ! -e \"$1\" && test -f \"$2\"", arg: staged1, arg2: slot1)
-  let root2 = std.measure.second.path as String
+  let root2 = second.path as String
   let instance2 = isolated_instance(root: root2)
   let serve2 = instance2.serve_binary as String
   let target2 = gunbc.live_deploy.serve_binary_build.serve_binary_build_target_dir_under(instance_root: root2)
@@ -585,12 +585,12 @@ test fn the_create_new_publish_refuses_an_entry_at_the_destination_and_writes_th
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: sentinel, content: sentinel_bytes).success
     && sh_ok2(script: "ln -s \"$1/sentinel\" \"$2\"", arg: root, arg2: receipt)
   let standing_sum = sha256_first(serve_binary)
-  let test.claim.planning.piece_witness.outcome = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(
+  let outcome = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(
     instance: instance,
     path: receipt as std.types.FilePath,
     content: minted_body(revision: rev_b(), digest: standing_sum),
   )
-  let refused_typed = standing_sum != "" && match test.claim.planning.piece_witness.outcome {
+  let refused_typed = standing_sum != "" && match outcome {
     gunbc.roadmap.roadmap_dashboard_target_write.CreateNewRefused { exit_code: code, stderr: _ } => code != 0
     _ => false
   }
@@ -612,8 +612,8 @@ test fn the_create_new_publish_refuses_an_entry_at_the_destination_and_writes_th
 
 test fn the_hold_replaces_only_a_slot_entry_its_retention_declaration_released_and_names_it() -> Bool {
   let first = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-slot-a.XXXXXX")
-  let std.measure.second = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-slot-b.XXXXXX")
-  if !first.success || (first.path as String) == "" || !std.measure.second.success || (std.measure.second.path as String) == "" {
+  let second = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-slot-b.XXXXXX")
+  if !first.success || (first.path as String) == "" || !second.success || (second.path as String) == "" {
     false
   } else {
   let root1 = first.path as String
@@ -660,7 +660,7 @@ test fn the_hold_replaces_only_a_slot_entry_its_retention_declaration_released_a
     && std.algebra.string_contains(s: verdict1.stdout, pattern: "kept an entry from an EARLIER run (declared for artifact ")
     && std.algebra.string_contains(s: verdict1.stdout, pattern: stale_sum)
     && std.algebra.string_contains(s: verdict1.stdout, pattern: "its retention declaration (class PairPreviousReceiptSlot: one generation")
-  let root2 = std.measure.second.path as String
+  let root2 = second.path as String
   let instance2 = isolated_instance(root: root2)
   let serve2 = instance2.serve_binary as String
   let target2 = gunbc.live_deploy.serve_binary_build.serve_binary_build_target_dir_under(instance_root: root2)
