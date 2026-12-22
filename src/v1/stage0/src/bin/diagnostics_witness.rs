@@ -595,15 +595,11 @@ fn ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_tok
     let peer_b =
         "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
     let entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field }\n\nfn entry_shadow() -> Int {\n  let Leaf: Int = 41\n  Leaf\n}\n\ndata entry_count: Int = entry_probe(Leaf { field: 1 }) + entry_shadow()\n";
-    // The fixture authors the bare spelling at exactly four sites: (5,19) the signature
-    // annotation, (8,7) the local `let Leaf` binder, (9,3) the local use, (12,37) the
-    // constructor argument. Only the two reads of the ambiguous global must refuse;
-    // the binder and the local use belong to the local scope and must not.
     let authored = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
     assert_eq!(
         authored,
         vec![(5, 19), (8, 7), (9, 3), (12, 37)],
-        "same-name-binder fixture drifted: authored bare-spelling sites changed"
+        "same-name-binder fixture drifted: the authored bare-spelling sites must remain (5,19) the signature annotation, (8,7) the local let-binder, (9,3) its local use and (12,37) the constructor argument; only the two global reads belong in the expected refusal set, got {authored:?}"
     );
     position_siting_assertions(
         "signature_read_beside_same_name_local_binder",
@@ -741,33 +737,25 @@ fn ambiguous_reference_refusals_are_sited_per_token() {
 }
 
 fn refusal_site_controls_are_exact() {
-    // RED-1: the same-name-binder shape refusing only the unrelated local binder at
-    // (8,7) must fail. The pre-strengthening assertion accepted it: (8,7) was a member
-    // of the authored bare-spelling site set, and one refusal anywhere was enough.
     let red1 = check_refusal_sites(&[(5, 19), (12, 37)], &[(8, 7)]);
     assert!(
         !red1.is_empty(),
-        "RED-1 must bite: a refusal planted at the local binder (8,7) must not satisfy the expected ambiguous-read sites; checker said clean"
+        "RED-1 must bite: a refusal planted at (8,7), the local let-binder that belongs to the local scope and must not refuse, must not satisfy the expected ambiguous-read sites (5,19) and (12,37); the pre-strengthening witness (a) passed this shape because (8,7) was a member of the authored bare-spelling site set and one refusal anywhere was enough; checker said clean"
     );
-    // RED-2: a single refusal for two ambiguous tokens must fail. The pre-strengthening
-    // per-token assertion accepted it: it only required refusals.is_empty() == false.
     let red2 = check_refusal_sites(&[(5, 19), (7, 20)], &[(5, 19)]);
     assert!(
         !red2.is_empty(),
-        "RED-2 must bite: one refusal cannot cover two ambiguous tokens; checker said clean"
+        "RED-2 must bite: one refusal cannot cover two ambiguous tokens at (5,19) and (7,20); the pre-strengthening per-token witness passed this shape because it only required refusals to be non-empty; checker said clean"
     );
-    // RED-3: a doubled refusal on one token while the other token stays silent must
-    // fail: coverage is per token, not per refusal.
     let red3 = check_refusal_sites(&[(5, 19), (7, 20)], &[(5, 19), (5, 19)]);
     assert!(
         !red3.is_empty(),
-        "RED-3 must bite: two refusals on one token leave the other token uncovered; checker said clean"
+        "RED-3 must bite: two refusals on the token at (5,19) leave the token at (7,20) uncovered, and coverage is per token, not per refusal; checker said clean"
     );
-    // GREEN control: the exact one-refusal-per-token multiset must pass.
     let green = check_refusal_sites(&[(5, 19), (12, 37)], &[(5, 19), (12, 37)]);
     assert!(
         green.is_empty(),
-        "GREEN control must pass: exact one-per-token multiset reported problems: {green:?}"
+        "GREEN control must pass: the exact one-refusal-per-token multiset at (5,19) and (12,37) reported problems: {green:?}"
     );
 }
 
