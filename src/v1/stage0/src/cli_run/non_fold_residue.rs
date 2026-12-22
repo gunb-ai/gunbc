@@ -35,6 +35,9 @@
 )]
 
 use super::*;
+use crate::source_layout_seed_projection_generated::{
+    LAYOUT_DAG_SOURCE_ROOT, LAYOUT_V2_SOURCE_ROOT,
+};
 use im::HashMap;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -322,8 +325,8 @@ fn non_fold_residue_units_from_parse_source(
 
 fn nfr_workspace_carrier_files(root: &Path) -> Result<Vec<(String, String)>, String> {
     let mut acquired: Vec<crate::cli_run::derived_row_roster::AcquiredDag> = Vec::new();
-    collect_dag_files_result(&root.join("dag"), &mut acquired)?;
-    collect_dag_files_result(&root.join("src/v2"), &mut acquired)?;
+    collect_dag_files_result(&root.join(LAYOUT_DAG_SOURCE_ROOT), &mut acquired)?;
+    collect_dag_files_result(&root.join(LAYOUT_V2_SOURCE_ROOT), &mut acquired)?;
     let mut files = Vec::new();
     for item in acquired {
         if item.is_derived() {

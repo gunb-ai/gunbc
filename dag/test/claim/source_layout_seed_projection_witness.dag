@@ -17,6 +17,9 @@ import gunbc.source_layout {
   layout_code_point_is_in_ranges,
   layout_default_tree,
   layout_derived_rosters,
+  layout_governed_root_accessor_directories,
+  layout_governed_root_accessor_is_its_tree,
+  layout_governed_root_accessors,
   layout_governed_roots,
   layout_identifier_continue_code_point_ranges,
   layout_identifier_start_code_point_ranges,
@@ -31,6 +34,7 @@ import gunbc.source_layout {
 import gunbc.source_layout_seed_projection_emit {
   char_range_section,
   default_tree_section,
+  governed_root_accessor_section,
   governed_roots_section,
   namespace_root_const_definition,
   namespace_root_const_name,
@@ -214,6 +218,34 @@ test fn the_projection_states_the_default_tree_and_the_governed_roots_as_the_lay
         concat(
           int_to_decimal_string(value: length(xs: layout_governed_roots())),
           concat("] = [", concat(layout_governed_roots().map(root => quoted(root)).join(", "), "];"))
+        )
+      )
+    )
+}
+
+test fn each_governed_root_is_named_by_the_projection_from_its_own_tree_row() -> Bool {
+  let accessors = layout_governed_root_accessors()
+  length(xs: accessors) == 2
+    && layout_governed_root_accessor_directories() == layout_governed_roots()
+    && all(
+      accessors,
+      accessor =>
+        layout_governed_root_accessor_is_its_tree(accessor: accessor)
+          && string_contains(
+            s: governed_root_accessor_section(),
+            pattern: concat(
+              concat("pub const ", accessor.const_name),
+              concat(": &str = ", concat(quoted(accessor.directory), ";"))
+            )
+          )
+      )
+    && string_contains(
+      s: governed_root_accessor_section(),
+      pattern: concat(
+        "pub fn layout_governed_root_directories() -> [&'static str; ",
+        concat(
+          int_to_decimal_string(value: length(xs: accessors)),
+          concat("] \{\n    [", concat(accessors.map(accessor => accessor.const_name).join(", "), "]\n\}"))
         )
       )
     )

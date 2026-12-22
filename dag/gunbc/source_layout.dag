@@ -144,6 +144,35 @@ fn layout_governed_roots() -> List<String> {
   [layout_tree_directory(tree: LayoutTreeV2 {}), layout_tree_directory(tree: LayoutTreeDag {})]
 }
 
+type LayoutGovernedRootAccessor {
+  const_name: String
+  tree_module: String
+  directory: String
+}
+
+fn layout_governed_root_accessors() -> List<LayoutGovernedRootAccessor> {
+  [
+    LayoutGovernedRootAccessor { const_name: "LAYOUT_V2_SOURCE_ROOT", tree_module: "LayoutTreeV2", directory: layout_tree_directory(tree: LayoutTreeV2 {}) },
+    LayoutGovernedRootAccessor { const_name: "LAYOUT_DAG_SOURCE_ROOT", tree_module: "LayoutTreeDag", directory: layout_tree_directory(tree: LayoutTreeDag {}) }
+  ]
+}
+
+fn layout_governed_root_accessor_directories() -> List<String> {
+  layout_governed_root_accessors() |> map(accessor => accessor.directory)
+}
+
+fn layout_governed_root_accessor_is_its_tree(accessor: LayoutGovernedRootAccessor) -> Bool {
+  if accessor.tree_module == "LayoutTreeV2" {
+    accessor.directory == layout_tree_directory(tree: LayoutTreeV2 {})
+  } else {
+    if accessor.tree_module == "LayoutTreeDag" {
+      accessor.directory == layout_tree_directory(tree: LayoutTreeDag {})
+    } else {
+      false
+    }
+  }
+}
+
 type LayoutDerivedRoster {
   row_namespace: String
   row_type: String

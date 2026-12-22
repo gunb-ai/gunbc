@@ -49,6 +49,9 @@
 //! the seed CLI occurred; the receipt's route identity (binary path + content hash) is what
 //! admission checks. This process now interprets nothing at all during the lane.
 
+use crate::source_layout_seed_projection_generated::{
+    LAYOUT_DAG_SOURCE_ROOT, LAYOUT_V2_SOURCE_ROOT,
+};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 // The restored executable is written with `std::fs::write` (0644) and then made executable; the mode is
@@ -3776,8 +3779,8 @@ fn population_refusal_framed(stderr: &str, parts: &[&str]) -> bool {
 /// `gunbc.source_root_eval_driver_seed_growth` `source_root_eval_driver_seed_growth_justification`
 /// (lane `v1-hand-queue-drain`), with the walk above it.
 fn walk_population_controls(binary: &Path, workspace: &Path, scratch: &Path) -> Result<(), String> {
-    let live_dag = workspace.join("dag");
-    let live_v2 = workspace.join("src/v2");
+    let live_dag = workspace.join(LAYOUT_DAG_SOURCE_ROOT);
+    let live_v2 = workspace.join(LAYOUT_V2_SOURCE_ROOT);
     let door_root = workspace.join(WELL_FORMED_CONTROL_ROOT);
     let misplaced_root = workspace.join(LAYOUT_CHECK_MISPLACED_ROOT);
     let copied_root = workspace.join(NATIVE_INGEST_COPIED_SINGLE_ROOT);
@@ -4092,8 +4095,8 @@ const REFERENCE_CHECK_REFUSED_HEAD: &str = "references refused:";
 /// new production route. Accounted on `gunbc.source_root_eval_driver_seed_growth`
 /// `source_root_eval_driver_seed_growth_justification` with the walks above it.
 fn walk_reference_controls(binary: &Path, workspace: &Path) -> Result<(), String> {
-    let live_dag = workspace.join("dag");
-    let live_v2 = workspace.join("src/v2");
+    let live_dag = workspace.join(LAYOUT_DAG_SOURCE_ROOT);
+    let live_v2 = workspace.join(LAYOUT_V2_SOURCE_ROOT);
     let holds_root = workspace.join(REFERENCE_CHECK_HOLDS_ROOT);
     let refused_root = workspace.join(REFERENCE_CHECK_REFUSED_ROOT);
     for (label, path) in [
