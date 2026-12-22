@@ -5785,7 +5785,17 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
 /// floor holds. Six classes, the ones carrying the bytes; the rest are inside the shared residual.
 fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
     let roots = vec!["dag".to_string(), "src/v2".to_string()];
-    let excludes = cli_run::floor_prepared_subject_exclusions();
+    // Read ONCE, outside the leave-one-out loop: the roster is a property of the subject, not of a
+    // class, and re-resolving the authority per class would pay a `.dag` entry load nine times.
+    let excludes = match cli_run::floor_prepared_subject_exclusions() {
+        Ok(excludes) => excludes,
+        Err(refusal) => {
+            return InvocationOutcome {
+                termination: InvocationTermination::InvocationRefused,
+                message: format!("typed-graph-exclusive-bytes: refused: {refusal}"),
+            }
+        }
+    };
     typed_graph_exclusive_bytes_over("typed-graph-exclusive-bytes", || {
         let picked = cli_run::whole_tree_strict_sources(&roots, &excludes)?;
         let result = crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(
