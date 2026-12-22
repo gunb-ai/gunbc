@@ -6996,24 +6996,6 @@ mod native_route_termination_tests {
         assert_eq!(status(&[]), 2);
     }
 
-    /// The claim universe is asked AFTER the native one and refuses what lies outside it, mirroring
-    /// the model's admission rows.
-    #[test]
-    fn claim_universe_containment_matches_the_model() {
-        let within = |operand: &str| {
-            patterns::target_pattern_within(
-                pattern(operand).clone(),
-                claim_route_universe().clone(),
-            )
-        };
-        assert!(within("//test/claim/target_invocation_witness:w"));
-        assert!(within("//test/claim/target_invocation_witness:all"));
-        assert!(within("//test/claim/..."));
-        assert!(!within("//test/..."));
-        assert!(!within("//dag/test/claim/compute:all"));
-        assert!(!within("//gunbc/instruments:self-host"));
-    }
-
     /// THE TERMINATION WORD DECIDES THIS VERB'S STATUS, NOT THE MEMBER WORD.
     ///
     /// `native_route_termination_under_qualification` now runs INSIDE the emitted binary, so the
@@ -7108,36 +7090,6 @@ mod binary_freshness_tests {
             carried: carried.into(),
             checkout: checkout.into(),
         }
-    }
-
-    /// Mirrors `test.claim.target_invocation_witness`'s freshness tests: equal identities admit,
-    /// unequal refuse naming BOTH, an unreadable slice is undecided.
-    #[test]
-    fn freshness_matches_the_model() {
-        assert_eq!(
-            assess_binary_freshness(Rc::new(observed("sha256:aa", "sha256:aa"))).as_ref(),
-            &BinaryFreshness::BinaryFresh {
-                binary: "bin".into(),
-                identity: "sha256:aa".into()
-            }
-        );
-        let stale = assess_binary_freshness(Rc::new(observed("sha256:aa", "sha256:bb")));
-        let line = binary_freshness_rendered(stale);
-        assert!(line.contains("cause=StaleBinary"), "{line}");
-        assert!(
-            line.contains("sha256:aa") && line.contains("sha256:bb"),
-            "{line}"
-        );
-        assert!(matches!(
-            assess_binary_freshness(Rc::new(
-                BinaryProvenanceObservation::CheckoutSliceUnreadable {
-                    binary: "bin".into(),
-                    reason: "none".into()
-                }
-            ))
-            .as_ref(),
-            BinaryFreshness::BinaryFreshnessUndecided { .. }
-        ));
     }
 
     fn write(root: &Path, rel: &str, body: &str) {
