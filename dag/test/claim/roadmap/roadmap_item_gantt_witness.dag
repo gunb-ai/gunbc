@@ -4,7 +4,7 @@ import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.optional { Optional, Present, Absent }
 import std.algebra { list_push }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode, RoadmapEdge, Pointer, NodeParent, MemberOf, AdmittedRoot, NotDispatchable }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode, RoadmapEdge, Pointer, NodeParent, AdmittedRoot, NotDispatchable }
 import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_status { TicketLine, TicketFields }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, nid, edge }
@@ -13,13 +13,12 @@ import gunbc.roadmap.roadmap_decomposition { WorkDecomposition, WorkStage, WorkP
 import gunbc.roadmap.roadmap_schedule { schedule, Scheduled, NotScheduled }
 import gunbc.roadmap.roadmap_schedule_calendar { bound_day_to_date }
 import gunbc.roadmap.roadmap_effort_estimate { EstimateEntry, estimate_row, estimate_recorded, days_estimate, d }
-import gunbc.roadmap.roadmap_estimate_derivation { node_by_slug, UnsizedWhy, NothingEstimated, ContainedChildUnsized, FindingsUnprobed }
+import gunbc.roadmap.roadmap_estimate_derivation { UnsizedWhy, NothingEstimated, FindingsUnprobed }
 import gunbc.roadmap.roadmap_item_gantt {
   GanttInput, GanttAnswer, GanttRow, GanttRowState, GanttRefusal, gantt_answer, gantt_answer_live, gantt_rows,
   gantt_refusal, gantt_unpriced_count,
-  GanttAnswered, GanttContradictionsPresent, GanttNoWorkers, RowBlocked, RowLeafGrainRefused, RowNoFindingsCount, RowPlaced, RowRollup, RowUnplaced, RowUnsized,
-  GanttRefused, BlockedCause, NotEstimated, RollupBelow, PiecesRefused, PiecesFindingsCount, PiecesZeroDays, BlockedBelow,
-  WaitsOnItsOwnContainer,
+  GanttAnswered, GanttNoWorkers, RowBlocked, RowLeafGrainRefused, RowNoFindingsCount, RowPlaced, RowUnplaced, RowUnsized,
+  GanttRefused, BlockedCause, NotEstimated, PiecesRefused, PiecesFindingsCount, PiecesZeroDays, BlockedBelow,
 }
 
 fn fixture_fields(headline: String) -> TicketFields {
@@ -43,22 +42,21 @@ fn fixture_node(slug: String, parent: NodeParent?) -> RoadmapNode {
   }
 }
 
-fn fixture_under(project: String) -> NodeParent? {
-  Present { value: MemberOf { project: project, contribution: "fixture containment" as NonEmptyStr } }
-}
-
 fn fixture_nodes() -> List<RoadmapNode> {
   [
     fixture_node(slug: "fixture-payoff", parent: AdmittedRoot),
-    fixture_node(slug: "fixture-milestone", parent: fixture_under(project: "fixture-payoff")),
-    fixture_node(slug: "fixture-leaf-a", parent: fixture_under(project: "fixture-milestone")),
-    fixture_node(slug: "fixture-leaf-b", parent: fixture_under(project: "fixture-milestone")),
-    fixture_node(slug: "fixture-leaf-c", parent: fixture_under(project: "fixture-milestone")),
+    fixture_node(slug: "fixture-milestone", parent: AdmittedRoot),
+    fixture_node(slug: "fixture-leaf-a", parent: AdmittedRoot),
+    fixture_node(slug: "fixture-leaf-b", parent: AdmittedRoot),
+    fixture_node(slug: "fixture-leaf-c", parent: AdmittedRoot),
   ]
 }
 
 fn node_of(slug: String) -> Optional<RoadmapNode> {
-  node_by_slug(nodes: fixture_nodes(), slug: slug)
+  match filter(fixture_nodes(), n => (n.node as String) == slug) {
+    Empty => Absent
+    Cons { head: n, tail: _ } => Present { value: n }
+  }
 }
 
 fn planted(slug: String, days: Int) -> EstimateEntry {
@@ -113,7 +111,6 @@ fn placed_days(r: Optional<GanttRow>) -> Optional<Int> {
     Absent => Absent
     Present { value: row } => match row.state {
       RowPlaced { start_day: s, finish_day: f, lane: _, start: _, finish: _ } => Present { value: f - s }
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => Absent
       RowUnsized { why: _ } => Absent
       RowBlocked { behind: _ } => Absent
       RowLeafGrainRefused { cause: _ } => Absent
@@ -142,7 +139,6 @@ test fn a_priced_leaf_is_placed_and_its_days_bind_to_dates() -> Bool {
       RowPlaced { start_day: s, finish_day: f, lane: l, start: sd, finish: fd } => s == 0 && f == 10 && l == 0
         && sd == bound_day_to_date(read_date: read_date(), day: s)
         && fd == bound_day_to_date(read_date: read_date(), day: f)
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
       RowUnsized { why: _ } => false
       RowBlocked { behind: _ } => false
       RowLeafGrainRefused { cause: _ } => false
@@ -164,14 +160,12 @@ test fn independent_leaves_start_together_on_different_lanes() -> Bool {
       Present { value: y } => match x.state {
         RowPlaced { start_day: xs, finish_day: _, lane: xl, start: _, finish: _ } => match y.state {
           RowPlaced { start_day: ys, finish_day: _, lane: yl, start: _, finish: _ } => xs == 0 && ys == 0 && xl != yl
-          RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
           RowUnsized { why: _ } => false
           RowBlocked { behind: _ } => false
           RowLeafGrainRefused { cause: _ } => false
           RowUnplaced => false
           RowNoFindingsCount { count: _ } => false
         }
-        RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
         RowUnsized { why: _ } => false
         RowBlocked { behind: _ } => false
         RowLeafGrainRefused { cause: _ } => false
@@ -198,7 +192,6 @@ fn start_of(a: GanttAnswer, slug: String) -> Int {
     Absent => -1
     Present { value: row } => match row.state {
       RowPlaced { start_day: s, finish_day: _, lane: _, start: _, finish: _ } => s
-      RowRollup { start_day: s, finish_day: _, start: _, finish: _ } => s
       RowUnsized { why: _ } => -1
       RowBlocked { behind: _ } => -1
       RowLeafGrainRefused { cause: _ } => -1
@@ -218,119 +211,15 @@ test fn a_task_waiting_on_an_unpriced_task_is_blocked_and_named() -> Bool {
       RowBlocked { behind: b } => count(filter(b, c => match c {
         NotEstimated { node: n, why: why } => n == nid(s: "fixture-leaf-c") && match why {
           NothingEstimated => true
-          ContainedChildUnsized { child: _ } => false
           FindingsUnprobed { family: _, probe: _ } => false
         }
-        NotEstimated { node: _, why: ContainedChildUnsized { child: _ } } => false
-        RollupBelow { node: _, work_days: _ } => false
         PiecesRefused { node: _, cause: _ } => false
         PiecesFindingsCount { node: _, count: _ } => false
         PiecesZeroDays { node: _ } => false
         BlockedBelow { node: _ } => false
-        WaitsOnItsOwnContainer { node: _, container: _ } => false
       })) == 1
       RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
       RowUnsized { why: _ } => false
-      RowLeafGrainRefused { cause: _ } => false
-      RowUnplaced => false
-      RowNoFindingsCount { count: _ } => false
-    }
-  }
-}
-
-test fn an_empty_milestone_blocks_its_dependent_naming_the_no_priced_descendants_cause() -> Bool {
-  let nodes = list_push(xs: fixture_nodes(), item: fixture_node(slug: "fixture-empty-milestone", parent: fixture_under(project: "fixture-payoff")))
-  let a = read(nodes: nodes, edges: [edge(child: "fixture-leaf-a", parent: "fixture-empty-milestone")], entries: [
-    planted(slug: "fixture-leaf-a", days: 10),
-  ])
-  match row_of(a: a, slug: "fixture-leaf-a") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowBlocked { behind: b } => count(filter(b, c => match c {
-        NotEstimated { node: n, why: why } => n == nid(s: "fixture-empty-milestone") && match why {
-          NothingEstimated => true
-          ContainedChildUnsized { child: _ } => false
-          FindingsUnprobed { family: _, probe: _ } => false
-        }
-        NotEstimated { node: _, why: ContainedChildUnsized { child: _ } } => false
-        RollupBelow { node: _, work_days: _ } => false
-        PiecesRefused { node: _, cause: _ } => false
-        PiecesFindingsCount { node: _, count: _ } => false
-        PiecesZeroDays { node: _ } => false
-        BlockedBelow { node: _ } => false
-        WaitsOnItsOwnContainer { node: _, container: _ } => false
-      })) == 1
-      RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-      RowUnsized { why: _ } => false
-      RowLeafGrainRefused { cause: _ } => false
-      RowUnplaced => false
-      RowNoFindingsCount { count: _ } => false
-    }
-  }
-}
-
-test fn a_row_ordered_behind_its_own_container_is_blocked_by_name_while_the_read_still_answers() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [
-    edge(child: "fixture-leaf-a", parent: "fixture-payoff"),
-    edge(child: "fixture-leaf-c", parent: "fixture-leaf-a"),
-  ], entries: [
-    planted(slug: "fixture-leaf-a", days: 10),
-    planted(slug: "fixture-leaf-b", days: 5),
-    planted(slug: "fixture-leaf-c", days: 3),
-  ])
-  let answered = match gantt_refusal(a: a) {
-    Absent => true
-    Present { value: _ } => false
-  }
-  let contradicted = match row_of(a: a, slug: "fixture-leaf-a") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowBlocked { behind: b } => count(filter(b, c => match c {
-        WaitsOnItsOwnContainer { node: n, container: cn } => n == nid(s: "fixture-leaf-a") && cn == nid(s: "fixture-payoff")
-        NotEstimated { node: _, why: _ } => false
-        RollupBelow { node: _, work_days: _ } => false
-        PiecesRefused { node: _, cause: _ } => false
-        PiecesFindingsCount { node: _, count: _ } => false
-        PiecesZeroDays { node: _ } => false
-        BlockedBelow { node: _ } => false
-      })) == 1
-      _ => false
-    }
-  }
-  let dependent = match row_of(a: a, slug: "fixture-leaf-c") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowBlocked { behind: _ } => true
-      _ => false
-    }
-  }
-  let untouched = match row_of(a: a, slug: "fixture-leaf-b") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => true
-      _ => false
-    }
-  }
-  answered && contradicted && dependent && untouched
-}
-
-test fn an_unpriced_container_names_the_child_that_stops_it_being_totalled() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [] as List<RoadmapEdge>, entries: [
-    planted(slug: "fixture-leaf-a", days: 10),
-  ])
-  match row_of(a: a, slug: "fixture-payoff") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowUnsized { why: why } => match why {
-        ContainedChildUnsized { child: c } => c == nid(s: "fixture-milestone")
-        NothingEstimated => false
-        FindingsUnprobed { family: _, probe: _ } => false
-      }
-      RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-      RowBlocked { behind: _ } => false
       RowLeafGrainRefused { cause: _ } => false
       RowUnplaced => false
       RowNoFindingsCount { count: _ } => false
@@ -353,17 +242,13 @@ test fn a_dependent_of_a_blocked_row_is_blocked_naming_it_as_blocked_below() -> 
         BlockedBelow { node: n } => n == nid(s: "fixture-leaf-b")
         NotEstimated { node: _, why: why } => match why {
           NothingEstimated => false
-          ContainedChildUnsized { child: _ } => false
           FindingsUnprobed { family: _, probe: _ } => false
         }
-        RollupBelow { node: _, work_days: _ } => false
         PiecesRefused { node: _, cause: _ } => false
         PiecesFindingsCount { node: _, count: _ } => false
         PiecesZeroDays { node: _ } => false
-        WaitsOnItsOwnContainer { node: _, container: _ } => false
       })) == 1
       RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
       RowUnsized { why: _ } => false
       RowLeafGrainRefused { cause: _ } => false
       RowUnplaced => false
@@ -382,49 +267,10 @@ test fn an_unpriced_sibling_is_listed_beside_a_placed_one() -> Bool {
     Present { value: row } => match row.state {
       RowUnsized { why: _ } => match row.work_days { Absent => true, Present { value: _ } => false }
       RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
       RowBlocked { behind: _ } => false
       RowLeafGrainRefused { cause: _ } => false
       RowUnplaced => false
       RowNoFindingsCount { count: _ } => false
-    }
-  }
-}
-
-test fn a_derived_parent_spans_its_children_and_holds_no_lane() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [] as List<RoadmapEdge>, entries: [
-    planted(slug: "fixture-leaf-a", days: 10),
-    planted(slug: "fixture-leaf-b", days: 12),
-    planted(slug: "fixture-leaf-c", days: 8),
-  ])
-  match row_of(a: a, slug: "fixture-milestone") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowRollup { start_day: s, finish_day: f, start: _, finish: _ } => s == 0 && f == 12
-      RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowUnsized { why: _ } => false
-      RowBlocked { behind: _ } => false
-      RowLeafGrainRefused { cause: _ } => false
-      RowUnplaced => false
-      RowNoFindingsCount { count: _ } => false
-    }
-  }
-}
-
-test fn a_contradiction_refuses_the_whole_picture_by_name() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [] as List<RoadmapEdge>, entries: [
-    planted(slug: "fixture-milestone", days: 5),
-    planted(slug: "fixture-leaf-a", days: 10),
-  ])
-  match gantt_refusal(a: a) {
-    Absent => false
-    Present { value: refusal } => match refusal {
-      GanttContradictionsPresent { contradictions: clashes } => count(clashes) == 1
-        && match first(clashes) {
-          Absent => false
-          Present { value: c } => c.ancestor == nid(s: "fixture-milestone") && c.descendant == nid(s: "fixture-leaf-a")
-        }
-      _ => false
     }
   }
 }
@@ -460,7 +306,6 @@ test fn an_item_that_owns_pieces_borrows_its_elapsed_from_the_leaf_scheduler() -
       Present { value: days } => if days > 0 {
         match row.state {
           RowPlaced { start_day: s, finish_day: f, lane: _, start: _, finish: _ } => s == 0 && f == days && f - s == days
-          RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
           RowUnsized { why: _ } => false
           RowBlocked { behind: _ } => false
           RowLeafGrainRefused { cause: _ } => false
@@ -487,14 +332,11 @@ test fn an_item_whose_pieces_price_nothing_is_blocked_naming_its_own_pieces() ->
           RowBlocked { behind: b } => count(filter(b, c => match c {
             PiecesZeroDays { node: n } => n == nid(s: "fixture-item-zero")
             NotEstimated { node: _, why: _ } => false
-            RollupBelow { node: _, work_days: _ } => false
             PiecesRefused { node: _, cause: _ } => false
             PiecesFindingsCount { node: _, count: _ } => false
             BlockedBelow { node: _ } => false
-            WaitsOnItsOwnContainer { node: _, container: _ } => false
           })) == 1
           RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-          RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
           RowUnsized { why: _ } => false
           RowLeafGrainRefused { cause: _ } => false
           RowUnplaced => false
@@ -520,10 +362,8 @@ test fn an_unprobed_findings_item_is_listed_as_unsized_naming_its_family_and_pro
       RowUnsized { why: why } => match why {
         FindingsUnprobed { family: f, probe: p } => f == "fixture-findings-family" && p == "enumerate the members (probe)"
         NothingEstimated => false
-        ContainedChildUnsized { child: _ } => false
       }
       RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
       RowBlocked { behind: _ } => false
       RowLeafGrainRefused { cause: _ } => false
       RowUnplaced => false
@@ -541,7 +381,6 @@ test fn the_live_item_that_owns_pieces_spans_exactly_its_leaf_grain_makespan() -
       Absent => false
       Present { value: row } => match row.state {
         RowPlaced { start_day: s, finish_day: f, lane: _, start: _, finish: _ } => f - s == days
-        RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
         RowUnsized { why: _ } => false
         RowBlocked { behind: _ } => false
         RowLeafGrainRefused { cause: _ } => false

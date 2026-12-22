@@ -38,7 +38,7 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_6967b0,
   operator_host_f1a125,
   operator_host_8d4987,
-  operator_host_srv14,
+  operator_host_3598aa,
   operator_host_5b57b9,
 }
 import gunbc.fleet.fleet_enrollment {
@@ -499,7 +499,7 @@ test fn witness_overlay_binding_records_a_desired_label_not_a_route() -> Bool {
 test fn witness_binding_for_another_member_refuses() -> Bool {
   match row_for(slot: operator_host_srv1) {
     Absent => false
-    Present { value: srv1 } => match row_for(slot: operator_host_srv14) {
+    Present { value: srv1 } => match row_for(slot: operator_host_3598aa) {
       Absent => false
       Present { value: other } => match attachment_of(subject: srv1.fleet_slot) {
         Absent => false
@@ -615,7 +615,7 @@ test fn witness_intake_without_a_boundary_refuses() -> Bool {
 test fn witness_incarnation_with_a_borrowed_label_refuses() -> Bool {
   match row_for(slot: operator_host_srv1) {
     Absent => false
-    Present { value: srv1 } => match row_for(slot: operator_host_srv14) {
+    Present { value: srv1 } => match row_for(slot: operator_host_3598aa) {
       Absent => false
       Present { value: other } => match fleet_member_label(allocation: other) {
         Err { value: _ } => false
@@ -644,7 +644,7 @@ test fn witness_binding_cannot_cite_another_machines_life() -> Bool {
     Absent => false
     Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
       Absent => false
-      Present { value: attachment } => match incarnation_of(slot_text: operator_host_srv14) {
+      Present { value: attachment } => match incarnation_of(slot_text: operator_host_3598aa) {
         Err { value: _ } => false
         Ok { value: other_life } => match overlay_member_binding(
           attachment: attachment,
@@ -655,7 +655,7 @@ test fn witness_binding_cannot_cite_another_machines_life() -> Bool {
           Ok { value: _ } => false
           Err { value: r } => match r {
             BindingIncarnationIsAnotherMachine { subject: s, other_slot: o, incarnation: _ } =>
-              s == srv1.fleet_slot && o == (operator_host_srv14 as HostIdentity)
+              s == srv1.fleet_slot && o == (operator_host_3598aa as HostIdentity)
             _ => false
           }
         }

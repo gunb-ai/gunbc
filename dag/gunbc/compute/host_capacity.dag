@@ -1,5 +1,6 @@
 module gunbc.compute.host_capacity
 
+import gunbc.compute.installed_compute_identity { installed_compute_key }
 import std.types { String, Bool, Int, NonEmptyStr, EpochSecs }
 import std.algebra { empty_map, map_insert, map_lookup }
 import std.nat { Nat, Succ, Zero }
@@ -224,7 +225,7 @@ fn attempt_exit_spool_done_dir(store: PartitionedSpoolStore) -> String {
 }
 
 fn compute_memory_partition(host: NonEmptyStr) -> PartitionId {
-  join(["compute-memory-", host as String], "") as PartitionId
+  join(["compute-memory-", installed_compute_key(host: host) as String], "") as PartitionId
 }
 
 type HostCapacityPool
@@ -234,7 +235,7 @@ type HostCapacityPool
 fn host_capacity_pool_partition(pool: HostCapacityPool, host: NonEmptyStr) -> PartitionId {
   match pool {
     ComputeBuildPool => compute_memory_partition(host: host)
-    AgentSessionPool { slots: _ } => join(["session-memory-", host as String], "") as PartitionId
+    AgentSessionPool { slots: _ } => join(["session-memory-", installed_compute_key(host: host) as String], "") as PartitionId
   }
 }
 

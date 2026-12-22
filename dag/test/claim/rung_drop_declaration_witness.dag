@@ -25,7 +25,8 @@ import gunbc.rung_drop.emitted_bytes_witness_required_lane { emitted_bytes_witne
 import gunbc.rung_drop.required_gate_bankruptcy { required_gate_bankruptcy }
 import gunbc.rung_drop.text_boundary_identity_wall { text_boundary_identity_wall }
 import gunbc.rung_drop.compile_dag_diagnostic_census_seed_route_retirement {
-  removed_member_claim_restoration_obligations, receipt_join_capability_obligations,
+  compile_dag_diagnostic_census_seed_route_retirement, removed_member_claim_restoration_obligations, receipt_join_capability_obligations,
+  surviving_l1_harness_claim_accounting,
 }
 
 data control_rung_drop: RungDrop = RungDrop {
@@ -272,7 +273,7 @@ data census_route_expected_corpus_claim_ids: List<NonEmptyStr> = [
   "sole_constructor_unadmitted_caller_red_refuses",
   "surplus_red_does_not_satisfy_mislabel_expectation",
   "the_zero_duplicate_claim_disagrees_on_a_source_with_a_duplicate",
-  "wrong_expectation_does_not_fabricate_clean_receipt"
+  "wrong_expectation_does_not_fabricate_clean_receipt",
 ]
 
 data census_route_expected_compute_claim_ids: List<NonEmptyStr> = [
@@ -334,3 +335,56 @@ test fn census_route_receipt_join_obligations_bind_eight_rostered_claims() -> Bo
     && every_obligation_binds_a_rostered_claim && every_capability_names_the_join && claims_unique
     && join_exact
 }
+
+test fn census_route_receipt_join_obligations_bind_current_sibling_modules() -> Bool {
+  let obligations = receipt_join_capability_obligations
+  let floor_bound = filter(obligations, o =>
+    (o.owner as String) == "test.claim.guarantee_floor_class_probe_witness"
+      && string_contains(s: o.capability, pattern: "current module: test.claim.guarantee_floor_class_probe_witness_receipt_join_gap"))
+  let corpus_bound = filter(obligations, o =>
+    (o.owner as String) == "test.claim.guarantee_probe_corpus_witness"
+      && string_contains(s: o.capability, pattern: "current module: test.claim.guarantee_probe_corpus_witness_receipt_join_gap"))
+  let every_obligation_names_exactly_one_current_module = all(obligations, o =>
+    (string_contains(s: o.capability, pattern: "current module: test.claim.guarantee_floor_class_probe_witness_receipt_join_gap")
+      && !string_contains(s: o.capability, pattern: "current module: test.claim.guarantee_probe_corpus_witness_receipt_join_gap"))
+      || (!string_contains(s: o.capability, pattern: "current module: test.claim.guarantee_floor_class_probe_witness_receipt_join_gap")
+      && string_contains(s: o.capability, pattern: "current module: test.claim.guarantee_probe_corpus_witness_receipt_join_gap")))
+  count(obligations) == 8 && count(floor_bound) == 3 && count(corpus_bound) == 5
+    && every_obligation_names_exactly_one_current_module
+}
+
+test fn census_route_registry_expectation_grain_is_declared() -> Bool {
+  let label = rung_drop_declaration_message(d: compile_dag_diagnostic_census_seed_route_retirement)
+  contains_text(haystack: label, needle: "REGISTRY-ROW-EXPECTATION PREMISE")
+    && contains_text(haystack: label, needle: "active_probe_row")
+    && contains_text(haystack: label, needle: "probe_row_expectation_holds")
+    && contains_text(haystack: label, needle: "silent_hole_holds")
+    && contains_text(haystack: label, needle: "row_primary_blocking_class")
+    && contains_text(haystack: label, needle: "registered probe expectation")
+    && contains_text(haystack: label, needle: "40 claim identities")
+    && contains_text(haystack: label, needle: "15 claims in test.claim.guarantee_floor_class_probe_witness")
+    && contains_text(haystack: label, needle: "25 in test.claim.guarantee_probe_corpus_witness")
+}
+
+test fn census_route_surviving_l1_harness_claims_are_accounted() -> Bool {
+  let rows = surviving_l1_harness_claim_accounting
+  let expected = census_route_expected_surviving_l1_harness_claim_ids
+  let removed = removed_member_claim_restoration_obligations
+  let notes_ok = all(rows, r =>
+    contains_text(haystack: r.note as String, needle: "SURVIVED the L1 merge")
+      && contains_text(haystack: r.note as String, needle: "73f5cbcd1bb")
+      && contains_text(haystack: r.note as String, needle: "Filesystem.Read"))
+  let ids_exact = all(expected, c => count(filter(rows, r => (r.claim as String) == (c as String))) == 1)
+    && all(rows, r => count(filter(expected, c => (c as String) == (r.claim as String))) == 1)
+  let distinct_from_roster = all(rows, r =>
+    count(filter(removed, o => (o.owner as String) == (r.owner as String) && (o.claim as String) == (r.claim as String))) == 0)
+  let owners_ok = all(rows, r => (r.owner as String) == "test.claim.guarantee_probe_corpus_witness")
+  count(rows) == 4 && notes_ok && ids_exact && distinct_from_roster && owners_ok
+}
+
+data census_route_expected_surviving_l1_harness_claim_ids: List<NonEmptyStr> = [
+  "subject_revision_is_content_derived_not_fabricated_constant",
+  "harness_revision_tracks_expectation_not_probe_id_alone",
+  "harness_revision_tracks_measured_source_not_symbol_spine",
+  "harness_revision_includes_compiler_pipeline_not_schema_only",
+]

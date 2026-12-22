@@ -2,7 +2,7 @@ module product.capacity.pool
 
 import std.types { Bool, Int, NonEmptyStr, List, Timestamp, EpochSecs }
 import std.nat { Nat }
-import std.measure { Measure, measure_add, measure_le }
+import std.measure {Measure, measure_add, measure_le, Quantity, Scale}
 import extdeps.accounting.budget { Appropriation }
 import std.resource_release_law { ReleaseLaw, FencedResource, QuiescenceRequired }
 import extdeps.accounting.encumbrance {
@@ -21,13 +21,13 @@ type Replenishment
   = NoReplenishment
   | LapseAtPeriodEnd { period: AppropriationPeriod }
 
-type PoolLease<Q, S> {
+type PoolLease<Q: Quantity, S: Scale> {
   encumbrance: Encumbrance<Q, S>
   acquired_at: EpochSecs
   expires_at: EpochSecs
 }
 
-type Pool<Q, S> {
+type Pool<Q: Quantity, S: Scale> {
   identity: NonEmptyStr
   appropriation: Appropriation<Q, S>
   leases: List<PoolLease<Q, S>>
@@ -35,7 +35,7 @@ type Pool<Q, S> {
   release_law: ReleaseLaw
 }
 
-fn pool_of<Q, S>(identity: NonEmptyStr, ceiling: Measure<Q, S, Nat>, replenishment: Replenishment, release_law: ReleaseLaw) -> Pool<Q, S> {
+fn pool_of<Q: Quantity, S: Scale>(identity: NonEmptyStr, ceiling: Measure<Q, S, Nat>, replenishment: Replenishment, release_law: ReleaseLaw) -> Pool<Q, S> {
   Pool {
     identity: identity,
     appropriation: Appropriation { ceiling: ceiling },
@@ -45,7 +45,7 @@ fn pool_of<Q, S>(identity: NonEmptyStr, ceiling: Measure<Q, S, Nat>, replenishme
   }
 }
 
-fn pool_with<Q, S>(pool: Pool<Q, S>, leases: List<PoolLease<Q, S>>) -> Pool<Q, S> {
+fn pool_with<Q: Quantity, S: Scale>(pool: Pool<Q, S>, leases: List<PoolLease<Q, S>>) -> Pool<Q, S> {
   Pool { identity: pool.identity, appropriation: pool.appropriation, leases: leases, replenishment: pool.replenishment, release_law: pool.release_law }
 }
 
@@ -55,15 +55,15 @@ type LeaseStanding
   | LeaseLapsed { at: EpochSecs }
   | LeaseTermUnknown
 
-fn pool_lease_for<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr) -> PoolLease<Q, S>? {
+fn pool_lease_for<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reference: NonEmptyStr) -> PoolLease<Q, S>? {
   first(filter(pool.leases, l => (l.encumbrance.reference as String) == (reference as String)))
 }
 
-fn lease_standing_of<Q, S>(l: PoolLease<Q, S>, at: EpochSecs) -> LeaseStanding {
+fn lease_standing_of<Q: Quantity, S: Scale>(l: PoolLease<Q, S>, at: EpochSecs) -> LeaseStanding {
   if at < l.expires_at { LeaseLive { until: l.expires_at } } else { LeaseLapsed { at: l.expires_at } }
 }
 
-fn lease_standing_at<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, at: EpochSecs) -> LeaseStanding {
+fn lease_standing_at<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reference: NonEmptyStr, at: EpochSecs) -> LeaseStanding {
   match pool_lease_for(pool: pool, reference: reference) {
     Absent => LeaseTermUnknown
     Present { value: l } => lease_standing_of(l: l, at: at)
@@ -75,7 +75,7 @@ type PoolWindow
   | WindowResolved { window: PeriodWindow }
   | InstantBeforeAnchor { anchor: EpochSecs, at: EpochSecs }
 
-fn pool_window_at<Q, S>(pool: Pool<Q, S>, at: EpochSecs) -> PoolWindow {
+fn pool_window_at<Q: Quantity, S: Scale>(pool: Pool<Q, S>, at: EpochSecs) -> PoolWindow {
   match pool.replenishment {
     NoReplenishment => WholeLifetime
     LapseAtPeriodEnd { period: p } =>
@@ -86,7 +86,7 @@ fn pool_window_at<Q, S>(pool: Pool<Q, S>, at: EpochSecs) -> PoolWindow {
   }
 }
 
-fn lease_in_window<Q, S>(l: PoolLease<Q, S>, window: PoolWindow) -> Bool {
+fn lease_in_window<Q: Quantity, S: Scale>(l: PoolLease<Q, S>, window: PoolWindow) -> Bool {
   match window {
     WholeLifetime => true
     WindowResolved { window: w } => instant_in_window(window: w, at: l.acquired_at)
@@ -94,7 +94,7 @@ fn lease_in_window<Q, S>(l: PoolLease<Q, S>, window: PoolWindow) -> Bool {
   }
 }
 
-fn lease_charge_at<Q, S>(pool: Pool<Q, S>, l: PoolLease<Q, S>, at: EpochSecs, window: PoolWindow) -> Measure<Q, S, Nat> {
+fn lease_charge_at<Q: Quantity, S: Scale>(pool: Pool<Q, S>, l: PoolLease<Q, S>, at: EpochSecs, window: PoolWindow) -> Measure<Q, S, Nat> {
   if !lease_in_window(l: l, window: window) {
     Measure { count: 0 }
   } else {
@@ -112,11 +112,11 @@ fn lease_charge_at<Q, S>(pool: Pool<Q, S>, l: PoolLease<Q, S>, at: EpochSecs, wi
   }
 }
 
-fn entries_charging_at<Q, S>(pool: Pool<Q, S>, at: EpochSecs, window: PoolWindow) -> List<Encumbrance<Q, S>> {
+fn entries_charging_at<Q: Quantity, S: Scale>(pool: Pool<Q, S>, at: EpochSecs, window: PoolWindow) -> List<Encumbrance<Q, S>> {
   map(filter(pool.leases, l => (lease_charge_at(pool: pool, l: l, at: at, window: window).count) > 0), l => l.encumbrance)
 }
 
-type PoolReading<Q, S>
+type PoolReading<Q: Quantity, S: Scale>
   = PoolRead {
       committed: Measure<Q, S, Nat>,
       ceiling: Measure<Q, S, Nat>,
@@ -125,7 +125,7 @@ type PoolReading<Q, S>
     }
   | PoolReadingRefused { at: EpochSecs, anchor: EpochSecs }
 
-fn pool_reading_at<Q, S>(pool: Pool<Q, S>, at: EpochSecs) -> PoolReading<Q, S> {
+fn pool_reading_at<Q: Quantity, S: Scale>(pool: Pool<Q, S>, at: EpochSecs) -> PoolReading<Q, S> {
   match pool_window_at(pool: pool, at: at) {
     InstantBeforeAnchor { anchor: a, at: t } => PoolReadingRefused { at: t, anchor: a }
     WholeLifetime => pool_reading_in(pool: pool, at: at, window: WholeLifetime)
@@ -133,7 +133,7 @@ fn pool_reading_at<Q, S>(pool: Pool<Q, S>, at: EpochSecs) -> PoolReading<Q, S> {
   }
 }
 
-fn pool_reading_in<Q, S>(pool: Pool<Q, S>, at: EpochSecs, window: PoolWindow) -> PoolReading<Q, S> {
+fn pool_reading_in<Q: Quantity, S: Scale>(pool: Pool<Q, S>, at: EpochSecs, window: PoolWindow) -> PoolReading<Q, S> {
   let committed = fold(pool.leases, init: Measure { count: 0 }, f: (acc, l) =>
     measure_add(a: acc, b: lease_charge_at(pool: pool, l: l, at: at, window: window)))
   let ceiling = pool.appropriation.ceiling
@@ -144,7 +144,7 @@ fn pool_reading_in<Q, S>(pool: Pool<Q, S>, at: EpochSecs, window: PoolWindow) ->
   }
 }
 
-type PoolRefusal<Q, S>
+type PoolRefusal<Q: Quantity, S: Scale>
   = LedgerRefusal { refusal: EncumbranceRefusal<Q, S> }
   | LeaseCrossesLapse { reference: NonEmptyStr, expires_at: EpochSecs, window_end: EpochSecs }
   | PoolInstantBeforeAnchor { anchor: EpochSecs, at: EpochSecs }
@@ -152,7 +152,7 @@ type PoolRefusal<Q, S>
   | LeaseUnknownToPool { reference: NonEmptyStr }
   | EmptyTerm { reference: NonEmptyStr }
 
-type PoolOutcome<Q, S>
+type PoolOutcome<Q: Quantity, S: Scale>
   = PoolAdvanced { pool: Pool<Q, S> }
   | PoolRefused { refusal: PoolRefusal<Q, S> }
 
@@ -160,7 +160,7 @@ type RefusalTiming
   = PolicyAtWriteTime
   | IntegrityOfTheChain
 
-fn encumbrance_refusal_timing<Q, S>(r: EncumbranceRefusal<Q, S>) -> RefusalTiming {
+fn encumbrance_refusal_timing<Q: Quantity, S: Scale>(r: EncumbranceRefusal<Q, S>) -> RefusalTiming {
   match r {
     ExceedsAppropriation { requested: _, committed: _, ceiling: _ } => PolicyAtWriteTime
     UnknownEncumbrance { reference: _ } => IntegrityOfTheChain
@@ -174,15 +174,15 @@ type AcquireAdmission
   = AdjudicateCeiling
   | CeilingAlreadyAdmitted
 
-fn pool_replay_acquire<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, amount: Measure<Q, S, Nat>, at: EpochSecs, term_seconds: Nat) -> PoolOutcome<Q, S> {
+fn pool_replay_acquire<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reference: NonEmptyStr, amount: Measure<Q, S, Nat>, at: EpochSecs, term_seconds: Nat) -> PoolOutcome<Q, S> {
   pool_acquire_admitting(pool: pool, reference: reference, amount: amount, at: at, term_seconds: term_seconds, admission: CeilingAlreadyAdmitted)
 }
 
-fn pool_acquire<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, amount: Measure<Q, S, Nat>, at: EpochSecs, term_seconds: Nat) -> PoolOutcome<Q, S> {
+fn pool_acquire<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reference: NonEmptyStr, amount: Measure<Q, S, Nat>, at: EpochSecs, term_seconds: Nat) -> PoolOutcome<Q, S> {
   pool_acquire_admitting(pool: pool, reference: reference, amount: amount, at: at, term_seconds: term_seconds, admission: AdjudicateCeiling)
 }
 
-fn pool_acquire_admitting<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, amount: Measure<Q, S, Nat>, at: EpochSecs, term_seconds: Nat, admission: AcquireAdmission) -> PoolOutcome<Q, S> {
+fn pool_acquire_admitting<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reference: NonEmptyStr, amount: Measure<Q, S, Nat>, at: EpochSecs, term_seconds: Nat, admission: AcquireAdmission) -> PoolOutcome<Q, S> {
   if term_seconds == 0 {
     PoolRefused { refusal: EmptyTerm { reference: reference } }
   } else if length(filter(pool.leases, l => (l.encumbrance.reference as String) == (reference as String))) > 0 {
@@ -202,7 +202,7 @@ fn pool_acquire_admitting<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, amount
   }
 }
 
-fn acquire_in<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, amount: Measure<Q, S, Nat>, at: EpochSecs, expires_at: EpochSecs, window: PoolWindow, admission: AcquireAdmission) -> PoolOutcome<Q, S> {
+fn acquire_in<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reference: NonEmptyStr, amount: Measure<Q, S, Nat>, at: EpochSecs, expires_at: EpochSecs, window: PoolWindow, admission: AcquireAdmission) -> PoolOutcome<Q, S> {
   let view = EncumbranceLedger { appropriation: pool.appropriation, entries: entries_charging_at(pool: pool, at: at, window: window) }
   match reserve_encumbrance(ledger: view, reference: reference, maximum_liability: amount) {
     EncumbranceRefused { refusal: r } =>
@@ -218,7 +218,7 @@ fn acquire_in<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, amount: Measure<Q,
   }
 }
 
-fn acquire_held<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, amount: Measure<Q, S, Nat>, at: EpochSecs, expires_at: EpochSecs) -> PoolOutcome<Q, S> {
+fn acquire_held<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reference: NonEmptyStr, amount: Measure<Q, S, Nat>, at: EpochSecs, expires_at: EpochSecs) -> PoolOutcome<Q, S> {
   PoolAdvanced { pool: pool_with(
     pool: pool,
     leases: concat(pool.leases, [PoolLease {
@@ -229,7 +229,7 @@ fn acquire_held<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, amount: Measure<
   ) }
 }
 
-fn pool_transition<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, transition: EncumbranceTransition<Q, S>) -> PoolOutcome<Q, S> {
+fn pool_transition<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reference: NonEmptyStr, transition: EncumbranceTransition<Q, S>) -> PoolOutcome<Q, S> {
   match transition {
     EntryRefused { refusal: r } => PoolRefused { refusal: LedgerRefusal { refusal: r } }
     EntryAdvanced { entry: n } => PoolAdvanced { pool: pool_with(pool: pool, leases: map(pool.leases, l =>
@@ -241,7 +241,7 @@ fn pool_transition<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, transition: E
   }
 }
 
-fn pool_settle<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, actual: Measure<Q, S, Nat>, at: EpochSecs) -> PoolOutcome<Q, S> {
+fn pool_settle<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reference: NonEmptyStr, actual: Measure<Q, S, Nat>, at: EpochSecs) -> PoolOutcome<Q, S> {
   match pool_lease_for(pool: pool, reference: reference) {
     Absent => PoolRefused { refusal: LeaseUnknownToPool { reference: reference } }
     Present { value: l } =>
@@ -254,7 +254,7 @@ fn pool_settle<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, actual: Measure<Q
   }
 }
 
-fn pool_release<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs) -> PoolOutcome<Q, S> {
+fn pool_release<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs) -> PoolOutcome<Q, S> {
   match pool_lease_for(pool: pool, reference: reference) {
     Absent => PoolRefused { refusal: LedgerRefusal { refusal: UnknownEncumbrance { reference: reference } } }
     Present { value: l } =>
@@ -262,12 +262,12 @@ fn pool_release<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmpty
   }
 }
 
-type LapsePass<Q, S> {
+type LapsePass<Q: Quantity, S: Scale> {
   pool: Pool<Q, S>
   lapsed: List<NonEmptyStr>
 }
 
-fn lease_is_held_and_lapsed_at<Q, S>(l: PoolLease<Q, S>, at: EpochSecs) -> Bool {
+fn lease_is_held_and_lapsed_at<Q: Quantity, S: Scale>(l: PoolLease<Q, S>, at: EpochSecs) -> Bool {
   match l.encumbrance.state {
     Held { maximum_liability: _ } =>
       match lease_standing_of(l: l, at: at) {
@@ -280,7 +280,7 @@ fn lease_is_held_and_lapsed_at<Q, S>(l: PoolLease<Q, S>, at: EpochSecs) -> Bool 
   }
 }
 
-fn lapse_pass<Q, S>(pool: Pool<Q, S>, at: EpochSecs) -> LapsePass<Q, S> {
+fn lapse_pass<Q: Quantity, S: Scale>(pool: Pool<Q, S>, at: EpochSecs) -> LapsePass<Q, S> {
   match pool.release_law {
     QuiescenceRequired => LapsePass { pool: pool, lapsed: [] }
     FencedResource => {
@@ -298,7 +298,7 @@ fn lapse_pass<Q, S>(pool: Pool<Q, S>, at: EpochSecs) -> LapsePass<Q, S> {
   }
 }
 
-fn observe_upstream_remaining<Q, S>(pool: Pool<Q, S>, remaining: Measure<Q, S, Nat>, at: EpochSecs, term_seconds: Nat, reading: NonEmptyStr) -> PoolOutcome<Q, S> {
+fn observe_upstream_remaining<Q: Quantity, S: Scale>(pool: Pool<Q, S>, remaining: Measure<Q, S, Nat>, at: EpochSecs, term_seconds: Nat, reading: NonEmptyStr) -> PoolOutcome<Q, S> {
   match pool_reading_at(pool: pool, at: at) {
     PoolReadingRefused { at: t, anchor: a } => PoolRefused { refusal: PoolInstantBeforeAnchor { anchor: a, at: t } }
     PoolRead { committed: _, ceiling: _, headroom: h, over_committed: _ } =>
@@ -316,7 +316,7 @@ fn observe_upstream_remaining<Q, S>(pool: Pool<Q, S>, remaining: Measure<Q, S, N
   }
 }
 
-fn pool_reanchor<Q, S>(pool: Pool<Q, S>, reset_at: EpochSecs) -> Pool<Q, S> {
+fn pool_reanchor<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reset_at: EpochSecs) -> Pool<Q, S> {
   match pool.replenishment {
     NoReplenishment => pool
     LapseAtPeriodEnd { period: p } =>
@@ -330,7 +330,7 @@ fn pool_reanchor<Q, S>(pool: Pool<Q, S>, reset_at: EpochSecs) -> Pool<Q, S> {
   }
 }
 
-fn pool_refusal_wire<Q, S>(r: PoolRefusal<Q, S>) -> String {
+fn pool_refusal_wire<Q: Quantity, S: Scale>(r: PoolRefusal<Q, S>) -> String {
   match r {
     LedgerRefusal { refusal: _ } => "ledger-refused"
     LeaseCrossesLapse { reference: _, expires_at: _, window_end: _ } => "lease-crosses-lapse"

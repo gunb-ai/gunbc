@@ -1,4 +1,5 @@
 module gunbc.fleet.fleet_converge_executor_subject_split
+import gunbc.runner.runner_machine_name { runner_host_label }
 import std.types { String, List, Bool }
 import std.algebra { string_contains }
 import v2.std.node { Node }
@@ -38,8 +39,13 @@ fn executor_may_be_subject(runner: String, subject: String) -> Bool {
       match filter(fleet_machine_registry, m => m.fleet_slot == host).first() {
         Absent => true
         Present { value: machine } =>
-          any(allocation_selector_forms(allocation: machine), form =>
-            executor_may_name_subject(runner: runner, spelling: form))
+          match runner_host_label(host: host) {
+            Absent => true
+            Present { value: label } =>
+              executor_may_name_subject(runner: runner, spelling: label)
+                || any(allocation_selector_forms(allocation: machine), form =>
+                  executor_may_name_subject(runner: runner, spelling: form))
+          }
       }
     _ => true
   }
