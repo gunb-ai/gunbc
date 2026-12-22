@@ -44,6 +44,8 @@
 // src/gunbc_invocation_termination.rs
 // src/gunbc_namespace_cut_namespace_reference_derived_closure_admission.rs
 // src/gunbc_namespace_cut_reference_derived_candidate.rs
+// src/gunbc_native_claim_program.rs
+// src/gunbc_resolved_program_store_root.rs
 // src/gunbc_rust_crate_package_ident.rs
 // src/gunbc_rust_decl_type_overlay.rs
 // src/gunbc_rust_emitted_crate.rs
