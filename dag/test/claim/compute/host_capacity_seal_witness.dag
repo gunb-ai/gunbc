@@ -1,11 +1,16 @@
 module test.claim.compute.host_capacity_seal_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
 
 import std.types { Bool, Int, String, NonEmptyStr }
 import std.measure { ByteSize, byte_size, kibibyte_count, kibibyte_from_byte_size_floor }
 import product.host_identity { HostIdentity }
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import std.process { ProcessExit }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, CensusDeltaCmp, CensusCmp, CensusMeasure, CensusSelector,
+  inline_fixture_module, single_module_fixture,
+  row_count, row_census_pair, rows_all, row_located_blocking_eq, census_relation_total_blocking_delta,
+  selector_all_blocking, selector_located, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences,
+  delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,
+}
 import gunbc.compute.host_capacity {
   compute_root, compute_capacity_root, compute_capacity_root_carrier, host_capacity_subject, host_capacity_subject_in,
   host_capacity_home_for_host, host_capacity_build_seat, capacity_seat_for_reservation,
@@ -17,12 +22,41 @@ import gunbc.roadmap.roadmap_dashboard_instance { host_capacity_ledger_home, hos
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_memory_max, host_build_pool_reservation, build_pool_carve_is_due }
 import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
+fn seal_row(source: String, subject: String, k: Int) -> CompileFixtureRow {
+  row_located_blocking_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: subject,
+    k: k,
+  )
 }
 
-fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: safe), holds: holds)
+fn blocking_delta_row(hostile: String, safe: String, cmp: CensusDeltaCmp, k: Int) -> CompileFixtureRow {
+  row_census_pair(
+    fixture: single_module_fixture(inline_fixture_module(content: hostile)),
+    source_b: safe,
+    relation: census_relation_total_blocking_delta(cmp: cmp, k: k),
+  )
+}
+
+fn blocking_total_row(source: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences(),
+  )
+}
+
+fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
 data capacity_baseline_source: String = "module probe_capacity_baseline\nimport std.types { NonEmptyStr }\nimport product.capacity.event_chain { PartitionId }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.compute.host_capacity { ComputeCapacitySubject, ComputeCapacityLedger, ComputeBuildPool, host_capacity_subject_in }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
@@ -32,28 +66,28 @@ data capacity_path_minter_source: String = "module probe_capacity_path_minter\ni
 data capacity_root_out_source: String = "module probe_capacity_root_out\nimport std.types { NonEmptyStr }\nimport product.capacity.event_chain { PartitionId }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, host_capacity_carrier_of }\nimport gunbc.compute.host_capacity { ComputeCapacitySubject, ComputeCapacityLedger, ComputeBuildPool, host_capacity_subject_in }\nfn f(i: HostDashboardInstance) -> NonEmptyStr {\n  host_capacity_subject_in(requesting: i, host_home: host_capacity_carrier_of(instance: i), pool: ComputeBuildPool).instance.instance_id as NonEmptyStr\n}\n"
 data capacity_lawful_source: String = "module probe_capacity_lawful\nimport std.types { NonEmptyStr }\nimport product.capacity.event_chain { PartitionId }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, host_capacity_carrier_of }\nimport gunbc.compute.host_capacity { ComputeCapacitySubject, ComputeCapacityLedger, ComputeBuildPool, host_capacity_subject_in }\nfn f(i: HostDashboardInstance) -> ComputeCapacityLedger {\n  host_capacity_subject_in(requesting: i, host_home: host_capacity_carrier_of(instance: i), pool: ComputeBuildPool)\n}\n"
 
-test fn a_forged_capacity_subject_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: capacity_forged_literal_source, subject: "ComputeCapacitySubject"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_capacity_subject_literal_is_refused_at_compile: CompileFixtureRow =
+  seal_row(source: capacity_forged_literal_source, subject: "ComputeCapacitySubject", k: 1)
 
-test fn a_forged_capacity_subject_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: capacity_forged_cast_source, subject: "ComputeCapacitySubject"), holds: fn(n) { n == 1 }))
-}
 
-test fn no_capacity_subject_mint_takes_a_path() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: capacity_path_minter_source, wanted_class: "MissingExport", wanted_subject: "fabric_storage_file_root"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_capacity_subject_cast_is_refused_at_compile: CompileFixtureRow =
+  seal_row(source: capacity_forged_cast_source, subject: "ComputeCapacitySubject", k: 1)
 
-test fn the_mint_result_exposes_only_its_public_carrier_fields() -> ProcessExit {
-  census_exit(blocking_delta(hostile: capacity_root_out_source, safe: capacity_baseline_source, holds: fn(n) { n == 1 }))
-}
 
-test fn the_lawful_capacity_subject_mint_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: capacity_lawful_source, safe: capacity_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: capacity_lawful_source, subject: "ComputeCapacitySubject"), holds: fn(n) { n == 0 }),
+test data no_capacity_subject_mint_takes_a_path: CompileFixtureRow =
+  located_row(source: capacity_path_minter_source, diagnostic_class: "MissingExport", subject_name: "fabric_storage_file_root", cmp: cmp_eq(), k: 1)
+
+
+test data the_mint_result_exposes_only_its_public_carrier_fields: CompileFixtureRow =
+  blocking_delta_row(hostile: capacity_root_out_source, safe: capacity_baseline_source, cmp: delta_cmp_eq(), k: 1)
+
+
+test data the_lawful_capacity_subject_mint_is_admitted: CompileFixtureRow =
+  rows_all(rows: [
+    blocking_delta_row(hostile: capacity_lawful_source, safe: capacity_baseline_source, cmp: delta_cmp_at_most(), k: 0),
+    seal_row(source: capacity_lawful_source, subject: "ComputeCapacitySubject", k: 0),
   ])
-}
+
 
 test fn the_ledger_root_is_the_provisioned_compute_directory_plus_its_own_member() -> Bool {
   let instance = fabric_fixture_instance(root: "/tmp/gunbc_capacity_decl")
@@ -73,8 +107,8 @@ test fn an_admitted_host_resolves_its_ledger_to_the_host_carrier_not_its_dashboa
 
 test fn a_host_off_the_roster_is_not_carved_and_keeps_its_full_ci_width() -> Bool {
   let default_kib = kibibyte_count(k: kibibyte_from_byte_size_floor(b: compute_build_memory_ceiling_default))
-  kibibyte_count(k: kibibyte_from_byte_size_floor(b: host_build_pool_reservation(host: "srv2" as HostIdentity))) == 0
-    && kibibyte_count(k: kibibyte_from_byte_size_floor(b: host_capacity_build_seat(host: "srv2" as HostIdentity))) == default_kib
+  kibibyte_count(k: kibibyte_from_byte_size_floor(b: host_build_pool_reservation(host: operator_host_srv2))) == 0
+    && kibibyte_count(k: kibibyte_from_byte_size_floor(b: host_capacity_build_seat(host: operator_host_srv2))) == default_kib
 }
 
 test fn the_admitted_hosts_carve_one_slot_into_the_build_pool() -> Bool {

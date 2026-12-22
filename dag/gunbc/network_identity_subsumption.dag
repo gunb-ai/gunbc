@@ -63,13 +63,16 @@ fn network_identity_subsumes_fleet_slot(
   fleet_slot: HostIdentity,
   lease: DhcpLeaseObservation,
 ) -> Bool {
+  match canonical_hostname_for_fleet_slot(fleet_slot: fleet_slot) {
+    Present { value: desired } => dynamic_lease_reports_hostname(lease: lease, desired: desired)
+    Absent => false
+  }
+}
+
+fn dynamic_lease_reports_hostname(lease: DhcpLeaseObservation, desired: DnsLabel) -> Bool {
   match lease {
     DynamicDhcpLease { client_hostname: Present { value: reported }, lease_time_remaining: _, status: Active } =>
-      match canonical_hostname_for_fleet_slot(fleet_slot: fleet_slot) {
-        Present { value: desired } =>
-          domain_name_wire(name: reported.name) == (desired as String)
-        Absent => false
-      }
+      domain_name_wire(name: reported.name) == (desired as String)
     DynamicDhcpLease { client_hostname: Absent, lease_time_remaining: _, status: _ } => false
     DynamicDhcpLease { client_hostname: Present { value: _ }, lease_time_remaining: _, status: Inactive } => false
     DynamicDhcpLease { client_hostname: Present { value: _ }, lease_time_remaining: _, status: Expired } => false

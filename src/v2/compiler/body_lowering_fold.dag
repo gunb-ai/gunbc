@@ -8764,9 +8764,15 @@ fn body_lower_paren_group_lowered(group: Node, inner: Node) -> Outcome<Node> {
       match body_lower_operand_ref_read(node: inner) {
         OperandRefLowered { lowered: operand } => outcome_accepted(value: operand)
         OperandRefAbsent =>
-          outcome_rejected(
-            d: body_lower_diagnostic(reason: ^body_lowering_reason_paren_group_unread, n: group)
-          )
+          match body_lower_value_lowered(node: inner) {
+            Accepted { value: Present { value: lowered }, diagnostics: d } =>
+              outcome_with_diagnostics(value: lowered, diagnostics: d)
+            Accepted { value: Absent, diagnostics: _ } =>
+              outcome_rejected(
+                d: body_lower_diagnostic(reason: ^body_lowering_reason_paren_group_unread, n: group)
+              )
+            Rejected { diagnostics: r } => Rejected { diagnostics: r }
+          }
         OperandRefRefused { diagnostics: r } => Rejected { diagnostics: r }
       }
     OperandRefRefused { diagnostics: r } => Rejected { diagnostics: r }
@@ -8835,38 +8841,37 @@ fn body_lower_primary_expr(shell: Node) -> Outcome<Node> {
             Present { value: loop_node } =>
               Accepted { value: loop_node, diagnostics: ld }
             Absent =>
-      match body_lower_try_primary_ident_call(node: captured) {
+      match body_lower_try_fold_loop(node: captured) {
         Rejected { diagnostics: r } => Rejected { diagnostics: r }
+        Accepted { value: fold_result, diagnostics: fd } =>
+          match fold_result {
+            Present { value: loop_node } =>
+              outcome_with_diagnostics(value: loop_node, diagnostics: fd)
+            Absent =>
+      match body_lower_try_primary_ident_call(node: captured) {
+        Rejected { diagnostics: r } => Rejected { diagnostics: rejected_with_pending(pending: fd, rejected: r) }
         Accepted { value: primary_call, diagnostics: d } =>
           match primary_call {
             Present { value: transform } =>
-              Accepted { value: transform, diagnostics: d }
+              Accepted { value: transform, diagnostics: diagnostics_merge(outer: fd, inner: d) }
             Absent =>
       match body_lower_dotted_chain_lowered_optional(node: captured) {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: Present { value: spine }, diagnostics: _ } => outcome_accepted(value: spine)
+        Rejected { diagnostics: r } => Rejected { diagnostics: rejected_with_pending(pending: fd, rejected: r) }
+        Accepted { value: Present { value: spine }, diagnostics: _ } => outcome_with_diagnostics(value: spine, diagnostics: fd)
         Accepted { value: Absent, diagnostics: _ } =>
       match body_lower_paren_group_inner_optional(node: captured) {
         Present { value: inner } => body_lower_paren_group_lowered(group: captured, inner: inner)
         Absent =>
       match body_lower_caret_symbol_literal_optional(captured: captured) {
-        Present { value: literal } => outcome_accepted(value: literal)
+        Present { value: literal } => outcome_with_diagnostics(value: literal, diagnostics: fd)
         Absent =>
       match body_lower_value_sole_atom_optional(node: captured) {
-        Present { value: atom } => outcome_accepted(value: atom)
+        Present { value: atom } => outcome_with_diagnostics(value: atom, diagnostics: fd)
         Absent =>
       match body_lower_try_infix_transform(node: captured) {
-                Rejected { diagnostics: r } => Rejected { diagnostics: r }
-                Accepted { value: Present { value: transform }, diagnostics: _ } => outcome_accepted(value: transform)
+                Rejected { diagnostics: r } => Rejected { diagnostics: rejected_with_pending(pending: fd, rejected: r) }
+                Accepted { value: Present { value: transform }, diagnostics: _ } => outcome_with_diagnostics(value: transform, diagnostics: fd)
                 Accepted { value: Absent, diagnostics: _ } =>
-                  match body_lower_try_fold_loop(node: captured) {
-                    Rejected { diagnostics: _ } =>
-                      body_lower_try_operand_or_reject(shell: shell, captured: captured)
-                    Accepted { value: fold_result, diagnostics: fd } =>
-                      match fold_result {
-                        Present { value: loop_node } =>
-                          outcome_with_diagnostics(value: loop_node, diagnostics: fd)
-                        Absent =>
                           match body_lower_try_operand_or_reject(shell: shell, captured: captured) {
                             Rejected { diagnostics: r } =>
                               Rejected { diagnostics: rejected_with_pending(pending: fd, rejected: r) }
@@ -8876,14 +8881,14 @@ fn body_lower_primary_expr(shell: Node) -> Outcome<Node> {
                                 diagnostics: diagnostics_merge(outer: fd, inner: od)
                               )
                           }
-                      }
-                  }
               }
       }
       }
       }
       }
+          }
       }
+          }
       }
           }
       }

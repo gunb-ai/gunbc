@@ -16,11 +16,15 @@ fn fleet_tailnet_name(machine: HostnameAllocation) -> List<DnsLabel> {
   tailnet_host_labels(name: allocated_canonical_hostname(allocation: machine))
 }
 
+fn tailnet_host_of_name(name: DnsLabel) -> NonEmptyStr {
+  join(map(tailnet_host_labels(name: name), label => (label as String)), ".") as NonEmptyStr
+}
+
 fn tailnet_host_from(machine: HostIdentity) -> NonEmptyStr? {
   match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
     Absent => Absent
     Present { value: name } =>
-      Present { value: join(map(tailnet_host_labels(name: name), label => (label as String)), ".") as NonEmptyStr }
+      Present { value: tailnet_host_of_name(name: name) }
   }
 }
 

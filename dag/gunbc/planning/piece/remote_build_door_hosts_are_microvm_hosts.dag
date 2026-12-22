@@ -1,0 +1,23 @@
+module gunbc.planning.piece.remote_build_door_hosts_are_microvm_hosts
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
+
+data restricted_compile_microvm_host_witness_module: NewModule = new_module(path: "test.claim.compute.restricted_compile_microvm_host_witness")
+
+data remote_build_door_hosts_are_microvm_hosts: Piece = Piece {
+  id: pid(s: "remote-build-door-hosts-are-microvm-hosts"),
+  identity: minted(s: "rn_VNDTCC4E49SG7RHZC8586YDZR4"),
+  owner: FleetOwner,
+  name: "Every door host's setup installs Firecracker and delegates KVM to the door",
+  produces: [
+    changes(module_path: "gunbc.compute.restricted_compile_setup", decl_name: "restricted_compile_setup_plan"),
+    changes(module_path: "gunbc.runner.runner_microvm_host_ready", decl_name: "firecracker_install_commands"),
+    creates(module_path: restricted_compile_microvm_host_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    owed_tests(module_path: restricted_compile_microvm_host_witness_module),
+    seed_tests(module_path: "test.claim.compute.restricted_compile_witness", anchor: "w_sandbox_settings_all_rendered"),
+  ],
+}

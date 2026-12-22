@@ -1,0 +1,95 @@
+module test.claim.fleet.dimm_population_density_witness
+
+import std.types { Bool, Int, List, NonEmptyStr }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import product.host_identity { HostIdentity }
+import extdeps.memory.types { DramModuleCatalogRow, dram_module_die_count }
+import extdeps.memory.samsung { m393a8g40d40_crb0q_catalog, m393a8k40b22_cwd_catalog }
+import extdeps.memory.sk_hynix { hma82gr7afr4n_vk_catalog, hma82gr7afr8n_vk_catalog }
+import extdeps.boards.asrock_rack { asrock_altrad8ud_dimm_slot_rows }
+import extdeps.cited_field { NeedsReading }
+import gunbc.fleet.dimm_population_density {
+  DimmDensity,
+  DenseAdjacentPair,
+  NotDense,
+  DensityUndecided,
+  HostDimmPopulation,
+  PopulatedDimmSlot,
+  host_population_density,
+  altrad8ud_population,
+  same_module_in,
+}
+import gunbc.fleet.fleet_host_identity {
+  operator_host_srv3,
+  operator_host_srv14,
+  operator_host_021171,
+  operator_host_33d28b,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn is_dense_with(d: DimmDensity, dies: Int) -> Bool {
+  match d {
+    DenseAdjacentPair { slot: _, neighbour: _, dies: n } => n == dies
+    _ => false
+  }
+}
+
+fn is_not_dense(d: DimmDensity) -> Bool {
+  match d { NotDense => true  _ => false }
+}
+
+fn is_undecided(d: DimmDensity) -> Bool {
+  match d { DensityUndecided { cause: _ } => true  _ => false }
+}
+
+fn density_of(slots: List<PopulatedDimmSlot>) -> DimmDensity {
+  host_population_density(population: altrad8ud_population(host: operator_host_srv3, populated: slots))
+}
+
+fn at(slot: NonEmptyStr, module: DramModuleCatalogRow) -> PopulatedDimmSlot {
+  PopulatedDimmSlot { slot: slot, module: module }
+}
+
+test fn w_die_count_is_ecc_chips_per_rank_times_logical_ranks() -> Bool {
+  dram_module_die_count(module: m393a8g40d40_crb0q_catalog) == 144
+    && dram_module_die_count(module: m393a8k40b22_cwd_catalog) == 72
+    && dram_module_die_count(module: hma82gr7afr4n_vk_catalog) == 18
+    && dram_module_die_count(module: hma82gr7afr8n_vk_catalog) == 18
+}
+
+test fn w_a_heavy_module_beside_any_populated_neighbour_is_dense_in_either_order() -> Bool {
+  is_dense_with(d: density_of(slots: [at(slot: "A1", module: m393a8k40b22_cwd_catalog), at(slot: "B1", module: hma82gr7afr4n_vk_catalog)]), dies: 72)
+    && is_dense_with(d: density_of(slots: [at(slot: "A1", module: hma82gr7afr4n_vk_catalog), at(slot: "B1", module: m393a8k40b22_cwd_catalog)]), dies: 72)
+    && is_dense_with(d: density_of(slots: [at(slot: "G1", module: m393a8g40d40_crb0q_catalog), at(slot: "F1", module: m393a8g40d40_crb0q_catalog)]), dies: 144)
+}
+
+test fn w_light_pairs_non_neighbours_the_row_boundary_and_a_lone_heavy_module_are_not_dense() -> Bool {
+  is_not_dense(d: density_of(slots: same_module_in(slots: ["A1", "B1", "C1", "D1"], module: hma82gr7afr4n_vk_catalog)))
+    && is_not_dense(d: density_of(slots: same_module_in(slots: ["A1", "C1"], module: m393a8g40d40_crb0q_catalog)))
+    && is_not_dense(d: density_of(slots: same_module_in(slots: ["D1", "H1"], module: m393a8g40d40_crb0q_catalog)))
+    && is_not_dense(d: density_of(slots: same_module_in(slots: ["D1", "E1"], module: m393a8g40d40_crb0q_catalog)))
+    && is_not_dense(d: density_of(slots: same_module_in(slots: ["A1"], module: m393a8g40d40_crb0q_catalog)))
+}
+
+test fn w_unread_empty_duplicate_or_unplaced_evidence_is_undecided_never_not_dense() -> Bool {
+  let unread = HostDimmPopulation {
+    host: operator_host_srv3,
+    slot_rows: NeedsReading { read_obligation: "witness: slot order unread" as NonEmptyStr },
+    populated: same_module_in(slots: ["A1", "B1"], module: m393a8g40d40_crb0q_catalog),
+  }
+  is_undecided(d: host_population_density(population: unread))
+    && is_undecided(d: density_of(slots: []))
+    && is_undecided(d: density_of(slots: [at(slot: "A1", module: m393a8g40d40_crb0q_catalog), at(slot: "A1", module: hma82gr7afr4n_vk_catalog)]))
+    && is_undecided(d: density_of(slots: same_module_in(slots: ["A1", "J9"], module: m393a8g40d40_crb0q_catalog)))
+}
+
+fn census_density(host: HostIdentity, slots: List<NonEmptyStr>, module: DramModuleCatalogRow) -> DimmDensity {
+  host_population_density(population: altrad8ud_population(host: host, populated: same_module_in(slots: slots, module: module)))
+}
+
+test fn w_the_2026_12_17_census_classifies_butch_and_bobo_dense_and_sam_not() -> Bool {
+  is_dense_with(d: census_density(host: operator_host_srv14, slots: ["A1", "B1", "E1", "F1"], module: m393a8k40b22_cwd_catalog), dies: 72)
+    && is_dense_with(d: census_density(host: operator_host_021171, slots: ["A1", "B1", "E1", "F1"], module: m393a8g40d40_crb0q_catalog), dies: 144)
+    && is_not_dense(d: census_density(host: operator_host_33d28b, slots: ["A1", "E1"], module: m393a8g40d40_crb0q_catalog))
+}

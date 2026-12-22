@@ -1,12 +1,12 @@
 module test.claim.roster_builtin_result_declaration_witness
 
 import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest, RunnerFixtureModule,
+  CompileFixtureRow, RunnerFixtureManifest,
   inline_fixture_module, inline_fixture_module_at, manifest_fixture, single_module_fixture,
   row_count, rows_all, selector_all_blocking,
   selector_filtered, class_any, subject_is, severity_blocking,
   cmp_eq, cmp_at_least, measure_occurrences }
-import std.types { String, Bool, Int, List }
+import std.types { String }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -33,13 +33,21 @@ test fn w_a_builtin_result_binder_at_its_declared_field_type_is_accepted() -> Co
   measure: measure_occurrences())
 }
 
-data absent_declaration_probe_source: String = "module rbr.absent\nfn rows_of(s: String) -> Int {\n  let c = compile_dag_diagnostic_census(s)\n  let n: Int = c\n  let r = c.rows\n  let m = c + 1\n  let t: String = c\n  n\n}\n"
+data absent_declaration_probe_source: String = "module rbr.absent\nfn digest_of(s: String) -> Int {\n  let c = atom_identity_hash(value: \"seed\")\n  let n: Int = c\n  let r = c.rows\n  let m = c + 1\n  let t: String = c\n  n\n}\n"
 
-data absent_declaration_refusal_subject: String = "builtin 'compile_dag_diagnostic_census' returns gunbc.compile_diagnostic_cens…"
+data absent_declaration_refusal_subject: String = "builtin 'atom_identity_hash' returns std.content_hash.Fnv1a64StructuralDigest…"
+
+data absent_declaration_types_supply_source: String = "module std.types\ntype AliasMarker = String\n"
+
+data absent_declaration_content_hash_supply_source: String = "module std.content_hash\ntype RosterShape\n"
 
 fn absent_declaration_fixture() -> RunnerFixtureManifest {
   manifest_fixture(
-    [inline_fixture_module_at("rbr/absent.dag", absent_declaration_probe_source)],
+    [
+      inline_fixture_module_at("std/types.dag", absent_declaration_types_supply_source),
+      inline_fixture_module_at("std/content_hash.dag", absent_declaration_content_hash_supply_source),
+      inline_fixture_module_at("rbr/absent.dag", absent_declaration_probe_source)
+    ],
     "rbr/absent.dag"
   )
 }

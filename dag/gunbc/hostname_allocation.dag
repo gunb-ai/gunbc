@@ -1,5 +1,6 @@
 module gunbc.hostname_allocation
 
+import gunbc.spark.dgx_procurement { dgx_spark_host_disposed, dgx_spark_disposed_units }
 import std.types { List, Bool, String, Int, NonEmptyStr }
 import std.optional { Absent, Present }
 import std.algebra { trim }
@@ -21,17 +22,18 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv4,
   operator_host_mtcollins1,
   operator_host_srv14,
-  operator_host_srv15,
+  operator_host_021171,
   operator_host_183527,
   operator_host_3dde7f,
   operator_host_6ce85c,
   operator_host_mtjade1,
-  operator_host_srv9,
-  operator_host_srv10,
-  operator_host_srv11,
-  operator_host_srv12,
+  operator_host_5b57b9,
+  operator_host_6967b0,
+  operator_host_f1a125,
+  operator_host_8d4987,
   operator_host_ba61f9,
   operator_host_33d28b,
+  operator_host_c7692b,
 }
 import gunbc.host_names.gen_z { host_name_first_parts, gen_z_last_parts }
 
@@ -99,7 +101,11 @@ fn canonical_hostname_in_roster(
   allocations: List<HostnameAllocation>,
   fleet_slot: HostIdentity,
 ) -> DnsLabel? {
-  match hostname_allocation_admission(allocations: allocations) {
+  canonical_hostname_in_admission(admission: hostname_allocation_admission(allocations: allocations), fleet_slot: fleet_slot)
+}
+
+fn canonical_hostname_in_admission(admission: AllocationAdmission<DnsLabel>, fleet_slot: HostIdentity) -> DnsLabel? {
+  match admission {
     AllocationAdmitted { roster: roster } => allocation_lookup(roster: roster, wanted: fleet_slot as String)
     AllocationPrimaryKeyRepeated { key: _ } => Absent
     AllocationSecondaryKeyRepeated { key: _ } => Absent
@@ -136,7 +142,13 @@ fn hostname_allocation_admission(
         secondary: c => c.spelling,
         value: c => c.machine,
       ) {
-        AllocationAdmitted { roster: _ } => AllocationAdmitted { roster: roster }
+        AllocationAdmitted { roster: _ } =>
+          let retired = flat_map(dgx_spark_disposed_units, u => [u.former_slot as String, u.router_label as String])
+          match filter(flat_map(allocations, a => allocation_reserved_forms(allocation: a)),
+            form => any(retired, spelling => spelling == form)).first() {
+            Present { value: collision } => AllocationSecondaryKeyRepeated { key: collision }
+            Absent => AllocationAdmitted { roster: roster }
+          }
         AllocationPrimaryKeyRepeated { key: k } => AllocationSecondaryKeyRepeated { key: k }
         AllocationSecondaryKeyRepeated { key: k } => AllocationSecondaryKeyRepeated { key: k }
       }
@@ -215,8 +227,17 @@ data fleet_machine_sam: HostnameAllocation = HostnameAllocation {
     next_name: Absent,
   }
 
+data fleet_machine_john_tok: HostnameAllocation = HostnameAllocation {
+    fleet_slot: operator_host_c7692b,
+    name: DrawnHumanName {
+      name: FirstLast { first: "john" as DnsLabel, last: "tok" as DnsLabel },
+      draw: HumanNameDraw { entropy: 168644869579 },
+    },
+    next_name: Absent,
+  }
+
 data fleet_machine_bobo: HostnameAllocation = HostnameAllocation {
-    fleet_slot: operator_host_srv15,
+    fleet_slot: operator_host_021171,
     name: DrawnHumanName {
       name: FirstOnly { first: "bobo" as DnsLabel },
       draw: HumanNameDraw { entropy: 454684151172 },
@@ -224,19 +245,29 @@ data fleet_machine_bobo: HostnameAllocation = HostnameAllocation {
     next_name: Absent,
   }
 
+data fleet_machine_mtcollins1: HostnameAllocation = HostnameAllocation {
+  fleet_slot: operator_host_mtcollins1,
+  name: LegacyHostname { label: "mtcollins1" as DnsLabel },
+  next_name: Present { value: DrawnHumanName {
+    name: FirstOnly { first: "connor" as DnsLabel },
+    draw: HumanNameDraw { entropy: 374329216198 },
+  } },
+}
+
+fn ssh_host_key_secret_id_of_name(name: DnsLabel) -> NonEmptyStr {
+  concat(name as String, "-ssh-host-key") as NonEmptyStr
+}
+
+fn bmc_owner_secret_id_of_name(name: DnsLabel) -> NonEmptyStr {
+  concat("bmc-", name as String, "-gunbc") as NonEmptyStr
+}
+
 data fleet_machine_registry: List<HostnameAllocation> = [
   fleet_machine_srv1,
   fleet_machine_srv2,
   fleet_machine_srv3,
   fleet_machine_srv4,
-  HostnameAllocation {
-    fleet_slot: operator_host_mtcollins1,
-    name: LegacyHostname { label: "mtcollins1" as DnsLabel },
-    next_name: Present { value: DrawnHumanName {
-      name: FirstOnly { first: "connor" as DnsLabel },
-      draw: HumanNameDraw { entropy: 374329216198 },
-    } },
-  },
+  fleet_machine_mtcollins1,
   HostnameAllocation {
     fleet_slot: operator_host_183527,
     name: DrawnHumanName {
@@ -265,7 +296,7 @@ data fleet_machine_registry: List<HostnameAllocation> = [
     next_name: Absent,
   },
   HostnameAllocation {
-    fleet_slot: operator_host_srv9,
+    fleet_slot: operator_host_5b57b9,
     name: DrawnHumanName {
       name: FirstOnly { first: "francis" as DnsLabel },
       draw: HumanNameDraw { entropy: 507956931964 },
@@ -273,7 +304,7 @@ data fleet_machine_registry: List<HostnameAllocation> = [
     next_name: Absent,
   },
   HostnameAllocation {
-    fleet_slot: operator_host_srv10,
+    fleet_slot: operator_host_6967b0,
     name: DrawnHumanName {
       name: FirstOnly { first: "emerson" as DnsLabel },
       draw: HumanNameDraw { entropy: 970743951946 },
@@ -281,7 +312,7 @@ data fleet_machine_registry: List<HostnameAllocation> = [
     next_name: Absent,
   },
   HostnameAllocation {
-    fleet_slot: operator_host_srv11,
+    fleet_slot: operator_host_f1a125,
     name: DrawnHumanName {
       name: FirstOnly { first: "mil" as DnsLabel },
       draw: HumanNameDraw { entropy: 718614163883 },
@@ -289,7 +320,7 @@ data fleet_machine_registry: List<HostnameAllocation> = [
     next_name: Absent,
   },
   HostnameAllocation {
-    fleet_slot: operator_host_srv12,
+    fleet_slot: operator_host_8d4987,
     name: DrawnHumanName {
       name: FirstOnly { first: "bastien" as DnsLabel },
       draw: HumanNameDraw { entropy: 307940512393 },
@@ -306,12 +337,19 @@ data fleet_machine_registry: List<HostnameAllocation> = [
     next_name: Absent,
   },
   fleet_machine_sam,
+  fleet_machine_john_tok,
 ]
 
-data operator_hosts: List<HostIdentity> = match hostname_allocation_admission(allocations: fleet_machine_registry) {
+data fleet_name_admission: AllocationAdmission<DnsLabel> = hostname_allocation_admission(allocations: fleet_machine_registry)
+
+data operator_hosts: List<HostIdentity> = match fleet_name_admission {
   AllocationAdmitted { roster: _ } => map(fleet_machine_registry, m => m.fleet_slot)
   AllocationPrimaryKeyRepeated { key: _ } => []
   AllocationSecondaryKeyRepeated { key: _ } => []
+}
+
+fn registered_host_handle(raw: String) -> HostIdentity? {
+  filter(operator_hosts, host => (host as String) == raw && !dgx_spark_host_disposed(host: host)).first()
 }
 
 fn allocation_pending_forms(allocation: HostnameAllocation) -> List<String> {
@@ -329,7 +367,7 @@ fn allocation_reserved_forms(allocation: HostnameAllocation) -> List<String> {
 }
 
 fn next_name_for_fleet_slot(fleet_slot: HostIdentity) -> AllocatedHostName? {
-  match hostname_allocation_admission(allocations: fleet_machine_registry) {
+  match fleet_name_admission {
     AllocationPrimaryKeyRepeated { key: _ } => Absent
     AllocationSecondaryKeyRepeated { key: _ } => Absent
     AllocationAdmitted { roster: _ } =>
@@ -341,10 +379,7 @@ fn next_name_for_fleet_slot(fleet_slot: HostIdentity) -> AllocatedHostName? {
 }
 
 fn canonical_hostname_for_fleet_slot(fleet_slot: HostIdentity) -> DnsLabel? {
-  canonical_hostname_in_roster(
-    allocations: fleet_machine_registry,
-    fleet_slot: fleet_slot,
-  )
+  canonical_hostname_in_admission(admission: fleet_name_admission, fleet_slot: fleet_slot)
 }
 
 type HumanNameDrawOutcome
@@ -445,7 +480,12 @@ fn resolve_host_selector_in_admitted(allocations: List<HostnameAllocation>, sele
 }
 
 fn resolve_host_selector(selector: String) -> HostSelectorResolution {
-  resolve_host_selector_in(allocations: fleet_machine_registry, selector: selector)
+  let resolved = resolve_host_selector_in(allocations: fleet_machine_registry, selector: selector)
+  match resolved {
+    HostSelectorResolved { host: host } =>
+      if dgx_spark_host_disposed(host: host) { HostSelectorUnknown { selector: selector } } else { resolved }
+    _ => resolved
+  }
 }
 
 fn host_selector_refusal_text(resolution: HostSelectorResolution) -> String? {

@@ -1,4 +1,5 @@
 module test.claim.fleet.site_pxe_edge_converge_witness
+import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1, operator_host_srv3, operator_host_srv4 }
 
 import extdeps.isc.bind9_dig { dig_short_reply_ipv4_addresses }
 import extdeps.systemd.resolved { resolvectl_link_dns_ipv4_servers }
@@ -32,7 +33,7 @@ import gunbc.provisioning.install_target_disk {
   TargetDiskReadingStale,
   TargetDiskSerialNotReported,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_srv15 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_021171 }
 import product.host_identity { HostIdentity }
 import extdeps.os.ubuntu_autoinstall {
   UbuntuAutoinstallPayload,
@@ -273,7 +274,7 @@ import gunbc.fleet.site_pxe_edge_converge {
   LanBindingRouteUninterpretable,
   DefaultRouteUninterpretable,
   srv14_install_client,
-  srv15_install_client,
+  host_021171_install_client,
   PlacementNotNeeded,
   PlacementRefused,
   PlacementVerified,
@@ -510,10 +511,10 @@ test fn unit_runs_dnsmasq_on_the_edge_config() -> Bool {
 }
 
 test fn only_srv4_is_the_edge_host() -> Bool {
-  (match site_pxe_edge_subject(host: "srv3" as HostIdentity) {
+  (match site_pxe_edge_subject(host: operator_host_srv3) {
     SitePxeEdgeSubjectRefused { cause: _ } => true
     SitePxeEdgeSubjectAdmitted { target: _ } => false
-  }) && (match site_pxe_edge_subject(host: "srv4" as HostIdentity) {
+  }) && (match site_pxe_edge_subject(host: operator_host_srv4) {
     SitePxeEdgeSubjectAdmitted { target: t } => t.principal as String == "ubuntu"
     SitePxeEdgeSubjectRefused { cause: _ } => false
   })
@@ -1167,7 +1168,7 @@ test fn the_standing_converge_binds_no_install_file_at_all() -> Bool {
     && length(site_pxe_edge_request_gate_causes(admissions: admissions)) == 0
     && length(bindings) == 0
     && production_request_binds_none(client: srv14_install_client, bindings: bindings)
-    && production_request_binds_none(client: srv15_install_client, bindings: bindings)
+    && production_request_binds_none(client: host_021171_install_client, bindings: bindings)
     && entry_requests == site_pxe_edge_no_install_requests
     && length(entry_requests) == 0
 }
@@ -1273,18 +1274,18 @@ fn disk_report(host: HostIdentity, serial: String, model: String, read_at: Epoch
 
 data witness_decision_at: EpochMs = 1794268800000
 
-data witness_srv15_disk_serial: String = "25466Q801557"
+data witness_host_021171_disk_serial: String = "25466Q801557"
 
-data witness_srv15_disk_model: String = "WD Green SN350 1TB 2G0C"
+data witness_host_021171_disk_model: String = "WD Green SN350 1TB 2G0C"
 
-data witness_srv15_disk_read_at: EpochMs = 1793232000000
+data witness_host_021171_disk_read_at: EpochMs = 1793232000000
 
 data witness_stale_read_at: EpochMs = 1791590400000
 
-fn srv15_request() -> SitePxeEdgeInstallRequest {
+fn host_021171_request() -> SitePxeEdgeInstallRequest {
   SitePxeEdgeInstallRequest {
-    client: srv15_install_client,
-    target_disk: target_disk_reading_for(host: operator_host_srv15),
+    client: host_021171_install_client,
+    target_disk: target_disk_reading_for(host: operator_host_021171),
     disk_admission_window: site_pxe_edge_disk_identity_admission_window,
     architecture: Aarch64,
   }
@@ -1347,16 +1348,16 @@ fn has_key_at(document: YamlValue, path: List<String>) -> Bool {
 }
 
 test fn an_admitted_request_binds_its_client_and_architecture() -> Bool {
-  match site_pxe_edge_request_admission(request: srv15_request(), decided_at: witness_decision_at) {
+  match site_pxe_edge_request_admission(request: host_021171_request(), decided_at: witness_decision_at) {
     RequestBound { binding: binding } =>
       binding.architecture == Aarch64
-        && production_request_binds_once(client: srv15_install_client, bindings: [binding])
+        && production_request_binds_once(client: host_021171_install_client, bindings: [binding])
     _ => false
   }
 }
 
 test fn an_unparseable_request_client_closes_the_gate() -> Bool {
-  let request = request_with_disk(client: MacParseFailed { error: MacWrongOctetCount { observed_count: 5 } }, disk: disk_report(host: operator_host_srv15, serial: witness_srv15_disk_serial, model: witness_srv15_disk_model, read_at: witness_srv15_disk_read_at), admission_window: site_pxe_edge_disk_identity_admission_window)
+  let request = request_with_disk(client: MacParseFailed { error: MacWrongOctetCount { observed_count: 5 } }, disk: disk_report(host: operator_host_021171, serial: witness_host_021171_disk_serial, model: witness_host_021171_disk_model, read_at: witness_host_021171_disk_read_at), admission_window: site_pxe_edge_disk_identity_admission_window)
   let admissions = [site_pxe_edge_request_admission(request: request, decided_at: witness_decision_at)]
   length(site_pxe_edge_request_bindings(admissions: admissions)) == 0
     && length(site_pxe_edge_request_withheld(admissions: admissions)) == 0
@@ -1364,12 +1365,12 @@ test fn an_unparseable_request_client_closes_the_gate() -> Bool {
 }
 
 test fn the_pinned_seed_renders_the_match_block_for_the_hosts_own_disk() -> Bool {
-  match site_pxe_edge_seed_rendering(request: srv15_request(), decided_at: witness_decision_at) {
+  match site_pxe_edge_seed_rendering(request: host_021171_request(), decided_at: witness_decision_at) {
     SeedTargetDiskWithheld { host: _, cause: _ } => false
     SeedRendered { user_data: user_data } =>
       scalar_at(document: user_data, path: ["autoinstall", "storage", "layout", "name"]) == "direct"
-        && scalar_at(document: user_data, path: ["autoinstall", "storage", "layout", "match", "serial"]) == witness_srv15_disk_serial
-        && scalar_at(document: user_data, path: ["autoinstall", "storage", "layout", "match", "model"]) == witness_srv15_disk_model
+        && scalar_at(document: user_data, path: ["autoinstall", "storage", "layout", "match", "serial"]) == witness_host_021171_disk_serial
+        && scalar_at(document: user_data, path: ["autoinstall", "storage", "layout", "match", "model"]) == witness_host_021171_disk_model
         && !has_key_at(document: user_data, path: ["autoinstall", "storage", "layout", "ssd"])
         && !has_key_at(document: user_data, path: ["autoinstall", "storage", "layout", "size"])
         && !has_key_at(document: user_data, path: ["autoinstall", "storage", "layout", "match", "ssd"])
@@ -1378,9 +1379,9 @@ test fn the_pinned_seed_renders_the_match_block_for_the_hosts_own_disk() -> Bool
 }
 
 test fn the_seed_served_to_a_bound_client_names_the_disk_serial() -> Bool {
-  match site_pxe_edge_request_admission(request: srv15_request(), decided_at: witness_decision_at) {
+  match site_pxe_edge_request_admission(request: host_021171_request(), decided_at: witness_decision_at) {
     RequestBound { binding: binding } =>
-      string_contains(s: public_nocloud_seed_user_data(seed: binding.seed) as String, pattern: witness_srv15_disk_serial)
+      string_contains(s: public_nocloud_seed_user_data(seed: binding.seed) as String, pattern: witness_host_021171_disk_serial)
         && string_contains(s: public_nocloud_seed_user_data(seed: binding.seed) as String, pattern: "match:")
     _ => false
   }
@@ -1458,22 +1459,22 @@ test fn a_disk_nobody_read_is_withheld_with_a_typed_cause() -> Bool {
 }
 
 test fn a_withheld_disk_withholds_only_its_own_host() -> Bool {
-  let admissions = map(append(network_install_requests_for(host: operator_host_srv15), [srv14_request()]), r => site_pxe_edge_request_admission(request: r, decided_at: witness_decision_at))
+  let admissions = map(append(network_install_requests_for(host: operator_host_021171), [srv14_request()]), r => site_pxe_edge_request_admission(request: r, decided_at: witness_decision_at))
   let bindings = site_pxe_edge_request_bindings(admissions: admissions)
   length(bindings) == 1
     && length(site_pxe_edge_request_withheld(admissions: admissions)) == 1
     && length(site_pxe_edge_request_gate_causes(admissions: admissions)) == 0
-    && production_request_binds_once(client: srv15_install_client, bindings: bindings)
+    && production_request_binds_once(client: host_021171_install_client, bindings: bindings)
     && production_request_binds_none(client: srv14_install_client, bindings: bindings)
     && any(site_pxe_edge_request_withheld(admissions: admissions), s => withheld_names_host(client: srv14_install_client, standing: s))
 }
 
 test fn a_stale_disk_reading_refuses_the_install_and_a_fresh_one_binds() -> Bool {
-  let stale = request_with_disk(client: srv15_install_client, disk: disk_report(host: operator_host_srv15, serial: witness_srv15_disk_serial, model: witness_srv15_disk_model, read_at: witness_stale_read_at), admission_window: site_pxe_edge_disk_identity_admission_window)
-  let fresh = request_with_disk(client: srv15_install_client, disk: disk_report(host: operator_host_srv15, serial: witness_srv15_disk_serial, model: witness_srv15_disk_model, read_at: witness_srv15_disk_read_at), admission_window: site_pxe_edge_disk_identity_admission_window)
+  let stale = request_with_disk(client: host_021171_install_client, disk: disk_report(host: operator_host_021171, serial: witness_host_021171_disk_serial, model: witness_host_021171_disk_model, read_at: witness_stale_read_at), admission_window: site_pxe_edge_disk_identity_admission_window)
+  let fresh = request_with_disk(client: host_021171_install_client, disk: disk_report(host: operator_host_021171, serial: witness_host_021171_disk_serial, model: witness_host_021171_disk_model, read_at: witness_host_021171_disk_read_at), admission_window: site_pxe_edge_disk_identity_admission_window)
   match site_pxe_edge_request_admission(request: stale, decided_at: witness_decision_at) {
     RequestWithheld { standing: standing } =>
-      withheld_names_host(client: srv15_install_client, standing: standing)
+      withheld_names_host(client: host_021171_install_client, standing: standing)
         && match get(xs: refusals_of(st: standing), index: 0) {
           Absent => false
           Present { value: refusal } => match site_pxe_edge_refusal_target_disk_cause(refusal: refusal) {
@@ -1493,23 +1494,23 @@ test fn a_stale_disk_reading_refuses_the_install_and_a_fresh_one_binds() -> Bool
 }
 
 test fn the_fleet_row_goes_stale_at_the_instant_it_is_decided_and_not_one_it_carries() -> Bool {
-  let deadline = witness_srv15_disk_read_at + site_pxe_edge_disk_identity_admission_window
-  match site_pxe_edge_request_admission(request: srv15_request(), decided_at: deadline) {
+  let deadline = witness_host_021171_disk_read_at + site_pxe_edge_disk_identity_admission_window
+  match site_pxe_edge_request_admission(request: host_021171_request(), decided_at: deadline) {
     RequestBound { binding: binding } =>
-      string_contains(s: public_nocloud_seed_user_data(seed: binding.seed) as String, pattern: witness_srv15_disk_serial)
+      string_contains(s: public_nocloud_seed_user_data(seed: binding.seed) as String, pattern: witness_host_021171_disk_serial)
     RequestWithheld { standing: _ } => false
     RequestClientUnparseable { error: _ } => false
   }
-    && match site_pxe_edge_request_admission(request: srv15_request(), decided_at: deadline + 1) {
+    && match site_pxe_edge_request_admission(request: host_021171_request(), decided_at: deadline + 1) {
       RequestWithheld { standing: standing } =>
-        withheld_names_host(client: srv15_install_client, standing: standing)
+        withheld_names_host(client: host_021171_install_client, standing: standing)
           && match get(xs: refusals_of(st: standing), index: 0) {
             Absent => false
             Present { value: refusal } => match site_pxe_edge_refusal_target_disk_cause(refusal: refusal) {
               Absent => false
               Present { value: cause } => match cause {
                 TargetDiskReadingStale { host: h, read_at: r, decided_at: d, deadline: dl } =>
-                  h == operator_host_srv15 && r == witness_srv15_disk_read_at && d == (deadline + 1) && dl == deadline
+                  h == operator_host_021171 && r == witness_host_021171_disk_read_at && d == (deadline + 1) && dl == deadline
                 _ => false
               }
             }
@@ -2085,7 +2086,7 @@ test fn a_live_source_with_an_unparseable_client_is_refused_before_any_producer_
   match census_build() {
     Absent => false
     Present { value: i } =>
-      match site_pxe_edge_live_source_admission(host: LocalCommandHost, source: SitePxeEdgeLiveSource { role: LiveRoleCensus, host: "mtcollins1" as HostIdentity, client: MacParseFailed { error: MacWrongOctetCount { observed_count: 3 } }, architecture: Aarch64, image: live_image(), build: i, seed: mtcollins1_census_live_commands }, placement: LiveDoNotPlace) {
+      match site_pxe_edge_live_source_admission(host: LocalCommandHost, source: SitePxeEdgeLiveSource { role: LiveRoleCensus, host: operator_host_mtcollins1, client: MacParseFailed { error: MacWrongOctetCount { observed_count: 3 } }, architecture: Aarch64, image: live_image(), build: i, seed: mtcollins1_census_live_commands }, placement: LiveDoNotPlace) {
         LiveClientUnparseable { error: _ } => true
         _ => false
       }
@@ -2098,7 +2099,7 @@ test fn a_live_source_path_outside_its_root_is_refused_before_extraction_dispatc
     Present { value: i } => {
       let mac = MacParsed { address: x86_mac }
       let image_at = p => SitePxeEdgeLiveImage { served_path: p as NonEmptyStr, digest: live_image().digest }
-      let admit = img => site_pxe_edge_live_source_admission(host: LocalCommandHost, source: SitePxeEdgeLiveSource { role: LiveRoleCensus, host: "mtcollins1" as HostIdentity, client: mac, architecture: Aarch64, image: img, build: i, seed: mtcollins1_census_live_commands }, placement: LiveDoNotPlace)
+      let admit = img => site_pxe_edge_live_source_admission(host: LocalCommandHost, source: SitePxeEdgeLiveSource { role: LiveRoleCensus, host: operator_host_mtcollins1, client: mac, architecture: Aarch64, image: img, build: i, seed: mtcollins1_census_live_commands }, placement: LiveDoNotPlace)
       let refused = a => match a { LiveExtractionRefused { mac: _, reason: why } => string_contains(s: why, pattern: "nothing was dispatched") _ => false }
       refused(admit(image_at("../other.iso")))
         && refused(admit(image_at("/etc/shadow")))

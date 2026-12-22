@@ -1,5 +1,8 @@
 module gunbc.gunbc_cli_command
 
+import std.env_binding { EnvUnset }
+import extdeps.tools.env { env_absolute_program, env_chdir_flag, env_prefixed_args }
+import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
 import std.types { String, List, NonEmptyStr }
@@ -23,6 +26,22 @@ fn gunbc_test_invocation_words(label: String) -> List<InvocationWord> {
 
 fn gunbc_program() -> ProgramIdentity {
   uncataloged_program(invocation: release_bin_rel_path(bin_name: gunbc_bin_name) as NonEmptyStr)
+}
+
+data gunbc_cli_version_flag: String = "--version"
+
+fn gunbc_version_command() -> ArgvCommand {
+  argv_command(program: gunbc_program(), arguments: [gunbc_cli_version_flag])
+}
+
+fn gunbc_installed_workspace_command(binary: NonEmptyStr, source: String, arguments: List<String>) -> ArgvCommand {
+  argv_command(
+    program: env_absolute_program(),
+    arguments: concat([env_chdir_flag as String, source], env_prefixed_args(
+      bindings: [EnvUnset { name: gunbc_workspace_root_env_name }],
+      command_argv: concat([binary as String], arguments),
+    )),
+  )
 }
 
 fn gunbc_stage0_command(operation: String, operands: List<String>) -> ArgvCommand {

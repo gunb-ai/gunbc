@@ -1,5 +1,6 @@
 module test.claim.roadmap.deployment_stage_ladder_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { Bool, String, NonEmptyStr, List, GitRef }
 import std.optional { Present, Absent }
 import gunbc.deployment_risk {
@@ -181,7 +182,7 @@ test fn control_consumer_follows_effective_spawn_policy() -> Bool {
   let auto_prod = lab_row(stage: Prod, store: DeclaredStore { root: Absent }, spawn_override: Present { value: AutomaticReady })
   let inherited_lab = lab_row(stage: Test, store: DeclaredStore { root: Absent }, spawn_override: Absent)
   let inherited_prod = lab_row(stage: Prod, store: DeclaredStore { root: Absent }, spawn_override: Absent)
-  let timer_work = Launch { node_id: "stage-contract-node" as RoadmapNodeId, cause: Timer }
+  let timer_work = Launch { node_id: "stage-contract-node" as MintedIdentity, cause: Timer }
   match work_gate_for_instance(instance: paused_lab, work: timer_work) {
     WorkWithheldBy { withheld } => match withheld.cause {
       WithheldByMode { mode } => mode == Paused

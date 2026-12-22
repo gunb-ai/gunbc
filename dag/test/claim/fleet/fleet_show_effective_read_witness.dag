@@ -1,5 +1,6 @@
 module test.claim.fleet.fleet_show_effective_read_witness
 
+import test.fixture.runner_slot_names { fixture_srv1_unit }
 import extdeps.systemd {
   MemoryLimitAbsent,
   MemoryLimitUnbounded,
@@ -269,8 +270,8 @@ test fn witness_srv1_grounded_receipt_lists_every_fixture_runner_unit() -> Bool 
   match fixture_srv1_host_effective_read_grounded_receipt() {
     Present { value: r } =>
       fleet_receipt_unit_count(receipt: r.effective) == 2
-        && fleet_receipt_lists_unit(receipt: r.effective, unit: "actions-runner@srv1-01.service")
-        && fleet_receipt_lists_unit(receipt: r.effective, unit: "actions-runner@srv1-02.service")
+        && fleet_receipt_lists_unit(receipt: r.effective, unit: fixture_srv1_unit(index: 1))
+        && fleet_receipt_lists_unit(receipt: r.effective, unit: fixture_srv1_unit(index: 2))
         && grounded_receipt_has_observed_v0_knobs(r: r)
     Absent => false
   }
@@ -315,7 +316,7 @@ test fn witness_runner_slot_enforcement_committed_is_fail_closed() -> Bool {
 
 fn witness_show_property_local_read_holds() -> Bool {
   match systemctl_show_property_read(transport: LocalShell, 
-    unit: "actions-runner@srv1-01.service" as NonEmptyStr,
+    unit: fixture_srv1_unit(index: 1),
     property: MemoryMax,
   ) {
     SystemdPropertyCaptured { value: v } => v == "8589934592"

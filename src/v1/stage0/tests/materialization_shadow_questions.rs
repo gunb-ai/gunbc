@@ -157,12 +157,14 @@ fn imported_signature_checked_body_and_emitted_module_have_distinct_answers() {
                 != source_of(&repaired_files, "pub fn invoke("),
         ),
     ];
-    for (prediction, observed) in predictions {
-        eprintln!("{observed}\t{prediction}");
-    }
+    let falsified: Vec<&str> = predictions
+        .iter()
+        .filter(|(_, observed)| !*observed)
+        .map(|(prediction, _)| *prediction)
+        .collect();
     assert!(
-        predictions.iter().all(|(_, matched)| *matched),
-        "one or more output predictions were falsified"
+        falsified.is_empty(),
+        "output predictions falsified: {falsified:?}"
     );
 }
 
@@ -294,11 +296,13 @@ fn symbol_census_distinguishes_body_edits_source_locations_and_competing_declara
             competing_owners == BTreeSet::from(["census.helper", "census.other"]),
         ),
     ];
-    for (name, matched) in checks {
-        eprintln!("{matched}\t{name}");
-    }
+    let failed: Vec<&str> = checks
+        .iter()
+        .filter(|(_, matched)| !*matched)
+        .map(|(name, _)| *name)
+        .collect();
     assert!(
-        checks.iter().all(|(_, matched)| *matched),
-        "a predeclared census output prediction failed"
+        failed.is_empty(),
+        "predeclared census output predictions failed: {failed:?}"
     );
 }

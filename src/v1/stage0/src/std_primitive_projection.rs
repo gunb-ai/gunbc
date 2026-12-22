@@ -3,6 +3,7 @@
 
 use self::PrimitiveProjectionAnswer::*;
 use self::ProjectionFidelity::*;
+pub use crate::std_algebra::collection_concat_shape;
 pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
 pub use crate::std_types::{List, NonEmptyStr};
 use crate::v1_rt;
@@ -37,8 +38,8 @@ pub fn primitive_identity_runtime_name(identity: Rc<PrimitiveIdentity>) -> Strin
         let slug = identity.slug.clone();
         v1_rt::substring(
             &slug,
-            crate::std_integer::nat_to_int(v1_rt::string_length(&primitive_identity_slug_prefix())),
-            crate::std_integer::nat_to_int(v1_rt::string_length(&slug)),
+            v1_rt::string_length(&primitive_identity_slug_prefix()),
+            v1_rt::string_length(&slug),
         )
     }
 }
@@ -407,15 +408,6 @@ pub fn primitive_machine_word_native_operate() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
-pub fn primitive_compile_dag_diagnostic_census() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("compile_dag_diagnostic_census".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
 pub fn primitive_replace() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
@@ -537,24 +529,6 @@ pub fn primitive_toolchain_home_interference_probe() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
             primitive_identity_slug("toolchain_home_interference_probe".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_compile_dag_multi_module_fixture() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("compile_dag_multi_module_fixture".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_claim_scope_dag_multi_module_fixture() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("claim_scope_dag_multi_module_fixture".to_string())
         };
     }
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
@@ -744,12 +718,6 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
-            primitive_compile_dag_diagnostic_census(),
-            "gunbc.compile_diagnostic_census".to_string(),
-            "compile_dag_diagnostic_census".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
             primitive_replace(),
             "std.host_text".to_string(),
             "replace".to_string(),
@@ -831,18 +799,6 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             primitive_toolchain_home_interference_probe(),
             "v2.extdeps.toolchain_interference".to_string(),
             "toolchain_home_interference_probe".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_compile_dag_multi_module_fixture(),
-            "gunbc.instruments.multi_module_compile_fixture".to_string(),
-            "compile_dag_multi_module_fixture".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_claim_scope_dag_multi_module_fixture(),
-            "gunbc.instruments.multi_module_compile_fixture".to_string(),
-            "claim_scope_dag_multi_module_fixture".to_string(),
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(

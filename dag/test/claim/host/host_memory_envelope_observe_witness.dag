@@ -1,5 +1,6 @@
 module test.claim.host.host_memory_envelope_observe_witness
 
+import test.fixture.runner_slot_names { fixture_srv1_unit }
 import extdeps.external_authority {
   CitedFigureStanding,
   CitedToAuthority,
@@ -11,7 +12,7 @@ import extdeps.linux.cgroup_v2_memory {
   CgroupMemoryEventCounters, CgroupMemoryEventsObserved, CgroupMemoryEventsUnreadable,
   parse_cgroup_memory_events_systemd_property, cgroup_memory_events_wire,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv9 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_5b57b9 }
 import gunbc.host.host_memory_observation { HostMemAvailableQuiescentRead }
 import gunbc.host.host_memory_envelope_observe {
   HostMemoryEnvelopeObserved,
@@ -59,7 +60,7 @@ fn hermetic_slice_pair() -> List<SliceMemoryReading> {
 }
 
 test fn an_unreachable_subject_refuses_and_never_reports_memory() -> Bool {
-  match host_memory_quiescent_read_for_subject(hi: operator_host_srv9) {
+  match host_memory_quiescent_read_for_subject(hi: operator_host_5b57b9) {
     HostMemQuiescentReadRefused { host: _, reason: _ } => true
     HostMemQuiescentReadObserved { read: _, user_work_slice: _ } => false
   }
@@ -125,7 +126,7 @@ test fn witness_top_level_slice_is_direct_child_of_root_cgroup() -> Bool {
     && !is_top_level_slice_unit(unit: "system-actions-runner.slice" as NonEmptyStr)
     && !is_top_level_slice_unit(unit: "gunbc-roadmap.slice" as NonEmptyStr)
     && !is_top_level_slice_unit(unit: "-.slice" as NonEmptyStr)
-    && !is_top_level_slice_unit(unit: "actions-runner@srv1-01.service" as NonEmptyStr)
+    && !is_top_level_slice_unit(unit: fixture_srv1_unit(index: 1))
 }
 
 test fn witness_runner_parent_slice_is_read_though_not_top_level() -> Bool {

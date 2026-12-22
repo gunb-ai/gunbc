@@ -70,7 +70,7 @@ fn ready_instance_fixture(host: HostIdentity) -> BuildCacheInstance {
 
 test fn witness_live_topology_refuses_activation_fleet_wide() -> Bool {
   let d = srv1_deploy_fixture()
-  let live = ci_cache_instance(host: d.host_label as HostIdentity)
+  let live = ci_cache_instance(host: d.host)
   yields_command(
     outcome: activation_for(
       cache_ready: fully_verified_ready_for(instance: live, unit: live.intended_unit),
@@ -128,10 +128,10 @@ fn activation_for(cache_ready: BuildCacheInstanceReady, pool_ready: HostCompileP
 
 test fn witness_exact_desired_instance_with_managed_owner_activates() -> Bool {
   let d = srv1_deploy_fixture()
-  let intended = ready_instance_fixture(host: d.host_label as HostIdentity).intended_unit
+  let intended = ready_instance_fixture(host: d.host).intended_unit
   yields_command(
     outcome: activation_for(
-      cache_ready: fully_verified_ready(host: d.host_label as HostIdentity, unit: intended),
+      cache_ready: fully_verified_ready(host: d.host, unit: intended),
       pool_ready: ready_pool_fixture(),
     ),
   )
@@ -144,7 +144,7 @@ test fn witness_bare_host_admission_cannot_yield_an_enable_command() -> Bool {
   let d = srv1_deploy_fixture()
   let unready = admit_runner_activation(
     host_admission: admit_runner_host(deploy: d),
-    cache_ready: fully_verified_ready(host: d.host_label as HostIdentity, unit: "wrong.service" as NonEmptyStr),
+    cache_ready: fully_verified_ready(host: d.host, unit: "wrong.service" as NonEmptyStr),
     pool_ready: HostCompilePoolReady {
       host: "srv4",
       slice_unit: gunbc_managed_compile_pool_slice,
@@ -207,14 +207,14 @@ test fn witness_receipt_from_another_host_is_refused() -> Bool {
       cache_ready: fully_verified_ready(host: "srv1", unit: intended),
       pool_ready: ready_pool_fixture(),
     ),
-  ) == ((d.host_label as String) == "srv1")
+  ) == ((d.host as String) == "srv1")
 }
 
 test fn witness_unready_compile_pool_refuses_even_with_a_managed_owner() -> Bool {
   let d = srv1_deploy_fixture()
-  let intended = ready_instance_fixture(host: d.host_label as HostIdentity).intended_unit
+  let intended = ready_instance_fixture(host: d.host).intended_unit
   let declared_not_observed = activation_for(
-    cache_ready: fully_verified_ready(host: d.host_label as HostIdentity, unit: intended),
+    cache_ready: fully_verified_ready(host: d.host, unit: intended),
     pool_ready: HostCompilePoolReady {
       host: "srv4",
       slice_unit: gunbc_managed_compile_pool_slice,
@@ -233,7 +233,7 @@ test fn witness_materializing_a_slot_does_not_activate_it() -> Bool {
     pem_src_path: "/etc/gunbc/app.pem" as NonEmptyStr,
   )
   let activate = activation_for(
-    cache_ready: fully_verified_ready(host: d.host_label as HostIdentity, unit: "not-the-intended.service" as NonEmptyStr),
+    cache_ready: fully_verified_ready(host: d.host, unit: "not-the-intended.service" as NonEmptyStr),
     pool_ready: ready_pool_fixture(),
   )
   yields_command(outcome: install) && (yields_command(outcome: activate) == false)
@@ -241,10 +241,10 @@ test fn witness_materializing_a_slot_does_not_activate_it() -> Bool {
 
 test fn witness_a_pool_receipt_from_another_host_is_refused() -> Bool {
   let d = srv1_deploy_fixture()
-  let intended = ready_instance_fixture(host: d.host_label as HostIdentity).intended_unit
+  let intended = ready_instance_fixture(host: d.host).intended_unit
   yields_command(
     outcome: activation_for(
-      cache_ready: fully_verified_ready(host: d.host_label as HostIdentity, unit: intended),
+      cache_ready: fully_verified_ready(host: d.host, unit: intended),
       pool_ready: HostCompilePoolReady {
         host: "srv2",
         slice_unit: gunbc_managed_compile_pool_slice,
@@ -257,12 +257,12 @@ test fn witness_a_pool_receipt_from_another_host_is_refused() -> Bool {
 
 test fn witness_a_pool_receipt_naming_another_slice_is_refused() -> Bool {
   let d = srv1_deploy_fixture()
-  let intended = ready_instance_fixture(host: d.host_label as HostIdentity).intended_unit
+  let intended = ready_instance_fixture(host: d.host).intended_unit
   yields_command(
     outcome: activation_for(
-      cache_ready: fully_verified_ready(host: d.host_label as HostIdentity, unit: intended),
+      cache_ready: fully_verified_ready(host: d.host, unit: intended),
       pool_ready: HostCompilePoolReady {
-        host: d.host_label as HostIdentity,
+        host: d.host,
         slice_unit: "some-other.slice" as NonEmptyStr,
         pool_declared: true,
         pool_observed: true,
@@ -273,7 +273,7 @@ test fn witness_a_pool_receipt_naming_another_slice_is_refused() -> Bool {
 
 fn wt_missing_deploy() -> RunnerHostDeploy {
   RunnerHostDeploy {
-    host_label: "wt-unadmitted",
+    host: "wt-unadmitted",
     ssh_target: "unadmitted@invalid.example",
     runner_user: "unadmitted",
     unit_user: "unadmitted",

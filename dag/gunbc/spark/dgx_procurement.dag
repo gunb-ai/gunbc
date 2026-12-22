@@ -19,7 +19,9 @@ import gunbc.fleet.fleet_lifecycle_observation {
   EnvelopeHostPresentationEvidence,
   select_observation_for_subject,
 }
-import product.host_identity { HostIdentity }
+import product.host_identity { HostIdentity, host_identity_eq }
+import std.optional { Present, Absent }
+import gunbc.fleet.fleet_host_identity { operator_host_5b57b9, operator_host_6967b0, operator_host_f1a125, operator_host_8d4987 }
 import extdeps.systems.types { IntegratedComputeSystemCatalogRow }
 import extdeps.systems.nvidia_fleet_lifecycle {
   FleetLifecycleEnvelope,
@@ -85,6 +87,7 @@ type DgxSparkAssetDisposition
 type DgxSparkDisposedUnit {
   router_label: NonEmptyStr
   former_slot: NonEmptyStr
+  former_host: HostIdentity?
   disposition: DgxSparkAssetDisposition
 }
 
@@ -101,15 +104,36 @@ data dgx_spark_group_b_sale_2026_10_10: OperatorAllocation = OperatorAllocation 
 }
 
 data dgx_spark_disposed_units: List<DgxSparkDisposedUnit> = [
-  DgxSparkDisposedUnit { router_label: "spark-a3ee" as NonEmptyStr, former_slot: "srv5" as NonEmptyStr, disposition: DgxSparkAssetSold { decision: dgx_spark_group_a_sale_2026_10_07 } },
-  DgxSparkDisposedUnit { router_label: "spark-3bd5" as NonEmptyStr, former_slot: "srv6" as NonEmptyStr, disposition: DgxSparkAssetSold { decision: dgx_spark_group_a_sale_2026_10_07 } },
-  DgxSparkDisposedUnit { router_label: "spark-c2b1" as NonEmptyStr, former_slot: "srv7" as NonEmptyStr, disposition: DgxSparkAssetSold { decision: dgx_spark_group_a_sale_2026_10_07 } },
-  DgxSparkDisposedUnit { router_label: "spark-ac79" as NonEmptyStr, former_slot: "srv8" as NonEmptyStr, disposition: DgxSparkAssetSold { decision: dgx_spark_group_a_sale_2026_10_07 } },
-  DgxSparkDisposedUnit { router_label: "spark-0c75" as NonEmptyStr, former_slot: "srv9" as NonEmptyStr, disposition: DgxSparkAssetSold { decision: dgx_spark_group_b_sale_2026_10_10 } },
-  DgxSparkDisposedUnit { router_label: "spark-3336" as NonEmptyStr, former_slot: "srv10" as NonEmptyStr, disposition: DgxSparkAssetSold { decision: dgx_spark_group_b_sale_2026_10_10 } },
-  DgxSparkDisposedUnit { router_label: "spark-b66c" as NonEmptyStr, former_slot: "srv11" as NonEmptyStr, disposition: DgxSparkAssetSold { decision: dgx_spark_group_b_sale_2026_10_10 } },
-  DgxSparkDisposedUnit { router_label: "spark-2196" as NonEmptyStr, former_slot: "srv12" as NonEmptyStr, disposition: DgxSparkAssetSold { decision: dgx_spark_group_b_sale_2026_10_10 } },
+  DgxSparkDisposedUnit { router_label: "spark-a3ee" as NonEmptyStr, former_slot: "srv5" as NonEmptyStr, former_host: Absent, disposition: DgxSparkAssetSold { decision: dgx_spark_group_a_sale_2026_10_07 } },
+  DgxSparkDisposedUnit { router_label: "spark-3bd5" as NonEmptyStr, former_slot: "srv6" as NonEmptyStr, former_host: Absent, disposition: DgxSparkAssetSold { decision: dgx_spark_group_a_sale_2026_10_07 } },
+  DgxSparkDisposedUnit { router_label: "spark-c2b1" as NonEmptyStr, former_slot: "srv7" as NonEmptyStr, former_host: Absent, disposition: DgxSparkAssetSold { decision: dgx_spark_group_a_sale_2026_10_07 } },
+  DgxSparkDisposedUnit { router_label: "spark-ac79" as NonEmptyStr, former_slot: "srv8" as NonEmptyStr, former_host: Absent, disposition: DgxSparkAssetSold { decision: dgx_spark_group_a_sale_2026_10_07 } },
+  DgxSparkDisposedUnit { router_label: "spark-0c75" as NonEmptyStr, former_slot: "srv9" as NonEmptyStr, former_host: Present { value: operator_host_5b57b9 }, disposition: DgxSparkAssetSold { decision: dgx_spark_group_b_sale_2026_10_10 } },
+  DgxSparkDisposedUnit { router_label: "spark-3336" as NonEmptyStr, former_slot: "srv10" as NonEmptyStr, former_host: Present { value: operator_host_6967b0 }, disposition: DgxSparkAssetSold { decision: dgx_spark_group_b_sale_2026_10_10 } },
+  DgxSparkDisposedUnit { router_label: "spark-b66c" as NonEmptyStr, former_slot: "srv11" as NonEmptyStr, former_host: Present { value: operator_host_f1a125 }, disposition: DgxSparkAssetSold { decision: dgx_spark_group_b_sale_2026_10_10 } },
+  DgxSparkDisposedUnit { router_label: "spark-2196" as NonEmptyStr, former_slot: "srv12" as NonEmptyStr, former_host: Present { value: operator_host_8d4987 }, disposition: DgxSparkAssetSold { decision: dgx_spark_group_b_sale_2026_10_10 } },
 ]
+
+fn disposed_spark_identities(units: List<DgxSparkDisposedUnit>) -> List<HostIdentity> {
+  flat_map(units, unit => match unit.former_host {
+    Present { value: host } => [host]
+    Absent => []
+  })
+}
+
+fn dgx_spark_host_disposed(host: HostIdentity) -> Bool {
+  spark_host_disposed_in(host: host, units: dgx_spark_disposed_units)
+}
+
+fn spark_host_disposed_in(host: HostIdentity, units: List<DgxSparkDisposedUnit>) -> Bool {
+  any(units, unit =>
+    (unit.former_slot as String) == (host as String)
+      || (unit.router_label as String) == (host as String)
+      || match unit.former_host {
+        Present { value: prior } => host_identity_eq(a: prior, b: host)
+        Absent => false
+      })
+}
 
 type DgxSparkArrivalStanding
   = AllOrderedUnitsAccounted { on_lan: Int, disposed: Int }
@@ -131,7 +155,7 @@ fn dgx_spark_arrival_standing() -> DgxSparkArrivalStanding {
 }
 
 fn dgx_spark_reserved_identities() -> List<HostIdentity> {
-  map(dgx_spark_router_bindings, b => router_binding_identity(binding: b))
+  filter(map(dgx_spark_router_bindings, b => router_binding_identity(binding: b)), host => !dgx_spark_host_disposed(host: host))
 }
 
 data dgx_spark_procurement_intent: HardwareProcurementIntent = HardwareProcurementIntent {
@@ -166,7 +190,7 @@ type DgxSparkAdmissionOutcome
   | DgxSparkDeploymentRefused { reason: DgxSparkAdmissionRefusalReason }
 
 fn host_identity_is_reserved(identity: HostIdentity, reserved_identities: List<HostIdentity>) -> Bool {
-  fold(
+  !dgx_spark_host_disposed(host: identity) && fold(
     reserved_identities,
     init: false,
     f: (acc, reserved) => acc || reserved == identity,

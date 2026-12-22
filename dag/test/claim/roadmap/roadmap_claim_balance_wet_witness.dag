@@ -9,6 +9,8 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.git { shape_git_add_all_args, shape_git_commit_message_args, shape_git_push_in_repo_args }
 import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, Pathless }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated,
@@ -52,9 +54,8 @@ import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
 data pinned_log_commit: String = "4aca93df61af7bb3fa78ccf15ad7279baf3d1670"
 data pinned_log_tree: String = "05eb9fe0cf770d78a04e95ea9524657ab58d774e"
 data pinned_fixture_path: String = "dag/test/fixture/roadmap_events_4aca93df61af7bb3fa78ccf15ad7279baf3d1670.jsonl"
-data pinned_fixture_sha256: String = "912209bc831fa6fef1189cfdbdbe50b002ba2269caeef5485d5ac741deb9170a"
-data pinned_records_sha256: String = "f3ad9d823940e4f9019526cc59b1e249256f75694690a5cbddc5f4fa9625ffd0"
-data pinned_records_code_points: Int = 172385
+data pinned_records_sha256: String = "8757be460abdfe369e6c751c254d2866c28f5420425d3c011f07ee1671ed640b"
+data pinned_records_code_points: Int = 172291
 data pinned_event_count: Int = 199
 
 data boundary_re_claims_over_open: Int = 37
@@ -66,10 +67,10 @@ data pinned_closed_by_retirement: Int = 6
 data pinned_closed_by_acceptance: Int = 6
 
 data pinned_accepted_only_node: String = "shell-dag-codex-app-server-trip-script"
-data pinned_accepted_only_claim: String = "ceecbdd885ce6c27"
-data pinned_accepted_only_acceptance: String = "084a64b7bfdae746"
+data pinned_accepted_only_claim: String = "f83c6e700487bac4"
+data pinned_accepted_only_acceptance: String = "0b893b50bc4e5f3a"
 data pinned_open_node: String = "v1-rust-source-observation"
-data pinned_open_claim: String = "d51cdddfc2c1457e"
+data pinned_open_claim: String = "263b26cc032220d7"
 
 fn wet_claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
@@ -82,6 +83,26 @@ fn wet_principal(subject: String) -> EventPrincipal {
 fn wet_fabric() -> EventPrincipal { EventPrincipalAuthenticated { ref: fabric_workflow_principal } }
 
 fn wet_node(name: String) -> RoadmapNodeId { name as NonEmptyStr as RoadmapNodeId }
+
+fn wet_identity(name: String) -> MintedIdentity {
+  match plan_roadmap_node_identity(node: wet_node(name)) {
+    Present { value: identity } => identity
+    Absent => join(["unresolved-plan-name:", name], "") as MintedIdentity
+  }
+}
+
+fn wet_name_resolves(name: String) -> Bool {
+  match plan_roadmap_node_identity(node: wet_node(name)) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+test fn the_pinned_specimen_names_resolve_to_plan_identities() -> Bool {
+  wet_claim("the accepted-only specimen's name is a plan piece with a minted identity", wet_name_resolves(name: pinned_accepted_only_node))
+    && wet_claim("the still-open specimen's name is a plan piece with a minted identity", wet_name_resolves(name: pinned_open_node))
+    && wet_claim("the two specimens are two identities", wet_identity(name: pinned_accepted_only_node) != wet_identity(name: pinned_open_node))
+}
 
 fn pinned_text() -> String {
   let read = Filesystem.Read(path: pinned_fixture_path)
@@ -99,7 +120,7 @@ fn pinned_envelopes() -> List<RoadmapEventEnvelope> {
 }
 
 fn the_fixture_is_the_pinned_log() -> Bool {
-  wet_claim("the fixture's 199 records are byte-for-byte the log at " + pinned_log_commit,
+  wet_claim("the fixture's 199 records are byte-for-byte the identity-keyed rewrite of the log at " + pinned_log_commit,
     sha256_hex_of_text(text: join(pinned_lines(), "\n")) == pinned_records_sha256)
     && wet_claim("and they are the pinned length",
       string_length(s: join(pinned_lines(), "\n")) == pinned_records_code_points)
@@ -146,7 +167,7 @@ fn the_accepted_only_specimen_reads_closed_by_its_acceptance(envs: List<RoadmapE
   match projection {
     ClaimBalanceUnobserved { reason } => wet_claim("the accepted-only node's history was refused: " + reason, false)
     ClaimBalanceObserved { totals: _, nodes: _ } => match claim_balance_node_of(
-      projection: projection, node: wet_node(pinned_accepted_only_node)) {
+      projection: projection, identity: wet_identity(name: pinned_accepted_only_node)) {
       Absent => wet_claim("the accepted-only node is missing from the pinned log", false)
       Present { value: b } => match b.rows.take(n: 1).first() {
         Absent => wet_claim("the accepted-only node holds no claim", false)
@@ -166,7 +187,7 @@ fn the_accepted_only_specimen_reads_closed_by_its_acceptance(envs: List<RoadmapE
 }
 
 fn the_open_specimen_reads_open_and_blocks(projection: ClaimBalanceProjection) -> Bool {
-  match claim_balance_node_of(projection: projection, node: wet_node(pinned_open_node)) {
+  match claim_balance_node_of(projection: projection, identity: wet_identity(name: pinned_open_node)) {
     Absent => wet_claim("the still-open specimen's node is missing from the projection", false)
     Present { value: b } => match b.rows.take(n: 1).first() {
       Absent => wet_claim("the still-open specimen's node holds no claim", false)
@@ -246,15 +267,15 @@ fn seed_write_one(layout: RoadmapEventCarrierLayout, line: String) -> Bool {
   match roadmap_event_decode(text: line) {
     RoadmapEventUndecodable { reason: _ } => false
     RoadmapEventDecoded { envelope: env } => {
-      let dir = join([layout.worktree as String, "/", roadmap_events_dir_segment, "/", env.event.node as String], "")
+      let dir = join([layout.worktree as String, "/", roadmap_events_dir_segment, "/", env.event.identity as String], "")
       shell.Mkdir.Parents(path: dir as FilePath).success
-        && Filesystem.Write(path: roadmap_event_node_dir_path(layout: layout, env: env), content: line).success
+        && Filesystem.Write(path: roadmap_event_identity_file_path(layout: layout, env: env), content: line).success
     }
   }
 }
 
-fn roadmap_event_node_dir_path(layout: RoadmapEventCarrierLayout, env: RoadmapEventEnvelope) -> String {
-  join([layout.worktree as String, "/", roadmap_event_file_relative(node: env.event.node, id: env.id)], "")
+fn roadmap_event_identity_file_path(layout: RoadmapEventCarrierLayout, env: RoadmapEventEnvelope) -> String {
+  join([layout.worktree as String, "/", roadmap_event_file_relative(identity: env.event.identity, id: env.id)], "")
 }
 
 fn seed_pinned_log(layout: RoadmapEventCarrierLayout) -> SeedOutcome {
@@ -380,7 +401,7 @@ test fn a_reclaim_over_an_open_claim_refuses_at_append_and_the_log_is_unchanged(
 
 fn re_claim_over_open_specimen() -> RoadmapEvent {
   RoadmapEvent {
-    node: wet_node(pinned_open_node), author: wet_fabric(),
+    identity: wet_identity(name: pinned_open_node), author: wet_fabric(),
     parent: Present { value: pinned_open_claim as RoadmapEventId },
     kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-reclaim-witness"), grain: Pathless },
     recorded_at: "2026-12-13T09:00:00Z",
@@ -430,7 +451,7 @@ test fn a_reclaim_after_the_pinned_acceptance_is_admitted_and_lands() -> Bool {
 
 fn claim_after_the_pinned_acceptance() -> RoadmapEvent {
   RoadmapEvent {
-    node: wet_node(pinned_accepted_only_node), author: wet_fabric(),
+    identity: wet_identity(name: pinned_accepted_only_node), author: wet_fabric(),
     parent: Present { value: pinned_accepted_only_acceptance as RoadmapEventId },
     kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-continue-witness"), grain: Pathless },
     recorded_at: "2026-12-13T09:00:00Z",
@@ -492,22 +513,22 @@ test fn a_forked_history_refuses_the_append_with_the_ledgers_cause_and_the_log_i
   the_fixture_is_the_pinned_log() && run.result && wet_claim("the scratch carrier was reclaimed", run.swept)
 }
 
-data forked_node_name: String = "balance-wet-forked-specimen"
+data forked_identity: MintedIdentity = "rn_FIXTURE_BALANCE_WET_FORKED_SPECIMEN" as MintedIdentity
 
 fn forked_claim() -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent { node: wet_node(forked_node_name), author: wet_fabric(), parent: none,
+  roadmap_event_envelope(e: RoadmapEvent { identity: forked_identity, author: wet_fabric(), parent: none,
     kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-fork-witness"), grain: Pathless },
     recorded_at: "2026-12-13T09:00:00Z" })
 }
 
 fn forked_branch(note: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent { node: wet_node(forked_node_name), author: wet_fabric(),
+  roadmap_event_envelope(e: RoadmapEvent { identity: forked_identity, author: wet_fabric(),
     parent: Present { value: forked_claim().id },
     kind: Progress { note: note as NonEmptyStr }, recorded_at: "2026-12-13T09:01:00Z" })
 }
 
 fn re_claim_over_forked_node() -> RoadmapEvent {
-  RoadmapEvent { node: wet_node(forked_node_name), author: wet_fabric(),
+  RoadmapEvent { identity: forked_identity, author: wet_fabric(),
     parent: Present { value: forked_claim().id },
     kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-fork-witness"), grain: Pathless },
     recorded_at: "2026-12-13T09:02:00Z" }
@@ -516,9 +537,9 @@ fn re_claim_over_forked_node() -> RoadmapEvent {
 fn seed_forked_node(layout: RoadmapEventCarrierLayout) -> SeedOutcome {
   let files = [forked_claim(), forked_branch(note: "branch-a"), forked_branch(note: "branch-b")]
   let written = count(filter(map(files, env => {
-    let dir = join([layout.worktree as String, "/", roadmap_events_dir_segment, "/", env.event.node as String], "")
+    let dir = join([layout.worktree as String, "/", roadmap_events_dir_segment, "/", env.event.identity as String], "")
     shell.Mkdir.Parents(path: dir as FilePath).success
-      && Filesystem.Write(path: roadmap_event_node_dir_path(layout: layout, env: env), content: roadmap_event_wire_text(env: env)).success
+      && Filesystem.Write(path: roadmap_event_identity_file_path(layout: layout, env: env), content: roadmap_event_wire_text(env: env)).success
   }), ok => ok))
   if written != count(files) {
     SeedRefused { step: "write", detail: "only " + to_string(value: written) + " of the 3 fork files landed" }
@@ -595,7 +616,7 @@ fn with_identity(body: fn(ServedReleaseIdentity) -> Bool) -> Bool {
 
 fn claimed_at_the_stale_pinned_claim() -> RoadmapEvent {
   RoadmapEvent {
-    node: wet_node(pinned_accepted_only_node), author: wet_fabric(),
+    identity: wet_identity(name: pinned_accepted_only_node), author: wet_fabric(),
     parent: Present { value: pinned_accepted_only_claim as RoadmapEventId },
     kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-stale-parent-witness"), grain: Pathless },
     recorded_at: "2026-12-13T09:00:00Z",
@@ -604,7 +625,7 @@ fn claimed_at_the_stale_pinned_claim() -> RoadmapEvent {
 
 fn claimed_with_no_parent_over_the_pinned_log() -> RoadmapEvent {
   RoadmapEvent {
-    node: wet_node(pinned_accepted_only_node), author: wet_fabric(),
+    identity: wet_identity(name: pinned_accepted_only_node), author: wet_fabric(),
     parent: none,
     kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-no-parent-witness"), grain: Pathless },
     recorded_at: "2026-12-13T09:30:00Z",

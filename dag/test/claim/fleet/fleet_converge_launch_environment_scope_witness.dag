@@ -7,7 +7,6 @@ import gunbc.fleet.fleet_converge_terminal { FleetConvergeApplyTerminal, FullyAp
 
 import std.types { String, Bool, NonEmptyStr, List, Int }
 import std.algebra { length }
-import product.host_identity { HostIdentity }
 import gunbc.fabric.fabric_cell_converge { fabric_cell_expected_slots }
 import gunbc.fabric.fabric_cell_observation_admission { fabric_cell_observation_unobserved, FabricCellObservationDecision }
 import gunbc.runner.runner_service_activation { runner_activation_readiness_unobserved_no_transaction, runner_unit_standings_unobserved_no_transaction }
@@ -50,7 +49,7 @@ import gunbc.runner.runner_unit { runner_slot_unit_name, runner_unit_template_na
 import gunbc.live_deploy.spec { deployment_owned_steps_retract_order }
 import gunbc.live_deploy.desired { deployment_spec_srv1 }
 import gunbc.host.host_axis_caps { CapMember, derived_runner_slot_cap_members }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_5b57b9 }
 import std.content_hash { serialize_content_hash }
 import std.optional { Present, Absent }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -58,8 +57,8 @@ import gunbc.runner.runner_slot_retirement { SlotRetirementEvidenceAbsent }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data witness_unmodeled_host: NonEmptyStr = "srv9" as NonEmptyStr
-data witness_host_srv1: NonEmptyStr = "srv1" as NonEmptyStr
+data witness_unmodeled_host: NonEmptyStr = operator_host_5b57b9 as NonEmptyStr
+data witness_host_srv1: NonEmptyStr = operator_host_srv1 as NonEmptyStr
 
 fn witness_full_host_request() -> FleetConvergeRequest {
   FullHostConverge {
@@ -67,7 +66,7 @@ fn witness_full_host_request() -> FleetConvergeRequest {
     observed_timers: [],
     observed_caps: [],
     observed_slots: [],
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: witness_unmodeled_host as HostIdentity),
+    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_5b57b9),
     observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
   observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
@@ -202,7 +201,7 @@ test fn the_full_host_plan_body_still_carries_the_slot_and_activation_counters()
     observed_timers: [],
     observed_caps: [],
     observed_slots: [],
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: witness_unmodeled_host as HostIdentity),
+    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_5b57b9),
     observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
   observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
@@ -234,7 +233,7 @@ test fn cap_drift_is_visible_under_full_host_and_unconstructible_under_launch() 
     observed_timers: [],
     observed_caps: [drifted_cap()],
     observed_slots: [],
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: witness_host_srv1 as HostIdentity),
+    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_srv1),
     observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
   observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
@@ -452,7 +451,7 @@ fn srv1_full_host_request() -> FleetConvergeRequest {
     observed_timers: [],
     observed_caps: derived_runner_slot_cap_members(),
     observed_slots: srv1_production_shaped_slots(),
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: witness_host_srv1 as HostIdentity),
+    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_srv1),
     observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
   observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
@@ -461,7 +460,7 @@ fn srv1_full_host_request() -> FleetConvergeRequest {
 }
 
 fn srv1_fabric_refusals() -> Int {
-  if length(xs: fabric_cell_expected_slots(host: witness_host_srv1 as HostIdentity)) > 0 { 1 } else { 0 }
+  if length(xs: fabric_cell_expected_slots(host: operator_host_srv1)) > 0 { 1 } else { 0 }
 }
 
 test fn the_production_shaped_srv1_observation_splits_on_the_scope_alone() -> Bool {
@@ -491,7 +490,7 @@ test fn the_excluded_families_still_refuse_loudly_under_the_scope_that_owns_them
     observed_timers: [],
     observed_caps: derived_runner_slot_cap_members(),
     observed_slots: srv1_production_shaped_slots(),
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: witness_host_srv1 as HostIdentity),
+    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_srv1),
     observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
   observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
@@ -508,7 +507,7 @@ test fn the_excluded_families_still_refuse_loudly_under_the_scope_that_owns_them
 }
 
 fn srv1_committed_members() -> List<RunnerSlotIdentity> {
-  match committed_slot_identities(host: witness_host_srv1 as HostIdentity) {
+  match committed_slot_identities(host: operator_host_srv1) {
     CommittedPopulationDerived { members: m } => m
     CommittedPopulationWidthUnresolved { host: _, cause: _ } => []
   }

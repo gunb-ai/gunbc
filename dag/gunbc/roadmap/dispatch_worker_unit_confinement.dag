@@ -1,6 +1,12 @@
 module gunbc.roadmap.dispatch_worker_unit_confinement
 
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
+import gunbc.planning.piece { MintedIdentity }
+import std.types { String, NonEmptyStr, Int, Bool, List, FilePath, CommitSha }
+import gunbc.live_deploy.release_locus {
+  RevisionBoundAtEmission, HelperLocus, helper_locus_dir,
+  approval_broker_helper_root_principal, release_record_source_revision_is_admitted,
+}
+import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
 import std.optional { Present, Absent }
 import std.measure { Kibibyte, millicore }
 import std.filesystem { path_parent_directory, path_basename }
@@ -16,7 +22,7 @@ import gunbc.harness.harness_operator_credential { OperatorCredentialFile, opera
 import extdeps.systemd.systemd_run { EmptyCapabilityBoundingSet, NamedUnitSetting, SystemdRunProperty }
 import gunbc.compute.unit_bounds { UnitProcessBounds, compute_grant_unit_properties }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+
 import gunbc.spool_queue { SpoolAttemptExit, RolePending, spool_role_dirs }
 import gunbc.roadmap.dispatch_worker_handed_set {
   HandedEntry, HandedWorkingDirectory, HandedReadWrite, HandedReadOnly, HandedStdout, HandedStderr,
@@ -25,7 +31,7 @@ import gunbc.roadmap.dispatch_worker_handed_set {
   dispatch_worker_set_credential_settings,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  dashboard_instance_worker_identity,
+  dashboard_instance_worker_identity, srv1_dashboard_lab_id,
   HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root, dashboard_instance_dispatch_worktree_root,
 
 }
@@ -47,7 +53,7 @@ type DispatchWorkerGitPointerFiles {
 type DispatchWorkerUnitPlan {
   systemd_run_program: FilePath
   unit: NonEmptyStr
-  node_id: String
+  node_id: MintedIdentity
   attempt_key: String
   working_directory: String
   attempt_worktree: String
@@ -212,6 +218,26 @@ fn dispatch_worker_filesystem_sandbox_properties(instance: HostDashboardInstance
   }
 }
 
+data dispatch_worker_helpers_root: String = "/opt/gunbc/attempt-system-unit-helpers"
+
+fn dispatch_worker_helper_locus(instance: HostDashboardInstance) -> HelperLocus {
+  HelperLocus {
+    base: join([dispatch_worker_helpers_root, "/", instance.instance_id as String], ""),
+    owner: approval_broker_helper_root_principal,
+    step_stem: "attempt-unit",
+  }
+}
+
+fn attempt_worker_helper_path(instance: HostDashboardInstance, directory: String) -> Bool {
+  let head = path_basename(path: directory)
+  instance.instance_id == srv1_dashboard_lab_id && release_record_source_revision_is_admitted(revision: head) &&
+    directory == helper_locus_dir(locus: dispatch_worker_helper_locus(instance: instance), revision: RevisionBoundAtEmission { revision: head as CommitSha })
+}
+
+fn dispatch_worker_helper_binary(directory: String) -> String {
+  join([directory, "/", gunbc_release_bin_name], "")
+}
+
 fn dispatch_worker_handed_set(
   instance: HostDashboardInstance,
   working_directory: String,
@@ -219,13 +245,16 @@ fn dispatch_worker_handed_set(
   stdout_path: String,
   stderr_path: String,
 ) -> List<HandedEntry> {
+  let pinned = attempt_worker_helper_path(instance: instance, directory: working_directory)
+  let program = if pinned { dispatch_worker_helper_binary(directory: working_directory) } else { instance.serve_binary as String }
+  let source = if pinned { working_directory } else { instance.repo_root as String }
   concat(
     concat(
       concat(
         concat(
           [
             HandedEntry { role: HandedWorkingDirectory, path: working_directory },
-            HandedEntry { role: HandedExecutable, path: instance.serve_binary as String },
+            HandedEntry { role: HandedExecutable, path: program },
           ],
           map(spool_role_dirs(kind: SpoolAttemptExit, instance_root: instance.instance_root as String, roles: [RolePending]), d => HandedEntry { role: HandedExitRoot, path: d }),
         ),
@@ -234,7 +263,7 @@ fn dispatch_worker_handed_set(
           HandedEntry { role: HandedStderr, path: stderr_path },
         ],
       ),
-      dispatch_worker_source_roots(repo_root: instance.repo_root as String),
+      dispatch_worker_source_roots(repo_root: source),
     ),
     concat(
       concat(
@@ -297,7 +326,7 @@ fn dispatch_worktree_entry_name(attempt_worktree: String) -> String {
 
 fn dispatch_worktree_path_for_instance(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
 ) -> String {
   join([

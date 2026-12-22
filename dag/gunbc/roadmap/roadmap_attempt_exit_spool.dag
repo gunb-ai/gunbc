@@ -1,4 +1,5 @@
 module gunbc.roadmap.roadmap_attempt_exit_spool
+import gunbc.planning.piece { MintedIdentity }
 import extdeps.systemd.service_exec { service_stop_variable_name }
 
 import std.types { String, NonEmptyStr, List, Bool, Int, FilePath }
@@ -33,6 +34,8 @@ import extdeps.systemd {
   SystemdUnitNameDisallowedCharacter, SystemdUnitNameOverlong, systemd_unit_name_wire,
   systemd_unit_name_refusal_detail,
 }
+
+import gunbc.roadmap.roadmap_attempt_key { AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable, attempt_subject_of_key, attempt_subject_refusal_detail }
 
 data attempt_exit_entry_separator: String = "+"
 
@@ -148,7 +151,7 @@ fn attempt_exit_unit_admission(derivation: SystemdUnitNameAdmission, role_token:
   }
 }
 
-fn attempt_exit_unit_of(node_id: String, attempt_key: String, role_token: String) -> AttemptExitUnitDerivation {
+fn attempt_exit_unit_of(node_id: MintedIdentity, attempt_key: String, role_token: String) -> AttemptExitUnitDerivation {
   match attempt_unit_role_of(token: role_token) {
     AttemptUnitRoleDecoded { role } => attempt_exit_unit_for_role(node_id: node_id, attempt_key: attempt_key, role: role, role_token: role_token)
     AttemptUnitRoleUnknown { token } => AttemptExitUnitUnclaimed { role_token: token }
@@ -156,7 +159,7 @@ fn attempt_exit_unit_of(node_id: String, attempt_key: String, role_token: String
   }
 }
 
-fn attempt_exit_unit_for_role(node_id: String, attempt_key: String, role: AttemptUnitRole, role_token: String) -> AttemptExitUnitDerivation {
+fn attempt_exit_unit_for_role(node_id: MintedIdentity, attempt_key: String, role: AttemptUnitRole, role_token: String) -> AttemptExitUnitDerivation {
   match role {
     AttemptWorkerRole => attempt_exit_unit_admission(derivation: dispatch_attempt_unit_name(node_id: node_id, attempt_key: attempt_key), role_token: role_token, role: role)
     AttemptWorkerResumedRole { ordinal: _ } => attempt_exit_unit_admission(derivation: dispatch_attempt_unit_name_resumed(node_id: node_id, attempt_key: attempt_key, resume_segment: role_token), role_token: role_token, role: role)
@@ -177,7 +180,7 @@ fn attempt_exit_record_role(record: AttemptExitRecord) -> AttemptExitRecordRole 
   }
 }
 
-fn attempt_exit_entry_parts(inbox: String, node_id: String, attempt_key: String, role: AttemptUnitRole) -> List<ExecWordPart> {
+fn attempt_exit_entry_parts(inbox: String, node_id: MintedIdentity, attempt_key: String, role: AttemptUnitRole) -> List<ExecWordPart> {
   [
     ExecLiteral { text: join([inbox, "/", node_id, attempt_exit_entry_separator, attempt_key, attempt_exit_entry_separator, attempt_unit_role_token(role: role), attempt_exit_entry_separator], "") },
     ExecVariable { variable: InvocationIdVariable },
@@ -212,7 +215,7 @@ fn attempt_exit_pending_dir(instance_root: String) -> Optional<String> {
   spool_role_path(store: spool_open(kind: SpoolAttemptExit, instance_root: instance_root), role: RolePending)
 }
 
-fn attempt_exit_hook(instance_root: String, node_id: String, attempt_key: String, role: AttemptUnitRole, record_owner: PosixOwnerNames) -> AttemptExitHook {
+fn attempt_exit_hook(instance_root: String, node_id: MintedIdentity, attempt_key: String, role: AttemptUnitRole, record_owner: PosixOwnerNames) -> AttemptExitHook {
   match attempt_exit_pending_dir(instance_root: instance_root) {
     Absent => AttemptExitHookRefused { reason: "attempt exit spool declares no pending directory" }
     Present { value: pending } =>
@@ -264,7 +267,7 @@ type AttemptProcessEnd
   | AttemptProcessSignaled { signal: LinuxStandardSignal }
 
 type AttemptExitSubject
-  = RoadmapAttemptExit { node_id: String, attempt_key: String, role: AttemptUnitRole }
+  = RoadmapAttemptExit { node_id: MintedIdentity, attempt_key: String, role: AttemptUnitRole }
   | ComputeAttemptExit { identity: String, attempt: ComputeExitAttempt }
 
 type ComputeExitAttempt
@@ -272,18 +275,23 @@ type ComputeExitAttempt
   | ComputeExitAttemptUnnamed
 
 type AttemptExitEntrySubject
-  = RoadmapEntrySubject { node_id: String, attempt_key: String, role: String, invocation_id: String }
+  = RoadmapEntrySubject { node_id: MintedIdentity, attempt_key: String, role: String, invocation_id: String }
   | ComputeEntrySubject { identity: String, attempt: ComputeExitAttempt, invocation_id: String }
   | OtherEntrySubject { parts: List<String> }
 
 fn attempt_exit_entry_subject(name: String) -> AttemptExitEntrySubject {
   let parts = name.split(delimiter: attempt_exit_entry_separator)
   if count(parts) == 7 {
-    RoadmapEntrySubject {
-      node_id: attempt_exit_entry_part(parts: parts, index: 0),
-      attempt_key: attempt_exit_entry_part(parts: parts, index: 1),
-      role: attempt_exit_entry_part(parts: parts, index: 2),
-      invocation_id: attempt_exit_entry_part(parts: parts, index: 3),
+    match attempt_subject_of_key(key: attempt_exit_entry_part(parts: parts, index: 0)) {
+      AttemptSubjectMinted { identity } =>
+        RoadmapEntrySubject {
+          node_id: identity,
+          attempt_key: attempt_exit_entry_part(parts: parts, index: 1),
+          role: attempt_exit_entry_part(parts: parts, index: 2),
+          invocation_id: attempt_exit_entry_part(parts: parts, index: 3),
+        }
+      AttemptSubjectNotMinted { key: _ } => OtherEntrySubject { parts: parts }
+      AttemptSubjectUnaddressable { key: _ } => OtherEntrySubject { parts: parts }
     }
   } else if count(parts) == 6 {
     ComputeEntrySubject {
@@ -310,7 +318,7 @@ fn attempt_exit_subject_of_record(record: AttemptExitRecord) -> AttemptExitEntry
   }
 }
 
-fn attempt_exit_record_names_attempt(record: AttemptExitRecord, node_id: String, attempt_key: String) -> Bool {
+fn attempt_exit_record_names_attempt(record: AttemptExitRecord, node_id: MintedIdentity, attempt_key: String) -> Bool {
   match record.subject {
     RoadmapAttemptExit { node_id: n, attempt_key: a, role: _ } => n == node_id && a == attempt_key
     ComputeAttemptExit { identity: _, attempt: _ } => false
@@ -417,23 +425,28 @@ fn attempt_exit_roadmap_entry_decode(entry_name: String, parts: List<String>) ->
   if count(parts) != 7 {
     AttemptExitEntryMalformed { entry_name: entry_name, reason: join(["a roadmap attempt's exit record has seven '+'-separated parts; this name has ", to_string(value: count(parts))], "") }
   } else {
-    let node_id = attempt_exit_entry_part(parts: parts, index: 0)
+    let subject = attempt_subject_of_key(key: attempt_exit_entry_part(parts: parts, index: 0))
     let attempt_key = attempt_exit_entry_part(parts: parts, index: 1)
     let role = attempt_exit_entry_part(parts: parts, index: 2)
     let invocation_id = attempt_exit_entry_part(parts: parts, index: 3)
     let result_word = attempt_exit_entry_part(parts: parts, index: 4)
     let code = service_exit_code_of_wire(word: attempt_exit_entry_part(parts: parts, index: 5))
     let status = attempt_exit_entry_part(parts: parts, index: 6)
-    if string_length(s: node_id) == 0 || string_length(s: attempt_key) == 0 || string_length(s: role) == 0 || string_length(s: invocation_id) == 0 {
+    if string_length(s: attempt_exit_entry_part(parts: parts, index: 0)) == 0 || string_length(s: attempt_key) == 0 || string_length(s: role) == 0 || string_length(s: invocation_id) == 0 {
       AttemptExitEntryMalformed { entry_name: entry_name, reason: "an exit record names its node, attempt, role and invocation; one of them is empty" }
     } else {
-      attempt_exit_entry_decode_with(entry_name: entry_name, node_id: node_id, attempt_key: attempt_key, role: role, invocation_id: invocation_id, result_word: result_word, code: code, status: status)
+      match subject {
+        AttemptSubjectNotMinted { key: _ } => AttemptExitEntryMalformed { entry_name: entry_name, reason: attempt_subject_refusal_detail(read: subject, located: join(["exit record ", entry_name], "")) }
+        AttemptSubjectUnaddressable { key: _ } => AttemptExitEntryMalformed { entry_name: entry_name, reason: attempt_subject_refusal_detail(read: subject, located: join(["exit record ", entry_name], "")) }
+        AttemptSubjectMinted { identity: node_id } =>
+          attempt_exit_entry_decode_with(entry_name: entry_name, node_id: node_id, attempt_key: attempt_key, role: role, invocation_id: invocation_id, result_word: result_word, code: code, status: status)
+      }
     }
   }
 }
 
 fn attempt_exit_entry_decode_with(
-  entry_name: String, node_id: String, attempt_key: String, role: String,
+  entry_name: String, node_id: MintedIdentity, attempt_key: String, role: String,
   invocation_id: String, result_word: String, code: ServiceExitCode, status: String,
 ) -> AttemptExitEntryDecode {
       match attempt_process_end_of(code: code, status: status) {
@@ -474,7 +487,7 @@ type AttemptExitRecordObservation
   | AttemptExitRecordUnreadable { reason: String }
 
 fn attempt_exit_record_from_listings(
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   role: AttemptUnitRole,
   listings: List<SpoolListing>,
@@ -559,7 +572,7 @@ fn attempt_exit_stage_listings(instance_root: String) -> List<SpoolListing> {
   spool_declared_roles(kind: SpoolAttemptExit) |> map(r => spool_queue_list(store: spool_open(kind: SpoolAttemptExit, instance_root: instance_root), role: r))
 }
 
-fn attempt_exit_record_observe(instance_root: String, node_id: String, attempt_key: String, role: AttemptUnitRole) -> AttemptExitRecordObservation {
+fn attempt_exit_record_observe(instance_root: String, node_id: MintedIdentity, attempt_key: String, role: AttemptUnitRole) -> AttemptExitRecordObservation {
   attempt_exit_record_from_listings(node_id: node_id, attempt_key: attempt_key, role: role, listings: attempt_exit_stage_listings(instance_root: instance_root))
 }
 
@@ -586,7 +599,7 @@ fn attempt_exit_vendor_pane_result_word(status: Int) -> String {
   }
 }
 
-fn attempt_exit_vendor_pane_entry_name(node_id: String, attempt_key: String, status: Int) -> String {
+fn attempt_exit_vendor_pane_entry_name(node_id: MintedIdentity, attempt_key: String, status: Int) -> String {
   join([
     node_id,
     attempt_exit_entry_separator,
@@ -608,7 +621,7 @@ type VendorPaneDeath
   = VendorPaneExited { status: Int }
   | VendorPaneSignaled { signal: Int }
 
-fn attempt_exit_vendor_pane_signaled_entry_name(node_id: String, attempt_key: String, signal_name: String) -> String {
+fn attempt_exit_vendor_pane_signaled_entry_name(node_id: MintedIdentity, attempt_key: String, signal_name: String) -> String {
   join([
     node_id,
     attempt_exit_entry_separator,
@@ -626,7 +639,7 @@ fn attempt_exit_vendor_pane_signaled_entry_name(node_id: String, attempt_key: St
   ], "")
 }
 
-fn attempt_exit_vendor_pane_entry_name_of_death(node_id: String, attempt_key: String, death: VendorPaneDeath) -> String? {
+fn attempt_exit_vendor_pane_entry_name_of_death(node_id: MintedIdentity, attempt_key: String, death: VendorPaneDeath) -> String? {
   match death {
     VendorPaneExited { status } =>
       Present { value: attempt_exit_vendor_pane_entry_name(node_id: node_id, attempt_key: attempt_key, status: status) }
@@ -676,7 +689,7 @@ fn attempt_exit_record_put_mkdir_name(instance_root: String, entry_name: String)
   }
 }
 
-fn attempt_exit_record_put_vendor_pane_death(instance_root: String, node_id: String, attempt_key: String, death: VendorPaneDeath) -> AttemptExitRecordPut {
+fn attempt_exit_record_put_vendor_pane_death(instance_root: String, node_id: MintedIdentity, attempt_key: String, death: VendorPaneDeath) -> AttemptExitRecordPut {
   match attempt_exit_record_observe(instance_root: instance_root, node_id: node_id, attempt_key: attempt_key, role: AttemptWorkerRole) {
     AttemptExitRecordFound { record: _ } => AttemptExitRecordPutOk
     AttemptExitRecordWriterUnsubstituted { entries: _, variables: _ } =>
@@ -701,7 +714,7 @@ fn attempt_exit_record_put_vendor_pane_death(instance_root: String, node_id: Str
   }
 }
 
-fn attempt_exit_record_put_worker_exited(instance_root: String, node_id: String, attempt_key: String, status: Int) -> AttemptExitRecordPut {
+fn attempt_exit_record_put_worker_exited(instance_root: String, node_id: MintedIdentity, attempt_key: String, status: Int) -> AttemptExitRecordPut {
   attempt_exit_record_put_vendor_pane_death(
     instance_root: instance_root,
     node_id: node_id,

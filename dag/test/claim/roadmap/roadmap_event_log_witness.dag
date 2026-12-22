@@ -1,7 +1,7 @@
 module test.claim.roadmap.roadmap_event_log_witness
 
 import std.types { Bool, String, Int, List, NonEmptyStr }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.principal_projection { PrincipalRef, principal_ref_label, principal_ref_eq, fabric_workflow_principal }
 import gunbc.roadmap.roadmap_event_log {
   roadmap_issue_state, roadmap_issue_history_newest_first,
@@ -21,10 +21,10 @@ import gunbc.roadmap.roadmap_event_log {
   RoadmapResultBinding, RoadmapResultAdmission, ResultAdmitted, ResultAlreadyOnLog, ResultNotAdmitted, roadmap_bound_result_admission,
   AcceptanceRecordedEvent, AcceptanceRevokedEvent, EarnedByPullRequest, NodeRetired, Retired,
   roadmap_standing_is_retired, roadmap_standing_is_terminal,
-  roadmap_revocation_names_live_acceptance, roadmap_retired_node_ids_of,
-  RoadmapRetiredNodeIds, RetiredNodeIdsLoaded, RetiredNodeIdsRefused,
+  roadmap_revocation_names_live_acceptance, roadmap_retired_identities_of,
+  RoadmapRetiredIdentities, RetiredIdentitiesLoaded, RetiredIdentitiesRefused,
   roadmap_acceptance_event_rows, RoadmapAcceptanceEventRow, roadmap_event_causal_chain,
-  roadmap_migration_retirement_ids, roadmap_migration_retirement_authority,
+  roadmap_migration_retirement_identities, roadmap_migration_retirement_authority,
 }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
 import std.dissolution { dissolution_is_bound }
@@ -33,13 +33,13 @@ import gunbc.roadmap.roadmap_authority_fixture {
   roadmap_node_standing_keys_next_rung,
 }
 import gunbc.roadmap.roadmap_model {
-  roadmap_node_ids_contain, RoadmapNode,
+  minted_identities_contain, roadmap_node_minted_identity, RoadmapNode, LeafPath, AtPath,
   RoadmapAcceptanceReceipt, RedObservedOnMain, RedControlExecuted, HandbackDelivered,
   AcceptanceRevocationDisposition, AcceptanceNodeReopensActiveFrontier, AcceptanceNodeRemainsSuperseded,
 }
 import std.content_hash { content_hash_atom }
 
-fn node() -> RoadmapNodeId { "demo-node" as RoadmapNodeId }
+fn demo_identity() -> MintedIdentity { "rn_FIXTURE_DEMO_NODE" as MintedIdentity }
 
 fn human() -> PrincipalRef {
   PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "sub-1" as NonEmptyStr }
@@ -54,7 +54,7 @@ fn legacy(email: String) -> EventPrincipal {
 }
 
 fn ev(kind: RoadmapEventKind, parent: RoadmapEventId?, author: EventPrincipal, at: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent { node: node(), author: author, parent: parent, kind: kind, recorded_at: at })
+  roadmap_event_envelope(e: RoadmapEvent { identity: demo_identity(), author: author, parent: parent, kind: kind, recorded_at: at })
 }
 
 fn self_claim(parent: RoadmapEventId?, author: EventPrincipal, at: String) -> RoadmapEventEnvelope {
@@ -85,11 +85,11 @@ test fn the_v3_wire_form_round_trips_the_principals_and_a_mismatched_id_refuses(
 }
 
 test fn a_v3_event_with_a_malformed_principal_refuses() -> Bool {
-  let bad_author = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v3\",\"node\":\"n\",\"author\":\"not-a-principal\",\"parent\":\"\",\"kind\":\"released\",\"recorded_at\":\"\"}}") {
+  let bad_author = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v3\",\"identity\":\"rn_FIXTURE_N\",\"author\":\"not-a-principal\",\"parent\":\"\",\"kind\":\"released\",\"recorded_at\":\"\"}}") {
     RoadmapEventUndecodable { reason } => string_contains(s: reason, pattern: "not a well-formed principal")
     RoadmapEventDecoded { envelope: _ } => false
   }
-  let bad_assignee = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v3\",\"node\":\"n\",\"author\":\"principal:google-oidc/accounts/s1\",\"parent\":\"\",\"kind\":\"claimed\",\"recorded_at\":\"\",\"assignee\":\"principal:google-oidc\",\"return_to\":\"principal:google-oidc/accounts/s1\"}}") {
+  let bad_assignee = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v3\",\"identity\":\"rn_FIXTURE_N\",\"author\":\"principal:google-oidc/accounts/s1\",\"parent\":\"\",\"kind\":\"claimed\",\"recorded_at\":\"\",\"assignee\":\"principal:google-oidc\",\"return_to\":\"principal:google-oidc/accounts/s1\"}}") {
     RoadmapEventUndecodable { reason } => string_contains(s: reason, pattern: "unknown or missing")
     RoadmapEventDecoded { envelope: _ } => false
   }
@@ -97,9 +97,9 @@ test fn a_v3_event_with_a_malformed_principal_refuses() -> Bool {
 }
 
 test fn a_v2_claimed_event_decodes_as_a_legacy_email_principal_never_auto_matched() -> Bool {
-  let e = RoadmapEvent { node: node(), author: legacy("session-a"), parent: none, kind: Claimed { assignee: legacy("teammate@gunb.ai"), return_to: legacy("lead@gunb.ai") , grain: Pathless }, recorded_at: "t1" }
+  let e = RoadmapEvent { identity: demo_identity(), author: legacy("session-a"), parent: none, kind: Claimed { assignee: legacy("teammate@gunb.ai"), return_to: legacy("lead@gunb.ai") , grain: Pathless }, recorded_at: "t1" }
   let id = roadmap_event_id_for(e: e, schema: roadmap_event_schema_v2)
-  let wire = join(["{\"id\":\"", id as String, "\",\"event\":{\"schema\":\"roadmap-event/v2\",\"node\":\"demo-node\",\"author\":\"session-a\",\"parent\":\"\",\"kind\":\"claimed\",\"recorded_at\":\"t1\",\"assignee\":\"teammate@gunb.ai\",\"return_to\":\"lead@gunb.ai\"}}"], "")
+  let wire = join(["{\"id\":\"", id as String, "\",\"event\":{\"schema\":\"roadmap-event/v2\",\"identity\":\"rn_FIXTURE_DEMO_NODE\",\"author\":\"session-a\",\"parent\":\"\",\"kind\":\"claimed\",\"recorded_at\":\"t1\",\"assignee\":\"teammate@gunb.ai\",\"return_to\":\"lead@gunb.ai\"}}"], "")
   match roadmap_event_decode(text: wire) {
     RoadmapEventDecoded { envelope } =>
       (envelope.id as String) == (id as String)
@@ -132,9 +132,9 @@ test fn a_v2_claimed_event_decodes_as_a_legacy_email_principal_never_auto_matche
 }
 
 test fn a_v1_claimed_event_still_reads_as_a_legacy_self_claim() -> Bool {
-  let e = RoadmapEvent { node: node(), author: legacy("session-a"), parent: none, kind: Claimed { assignee: legacy("session-a"), return_to: legacy("session-a") , grain: Pathless }, recorded_at: "t1" }
+  let e = RoadmapEvent { identity: demo_identity(), author: legacy("session-a"), parent: none, kind: Claimed { assignee: legacy("session-a"), return_to: legacy("session-a") , grain: Pathless }, recorded_at: "t1" }
   let id = roadmap_event_id_for(e: e, schema: roadmap_event_schema_v1)
-  let wire = join(["{\"id\":\"", id as String, "\",\"event\":{\"schema\":\"roadmap-event/v1\",\"node\":\"demo-node\",\"author\":\"session-a\",\"parent\":\"\",\"kind\":\"claimed\",\"recorded_at\":\"t1\"}}"], "")
+  let wire = join(["{\"id\":\"", id as String, "\",\"event\":{\"schema\":\"roadmap-event/v1\",\"identity\":\"rn_FIXTURE_DEMO_NODE\",\"author\":\"session-a\",\"parent\":\"\",\"kind\":\"claimed\",\"recorded_at\":\"t1\"}}"], "")
   match roadmap_event_decode(text: wire) {
     RoadmapEventDecoded { envelope } =>
       (envelope.id as String) == (id as String)
@@ -162,16 +162,45 @@ test fn a_v1_claimed_event_still_reads_as_a_legacy_self_claim() -> Bool {
   }
 }
 
+fn name_keyed_refusal_names(wire: String, member: String) -> Bool {
+  match roadmap_event_decode(text: wire) {
+    RoadmapEventUndecodable { reason } => string_contains(s: reason, pattern: join(["is keyed by name at member ", member, ";"], ""))
+    RoadmapEventDecoded { envelope: _ } => false
+  }
+}
+
+test fn a_line_keyed_by_identity_decodes_and_the_same_line_keyed_by_node_refuses_naming_the_member() -> Bool {
+  let progress = ev(kind: Progress { note: "read the diff" as NonEmptyStr }, parent: none, author: human_principal(), at: "t1")
+  let by_identity = roadmap_event_wire_text(env: progress)
+  let by_node = replace(s: by_identity, from: "\"identity\"", to: "\"node\"")
+  let decodes = match roadmap_event_decode(text: by_identity) {
+    RoadmapEventDecoded { envelope } => envelope.id == progress.id && envelope.event.identity == demo_identity()
+    RoadmapEventUndecodable { reason: _ } => false
+  }
+  by_node != by_identity && decodes && name_keyed_refusal_names(wire: by_node, member: "node")
+}
+
+test fn a_claimed_leaf_keyed_by_item_refuses_naming_the_leaf_member() -> Bool {
+  let claimed = ev(kind: Claimed { assignee: human_principal(), return_to: human_principal(), grain: AtPath { path: LeafPath { identity: demo_identity(), stage: 0, piece: 0, member: 0 } } }, parent: none, author: human_principal(), at: "t1")
+  let by_identity = roadmap_event_wire_text(env: claimed)
+  let by_item = replace(s: by_identity, from: "\"leaf\": {\"identity\"", to: "\"leaf\": {\"item\"")
+  let decodes = match roadmap_event_decode(text: by_identity) {
+    RoadmapEventDecoded { envelope } => envelope.id == claimed.id
+    RoadmapEventUndecodable { reason: _ } => false
+  }
+  by_item != by_identity && decodes && name_keyed_refusal_names(wire: by_item, member: "leaf.item")
+}
+
 test fn a_v3_claimed_missing_its_members_or_an_unknown_schema_refuses() -> Bool {
-  let missing_return_to = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v3\",\"node\":\"n\",\"author\":\"principal:google-oidc/accounts/s1\",\"parent\":\"\",\"kind\":\"claimed\",\"recorded_at\":\"\",\"assignee\":\"principal:google-oidc/accounts/s2\"}}") {
+  let missing_return_to = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v3\",\"identity\":\"rn_FIXTURE_N\",\"author\":\"principal:google-oidc/accounts/s1\",\"parent\":\"\",\"kind\":\"claimed\",\"recorded_at\":\"\",\"assignee\":\"principal:google-oidc/accounts/s2\"}}") {
     RoadmapEventUndecodable { reason } => string_contains(s: reason, pattern: "unknown or missing")
     RoadmapEventDecoded { envelope: _ } => false
   }
-  let wrong_schema = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v4\",\"node\":\"n\",\"author\":\"a\",\"parent\":\"\",\"kind\":\"claimed\",\"recorded_at\":\"\"}}") {
+  let wrong_schema = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v4\",\"identity\":\"rn_FIXTURE_N\",\"author\":\"a\",\"parent\":\"\",\"kind\":\"claimed\",\"recorded_at\":\"\"}}") {
     RoadmapEventUndecodable { reason } => string_contains(s: reason, pattern: "roadmap-event/v3") && string_contains(s: reason, pattern: "roadmap-event/v1")
     RoadmapEventDecoded { envelope: _ } => false
   }
-  let unknown_kind = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v3\",\"node\":\"n\",\"author\":\"principal:google-oidc/accounts/s1\",\"parent\":\"\",\"kind\":\"celebrated\",\"recorded_at\":\"\"}}") {
+  let unknown_kind = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v3\",\"identity\":\"rn_FIXTURE_N\",\"author\":\"principal:google-oidc/accounts/s1\",\"parent\":\"\",\"kind\":\"celebrated\",\"recorded_at\":\"\"}}") {
     RoadmapEventUndecodable { reason } => string_contains(s: reason, pattern: "unknown")
     RoadmapEventDecoded { envelope: _ } => false
   }
@@ -265,7 +294,7 @@ test fn the_comment_wire_forms_round_trip() -> Bool {
       (match envelope.event.kind { CommentDeleted { comment } => (comment as String) == "k1"  _ => false })
     RoadmapEventUndecodable { reason: _ } => false
   }
-  let missing_body = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v3\",\"node\":\"n\",\"author\":\"principal:google-oidc/accounts/s1\",\"parent\":\"\",\"kind\":\"comment_created\",\"recorded_at\":\"\",\"comment\":\"k1\",\"visibility\":\"public\"}}") {
+  let missing_body = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v3\",\"identity\":\"rn_FIXTURE_N\",\"author\":\"principal:google-oidc/accounts/s1\",\"parent\":\"\",\"kind\":\"comment_created\",\"recorded_at\":\"\",\"comment\":\"k1\",\"visibility\":\"public\"}}") {
     RoadmapEventUndecodable { reason } => string_contains(s: reason, pattern: "unknown or missing")
     RoadmapEventDecoded { envelope: _ } => false
   }
@@ -367,14 +396,14 @@ test fn every_result_outcome_round_trips_and_a_result_missing_its_member_refuses
     ResultHandedBack { reason: "the worker declared blocked" as NonEmptyStr },
   ]
   let round_trips = all(outcomes, o => {
-    let env = roadmap_event_envelope(e: roadmap_result_returned_event(binding: RoadmapResultBinding { node: node(), attempt: "feedfacefeedface" as NonEmptyStr, claim: "c1a1c1a1c1a1c1a1" as RoadmapEventId }, outcome: o, author: fabric, parent: none, recorded_at: "t1"))
+    let env = roadmap_event_envelope(e: roadmap_result_returned_event(binding: RoadmapResultBinding { identity: demo_identity(), attempt: "feedfacefeedface" as NonEmptyStr, claim: "c1a1c1a1c1a1c1a1" as RoadmapEventId }, outcome: o, author: fabric, parent: none, recorded_at: "t1"))
     match roadmap_event_decode(text: roadmap_event_wire_text(env: env)) {
       RoadmapEventDecoded { envelope } => (envelope.id as String) == (env.id as String) && envelope.event.kind == env.event.kind
       RoadmapEventUndecodable { reason: _ } => false
     }
   })
-  let headless = "{\"id\":\"0000000000000000\",\"event\":{\"schema\":\"roadmap-event/v3\",\"node\":\"demo-node\",\"author\":\"principal:gunbc/workflows/fabric\",\"parent\":\"\",\"kind\":\"result_returned\",\"recorded_at\":\"t1\",\"attempt\":\"feedfacefeedface\",\"claim\":\"c1a1c1a1c1a1c1a1\",\"outcome\":\"published\",\"pr\":\"gunb-ai/gunbc#12210\"}}"
-  let unknown_outcome = "{\"id\":\"0000000000000000\",\"event\":{\"schema\":\"roadmap-event/v3\",\"node\":\"demo-node\",\"author\":\"principal:gunbc/workflows/fabric\",\"parent\":\"\",\"kind\":\"result_returned\",\"recorded_at\":\"t1\",\"attempt\":\"feedfacefeedface\",\"claim\":\"c1a1c1a1c1a1c1a1\",\"outcome\":\"merged\",\"pr\":\"p\",\"head\":\"h\"}}"
+  let headless = "{\"id\":\"0000000000000000\",\"event\":{\"schema\":\"roadmap-event/v3\",\"identity\":\"rn_FIXTURE_DEMO_NODE\",\"author\":\"principal:gunbc/workflows/fabric\",\"parent\":\"\",\"kind\":\"result_returned\",\"recorded_at\":\"t1\",\"attempt\":\"feedfacefeedface\",\"claim\":\"c1a1c1a1c1a1c1a1\",\"outcome\":\"published\",\"pr\":\"gunb-ai/gunbc#12210\"}}"
+  let unknown_outcome = "{\"id\":\"0000000000000000\",\"event\":{\"schema\":\"roadmap-event/v3\",\"identity\":\"rn_FIXTURE_DEMO_NODE\",\"author\":\"principal:gunbc/workflows/fabric\",\"parent\":\"\",\"kind\":\"result_returned\",\"recorded_at\":\"t1\",\"attempt\":\"feedfacefeedface\",\"claim\":\"c1a1c1a1c1a1c1a1\",\"outcome\":\"merged\",\"pr\":\"p\",\"head\":\"h\"}}"
   let refuses = all([headless, unknown_outcome], wire => match roadmap_event_decode(text: wire) {
     RoadmapEventDecoded { envelope: _ } => false
     RoadmapEventUndecodable { reason } => string_contains(s: reason, pattern: "kind result_returned is unknown or missing its members")
@@ -383,7 +412,7 @@ test fn every_result_outcome_round_trips_and_a_result_missing_its_member_refuses
 }
 
 test fn a_result_wire_without_its_claim_refuses() -> Bool {
-  let claimless = "{\"id\":\"0000000000000000\",\"event\":{\"schema\":\"roadmap-event/v3\",\"node\":\"demo-node\",\"author\":\"principal:gunbc/workflows/fabric\",\"parent\":\"\",\"kind\":\"result_returned\",\"recorded_at\":\"t1\",\"attempt\":\"feedfacefeedface\",\"outcome\":\"published\",\"pr\":\"p\",\"head\":\"h\"}}"
+  let claimless = "{\"id\":\"0000000000000000\",\"event\":{\"schema\":\"roadmap-event/v3\",\"identity\":\"rn_FIXTURE_DEMO_NODE\",\"author\":\"principal:gunbc/workflows/fabric\",\"parent\":\"\",\"kind\":\"result_returned\",\"recorded_at\":\"t1\",\"attempt\":\"feedfacefeedface\",\"outcome\":\"published\",\"pr\":\"p\",\"head\":\"h\"}}"
   match roadmap_event_decode(text: claimless) {
     RoadmapEventDecoded { envelope: _ } => false
     RoadmapEventUndecodable { reason } => string_contains(s: reason, pattern: "kind result_returned is unknown or missing its members")
@@ -395,7 +424,7 @@ fn note_env(parent: RoadmapEventId) -> RoadmapEventEnvelope {
 }
 
 fn evlog_binding(claim: RoadmapEventId) -> RoadmapResultBinding {
-  RoadmapResultBinding { node: node(), attempt: "feedfacefeedface" as NonEmptyStr, claim: claim }
+  RoadmapResultBinding { identity: demo_identity(), attempt: "feedfacefeedface" as NonEmptyStr, claim: claim }
 }
 
 fn evlog_failed_outcome() -> AttemptResultOutcome {
@@ -417,8 +446,8 @@ fn evlog_not_admitted_at(a: RoadmapResultAdmission, step: String) -> Bool {
 test fn the_generic_append_admits_no_result_event() -> Bool {
   let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let claim = ev(kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
-  let first_result = RoadmapEvent { node: node(), author: fabric, parent: Present { value: claim.id }, kind: ResultReturned { attempt: "feedfacefeedface" as NonEmptyStr, claim: claim.id, outcome: evlog_failed_outcome() }, recorded_at: "t2" }
-  let note = RoadmapEvent { node: node(), author: fabric, parent: Present { value: claim.id }, kind: Progress { note: "n" as NonEmptyStr }, recorded_at: "t2" }
+  let first_result = RoadmapEvent { identity: demo_identity(), author: fabric, parent: Present { value: claim.id }, kind: ResultReturned { attempt: "feedfacefeedface" as NonEmptyStr, claim: claim.id, outcome: evlog_failed_outcome() }, recorded_at: "t2" }
+  let note = RoadmapEvent { identity: demo_identity(), author: fabric, parent: Present { value: claim.id }, kind: Progress { note: "n" as NonEmptyStr }, recorded_at: "t2" }
   !roadmap_event_admitted_after(envs: [claim], event: first_result)
     && roadmap_event_admitted_after(envs: [claim], event: note)
     && roadmap_event_admitted_after(envs: [], event: claim.event)
@@ -449,9 +478,9 @@ test fn a_bound_result_is_refused_for_a_second_answer_a_foreign_claim_or_another
   let failed = ev(kind: ResultReturned { attempt: "feedfacefeedface" as NonEmptyStr, claim: c1.id, outcome: evlog_failed_outcome() }, parent: Present { value: c2.id }, author: fabric, at: "t3")
   let revised = evlog_not_admitted_at(a: roadmap_bound_result_admission(envs: [c1, c2, failed], binding: evlog_binding(claim: c1.id), outcome: evlog_published_outcome()), step: "result-duplicate")
   let reclaimed = evlog_not_admitted_at(a: roadmap_bound_result_admission(envs: [c1, c2, failed], binding: evlog_binding(claim: c2.id), outcome: evlog_failed_outcome()), step: "result-duplicate")
-  let other_node = "other-node" as RoadmapNodeId
-  let b1 = roadmap_event_envelope(e: RoadmapEvent { node: other_node, author: human_principal(), parent: none, kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, recorded_at: "t1" })
-  let on_b = roadmap_event_envelope(e: RoadmapEvent { node: other_node, author: fabric, parent: Present { value: b1.id }, kind: ResultReturned { attempt: "feedfacefeedface" as NonEmptyStr, claim: b1.id, outcome: evlog_published_outcome() }, recorded_at: "t2" })
+  let other_identity = "rn_FIXTURE_OTHER_NODE" as MintedIdentity
+  let b1 = roadmap_event_envelope(e: RoadmapEvent { identity: other_identity, author: human_principal(), parent: none, kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, recorded_at: "t1" })
+  let on_b = roadmap_event_envelope(e: RoadmapEvent { identity: other_identity, author: fabric, parent: Present { value: b1.id }, kind: ResultReturned { attempt: "feedfacefeedface" as NonEmptyStr, claim: b1.id, outcome: evlog_published_outcome() }, recorded_at: "t2" })
   let elsewhere = evlog_not_admitted_at(a: roadmap_bound_result_admission(envs: [c1, c2, b1, on_b], binding: evlog_binding(claim: c1.id), outcome: evlog_failed_outcome()), step: "result-elsewhere")
   let absent_claim = evlog_not_admitted_at(a: roadmap_bound_result_admission(envs: [c1, c2], binding: evlog_binding(claim: "0000000000000000" as RoadmapEventId), outcome: evlog_failed_outcome()), step: "result-claim")
   let note = note_env(parent: c1.id)
@@ -481,7 +510,7 @@ test fn unassigned_progress_does_not_create_an_assignment() -> Bool {
 
 fn receipt_fixture() -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: node(),
+    identity: demo_identity(),
     criteria_digest: content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
     red_control: RedControlExecuted {
       witness_module: "test.claim.roadmap.roadmap_event_log_witness" as NonEmptyStr,
@@ -497,9 +526,9 @@ fn receipt_fixture() -> RoadmapAcceptanceReceipt {
   }
 }
 
-fn receipt_for(other: RoadmapNodeId) -> RoadmapAcceptanceReceipt {
+fn receipt_for(other: MintedIdentity) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: other,
+    identity: other,
     criteria_digest: content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
     red_control: RedControlExecuted {
       witness_module: "test.claim.roadmap.roadmap_event_log_witness" as NonEmptyStr,
@@ -530,7 +559,7 @@ fn acceptance_event(parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope
 
 fn receipt_dated(day: String) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: node(),
+    identity: demo_identity(),
     criteria_digest: content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
     red_control: RedControlExecuted {
       witness_module: "test.claim.roadmap.roadmap_event_log_witness" as NonEmptyStr,
@@ -599,7 +628,7 @@ fn revocation_kind(receipt: RoadmapAcceptanceReceipt, disposition: AcceptanceRev
 
 fn revocation_record(receipt: RoadmapAcceptanceReceipt, disposition: AcceptanceRevocationDisposition) -> RoadmapEvent {
   RoadmapEvent {
-    node: node(),
+    identity: demo_identity(),
     author: human_principal(),
     parent: none,
     kind: revocation_kind(receipt: receipt, disposition: disposition),
@@ -616,8 +645,8 @@ test fn an_acceptance_event_folds_the_node_to_accepted_and_terminal() -> Bool {
   let envs = [acceptance_event(parent: none, at: "2026-11-09T00:00:00Z")]
   match roadmap_node_standing(envs: envs) {
     NodeAccepted { by: _, receipt } =>
-      (receipt.node as String) == (node() as String)
-        && !roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt_for("another-node" as RoadmapNodeId))
+      receipt.identity == demo_identity()
+        && !roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt_for(other: "rn_FIXTURE_ANOTHER_NODE" as MintedIdentity))
         && roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt_fixture())
     _ => false
   }
@@ -738,23 +767,23 @@ test fn the_recorded_history_of_one_node_folds_to_a_retirement_through_its_accep
     && !roadmap_standing_is_retired(standing: roadmap_node_standing(envs: [accepted, stays]))
     && roadmap_standing_is_retired(standing: roadmap_node_standing(envs: lane))
     && roadmap_node_standing(envs: concat(lane, [absorbed])) == roadmap_node_standing(envs: lane)
-    && match roadmap_retired_node_ids_of(envs: lane) {
-         RetiredNodeIdsLoaded { ids } => any(ids, i => (i as String) == (node() as String))
-         RetiredNodeIdsRefused { detail: _ } => false
+    && match roadmap_retired_identities_of(envs: lane) {
+         RetiredIdentitiesLoaded { identities } => minted_identities_contain(identities: identities, identity: demo_identity())
+         RetiredIdentitiesRefused { detail: _ } => false
        }
 }
 
 test fn a_retired_node_leaves_the_plan_the_way_an_accepted_one_does() -> Bool {
   let retired = retired_event(at: "2026-11-09T00:00:00Z")
   let accepted = acceptance_event(parent: none, at: "2026-11-09T00:00:00Z")
-  match roadmap_retired_node_ids_of(envs: [retired]) {
-    RetiredNodeIdsLoaded { ids } =>
-      count(ids) == 1
-        && any(ids, i => (i as String) == (node() as String))
+  match roadmap_retired_identities_of(envs: [retired]) {
+    RetiredIdentitiesLoaded { identities } =>
+      count(identities) == 1
+        && minted_identities_contain(identities: identities, identity: demo_identity())
         && roadmap_standing_is_terminal(standing: roadmap_node_standing(envs: [retired]))
         && roadmap_standing_is_terminal(standing: roadmap_node_standing(envs: [accepted]))
         && roadmap_standing_is_retired(standing: roadmap_node_standing(envs: [retired]))
-    RetiredNodeIdsRefused { detail: _ } => false
+    RetiredIdentitiesRefused { detail: _ } => false
   }
 }
 
@@ -765,9 +794,9 @@ test fn an_unorderable_lane_refuses_the_plan_inputs_rather_than_shrinking_them()
     kind: Retired { reason: "a retirement whose parent the log does not hold" as NonEmptyStr },
     parent: Present { value: held_back.id },
     author: human_principal(), at: "2026-11-09T01:00:00Z")
-  match roadmap_retired_node_ids_of(envs: [head, orphan]) {
-    RetiredNodeIdsRefused { detail: _ } => true
-    RetiredNodeIdsLoaded { ids: _ } => false
+  match roadmap_retired_identities_of(envs: [head, orphan]) {
+    RetiredIdentitiesRefused { detail: _ } => true
+    RetiredIdentitiesLoaded { identities: _ } => false
   }
     && match roadmap_acceptance_event_rows(envs: [head, orphan]) { Absent => true  Present { value: _ } => false }
     && match roadmap_event_causal_chain(envs: [head, orphan]) { Absent => true  Present { value: _ } => false }
@@ -777,9 +806,9 @@ test fn an_unorderable_lane_refuses_the_plan_inputs_rather_than_shrinking_them()
        }
 }
 
-fn roster_retired_event(id: String, reason: NonEmptyStr, at: String) -> RoadmapEventEnvelope {
+fn roster_retired_event(id: MintedIdentity, reason: NonEmptyStr, at: String) -> RoadmapEventEnvelope {
   roadmap_event_envelope(e: RoadmapEvent {
-    node: id as RoadmapNodeId,
+    identity: id,
     author: human_principal(),
     parent: none,
     kind: Retired { reason: reason },
@@ -787,45 +816,45 @@ fn roster_retired_event(id: String, reason: NonEmptyStr, at: String) -> RoadmapE
   })
 }
 
-fn roster_authority_missing(id: String) -> Bool {
-  match roadmap_migration_retirement_authority(node: id) {
+fn roster_authority_missing(id: MintedIdentity) -> Bool {
+  match roadmap_migration_retirement_authority(identity: id) {
     Present { value: a } => (a as String) == ""
     Absent => true
   }
 }
 
-fn roster_retired_event_for(id: String) -> RoadmapEventEnvelope {
-  match roadmap_migration_retirement_authority(node: id) {
+fn roster_retired_event_for(id: MintedIdentity) -> RoadmapEventEnvelope {
+  match roadmap_migration_retirement_authority(identity: id) {
     Present { value: a } => roster_retired_event(id: id, reason: a, at: "2026-11-12T00:00:00Z")
     Absent => roster_retired_event(id: id, reason: "no authority named" as NonEmptyStr, at: "2026-11-12T00:00:00Z")
   }
 }
 
 test fn witness_every_migration_retirement_id_is_a_declared_node() -> Bool {
-  !any(roadmap_migration_retirement_ids(), id =>
-    !any(declared_roadmap_nodes(), n => (n.node as String) == id))
+  !any(roadmap_migration_retirement_identities(), id =>
+    !any(declared_roadmap_nodes(), n => roadmap_node_minted_identity(rn: n) == id))
 }
 
 test fn witness_every_migration_retirement_names_the_authority_that_retired_it() -> Bool {
-  !any(roadmap_migration_retirement_ids(), id => roster_authority_missing(id: id))
+  !any(roadmap_migration_retirement_identities(), id => roster_authority_missing(id: id))
 }
 
 test fn witness_no_migration_retirement_is_retired_by_its_row_alone() -> Bool {
-  match roadmap_retired_node_ids_of(envs: []) {
-    RetiredNodeIdsLoaded { ids: loaded } =>
-      !any(roadmap_migration_retirement_ids(), id =>
-        roadmap_node_ids_contain(ids: loaded, node: id as RoadmapNodeId))
-    RetiredNodeIdsRefused { detail: _ } => false
+  match roadmap_retired_identities_of(envs: []) {
+    RetiredIdentitiesLoaded { identities: loaded } =>
+      !any(roadmap_migration_retirement_identities(), id =>
+        minted_identities_contain(identities: loaded, identity: id))
+    RetiredIdentitiesRefused { detail: _ } => false
   }
 }
 
 test fn witness_a_roster_retirement_event_retires_its_node() -> Bool {
-  let envs = map(roadmap_migration_retirement_ids(), id => roster_retired_event_for(id: id))
-  match roadmap_retired_node_ids_of(envs: envs) {
-    RetiredNodeIdsLoaded { ids: loaded } =>
-      !any(roadmap_migration_retirement_ids(), id =>
-        !roadmap_node_ids_contain(ids: loaded, node: id as RoadmapNodeId))
-    RetiredNodeIdsRefused { detail: _ } => false
+  let envs = map(roadmap_migration_retirement_identities(), id => roster_retired_event_for(id: id))
+  match roadmap_retired_identities_of(envs: envs) {
+    RetiredIdentitiesLoaded { identities: loaded } =>
+      !any(roadmap_migration_retirement_identities(), id =>
+        !minted_identities_contain(identities: loaded, identity: id))
+    RetiredIdentitiesRefused { detail: _ } => false
   }
 }
 

@@ -237,6 +237,10 @@ fn main() {
     // invocation rows on its return path (see `cli_run::pre_entry_phase`).
     v1_compiler::cli_run::pre_entry_phase::record_invocation_start();
     v1_compiler::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);
+    if let Err(why) = v1_compiler::cli_run::install_output_policy_from_environment() {
+        eprintln!("error: {why}");
+        std::process::exit(2);
+    }
     let cli = parse_cli();
     let host = RetainedCliHost {
         dry_run: cli.dry_run,
@@ -254,11 +258,25 @@ const GUNBC_BUILD_IDENTITY: &str = env!("GUNBC_BUILD_IDENTITY");
 fn cli_command() -> clap::Command {
     <v1_compiler::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()
         .version(GUNBC_BUILD_IDENTITY)
+        .arg(
+            clap::Arg::new(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
+                .long(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
+                .help("Refuse unless an output policy was installed from GUNBC_OUTPUT_POLICY")
+                .global(true)
+                .action(clap::ArgAction::SetTrue),
+        )
 }
 
 fn parse_cli() -> v1_compiler::gunbc_cli_dispatch_generated::Cli {
     let mut command = cli_command();
     let mut matches = command.clone().get_matches();
+    if let Err(why) = v1_compiler::cli_run::output_policy_requirement(
+        matches.get_flag(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG),
+        v1_compiler::v1_interpreter::output_policy_installed(),
+    ) {
+        eprintln!("error: {why}");
+        std::process::exit(2);
+    }
     match <v1_compiler::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(
         &mut matches,
     ) {
@@ -498,43 +516,16 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         )
     }
 
-    // `gunbc compiler-identity` (remote-compile-reuses-the-compiler-build L2a). Prints the whole-source-
-    // subject compiler identity for the submitted tree and the observed toolchain, computed by the ONE
-    // shared derivation `cli_run::compiler_identity_for_subject`. derive-never-pass-in: it reads the tree
-    // and the toolchain and mints the identity; there is no input through which a caller supplies it.
-    // The trait method is added to the generated dispatch mirror by the heal route.
     fn compiler_identity_verb(&self, subject_root: String, toolchain: String) -> ! {
-        match v1_compiler::cli_run::compiler_identity_for_subject(
-            std::path::Path::new(&subject_root),
-            &toolchain,
-        ) {
-            Ok(identity) => {
-                println!("{identity}");
-                std::process::exit(0);
-            }
-            Err(cause) => {
-                eprintln!("REFUSED: {cause}");
-                std::process::exit(2);
-            }
-        }
+        gunbc_cli_dispatch_host_generated::compiler_identity_verb_host_body(
+            self,
+            subject_root,
+            toolchain,
+        )
     }
 
-    // `gunbc build-slice-identity` prints the two sides of the freshness equality `gunbc test`
-    // judges: the build slice derived over the named checkout, and the one this binary carries.
-    // Its body is the one derivation, `target_invocation_host::build_slice_identity_report`.
     fn build_slice_identity_verb(&self, checkout: String) -> ! {
-        match v1_compiler::cli_run::target_invocation_host::build_slice_identity_report(
-            std::path::Path::new(&checkout),
-        ) {
-            Ok(report) => {
-                print!("{report}");
-                std::process::exit(0);
-            }
-            Err(cause) => {
-                eprintln!("REFUSED: {cause}");
-                std::process::exit(2);
-            }
-        }
+        gunbc_cli_dispatch_host_generated::build_slice_identity_verb_host_body(self, checkout)
     }
 
     fn run_verb(
@@ -544,14 +535,13 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         entry: Option<String>,
         args: Vec<String>,
     ) -> ! {
-        run_verb(
-            &source_roots,
-            &functions,
-            entry.as_deref(),
-            self.dry_run,
-            &args,
+        gunbc_cli_dispatch_host_generated::run_verb_host_body(
+            self,
+            source_roots,
+            functions,
+            entry,
+            args,
         )
-        .apply()
     }
 
     fn invoke_bound_target_producer(
@@ -564,22 +554,32 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         source_roots: Vec<String>,
         eval_step_standing: bool,
         local: bool,
+        host: Option<String>,
     ) -> ! {
         // Where the run happens is decided first, from what was asked and the process
         // environment alone (`test_route`): a hermetic //test/claim request runs on a
         // remote-build serving host through the same operation `gunbc remote test` invokes,
         // and a remote refusal is the answer -- nothing falls back to this host.
+        // `--dry-run` is handed over here, the way `run_verb` and `stage0_verb` hand it over, so the
+        // route can either honour it (hermetic, local) or refuse it typed. A remote dispatch is itself
+        // a service call, so a mocked request never leaves this host: `test_route` refuses it before
+        // `run_test_remotely` is reached, which is the point where no ssh, bundle or host walk has
+        // started.
         match test_route(
             &operands,
             local,
             wet,
             record,
+            self.dry_run,
             &fixture_store,
             &source_roots,
+            &host,
             &|name| std::env::var(name).ok(),
         ) {
             TestRoute::Local => {}
-            TestRoute::Remote => run_test_remotely(&operands),
+            TestRoute::Remote => {
+                run_test_remotely(&operands, host.as_deref().unwrap_or("")).apply()
+            }
             TestRoute::Refused(why) => Verdict {
                 status: 2,
                 message: Some(format!("gunbc test: REFUSED: {why}")),
@@ -598,10 +598,13 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
                 fixture_store,
                 source_roots,
                 eval_step_standing,
+                dry_run: self.dry_run,
             },
         );
         Verdict {
-            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),
+            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(
+                outcome.termination,
+            ) as i32,
             message: Some(outcome.message),
         }
         .apply()
@@ -613,7 +616,8 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
 enum TestRoute {
     /// This host, through the bound target producer.
     Local,
-    /// A remote-build serving host, one `gunbc remote test <operand>` per operand.
+    /// A remote-build serving host, one remote client run per operand; when the client cannot be
+    /// asked the request refuses typed with its receipt, and nothing runs here.
     Remote,
     /// Neither: the request cannot be honoured remotely and did not ask to run here.
     Refused(String),
@@ -634,18 +638,59 @@ const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
 /// or a deployed release -- the served claim run is itself a `gunbc test`, and forwarding
 /// it again would loop; served units also have no network); `GITHUB_ACTIONS=true` (CI runs
 /// in its own slot envelope); or no operand under `//test/claim` (remote serves claims only).
-/// Otherwise remote, unless the request mixes claim and non-claim targets or names a corpus
-/// root the serving host does not read -- those refuse rather than run somewhere else.
+/// Otherwise remote, unless the request mixes claim and non-claim targets, names a corpus
+/// root the serving host does not read, or spells `--dry-run` -- those refuse rather than run
+/// somewhere else or make a service call the flag promised there would be none. A `--host` pin
+/// names a remote-build host, so a request whose route is local refuses it rather than dropping it.
 fn test_route(
     operands: &[String],
     local: bool,
     wet: bool,
     record: bool,
+    dry_run: bool,
+    fixture_store: &Option<String>,
+    source_roots: &[String],
+    host: &Option<String>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> TestRoute {
+    let route = test_route_unpinned(
+        operands,
+        local,
+        wet,
+        record,
+        dry_run,
+        fixture_store,
+        source_roots,
+        env,
+    );
+    match (host, route) {
+        (Some(pin), TestRoute::Local) => TestRoute::Refused(format!(
+            "--host {pin} pins a remote-build host, and this request runs here (--local, --wet, --record, --fixture-store, a non-claim target, CI, a served unit or GUNBC_TEST_ROUTE=local); drop --host, or drop what routes it here"
+        )),
+        (_, route) => route,
+    }
+}
+
+fn test_route_unpinned(
+    operands: &[String],
+    local: bool,
+    wet: bool,
+    record: bool,
+    dry_run: bool,
     fixture_store: &Option<String>,
     source_roots: &[String],
     env: &dyn Fn(&str) -> Option<String>,
 ) -> TestRoute {
     let set = |name: &str| env(name).is_some_and(|v| !v.trim().is_empty());
+    if fixture_store
+        .as_deref()
+        .is_some_and(|s| s.trim().is_empty())
+    {
+        return TestRoute::Refused(
+            "--fixture-store names no directory: a blank store is refused rather than read as \"run here\""
+                .to_string(),
+        );
+    }
     if local || wet || record || fixture_store.is_some() {
         return TestRoute::Local;
     }
@@ -684,45 +729,67 @@ fn test_route(
             unserved.join(", ")
         ));
     }
+    // `--dry-run` promises that no service call is made, and this dispatch IS one: ssh to a serving
+    // host, a bundle, a host-side walk. A mocked dispatch would observe nothing and report the mock
+    // as a verdict, so the request refuses here -- before `run_test_remotely` is entered -- rather
+    // than running somewhere else. `--local` is the honoured spelling: a hermetic batch that runs on
+    // this host makes no service call, and `execution_mode_for` gets the real flag.
+    if dry_run {
+        return TestRoute::Refused(
+            "--dry-run mocks all service calls, and dispatching a //test/claim batch to a remote-build serving host is itself one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as a verdict. Pass --local to run this hermetic batch here, or drop --dry-run to dispatch it"
+                .to_string(),
+        );
+    }
     TestRoute::Remote
 }
 
-/// Run each operand as `gunbc remote test <operand>` with this same binary, one after
-/// another, and exit with the worst status (2 over 1 over 0), as `gunbc test` does over
-/// several operands. No operand is retried here or run locally on a refusal.
-fn run_test_remotely(operands: &[String]) -> ! {
+/// Run each operand on a remote-build serving host in-process, pinned to `host` when one is named.
+/// There is no local fallback (operator ruling 2026-12-20): when the remote client cannot be asked,
+/// the request refuses with status 2, a typed cause and its receipt, and nothing runs here.
+fn run_test_remotely(operands: &[String], host: &str) -> Verdict {
     eprintln!(
-        "gunbc test: running on a remote-build serving host (as `gunbc remote test`); receipts in .gunbc-remote-receipts/. --local runs here."
+        "gunbc test: attempting remote execution by default; receipts in .gunbc-remote-receipts/. --local runs here."
     );
-    let exe = match std::env::current_exe() {
-        Ok(p) => p,
-        Err(e) => Verdict {
-            status: 2,
-            message: Some(format!(
-                "gunbc test: REFUSED: cannot locate this gunbc binary to run `remote test`: {e}"
-            )),
-        }
-        .apply(),
-    };
     let mut worst = 0;
     for operand in operands {
-        let status = std::process::Command::new(&exe)
-            .args(["remote", "test", operand.as_str()])
-            .status();
-        let code = match status {
-            Ok(s) => s.code().unwrap_or(2),
-            Err(e) => {
-                eprintln!("gunbc test: `remote test {operand}` could not start: {e}");
-                2
+        match cli_run::try_remote_dag_operation("test", operand.as_str(), host) {
+            cli_run::RemoteDispatchOutcome::Completed { status } => {
+                worst = worst.max(status.clamp(0, 2));
             }
-        };
-        worst = worst.max(code.clamp(0, 2));
+            cli_run::RemoteDispatchOutcome::Refused { cause } => {
+                return Verdict {
+                    status: 2,
+                    message: Some(remote_client_unavailable_message(
+                        operand,
+                        &cause,
+                        cli_run::write_remote_client_unavailable_receipt(&cause),
+                    )),
+                };
+            }
+        }
     }
     Verdict {
         status: worst,
         message: None,
     }
-    .apply()
+}
+
+/// The refusal a `gunbc test` request answers when the remote client cannot be asked: the cause's
+/// wire word and detail, where its receipt is, and that nothing ran here.
+fn remote_client_unavailable_message(
+    operand: &str,
+    cause: &cli_run::RemoteClientUnavailable,
+    receipt: Result<std::path::PathBuf, String>,
+) -> String {
+    let receipt = match receipt {
+        Ok(path) => format!("receipt {}", path.display()),
+        Err(why) => format!("no receipt was written: {why}"),
+    };
+    format!(
+        "gunbc test: REFUSED: remote-client-unavailable ({}): {}; {operand} was not sent and nothing ran on this host; {receipt}. --local, --wet and --record run here",
+        cause.word(),
+        cause.detail()
+    )
 }
 
 #[cfg(test)]
@@ -736,15 +803,123 @@ mod test_route_tests {
         roots: &[&str],
         env: &[(&str, &str)],
     ) -> TestRoute {
+        route_dry(operands, local, wet, false, roots, env)
+    }
+
+    /// The same request with the global `--dry-run` spelled, which is what the verb kernel hands
+    /// `test_route` now instead of dropping the flag.
+    fn route_dry(
+        operands: &[&str],
+        local: bool,
+        wet: bool,
+        dry_run: bool,
+        roots: &[&str],
+        env: &[(&str, &str)],
+    ) -> TestRoute {
         let operands: Vec<String> = operands.iter().map(|s| s.to_string()).collect();
         let roots: Vec<String> = roots.iter().map(|s| s.to_string()).collect();
         let env: Vec<(String, String)> = env
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        test_route(&operands, local, wet, false, &None, &roots, &|name| {
-            env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
-        })
+        test_route(
+            &operands,
+            local,
+            wet,
+            false,
+            dry_run,
+            &None,
+            &roots,
+            &None,
+            &|name| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()),
+        )
+    }
+
+    fn route_pinned(operands: &[&str], local: bool, wet: bool, host: &str) -> TestRoute {
+        let operands: Vec<String> = operands.iter().map(|s| s.to_string()).collect();
+        test_route(
+            &operands,
+            local,
+            wet,
+            false,
+            false,
+            &None,
+            &[],
+            &Some(host.to_string()),
+            &|_| None,
+        )
+    }
+
+    /// A pin rides the remote route unchanged; the pin's meaning is the remote client's
+    /// (`remote_build_host_pin`), so this function neither reads nor validates the name.
+    #[test]
+    fn a_pinned_claim_runs_remotely_and_the_name_is_not_judged_here() {
+        assert_eq!(
+            route_pinned(&["//test/claim/a_witness:all"], false, false, "srv4"),
+            TestRoute::Remote
+        );
+        assert_eq!(
+            route_pinned(
+                &["//test/claim/a_witness:all"],
+                false,
+                false,
+                "no-such-host"
+            ),
+            TestRoute::Remote
+        );
+    }
+
+    /// A pin on a request that runs here refuses: dropping it would run the request somewhere the
+    /// caller did not name.
+    #[test]
+    fn a_pin_on_a_request_that_runs_here_refuses_rather_than_being_dropped() {
+        for (local, wet, operand) in [
+            (true, false, "//test/claim/a_witness:all"),
+            (false, true, "//test/claim/a_witness:all"),
+            (false, false, "//gunbc/instruments:x"),
+        ] {
+            match route_pinned(&[operand], local, wet, "srv4") {
+                TestRoute::Refused(why) => {
+                    assert!(why.contains("--host srv4"), "{why}");
+                }
+                other => panic!("a pin on a local request must refuse: {other:?}"),
+            }
+        }
+    }
+
+    /// THE RULING'S CONTROL: a remote client that cannot be asked is a typed refusal naming its
+    /// cause, its receipt and that nothing ran here -- never a local run.
+    #[test]
+    fn an_unavailable_remote_client_is_a_typed_refusal_with_its_receipt() {
+        let cause = v1_compiler::cli_run::RemoteClientUnavailable::IdentityFileAbsent {
+            path: "/nowhere/key".to_string(),
+        };
+        let text = super::remote_client_unavailable_message(
+            "//test/claim/a_witness:all",
+            &cause,
+            Ok(std::path::PathBuf::from(
+                ".gunbc-remote-receipts/receipt-1-0",
+            )),
+        );
+        assert!(
+            text.contains("REFUSED: remote-client-unavailable (identity-file-absent)"),
+            "{text}"
+        );
+        assert!(text.contains("/nowhere/key"), "{text}");
+        assert!(text.contains("nothing ran on this host"), "{text}");
+        assert!(
+            text.contains("receipt .gunbc-remote-receipts/receipt-1-0"),
+            "{text}"
+        );
+        let unwritten = super::remote_client_unavailable_message(
+            "//test/claim/a_witness:all",
+            &cause,
+            Err("read-only".to_string()),
+        );
+        assert!(
+            unwritten.contains("no receipt was written: read-only"),
+            "{unwritten}"
+        );
     }
 
     #[test]
@@ -821,6 +996,58 @@ mod test_route_tests {
             TestRoute::Remote
         );
     }
+
+    /// THE DEFECT'S OWN CONTROL. `--dry-run` means "mock all service calls", and the remote dispatch
+    /// is one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as
+    /// a verdict. It refuses, naming the flag and the honoured spelling, instead of dispatching.
+    #[test]
+    fn a_mocked_dispatch_refuses_rather_than_becoming_the_service_call_it_mocked_away() {
+        match route_dry(
+            &["//test/claim/a_witness:all"],
+            false,
+            false,
+            true,
+            &[],
+            &[],
+        ) {
+            TestRoute::Refused(why) => {
+                assert!(why.contains("--dry-run"), "{why}");
+                assert!(why.contains("--local"), "{why}");
+            }
+            other => panic!("a mocked request must refuse the dispatch, not take it: {other:?}"),
+        }
+    }
+
+    /// Where the flag CAN be honoured it is: a batch asked to run here makes no service call, and the
+    /// same request without `--dry-run` takes the identical route. `--wet` is answered Local by this
+    /// function for the reason it always was (it reads this host) and is refused by the mode admission
+    /// before any producer is selected -- either way no dispatch happens.
+    #[test]
+    fn a_mocked_batch_asked_to_run_here_is_routed_here() {
+        assert_eq!(
+            route_dry(&["//test/claim/a_witness:all"], true, false, true, &[], &[]),
+            TestRoute::Local
+        );
+        assert_eq!(
+            route(&["//test/claim/a_witness:all"], true, false, &[], &[]),
+            TestRoute::Local
+        );
+        assert_eq!(
+            route_dry(&["//test/claim/a_witness:all"], false, true, true, &[], &[]),
+            TestRoute::Local
+        );
+    }
+
+    /// Remote serves claims only, so a batch with no claim was never a dispatch and the flag costs it
+    /// nothing here; the native/registry route is where `--dry-run` is refused, as a claim-route option
+    /// (`target_invocation_host`'s controls read that).
+    #[test]
+    fn a_mocked_batch_with_no_claim_to_dispatch_runs_here() {
+        assert_eq!(
+            route_dry(&["//gunbc/instruments:x"], false, false, true, &[], &[]),
+            TestRoute::Local
+        );
+    }
 }
 
 /// Severity of one diagnostic, as a TOTAL partition.
@@ -877,8 +1104,16 @@ fn render_diagnostics(result: &PipelineResult) {
         .map(|idx| (idx.file.clone(), idx.clone()))
         .collect();
 
+    // An advisory is written only where the installed output policy lets its channel through;
+    // a blocking diagnostic always is. The counts below still cover the whole population, so a
+    // suppressed advisory is counted, never silent.
+    let advisories_written = v1_compiler::v1_interpreter::output_decision(
+        v1_compiler::v1_interpreter::OutputChannel::AdvisoryDiagnostic,
+    ) != v1_compiler::v1_interpreter::OutputDecision::Suppressed;
     for d in result.diagnostics.iter() {
-        render_one_diagnostic(d, &index_map, "");
+        if advisories_written || matches!(classify_diagnostic(d), DiagnosticSeverity::Blocking) {
+            render_one_diagnostic(d, &index_map, "");
+        }
     }
 
     let hard = blocking_diagnostic_count(result.diagnostics.as_ref());
@@ -887,7 +1122,12 @@ fn render_diagnostics(result: &PipelineResult) {
     let advisory = result.diagnostics.len() - hard;
     if advisory > 0 {
         eprintln!(
-            "\n{hard} blocking error(s), {advisory} advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy)"
+            "\n{hard} blocking error(s), {advisory} advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy){}",
+            if advisories_written {
+                ""
+            } else {
+                "; the advisories were not written: the installed output policy suppresses advisory diagnostics"
+            }
         );
     } else {
         eprintln!("\n{hard} error(s)");
@@ -1013,7 +1253,7 @@ fn decode_run_args(raw: &[String]) -> Result<Vec<(String, String)>, String> {
 ///
 /// The seam the cut's declared boundary was missing. It calls the engine
 /// (`cli_run::resolve_entry_graph`, `cli_run::make_eval_context`) and the interpreter
-/// (`run_in_context_with_args`), re-homes neither, and adds no policy beyond decoding argv and
+/// (`evaluate_entry`), re-homes neither, and adds no policy beyond decoding argv and
 /// mapping an outcome to a status.
 ///
 /// Every failure arm REFUSES with a typed, located reason and a nonzero status; none widens,
@@ -1187,13 +1427,14 @@ fn run_verb(
         }
     };
     let (graph, ctx) = match cli_run::load_entry_for_functions(
-        source_roots,
-        entry_file,
+        &cli_run::EntrySession::per_entry(source_roots),
+        cli_run::ProgramEntry::Path(entry_file),
         &to_run,
         execution_mode,
         store.as_deref(),
+        None,
     ) {
-        Ok(loaded) => loaded,
+        Ok((graph, ctx, _loaded_subject)) => (graph, ctx),
         Err(cause) => {
             let what = match cause {
                 cli_run::LoadEntryRefusal::Resolve(_) => "resolve failed",

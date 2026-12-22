@@ -132,39 +132,6 @@ pub enum Commands {
         #[arg(long, default_value = "")]
         candidate_branch: String,
     },
-    /// Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:
-    /// `gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.
-    /// The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it. A
-    /// host that answers full is asked again after its own retry allowance while the wait fits --wait-bound (else
-    /// the re-attach window); a wait that would not fit ends, typed, and the receipt names every host tried and its answer. A test
-    /// packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.
-    Remote {
-        /// compile | test
-        #[arg(value_name = "OPERATION")]
-        operation: String,
-        /// compile: the .dag entry, relative to the worktree root and under dag/. test: a claim label or pattern, as for `gunbc test`:
-        /// `//test/claim/<module>:<test_fn>`: one claim;
-        /// `//test/claim/<module>:all`: every claim of one module;
-        /// `//test/claim/<dir>/...`: the module at `<dir>` and every module beneath it;
-        /// `//test/claim/<module>`: the one claim named like the module's last segment;
-        /// `<module>` is the declared module path after test.claim with `.` written `/`
-        /// (module test.claim.a.b_witness is `//test/claim/a/b_witness:all`), never the
-        /// storage path: `//dag/test/claim:<file>` is refused.
-        #[arg(value_name = "TARGET")]
-        target: String,
-        /// SSH key for the serving hosts. Empty: $GUNBC_REMOTE_BUILD_IDENTITY_FILE when set, else $HOME/.ssh/gunbc-remote-build
-        #[arg(long, default_value = "")]
-        identity_file: String,
-        /// Pin the request to one dispatch-roster host. Empty: walk the roster
-        #[arg(long, default_value = "")]
-        host: String,
-        /// shared-os | dedicated-kernel. Empty: shared-os
-        #[arg(long, default_value = "")]
-        isolation: String,
-        /// Seconds this caller will wait, from the start of the run. Empty: the whole re-attach window
-        #[arg(long, default_value = "")]
-        wait_bound: String,
-    },
     /// Run a target named by an absolute label or a bazel-style target PATTERN, and
     /// report the standing its own producer answers in. An exact label routes to
     /// its bound producer. Under `//test/claim` patterns mean what they mean in
@@ -212,12 +179,19 @@ pub enum Commands {
         #[arg(long)]
         eval_step_standing: bool,
         /// Run here instead of on a remote-build serving host. Without it, //test/claim
-        /// targets run as `gunbc remote test` does, and a remote refusal is the answer:
-        /// there is no local fallback. Also local: --wet, --record, a run under
+        /// targets run remotely by default and refuse when remote does not serve them;
+        /// nothing runs here in their place. Also local: --wet, --record, a run under
         /// GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),
         /// or GUNBC_TEST_ROUTE=local.
         #[arg(long)]
         local: bool,
+        /// Pin a //test/claim request to one remote-build host. The remote client reads
+        /// the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster
+        /// host is pinned, an admitted measuring host is pinned as measuring, and any
+        /// other name refuses with the roster. Without it the client walks the roster.
+        /// Refused with --local, --wet, --record or --fixture-store, which run here.
+        #[arg(long)]
+        host: Option<String>,
     },
 }
 
@@ -257,6 +231,7 @@ pub trait CliDispatchHost {
         source_roots: Vec<String>,
         eval_step_standing: bool,
         local: bool,
+        host: Option<String>,
     ) -> !;
 }
 
@@ -358,36 +333,6 @@ pub fn dispatch<H: CliDispatchHost>(
             "receipt_path",
             ".gunbc-converge-receipts",
         ),
-        (Commands::Remote { .. }, true) => {
-            eprintln!("REFUSED: --dry-run cannot execute a bootstrap successor operation");
-            std::process::exit(2);
-        }
-        (
-            Commands::Remote {
-                operation,
-                target,
-                identity_file,
-                host,
-                isolation,
-                wait_bound,
-            },
-            false,
-        ) => crate::cli_run::run_bootstrap_dag_operation_from_running_binary(
-            &["dag".to_string(), "src/v2".to_string()],
-            &crate::cli_run::bootstrap_declaration_entry("gunbc.compute.remote_build_client"),
-            "gunbc.compute.remote_build_client",
-            "remote_build_operator_cli_entry",
-            vec![
-                ("operation".to_string(), operation),
-                ("target".to_string(), target),
-                ("identity_file".to_string(), identity_file),
-                ("host".to_string(), host),
-                ("isolation".to_string(), isolation),
-                ("wait_bound".to_string(), wait_bound),
-            ],
-            "receipt_path",
-            ".gunbc-remote-receipts",
-        ),
         (
             Commands::Test {
                 operands,
@@ -398,6 +343,7 @@ pub fn dispatch<H: CliDispatchHost>(
                 source_roots,
                 eval_step_standing,
                 local,
+                host,
             },
             _,
         ) => __gunbc_dispatch_executor_0.invoke_bound_target_producer(
@@ -409,6 +355,7 @@ pub fn dispatch<H: CliDispatchHost>(
             source_roots,
             eval_step_standing,
             local,
+            host,
         ),
     }
 }

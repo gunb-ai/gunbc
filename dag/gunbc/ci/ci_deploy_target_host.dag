@@ -1,5 +1,8 @@
 module gunbc.ci.ci_deploy_target_host
 
+import gunbc.runner.runner_unit { read_runner_unit_name, RunnerUnitInstance, RunnerUnitInstanceMalformed, NotARunnerUnit }
+import gunbc.runner.runner_registration_host { host_from_runner_in }
+import gunbc.hostname_allocation { fleet_machine_registry }
 import std.algebra { trim }
 
 import std.types { String, NonEmptyStr, Bool, List }
@@ -12,11 +15,10 @@ import gunbc.hostname_read {
 }
 import product.host_identity { HostIdentity }
 import gunbc.hostname_allocation { observed_host_selector_join, ObservedHostSelectorAgreed, ObservedHostSelectorJoinRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
+import gunbc.hostname_allocation { HostnameAllocation, allocated_canonical_hostname, fleet_machine_srv1 }
 import gunbc.ci.ci_fleet { srv1_offer, ComputeOffer }
 import gunbc.host.host_effect { HostEffectTransport, LocalShell, SshShell, EmitArtifactThenThinRun }
 import gunbc.runner.runner_spec_from_offer { runner_spec_from_offer }
-import gunbc.runner.runner_slot_allocation { runner_host_label }
 import extdeps.github.actions { RunnerSpec, SelfHosted }
 import extdeps.ssh.known_hosts { known_hosts_host_field }
 
@@ -148,10 +150,23 @@ fn deploy_target_ssh_proof_structurally_valid(proof: DeployTargetHostProof) -> B
 }
 
 fn runner_name_proves_host_identity(runner_name: String, host: HostIdentity) -> Bool {
-  (runner_name == host)
-    || string_contains(s: runner_name, pattern: concat("@", host, "-"))
-    || string_contains(s: runner_name, pattern: concat("@", host, "."))
-    || runner_name.ends_with(suffix: concat("@", host))
+  if runner_name == "" {
+    false
+  } else {
+    match read_runner_unit_name(observed: runner_name as NonEmptyStr) {
+      RunnerUnitInstance { registration_name: registration } =>
+        match host_from_runner_in(runner: registration, machines: fleet_machine_registry) {
+          Present { value: resolved } => (resolved as String) == (host as String)
+          Absent => false
+        }
+      RunnerUnitInstanceMalformed { observed: _, cause: _ } => false
+      NotARunnerUnit { observed: _ } =>
+        match observed_host_selector_join(expected: host, observed: runner_name) {
+          ObservedHostSelectorAgreed { host: _ } => true
+          ObservedHostSelectorJoinRefused { cause: _ } => false
+        }
+    }
+  }
 }
 
 fn deploy_target_runner_identity_proves_host(
@@ -205,14 +220,14 @@ fn deploy_local_apply_refused_for_observed_host(
   }
 }
 
-fn host_pinned_runner_spec(offer: ComputeOffer, host: HostIdentity) -> RunnerSpec {
+fn host_pinned_runner_spec(offer: ComputeOffer, machine: HostnameAllocation) -> RunnerSpec {
   match runner_spec_from_offer(offer: offer) {
     SelfHosted { labels: labels } =>
-      SelfHosted { labels: concat(labels, [runner_host_label(host: host)]) }
+      SelfHosted { labels: concat(labels, [allocated_canonical_hostname(allocation: machine) as String]) }
     other => other
   }
 }
 
 fn gunbc_ci_deploy_srv1_runner_spec() -> RunnerSpec {
-  host_pinned_runner_spec(offer: srv1_offer, host: operator_host_srv1)
+  host_pinned_runner_spec(offer: srv1_offer, machine: fleet_machine_srv1)
 }

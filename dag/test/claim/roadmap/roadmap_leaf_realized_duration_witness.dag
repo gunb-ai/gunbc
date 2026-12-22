@@ -6,10 +6,11 @@ import std.list { first_where }
 import std.content_hash { content_hash_atom }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
 import gunbc.principal_projection { PrincipalRef }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_belt { BeltCapacity }
 import gunbc.roadmap.roadmap_model {
   AcceptanceNodeReopensActiveFrontier, AtPath, HandbackDelivered, LeafPath, Pathless, RedObservedOnMain, RedControlExecuted,
-  RoadmapAcceptanceReceipt, RoadmapNodeId,
+  RoadmapAcceptanceReceipt,
 }
 import gunbc.roadmap.roadmap_decomposition {
   Expansion, WorkDecomposition, decomposition, expand_decomposition, leaf, piece_member_days,
@@ -30,10 +31,10 @@ import gunbc.roadmap.roadmap_leaf_realized_duration {
   realized_row_output, realized_schedule_output, row_for, schedule_diff,
 }
 
-fn item() -> RoadmapNodeId { "gantt.item" as RoadmapNodeId }
+fn item() -> MintedIdentity { "rn_FIXTURE_GANTT_ITEM" as MintedIdentity }
 
 fn carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.item", waits_on: [], stages: [
+  decomposition(node: "gantt.item", identity: item(), waits_on: [], stages: [
     [leaf(label: "first", days: 5)],
     [leaf(label: "second", days: 2)],
     [leaf(label: "third", days: 3)],
@@ -48,10 +49,10 @@ fn d(year: Int, month: Int, day: Int) -> Iso8601CivilDate {
   Iso8601CivilDate { year: year, month: month, day: day }
 }
 
-fn leaf_first() -> LeafPath { LeafPath { item: item(), stage: 0, piece: 0, member: 0 } }
-fn leaf_second() -> LeafPath { LeafPath { item: item(), stage: 1, piece: 0, member: 0 } }
-fn leaf_third() -> LeafPath { LeafPath { item: item(), stage: 2, piece: 0, member: 0 } }
-fn leaf_fourth() -> LeafPath { LeafPath { item: item(), stage: 3, piece: 0, member: 0 } }
+fn leaf_first() -> LeafPath { LeafPath { identity: item(), stage: 0, piece: 0, member: 0 } }
+fn leaf_second() -> LeafPath { LeafPath { identity: item(), stage: 1, piece: 0, member: 0 } }
+fn leaf_third() -> LeafPath { LeafPath { identity: item(), stage: 2, piece: 0, member: 0 } }
+fn leaf_fourth() -> LeafPath { LeafPath { identity: item(), stage: 3, piece: 0, member: 0 } }
 
 fn author() -> EventPrincipal {
   EventPrincipalAuthenticated {
@@ -66,7 +67,7 @@ fn author() -> EventPrincipal {
 fn claim_env(path: LeafPath?, at: String, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
   let grain = match path { Absent => Pathless Present { value: p } => AtPath { path: p } }
   roadmap_event_envelope(e: RoadmapEvent {
-    node: item(), author: author(), parent: parent,
+    identity: item(), author: author(), parent: parent,
     kind: Claimed { assignee: author(), return_to: author(), grain: grain },
     recorded_at: at,
   })
@@ -74,7 +75,7 @@ fn claim_env(path: LeafPath?, at: String, parent: RoadmapEventId?) -> RoadmapEve
 
 fn receipt(day: String) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: item(),
+    identity: item(),
     criteria_digest: content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
     red_control: RedControlExecuted {
       witness_module: "test.claim.roadmap.roadmap_leaf_realized_duration_witness" as NonEmptyStr,
@@ -92,7 +93,7 @@ fn receipt(day: String) -> RoadmapAcceptanceReceipt {
 
 fn acceptance_env(day: String, at: String, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
   roadmap_event_envelope(e: RoadmapEvent {
-    node: item(), author: author(), parent: parent,
+    identity: item(), author: author(), parent: parent,
     kind: AcceptanceRecordedEvent {
       receipt: receipt(day: day),
       evidence: EarnedByPullRequest {
@@ -159,17 +160,17 @@ fn first_slice_folds_one_items_completed_leaves_into_its_schedule_and_prints_per
         && count(filter(fold.rows, r => is_named_out_loud(row: r))) == 1
         && fold.answer.critical_length == 9
         && fold.answer.horizon == 9
-        && realized_row_output(row: row_or_none(fold: fold, key: "gantt.item#0#0#0")) == join([
-          "gantt.item#0#0#0: days 0 to 4 | realized from the log: 4 working days, claimed 2026-11-16,",
+        && realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")) == join([
+          "rn_FIXTURE_GANTT_ITEM#0#0#0: days 0 to 4 | realized from the log: 4 working days, claimed 2026-11-16,",
           " accepted 2026-11-20 | the prior was 5 working days (working days (Mon-Fri, no holiday calendar))"], "")
-        && (match row_or_none(fold: fold, key: "gantt.item#0#0#0").prior {
+        && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").prior {
              Absent => false
              Present { value: days } => days == 5
            })
-        && is_realized(row: row_or_none(fold: fold, key: "gantt.item#2#0#0"))
-        && duration_days(duration: row_or_none(fold: fold, key: "gantt.item#2#0#0").duration) == 3
-        && row_or_none(fold: fold, key: "gantt.item#2#0#0").start_day == 6
-        && row_or_none(fold: fold, key: "gantt.item#2#0#0").finish_day == 9
+        && is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0"))
+        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").duration) == 3
+        && row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").start_day == 6
+        && row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").finish_day == 9
         && string_contains(s: realized_schedule_output(fold: completed_fold()), pattern: "2 realized from the log")
         && string_contains(s: realized_schedule_output(fold: completed_fold()), pattern: "1 named out loud")
         && string_contains(s: realized_schedule_output(fold: completed_fold()),
@@ -183,7 +184,7 @@ fn red_control_an_accepted_leaf_with_no_claim_has_no_realized_duration_and_never
     Folded { fold: fold } =>
       fold.accepted
         && count(filter(fold.rows, r => is_named_out_loud(row: r))) == 1
-        && (match row_in(fold: fold, key: "gantt.item#1#0#0") {
+        && (match row_in(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#1#0#0") {
              Absent => false
              Present { value: r } =>
                (match r.duration {
@@ -207,18 +208,18 @@ fn red_control_an_accepted_leaf_with_no_claim_does_not_fall_back_to_the_prior_si
       Refused { refusal: _ } => false
       Folded { fold: untouched } =>
         accepted.accepted && !untouched.accepted
-          && is_named_out_loud(row: row_or_none(fold: accepted, key: "gantt.item#1#0#0"))
-          && !is_named_out_loud(row: row_or_none(fold: untouched, key: "gantt.item#1#0#0"))
-          && (match row_or_none(fold: untouched, key: "gantt.item#1#0#0").duration {
+          && is_named_out_loud(row: row_or_none(fold: accepted, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
+          && !is_named_out_loud(row: row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
+          && (match row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0").duration {
                PriorFromCarrier { working_days: days } => days == 2
                _ => false
              })
-          && string_contains(s: realized_row_output(row: row_or_none(fold: untouched, key: "gantt.item#1#0#0")),
+          && string_contains(s: realized_row_output(row: row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0")),
                pattern: "the prior:")
-          && !string_contains(s: realized_row_output(row: row_or_none(fold: untouched, key: "gantt.item#1#0#0")),
+          && !string_contains(s: realized_row_output(row: row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0")),
                pattern: "NO REALIZED DURATION")
-          && realized_row_output(row: row_or_none(fold: untouched, key: "gantt.item#1#0#0"))
-            != realized_row_output(row: row_or_none(fold: accepted, key: "gantt.item#1#0#0"))
+          && realized_row_output(row: row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
+            != realized_row_output(row: row_or_none(fold: accepted, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
     }
   }
 }
@@ -227,23 +228,23 @@ fn the_handback_outputs_are_the_realized_row_the_no_claim_row_and_the_diff() -> 
   match completed_fold() {
     Refused { refusal: _ } => false
     Folded { fold: fold } =>
-      realized_row_output(row: row_or_none(fold: fold, key: "gantt.item#0#0#0")) == join([
-        "gantt.item#0#0#0: days 0 to 4 | realized from the log: 4 working days, claimed 2026-11-16,",
+      realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")) == join([
+        "rn_FIXTURE_GANTT_ITEM#0#0#0: days 0 to 4 | realized from the log: 4 working days, claimed 2026-11-16,",
         " accepted 2026-11-20 | the prior was 5 working days (working days (Mon-Fri, no holiday calendar))"], "")
-        && realized_row_output(row: row_or_none(fold: fold, key: "gantt.item#1#0#0")) == join([
-          "gantt.item#1#0#0: days 4 to 6 | NO REALIZED DURATION -- the item's acceptance stands and this leaf was",
+        && realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#1#0#0")) == join([
+          "rn_FIXTURE_GANTT_ITEM#1#0#0: days 4 to 6 | NO REALIZED DURATION -- the item's acceptance stands and this leaf was",
           " NEVER CLAIMED; the prior stands at 2 working days (never zero, never a silent fallback)",
           " (working days (Mon-Fri, no holiday calendar))"], "")
         && string_contains(s: schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
              pattern: "critical length 10 -> 9 working days; ")
         && string_contains(s: schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
-             pattern: "gantt.item#0#0#0 5 -> 4 working days (shorter by 1; realized from the log: 4 working days,")
+             pattern: "rn_FIXTURE_GANTT_ITEM#0#0#0 5 -> 4 working days (shorter by 1; realized from the log: 4 working days,")
         && string_contains(s: schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
              pattern: "claimed 2026-11-16, accepted 2026-11-20)")
         && string_contains(s: schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
-             pattern: "gantt.item#1#0#0 2 -> 2 working days (unchanged; NO REALIZED DURATION")
+             pattern: "rn_FIXTURE_GANTT_ITEM#1#0#0 2 -> 2 working days (unchanged; NO REALIZED DURATION")
         && string_contains(s: schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
-             pattern: "gantt.item#2#0#0 3 -> 3 working days (unchanged; realized from the log: 3 working days")
+             pattern: "rn_FIXTURE_GANTT_ITEM#2#0#0 3 -> 3 working days (unchanged; realized from the log: 3 working days")
   }
 }
 
@@ -259,14 +260,14 @@ fn the_realized_value_replaces_only_the_day_count_and_leaves_the_schedulers_orde
       && join(map(after.critical_path, p => path_key(p: p)), ",")
         == join(map(before.critical_path, p => path_key(p: p)), ",")
       && before.critical_length == 10 && after.critical_length == 9
-      && (match first_where(before.leaves, b => path_key(p: b.path) == "gantt.item#0#0#0") {
+      && (match first_where(before.leaves, b => path_key(p: b.path) == "rn_FIXTURE_GANTT_ITEM#0#0#0") {
            Absent => false
            Present { value: b } => b.start_day == 0 && b.finish_day == 5
          })
-      && row_or_none(fold: fold, key: "gantt.item#0#0#0").start_day == 0
-      && row_or_none(fold: fold, key: "gantt.item#0#0#0").finish_day == 4
-      && row_or_none(fold: fold, key: "gantt.item#1#0#0").start_day == 4
-      && row_or_none(fold: fold, key: "gantt.item#1#0#0").finish_day == 6
+      && row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").start_day == 0
+      && row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").finish_day == 4
+      && row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#1#0#0").start_day == 4
+      && row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#1#0#0").finish_day == 6
   }
 }
 
@@ -274,7 +275,7 @@ fn the_carriers_prior_is_never_overwritten_by_a_realized_value() -> Bool {
   match completed_fold() {
     Refused { refusal: _ } => false
     Folded { fold: fold } =>
-      duration_days(duration: row_or_none(fold: fold, key: "gantt.item#0#0#0").duration) == 4
+      duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 4
         && (match piece_member_days(d: carrier(), path: leaf_first()) {
              Absent => false
              Present { value: days } => days == 5
@@ -303,7 +304,7 @@ fn a_leaf_with_no_prior_is_refused_by_name_and_never_priced_at_zero_days() -> Bo
           count(paths) == 1
             && (match paths.first() {
                  Absent => false
-                 Present { value: p } => path_key(p: p) == "gantt.item#3#0#0"
+                 Present { value: p } => path_key(p: p) == "rn_FIXTURE_GANTT_ITEM#3#0#0"
                })
         _ => false
       }
@@ -314,7 +315,7 @@ fn a_leaf_with_no_prior_is_refused_by_name_and_never_priced_at_zero_days() -> Bo
     Folded { fold: _ } => false
     Refused { refusal: refusal } =>
       string_contains(s: realized_schedule_output(fold: Refused { refusal: refusal }),
-        pattern: "gantt.item#3#0#0")
+        pattern: "rn_FIXTURE_GANTT_ITEM#3#0#0")
         && !string_contains(s: realized_schedule_output(fold: Refused { refusal: refusal }),
              pattern: "0 working days")
   }
@@ -326,19 +327,19 @@ fn a_leaf_with_no_prior_is_refused_by_name_and_never_priced_at_zero_days() -> Bo
     Folded { fold: fold } =>
       names_the_leaf_it_cannot_price && prints_it_without_a_number
         && count(fold.unpriced) == 0
-        && is_realized(row: row_or_none(fold: fold, key: "gantt.item#3#0#0"))
-        && duration_days(duration: row_or_none(fold: fold, key: "gantt.item#3#0#0").duration) == 2
-        && (match row_or_none(fold: fold, key: "gantt.item#3#0#0").prior {
+        && is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#3#0#0"))
+        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#3#0#0").duration) == 2
+        && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#3#0#0").prior {
              Absent => true
              Present { value: _ } => false
            })
-        && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "gantt.item#3#0#0")),
+        && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#3#0#0")),
              pattern: "no prior declared by the carrier")
   }
 }
 
 fn wide_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.item", waits_on: [], stages: [
+  decomposition(node: "gantt.item", identity: item(), waits_on: [], stages: [
     [leaf(label: "first", days: 5)],
     [leaf(label: "second", days: 2)],
     [leaf(label: "third", days: 3)],
@@ -379,7 +380,7 @@ fn a_pathless_claim_names_no_leaf_yields_no_realized_value_and_is_counted_visibl
 fn a_claim_recorded_after_the_item_was_retired_starts_no_clock_and_is_counted_visibly() -> Bool {
   let first = claim_env(path: Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
   let retired = roadmap_event_envelope(e: RoadmapEvent {
-    node: item(), author: author(), parent: Present { value: first.id },
+    identity: item(), author: author(), parent: Present { value: first.id },
     kind: Retired { reason: "superseded by the operator" as NonEmptyStr },
     recorded_at: "2026-11-17T09:00:00Z",
   })
@@ -392,12 +393,12 @@ fn a_claim_recorded_after_the_item_was_retired_starts_no_clock_and_is_counted_vi
       fold.retired_standing_claims == 1
         && fold.pathless_claims == 0
         && !fold.accepted
-        && (match row_or_none(fold: fold, key: "gantt.item#0#0#0").duration {
+        && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration {
              PriorNamedOutLoud { working_days: _, cause: WorkInFlight { claimed_on: claimed_on } } =>
                date_text(date: claimed_on) == "2026-11-16"
              _ => false
            })
-        && (match row_or_none(fold: fold, key: "gantt.item#1#0#0").duration {
+        && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#1#0#0").duration {
              PriorFromCarrier { working_days: days } => days == 2
              _ => false
            })
@@ -416,20 +417,20 @@ fn a_claim_whose_recorded_at_is_not_the_instant_its_producers_write_refuses_that
     Refused { refusal: _ } => false
     Folded { fold: fold } =>
       fold.unreadable_stamp_claims == 1
-        && (match row_or_none(fold: fold, key: "gantt.item#0#0#0").duration {
+        && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration {
              PriorNamedOutLoud { working_days: days, cause: ClaimInstantUnreadable {
                event: event, recorded_at: recorded_at } } =>
                days == 5 && event == (first.id as String) && recorded_at == "t3"
              _ => false
            })
-        && duration_days(duration: row_or_none(fold: fold, key: "gantt.item#0#0#0").duration) == 5
-        && is_named_out_loud(row: row_or_none(fold: fold, key: "gantt.item#0#0#0"))
-        && is_realized(row: row_or_none(fold: fold, key: "gantt.item#2#0#0"))
-        && duration_days(duration: row_or_none(fold: fold, key: "gantt.item#2#0#0").duration) == 3
+        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 5
+        && is_named_out_loud(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0"))
+        && is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0"))
+        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").duration) == 3
         && fold.answer.critical_length == 10
-        && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "gantt.item#0#0#0")),
+        && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")),
              pattern: "t3")
-        && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "gantt.item#0#0#0")),
+        && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")),
              pattern: (first.id as String))
   }
 }
@@ -445,10 +446,10 @@ fn an_empty_stamped_claim_blanks_one_leaf_and_no_other() -> Bool {
       fold.accepted
         && fold.unreadable_stamp_claims == 1
         && count(filter(fold.rows, r => is_realized(row: r))) == 1
-        && is_realized(row: row_or_none(fold: fold, key: "gantt.item#2#0#0"))
-        && duration_days(duration: row_or_none(fold: fold, key: "gantt.item#2#0#0").duration) == 3
-        && duration_days(duration: row_or_none(fold: fold, key: "gantt.item#0#0#0").duration) == 5
-        && (match row_or_none(fold: fold, key: "gantt.item#0#0#0").duration {
+        && is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0"))
+        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").duration) == 3
+        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 5
+        && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration {
              PriorNamedOutLoud { working_days: _, cause: ClaimInstantUnreadable {
                event: event, recorded_at: recorded_at } } =>
                event == (blank.id as String) && recorded_at == ""
@@ -470,9 +471,9 @@ fn a_later_readable_claim_does_not_rescue_a_leaf_whose_first_stamp_was_unreadabl
     Refused { refusal: _ } => false
     Folded { fold: fold } =>
       fold.unreadable_stamp_claims == 1
-        && !is_realized(row: row_or_none(fold: fold, key: "gantt.item#0#0#0"))
-        && duration_days(duration: row_or_none(fold: fold, key: "gantt.item#0#0#0").duration) == 5
-        && (match row_or_none(fold: fold, key: "gantt.item#0#0#0").duration {
+        && !is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0"))
+        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 5
+        && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration {
              PriorNamedOutLoud { working_days: _, cause: ClaimInstantUnreadable { event: event } } =>
                event == (blank.id as String)
              _ => false
@@ -537,7 +538,7 @@ fn a_revoked_acceptance_is_no_acceptance_and_no_realized_span_is_read_from_it() 
   let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
     parent: Present { value: first.id })
   let revoked = roadmap_event_envelope(e: RoadmapEvent {
-    node: item(), author: author(), parent: Present { value: accepted.id },
+    identity: item(), author: author(), parent: Present { value: accepted.id },
     kind: AcceptanceRevokedEvent {
       receipt: receipt(day: "2026-11-20"),
       disposition: AcceptanceNodeReopensActiveFrontier,
@@ -552,12 +553,12 @@ fn a_revoked_acceptance_is_no_acceptance_and_no_realized_span_is_read_from_it() 
     Folded { fold: fold } =>
       !fold.accepted
         && count(filter(fold.rows, r => is_realized(row: r))) == 0
-        && (match row_or_none(fold: fold, key: "gantt.item#0#0#0").duration {
+        && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration {
              PriorNamedOutLoud { working_days: _, cause: WorkInFlight { claimed_on: claimed_on } } =>
                date_text(date: claimed_on) == "2026-11-16"
              _ => false
            })
-        && duration_days(duration: row_or_none(fold: fold, key: "gantt.item#0#0#0").duration) == 5
+        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 5
   }
 }
 
@@ -570,7 +571,7 @@ fn the_working_day_count_is_the_calendar_s_rule_and_crosses_a_weekend_by_five_da
   match fold_lines(lines: wire(envs: [first, accepted])) {
     Refused { refusal: _ } => false
     Folded { fold: fold } =>
-      (match row_or_none(fold: fold, key: "gantt.item#0#0#0").duration {
+      (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration {
          RealizedFromLog { working_days: working_days, claimed_on: claimed_on, accepted_on: accepted_on } =>
            working_days == 5
              && days_between(from: monday, to: next_monday) == 7
@@ -581,9 +582,9 @@ fn the_working_day_count_is_the_calendar_s_rule_and_crosses_a_weekend_by_five_da
              && is_working_day(date: accepted_on)
          _ => false
        })
-      && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "gantt.item#0#0#0")),
+      && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")),
            pattern: "realized from the log: 5 working days")
-      && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "gantt.item#0#0#0")),
+      && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")),
            pattern: realized_duration_unit_note())
   }
 }
@@ -597,16 +598,16 @@ fn the_fold_is_computed_on_read_from_the_same_lines_and_is_never_authoritative_b
         realized_schedule_output(fold: Folded { fold: a })
           == realized_schedule_output(fold: Folded { fold: b })
           && count(a.rows) == count(b.rows)
-          && is_named_out_loud(row: row_or_none(fold: a, key: "gantt.item#1#0#0"))
-          && is_named_out_loud(row: row_or_none(fold: b, key: "gantt.item#1#0#0"))
+          && is_named_out_loud(row: row_or_none(fold: a, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
+          && is_named_out_loud(row: row_or_none(fold: b, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
     }
   }
   let grew = match fold_lines(lines: completed_plus_the_missing_claim_lines()) {
     Refused { refusal: _ } => false
     Folded { fold: grown } =>
-      is_realized(row: row_or_none(fold: grown, key: "gantt.item#1#0#0"))
-        && duration_days(duration: row_or_none(fold: grown, key: "gantt.item#1#0#0").duration) == 2
-        && duration_days(duration: row_or_none(fold: grown, key: "gantt.item#0#0#0").duration) == 4
+      is_realized(row: row_or_none(fold: grown, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
+        && duration_days(duration: row_or_none(fold: grown, key: "rn_FIXTURE_GANTT_ITEM#1#0#0").duration) == 2
+        && duration_days(duration: row_or_none(fold: grown, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 4
     }
   same_twice && grew
 }

@@ -1,5 +1,6 @@
 module test.claim.fleet.operator_host_admission_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticA, SyntheticB, SyntheticC }
 import std.types { Bool, List, String }
 import std.optional { Absent, Present }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -7,7 +8,7 @@ import std.process { ExitSuccess, ExitFailure }
 import product.host_identity { HostIdentity }
 import extdeps.dns.domain_name { DnsLabel }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv9 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_5b57b9 }
 import gunbc.hostname_allocation {
   HostnameAllocation,
   LegacyHostname,
@@ -26,15 +27,15 @@ import gunbc.fleet.gpu_power_cap_converge { gpu_power_cap_converge_cli_over }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn row(slot: String, hostname: String, next: String) -> HostnameAllocation {
+fn row(slot: HostIdentity, hostname: String, next: String) -> HostnameAllocation {
   HostnameAllocation {
-    fleet_slot: slot as HostIdentity,
+    fleet_slot: slot,
     name: LegacyHostname { label: hostname as DnsLabel },
     next_name: if next == "" { Absent } else { Present { value: LegacyHostname { label: next as DnsLabel } } },
   }
 }
 
-data colliding_registry: List<HostnameAllocation> = [row(slot: "a", hostname: "fox", next: ""), row(slot: "b", hostname: "b1", next: "fox"), row(slot: "c", hostname: "c1", next: "")]
+data colliding_registry: List<HostnameAllocation> = [row(slot: fixture_handle(key: SyntheticA), hostname: "fox", next: ""), row(slot: fixture_handle(key: SyntheticB), hostname: "b1", next: "fox"), row(slot: fixture_handle(key: SyntheticC), hostname: "c1", next: "")]
 
 fn refused_naming_the_registry(r: CliWireResponse, entry: String) -> Bool {
   match r {
@@ -84,11 +85,11 @@ test fn an_unknown_spelling_refuses_with_the_selectors_typed_cause() -> Bool {
 }
 
 test fn a_hostname_differing_from_its_identity_resolves() -> Bool {
-  match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_srv9) {
+  match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_5b57b9) {
     Present { value: answered } =>
-      (answered as String) != (operator_host_srv9 as String)
+      (answered as String) != (operator_host_5b57b9 as String)
         && match resolve_host_selector(selector: answered as String) {
-             HostSelectorResolved { host: h } => (h as String) == (operator_host_srv9 as String)
+             HostSelectorResolved { host: h } => (h as String) == (operator_host_5b57b9 as String)
              HostSelectorAmbiguous { selector: _, candidates: _ } => false
              HostSelectorUnknown { selector: _ } => false
              HostSelectorRegistryRefused { key: _ } => false

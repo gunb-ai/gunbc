@@ -2,6 +2,8 @@ module gunbc.roadmap.roadmap_attempt_request_binding
 
 import std.types { String, Bool, List, NonEmptyStr }
 import std.optional { Present, Absent }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, ClaimGrain, Pathless, AtPath, LeafPath }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.roadmap.roadmap_event_log {
@@ -36,9 +38,28 @@ type DispatchClaimPrior
   | DispatchClaimPriorNotRan { operation: String }
   | DispatchClaimPriorRefused { step: String, reason: String }
 
+fn dispatch_claim_unminted_reason(node_id: RoadmapNodeId) -> String {
+  join(["the plan mints no identity for issue ", node_id as String, ", so the event lane this dispatch claims on cannot be named"], "")
+}
+
 fn dispatch_claim_prior_for_instance(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
+  attempt_key: String,
+  grain: ClaimGrain,
+  principals: DispatchClaimPrincipals,
+  recorded_at: String,
+) -> DispatchClaimPrior {
+  match plan_roadmap_node_identity(node: node_id) {
+    Absent => DispatchClaimPriorRefused { step: "dispatch-claim-identity", reason: dispatch_claim_unminted_reason(node_id: node_id) }
+    Present { value: identity } => dispatch_claim_prior_of(
+      instance: instance, identity: identity, attempt_key: attempt_key, grain: grain, principals: principals, recorded_at: recorded_at)
+  }
+}
+
+fn dispatch_claim_prior_of(
+  instance: HostDashboardInstance,
+  identity: MintedIdentity,
   attempt_key: String,
   grain: ClaimGrain,
   principals: DispatchClaimPrincipals,
@@ -53,7 +74,7 @@ fn dispatch_claim_prior_for_instance(
   } else {
     let candidate = issue_command_event(
       command: AssignIssue {
-        subject: IssueCommandSubject { node: node_id, author: principals.actor, operation: operation as NonEmptyStr, expected: none },
+        subject: IssueCommandSubject { identity: identity, author: principals.actor, operation: operation as NonEmptyStr, expected: none },
         assignee: principals.assignee,
         return_to: principals.return_to,
         grain: grain,
@@ -92,9 +113,9 @@ fn attempt_request_binding_admission(request: AttemptLaunchRequest, node_id: Roa
         RequestBindingNotAdmitted { step: "request-node", detail: join(["the launch request is for issue ", node as String, " and cannot bind an attempt of issue ", node_id as String], "") }
       } else {
         match read {
-          EventsReadRefused { node: _, step, reason } =>
+          EventsReadRefused { identity: _, step, reason } =>
             RequestBindingNotAdmitted { step: "request-log", detail: join(["the issue's event log could not be read (", step, "), so the claim this launch answers cannot be established: ", reason], "") }
-          EventsRead { node: _, envelopes } =>
+          EventsRead { identity: _, envelopes } =>
             match roadmap_history_unordered_reason(envs: envelopes) {
               Present { value: why } =>
                 RequestBindingNotAdmitted { step: "request-history", detail: join(["the issue's history cannot be ordered, so the claim this launch answers cannot be established: ", why], "") }
@@ -194,13 +215,14 @@ type DispatchDeclarationRoute
 fn dispatch_declaration_admission_before_staging(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
+  identity: MintedIdentity,
   attempt_key: String,
   grain: ClaimGrain,
   cause: LaunchCause,
   recorded_at: String,
   route: DispatchDeclarationRoute,
 ) -> DispatchDeclarationAdmission {
-  match attempt_request_binding_read_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+  match attempt_request_binding_read_for_instance(instance: instance, node_id: identity, attempt_key: attempt_key) {
     RequestBindingRead { binding: RequestClaimBound { claim: bound } } =>
       if !grain_declares_a_leaf(grain: grain) {
         DispatchDeclarationAdmitted { grain: grain }
@@ -364,14 +386,29 @@ fn dispatch_claim_open_for_instance(
 ) -> DispatchClaimOpen {
   match dispatch_grain_admission(node_id: node_id, grain: grain) {
     DispatchGrainRefused { step, reason } => DispatchClaimRefused { step: step, reason: reason }
-    DispatchGrainAdmitted { grain: admitted } => {
+    DispatchGrainAdmitted { grain: admitted } => match plan_roadmap_node_identity(node: node_id) {
+      Absent => DispatchClaimRefused { step: "dispatch-claim-identity", reason: dispatch_claim_unminted_reason(node_id: node_id) }
+      Present { value: identity } => dispatch_claim_open_of(
+        instance: instance, identity: identity, attempt_key: attempt_key, admitted: admitted, principals: principals, recorded_at: recorded_at)
+    }
+  }
+}
+
+fn dispatch_claim_open_of(
+  instance: HostDashboardInstance,
+  identity: MintedIdentity,
+  attempt_key: String,
+  admitted: ClaimGrain,
+  principals: DispatchClaimPrincipals,
+  recorded_at: String,
+) -> DispatchClaimOpen {
       let operation = dispatch_claim_operation_identity(attempt_key: attempt_key)
       let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
-      match roadmap_events_read(layout: layout, node: node_id) {
+      match roadmap_events_read(layout: layout, identity: identity) {
         read => match request_binding_history_after_snapshot_close(read: read) {
-          EventsReadRefused { node: _, step, reason } =>
+          EventsReadRefused { identity: _, step, reason } =>
             DispatchClaimRefused { step: join(["dispatch-claim-", step], ""), reason: join(["the issue's event log could not be read (", step, "), so the claim this dispatch opens cannot be established: ", reason], "") }
-          EventsRead { node: _, envelopes } =>
+          EventsRead { identity: _, envelopes } =>
             match roadmap_history_unordered_reason(envs: envelopes) {
               Present { value: why } =>
                 DispatchClaimRefused { step: "dispatch-claim-history", reason: join(["the issue's history cannot be ordered, so this dispatch cannot append a claim onto it: ", why], "") }
@@ -381,11 +418,11 @@ fn dispatch_claim_open_for_instance(
                 } else {
                   match roadmap_event_heads(envs: envelopes).first() {
                     Absent => dispatch_claim_append(
-                      layout: layout, node_id: node_id, operation: operation, principals: principals,
+                      layout: layout, identity: identity, operation: operation, principals: principals,
                       grain: admitted, expected: none, recorded_at: recorded_at,
                     )
                     Present { value: head } => dispatch_claim_append(
-                      layout: layout, node_id: node_id, operation: operation, principals: principals,
+                      layout: layout, identity: identity, operation: operation, principals: principals,
                       grain: admitted, expected: Present { value: head.id }, recorded_at: recorded_at,
                     )
                   }
@@ -393,13 +430,11 @@ fn dispatch_claim_open_for_instance(
             }
         }
       }
-    }
-  }
 }
 
 fn dispatch_claim_append(
   layout: RoadmapEventCarrierLayout,
-  node_id: RoadmapNodeId,
+  identity: MintedIdentity,
   operation: String,
   principals: DispatchClaimPrincipals,
   grain: ClaimGrain,
@@ -409,7 +444,7 @@ fn dispatch_claim_append(
   match issue_command_apply(
     layout: layout,
     command: AssignIssue {
-      subject: IssueCommandSubject { node: node_id, author: principals.actor, operation: operation as NonEmptyStr, expected: expected },
+      subject: IssueCommandSubject { identity: identity, author: principals.actor, operation: operation as NonEmptyStr, expected: expected },
       assignee: principals.assignee,
       return_to: principals.return_to,
       grain: grain,
@@ -422,9 +457,21 @@ fn dispatch_claim_append(
   }
 }
 
+fn attempt_request_binding_admission_for_instance(instance: HostDashboardInstance, request: AttemptLaunchRequest, node_id: RoadmapNodeId) -> AttemptRequestBindingAdmission {
+  match plan_roadmap_node_identity(node: node_id) {
+    Absent => RequestBindingNotAdmitted { step: "request-identity", detail: dispatch_claim_unminted_reason(node_id: node_id) }
+    Present { value: identity } => attempt_request_binding_admission(
+      request: request,
+      node_id: node_id,
+      read: request_binding_history_after_snapshot_close(read: roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), identity: identity)),
+    )
+  }
+}
+
 fn attempt_request_binding_commit_for_instance(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
+  identity: MintedIdentity,
   attempt_key: String,
   request: AttemptLaunchRequest,
   cause: LaunchCause,
@@ -432,7 +479,7 @@ fn attempt_request_binding_commit_for_instance(
 ) -> AttemptRequestBindingCommit {
   match request {
     LaunchAutonomous { grain } =>
-      match attempt_request_binding_read_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+      match attempt_request_binding_read_for_instance(instance: instance, node_id: identity, attempt_key: attempt_key) {
         RequestBindingRead { binding } =>
           match binding {
             RequestAutonomous =>
@@ -486,19 +533,15 @@ fn attempt_request_binding_commit_for_instance(
           ) {
             DispatchClaimRefused { step, reason } => RequestBindingCommitRefused { step: step, detail: reason }
             DispatchClaimHeld { claim, opened: _ } => attempt_request_binding_create_for_instance(
-              instance: instance, node_id: node_id, attempt_key: attempt_key, binding: RequestClaimBound { claim: claim },
+              instance: instance, node_id: identity, attempt_key: attempt_key, binding: RequestClaimBound { claim: claim },
             )
           }
       }
     LaunchForClaim { node: _, claim: _ } =>
-      match attempt_request_binding_admission(
-        request: request,
-        node_id: node_id,
-        read: request_binding_history_after_snapshot_close(read: roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), node: node_id)),
-      ) {
+      match attempt_request_binding_admission_for_instance(instance: instance, request: request, node_id: node_id) {
         RequestBindingNotAdmitted { step, detail } => RequestBindingCommitRefused { step: step, detail: detail }
         RequestBindingAdmitted { binding } =>
-          attempt_request_binding_create_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, binding: binding)
+          attempt_request_binding_create_for_instance(instance: instance, node_id: identity, attempt_key: attempt_key, binding: binding)
       }
   }
 }
