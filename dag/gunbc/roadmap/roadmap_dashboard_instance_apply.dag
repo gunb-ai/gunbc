@@ -689,14 +689,14 @@ fn dashboard_prepare_staged_binary(instance: HostDashboardInstance, build: Serve
 }
 
 fn dashboard_rename_verified_serve_binary(instance: HostDashboardInstance, build: ServeBinaryBuild, built_sum: String) -> DashboardExecResult {
+  let had_previous = dashboard_target_exec(instance: instance, program: instance.toolchain.path_test, args: ["-f", build.install_path])
   match dashboard_hold_previous_pair_receipt(instance: instance, build: build) {
     DashboardExecResult { success: false, stdout: _, stderr: _ } =>
       dashboard_restore_previous_after_refused_install(
-        instance: instance, build: build, had_previous: false,
+        instance: instance, build: build, had_previous: had_previous.success,
         refusal: ServeBinaryRefusedReceiptSwap { detail: "the current sibling receipt could not be kept in its slot — no replacement is installed (fail-closed)" },
       )
     DashboardExecResult { success: true, stdout: _, stderr: _ } => {
-      let had_previous = dashboard_target_exec(instance: instance, program: instance.toolchain.path_test, args: ["-f", build.install_path])
       let kept = if had_previous.success {
         dashboard_target_exec(instance: instance, program: "/usr/bin/ln" as FilePath, args: serve_binary_keep_previous_argv(build: build))
       } else {
