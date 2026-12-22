@@ -1,70 +1,48 @@
 module v2.compiler.emit_orchestration
 
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.emit { emit_emitted_tree }
-import extdeps.communication.medium { Medium }
-import v2.compiler.target_serialize { grammar_relation_row_for_emitted, target_bundle_child, target_serialize_source_from_selected_row, target_translation_rules_budget }
-import v2.compiler.translate { translate_emitted_tree }
-import v2.std.node_query { find_named_child }
-import v2.std.orchestration_emit { OrchEmitCarried, OrchEmitPrepared, OrchEmitPreparedRow, OrchestrationEmitMedium, OrchRunEmitPlan, orch_construct_run_rawline, orch_construct_retry, orch_construct_retry_1level, orch_construct_seq2, orch_construct_if, orch_construct_if_else, orch_construct_if_block, orch_construct_if_else_block, orch_construct_while, orch_construct_cmdsubst_assign, orch_construct_let_assign, orch_construct_test_str_eq, orch_construct_test_str_empty, orch_construct_test_str_nonempty, orch_construct_test_int_ne, orch_construct_log_matches_grep, orch_construct_stmt_or_ignore_fail }
-import v2.extdeps.languages.bash { bash_cmdsubst_body_spelling, bash_stmt_negation_emitted, bash_stmt_negation_target_model, bash_stmt_andor_emitted, bash_stmt_andor_target_model, bash_stmt_with_redir_emitted, bash_stmt_with_redir_target_model, bash_stmt_exit_emitted, bash_stmt_exit_target_model, bash_redir_stdout_and_stderr_null_emitted, bash_redir_stdout_and_stderr_null_target_model, bash_redir_stderr_null_emitted, bash_redir_stderr_null_target_model, bash_redir_stdout_to_stderr_emitted, bash_redir_stdout_to_stderr_target_model, bash_redir_stdout_null_emitted, bash_redir_stdout_null_target_model, bash_redir_to_file_emitted, bash_redir_to_file_target_model, bash_redir_append_both_emitted, bash_redir_append_both_target_model }
-import v2.extdeps.languages.bash_orch_if { bash_test_str_eq_emitted, bash_test_str_eq_target_model, bash_test_str_empty_emitted, bash_test_str_empty_target_model, bash_test_str_nonempty_emitted, bash_test_str_nonempty_target_model, bash_test_int_ne_emitted, bash_test_int_ne_target_model, bash_log_matches_grep_emitted, bash_log_matches_grep_target_model, bash_stmt_or_ignore_fail_emitted, bash_stmt_or_ignore_fail_target_model }
-import v2.std.orchestration { OrchStmtShape, WithRedir, Negation, AndOr, StatusCode, Run, PipelineStep, Do, If, Let, While, Pipeline, Expr, ExprLit, ExprVarRef, ExprCmdSubst, EscalationLevel, Predicate, ExitZero, LogMatches, StrEq, StrEmpty, StrNonempty, IntNe, Not, And, Or, RedirectSpec, CaptureSpec, DiscardAll, DiscardErr, DiscardOut, StdoutAndStderr, ToFile, IgnoreFail, ExitStatus, TeeTo, CmdSubst, Comment, Exit }
-import std.env_binding { EnvBinding }
-import std.algebra { FreeMonoid, list_head, list_tail, is_empty, length, empty_map, map_insert, map_lookup }
-import extdeps.posix.shell_command_language { posix_name_ok }
-import std.optional { Optional, Present, Absent, optional_present, optional_absent }
-import v2.compiler.target_carriers { lossless_source }
-import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, Outcome, Rejected, Unavailable, bind_outcome, node_locus, outcome_accepted, outcome_rejected }
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.node { Node, TypeNode, Conj, Atom, Symbol }
-import v2.std.text { String, string_all_chars_in, string_any_char_in }
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-data orch_emit_unsupported_step_anchor: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^orch_emit_unsupported_step } },
+data orch_emit_unsupported_step_anchor: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^orch_emit_unsupported_step } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 fn orch_emit_registry_emitted_root(
-  medium: OrchestrationEmitMedium,
-  construct_tag: Symbol
-) -> Outcome<Node> {
-  bind_outcome(
-    o: target_bundle_child(
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  construct_tag: v2.std.node.Symbol
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.target_bundle_child(
       target: medium.authority,
       edge_name: ^target_model_edge_orchestration_emit
     ),
     f: fn(registry) {
-      find_named_child(root: registry, name: construct_tag)
+      v2.std.node_query.find_named_child(root: registry, name: construct_tag)
     }
   )
 }
 
 fn orch_emit_prepare_row(
-  medium: OrchestrationEmitMedium,
-  construct_tag: Symbol,
-  target: TargetModel
-) -> Outcome<OrchEmitPreparedRow> {
-  bind_outcome(
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  construct_tag: v2.std.node.Symbol,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitPreparedRow> {
+  v2.std.diagnostic.bind_outcome(
     o: orch_emit_registry_emitted_root(medium: medium, construct_tag: construct_tag),
     f: fn(emitted_root) {
-      bind_outcome(
-        o: translate_emitted_tree(node: emitted_root, target: target),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.translate.translate_emitted_tree(node: emitted_root, target: target),
         f: fn(translated) {
-          bind_outcome(
-            o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.target_serialize.target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
             f: fn(rules) {
-              bind_outcome(
-                o: grammar_relation_row_for_emitted(rules: rules, emitted: translated),
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.target_serialize.grammar_relation_row_for_emitted(rules: rules, emitted: translated),
                 f: fn(selected_row) {
-                  bind_outcome(
-                    o: target_translation_rules_budget(target: target),
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.compiler.target_serialize.target_translation_rules_budget(target: target),
                     f: fn(rules_budget) {
-                      outcome_accepted(OrchEmitPreparedRow {
+                      v2.std.diagnostic.outcome_accepted(v2.std.orchestration_emit.OrchEmitPreparedRow {
                         translated: translated,
                         selected_row: selected_row,
                         rules_budget: rules_budget
@@ -82,38 +60,38 @@ fn orch_emit_prepare_row(
 }
 
 fn orch_emit_from_prepared(
-  prepared: OrchEmitPrepared,
-  medium: OrchestrationEmitMedium,
-  construct_tag: Symbol,
-  target: TargetModel
-) -> Outcome<OrchEmitCarried> {
-  match map_lookup(m: prepared.rows, key: construct_tag) {
-    Present { value: row } =>
-      bind_outcome(
-        o: target_serialize_source_from_selected_row(
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  construct_tag: v2.std.node.Symbol,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
+  match std.algebra.map_lookup(m: prepared.rows, key: construct_tag) {
+    std.optional.Present { value: row } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.target_serialize_source_from_selected_row(
           target: target,
           emitted: row.translated,
           row: row.selected_row,
           rules_budget: row.rules_budget
         ),
-        f: fn(m) { outcome_accepted(OrchEmitCarried { text: m.carried, prepared: prepared }) }
+        f: fn(m) { v2.std.diagnostic.outcome_accepted(v2.std.orchestration_emit.OrchEmitCarried { text: m.carried, prepared: prepared }) }
       )
-    Absent =>
-      bind_outcome(
+    std.optional.Absent =>
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_prepare_row(medium: medium, construct_tag: construct_tag, target: target),
         f: fn(row) {
-          bind_outcome(
-            o: target_serialize_source_from_selected_row(
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.target_serialize.target_serialize_source_from_selected_row(
               target: target,
               emitted: row.translated,
               row: row.selected_row,
               rules_budget: row.rules_budget
             ),
             f: fn(m) {
-              outcome_accepted(OrchEmitCarried {
+              v2.std.diagnostic.outcome_accepted(v2.std.orchestration_emit.OrchEmitCarried {
                 text: m.carried,
-                prepared: OrchEmitPrepared {
-                  rows: map_insert(m: prepared.rows, key: construct_tag, value: row)
+                prepared: v2.std.orchestration_emit.OrchEmitPrepared {
+                  rows: std.algebra.map_insert(m: prepared.rows, key: construct_tag, value: row)
                 }
               })
             }
@@ -123,20 +101,20 @@ fn orch_emit_from_prepared(
   }
 }
 
-data orch_emit_prepared_empty: OrchEmitPrepared = OrchEmitPrepared { rows: empty_map() }
+data orch_emit_prepared_empty: v2.std.orchestration_emit.OrchEmitPrepared = v2.std.orchestration_emit.OrchEmitPrepared { rows: std.algebra.empty_map() }
 
 fn orch_emit_carried_from_spelling(
-  o: Outcome<String>,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
-  bind_outcome(
+  o: v2.std.diagnostic.Outcome<String>,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
+  v2.std.diagnostic.bind_outcome(
     o: o,
-    f: fn(text) { outcome_accepted(OrchEmitCarried { text: text, prepared: prepared }) }
+    f: fn(text) { v2.std.diagnostic.outcome_accepted(v2.std.orchestration_emit.OrchEmitCarried { text: text, prepared: prepared }) }
   )
 }
 
-fn orch_emit_plan_spelling(medium: OrchestrationEmitMedium, plan: OrchRunEmitPlan) -> Outcome<String> {
-  bind_outcome(
+fn orch_emit_plan_spelling(medium: v2.std.orchestration_emit.OrchestrationEmitMedium, plan: v2.std.orchestration_emit.OrchRunEmitPlan) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: orch_emit_registry_emitted_root(medium: medium, construct_tag: plan.construct_tag),
     f: fn(root) {
       orch_emit_node_spelling(emitted_root: root, target: plan.target)
@@ -145,11 +123,11 @@ fn orch_emit_plan_spelling(medium: OrchestrationEmitMedium, plan: OrchRunEmitPla
 }
 
 fn orch_emit_registry_tag_spelling(
-  medium: OrchestrationEmitMedium,
-  construct_tag: Symbol,
-  target: TargetModel
-) -> Outcome<String> {
-  bind_outcome(
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  construct_tag: v2.std.node.Symbol,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: orch_emit_registry_emitted_root(medium: medium, construct_tag: construct_tag),
     f: fn(root) {
       orch_emit_node_spelling(emitted_root: root, target: target)
@@ -157,10 +135,10 @@ fn orch_emit_registry_tag_spelling(
   )
 }
 
-fn orch_emit_node_spelling(emitted_root: Node, target: TargetModel) -> Outcome<String> {
-  bind_outcome(
-    o: emit_emitted_tree(node: emitted_root, target: target),
-    f: fn(m) { outcome_accepted(m.carried) }
+fn orch_emit_node_spelling(emitted_root: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.emit.emit_emitted_tree(node: emitted_root, target: target),
+    f: fn(m) { v2.std.diagnostic.outcome_accepted(m.carried) }
   )
 }
 
@@ -170,56 +148,56 @@ fn orch_shell_unquoted_path_ok(path: String) -> Bool {
   if v2.std.text.string_is_empty(s: path) {
     false
   } else {
-    string_all_chars_in(s: path, alphabet: orch_shell_unquoted_path_alphabet)
+    v2.std.text.string_all_chars_in(s: path, alphabet: orch_shell_unquoted_path_alphabet)
   }
 }
 
-fn orch_emit_redir_suffix(r: RedirectSpec, medium: OrchestrationEmitMedium) -> Outcome<String> {
+fn orch_emit_redir_suffix(r: v2.std.orchestration.RedirectSpec, medium: v2.std.orchestration_emit.OrchestrationEmitMedium) -> v2.std.diagnostic.Outcome<String> {
   match r {
-    ToFile { path: p } =>
+    v2.std.orchestration.ToFile { path: p } =>
       if !orch_shell_unquoted_path_ok(path: p) {
-        outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_to_file_path_invalid))
+        v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_to_file_path_invalid))
       } else {
         orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
       }
     AppendBoth { path: p } =>
       if !orch_shell_unquoted_path_ok(path: p) {
-        outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_append_both_path_invalid))
+        v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_append_both_path_invalid))
       } else {
         orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
       }
-    DiscardAll => orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
-    DiscardErr => orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
-    DiscardOut => orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
-    StdoutAndStderr => orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
+    v2.std.orchestration.DiscardAll => orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
+    v2.std.orchestration.DiscardErr => orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
+    v2.std.orchestration.DiscardOut => orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
+    v2.std.orchestration.StdoutAndStderr => orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
   }
 }
 
 fn orch_emit_run_core(
-  r: Run,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
-  match list_head(xs: r.env) {
-    Absent =>
+  r: v2.std.orchestration.Run,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
+  match std.algebra.list_head(xs: r.env) {
+    std.optional.Absent =>
       orch_emit_from_prepared(
         prepared: prepared,
         medium: medium,
-        construct_tag: orch_construct_run_rawline,
+        construct_tag: v2.std.orchestration_emit.orch_construct_run_rawline,
         target: medium.realize_run_rawline(r.command)
       )
-    Present { value: _ } =>
+    std.optional.Present { value: _ } =>
       orch_emit_run_from_plan(plan: medium.run_env_plan(r), medium: medium, prepared: prepared)
   }
 }
 
-fn orch_emit_run_with_redir(stmt: String, redir: RedirectSpec, medium: OrchestrationEmitMedium) -> Outcome<String> {
-  bind_outcome(
+fn orch_emit_run_with_redir(stmt: String, redir: v2.std.orchestration.RedirectSpec, medium: v2.std.orchestration_emit.OrchestrationEmitMedium) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: orch_emit_redir_suffix(r: redir, medium: medium),
     f: fn(suffix) {
       orch_emit_plan_spelling(
         medium: medium,
-        plan: medium.stmt_plan(WithRedir { stmt: stmt, redir: suffix })
+        plan: medium.stmt_plan(v2.std.orchestration.WithRedir { stmt: stmt, redir: suffix })
       )
     }
   )
@@ -228,11 +206,11 @@ fn orch_emit_run_with_redir(stmt: String, redir: RedirectSpec, medium: Orchestra
 fn orch_emit_exit_status_bind(
   stmt: String,
   binder: String,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
-  if !posix_name_ok(name: binder) {
-    outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_exit_status_binder_invalid))
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
+  if !extdeps.posix.shell_command_language.posix_name_ok(name: binder) {
+    v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_exit_status_binder_invalid))
   } else {
     orch_emit_join2(left: stmt, right: concat(binder, "=$?"), medium: medium, prepared: prepared)
   }
@@ -240,57 +218,57 @@ fn orch_emit_exit_status_bind(
 
 fn orch_emit_apply_capture(
   stmt: String,
-  capture: CaptureSpec,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
+  capture: v2.std.orchestration.CaptureSpec,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
   match capture {
-    IgnoreFail =>
-      bind_outcome(
-        o: bash_stmt_or_ignore_fail_target_model(stmt: stmt),
+    v2.std.orchestration.IgnoreFail =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.extdeps.languages.bash_orch_if.bash_stmt_or_ignore_fail_target_model(stmt: stmt),
         f: fn(target) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: orch_emit_registry_tag_spelling(
               medium: medium,
-              construct_tag: orch_construct_stmt_or_ignore_fail,
+              construct_tag: v2.std.orchestration_emit.orch_construct_stmt_or_ignore_fail,
               target: target
             ),
-            f: fn(text) { outcome_accepted(OrchEmitCarried { text: text, prepared: prepared }) }
+            f: fn(text) { v2.std.diagnostic.outcome_accepted(v2.std.orchestration_emit.OrchEmitCarried { text: text, prepared: prepared }) }
           )
         }
       )
-    ExitStatus { binder: b } =>
+    v2.std.orchestration.ExitStatus { binder: b } =>
       orch_emit_exit_status_bind(stmt: stmt, binder: b, medium: medium, prepared: prepared)
-    TeeTo { log: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_run_capture_unsupported))
-    CmdSubst =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_run_capture_unsupported))
+    v2.std.orchestration.TeeTo { log: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_run_capture_unsupported))
+    v2.std.orchestration.CmdSubst =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_run_capture_unsupported))
   }
 }
 
 fn orch_emit_run_spelling(
-  r: Run,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
-  bind_outcome(
+  r: v2.std.orchestration.Run,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
+  v2.std.diagnostic.bind_outcome(
     o: orch_emit_run_core(r: r, medium: medium, prepared: prepared),
     f: fn(core) {
       match r.redirect {
-        Absent =>
+        std.optional.Absent =>
           match r.capture {
-            Absent => outcome_accepted(core)
-            Present { value: cap } =>
+            std.optional.Absent => v2.std.diagnostic.outcome_accepted(core)
+            std.optional.Present { value: cap } =>
               orch_emit_apply_capture(stmt: core.text, capture: cap, medium: medium, prepared: core.prepared)
           }
-        Present { value: redir } =>
-          bind_outcome(
+        std.optional.Present { value: redir } =>
+          v2.std.diagnostic.bind_outcome(
             o: orch_emit_run_with_redir(stmt: core.text, redir: redir, medium: medium),
             f: fn(with_redir) {
               match r.capture {
-                Absent =>
-                  outcome_accepted(OrchEmitCarried { text: with_redir, prepared: core.prepared })
-                Present { value: cap } =>
+                std.optional.Absent =>
+                  v2.std.diagnostic.outcome_accepted(v2.std.orchestration_emit.OrchEmitCarried { text: with_redir, prepared: core.prepared })
+                std.optional.Present { value: cap } =>
                   orch_emit_apply_capture(stmt: with_redir, capture: cap, medium: medium, prepared: core.prepared)
               }
             }
@@ -300,18 +278,18 @@ fn orch_emit_run_spelling(
   )
 }
 
-fn orch_emit_run(r: Run, medium: OrchestrationEmitMedium) -> Outcome<extdeps.communication.medium.Medium<String>> {
-  bind_outcome(
+fn orch_emit_run(r: v2.std.orchestration.Run, medium: v2.std.orchestration_emit.OrchestrationEmitMedium) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
     o: orch_emit_run_spelling(r: r, medium: medium, prepared: orch_emit_prepared_empty),
-    f: fn(c) { outcome_accepted(lossless_source(text: c.text)) }
+    f: fn(c) { v2.std.diagnostic.outcome_accepted(v2.compiler.target_carriers.lossless_source(text: c.text)) }
   )
 }
 
 fn orch_emit_run_from_plan(
-  plan: OrchRunEmitPlan,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
+  plan: v2.std.orchestration_emit.OrchRunEmitPlan,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
   orch_emit_from_prepared(
     prepared: prepared,
     medium: medium,
@@ -323,106 +301,106 @@ fn orch_emit_run_from_plan(
 fn orch_emit_join2(
   left: String,
   right: String,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
   orch_emit_from_prepared(
     prepared: prepared,
     medium: medium,
-    construct_tag: orch_construct_seq2,
+    construct_tag: v2.std.orchestration_emit.orch_construct_seq2,
     target: medium.realize_seq2(left, right)
   )
 }
 
 fn orch_emit_predicate(
-  p: Predicate,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
+  p: v2.std.orchestration.Predicate,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
   match p {
-    ExitZero { run: r } =>
+    v2.std.orchestration.ExitZero { run: r } =>
       orch_emit_run_spelling(r: r, medium: medium, prepared: prepared)
-    StrEq { lhs: lhs, rhs: rhs } =>
-      bind_outcome(
-        o: bash_test_str_eq_target_model(lhs: lhs, rhs: rhs),
+    v2.std.orchestration.StrEq { lhs: lhs, rhs: rhs } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.extdeps.languages.bash_orch_if.bash_test_str_eq_target_model(lhs: lhs, rhs: rhs),
         f: fn(target) {
           orch_emit_carried_from_spelling(
-            o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: orch_construct_test_str_eq, target: target),
+            o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: v2.std.orchestration_emit.orch_construct_test_str_eq, target: target),
             prepared: prepared
           )
         }
       )
-    StrEmpty { operand: operand } =>
-      bind_outcome(
-        o: bash_test_str_empty_target_model(operand: operand),
+    v2.std.orchestration.StrEmpty { operand: operand } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.extdeps.languages.bash_orch_if.bash_test_str_empty_target_model(operand: operand),
         f: fn(target) {
           orch_emit_carried_from_spelling(
-            o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: orch_construct_test_str_empty, target: target),
+            o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: v2.std.orchestration_emit.orch_construct_test_str_empty, target: target),
             prepared: prepared
           )
         }
       )
-    StrNonempty { operand: operand } =>
-      bind_outcome(
-        o: bash_test_str_nonempty_target_model(operand: operand),
+    v2.std.orchestration.StrNonempty { operand: operand } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.extdeps.languages.bash_orch_if.bash_test_str_nonempty_target_model(operand: operand),
         f: fn(target) {
           orch_emit_carried_from_spelling(
-            o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: orch_construct_test_str_nonempty, target: target),
+            o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: v2.std.orchestration_emit.orch_construct_test_str_nonempty, target: target),
             prepared: prepared
           )
         }
       )
-    IntNe { lhs: lhs, rhs: rhs } =>
+    v2.std.orchestration.IntNe { lhs: lhs, rhs: rhs } =>
       if !orch_shell_test_operand_ok(operand: lhs) || !orch_shell_test_operand_ok(operand: rhs) {
-        outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_int_ne_operand_invalid))
+        v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_int_ne_operand_invalid))
       } else {
-        bind_outcome(
-          o: bash_test_int_ne_target_model(lhs: lhs, rhs: rhs),
+        v2.std.diagnostic.bind_outcome(
+          o: v2.extdeps.languages.bash_orch_if.bash_test_int_ne_target_model(lhs: lhs, rhs: rhs),
           f: fn(target) {
             orch_emit_carried_from_spelling(
-              o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: orch_construct_test_int_ne, target: target),
+              o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: v2.std.orchestration_emit.orch_construct_test_int_ne, target: target),
               prepared: prepared
             )
           }
         )
       }
-    LogMatches { source: source, pattern: pattern } =>
-      bind_outcome(
-        o: bash_log_matches_grep_target_model(
+    v2.std.orchestration.LogMatches { source: source, pattern: pattern } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.extdeps.languages.bash_orch_if.bash_log_matches_grep_target_model(
           pattern: concat("'", concat(pattern, "'")),
           source: source
         ),
         f: fn(target) {
           orch_emit_carried_from_spelling(
-            o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: orch_construct_log_matches_grep, target: target),
+            o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: v2.std.orchestration_emit.orch_construct_log_matches_grep, target: target),
             prepared: prepared
           )
         }
       )
-    Not { inner: inner } =>
-      bind_outcome(
+    v2.std.orchestration.Not { inner: inner } =>
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_predicate(p: inner, medium: medium, prepared: prepared),
         f: fn(inner_carried) {
           orch_emit_carried_from_spelling(
             o: orch_emit_plan_spelling(
               medium: medium,
-              plan: medium.stmt_plan(Negation { inner: inner_carried.text })
+              plan: medium.stmt_plan(v2.std.orchestration.Negation { inner: inner_carried.text })
             ),
             prepared: inner_carried.prepared
           )
         }
       )
-    And { lhs: lhs, rhs: rhs } =>
-      bind_outcome(
+    v2.std.orchestration.And { lhs: lhs, rhs: rhs } =>
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_predicate(p: lhs, medium: medium, prepared: prepared),
         f: fn(left) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: orch_emit_predicate(p: rhs, medium: medium, prepared: left.prepared),
             f: fn(right) {
               orch_emit_carried_from_spelling(
                 o: orch_emit_plan_spelling(
                   medium: medium,
-                  plan: medium.stmt_plan(AndOr { left: left.text, op: "&&", right: right.text })
+                  plan: medium.stmt_plan(v2.std.orchestration.AndOr { left: left.text, op: "&&", right: right.text })
                 ),
                 prepared: right.prepared
               )
@@ -430,17 +408,17 @@ fn orch_emit_predicate(
           )
         }
       )
-    Or { lhs: lhs, rhs: rhs } =>
-      bind_outcome(
+    v2.std.orchestration.Or { lhs: lhs, rhs: rhs } =>
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_predicate(p: lhs, medium: medium, prepared: prepared),
         f: fn(left) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: orch_emit_predicate(p: rhs, medium: medium, prepared: left.prepared),
             f: fn(right) {
               orch_emit_carried_from_spelling(
                 o: orch_emit_plan_spelling(
                   medium: medium,
-                  plan: medium.stmt_plan(AndOr { left: left.text, op: "||", right: right.text })
+                  plan: medium.stmt_plan(v2.std.orchestration.AndOr { left: left.text, op: "||", right: right.text })
                 ),
                 prepared: right.prepared
               )
@@ -451,60 +429,60 @@ fn orch_emit_predicate(
   }
 }
 
-fn orch_emit_call_args(args: List<String>) -> String {
+fn orch_emit_call_args(args: std.types.List<String>) -> String {
   fold(args, init: "", f: fn(acc, a) {
     if acc == "" { a } else { concat(acc, concat(" ", a)) }
   })
 }
 
-fn orch_emit_cmdsubst_command_spelling(callee: String, args: List<String>) -> String {
+fn orch_emit_cmdsubst_command_spelling(callee: String, args: std.types.List<String>) -> String {
   concat(callee, concat(" ", orch_emit_call_args(args: args)))
 }
 
-fn orch_emit_cmdsubst_word_spelling(callee: String, args: List<String>) -> String {
+fn orch_emit_cmdsubst_word_spelling(callee: String, args: std.types.List<String>) -> String {
   concat(
     "$(",
     concat(
-      bash_cmdsubst_body_spelling(body: orch_emit_cmdsubst_command_spelling(callee: callee, args: args)),
+      v2.extdeps.languages.bash.bash_cmdsubst_body_spelling(body: orch_emit_cmdsubst_command_spelling(callee: callee, args: args)),
       ")"
     )
   )
 }
 
-fn orch_emit_expr_spelling(e: Expr, medium: OrchestrationEmitMedium) -> Outcome<String> {
+fn orch_emit_expr_spelling(e: v2.std.orchestration.Expr, medium: v2.std.orchestration_emit.OrchestrationEmitMedium) -> v2.std.diagnostic.Outcome<String> {
   match e {
-    ExprLit { spelling: s } => outcome_accepted(s)
-    ExprVarRef { name: n } => outcome_accepted(concat("$", n))
-    ExprCmdSubst { callee: c, args: args } =>
-      outcome_accepted(orch_emit_cmdsubst_word_spelling(callee: c, args: args))
+    v2.std.orchestration.ExprLit { spelling: s } => v2.std.diagnostic.outcome_accepted(s)
+    v2.std.orchestration.ExprVarRef { name: n } => v2.std.diagnostic.outcome_accepted(concat("$", n))
+    v2.std.orchestration.ExprCmdSubst { callee: c, args: args } =>
+      v2.std.diagnostic.outcome_accepted(orch_emit_cmdsubst_word_spelling(callee: c, args: args))
   }
 }
 
 fn orch_emit_let_step(
   name: String,
-  value: Expr,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
+  value: v2.std.orchestration.Expr,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
   match value {
-    ExprCmdSubst { callee: c, args: args } =>
+    v2.std.orchestration.ExprCmdSubst { callee: c, args: args } =>
       orch_emit_from_prepared(
         prepared: prepared,
         medium: medium,
-        construct_tag: orch_construct_cmdsubst_assign,
+        construct_tag: v2.std.orchestration_emit.orch_construct_cmdsubst_assign,
         target: medium.realize_cmdsubst_assign(
           name,
           orch_emit_cmdsubst_command_spelling(callee: c, args: args)
         )
       )
     _ =>
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_expr_spelling(e: value, medium: medium),
         f: fn(value_spelling) {
           orch_emit_from_prepared(
             prepared: prepared,
             medium: medium,
-            construct_tag: orch_construct_let_assign,
+            construct_tag: v2.std.orchestration_emit.orch_construct_let_assign,
             target: medium.realize_let_assign(name, value_spelling)
           )
         }
@@ -512,13 +490,13 @@ fn orch_emit_let_step(
   }
 }
 
-fn orch_pipeline_needs_block_body(then_: Pipeline, else_: Optional<Pipeline>) -> Bool {
-  if length(xs: then_.steps) > 1 {
+fn orch_pipeline_needs_block_body(then_: v2.std.orchestration.Pipeline, else_: std.optional.Optional<v2.std.orchestration.Pipeline>) -> Bool {
+  if std.algebra.length(xs: then_.steps) > 1 {
     true
   } else {
     match else_ {
-      Absent => false
-      Present { value: else_pipeline } => length(xs: else_pipeline.steps) > 1
+      std.optional.Absent => false
+      std.optional.Present { value: else_pipeline } => std.algebra.length(xs: else_pipeline.steps) > 1
     }
   }
 }
@@ -532,23 +510,23 @@ fn orch_if_arm_body_or_noop(carried: String) -> String {
 }
 
 fn orch_emit_if_step(
-  cond: Predicate,
-  then_: Pipeline,
-  else_: Optional<Pipeline>,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
+  cond: v2.std.orchestration.Predicate,
+  then_: v2.std.orchestration.Pipeline,
+  else_: std.optional.Optional<v2.std.orchestration.Pipeline>,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
   let block_body = orch_pipeline_needs_block_body(then_: then_, else_: else_)
-  bind_outcome(
+  v2.std.diagnostic.bind_outcome(
     o: orch_emit_predicate(p: cond, medium: medium, prepared: prepared),
     f: fn(cond_carried) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_pipeline_prepared(p: then_, medium: medium, prepared: cond_carried.prepared),
         f: fn(then_carried) {
           let then_body = orch_if_arm_body_or_noop(carried: then_carried.text)
           match else_ {
-            Absent =>
-              bind_outcome(
+            std.optional.Absent =>
+              v2.std.diagnostic.bind_outcome(
                 o: if block_body {
                   medium.realize_if_block(cond_carried.text, then_body)
                 } else {
@@ -558,17 +536,17 @@ fn orch_emit_if_step(
                   orch_emit_from_prepared(
                     prepared: then_carried.prepared,
                     medium: medium,
-                    construct_tag: if block_body { orch_construct_if_block } else { orch_construct_if },
+                    construct_tag: if block_body { v2.std.orchestration_emit.orch_construct_if_block } else { v2.std.orchestration_emit.orch_construct_if },
                     target: target
                   )
                 }
               )
-            Present { value: else_pipeline } =>
-              bind_outcome(
+            std.optional.Present { value: else_pipeline } =>
+              v2.std.diagnostic.bind_outcome(
                 o: orch_emit_pipeline_prepared(p: else_pipeline, medium: medium, prepared: then_carried.prepared),
                 f: fn(else_carried) {
                   let else_body = orch_if_arm_body_or_noop(carried: else_carried.text)
-                  bind_outcome(
+                  v2.std.diagnostic.bind_outcome(
                     o: if block_body {
                       medium.realize_if_else_block(
                         cond_carried.text,
@@ -586,7 +564,7 @@ fn orch_emit_if_step(
                       orch_emit_from_prepared(
                         prepared: else_carried.prepared,
                         medium: medium,
-                        construct_tag: if block_body { orch_construct_if_else_block } else { orch_construct_if_else },
+                        construct_tag: if block_body { v2.std.orchestration_emit.orch_construct_if_else_block } else { v2.std.orchestration_emit.orch_construct_if_else },
                         target: target
                       )
                     }
@@ -601,24 +579,24 @@ fn orch_emit_if_step(
 }
 
 fn orch_emit_while_step(
-  cond: Predicate,
-  body: Pipeline,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
-  bind_outcome(
+  cond: v2.std.orchestration.Predicate,
+  body: v2.std.orchestration.Pipeline,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
+  v2.std.diagnostic.bind_outcome(
     o: orch_emit_predicate(p: cond, medium: medium, prepared: prepared),
     f: fn(cond_carried) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_pipeline_prepared(p: body, medium: medium, prepared: cond_carried.prepared),
         f: fn(body_carried) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: medium.realize_while(cond_carried.text, body_carried.text),
             f: fn(target) {
               orch_emit_from_prepared(
                 prepared: body_carried.prepared,
                 medium: medium,
-                construct_tag: orch_construct_while,
+                construct_tag: v2.std.orchestration_emit.orch_construct_while,
                 target: target
               )
             }
@@ -637,7 +615,7 @@ fn orch_shell_test_operand_ok(operand: String) -> Bool {
   if v2.std.text.string_is_empty(s: operand) {
     false
   } else {
-    string_all_chars_in(s: operand, alphabet: orch_shell_test_operand_alphabet)
+    v2.std.text.string_all_chars_in(s: operand, alphabet: orch_shell_test_operand_alphabet)
   }
 }
 
@@ -645,56 +623,56 @@ fn orch_shell_exit_status_ok(status: String) -> Bool {
   orch_shell_test_operand_ok(operand: status)
 }
 
-fn orch_emit_exit_step(status: String, medium: OrchestrationEmitMedium) -> Outcome<extdeps.communication.medium.Medium<String>> {
+fn orch_emit_exit_step(status: String, medium: v2.std.orchestration_emit.OrchestrationEmitMedium) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   if !orch_shell_exit_status_ok(status: status) {
-    outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_exit_status_operand_invalid))
+    v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_exit_status_operand_invalid))
   } else {
-    bind_outcome(
-      o: orch_emit_plan_spelling(medium: medium, plan: medium.stmt_plan(StatusCode { code: status })),
-      f: fn(spelling) { outcome_accepted(lossless_source(text: spelling)) }
+    v2.std.diagnostic.bind_outcome(
+      o: orch_emit_plan_spelling(medium: medium, plan: medium.stmt_plan(v2.std.orchestration.StatusCode { code: status })),
+      f: fn(spelling) { v2.std.diagnostic.outcome_accepted(v2.compiler.target_carriers.lossless_source(text: spelling)) }
     )
   }
 }
 
-fn orch_emit_step(s: PipelineStep, medium: OrchestrationEmitMedium) -> Outcome<extdeps.communication.medium.Medium<String>> {
-  bind_outcome(
+fn orch_emit_step(s: v2.std.orchestration.PipelineStep, medium: v2.std.orchestration_emit.OrchestrationEmitMedium) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
     o: orch_emit_step_prepared(s: s, medium: medium, prepared: orch_emit_prepared_empty),
-    f: fn(c) { outcome_accepted(lossless_source(text: c.text)) }
+    f: fn(c) { v2.std.diagnostic.outcome_accepted(v2.compiler.target_carriers.lossless_source(text: c.text)) }
   )
 }
 
 fn orch_emit_step_prepared(
-  s: PipelineStep,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
+  s: v2.std.orchestration.PipelineStep,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
   match s {
-    Do { run: r } => orch_emit_run_spelling(r: r, medium: medium, prepared: prepared)
-    Comment { text: t } =>
-      if string_any_char_in(s: t, alphabet: orch_shell_line_break_alphabet) {
-        outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_comment_multiline_refused))
+    v2.std.orchestration.Do { run: r } => orch_emit_run_spelling(r: r, medium: medium, prepared: prepared)
+    v2.std.orchestration.Comment { text: t } =>
+      if v2.std.text.string_any_char_in(s: t, alphabet: orch_shell_line_break_alphabet) {
+        v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_comment_multiline_refused))
       } else {
         orch_emit_from_prepared(
           prepared: prepared,
           medium: medium,
-          construct_tag: orch_construct_run_rawline,
+          construct_tag: v2.std.orchestration_emit.orch_construct_run_rawline,
           target: medium.realize_run_rawline(concat("# ", t))
         )
       }
-    Exit { status: st } =>
-      bind_outcome(
+    v2.std.orchestration.Exit { status: st } =>
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_exit_step(status: st, medium: medium),
-        f: fn(m) { outcome_accepted(OrchEmitCarried { text: m.carried, prepared: prepared }) }
+        f: fn(m) { v2.std.diagnostic.outcome_accepted(v2.std.orchestration_emit.OrchEmitCarried { text: m.carried, prepared: prepared }) }
       )
-    If { cond: c, then_: t, else_: e } =>
+    v2.std.orchestration.If { cond: c, then_: t, else_: e } =>
       orch_emit_if_step(cond: c, then_: t, else_: e, medium: medium, prepared: prepared)
     For { binder: _, over: _, body: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_step_for_unsupported))
-    While { cond: c, body: b } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_step_for_unsupported))
+    v2.std.orchestration.While { cond: c, body: b } =>
       orch_emit_while_step(cond: c, body: b, medium: medium, prepared: prepared)
     Retry { body: b, escalations: e, on_exhausted: x } =>
       orch_emit_retry(body: b, escalations: e, on_exhausted: x, medium: medium, prepared: prepared)
-    Let { name: n, value: v } =>
+    v2.std.orchestration.Let { name: n, value: v } =>
       orch_emit_let_step(name: n, value: v, medium: medium, prepared: prepared)
   }
 }
@@ -706,48 +684,48 @@ data orch_retry_nested_log_var: String = "RETRY_LOG"
 fn orch_emit_retry_require_log_source(
   source: String,
   expected: String
-) -> Outcome<String> {
+) -> v2.std.diagnostic.Outcome<String> {
   match source == expected {
-    true => outcome_accepted(source)
+    true => v2.std.diagnostic.outcome_accepted(source)
     false =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_log_source_mismatch))
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_log_source_mismatch))
   }
 }
 
-fn orch_retry_step_run(s: PipelineStep) -> Outcome<Run> {
+fn orch_retry_step_run(s: v2.std.orchestration.PipelineStep) -> v2.std.diagnostic.Outcome<v2.std.orchestration.Run> {
   match s {
-    Do { run: r } => outcome_accepted(r)
-    Comment { text: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
-    Exit { status: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
-    If { cond: _, then_: _, else_: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
+    v2.std.orchestration.Do { run: r } => v2.std.diagnostic.outcome_accepted(r)
+    v2.std.orchestration.Comment { text: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
+    v2.std.orchestration.Exit { status: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
+    v2.std.orchestration.If { cond: _, then_: _, else_: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
     For { binder: _, over: _, body: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
-    While { cond: _, body: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
+    v2.std.orchestration.While { cond: _, body: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
     Retry { body: _, escalations: _, on_exhausted: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
-    Let { name: _, value: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
+    v2.std.orchestration.Let { name: _, value: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
   }
 }
 
-fn orch_retry_body_command(body: Pipeline) -> Outcome<Run> {
-  match list_head(xs: body.steps) {
-    Absent =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
-    Present { value: s } =>
-      match list_tail(xs: body.steps) {
-        Present { value: rest } =>
-          match is_empty(rest) {
+fn orch_retry_body_command(body: v2.std.orchestration.Pipeline) -> v2.std.diagnostic.Outcome<v2.std.orchestration.Run> {
+  match std.algebra.list_head(xs: body.steps) {
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
+    std.optional.Present { value: s } =>
+      match std.algebra.list_tail(xs: body.steps) {
+        std.optional.Present { value: rest } =>
+          match std.algebra.is_empty(rest) {
             false =>
-              outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_multi_step))
+              v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_multi_step))
             true =>
               orch_retry_step_run(s: s)
           }
-        Absent =>
+        std.optional.Absent =>
           orch_retry_step_run(s: s)
       }
   }
@@ -755,22 +733,22 @@ fn orch_retry_body_command(body: Pipeline) -> Outcome<Run> {
 
 fn orch_emit_retry_run(
   command: String,
-  env: FreeMonoid<EnvBinding>,
-  redirect: Optional<RedirectSpec>,
-  capture: Optional<CaptureSpec>,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
+  env: std.algebra.FreeMonoid<std.env_binding.EnvBinding>,
+  redirect: std.optional.Optional<v2.std.orchestration.RedirectSpec>,
+  capture: std.optional.Optional<v2.std.orchestration.CaptureSpec>,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
   match redirect {
-    Present { value: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_redirect_present))
-    Absent =>
+    std.optional.Present { value: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_redirect_present))
+    std.optional.Absent =>
       match capture {
-        Present { value: _ } =>
-          outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_capture_present))
-        Absent =>
+        std.optional.Present { value: _ } =>
+          v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_capture_present))
+        std.optional.Absent =>
           orch_emit_run_spelling(
-            r: Run { command: command, env: env, redirect: Absent, capture: Absent },
+            r: v2.std.orchestration.Run { command: command, env: env, redirect: std.optional.Absent, capture: std.optional.Absent },
             medium: medium,
             prepared: prepared
           )
@@ -780,19 +758,19 @@ fn orch_emit_retry_run(
 
 fn orch_emit_retry_2level(
   command: String,
-  redirect: Optional<RedirectSpec>,
-  capture: Optional<CaptureSpec>,
+  redirect: std.optional.Optional<v2.std.orchestration.RedirectSpec>,
+  capture: std.optional.Optional<v2.std.orchestration.CaptureSpec>,
   pattern1: String,
   pattern2: String,
   warn1: String,
   warn2: String,
-  env1: FreeMonoid<EnvBinding>,
-  env2: FreeMonoid<EnvBinding>,
+  env1: std.algebra.FreeMonoid<std.env_binding.EnvBinding>,
+  env2: std.algebra.FreeMonoid<std.env_binding.EnvBinding>,
   exhausted: String,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
-  bind_outcome(
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
+  v2.std.diagnostic.bind_outcome(
     o: orch_emit_retry_run(
       command: command,
       env: Empty,
@@ -802,7 +780,7 @@ fn orch_emit_retry_2level(
       prepared: prepared
     ),
     f: fn(c1) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_retry_run(
           command: command,
           env: env1,
@@ -812,7 +790,7 @@ fn orch_emit_retry_2level(
           prepared: c1.prepared
         ),
         f: fn(c2) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: orch_emit_retry_run(
               command: command,
               env: env2,
@@ -825,7 +803,7 @@ fn orch_emit_retry_2level(
               orch_emit_from_prepared(
                 prepared: c3.prepared,
                 medium: medium,
-                construct_tag: orch_construct_retry,
+                construct_tag: v2.std.orchestration_emit.orch_construct_retry,
                 target: medium.realize_retry(
                   c1.text,
                   c2.text,
@@ -847,19 +825,19 @@ fn orch_emit_retry_2level(
 
 fn orch_emit_retry_1level(
   command: String,
-  redirect: Optional<RedirectSpec>,
-  capture: Optional<CaptureSpec>,
-  level: EscalationLevel,
+  redirect: std.optional.Optional<v2.std.orchestration.RedirectSpec>,
+  capture: std.optional.Optional<v2.std.orchestration.CaptureSpec>,
+  level: v2.std.orchestration.EscalationLevel,
   exhausted: String,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
   match level.detect {
-    LogMatches { source: src, pattern: grep_pat } =>
-      bind_outcome(
+    v2.std.orchestration.LogMatches { source: src, pattern: grep_pat } =>
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_retry_require_log_source(source: src, expected: orch_retry_outer_log_var),
         f: fn(_) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: orch_emit_retry_run(
               command: command,
               env: Empty,
@@ -869,7 +847,7 @@ fn orch_emit_retry_1level(
               prepared: prepared
             ),
             f: fn(c1) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: orch_emit_retry_run(
                   command: command,
                   env: level.env,
@@ -882,7 +860,7 @@ fn orch_emit_retry_1level(
                   orch_emit_from_prepared(
                     prepared: c2.prepared,
                     medium: medium,
-                    construct_tag: orch_construct_retry_1level,
+                    construct_tag: v2.std.orchestration_emit.orch_construct_retry_1level,
                     target: medium.realize_retry_1level(
                       c1.text,
                       c2.text,
@@ -897,56 +875,56 @@ fn orch_emit_retry_1level(
           )
         }
       )
-    ExitZero { run: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    StrEq { lhs: _, rhs: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    StrEmpty { operand: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    StrNonempty { operand: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    IntNe { lhs: _, rhs: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    Not { inner: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    And { lhs: _, rhs: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    Or { lhs: _, rhs: _ } =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.ExitZero { run: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.StrEq { lhs: _, rhs: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.StrEmpty { operand: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.StrNonempty { operand: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.IntNe { lhs: _, rhs: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.Not { inner: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.And { lhs: _, rhs: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.Or { lhs: _, rhs: _ } =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
   }
 }
 
 fn orch_emit_retry_multilevel(
   command: String,
-  redirect: Optional<RedirectSpec>,
-  capture: Optional<CaptureSpec>,
-  level1: EscalationLevel,
-  rest: List<EscalationLevel>,
+  redirect: std.optional.Optional<v2.std.orchestration.RedirectSpec>,
+  capture: std.optional.Optional<v2.std.orchestration.CaptureSpec>,
+  level1: v2.std.orchestration.EscalationLevel,
+  rest: std.types.List<v2.std.orchestration.EscalationLevel>,
   exhausted: String,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
-  outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_multilevel_unsupported))
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
+  v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_multilevel_unsupported))
 }
 
 fn orch_emit_retry_levels(
   command: String,
-  redirect: Optional<RedirectSpec>,
-  capture: Optional<CaptureSpec>,
-  level1: EscalationLevel,
-  level2: EscalationLevel,
+  redirect: std.optional.Optional<v2.std.orchestration.RedirectSpec>,
+  capture: std.optional.Optional<v2.std.orchestration.CaptureSpec>,
+  level1: v2.std.orchestration.EscalationLevel,
+  level2: v2.std.orchestration.EscalationLevel,
   exhausted: String,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
   match level1.detect {
-    LogMatches { source: src1, pattern: p1 } =>
-      bind_outcome(
+    v2.std.orchestration.LogMatches { source: src1, pattern: p1 } =>
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_retry_require_log_source(source: src1, expected: orch_retry_outer_log_var),
         f: fn(_) {
           match level2.detect {
-            LogMatches { source: src2, pattern: p2 } =>
-              bind_outcome(
+            v2.std.orchestration.LogMatches { source: src2, pattern: p2 } =>
+              v2.std.diagnostic.bind_outcome(
                 o: orch_emit_retry_require_log_source(source: src2, expected: orch_retry_nested_log_var),
                 f: fn(_) {
                   orch_emit_retry_2level(
@@ -965,51 +943,51 @@ fn orch_emit_retry_levels(
                   )
                 }
               )
-            ExitZero { run: _ } =>
-              outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
-            StrEq { lhs: _, rhs: _ } =>
-              outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
-            StrEmpty { operand: _ } =>
-              outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
-            StrNonempty { operand: _ } =>
-              outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
-            IntNe { lhs: _, rhs: _ } =>
-              outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
-            Not { inner: _ } =>
-              outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
-            And { lhs: _, rhs: _ } =>
-              outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
-            Or { lhs: _, rhs: _ } =>
-              outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
+            v2.std.orchestration.ExitZero { run: _ } =>
+              v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
+            v2.std.orchestration.StrEq { lhs: _, rhs: _ } =>
+              v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
+            v2.std.orchestration.StrEmpty { operand: _ } =>
+              v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
+            v2.std.orchestration.StrNonempty { operand: _ } =>
+              v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
+            v2.std.orchestration.IntNe { lhs: _, rhs: _ } =>
+              v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
+            v2.std.orchestration.Not { inner: _ } =>
+              v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
+            v2.std.orchestration.And { lhs: _, rhs: _ } =>
+              v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
+            v2.std.orchestration.Or { lhs: _, rhs: _ } =>
+              v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level2_not_logmatches))
           }
         }
       )
-    ExitZero { run: _ } => outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    StrEq { lhs: _, rhs: _ } => outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    StrEmpty { operand: _ } => outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    StrNonempty { operand: _ } => outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    IntNe { lhs: _, rhs: _ } => outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    Not { inner: _ } => outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    And { lhs: _, rhs: _ } => outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
-    Or { lhs: _, rhs: _ } => outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.ExitZero { run: _ } => v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.StrEq { lhs: _, rhs: _ } => v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.StrEmpty { operand: _ } => v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.StrNonempty { operand: _ } => v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.IntNe { lhs: _, rhs: _ } => v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.Not { inner: _ } => v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.And { lhs: _, rhs: _ } => v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
+    v2.std.orchestration.Or { lhs: _, rhs: _ } => v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
   }
 }
 
 fn orch_emit_retry_dispatch(
   command: String,
-  redirect: Optional<RedirectSpec>,
-  capture: Optional<CaptureSpec>,
-  escalations: FreeMonoid<EscalationLevel>,
+  redirect: std.optional.Optional<v2.std.orchestration.RedirectSpec>,
+  capture: std.optional.Optional<v2.std.orchestration.CaptureSpec>,
+  escalations: std.algebra.FreeMonoid<v2.std.orchestration.EscalationLevel>,
   exhausted: String,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
-  match list_head(xs: escalations) {
-    Absent =>
-      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_no_escalations))
-    Present { value: l1 } =>
-      match list_tail(xs: escalations) {
-        Absent =>
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
+  match std.algebra.list_head(xs: escalations) {
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_no_escalations))
+    std.optional.Present { value: l1 } =>
+      match std.algebra.list_tail(xs: escalations) {
+        std.optional.Absent =>
           orch_emit_retry_1level(
             command: command,
             redirect: redirect,
@@ -1019,8 +997,8 @@ fn orch_emit_retry_dispatch(
             medium: medium,
             prepared: prepared
           )
-        Present { value: rest } =>
-          match is_empty(rest) {
+        std.optional.Present { value: rest } =>
+          match std.algebra.is_empty(rest) {
             true =>
               orch_emit_retry_1level(
                 command: command,
@@ -1032,11 +1010,11 @@ fn orch_emit_retry_dispatch(
                 prepared: prepared
               )
             false =>
-              match list_head(xs: rest) {
-                Present { value: l2 } =>
-                  match list_tail(xs: rest) {
-                    Present { value: more } =>
-                      match is_empty(more) {
+              match std.algebra.list_head(xs: rest) {
+                std.optional.Present { value: l2 } =>
+                  match std.algebra.list_tail(xs: rest) {
+                    std.optional.Present { value: more } =>
+                      match std.algebra.is_empty(more) {
                         true =>
                           orch_emit_retry_levels(
                             command: command,
@@ -1060,11 +1038,11 @@ fn orch_emit_retry_dispatch(
                             prepared: prepared
                           )
                       }
-                    Absent =>
-                      outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_no_escalations))
+                    std.optional.Absent =>
+                      v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_no_escalations))
                   }
-                Absent =>
-                  outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_no_escalations))
+                std.optional.Absent =>
+                  v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_no_escalations))
               }
           }
       }
@@ -1072,19 +1050,19 @@ fn orch_emit_retry_dispatch(
 }
 
 fn orch_emit_retry(
-  body: Pipeline,
-  escalations: FreeMonoid<EscalationLevel>,
-  on_exhausted: Pipeline,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
+  body: v2.std.orchestration.Pipeline,
+  escalations: std.algebra.FreeMonoid<v2.std.orchestration.EscalationLevel>,
+  on_exhausted: v2.std.orchestration.Pipeline,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
   match orch_retry_body_command(body: body) {
-    Accepted { value: body_run, diagnostics: _ } =>
-      match is_empty(body_run.env) {
+    v2.std.diagnostic.Accepted { value: body_run, diagnostics: _ } =>
+      match std.algebra.is_empty(body_run.env) {
         false =>
-          outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_env_present))
+          v2.std.diagnostic.outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_env_present))
         true =>
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: orch_emit_pipeline_prepared(p: on_exhausted, medium: medium, prepared: prepared),
             f: fn(exhausted) {
               orch_emit_retry_dispatch(
@@ -1099,31 +1077,31 @@ fn orch_emit_retry(
             }
           )
       }
-    Rejected { diagnostics: d } =>
-      Rejected { diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
-fn orch_emit_unsupported_step_diagnostics(reason: Symbol) -> Diagnostic {
-  Diagnostic {
+fn orch_emit_unsupported_step_diagnostics(reason: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: node_locus(node: orch_emit_unsupported_step_anchor),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: orch_emit_unsupported_step_anchor),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn orch_emit_steps_from_prepared(
-  head: OrchEmitCarried,
-  rest: List<PipelineStep>,
-  medium: OrchestrationEmitMedium
-) -> Outcome<OrchEmitCarried> {
-  match list_head(xs: rest) {
-    Absent => outcome_accepted(head)
-    Present { value: next } =>
-      bind_outcome(
+  head: v2.std.orchestration_emit.OrchEmitCarried,
+  rest: std.types.List<v2.std.orchestration.PipelineStep>,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
+  match std.algebra.list_head(xs: rest) {
+    std.optional.Absent => v2.std.diagnostic.outcome_accepted(head)
+    std.optional.Present { value: next } =>
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_step_prepared(s: next, medium: medium, prepared: head.prepared),
         f: fn(next_carried) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: orch_emit_join2(
               left: head.text,
               right: next_carried.text,
@@ -1131,10 +1109,10 @@ fn orch_emit_steps_from_prepared(
               prepared: next_carried.prepared
             ),
             f: fn(joined) {
-              match list_tail(xs: rest) {
-                Present { value: t } =>
+              match std.algebra.list_tail(xs: rest) {
+                std.optional.Present { value: t } =>
                   orch_emit_steps_from_prepared(head: joined, rest: t, medium: medium)
-                Absent => outcome_accepted(joined)
+                std.optional.Absent => v2.std.diagnostic.outcome_accepted(joined)
               }
             }
           )
@@ -1144,24 +1122,24 @@ fn orch_emit_steps_from_prepared(
 }
 
 fn orch_emit_pipeline_prepared(
-  p: Pipeline,
-  medium: OrchestrationEmitMedium,
-  prepared: OrchEmitPrepared
-) -> Outcome<OrchEmitCarried> {
-  match list_head(xs: p.steps) {
-    Absent => outcome_accepted(OrchEmitCarried { text: "", prepared: prepared })
-    Present { value: first } =>
-      bind_outcome(
+  p: v2.std.orchestration.Pipeline,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
+  prepared: v2.std.orchestration_emit.OrchEmitPrepared
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration_emit.OrchEmitCarried> {
+  match std.algebra.list_head(xs: p.steps) {
+    std.optional.Absent => v2.std.diagnostic.outcome_accepted(v2.std.orchestration_emit.OrchEmitCarried { text: "", prepared: prepared })
+    std.optional.Present { value: first } =>
+      v2.std.diagnostic.bind_outcome(
         o: orch_emit_step_prepared(s: first, medium: medium, prepared: prepared),
         f: fn(first_carried) {
-          match list_tail(xs: p.steps) {
-            Present { value: t } =>
+          match std.algebra.list_tail(xs: p.steps) {
+            std.optional.Present { value: t } =>
               orch_emit_steps_from_prepared(
                 head: first_carried,
                 rest: t,
                 medium: medium
               )
-            Absent => outcome_accepted(first_carried)
+            std.optional.Absent => v2.std.diagnostic.outcome_accepted(first_carried)
           }
         }
       )
@@ -1169,22 +1147,22 @@ fn orch_emit_pipeline_prepared(
 }
 
 fn orch_emit_pipeline(
-  p: Pipeline,
-  medium: OrchestrationEmitMedium
-) -> Outcome<extdeps.communication.medium.Medium<String>> {
-  bind_outcome(
+  p: v2.std.orchestration.Pipeline,
+  medium: v2.std.orchestration_emit.OrchestrationEmitMedium
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
     o: orch_emit_pipeline_prepared(p: p, medium: medium, prepared: orch_emit_prepared_empty),
-    f: fn(c) { outcome_accepted(lossless_source(text: c.text)) }
+    f: fn(c) { v2.std.diagnostic.outcome_accepted(v2.compiler.target_carriers.lossless_source(text: c.text)) }
   )
 }
 
 data nfr_reason_orch_emit: String = "one-special-variant dispatch (ExprCmdSubst to cmdsubst_assign; every other Expr through the uniform spelling path) — enumerating all Expr variants would clone the general arm; landed with the shell-to-dag P2b/P4 slices (#6573), surfaced on the 2026-07-14 nightly cold sweep (masking receipt 9)"
 
-data nfr_dissolve_orch_emit: DissolutionCondition = unbound_dissolution(description: "emit becomes the backward grammar-row fold (gunbc.design_argument::closed_grounded_substrate) and the special case dissolves with the orchestration-emit fold migration")
+data nfr_dissolve_orch_emit: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "emit becomes the backward grammar-row fold (gunbc.design_argument::closed_grounded_substrate) and the special case dissolves with the orchestration-emit fold migration")
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow {
-      subject: PathSubject { path: "orch_emit_let_step" },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow {
+      subject: std.roster_frontier.PathSubject { path: "orch_emit_let_step" },
       reason: nfr_reason_orch_emit,
       dissolution: nfr_dissolve_orch_emit,
     },

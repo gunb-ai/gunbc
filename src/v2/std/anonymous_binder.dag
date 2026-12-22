@@ -1,19 +1,13 @@
 module v2.std.anonymous_binder
 
-import std.types { List }
-import std.algebra { Cons, Empty, list_reverse }
-import v2.std.integer { Int }
-import std.integer { int_to_decimal_string }
-import v2.std.node { Edge, Authored, Positional, Symbol, symbol_intern_lexeme, symbol_lexeme, StructuralLabel }
-import v2.std.node_query { binder_relabelled, pattern_wildcard_name }
 
 fn anonymous_param_label_prefix() -> String {
   "<anonymous-parameter-"
 }
 
-fn anonymous_param_label(slot: Int) -> Symbol {
-  symbol_intern_lexeme(
-    lexeme: anonymous_param_label_prefix() + int_to_decimal_string(value: slot) + ">"
+fn anonymous_param_label(slot: Int) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(
+    lexeme: anonymous_param_label_prefix() + std.integer.int_to_decimal_string(value: slot) + ">"
   )
 }
 
@@ -21,11 +15,11 @@ fn fresh_type_variable_prefix() -> String {
   "<type-variable@"
 }
 
-fn fresh_type_variable(path: List<Int>, label: Symbol) -> Symbol {
+fn fresh_type_variable(path: std.types.List<Int>, label: v2.std.node.Symbol) -> v2.std.node.Symbol {
   let p = fold(path, init: "", f: fn(acc, i) {
-    if acc == "" { int_to_decimal_string(value: i) } else { acc + "." + int_to_decimal_string(value: i) }
+    if acc == "" { std.integer.int_to_decimal_string(value: i) } else { acc + "." + std.integer.int_to_decimal_string(value: i) }
   })
-  symbol_intern_lexeme(lexeme: fresh_type_variable_prefix() + p + ":" + symbol_lexeme(sym: label) + ">")
+  v2.std.node.symbol_intern_lexeme(lexeme: fresh_type_variable_prefix() + p + ":" + v2.std.node.symbol_lexeme(sym: label) + ">")
 }
 
 type TypeVariableOrigin =
@@ -37,12 +31,12 @@ fn constructor_use_variable_prefix() -> String {
   "<constructor-use@"
 }
 
-fn fresh_constructor_use_variable(use_id: Int, label: Symbol) -> Symbol {
-  symbol_intern_lexeme(lexeme: constructor_use_variable_prefix() + int_to_decimal_string(value: use_id) + ":" + symbol_lexeme(sym: label) + ">")
+fn fresh_constructor_use_variable(use_id: Int, label: v2.std.node.Symbol) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: constructor_use_variable_prefix() + std.integer.int_to_decimal_string(value: use_id) + ":" + v2.std.node.symbol_lexeme(sym: label) + ">")
 }
 
-fn type_variable_origin(sym: Symbol) -> TypeVariableOrigin {
-  let lexeme = symbol_lexeme(sym: sym)
+fn type_variable_origin(sym: v2.std.node.Symbol) -> TypeVariableOrigin {
+  let lexeme = v2.std.node.symbol_lexeme(sym: sym)
   if std.host_text.starts_with(text: lexeme, prefix: constructor_use_variable_prefix()) {
     TypeVariableOfConstructorUse
   } else if std.host_text.starts_with(text: lexeme, prefix: fresh_type_variable_prefix()) {
@@ -56,57 +50,57 @@ fn fold_carrier_prefix() -> String {
   "<fold-carrier@"
 }
 
-fn fresh_fold_carrier(step_digest: String) -> Symbol {
-  symbol_intern_lexeme(lexeme: fold_carrier_prefix() + step_digest + ">")
+fn fresh_fold_carrier(step_digest: String) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: fold_carrier_prefix() + step_digest + ">")
 }
 
 fn fold_accumulator_prefix() -> String {
   "<fold-accumulator@"
 }
 
-fn fresh_fold_accumulator(callback_digest: String) -> Symbol {
-  symbol_intern_lexeme(lexeme: fold_accumulator_prefix() + callback_digest + ">")
+fn fresh_fold_accumulator(callback_digest: String) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: fold_accumulator_prefix() + callback_digest + ">")
 }
 
-fn is_fold_carrier_binder(sym: Symbol) -> Bool {
-  std.host_text.starts_with(text: symbol_lexeme(sym: sym), prefix: fold_carrier_prefix())
+fn is_fold_carrier_binder(sym: v2.std.node.Symbol) -> Bool {
+  std.host_text.starts_with(text: v2.std.node.symbol_lexeme(sym: sym), prefix: fold_carrier_prefix())
 }
 
-fn fresh_return_type_variable(path: List<Int>) -> Symbol {
-  fresh_type_variable(path: path, label: symbol_intern_lexeme(lexeme: "<return>"))
+fn fresh_return_type_variable(path: std.types.List<Int>) -> v2.std.node.Symbol {
+  fresh_type_variable(path: path, label: v2.std.node.symbol_intern_lexeme(lexeme: "<return>"))
 }
 
-fn is_anonymous_param_label(sym: Symbol) -> Bool {
-  std.host_text.starts_with(text: symbol_lexeme(sym: sym), prefix: anonymous_param_label_prefix())
+fn is_anonymous_param_label(sym: v2.std.node.Symbol) -> Bool {
+  std.host_text.starts_with(text: v2.std.node.symbol_lexeme(sym: sym), prefix: anonymous_param_label_prefix())
 }
 
 type AnonymousBinderMint {
   slot: Int
-  edges: List<Edge>
-  order: List<Symbol>
+  edges: std.types.List<v2.std.node.Edge>
+  order: std.types.List<v2.std.node.Symbol>
 }
 
 type DeclaredParameterList {
-  edges: List<Edge>
-  order: List<Symbol>
+  edges: std.types.List<v2.std.node.Edge>
+  order: std.types.List<v2.std.node.Symbol>
 }
 
-fn anonymous_binder_mint_parameter_list(edges: List<Edge>) -> DeclaredParameterList {
-  let minted = fold(edges, init: AnonymousBinderMint { slot: 0, edges: Empty, order: Empty }, f: fn(acc, e) {
+fn anonymous_binder_mint_parameter_list(edges: std.types.List<v2.std.node.Edge>) -> DeclaredParameterList {
+  let minted = fold(edges, init: AnonymousBinderMint { slot: 0, edges: std.algebra.Empty, order: std.algebra.Empty }, f: fn(acc, e) {
     let slot = acc.slot + 1
     match e.label {
-      Authored { name: sym } =>
-        let label = if sym == pattern_wildcard_name() { anonymous_param_label(slot: slot) } else { sym }
+      v2.std.node.Authored { name: sym } =>
+        let label = if sym == v2.std.node_query.pattern_wildcard_name() { anonymous_param_label(slot: slot) } else { sym }
         AnonymousBinderMint {
           slot: slot,
-          edges: Cons { head: binder_relabelled(binder: e, name: label), tail: acc.edges },
-          order: Cons { head: label, tail: acc.order }
+          edges: std.algebra.Cons { head: v2.std.node_query.binder_relabelled(binder: e, name: label), tail: acc.edges },
+          order: std.algebra.Cons { head: label, tail: acc.order }
         }
-      StructuralLabel { label: _ } =>
-        AnonymousBinderMint { slot: slot, edges: Cons { head: e, tail: acc.edges }, order: acc.order }
-      Positional =>
-        AnonymousBinderMint { slot: slot, edges: Cons { head: e, tail: acc.edges }, order: acc.order }
+      v2.std.node.StructuralLabel { label: _ } =>
+        AnonymousBinderMint { slot: slot, edges: std.algebra.Cons { head: e, tail: acc.edges }, order: acc.order }
+      v2.std.node.Positional =>
+        AnonymousBinderMint { slot: slot, edges: std.algebra.Cons { head: e, tail: acc.edges }, order: acc.order }
     }
   })
-  DeclaredParameterList { edges: list_reverse(xs: minted.edges), order: list_reverse(xs: minted.order) }
+  DeclaredParameterList { edges: std.algebra.list_reverse(xs: minted.edges), order: std.algebra.list_reverse(xs: minted.order) }
 }

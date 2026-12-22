@@ -1,37 +1,21 @@
 module gunbc.deployed_tree_remote
 
-import std.types { String, NonEmptyStr, FilePath, Int, Bool }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.git {
-  GitRemoteName,
-  GitRemoteUrlAt,
-  GitRemoteUrlMember,
-  GitRemoteUrlObservation,
-  GitRemoteUrlObserved,
-  GitRemoteUrlAbsent,
-  GitRemoteUrlRepositoryUnusable,
-  GitRemoteUrlReadRefused,
-  git_remote_url_observation_of,
-  git_remote_url_config_key,
-}
-import extdeps.github.github { github_https_clone_url }
-import gunbc.repository { gunbc_repository }
 
-data deployed_tree_remote_name: GitRemoteName = "origin" as GitRemoteName
+data deployed_tree_remote_name: extdeps.git.GitRemoteName = "origin" as extdeps.git.GitRemoteName
 
-fn deployed_tree_remote_desired(repository_path: FilePath) -> GitRemoteUrlMember {
-  GitRemoteUrlMember {
-    at: GitRemoteUrlAt { repository_path: repository_path, name: deployed_tree_remote_name },
-    url: github_https_clone_url(repo: gunbc_repository),
+fn deployed_tree_remote_desired(repository_path: std.types.FilePath) -> extdeps.git.GitRemoteUrlMember {
+  extdeps.git.GitRemoteUrlMember {
+    at: extdeps.git.GitRemoteUrlAt { repository_path: repository_path, name: deployed_tree_remote_name },
+    url: extdeps.github.github.github_https_clone_url(repo: gunbc.repository.gunbc_repository),
   }
 }
 
-fn observe_deployed_tree_remote(at: GitRemoteUrlAt) -> GitRemoteUrlObservation {
-  let result = git.Core.RemoteUrlIn(
+fn observe_deployed_tree_remote(at: extdeps.git.GitRemoteUrlAt) -> extdeps.git.GitRemoteUrlObservation {
+  let result = extdeps.git.git.Core.RemoteUrlIn(
     repository_path: at.repository_path as String,
     remote: at.name as String,
   )
-  git_remote_url_observation_of(
+  extdeps.git.git_remote_url_observation_of(
     at: at,
     exit_code: result.exit_code,
     stderr: result.stderr,
@@ -40,20 +24,20 @@ fn observe_deployed_tree_remote(at: GitRemoteUrlAt) -> GitRemoteUrlObservation {
 }
 
 type DeployedTreeRemoteOutcome
-  = RemoteAlreadyConverged { member: GitRemoteUrlMember }
-  | RemoteConverged { member: GitRemoteUrlMember, previous: GitRemoteUrlObservation }
-  | RemoteSetRefused { at: GitRemoteUrlAt, stderr: String }
-  | RemoteReadBackAbsent { at: GitRemoteUrlAt }
-  | RemoteReadBackMismatched { at: GitRemoteUrlAt, expected: NonEmptyStr, observed: NonEmptyStr }
-  | RemoteReadBackRefused { at: GitRemoteUrlAt, exit_code: Int, stderr: String }
-  | RemoteRepositoryUnusable { at: GitRemoteUrlAt, exit_code: Int, stderr: String }
+  = RemoteAlreadyConverged { member: extdeps.git.GitRemoteUrlMember }
+  | RemoteConverged { member: extdeps.git.GitRemoteUrlMember, previous: extdeps.git.GitRemoteUrlObservation }
+  | RemoteSetRefused { at: extdeps.git.GitRemoteUrlAt, stderr: String }
+  | RemoteReadBackAbsent { at: extdeps.git.GitRemoteUrlAt }
+  | RemoteReadBackMismatched { at: extdeps.git.GitRemoteUrlAt, expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | RemoteReadBackRefused { at: extdeps.git.GitRemoteUrlAt, exit_code: Int, stderr: String }
+  | RemoteRepositoryUnusable { at: extdeps.git.GitRemoteUrlAt, exit_code: Int, stderr: String }
 
 fn deployed_tree_remote_read_back(
-  desired: GitRemoteUrlMember,
-  previous: GitRemoteUrlObservation,
+  desired: extdeps.git.GitRemoteUrlMember,
+  previous: extdeps.git.GitRemoteUrlObservation,
 ) -> DeployedTreeRemoteOutcome {
   match observe_deployed_tree_remote(at: desired.at) {
-    GitRemoteUrlObserved { member: observed } => {
+    extdeps.git.GitRemoteUrlObserved { member: observed } => {
       let seen = observed.url as String
       let want = desired.url as String
       if seen == want {
@@ -66,21 +50,21 @@ fn deployed_tree_remote_read_back(
         }
       }
     }
-    GitRemoteUrlAbsent { at: at } => RemoteReadBackAbsent { at: at }
-    GitRemoteUrlRepositoryUnusable { at: at, exit_code: c, stderr: e } =>
+    extdeps.git.GitRemoteUrlAbsent { at: at } => RemoteReadBackAbsent { at: at }
+    extdeps.git.GitRemoteUrlRepositoryUnusable { at: at, exit_code: c, stderr: e } =>
       RemoteRepositoryUnusable { at: at, exit_code: c, stderr: e }
-    GitRemoteUrlReadRefused { at: at, exit_code: c, stderr: e } =>
+    extdeps.git.GitRemoteUrlReadRefused { at: at, exit_code: c, stderr: e } =>
       RemoteReadBackRefused { at: at, exit_code: c, stderr: e }
   }
 }
 
 fn deployed_tree_remote_write(
-  desired: GitRemoteUrlMember,
-  previous: GitRemoteUrlObservation,
+  desired: extdeps.git.GitRemoteUrlMember,
+  previous: extdeps.git.GitRemoteUrlObservation,
 ) -> DeployedTreeRemoteOutcome {
-  let set = git.Core.ConfigLocalSetInRepo(
+  let set = extdeps.git.git.Core.ConfigLocalSetInRepo(
     repo: desired.at.repository_path,
-    key: git_remote_url_config_key(name: desired.at.name) as String,
+    key: extdeps.git.git_remote_url_config_key(name: desired.at.name) as String,
     value: desired.url as String,
   )
   if set.success {
@@ -90,11 +74,11 @@ fn deployed_tree_remote_write(
   }
 }
 
-fn ensure_deployed_tree_remote(repository_path: FilePath) -> DeployedTreeRemoteOutcome {
+fn ensure_deployed_tree_remote(repository_path: std.types.FilePath) -> DeployedTreeRemoteOutcome {
   let desired = deployed_tree_remote_desired(repository_path: repository_path)
   let observed = observe_deployed_tree_remote(at: desired.at)
   match observed {
-    GitRemoteUrlObserved { member: current } => {
+    extdeps.git.GitRemoteUrlObserved { member: current } => {
       let seen = current.url as String
       let want = desired.url as String
       if seen == want {
@@ -103,10 +87,10 @@ fn ensure_deployed_tree_remote(repository_path: FilePath) -> DeployedTreeRemoteO
         deployed_tree_remote_write(desired: desired, previous: observed)
       }
     }
-    GitRemoteUrlAbsent { at: _ } => deployed_tree_remote_write(desired: desired, previous: observed)
-    GitRemoteUrlRepositoryUnusable { at: at, exit_code: c, stderr: e } =>
+    extdeps.git.GitRemoteUrlAbsent { at: _ } => deployed_tree_remote_write(desired: desired, previous: observed)
+    extdeps.git.GitRemoteUrlRepositoryUnusable { at: at, exit_code: c, stderr: e } =>
       RemoteRepositoryUnusable { at: at, exit_code: c, stderr: e }
-    GitRemoteUrlReadRefused { at: at, exit_code: c, stderr: e } =>
+    extdeps.git.GitRemoteUrlReadRefused { at: at, exit_code: c, stderr: e } =>
       RemoteReadBackRefused { at: at, exit_code: c, stderr: e }
   }
 }
@@ -133,25 +117,25 @@ fn deployed_tree_remote_outcome_text(outcome: DeployedTreeRemoteOutcome) -> Stri
   }
 }
 
-fn deployed_tree_remote_exit(outcome: DeployedTreeRemoteOutcome) -> ProcessExit {
+fn deployed_tree_remote_exit(outcome: DeployedTreeRemoteOutcome) -> std.process.ProcessExit {
   match outcome {
-    RemoteAlreadyConverged { member: _ } => ExitSuccess
-    RemoteConverged { member: _, previous: _ } => ExitSuccess
+    RemoteAlreadyConverged { member: _ } => std.process.ExitSuccess
+    RemoteConverged { member: _, previous: _ } => std.process.ExitSuccess
     RemoteSetRefused { at: _, stderr: _ } =>
-      ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
+      std.process.ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
     RemoteReadBackAbsent { at: _ } =>
-      ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
+      std.process.ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
     RemoteReadBackMismatched { at: _, expected: _, observed: _ } =>
-      ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
+      std.process.ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
     RemoteReadBackRefused { at: _, exit_code: _, stderr: _ } =>
-      ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
+      std.process.ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
     RemoteRepositoryUnusable { at: _, exit_code: _, stderr: _ } =>
-      ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
+      std.process.ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
   }
 }
 
-fn ensure_deployed_tree_remote_wet(repository_path: String) -> ProcessExit {
+fn ensure_deployed_tree_remote_wet(repository_path: String) -> std.process.ProcessExit {
   deployed_tree_remote_exit(
-    outcome: ensure_deployed_tree_remote(repository_path: repository_path as FilePath),
+    outcome: ensure_deployed_tree_remote(repository_path: repository_path as std.types.FilePath),
   )
 }

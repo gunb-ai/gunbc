@@ -1,49 +1,38 @@
 module test.claim.serving_caller_retry_contract_witness
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.nat { Nat }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.algebra { length }
-import gunbc.serving.caller_retry_contract {
-  DurableRetryProperty, DurableRetryPropertyRow, RetryPropertyEstablished, RetryPropertyUnestablished,
-  PersistBeforeOffer, RetriableRefusal, StableTurnIdentity, IdempotentRetryDuplicateSuppression,
-  NoExpiryOnLongWait, DurableCancellation, NoDoubleExecution, durable_retry_properties,
-  CallerBacklogStanding, DurableCallerBacklog, ExternalRetryObligation, CallerBacklogRosterMalformed, caller_backlog_standing, serving_route_caller_backlog, modeled_caller_backlog,
-}
-import gunbc.harness.harness_cli { harness_placement_pending_exit }
 
-fn w_est(p: DurableRetryProperty) -> DurableRetryPropertyRow { DurableRetryPropertyRow { property: p, standing: RetryPropertyEstablished { basis: "fixture" as NonEmptyStr } } }
+fn w_est(p: gunbc.serving.caller_retry_contract.DurableRetryProperty) -> gunbc.serving.caller_retry_contract.DurableRetryPropertyRow { gunbc.serving.caller_retry_contract.DurableRetryPropertyRow { property: p, standing: gunbc.serving.caller_retry_contract.RetryPropertyEstablished { basis: "fixture" as std.types.NonEmptyStr } } }
 
-fn w_unmet_count(s: CallerBacklogStanding) -> Nat {
+fn w_unmet_count(s: gunbc.serving.caller_retry_contract.CallerBacklogStanding) -> std.nat.Nat {
   match s {
-    DurableCallerBacklog => 0
-    ExternalRetryObligation { unmet: us } => length(us)
-    CallerBacklogRosterMalformed { duplicated: _ } => 0
+    gunbc.serving.caller_retry_contract.DurableCallerBacklog => 0
+    gunbc.serving.caller_retry_contract.ExternalRetryObligation { unmet: us } => std.algebra.length(us)
+    gunbc.serving.caller_retry_contract.CallerBacklogRosterMalformed { duplicated: _ } => 0
   }
 }
 
 test fn w_every_property_established_is_a_durable_backlog_and_one_missing_is_not() -> Bool {
-  let all_est = map(durable_retry_properties, p => w_est(p: p))
-  (match caller_backlog_standing(rows: all_est) { DurableCallerBacklog => true  ExternalRetryObligation { unmet: _ } => false  CallerBacklogRosterMalformed { duplicated: _ } => false })
-    && w_unmet_count(s: caller_backlog_standing(rows: concat(filter(all_est, r => match r.property { NoDoubleExecution => false  PersistBeforeOffer => true  RetriableRefusal => true  StableTurnIdentity => true  IdempotentRetryDuplicateSuppression => true  NoExpiryOnLongWait => true  DurableCancellation => true }),
-        [DurableRetryPropertyRow { property: NoDoubleExecution, standing: RetryPropertyUnestablished { obligation: "fixture" as NonEmptyStr } }]))) == 1
-    && w_unmet_count(s: caller_backlog_standing(rows: [] as List<DurableRetryPropertyRow>)) == length(durable_retry_properties)
+  let all_est = map(gunbc.serving.caller_retry_contract.durable_retry_properties, p => w_est(p: p))
+  (match gunbc.serving.caller_retry_contract.caller_backlog_standing(rows: all_est) { gunbc.serving.caller_retry_contract.DurableCallerBacklog => true  gunbc.serving.caller_retry_contract.ExternalRetryObligation { unmet: _ } => false  gunbc.serving.caller_retry_contract.CallerBacklogRosterMalformed { duplicated: _ } => false })
+    && w_unmet_count(s: gunbc.serving.caller_retry_contract.caller_backlog_standing(rows: concat(filter(all_est, r => match r.property { gunbc.serving.caller_retry_contract.NoDoubleExecution => false  gunbc.serving.caller_retry_contract.PersistBeforeOffer => true  gunbc.serving.caller_retry_contract.RetriableRefusal => true  gunbc.serving.caller_retry_contract.StableTurnIdentity => true  gunbc.serving.caller_retry_contract.IdempotentRetryDuplicateSuppression => true  gunbc.serving.caller_retry_contract.NoExpiryOnLongWait => true  gunbc.serving.caller_retry_contract.DurableCancellation => true }),
+        [gunbc.serving.caller_retry_contract.DurableRetryPropertyRow { property: gunbc.serving.caller_retry_contract.NoDoubleExecution, standing: gunbc.serving.caller_retry_contract.RetryPropertyUnestablished { obligation: "fixture" as std.types.NonEmptyStr } }]))) == 1
+    && w_unmet_count(s: gunbc.serving.caller_retry_contract.caller_backlog_standing(rows: [] as std.types.List<gunbc.serving.caller_retry_contract.DurableRetryPropertyRow>)) == std.algebra.length(gunbc.serving.caller_retry_contract.durable_retry_properties)
 }
 
 test fn w_the_pending_exit_names_the_external_retry_obligation() -> Bool {
-  (match modeled_caller_backlog() { DurableCallerBacklog => true  ExternalRetryObligation { unmet: _ } => false  CallerBacklogRosterMalformed { duplicated: _ } => false })
-    && (match serving_route_caller_backlog() { DurableCallerBacklog => false  ExternalRetryObligation { unmet: us } => length(us) > 0  CallerBacklogRosterMalformed { duplicated: _ } => false })
-    && (match harness_placement_pending_exit(detail: "fixture") {
-      ExitSuccess => false
-      ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "EXTERNAL RETRY OBLIGATION") && string_contains(s: r, pattern: "retriable-refusal")
+  (match gunbc.serving.caller_retry_contract.modeled_caller_backlog() { gunbc.serving.caller_retry_contract.DurableCallerBacklog => true  gunbc.serving.caller_retry_contract.ExternalRetryObligation { unmet: _ } => false  gunbc.serving.caller_retry_contract.CallerBacklogRosterMalformed { duplicated: _ } => false })
+    && (match gunbc.serving.caller_retry_contract.serving_route_caller_backlog() { gunbc.serving.caller_retry_contract.DurableCallerBacklog => false  gunbc.serving.caller_retry_contract.ExternalRetryObligation { unmet: us } => std.algebra.length(us) > 0  gunbc.serving.caller_retry_contract.CallerBacklogRosterMalformed { duplicated: _ } => false })
+    && (match gunbc.harness.harness_cli.harness_placement_pending_exit(detail: "fixture") {
+      std.process.ExitSuccess => false
+      std.process.ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "EXTERNAL RETRY OBLIGATION") && string_contains(s: r, pattern: "retriable-refusal")
     })
 }
 
 test fn w_a_partial_roster_is_not_durable_and_a_duplicate_roster_is_malformed() -> Bool {
-  w_unmet_count(s: caller_backlog_standing(rows: [w_est(p: PersistBeforeOffer)])) == length(durable_retry_properties) - 1
-    && (match caller_backlog_standing(rows: concat(map(durable_retry_properties, p => w_est(p: p)), [w_est(p: RetriableRefusal)])) {
-      CallerBacklogRosterMalformed { duplicated: ds } => length(ds) == 1
-      DurableCallerBacklog => false
-      ExternalRetryObligation { unmet: _ } => false
+  w_unmet_count(s: gunbc.serving.caller_retry_contract.caller_backlog_standing(rows: [w_est(p: gunbc.serving.caller_retry_contract.PersistBeforeOffer)])) == std.algebra.length(gunbc.serving.caller_retry_contract.durable_retry_properties) - 1
+    && (match gunbc.serving.caller_retry_contract.caller_backlog_standing(rows: concat(map(gunbc.serving.caller_retry_contract.durable_retry_properties, p => w_est(p: p)), [w_est(p: gunbc.serving.caller_retry_contract.RetriableRefusal)])) {
+      gunbc.serving.caller_retry_contract.CallerBacklogRosterMalformed { duplicated: ds } => std.algebra.length(ds) == 1
+      gunbc.serving.caller_retry_contract.DurableCallerBacklog => false
+      gunbc.serving.caller_retry_contract.ExternalRetryObligation { unmet: _ } => false
     })
 }

@@ -1,22 +1,19 @@
 module gunbc.review_sheet_kind_roster
 
-import std.types { Bool, List, NonEmptyStr, String }
-import gunbc.review_sheet_kind { ReviewSheetKind }
-import gunbc.review_sheet_ci_prospect_kind { ci_prospect_review_sheet_kind }
 
-fn review_sheet_kind_roster() -> List<ReviewSheetKind> {
+fn review_sheet_kind_roster() -> std.types.List<gunbc.review_sheet_kind.ReviewSheetKind> {
   [
-    ci_prospect_review_sheet_kind(),
+    gunbc.review_sheet_ci_prospect_kind.ci_prospect_review_sheet_kind(),
   ]
 }
 
-fn shares_identity(a: ReviewSheetKind, b: ReviewSheetKind) -> Bool {
+fn shares_identity(a: gunbc.review_sheet_kind.ReviewSheetKind, b: gunbc.review_sheet_kind.ReviewSheetKind) -> Bool {
   (a.kind_id as String) == (b.kind_id as String)
     || (a.marker_value as String) == (b.marker_value as String)
     || (a.sheet_name as String) == (b.sheet_name as String)
 }
 
-fn review_sheet_roster_collisions(kinds: List<ReviewSheetKind>) -> List<NonEmptyStr> {
+fn review_sheet_roster_collisions(kinds: std.types.List<gunbc.review_sheet_kind.ReviewSheetKind>) -> std.types.List<std.types.NonEmptyStr> {
   kinds
     |> filter(k => count(filter(kinds, o => shares_identity(a: k, b: o))) > 1)
     |> map(k => k.kind_id)

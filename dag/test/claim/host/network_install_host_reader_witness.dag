@@ -1,54 +1,28 @@
 module test.claim.host.network_install_host_reader_witness
 
-import std.types { Int, NonEmptyStr, String }
-import std.optional { Optional, Present, Absent }
-import std.algebra { FreeSemigroup, length, string_contains }
-import extdeps.network.mac { Eui48Address, mac_address }
-import extdeps.tools.util_linux_lsblk { LsblkDeviceType, LsblkOtherType, LsblkPart }
-import gunbc.host_command_binding { HostLeg, LegAnswered, LegNotDispatched }
-import gunbc.host.network_install_host_reader {
-  InstalledHostEvidence, InstalledHostRemoteLegs, InstalledHostRootChainBroken, InstalledHostRootFound,
-  InstalledHostRootNotMounted, InstalledHostOsNotReported, InstalledHostOsReported,
-  installed_host_block_rows, installed_host_carries_mac, installed_host_created_at, installed_host_mac_set,
-  installed_host_os_report,
-  installed_host_record_reading, installed_host_root_reading, installed_host_root_report, network_install_host_evidence,
-  network_install_host_readings,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_021171 }
-import gunbc.fleet.machine_target_disk_observations {
-  site_pxe_edge_disk_identity_admission_window, srv15_lsblk_capture_instant, target_disk_reading_for,
-}
-import extdeps.storage.device_identification { device_identification_token_text }
-import gunbc.provisioning.install_target_disk { InstallTargetDisk, InstallTargetDiskAdmitted, InstallTargetDiskWithheld, admit_install_target_disk }
-import gunbc.provisioning.network_install_receipt {
-  ClientClassRead, ClientClassUnread, InstalledRootDevice, InstalledRootRead, InstalledRootUnbacked, InstalledRootUnread,
-  InterfaceMacsObserved, InterfaceMacsUnread,
-  InstallerRecordAbsent, InstallerRecordRead, InstallerRecordUnread, NetworkInstallReadings,
-}
-import gunbc.secure_boot_observation { SecureBootDisabled, SecureBootEnabled, SecureBootRefused, SecureBootUnobserved }
 
-fn with_host_021171_target(apply: fn(InstallTargetDisk) -> Bool) -> Bool {
-  match admit_install_target_disk(
-    reading: target_disk_reading_for(host: operator_host_021171),
-    decided_at: srv15_lsblk_capture_instant + 60000,
-    window: site_pxe_edge_disk_identity_admission_window,
+fn with_host_021171_target(apply: fn(gunbc.provisioning.install_target_disk.InstallTargetDisk) -> Bool) -> Bool {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(
+    reading: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: gunbc.fleet.fleet_host_identity.operator_host_021171),
+    decided_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant + 60000,
+    window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
   ) {
-    InstallTargetDiskAdmitted { target: target } => apply(target)
-    InstallTargetDiskWithheld { host: _, cause: _ } => false
+    gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: target } => apply(target)
+    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: _ } => false
   }
 }
 
 test fn w_host_021171_s_committed_row_still_authorizes_the_nvme_it_reported() -> Bool {
   with_host_021171_target(apply: target =>
     (target.device as String) == "nvme0n1"
-      && device_identification_token_text(token: target.pin.serial) == host_021171_reported_serial
+      && extdeps.storage.device_identification.device_identification_token_text(token: target.pin.serial) == host_021171_reported_serial
   )
 }
 
-data bobo_netboot_mac: Eui48Address = mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 99)
+data bobo_netboot_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 99)
 
-data other_port_mac: Eui48Address = mac_address(octet1: 0, octet2: 184, octet3: 118, octet4: 1, octet5: 2, octet6: 3)
-data third_port_mac: Eui48Address = mac_address(octet1: 0, octet2: 184, octet3: 118, octet4: 4, octet5: 5, octet6: 6)
+data other_port_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 0, octet2: 184, octet3: 118, octet4: 1, octet5: 2, octet6: 3)
+data third_port_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 0, octet2: 184, octet3: 118, octet4: 4, octet5: 5, octet6: 6)
 
 data installed_link_list: String = "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000 link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: enP2p4s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP mode DEFAULT group default qlen 1000 link/ether 9c:6b:00:e7:ca:63 brd ff:ff:ff:ff:ff:ff\n3: enp5s0: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000 link/ether 00:b8:76:01:02:03 brd ff:ff:ff:ff:ff:ff\n4: enp6s0: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000 link/ether 00:b8:76:04:05:06 brd ff:ff:ff:ff:ff:ff"
 
@@ -78,18 +52,18 @@ data installed_machine_id: String = "3f2a9c1d4b5e6789a0b1c2d3e4f50617"
 data installer_record_mtime: String = "1793232030"
 data root_birth_time_seconds: String = "1793232025"
 
-fn answered(text: String) -> HostLeg {
-  LegAnswered { exit_code: 0, stdout: text, stderr: "" }
+fn answered(text: String) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: text, stderr: "" }
 }
 
-fn answered_exit(exit_code: Int, text: String) -> HostLeg {
-  LegAnswered { exit_code: exit_code, stdout: text, stderr: "" }
+fn answered_exit(exit_code: Int, text: String) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegAnswered { exit_code: exit_code, stdout: text, stderr: "" }
 }
 
-fn not_dispatched(reason: String) -> HostLeg { LegNotDispatched { reason: reason } }
+fn not_dispatched(reason: String) -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegNotDispatched { reason: reason } }
 
-fn legs(machine_id: String, block: String, record_text: String, record_exit: Int, created: String) -> InstalledHostRemoteLegs {
-  InstalledHostRemoteLegs {
+fn legs(machine_id: String, block: String, record_text: String, record_exit: Int, created: String) -> gunbc.host.network_install_host_reader.InstalledHostRemoteLegs {
+  gunbc.host.network_install_host_reader.InstalledHostRemoteLegs {
     os_release: fn() { answered(installed_os_release) }
     machine_id: fn() { answered(machine_id) }
     link_list: fn() { answered(installed_link_list) }
@@ -99,7 +73,7 @@ fn legs(machine_id: String, block: String, record_text: String, record_exit: Int
   }
 }
 
-fn host_021171_legs() -> InstalledHostRemoteLegs {
+fn host_021171_legs() -> gunbc.host.network_install_host_reader.InstalledHostRemoteLegs {
   legs(
     machine_id: installed_machine_id,
     block: installed_block_report(serial: host_021171_reported_serial, model: host_021171_reported_model),
@@ -109,27 +83,27 @@ fn host_021171_legs() -> InstalledHostRemoteLegs {
   )
 }
 
-fn reading_with(target: InstallTargetDisk, host_legs: InstalledHostRemoteLegs) -> NetworkInstallReadings {
-  network_install_host_readings(
+fn reading_with(target: gunbc.provisioning.install_target_disk.InstallTargetDisk, host_legs: gunbc.host.network_install_host_reader.InstalledHostRemoteLegs) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
+  gunbc.host.network_install_host_reader.network_install_host_readings(
     target: target,
     client: bobo_netboot_mac,
-    decided_at: srv15_lsblk_capture_instant + 60000,
-    evidence: network_install_host_evidence(legs: host_legs)
+    decided_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant + 60000,
+    evidence: gunbc.host.network_install_host_reader.network_install_host_evidence(legs: host_legs)
   )
 }
 
 test fn w_host_021171_s_installed_host_is_read_as_installed_to_disk() -> Bool {
   with_host_021171_target(apply: target =>
     match reading_with(target: target, host_legs: host_021171_legs()).host.root {
-      InstalledRootRead { source: source, chain: chain, disk_serial: disk_serial, created_at: created_at } =>
+      gunbc.provisioning.network_install_receipt.InstalledRootRead { source: source, chain: chain, disk_serial: disk_serial, created_at: created_at } =>
         (source as String) == "/dev/nvme0n1p2"
           && serial_or_empty(disk_serial: disk_serial) == host_021171_reported_serial
           && (chain.head.name as String) == "/dev/nvme0n1p2"
           && kind_is_part(kind: chain.head.kind)
           && (last_of(chain: chain).name as String) == "/dev/nvme0n1"
           && created_at == 1793232025000
-      InstalledRootUnbacked { source: _ } => false
-      InstalledRootUnread { why: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: _ } => false
     }
   )
 }
@@ -138,27 +112,27 @@ test fn w_the_bound_mac_is_a_member_of_a_three_port_host_and_the_edge_gaps_stay_
   with_host_021171_target(apply: target => {
     let readings = reading_with(target: target, host_legs: host_021171_legs())
     match readings.host.interface_macs {
-      InterfaceMacsObserved { macs: ms } =>
-        installed_host_carries_mac(mac_set: ms, client: bobo_netboot_mac)
-          && installed_host_carries_mac(mac_set: ms, client: other_port_mac)
-          && length(xs: ms) == 3
-      InterfaceMacsUnread { reason: _ } => false
+      gunbc.provisioning.network_install_receipt.InterfaceMacsObserved { macs: ms } =>
+        gunbc.host.network_install_host_reader.installed_host_carries_mac(mac_set: ms, client: bobo_netboot_mac)
+          && gunbc.host.network_install_host_reader.installed_host_carries_mac(mac_set: ms, client: other_port_mac)
+          && std.algebra.length(xs: ms) == 3
+      gunbc.provisioning.network_install_receipt.InterfaceMacsUnread { reason: _ } => false
     }
       && match readings.host.installer_record {
-        InstallerRecordRead { written_at: written_at } => written_at == 1793232030000
-        InstallerRecordAbsent => false
-        InstallerRecordUnread { why: _ } => false
+        gunbc.provisioning.network_install_receipt.InstallerRecordRead { written_at: written_at } => written_at == 1793232030000
+        gunbc.provisioning.network_install_receipt.InstallerRecordAbsent => false
+        gunbc.provisioning.network_install_receipt.InstallerRecordUnread { why: _ } => false
       }
       && match readings.client_class {
-        ClientClassUnread { why: _ } => true
-        ClientClassRead { client: _, code: _ } => false
+        gunbc.provisioning.network_install_receipt.ClientClassUnread { why: _ } => true
+        gunbc.provisioning.network_install_receipt.ClientClassRead { client: _, code: _ } => false
       }
-      && length(xs: readings.fetches) == 0
+      && std.algebra.length(xs: readings.fetches) == 0
       && match readings.host.secure_boot {
-        SecureBootUnobserved { reason: _ } => true
-        SecureBootEnabled => false
-        SecureBootDisabled => false
-        SecureBootRefused { refusal: _ } => false
+        gunbc.secure_boot_observation.SecureBootUnobserved { reason: _ } => true
+        gunbc.secure_boot_observation.SecureBootEnabled => false
+        gunbc.secure_boot_observation.SecureBootDisabled => false
+        gunbc.secure_boot_observation.SecureBootRefused { refusal: _ } => false
       }
   })
 }
@@ -175,9 +149,9 @@ test fn w_the_authorized_serial_with_another_model_is_refused() -> Bool {
         created: root_birth_time_seconds
       )
     ).host.root {
-      InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
-      InstalledRootUnbacked { source: _ } => false
-      InstalledRootUnread { why: why } => string_contains(s: why as String, pattern: "not the disk this run authorized")
+      gunbc.provisioning.network_install_receipt.InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why } => std.algebra.string_contains(s: why as String, pattern: "not the disk this run authorized")
     }
   )
 }
@@ -194,9 +168,9 @@ test fn w_the_usb_disk_alongside_the_authorized_disk_is_refused() -> Bool {
         created: root_birth_time_seconds
       )
     ).host.root {
-      InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
-      InstalledRootUnbacked { source: _ } => false
-      InstalledRootUnread { why: why } => string_contains(s: why as String, pattern: "not the disk this run authorized")
+      gunbc.provisioning.network_install_receipt.InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why } => std.algebra.string_contains(s: why as String, pattern: "not the disk this run authorized")
     }
   )
 }
@@ -213,19 +187,19 @@ test fn w_a_root_with_no_birth_time_is_refused_naming_the_command_and_its_answer
         created: "0"
       )
     ).host.root {
-      InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
-      InstalledRootUnbacked { source: _ } => false
-      InstalledRootUnread { why: why } =>
-        string_contains(s: why as String, pattern: "stat -c %W")
-          && string_contains(s: why as String, pattern: "birth time unsupported")
+      gunbc.provisioning.network_install_receipt.InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why } =>
+        std.algebra.string_contains(s: why as String, pattern: "stat -c %W")
+          && std.algebra.string_contains(s: why as String, pattern: "birth time unsupported")
     }
   )
 }
 
 test fn w_a_root_created_time_that_is_not_a_number_yields_no_instant() -> Bool {
-  match installed_host_created_at(root_created_raw: "Jan 1 2026") {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.host.network_install_host_reader.installed_host_created_at(root_created_raw: "Jan 1 2026") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
@@ -241,9 +215,9 @@ test fn w_an_unprovisioned_machine_id_is_refused_even_with_everything_else_right
         created: root_birth_time_seconds
       )
     ).host.root {
-      InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
-      InstalledRootUnbacked { source: _ } => false
-      InstalledRootUnread { why: why } => string_contains(s: why as String, pattern: "machine-id")
+      gunbc.provisioning.network_install_receipt.InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why } => std.algebra.string_contains(s: why as String, pattern: "machine-id")
     }
   )
 }
@@ -260,90 +234,90 @@ test fn w_a_machine_id_of_the_wrong_shape_is_refused() -> Bool {
         created: root_birth_time_seconds
       )
     ).host.root {
-      InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
-      InstalledRootUnbacked { source: _ } => true
-      InstalledRootUnread { why: _ } => true
+      gunbc.provisioning.network_install_receipt.InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: _ } => true
+      gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: _ } => true
     }
   )
 }
 
 test fn w_two_root_filesystems_are_not_resolved_by_proximity() -> Bool {
-  match installed_host_root_report(
+  match gunbc.host.network_install_host_reader.installed_host_root_report(
     block_report_raw: concat(
       "NAME=\"/dev/nvme0n1p2\" TYPE=\"part\" SERIAL=\"\" MODEL=\"\" PKNAME=\"/dev/nvme0n1\" MOUNTPOINT=\"/\"\n",
       "NAME=\"/dev/sdb1\" TYPE=\"part\" SERIAL=\"\" MODEL=\"\" PKNAME=\"/dev/sdb\" MOUNTPOINT=\"/\""
     )
   ) {
-    InstalledHostRootFound { source: _, chain: _ } => false
-    InstalledHostRootNotMounted { why: why } => string_contains(s: why as String, pattern: "was not guessed")
-    InstalledHostRootChainBroken { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootFound { source: _, chain: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootNotMounted { why: why } => std.algebra.string_contains(s: why as String, pattern: "was not guessed")
+    gunbc.host.network_install_host_reader.InstalledHostRootChainBroken { why: _ } => false
   }
 }
 
 test fn w_an_absent_serial_column_does_not_shift_the_model_into_it() -> Bool {
-  match installed_host_root_report(
+  match gunbc.host.network_install_host_reader.installed_host_root_report(
     block_report_raw: concat(
       "NAME=\"/dev/nvme0n1p2\" TYPE=\"part\" SERIAL=\"\" MODEL=\"\" PKNAME=\"/dev/nvme0n1\" MOUNTPOINT=\"/\"\n",
       "NAME=\"/dev/nvme0n1\" TYPE=\"disk\" SERIAL=\"\" MODEL=\"WD Green SN350 1TB 2G0C\" PKNAME=\"\" MOUNTPOINT=\"\""
     )
   ) {
-    InstalledHostRootFound { source: _, chain: _ } => false
-    InstalledHostRootNotMounted { why: _ } => false
-    InstalledHostRootChainBroken { why: why } => string_contains(s: why as String, pattern: "reports no serial")
+    gunbc.host.network_install_host_reader.InstalledHostRootFound { source: _, chain: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootNotMounted { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootChainBroken { why: why } => std.algebra.string_contains(s: why as String, pattern: "reports no serial")
   }
 }
 
 test fn w_a_parent_link_that_leaves_the_reported_set_is_refused() -> Bool {
-  match installed_host_root_report(
+  match gunbc.host.network_install_host_reader.installed_host_root_report(
     block_report_raw: "NAME=\"/dev/nvme0n1p2\" TYPE=\"part\" SERIAL=\"\" MODEL=\"\" PKNAME=\"/dev/nvme0n9\" MOUNTPOINT=\"/\""
   ) {
-    InstalledHostRootFound { source: _, chain: _ } => false
-    InstalledHostRootChainBroken { why: why } => string_contains(s: why as String, pattern: "nvme0n1p2")
-    InstalledHostRootNotMounted { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootFound { source: _, chain: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootChainBroken { why: why } => std.algebra.string_contains(s: why as String, pattern: "nvme0n1p2")
+    gunbc.host.network_install_host_reader.InstalledHostRootNotMounted { why: _ } => false
   }
 }
 
 test fn w_a_host_without_the_bound_mac_does_not_carry_it() -> Bool {
-  let macs = installed_host_mac_set(link_list_raw: "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000 link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: enp5s0: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000 link/ether 00:b8:76:01:02:03 brd ff:ff:ff:ff:ff:ff")
-  !(installed_host_carries_mac(mac_set: macs, client: bobo_netboot_mac)) && length(xs: macs) == 1
+  let macs = gunbc.host.network_install_host_reader.installed_host_mac_set(link_list_raw: "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000 link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: enp5s0: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000 link/ether 00:b8:76:01:02:03 brd ff:ff:ff:ff:ff:ff")
+  !(gunbc.host.network_install_host_reader.installed_host_carries_mac(mac_set: macs, client: bobo_netboot_mac)) && std.algebra.length(xs: macs) == 1
 }
 
 test fn w_a_host_whose_only_ether_will_not_parse_carries_nothing() -> Bool {
-  length(xs: installed_host_mac_set(link_list_raw: "2: enp5s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP mode DEFAULT group default qlen 1000 link/ether 9c:6b:00:e7:ca:zz brd ff:ff:ff:ff:ff:ff")) == 0
+  std.algebra.length(xs: gunbc.host.network_install_host_reader.installed_host_mac_set(link_list_raw: "2: enp5s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP mode DEFAULT group default qlen 1000 link/ether 9c:6b:00:e7:ca:zz brd ff:ff:ff:ff:ff:ff")) == 0
 }
 
 test fn w_an_installer_record_stat_could_not_find_is_absent_not_unread() -> Bool {
-  match installed_host_record_reading(evidence: evidence_with(record_text: "", record_exit: 1)) {
-    InstallerRecordAbsent => true
-    InstallerRecordRead { written_at: _ } => false
-    InstallerRecordUnread { why: _ } => false
+  match gunbc.host.network_install_host_reader.installed_host_record_reading(evidence: evidence_with(record_text: "", record_exit: 1)) {
+    gunbc.provisioning.network_install_receipt.InstallerRecordAbsent => true
+    gunbc.provisioning.network_install_receipt.InstallerRecordRead { written_at: _ } => false
+    gunbc.provisioning.network_install_receipt.InstallerRecordUnread { why: _ } => false
   }
 }
 
 test fn w_an_installer_record_that_printed_no_mtime_is_unread_not_absent() -> Bool {
-  match installed_host_record_reading(evidence: evidence_with(record_text: "stat: cannot statx", record_exit: 0)) {
-    InstallerRecordAbsent => false
-    InstallerRecordRead { written_at: _ } => false
-    InstallerRecordUnread { why: why } => string_contains(s: why as String, pattern: "autoinstall-user-data")
+  match gunbc.host.network_install_host_reader.installed_host_record_reading(evidence: evidence_with(record_text: "stat: cannot statx", record_exit: 0)) {
+    gunbc.provisioning.network_install_receipt.InstallerRecordAbsent => false
+    gunbc.provisioning.network_install_receipt.InstallerRecordRead { written_at: _ } => false
+    gunbc.provisioning.network_install_receipt.InstallerRecordUnread { why: why } => std.algebra.string_contains(s: why as String, pattern: "autoinstall-user-data")
   }
 }
 
 test fn w_the_installed_os_is_the_name_the_host_prints() -> Bool {
-  match installed_host_os_report(os_release_raw: installed_os_release) {
-    InstalledHostOsReported { evidence: evidence } => (evidence as String) == "Ubuntu 24.04.2 LTS"
-    InstalledHostOsNotReported { why: _ } => false
+  match gunbc.host.network_install_host_reader.installed_host_os_report(os_release_raw: installed_os_release) {
+    gunbc.host.network_install_host_reader.InstalledHostOsReported { evidence: evidence } => (evidence as String) == "Ubuntu 24.04.2 LTS"
+    gunbc.host.network_install_host_reader.InstalledHostOsNotReported { why: _ } => false
   }
 }
 
 test fn w_an_os_release_that_names_no_os_reports_nothing() -> Bool {
-  match installed_host_os_report(os_release_raw: "HOME_URL=\"https://www.ubuntu.com/\"") {
-    InstalledHostOsReported { evidence: _ } => false
-    InstalledHostOsNotReported { why: _ } => true
+  match gunbc.host.network_install_host_reader.installed_host_os_report(os_release_raw: "HOME_URL=\"https://www.ubuntu.com/\"") {
+    gunbc.host.network_install_host_reader.InstalledHostOsReported { evidence: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostOsNotReported { why: _ } => true
   }
 }
 
-fn evidence_with(record_text: String, record_exit: Int) -> InstalledHostEvidence {
-  InstalledHostEvidence {
+fn evidence_with(record_text: String, record_exit: Int) -> gunbc.host.network_install_host_reader.InstalledHostEvidence {
+  gunbc.host.network_install_host_reader.InstalledHostEvidence {
     os_release: answered(installed_os_release)
     machine_id: answered(installed_machine_id)
     link_list: answered(installed_link_list)
@@ -353,29 +327,29 @@ fn evidence_with(record_text: String, record_exit: Int) -> InstalledHostEvidence
   }
 }
 
-fn serial_or_empty(disk_serial: Optional<NonEmptyStr>) -> String {
+fn serial_or_empty(disk_serial: std.optional.Optional<std.types.NonEmptyStr>) -> String {
   match disk_serial {
-    Absent => ""
-    Present { value: value } => value as String
+    std.optional.Absent => ""
+    std.optional.Present { value: value } => value as String
   }
 }
 
-fn last_of(chain: FreeSemigroup<InstalledRootDevice>) -> InstalledRootDevice {
-  match get(xs: chain.tail, index: length(xs: chain.tail) - 1) {
-    Absent => chain.head
-    Present { value: device } => device
+fn last_of(chain: std.algebra.FreeSemigroup<gunbc.provisioning.network_install_receipt.InstalledRootDevice>) -> gunbc.provisioning.network_install_receipt.InstalledRootDevice {
+  match get(xs: chain.tail, index: std.algebra.length(xs: chain.tail) - 1) {
+    std.optional.Absent => chain.head
+    std.optional.Present { value: device } => device
   }
 }
 
-fn kind_is_part(kind: LsblkDeviceType) -> Bool {
+fn kind_is_part(kind: extdeps.tools.util_linux_lsblk.LsblkDeviceType) -> Bool {
   match kind {
-    LsblkPart => true
+    extdeps.tools.util_linux_lsblk.LsblkPart => true
     LsblkDisk => false
     LsblkLvm => false
     LsblkCrypt => false
     LsblkLoop => false
     LsblkRom => false
-    LsblkOtherType { word: _ } => false
+    extdeps.tools.util_linux_lsblk.LsblkOtherType { word: _ } => false
   }
 }
 
@@ -389,100 +363,100 @@ test fn p_the_admitted_target_is_the_nvme_device() -> Bool {
 
 test fn p_the_admitted_pin_carries_the_reported_serial() -> Bool {
   with_host_021171_target(
-    apply: target => device_identification_token_text(token: target.pin.serial) == host_021171_reported_serial
+    apply: target => extdeps.storage.device_identification.device_identification_token_text(token: target.pin.serial) == host_021171_reported_serial
   )
 }
 
 test fn p_the_block_parse_finds_the_root_on_the_positive_capture() -> Bool {
-  match installed_host_root_report(
+  match gunbc.host.network_install_host_reader.installed_host_root_report(
     block_report_raw: installed_block_report(serial: host_021171_reported_serial, model: host_021171_reported_model)
   ) {
-    InstalledHostRootFound { source: source, chain: chain } =>
+    gunbc.host.network_install_host_reader.InstalledHostRootFound { source: source, chain: chain } =>
       (source as String) == "/dev/nvme0n1p2" && chain.leaf.name == "/dev/nvme0n1p2"
-    InstalledHostRootNotMounted { why: _ } => false
-    InstalledHostRootChainBroken { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootNotMounted { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootChainBroken { why: _ } => false
   }
 }
 
 test fn p_the_parent_disk_of_that_capture_carries_the_reported_identity() -> Bool {
-  match installed_host_root_report(
+  match gunbc.host.network_install_host_reader.installed_host_root_report(
     block_report_raw: installed_block_report(serial: host_021171_reported_serial, model: host_021171_reported_model)
   ) {
-    InstalledHostRootFound { source: _, chain: chain } =>
+    gunbc.host.network_install_host_reader.InstalledHostRootFound { source: _, chain: chain } =>
       chain.disk.name == "/dev/nvme0n1"
         && chain.disk.serial == host_021171_reported_serial
         && chain.disk.model == host_021171_reported_model
-    InstalledHostRootNotMounted { why: _ } => false
-    InstalledHostRootChainBroken { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootNotMounted { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootChainBroken { why: _ } => false
   }
 }
 
 test fn p_the_positive_capture_reads_the_root_as_read_at_all() -> Bool {
   with_host_021171_target(apply: target =>
     match reading_with(target: target, host_legs: host_021171_legs()).host.root {
-      InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => true
-      InstalledRootUnbacked { source: _ } => false
-      InstalledRootUnread { why: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => true
+      gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: _ } => false
     }
   )
 }
 
 test fn p_the_root_birth_seconds_become_an_instant_not_a_second() -> Bool {
-  match installed_host_created_at(root_created_raw: root_birth_time_seconds) {
-    Present { value: value } => value == 1793232025000
-    Absent => false
+  match gunbc.host.network_install_host_reader.installed_host_created_at(root_created_raw: root_birth_time_seconds) {
+    std.optional.Present { value: value } => value == 1793232025000
+    std.optional.Absent => false
   }
 }
 
 test fn p_the_positive_capture_yields_four_block_rows() -> Bool {
-  length(xs: installed_host_block_rows(
+  std.algebra.length(xs: gunbc.host.network_install_host_reader.installed_host_block_rows(
     block_report_raw: installed_block_report(serial: host_021171_reported_serial, model: host_021171_reported_model)
   )) == 4
 }
 
 test fn p_the_selected_root_row_is_a_partition() -> Bool {
-  match installed_host_root_report(
+  match gunbc.host.network_install_host_reader.installed_host_root_report(
     block_report_raw: installed_block_report(serial: host_021171_reported_serial, model: host_021171_reported_model)
   ) {
-    InstalledHostRootFound { source: _, chain: chain } => chain.leaf.kind_word == "part"
-    InstalledHostRootNotMounted { why: _ } => false
-    InstalledHostRootChainBroken { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootFound { source: _, chain: chain } => chain.leaf.kind_word == "part"
+    gunbc.host.network_install_host_reader.InstalledHostRootNotMounted { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootChainBroken { why: _ } => false
   }
 }
 
 test fn p_the_selected_root_row_is_mounted_at_the_root() -> Bool {
-  match installed_host_root_report(
+  match gunbc.host.network_install_host_reader.installed_host_root_report(
     block_report_raw: installed_block_report(serial: host_021171_reported_serial, model: host_021171_reported_model)
   ) {
-    InstalledHostRootFound { source: _, chain: chain } => chain.leaf.mount_point == "/"
-    InstalledHostRootNotMounted { why: _ } => false
-    InstalledHostRootChainBroken { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootFound { source: _, chain: chain } => chain.leaf.mount_point == "/"
+    gunbc.host.network_install_host_reader.InstalledHostRootNotMounted { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootChainBroken { why: _ } => false
   }
 }
 
 test fn p_the_selected_root_row_is_not_the_efi_partition() -> Bool {
-  match installed_host_root_report(
+  match gunbc.host.network_install_host_reader.installed_host_root_report(
     block_report_raw: installed_block_report(serial: host_021171_reported_serial, model: host_021171_reported_model)
   ) {
-    InstalledHostRootFound { source: _, chain: chain } => chain.leaf.name != "/dev/nvme0n1p1"
-    InstalledHostRootNotMounted { why: _ } => false
-    InstalledHostRootChainBroken { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootFound { source: _, chain: chain } => chain.leaf.name != "/dev/nvme0n1p1"
+    gunbc.host.network_install_host_reader.InstalledHostRootNotMounted { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootChainBroken { why: _ } => false
   }
 }
 
 test fn p_the_root_source_equals_the_partition_without_a_cast() -> Bool {
-  match installed_host_root_report(
+  match gunbc.host.network_install_host_reader.installed_host_root_report(
     block_report_raw: installed_block_report(serial: host_021171_reported_serial, model: host_021171_reported_model)
   ) {
-    InstalledHostRootFound { source: source, chain: _ } => source == "/dev/nvme0n1p2"
-    InstalledHostRootNotMounted { why: _ } => false
-    InstalledHostRootChainBroken { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootFound { source: source, chain: _ } => source == "/dev/nvme0n1p2"
+    gunbc.host.network_install_host_reader.InstalledHostRootNotMounted { why: _ } => false
+    gunbc.host.network_install_host_reader.InstalledHostRootChainBroken { why: _ } => false
   }
 }
 
-fn evidence_with_leg_not_dispatched(leg: String) -> InstalledHostEvidence {
+fn evidence_with_leg_not_dispatched(leg: String) -> gunbc.host.network_install_host_reader.InstalledHostEvidence {
   let reason = concat(leg, " never dispatched")
-  InstalledHostEvidence {
+  gunbc.host.network_install_host_reader.InstalledHostEvidence {
     os_release: if leg == "os_release" { not_dispatched(reason: reason) } else { answered(installed_os_release) }
     machine_id: if leg == "machine_id" { not_dispatched(reason: reason) } else { answered(installed_machine_id) }
     link_list: if leg == "link_list" { not_dispatched(reason: reason) } else { answered(installed_link_list) }
@@ -493,46 +467,46 @@ fn evidence_with_leg_not_dispatched(leg: String) -> InstalledHostEvidence {
 }
 
 test fn w_a_never_dispatched_installer_record_is_unread_never_absent() -> Bool {
-  match installed_host_record_reading(evidence: evidence_with_leg_not_dispatched(leg: "installer_record")) {
-    InstallerRecordUnread { why: why } => string_contains(s: why as String, pattern: "never dispatched")
-      && !string_contains(s: why as String, pattern: "exit=")
-    InstallerRecordRead { written_at: _ } => false
-    InstallerRecordAbsent => false
+  match gunbc.host.network_install_host_reader.installed_host_record_reading(evidence: evidence_with_leg_not_dispatched(leg: "installer_record")) {
+    gunbc.provisioning.network_install_receipt.InstallerRecordUnread { why: why } => std.algebra.string_contains(s: why as String, pattern: "never dispatched")
+      && !std.algebra.string_contains(s: why as String, pattern: "exit=")
+    gunbc.provisioning.network_install_receipt.InstallerRecordRead { written_at: _ } => false
+    gunbc.provisioning.network_install_receipt.InstallerRecordAbsent => false
   }
 }
 
 test fn w_a_never_dispatched_machine_id_root_is_unread_naming_the_leg() -> Bool {
   with_host_021171_target(
-    apply: target => match installed_host_root_reading(target: target, evidence: evidence_with_leg_not_dispatched(leg: "machine_id")) {
-      InstalledRootUnread { why: why } => string_contains(s: why as String, pattern: "never dispatched") && string_contains(s: why as String, pattern: "machine-id")
-      InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
-      InstalledRootUnbacked { source: _ } => false
+    apply: target => match gunbc.host.network_install_host_reader.installed_host_root_reading(target: target, evidence: evidence_with_leg_not_dispatched(leg: "machine_id")) {
+      gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why } => std.algebra.string_contains(s: why as String, pattern: "never dispatched") && std.algebra.string_contains(s: why as String, pattern: "machine-id")
+      gunbc.provisioning.network_install_receipt.InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: _ } => false
     }
   )
 }
 
 test fn w_a_never_dispatched_root_created_root_is_unread_naming_the_leg() -> Bool {
   with_host_021171_target(
-    apply: target => match installed_host_root_reading(target: target, evidence: evidence_with_leg_not_dispatched(leg: "root_created")) {
-      InstalledRootUnread { why: why } => string_contains(s: why as String, pattern: "never dispatched") && string_contains(s: why as String, pattern: "root-creation-time")
-      InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
-      InstalledRootUnbacked { source: _ } => false
+    apply: target => match gunbc.host.network_install_host_reader.installed_host_root_reading(target: target, evidence: evidence_with_leg_not_dispatched(leg: "root_created")) {
+      gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why } => std.algebra.string_contains(s: why as String, pattern: "never dispatched") && std.algebra.string_contains(s: why as String, pattern: "root-creation-time")
+      gunbc.provisioning.network_install_receipt.InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: _ } => false
     }
   )
 }
 
 test fn w_a_never_dispatched_block_report_root_is_unread_naming_the_leg() -> Bool {
   with_host_021171_target(
-    apply: target => match installed_host_root_reading(target: target, evidence: evidence_with_leg_not_dispatched(leg: "block_report")) {
-      InstalledRootUnread { why: why } => string_contains(s: why as String, pattern: "never dispatched") && string_contains(s: why as String, pattern: "lsblk")
-      InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
-      InstalledRootUnbacked { source: _ } => false
+    apply: target => match gunbc.host.network_install_host_reader.installed_host_root_reading(target: target, evidence: evidence_with_leg_not_dispatched(leg: "block_report")) {
+      gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why } => std.algebra.string_contains(s: why as String, pattern: "never dispatched") && std.algebra.string_contains(s: why as String, pattern: "lsblk")
+      gunbc.provisioning.network_install_receipt.InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
+      gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: _ } => false
     }
   )
 }
 
 test fn w_a_never_dispatched_link_leg_reads_the_macs_unread() -> Bool {
-  let host_legs = InstalledHostRemoteLegs {
+  let host_legs = gunbc.host.network_install_host_reader.InstalledHostRemoteLegs {
     os_release: fn() { answered(installed_os_release) }
     machine_id: fn() { answered(installed_machine_id) }
     link_list: fn() { not_dispatched(reason: "ip link never dispatched") }
@@ -542,8 +516,8 @@ test fn w_a_never_dispatched_link_leg_reads_the_macs_unread() -> Bool {
   }
   with_host_021171_target(
     apply: target => match reading_with(target: target, host_legs: host_legs).host.interface_macs {
-      InterfaceMacsUnread { reason: reason } => string_contains(s: reason as String, pattern: "never dispatched")
-      InterfaceMacsObserved { macs: _ } => false
+      gunbc.provisioning.network_install_receipt.InterfaceMacsUnread { reason: reason } => std.algebra.string_contains(s: reason as String, pattern: "never dispatched")
+      gunbc.provisioning.network_install_receipt.InterfaceMacsObserved { macs: _ } => false
     }
   )
 }

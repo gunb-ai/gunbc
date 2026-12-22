@@ -1,124 +1,103 @@
 module test.claim.serving.serving_availability_witness
 
-import gunbc.serving.rented_replica { RentedReplicaIdentity }
-import std.types { Bool, String, NonEmptyStr }
-import std.measure { second_count }
-import product.fabric.demand { ObservationReceiptRef }
-import gunbc.serving.serving_enrollment { ServingRouteEndpoint }
-import gunbc.serving.replica_endpoint_launch {
-  ReplicaEndpointLaunch, ReplicaLaunchObservation, replica_endpoint_launch, ReplicaLaunchObserved, ReplicaLaunchUnobserved,
-  replica_endpoint_launch_key,
-}
-import gunbc.spark.vllm_observed { ModelsRouteEntryAbsent }
-import gunbc.harness.harness_reasoning_wire { DeepseekV4FlashOnVllm }
-import gunbc.harness.harness_backend {
-  HarnessBackendStanding, HarnessBackendServing, HarnessBackendModelNotAdmitted, HarnessBackendUnreachable, HarnessBackendUnreadable,
-  harness_route_availability, harness_observe_replica, harness_observe_engine_at, harness_front_door_probe_bound,
-}
-import gunbc.serving.serving_availability {
-  ServingAvailability, ServingFrontDoorAvailabilityVerdict, ServingAvailable, ServingUnavailable, ServingAvailabilityUnread,
-  FrontDoorDidNotAnswerSuccessfullyWithinBound, EndpointProcessReplaced,
-  EndpointProcessContinuity, EndpointProcessContinuityVerdict, EndpointProcessUnchanged, EndpointProcessWasReplaced, EndpointProcessContinuityUnread,
-  serving_availability_after_launch_read,
-}
 
-data w_replica: RentedReplicaIdentity = RentedReplicaIdentity { node: "rental-1" as NonEmptyStr, device_index: 0, served_name: "qwen-first-row" as NonEmptyStr }
+data w_replica: gunbc.serving.rented_replica.RentedReplicaIdentity = gunbc.serving.rented_replica.RentedReplicaIdentity { node: "rental-1" as std.types.NonEmptyStr, device_index: 0, served_name: "qwen-first-row" as std.types.NonEmptyStr }
 
-data w_endpoint: ServingRouteEndpoint = ServingRouteEndpoint { replica: w_replica, address: "192.168.1.225" as NonEmptyStr, port: 30000 }
+data w_endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint = gunbc.serving.serving_enrollment.ServingRouteEndpoint { replica: w_replica, address: "192.168.1.225" as std.types.NonEmptyStr, port: 30000 }
 
-data w_unroutable_endpoint: ServingRouteEndpoint = ServingRouteEndpoint { replica: w_replica, address: "192.0.2.1" as NonEmptyStr, port: 30000 }
+data w_unroutable_endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint = gunbc.serving.serving_enrollment.ServingRouteEndpoint { replica: w_replica, address: "192.0.2.1" as std.types.NonEmptyStr, port: 30000 }
 
 data w_now: String = "1789400000"
 
-fn w_serving_standing() -> HarnessBackendStanding {
-  HarnessBackendServing {
-    model: "deepseek-v4-flash:iq3s-split" as NonEmptyStr,
-    unit: DeepseekV4FlashOnVllm,
-    readback: ModelsRouteEntryAbsent { served_model_id: "deepseek-v4-flash:iq3s-split" as NonEmptyStr, unexaminable_entries: 0 },
+fn w_serving_standing() -> gunbc.harness.harness_backend.HarnessBackendStanding {
+  gunbc.harness.harness_backend.HarnessBackendServing {
+    model: "deepseek-v4-flash:iq3s-split" as std.types.NonEmptyStr,
+    unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm,
+    readback: gunbc.spark.vllm_observed.ModelsRouteEntryAbsent { served_model_id: "deepseek-v4-flash:iq3s-split" as std.types.NonEmptyStr, unexaminable_entries: 0 },
   }
 }
 
-fn w_launch(field: String) -> ReplicaEndpointLaunch {
-  replica_endpoint_launch(replica: w_replica, endpoint: "192.168.1.225:30000" as NonEmptyStr, process_start_field: field as NonEmptyStr)
+fn w_launch(field: String) -> gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch {
+  gunbc.serving.replica_endpoint_launch.replica_endpoint_launch(replica: w_replica, endpoint: "192.168.1.225:30000" as std.types.NonEmptyStr, process_start_field: field as std.types.NonEmptyStr)
 }
 
-fn w_seen(field: String) -> ReplicaLaunchObservation {
-  ReplicaLaunchObserved { launch: w_launch(field: field), receipt: "w" as ObservationReceiptRef }
+fn w_seen(field: String) -> gunbc.serving.replica_endpoint_launch.ReplicaLaunchObservation {
+  gunbc.serving.replica_endpoint_launch.ReplicaLaunchObserved { launch: w_launch(field: field), receipt: "w" as product.fabric.demand.ObservationReceiptRef }
 }
 
-fn w_is_unread(a: ServingFrontDoorAvailabilityVerdict) -> Bool {
+fn w_is_unread(a: gunbc.serving.serving_availability.ServingFrontDoorAvailabilityVerdict) -> Bool {
   match a.reading {
-    ServingAvailable { endpoint: _, launch: _, observed_at: _, receipt: _ } => false
-    ServingUnavailable { endpoint: _, observed_at: _, cause: _, receipt: _ } => false
-    ServingAvailabilityUnread { endpoint: _, attempted_at: _, cause: _ } => true
+    gunbc.serving.serving_availability.ServingAvailable { endpoint: _, launch: _, observed_at: _, receipt: _ } => false
+    gunbc.serving.serving_availability.ServingUnavailable { endpoint: _, observed_at: _, cause: _, receipt: _ } => false
+    gunbc.serving.serving_availability.ServingAvailabilityUnread { endpoint: _, attempted_at: _, cause: _ } => true
   }
 }
 
-fn w_available_from(a: ServingFrontDoorAvailabilityVerdict, field: String) -> Bool {
+fn w_available_from(a: gunbc.serving.serving_availability.ServingFrontDoorAvailabilityVerdict, field: String) -> Bool {
   match a.reading {
-    ServingAvailable { endpoint: _, launch: l, observed_at: _, receipt: _ } => (replica_endpoint_launch_key(launch: l) as String).contains(field)
-    ServingUnavailable { endpoint: _, observed_at: _, cause: _, receipt: _ } => false
-    ServingAvailabilityUnread { endpoint: _, attempted_at: _, cause: _ } => false
+    gunbc.serving.serving_availability.ServingAvailable { endpoint: _, launch: l, observed_at: _, receipt: _ } => (gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: l) as String).contains(field)
+    gunbc.serving.serving_availability.ServingUnavailable { endpoint: _, observed_at: _, cause: _, receipt: _ } => false
+    gunbc.serving.serving_availability.ServingAvailabilityUnread { endpoint: _, attempted_at: _, cause: _ } => false
   }
 }
 
 test fn a_front_door_bracketed_by_one_launch_is_available_from_that_launch() -> Bool {
-  let a = harness_route_availability(endpoint: w_endpoint, before: w_seen(field: "1789300000.12"), standing: w_serving_standing(), after: w_seen(field: "1789300000.12"), now: w_now)
+  let a = gunbc.harness.harness_backend.harness_route_availability(endpoint: w_endpoint, before: w_seen(field: "1789300000.12"), standing: w_serving_standing(), after: w_seen(field: "1789300000.12"), now: w_now)
   w_available_from(a: a, field: "1789300000.12")
 }
 
 test fn a_restart_between_the_launch_reads_is_not_available() -> Bool {
-  let a = harness_route_availability(endpoint: w_endpoint, before: w_seen(field: "1789300000.12"), standing: w_serving_standing(), after: w_seen(field: "1789399999.50"), now: w_now)
+  let a = gunbc.harness.harness_backend.harness_route_availability(endpoint: w_endpoint, before: w_seen(field: "1789300000.12"), standing: w_serving_standing(), after: w_seen(field: "1789399999.50"), now: w_now)
   (match a.reading {
-    ServingUnavailable { endpoint: _, observed_at: _, cause: EndpointProcessReplaced { expected: e, observed: o }, receipt: _ } =>
-      (replica_endpoint_launch_key(launch: e) as String).contains("1789300000.12")
-        && (replica_endpoint_launch_key(launch: o) as String).contains("1789399999.50")
-    ServingUnavailable { endpoint: _, observed_at: _, cause: FrontDoorDidNotAnswerSuccessfullyWithinBound { url: _, bound: _ }, receipt: _ } => false
-    ServingAvailable { endpoint: _, launch: _, observed_at: _, receipt: _ } => false
-    ServingAvailabilityUnread { endpoint: _, attempted_at: _, cause: _ } => false
+    gunbc.serving.serving_availability.ServingUnavailable { endpoint: _, observed_at: _, cause: gunbc.serving.serving_availability.EndpointProcessReplaced { expected: e, observed: o }, receipt: _ } =>
+      (gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: e) as String).contains("1789300000.12")
+        && (gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: o) as String).contains("1789399999.50")
+    gunbc.serving.serving_availability.ServingUnavailable { endpoint: _, observed_at: _, cause: gunbc.serving.serving_availability.FrontDoorDidNotAnswerSuccessfullyWithinBound { url: _, bound: _ }, receipt: _ } => false
+    gunbc.serving.serving_availability.ServingAvailable { endpoint: _, launch: _, observed_at: _, receipt: _ } => false
+    gunbc.serving.serving_availability.ServingAvailabilityUnread { endpoint: _, attempted_at: _, cause: _ } => false
   })
 }
 
 test fn the_launch_only_read_reports_continuity_and_its_three_arms() -> Bool {
   let bound = w_launch(field: "1789300000.12")
-  let unchanged = serving_availability_after_launch_read(endpoint: w_endpoint, expected: bound, observation: w_seen(field: "1789300000.12"), now: w_now).reading
-  let replaced = serving_availability_after_launch_read(endpoint: w_endpoint, expected: bound, observation: w_seen(field: "1789399999.50"), now: w_now).reading
-  let unread = serving_availability_after_launch_read(endpoint: w_endpoint, expected: bound, observation: ReplicaLaunchUnobserved { replica: w_replica, obligation: "metrics did not answer" as NonEmptyStr }, now: w_now).reading
+  let unchanged = gunbc.serving.serving_availability.serving_availability_after_launch_read(endpoint: w_endpoint, expected: bound, observation: w_seen(field: "1789300000.12"), now: w_now).reading
+  let replaced = gunbc.serving.serving_availability.serving_availability_after_launch_read(endpoint: w_endpoint, expected: bound, observation: w_seen(field: "1789399999.50"), now: w_now).reading
+  let unread = gunbc.serving.serving_availability.serving_availability_after_launch_read(endpoint: w_endpoint, expected: bound, observation: gunbc.serving.replica_endpoint_launch.ReplicaLaunchUnobserved { replica: w_replica, obligation: "metrics did not answer" as std.types.NonEmptyStr }, now: w_now).reading
   (match unchanged {
-    EndpointProcessUnchanged { endpoint: _, launch: l, observed_at: _, receipt: _ } => (replica_endpoint_launch_key(launch: l) as String).contains("1789300000.12")
-    EndpointProcessWasReplaced { endpoint: _, expected: _, observed: _, observed_at: _, receipt: _ } => false
-    EndpointProcessContinuityUnread { endpoint: _, attempted_at: _, cause: _ } => false
+    gunbc.serving.serving_availability.EndpointProcessUnchanged { endpoint: _, launch: l, observed_at: _, receipt: _ } => (gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: l) as String).contains("1789300000.12")
+    gunbc.serving.serving_availability.EndpointProcessWasReplaced { endpoint: _, expected: _, observed: _, observed_at: _, receipt: _ } => false
+    gunbc.serving.serving_availability.EndpointProcessContinuityUnread { endpoint: _, attempted_at: _, cause: _ } => false
   })
     && (match replaced {
-      EndpointProcessWasReplaced { endpoint: _, expected: x, observed: o, observed_at: _, receipt: _ } =>
-        (replica_endpoint_launch_key(launch: x) as String).contains("1789300000.12")
-          && (replica_endpoint_launch_key(launch: o) as String).contains("1789399999.50")
-      EndpointProcessUnchanged { endpoint: _, launch: _, observed_at: _, receipt: _ } => false
-      EndpointProcessContinuityUnread { endpoint: _, attempted_at: _, cause: _ } => false
+      gunbc.serving.serving_availability.EndpointProcessWasReplaced { endpoint: _, expected: x, observed: o, observed_at: _, receipt: _ } =>
+        (gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: x) as String).contains("1789300000.12")
+          && (gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: o) as String).contains("1789399999.50")
+      gunbc.serving.serving_availability.EndpointProcessUnchanged { endpoint: _, launch: _, observed_at: _, receipt: _ } => false
+      gunbc.serving.serving_availability.EndpointProcessContinuityUnread { endpoint: _, attempted_at: _, cause: _ } => false
     })
     && (match unread {
-      EndpointProcessContinuityUnread { endpoint: _, attempted_at: _, cause: _ } => true
-      EndpointProcessUnchanged { endpoint: _, launch: _, observed_at: _, receipt: _ } => false
-      EndpointProcessWasReplaced { endpoint: _, expected: _, observed: _, observed_at: _, receipt: _ } => false
+      gunbc.serving.serving_availability.EndpointProcessContinuityUnread { endpoint: _, attempted_at: _, cause: _ } => true
+      gunbc.serving.serving_availability.EndpointProcessUnchanged { endpoint: _, launch: _, observed_at: _, receipt: _ } => false
+      gunbc.serving.serving_availability.EndpointProcessWasReplaced { endpoint: _, expected: _, observed: _, observed_at: _, receipt: _ } => false
     })
 }
 
 test fn a_front_door_that_did_not_answer_within_the_bound_is_unavailable() -> Bool {
-  let a = harness_route_availability(endpoint: w_endpoint, before: w_seen(field: "1789300000.12"), standing: HarnessBackendUnreachable { url: "http://192.168.1.225:30000/v1/models" }, after: w_seen(field: "1789300000.12"), now: w_now)
+  let a = gunbc.harness.harness_backend.harness_route_availability(endpoint: w_endpoint, before: w_seen(field: "1789300000.12"), standing: gunbc.harness.harness_backend.HarnessBackendUnreachable { url: "http://192.168.1.225:30000/v1/models" }, after: w_seen(field: "1789300000.12"), now: w_now)
   (match a.reading {
-    ServingUnavailable { endpoint: _, observed_at: _, cause: FrontDoorDidNotAnswerSuccessfullyWithinBound { url: _, bound: b }, receipt: _ } =>
-      second_count(s: b) == second_count(s: harness_front_door_probe_bound)
-    ServingUnavailable { endpoint: _, observed_at: _, cause: EndpointProcessReplaced { expected: _, observed: _ }, receipt: _ } => false
-    ServingAvailable { endpoint: _, launch: _, observed_at: _, receipt: _ } => false
-    ServingAvailabilityUnread { endpoint: _, attempted_at: _, cause: _ } => false
+    gunbc.serving.serving_availability.ServingUnavailable { endpoint: _, observed_at: _, cause: gunbc.serving.serving_availability.FrontDoorDidNotAnswerSuccessfullyWithinBound { url: _, bound: b }, receipt: _ } =>
+      std.measure.second_count(s: b) == std.measure.second_count(s: gunbc.harness.harness_backend.harness_front_door_probe_bound)
+    gunbc.serving.serving_availability.ServingUnavailable { endpoint: _, observed_at: _, cause: gunbc.serving.serving_availability.EndpointProcessReplaced { expected: _, observed: _ }, receipt: _ } => false
+    gunbc.serving.serving_availability.ServingAvailable { endpoint: _, launch: _, observed_at: _, receipt: _ } => false
+    gunbc.serving.serving_availability.ServingAvailabilityUnread { endpoint: _, attempted_at: _, cause: _ } => false
   })
 }
 
 test fn an_unadmitted_model_is_still_available_and_unreadable_readings_are_unread() -> Bool {
-  let not_admitted = harness_route_availability(endpoint: w_endpoint, before: w_seen(field: "1789300000.12"), standing: HarnessBackendModelNotAdmitted { advertised: "tinyllama-1.1b" }, after: w_seen(field: "1789300000.12"), now: w_now)
-  let unreadable = harness_route_availability(endpoint: w_endpoint, before: w_seen(field: "1789300000.12"), standing: HarnessBackendUnreadable { cause: "unexpected token" }, after: w_seen(field: "1789300000.12"), now: w_now)
-  let before_unread = harness_route_availability(endpoint: w_endpoint, before: ReplicaLaunchUnobserved { replica: w_replica, obligation: "metrics did not answer" as NonEmptyStr }, standing: w_serving_standing(), after: w_seen(field: "1789300000.12"), now: w_now)
-  let after_unread = harness_route_availability(endpoint: w_endpoint, before: w_seen(field: "1789300000.12"), standing: w_serving_standing(), after: ReplicaLaunchUnobserved { replica: w_replica, obligation: "metrics did not answer" as NonEmptyStr }, now: w_now)
+  let not_admitted = gunbc.harness.harness_backend.harness_route_availability(endpoint: w_endpoint, before: w_seen(field: "1789300000.12"), standing: gunbc.harness.harness_backend.HarnessBackendModelNotAdmitted { advertised: "tinyllama-1.1b" }, after: w_seen(field: "1789300000.12"), now: w_now)
+  let unreadable = gunbc.harness.harness_backend.harness_route_availability(endpoint: w_endpoint, before: w_seen(field: "1789300000.12"), standing: gunbc.harness.harness_backend.HarnessBackendUnreadable { cause: "unexpected token" }, after: w_seen(field: "1789300000.12"), now: w_now)
+  let before_unread = gunbc.harness.harness_backend.harness_route_availability(endpoint: w_endpoint, before: gunbc.serving.replica_endpoint_launch.ReplicaLaunchUnobserved { replica: w_replica, obligation: "metrics did not answer" as std.types.NonEmptyStr }, standing: w_serving_standing(), after: w_seen(field: "1789300000.12"), now: w_now)
+  let after_unread = gunbc.harness.harness_backend.harness_route_availability(endpoint: w_endpoint, before: w_seen(field: "1789300000.12"), standing: w_serving_standing(), after: gunbc.serving.replica_endpoint_launch.ReplicaLaunchUnobserved { replica: w_replica, obligation: "metrics did not answer" as std.types.NonEmptyStr }, now: w_now)
   w_available_from(a: not_admitted, field: "1789300000.12")
     && w_is_unread(a: unreadable)
     && w_is_unread(a: before_unread)
@@ -126,14 +105,14 @@ test fn an_unadmitted_model_is_still_available_and_unreadable_readings_are_unrea
 }
 
 test fn both_harness_probes_refuse_a_front_door_that_never_answers() -> Bool {
-  (match harness_observe_replica(endpoint: w_unroutable_endpoint) {
-    HarnessBackendUnreachable { url: u } => u.contains("192.0.2.1:30000/v1/models")
-    HarnessBackendServing { model: _, unit: _, readback: _ } => false
-    HarnessBackendModelNotAdmitted { advertised: _ } => false
-    HarnessBackendUnreadable { cause: _ } => false
+  (match gunbc.harness.harness_backend.harness_observe_replica(endpoint: w_unroutable_endpoint) {
+    gunbc.harness.harness_backend.HarnessBackendUnreachable { url: u } => u.contains("192.0.2.1:30000/v1/models")
+    gunbc.harness.harness_backend.HarnessBackendServing { model: _, unit: _, readback: _ } => false
+    gunbc.harness.harness_backend.HarnessBackendModelNotAdmitted { advertised: _ } => false
+    gunbc.harness.harness_backend.HarnessBackendUnreadable { cause: _ } => false
   })
-    && (match harness_observe_engine_at(endpoint: w_unroutable_endpoint, at: 1789400000).launch {
-      ReplicaLaunchUnobserved { replica: _, obligation: _ } => true
-      ReplicaLaunchObserved { launch: _, receipt: _ } => false
+    && (match gunbc.harness.harness_backend.harness_observe_engine_at(endpoint: w_unroutable_endpoint, at: 1789400000).launch {
+      gunbc.serving.replica_endpoint_launch.ReplicaLaunchUnobserved { replica: _, obligation: _ } => true
+      gunbc.serving.replica_endpoint_launch.ReplicaLaunchObserved { launch: _, receipt: _ } => false
     })
 }

@@ -1,36 +1,30 @@
 module extdeps.tools.make
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { String, NonEmptyStr, List }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/make/manual/make.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.make",
       decl_name: "make_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn make_program() -> ProgramIdentity = uncataloged_program(invocation: "make")
+fn make_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "make")
 
 data make_makeflags_env_name: String = "MAKEFLAGS"
 
-fn make_command(directory: String, arguments: List<String>) -> ArgvCommand {
-  argv_command(program: make_program(), arguments: append(["-C", directory], items: arguments))
+fn make_command(directory: String, arguments: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: make_program(), arguments: append(["-C", directory], items: arguments))
 }

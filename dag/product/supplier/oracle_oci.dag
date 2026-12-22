@@ -1,28 +1,14 @@
 module product.supplier.oracle_oci
 
-import std.types { Bool, List, NonEmptyStr }
-import std.optional { Absent, Present }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.measure { Gigabyte, gigabyte, gigabyte_count }
-import product.supplier.ubicloud { OfferBinding, OfferBindingRefused }
-import extdeps.cloud.oracle_oci {
-  OciAlwaysFreeShape, VmStandardA1Flex, VmStandardE21Micro,
-  OciCapacityType, OnDemandCapacity, PreemptibleCapacity, CapacityReservation,
-  DedicatedVirtualMachineHost, ComputeCluster,
-  OciTenancyTier, AlwaysFreeTenancy, PayAsYouGoTenancy,
-  OciRegion, oci_region_us_ashburn_1,
-  oci_a1_flex_allowance, oci_e2_micro_allowance, oci_block_volume_allowance,
-}
 
 type OciInstanceSize
-  = A1FlexSize { ocpus: Nat, memory: Gigabyte }
+  = A1FlexSize { ocpus: std.nat.Nat, memory: std.measure.Gigabyte }
   | E2MicroSize
 
-fn oci_instance_shape(size: OciInstanceSize) -> OciAlwaysFreeShape {
+fn oci_instance_shape(size: OciInstanceSize) -> extdeps.cloud.oracle_oci.OciAlwaysFreeShape {
   match size {
-    A1FlexSize { ocpus, memory } => VmStandardA1Flex
-    E2MicroSize => VmStandardE21Micro
+    A1FlexSize { ocpus, memory } => extdeps.cloud.oracle_oci.VmStandardA1Flex
+    E2MicroSize => extdeps.cloud.oracle_oci.VmStandardE21Micro
   }
 }
 
@@ -35,51 +21,51 @@ type OciMicroDomainPlacement
   | OutsideMicroEligibleDomain
 
 type OciPlannedInstance {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   size: OciInstanceSize
-  boot_volume: Gigabyte
-  capacity: OciCapacityType
+  boot_volume: std.measure.Gigabyte
+  capacity: extdeps.cloud.oracle_oci.OciCapacityType
   region: OciRegionPlacement
   micro_domain: OciMicroDomainPlacement
 }
 
 type OciAllowanceBreach
-  = A1OcpusOverAllowance { planned: Nat, allowed: Nat }
-  | A1MemoryOverAllowance { planned: Gigabyte, allowed: Gigabyte }
-  | E2MicroCountOverAllowance { planned: Nat, allowed: Nat }
-  | BlockVolumeOverAllowance { planned: Gigabyte, allowed: Gigabyte }
-  | NotInHomeRegion { instance: NonEmptyStr }
-  | MicroOutsideEligibleDomain { instance: NonEmptyStr }
-  | CapacityTypeFreeEligibilityUnread { instance: NonEmptyStr, obligation: DeclarationRef }
+  = A1OcpusOverAllowance { planned: std.nat.Nat, allowed: std.nat.Nat }
+  | A1MemoryOverAllowance { planned: std.measure.Gigabyte, allowed: std.measure.Gigabyte }
+  | E2MicroCountOverAllowance { planned: std.nat.Nat, allowed: std.nat.Nat }
+  | BlockVolumeOverAllowance { planned: std.measure.Gigabyte, allowed: std.measure.Gigabyte }
+  | NotInHomeRegion { instance: std.types.NonEmptyStr }
+  | MicroOutsideEligibleDomain { instance: std.types.NonEmptyStr }
+  | CapacityTypeFreeEligibilityUnread { instance: std.types.NonEmptyStr, obligation: std.decl_ref.DeclarationRef }
 
 type OciAllowanceFit
   = FitsAlwaysFree
-  | ExceedsAlwaysFree { breaches: List<OciAllowanceBreach> }
+  | ExceedsAlwaysFree { breaches: std.types.List<OciAllowanceBreach> }
 
-data oci_capacity_type_free_eligibility_obligation: NonEmptyStr = "Whether preemptible capacity, a capacity reservation, a dedicated virtual machine host or a compute cluster can host an Always Free instance is UNREAD. extdeps.cloud.oracle_oci records that the Always Free page (read 2026-10-05) describes only ordinary instances, and that the preemptible page prices preemptible capacity at 50% of on-demand and says nothing about Always Free. RESOLVED BY an Oracle statement covering Always Free eligibility for that capacity type, in either direction."
+data oci_capacity_type_free_eligibility_obligation: std.types.NonEmptyStr = "Whether preemptible capacity, a capacity reservation, a dedicated virtual machine host or a compute cluster can host an Always Free instance is UNREAD. extdeps.cloud.oracle_oci records that the Always Free page (read 2026-10-05) describes only ordinary instances, and that the preemptible page prices preemptible capacity at 50% of on-demand and says nothing about Always Free. RESOLVED BY an Oracle statement covering Always Free eligibility for that capacity type, in either direction."
 
-fn oci_capacity_breach(i: OciPlannedInstance) -> List<OciAllowanceBreach> {
+fn oci_capacity_breach(i: OciPlannedInstance) -> std.types.List<OciAllowanceBreach> {
   let unread = [CapacityTypeFreeEligibilityUnread {
     instance: i.name,
-    obligation: decl_ref(module_path: "product.supplier.oracle_oci", decl_name: "oci_capacity_type_free_eligibility_obligation"),
+    obligation: std.decl_ref.decl_ref(module_path: "product.supplier.oracle_oci", decl_name: "oci_capacity_type_free_eligibility_obligation"),
   }]
   match i.capacity {
-    OnDemandCapacity => []
-    PreemptibleCapacity => unread
-    CapacityReservation => unread
-    DedicatedVirtualMachineHost => unread
-    ComputeCluster => unread
+    extdeps.cloud.oracle_oci.OnDemandCapacity => []
+    extdeps.cloud.oracle_oci.PreemptibleCapacity => unread
+    extdeps.cloud.oracle_oci.CapacityReservation => unread
+    extdeps.cloud.oracle_oci.DedicatedVirtualMachineHost => unread
+    extdeps.cloud.oracle_oci.ComputeCluster => unread
   }
 }
 
-fn oci_region_breach(i: OciPlannedInstance) -> List<OciAllowanceBreach> {
+fn oci_region_breach(i: OciPlannedInstance) -> std.types.List<OciAllowanceBreach> {
   match i.region {
     InHomeRegion => []
     OutsideHomeRegion => [NotInHomeRegion { instance: i.name }]
   }
 }
 
-fn oci_micro_domain_breach(i: OciPlannedInstance) -> List<OciAllowanceBreach> {
+fn oci_micro_domain_breach(i: OciPlannedInstance) -> std.types.List<OciAllowanceBreach> {
   match i.size {
     A1FlexSize { ocpus, memory } => []
     E2MicroSize =>
@@ -90,61 +76,61 @@ fn oci_micro_domain_breach(i: OciPlannedInstance) -> List<OciAllowanceBreach> {
   }
 }
 
-fn oci_a1_ocpus(i: OciPlannedInstance) -> Nat {
+fn oci_a1_ocpus(i: OciPlannedInstance) -> std.nat.Nat {
   match i.size {
     A1FlexSize { ocpus, memory } => ocpus
     E2MicroSize => 0
   }
 }
 
-fn oci_a1_memory_gb(i: OciPlannedInstance) -> Nat {
+fn oci_a1_memory_gb(i: OciPlannedInstance) -> std.nat.Nat {
   match i.size {
-    A1FlexSize { ocpus, memory } => gigabyte_count(g: memory)
+    A1FlexSize { ocpus, memory } => std.measure.gigabyte_count(g: memory)
     E2MicroSize => 0
   }
 }
 
-fn oci_micro_count(i: OciPlannedInstance) -> Nat {
+fn oci_micro_count(i: OciPlannedInstance) -> std.nat.Nat {
   match i.size {
     A1FlexSize { ocpus, memory } => 0
     E2MicroSize => 1
   }
 }
 
-fn oci_over(planned: Nat, allowed: Nat) -> Bool {
+fn oci_over(planned: std.nat.Nat, allowed: std.nat.Nat) -> Bool {
   planned > allowed
 }
 
 type OciOtherUsage {
-  a1_ocpus: Nat
-  a1_memory: Gigabyte
-  e2_micro_instances: Nat
-  block: Gigabyte
+  a1_ocpus: std.nat.Nat
+  a1_memory: std.measure.Gigabyte
+  e2_micro_instances: std.nat.Nat
+  block: std.measure.Gigabyte
 }
 
-data oci_no_other_usage: OciOtherUsage = OciOtherUsage { a1_ocpus: 0, a1_memory: gigabyte(count: 0), e2_micro_instances: 0, block: gigabyte(count: 0) }
+data oci_no_other_usage: OciOtherUsage = OciOtherUsage { a1_ocpus: 0, a1_memory: std.measure.gigabyte(count: 0), e2_micro_instances: 0, block: std.measure.gigabyte(count: 0) }
 
-fn oci_aggregate_breaches(plan: List<OciPlannedInstance>, other: OciOtherUsage) -> List<OciAllowanceBreach> {
+fn oci_aggregate_breaches(plan: std.types.List<OciPlannedInstance>, other: OciOtherUsage) -> std.types.List<OciAllowanceBreach> {
   let ocpus = fold(plan, init: other.a1_ocpus, f: (acc, i) => acc + oci_a1_ocpus(i: i))
-  let memory = fold(plan, init: gigabyte_count(g: other.a1_memory), f: (acc, i) => acc + oci_a1_memory_gb(i: i))
+  let memory = fold(plan, init: std.measure.gigabyte_count(g: other.a1_memory), f: (acc, i) => acc + oci_a1_memory_gb(i: i))
   let micros = fold(plan, init: other.e2_micro_instances, f: (acc, i) => acc + oci_micro_count(i: i))
-  let block = fold(plan, init: gigabyte_count(g: other.block), f: (acc, i) => acc + gigabyte_count(g: i.boot_volume))
-  let ocpu_cap = oci_a1_flex_allowance.always_free_ocpus
-  let memory_cap = gigabyte_count(g: oci_a1_flex_allowance.always_free_memory)
-  let micro_cap = oci_e2_micro_allowance.max_instances
-  let block_cap = gigabyte_count(g: oci_block_volume_allowance.total)
+  let block = fold(plan, init: std.measure.gigabyte_count(g: other.block), f: (acc, i) => acc + std.measure.gigabyte_count(g: i.boot_volume))
+  let ocpu_cap = extdeps.cloud.oracle_oci.oci_a1_flex_allowance.always_free_ocpus
+  let memory_cap = std.measure.gigabyte_count(g: extdeps.cloud.oracle_oci.oci_a1_flex_allowance.always_free_memory)
+  let micro_cap = extdeps.cloud.oracle_oci.oci_e2_micro_allowance.max_instances
+  let block_cap = std.measure.gigabyte_count(g: extdeps.cloud.oracle_oci.oci_block_volume_allowance.total)
   let b1 = if oci_over(planned: ocpus, allowed: ocpu_cap) { [A1OcpusOverAllowance { planned: ocpus, allowed: ocpu_cap }] } else { [] }
-  let b2 = if oci_over(planned: memory, allowed: memory_cap) { [A1MemoryOverAllowance { planned: gigabyte(count: memory), allowed: oci_a1_flex_allowance.always_free_memory }] } else { [] }
+  let b2 = if oci_over(planned: memory, allowed: memory_cap) { [A1MemoryOverAllowance { planned: std.measure.gigabyte(count: memory), allowed: extdeps.cloud.oracle_oci.oci_a1_flex_allowance.always_free_memory }] } else { [] }
   let b3 = if oci_over(planned: micros, allowed: micro_cap) { [E2MicroCountOverAllowance { planned: micros, allowed: micro_cap }] } else { [] }
-  let b4 = if oci_over(planned: block, allowed: block_cap) { [BlockVolumeOverAllowance { planned: gigabyte(count: block), allowed: oci_block_volume_allowance.total }] } else { [] }
+  let b4 = if oci_over(planned: block, allowed: block_cap) { [BlockVolumeOverAllowance { planned: std.measure.gigabyte(count: block), allowed: extdeps.cloud.oracle_oci.oci_block_volume_allowance.total }] } else { [] }
   concat(concat(b1, b2), concat(b3, b4))
 }
 
-fn oci_instance_breaches(i: OciPlannedInstance) -> List<OciAllowanceBreach> {
+fn oci_instance_breaches(i: OciPlannedInstance) -> std.types.List<OciAllowanceBreach> {
   concat(concat(oci_capacity_breach(i: i), oci_region_breach(i: i)), oci_micro_domain_breach(i: i))
 }
 
-fn oci_always_free_fit_beside(plan: List<OciPlannedInstance>, other: OciOtherUsage) -> OciAllowanceFit {
+fn oci_always_free_fit_beside(plan: std.types.List<OciPlannedInstance>, other: OciOtherUsage) -> OciAllowanceFit {
   let per_instance = fold(plan, init: [], f: (acc, i) => concat(acc, oci_instance_breaches(i: i)))
   let breaches = concat(oci_aggregate_breaches(plan: plan, other: other), per_instance)
   if breaches.length() == 0 { FitsAlwaysFree } else { ExceedsAlwaysFree { breaches: breaches } }
@@ -152,46 +138,46 @@ fn oci_always_free_fit_beside(plan: List<OciPlannedInstance>, other: OciOtherUsa
 
 type OciBreachConsequence
   = ExcessRefusedByVendor
-  | ExcessBilledAtUnreadRate { obligation: DeclarationRef }
+  | ExcessBilledAtUnreadRate { obligation: std.decl_ref.DeclarationRef }
 
-data oci_overage_rate_obligation: NonEmptyStr = "The Pay As You Go price of OCI compute and block storage above the Always Free allowance is UNREAD; extdeps.cloud.oracle_oci carries no price row. RESOLVED BY citing Oracle's price list for VM.Standard.A1.Flex OCPU and memory hours and for block volume storage into an extdeps.pricing module."
+data oci_overage_rate_obligation: std.types.NonEmptyStr = "The Pay As You Go price of OCI compute and block storage above the Always Free allowance is UNREAD; extdeps.cloud.oracle_oci carries no price row. RESOLVED BY citing Oracle's price list for VM.Standard.A1.Flex OCPU and memory hours and for block volume storage into an extdeps.pricing module."
 
-fn oci_always_free_fit(plan: List<OciPlannedInstance>) -> OciAllowanceFit {
+fn oci_always_free_fit(plan: std.types.List<OciPlannedInstance>) -> OciAllowanceFit {
   oci_always_free_fit_beside(plan: plan, other: oci_no_other_usage)
 }
 
-fn oci_breach_consequence(tier: OciTenancyTier) -> OciBreachConsequence {
+fn oci_breach_consequence(tier: extdeps.cloud.oracle_oci.OciTenancyTier) -> OciBreachConsequence {
   match tier {
-    AlwaysFreeTenancy => ExcessRefusedByVendor
-    PayAsYouGoTenancy => ExcessBilledAtUnreadRate {
-      obligation: decl_ref(module_path: "product.supplier.oracle_oci", decl_name: "oci_overage_rate_obligation"),
+    extdeps.cloud.oracle_oci.AlwaysFreeTenancy => ExcessRefusedByVendor
+    extdeps.cloud.oracle_oci.PayAsYouGoTenancy => ExcessBilledAtUnreadRate {
+      obligation: std.decl_ref.decl_ref(module_path: "product.supplier.oracle_oci", decl_name: "oci_overage_rate_obligation"),
     }
   }
 }
 
-data oci_tenancy_home_region: OciRegion = oci_region_us_ashburn_1
+data oci_tenancy_home_region: extdeps.cloud.oracle_oci.OciRegion = extdeps.cloud.oracle_oci.oci_region_us_ashburn_1
 
-data oci_tenancy_allocation_unread_obligation: NonEmptyStr = "A zero-priced Always Free offer needs two pieces of evidence this repository cannot yet admit. (1) The tenancy's usage outside the offered plan, derived against THAT plan's member identities, so that an observation made for one plan cannot be reused for another. (2) The A1 month-to-date meter, OCPU-hours and GB-hours consumed in the current billing month against the 1,500 / 9,000 allowance, because a current inventory does not establish remaining credit. RESOLVED BY an allocation observation that carries the excluded plan's identity and the billing month's consumption, and a binding that checks both before minting a quote."
+data oci_tenancy_allocation_unread_obligation: std.types.NonEmptyStr = "A zero-priced Always Free offer needs two pieces of evidence this repository cannot yet admit. (1) The tenancy's usage outside the offered plan, derived against THAT plan's member identities, so that an observation made for one plan cannot be reused for another. (2) The A1 month-to-date meter, OCPU-hours and GB-hours consumed in the current billing month against the 1,500 / 9,000 allowance, because a current inventory does not establish remaining credit. RESOLVED BY an allocation observation that carries the excluded plan's identity and the billing month's consumption, and a binding that checks both before minting a quote."
 
-data oci_member_not_in_plan_refusal: NonEmptyStr = "The requested member is not an instance of the offered plan, so nothing can be bound for it under that plan."
+data oci_member_not_in_plan_refusal: std.types.NonEmptyStr = "The requested member is not an instance of the offered plan, so nothing can be bound for it under that plan."
 
-data oci_plan_exceeds_refusal: NonEmptyStr = "The offered plan does not fit the Always Free allowance even on its own (oci_always_free_fit), so no member of it can be free."
+data oci_plan_exceeds_refusal: std.types.NonEmptyStr = "The offered plan does not fit the Always Free allowance even on its own (oci_always_free_fit), so no member of it can be free."
 
-fn oci_plan_member(plan: List<OciPlannedInstance>, member: NonEmptyStr) -> OciPlannedInstance? {
+fn oci_plan_member(plan: std.types.List<OciPlannedInstance>, member: std.types.NonEmptyStr) -> OciPlannedInstance? {
   match filter(plan, i => (i.name as String) == (member as String)).first() {
-    Present { value } => Present { value: value }
-    Absent => none
+    std.optional.Present { value } => std.optional.Present { value: value }
+    std.optional.Absent => none
   }
 }
 
-fn oci_refused_binding<P>(member: NonEmptyStr, cause_decl: String) -> OfferBinding<P> {
-  OfferBindingRefused { runs_on_label: member, cause: decl_ref(module_path: "product.supplier.oracle_oci", decl_name: cause_decl) }
+fn oci_refused_binding<P>(member: std.types.NonEmptyStr, cause_decl: String) -> product.supplier.ubicloud.OfferBinding<P> {
+  product.supplier.ubicloud.OfferBindingRefused { runs_on_label: member, cause: std.decl_ref.decl_ref(module_path: "product.supplier.oracle_oci", decl_name: cause_decl) }
 }
 
-fn bind_oci_always_free_offer<P>(plan: List<OciPlannedInstance>, member: NonEmptyStr) -> OfferBinding<P> {
+fn bind_oci_always_free_offer<P>(plan: std.types.List<OciPlannedInstance>, member: std.types.NonEmptyStr) -> product.supplier.ubicloud.OfferBinding<P> {
   match oci_plan_member(plan: plan, member: member) {
-    Absent => oci_refused_binding(member: member, cause_decl: "oci_member_not_in_plan_refusal"),
-    Present { value: chosen } =>
+    std.optional.Absent => oci_refused_binding(member: member, cause_decl: "oci_member_not_in_plan_refusal"),
+    std.optional.Present { value: chosen } =>
     match oci_always_free_fit(plan: plan) {
       ExceedsAlwaysFree { breaches } => oci_refused_binding(member: member, cause_decl: "oci_plan_exceeds_refusal"),
       FitsAlwaysFree => oci_refused_binding(member: member, cause_decl: "oci_tenancy_allocation_unread_obligation"),

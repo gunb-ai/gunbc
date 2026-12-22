@@ -1,81 +1,70 @@
 module test.claim.frame_boundary_witness
 
-import std.types { Bool, String, List }
-import std.effect_grant {
-  NamespaceTree, FilesystemPathTree, UriTree, ProcTree, ServiceOpTree, CodeNameTree,
-  LifecycleGrade, LifecycleByConstruction, LifecycleByConvention,
-}
-import std.frame_boundary {
-  BoundaryClosure,
-  BoundaryMaterialization,
-  BoundaryAdmission, BoundaryMaterialized, BoundaryUnmaterialized,
-  boundary_admits,
+
+data net_convention_provided: std.frame_boundary.BoundaryMaterialization = std.frame_boundary.BoundaryMaterialization {
+  closures: [std.frame_boundary.BoundaryClosure { tree: std.effect_grant.UriTree, grade: std.effect_grant.LifecycleByConvention }]
 }
 
-data net_convention_provided: BoundaryMaterialization = BoundaryMaterialization {
-  closures: [BoundaryClosure { tree: UriTree, grade: LifecycleByConvention }]
+data fs_only_provided: std.frame_boundary.BoundaryMaterialization = std.frame_boundary.BoundaryMaterialization {
+  closures: [std.frame_boundary.BoundaryClosure { tree: std.effect_grant.FilesystemPathTree, grade: std.effect_grant.LifecycleByConvention }]
 }
 
-data fs_only_provided: BoundaryMaterialization = BoundaryMaterialization {
-  closures: [BoundaryClosure { tree: FilesystemPathTree, grade: LifecycleByConvention }]
-}
-
-data net_construction_fs_convention_provided: BoundaryMaterialization = BoundaryMaterialization {
+data net_construction_fs_convention_provided: std.frame_boundary.BoundaryMaterialization = std.frame_boundary.BoundaryMaterialization {
   closures: [
-    BoundaryClosure { tree: UriTree, grade: LifecycleByConstruction },
-    BoundaryClosure { tree: FilesystemPathTree, grade: LifecycleByConvention }
+    std.frame_boundary.BoundaryClosure { tree: std.effect_grant.UriTree, grade: std.effect_grant.LifecycleByConstruction },
+    std.frame_boundary.BoundaryClosure { tree: std.effect_grant.FilesystemPathTree, grade: std.effect_grant.LifecycleByConvention }
   ]
 }
 
-data require_network: List<NamespaceTree> = [UriTree]
-data require_network_and_fs: List<NamespaceTree> = [UriTree, FilesystemPathTree]
-data require_nothing: List<NamespaceTree> = []
+data require_network: std.types.List<std.effect_grant.NamespaceTree> = [std.effect_grant.UriTree]
+data require_network_and_fs: std.types.List<std.effect_grant.NamespaceTree> = [std.effect_grant.UriTree, std.effect_grant.FilesystemPathTree]
+data require_nothing: std.types.List<std.effect_grant.NamespaceTree> = []
 
-fn is_materialized_convention(a: BoundaryAdmission) -> Bool {
+fn is_materialized_convention(a: std.frame_boundary.BoundaryAdmission) -> Bool {
   match a {
-    BoundaryMaterialized { grade: g } =>
+    std.frame_boundary.BoundaryMaterialized { grade: g } =>
       match g {
-        LifecycleByConvention => true
-        LifecycleByConstruction => false
+        std.effect_grant.LifecycleByConvention => true
+        std.effect_grant.LifecycleByConstruction => false
       }
-    BoundaryUnmaterialized { tree: t } => false
+    std.frame_boundary.BoundaryUnmaterialized { tree: t } => false
   }
 }
 
-fn is_materialized_construction(a: BoundaryAdmission) -> Bool {
+fn is_materialized_construction(a: std.frame_boundary.BoundaryAdmission) -> Bool {
   match a {
-    BoundaryMaterialized { grade: g } =>
+    std.frame_boundary.BoundaryMaterialized { grade: g } =>
       match g {
-        LifecycleByConstruction => true
-        LifecycleByConvention => false
+        std.effect_grant.LifecycleByConstruction => true
+        std.effect_grant.LifecycleByConvention => false
       }
-    BoundaryUnmaterialized { tree: t } => false
+    std.frame_boundary.BoundaryUnmaterialized { tree: t } => false
   }
 }
 
-fn is_unmaterialized_for(a: BoundaryAdmission, tree: NamespaceTree) -> Bool {
+fn is_unmaterialized_for(a: std.frame_boundary.BoundaryAdmission, tree: std.effect_grant.NamespaceTree) -> Bool {
   match a {
-    BoundaryMaterialized { grade: g } => false
-    BoundaryUnmaterialized { tree: t } => t == tree
+    std.frame_boundary.BoundaryMaterialized { grade: g } => false
+    std.frame_boundary.BoundaryUnmaterialized { tree: t } => t == tree
   }
 }
 
 test fn frame_boundary_admits_covered_layer() -> Bool {
   is_materialized_convention(
-    a: boundary_admits(required_trees: require_network, provided: net_convention_provided)
+    a: std.frame_boundary.boundary_admits(required_trees: require_network, provided: net_convention_provided)
   )
 }
 
 test fn frame_boundary_refuses_uncovered_layer() -> Bool {
   is_unmaterialized_for(
-    a: boundary_admits(required_trees: require_network, provided: fs_only_provided),
-    tree: UriTree
+    a: std.frame_boundary.boundary_admits(required_trees: require_network, provided: fs_only_provided),
+    tree: std.effect_grant.UriTree
   )
 }
 
 test fn frame_boundary_grade_is_meet() -> Bool {
   is_materialized_convention(
-    a: boundary_admits(
+    a: std.frame_boundary.boundary_admits(
       required_trees: require_network_and_fs,
       provided: net_construction_fs_convention_provided
     )
@@ -84,10 +73,10 @@ test fn frame_boundary_grade_is_meet() -> Bool {
 
 test fn frame_boundary_full_construction_stays_construction() -> Bool {
   is_materialized_construction(
-    a: boundary_admits(
+    a: std.frame_boundary.boundary_admits(
       required_trees: require_network,
-      provided: BoundaryMaterialization {
-        closures: [BoundaryClosure { tree: UriTree, grade: LifecycleByConstruction }]
+      provided: std.frame_boundary.BoundaryMaterialization {
+        closures: [std.frame_boundary.BoundaryClosure { tree: std.effect_grant.UriTree, grade: std.effect_grant.LifecycleByConstruction }]
       }
     )
   )
@@ -95,30 +84,30 @@ test fn frame_boundary_full_construction_stays_construction() -> Bool {
 
 test fn frame_boundary_empty_requirement_admits() -> Bool {
   is_materialized_construction(
-    a: boundary_admits(required_trees: require_nothing, provided: fs_only_provided)
+    a: std.frame_boundary.boundary_admits(required_trees: require_nothing, provided: fs_only_provided)
   )
 }
 
 test fn frame_boundary_refusal_is_located() -> Bool {
   is_unmaterialized_for(
-    a: boundary_admits(required_trees: require_network, provided: fs_only_provided),
-    tree: UriTree
+    a: std.frame_boundary.boundary_admits(required_trees: require_network, provided: fs_only_provided),
+    tree: std.effect_grant.UriTree
   )
     && !is_unmaterialized_for(
-         a: boundary_admits(required_trees: require_network, provided: fs_only_provided),
-         tree: ProcTree
+         a: std.frame_boundary.boundary_admits(required_trees: require_network, provided: fs_only_provided),
+         tree: std.effect_grant.ProcTree
        )
 }
 
 test fn namespace_tree_derived_eq_red_and_positive_holds() -> Bool {
-  !(FilesystemPathTree == UriTree)
-    && !(UriTree == ProcTree)
-    && !(FilesystemPathTree == ProcTree)
-    && !(ServiceOpTree { service: "ipmi" } == ServiceOpTree { service: "redfish" })
-    && !(CodeNameTree == FilesystemPathTree)
-    && (FilesystemPathTree == FilesystemPathTree)
-    && (UriTree == UriTree)
-    && (ProcTree == ProcTree)
-    && (ServiceOpTree { service: "ipmi" } == ServiceOpTree { service: "ipmi" })
-    && (CodeNameTree == CodeNameTree)
+  !(std.effect_grant.FilesystemPathTree == std.effect_grant.UriTree)
+    && !(std.effect_grant.UriTree == std.effect_grant.ProcTree)
+    && !(std.effect_grant.FilesystemPathTree == std.effect_grant.ProcTree)
+    && !(std.effect_grant.ServiceOpTree { service: "ipmi" } == std.effect_grant.ServiceOpTree { service: "redfish" })
+    && !(std.effect_grant.CodeNameTree == std.effect_grant.FilesystemPathTree)
+    && (std.effect_grant.FilesystemPathTree == std.effect_grant.FilesystemPathTree)
+    && (std.effect_grant.UriTree == std.effect_grant.UriTree)
+    && (std.effect_grant.ProcTree == std.effect_grant.ProcTree)
+    && (std.effect_grant.ServiceOpTree { service: "ipmi" } == std.effect_grant.ServiceOpTree { service: "ipmi" })
+    && (std.effect_grant.CodeNameTree == std.effect_grant.CodeNameTree)
 }

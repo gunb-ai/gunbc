@@ -1,47 +1,19 @@
 module gunbc.self_host_compile_phase_live_gate
 
-import std.types { Bool, Int, String, NonEmptyStr }
-import std.content_hash { Fnv1a64Structural }
-import extdeps.languages.rust.compiler_phases { RustcPhase, rustc_phase_name }
-import gunbc.instruments.emission_entry_instrument {
-  RustfmtParseObservation,
-  EmissionMeasurement,
-  EmissionMeasured,
-  cargo_error_identity_rows
-}
-import gunbc.self_host_compile_phase_frontier {
-  target_selection_label,
-  RustcPhaseBoard,
-  CompilePhaseInvocation,
-  CompilePhaseFrontierReceipt,
-  CompilePhaseFrontierStanding,
-  CompilePhaseFrontierEmpty,
-  CompilePhaseFrontierValidated,
-  CompilePhaseFrontierInvalid,
-  compile_phase_frontier_standing,
-  CompilePhaseReceiptSubject,
-  comparison_inputs_same,
-  PersistedPhaseBoardFold,
-  phase_board_from_census_identities,
-  PhaseRatchetHeld,
-  PhaseRatchetRefused,
-  phase_ratchet_with_dispositions,
-  board_all_identities
-}
 
 type LiveToolchainReading {
-  cargo_identity: NonEmptyStr
-  rustc_identity: NonEmptyStr
-  invocation: CompilePhaseInvocation
-  classification_policy_digest: Fnv1a64Structural
+  cargo_identity: std.types.NonEmptyStr
+  rustc_identity: std.types.NonEmptyStr
+  invocation: gunbc.self_host_compile_phase_frontier.CompilePhaseInvocation
+  classification_policy_digest: std.content_hash.Fnv1a64Structural
 }
 
 type LiveComparability
   = LiveComparable
-  | LiveIncomparable { reason: NonEmptyStr }
+  | LiveIncomparable { reason: std.types.NonEmptyStr }
 
-fn epoch_probe_subject(latest: CompilePhaseFrontierReceipt, live: LiveToolchainReading) -> CompilePhaseReceiptSubject {
-  CompilePhaseReceiptSubject {
+fn epoch_probe_subject(latest: gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierReceipt, live: LiveToolchainReading) -> gunbc.self_host_compile_phase_frontier.CompilePhaseReceiptSubject {
+  gunbc.self_host_compile_phase_frontier.CompilePhaseReceiptSubject {
     source_revision: latest.subject.source_revision,
     git_tree_object: latest.subject.git_tree_object,
     emitted_artifact_identity: latest.subject.emitted_artifact_identity,
@@ -55,89 +27,89 @@ fn epoch_probe_subject(latest: CompilePhaseFrontierReceipt, live: LiveToolchainR
   }
 }
 
-fn live_comparability(latest: CompilePhaseFrontierReceipt, live: LiveToolchainReading) -> LiveComparability {
-  if comparison_inputs_same(a: latest.subject, b: epoch_probe_subject(latest: latest, live: live)) {
+fn live_comparability(latest: gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierReceipt, live: LiveToolchainReading) -> LiveComparability {
+  if gunbc.self_host_compile_phase_frontier.comparison_inputs_same(a: latest.subject, b: epoch_probe_subject(latest: latest, live: live)) {
     LiveComparable
   } else if latest.subject.cargo_identity != live.cargo_identity {
     LiveIncomparable {
       reason: concat(
         concat("the live cargo identity is not the latest receipt's: live=", live.cargo_identity as String),
         concat(" receipt=", latest.subject.cargo_identity as String)
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
   } else if latest.subject.rustc_identity != live.rustc_identity {
     LiveIncomparable {
       reason: concat(
         concat("the live rustc identity is not the latest receipt's: live=", live.rustc_identity as String),
         concat(" receipt=", latest.subject.rustc_identity as String)
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
   } else if latest.subject.invocation.target != live.invocation.target {
     LiveIncomparable {
       reason: concat(
         concat("the live host target is not the latest receipt's: live=", live.invocation.target),
         concat(" receipt=", latest.subject.invocation.target)
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
   } else if latest.subject.invocation.target_selection != live.invocation.target_selection {
     LiveIncomparable {
       reason: concat(
         concat(
           "the live invocation selects its target differently from the latest receipt's: live=",
-          target_selection_label(t: live.invocation.target_selection)
+          gunbc.self_host_compile_phase_frontier.target_selection_label(t: live.invocation.target_selection)
         ),
         concat(
-          concat(" receipt=", target_selection_label(t: latest.subject.invocation.target_selection)),
+          concat(" receipt=", gunbc.self_host_compile_phase_frontier.target_selection_label(t: latest.subject.invocation.target_selection)),
           ". The two spell the same triple, and that agreement is incidental: a defaulted invocation records what rustc reported as the host while a pinned one records what cargo was told to compile. Comparing them is a comparison across an instrument change."
         )
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
   } else if latest.subject.invocation.profile != live.invocation.profile {
     LiveIncomparable {
       reason: concat(
         concat("the live cargo profile is not the latest receipt's: live=", live.invocation.profile),
         concat(" receipt=", latest.subject.invocation.profile)
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
   } else if latest.subject.classification_policy_digest != live.classification_policy_digest {
     LiveIncomparable {
       reason: concat(
         concat("the live phase-classification policy is not the latest receipt's: live=", live.classification_policy_digest.digest as String),
         concat(" receipt=", latest.subject.classification_policy_digest.digest as String)
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
   } else if latest.subject.invocation.features != live.invocation.features {
     LiveIncomparable {
-      reason: "the live feature selection is not the latest receipt's" as NonEmptyStr
+      reason: "the live feature selection is not the latest receipt's" as std.types.NonEmptyStr
     }
   } else {
     LiveIncomparable {
-      reason: "the frontier's comparison inputs differ between the live observation and the latest receipt on a field this gate cannot name, which means the receipt subject has gained a comparison input the live side does not yet source" as NonEmptyStr
+      reason: "the frontier's comparison inputs differ between the live observation and the latest receipt on a field this gate cannot name, which means the receipt subject has gained a comparison input the live side does not yet source" as std.types.NonEmptyStr
     }
   }
 }
 
 type LiveFrontierVerdict
   = LiveFrontierHeld { live_identity_count: Int }
-  | LiveFrontierRefused { identities: List<String>, reason: NonEmptyStr }
-  | LiveFrontierUnmeasured { reason: NonEmptyStr }
+  | LiveFrontierRefused { identities: List<String>, reason: std.types.NonEmptyStr }
+  | LiveFrontierUnmeasured { reason: std.types.NonEmptyStr }
 
 type LiveCompilePhaseObservation {
-  parse_observation: RustfmtParseObservation
+  parse_observation: gunbc.instruments.emission_entry_instrument.RustfmtParseObservation
   raw_error_diagnostic_identities: List<String>
   toolchain: LiveToolchainReading
 }
 
 type LiveObservationAttempt
   = LiveObservationTaken { observation: LiveCompilePhaseObservation }
-  | LiveObservationNotTaken { cause: NonEmptyStr }
+  | LiveObservationNotTaken { cause: std.types.NonEmptyStr }
 
 fn live_observation_from_measurement(
-  m: EmissionMeasurement,
+  m: gunbc.instruments.emission_entry_instrument.EmissionMeasurement,
   toolchain: LiveToolchainReading
 ) -> LiveObservationAttempt {
   match m {
-    EmissionMeasured {
+    gunbc.instruments.emission_entry_instrument.EmissionMeasured {
       subject: _,
       emitted_files: _,
       emit_diagnostics: _,
@@ -149,19 +121,19 @@ fn live_observation_from_measurement(
     } => LiveObservationTaken {
       observation: LiveCompilePhaseObservation {
         parse_observation: parse,
-        raw_error_diagnostic_identities: cargo_error_identity_rows(ds: ds),
+        raw_error_diagnostic_identities: gunbc.instruments.emission_entry_instrument.cargo_error_identity_rows(ds: ds),
         toolchain: toolchain
       }
     }
     measurement => LiveObservationNotTaken {
-      cause: "the emission instrument did not reach a cargo measurement, so there is no live census -- and an absent census is not an empty one" as NonEmptyStr
+      cause: "the emission instrument did not reach a cargo measurement, so there is no live census -- and an absent census is not an empty one" as std.types.NonEmptyStr
     }
   }
 }
 
 fn live_tree_verdict_for_measurement(
-  standing: CompilePhaseFrontierStanding,
-  m: EmissionMeasurement,
+  standing: gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierStanding,
+  m: gunbc.instruments.emission_entry_instrument.EmissionMeasurement,
   toolchain: LiveToolchainReading
 ) -> LiveFrontierVerdict {
   match live_observation_from_measurement(m: m, toolchain: toolchain) {
@@ -171,46 +143,46 @@ fn live_tree_verdict_for_measurement(
   }
 }
 
-fn live_phase_board(observation: LiveCompilePhaseObservation) -> PersistedPhaseBoardFold {
-  phase_board_from_census_identities(
+fn live_phase_board(observation: LiveCompilePhaseObservation) -> gunbc.self_host_compile_phase_frontier.PersistedPhaseBoardFold {
+  gunbc.self_host_compile_phase_frontier.phase_board_from_census_identities(
     parse_observation: observation.parse_observation,
     raw_identities: observation.raw_error_diagnostic_identities
   )
 }
 
 fn live_tree_frontier_verdict(
-  standing: CompilePhaseFrontierStanding,
+  standing: gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierStanding,
   observation: LiveCompilePhaseObservation
 ) -> LiveFrontierVerdict {
   match standing {
-    CompilePhaseFrontierInvalid { reason: why } => LiveFrontierRefused {
+    gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierInvalid { reason: why } => LiveFrontierRefused {
       identities: [],
       reason: concat(
         "the persisted receipt series does not validate, so the live tree has nothing to be ratcheted against: ",
         why as String
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
-    CompilePhaseFrontierEmpty => LiveFrontierUnmeasured {
-      reason: "the persisted receipt series is empty, so no frontier exists for the live tree to be compared to" as NonEmptyStr
+    gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierEmpty => LiveFrontierUnmeasured {
+      reason: "the persisted receipt series is empty, so no frontier exists for the live tree to be compared to" as std.types.NonEmptyStr
     }
-    CompilePhaseFrontierValidated { latest: latest } =>
+    gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierValidated { latest: latest } =>
       match live_comparability(latest: latest, live: observation.toolchain) {
         LiveIncomparable { reason: why } => LiveFrontierUnmeasured {
           reason: concat(
             "the live observation is not in the latest receipt's comparison epoch, so no count between them is meaningful: ",
             why as String
-          ) as NonEmptyStr
+          ) as std.types.NonEmptyStr
         }
         LiveComparable => {
           let live = live_phase_board(observation: observation).board
-          match phase_ratchet_with_dispositions(previous: latest.board, current: live, dispositions: []) {
-            PhaseRatchetHeld => LiveFrontierHeld { live_identity_count: count(board_all_identities(board: live)) }
-            PhaseRatchetRefused { phase: p, identities: ids, reason: why } => LiveFrontierRefused {
+          match gunbc.self_host_compile_phase_frontier.phase_ratchet_with_dispositions(previous: latest.board, current: live, dispositions: []) {
+            gunbc.self_host_compile_phase_frontier.PhaseRatchetHeld => LiveFrontierHeld { live_identity_count: count(gunbc.self_host_compile_phase_frontier.board_all_identities(board: live)) }
+            gunbc.self_host_compile_phase_frontier.PhaseRatchetRefused { phase: p, identities: ids, reason: why } => LiveFrontierRefused {
               identities: ids,
               reason: concat(
-                concat(concat("the live tree regressed against receipt ", latest.invocation as String), concat(" at rustc phase ", rustc_phase_name(phase: p))),
+                concat(concat("the live tree regressed against receipt ", latest.invocation as String), concat(" at rustc phase ", extdeps.languages.rust.compiler_phases.rustc_phase_name(phase: p))),
                 concat(": ", why as String)
-              ) as NonEmptyStr
+              ) as std.types.NonEmptyStr
             }
           }
         }
@@ -229,10 +201,10 @@ fn live_frontier_verdict_text(verdict: LiveFrontierVerdict) -> String {
 }
 
 type LiveGateEnrolment
-  = LiveGateEnrolledAsRequiredPhase { phase: NonEmptyStr, lane: NonEmptyStr }
-  | LiveGateDeclaredNotEnrolled { blocker: NonEmptyStr, trigger: NonEmptyStr }
+  = LiveGateEnrolledAsRequiredPhase { phase: std.types.NonEmptyStr, lane: std.types.NonEmptyStr }
+  | LiveGateDeclaredNotEnrolled { blocker: std.types.NonEmptyStr, trigger: std.types.NonEmptyStr }
 
 data self_host_compile_phase_live_gate_enrolment: LiveGateEnrolment = LiveGateDeclaredNotEnrolled {
-  blocker: "the live measurement of the tree is not enrolled in any required lane. The fold and its refusals ARE enrolled, through the required floor's existing test.claim.self_host_ prefix; what no required run performs is the measurement that would supply the tree as the current row. The cause is not wall clock: every persisted receipt names host x86_64-unknown-linux-gnu while every required lane of gunbc.witness.witness_floor_workflow runs on self-hosted linux/arm64, so a measurement taken on a required runner falls outside the latest receipt's comparison epoch, this gate answers Unmeasured there, and a required phase wired today would be permanently red" as NonEmptyStr,
-  trigger: "a VALIDATED compile-phase frontier receipt in the required runners' own comparison epoch, SUFFICIENT FOR enrolling the live measurement as a required phase -- which is more than an arm64 row existing. Sufficiency is decided by execution, not by inspection: the receipt's rustc_identity, cargo_identity and invocation.target must equal what the self-hosted arm64 runners actually report, and the check is that live_tree_frontier_verdict returns Held on an UNPERTURBED run of gunbc.instruments.compile_phase_frontier_live_gate check ON ONE OF THOSE RUNNERS. A receipt that leaves the gate answering Unmeasured there does not retire this row, a measurement taken anywhere the gate will not be enrolled does not retire it, and neither does the required-phase edit itself. Because this is an epoch transition, that receipt also owes the reclassified predecessor the frontier's fold demands, joined to the x86_64 population at identity grain -- file, code and label -- and never by position: the arm64 population will differ from the x86_64 one in ways that are real rather than regressions" as NonEmptyStr
+  blocker: "the live measurement of the tree is not enrolled in any required lane. The fold and its refusals ARE enrolled, through the required floor's existing test.claim.self_host_ prefix; what no required run performs is the measurement that would supply the tree as the current row. The cause is not wall clock: every persisted receipt names host x86_64-unknown-linux-gnu while every required lane of gunbc.witness.witness_floor_workflow runs on self-hosted linux/arm64, so a measurement taken on a required runner falls outside the latest receipt's comparison epoch, this gate answers Unmeasured there, and a required phase wired today would be permanently red" as std.types.NonEmptyStr,
+  trigger: "a VALIDATED compile-phase frontier receipt in the required runners' own comparison epoch, SUFFICIENT FOR enrolling the live measurement as a required phase -- which is more than an arm64 row existing. Sufficiency is decided by execution, not by inspection: the receipt's rustc_identity, cargo_identity and invocation.target must equal what the self-hosted arm64 runners actually report, and the check is that live_tree_frontier_verdict returns Held on an UNPERTURBED run of gunbc.instruments.compile_phase_frontier_live_gate check ON ONE OF THOSE RUNNERS. A receipt that leaves the gate answering Unmeasured there does not retire this row, a measurement taken anywhere the gate will not be enrolled does not retire it, and neither does the required-phase edit itself. Because this is an epoch transition, that receipt also owes the reclassified predecessor the frontier's fold demands, joined to the x86_64 population at identity grain -- file, code and label -- and never by position: the arm64 population will differ from the x86_64 one in ways that are real rather than regressions" as std.types.NonEmptyStr
 }

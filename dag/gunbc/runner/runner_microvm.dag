@@ -1,104 +1,33 @@
 module gunbc.runner.runner_microvm
 
-import gunbc.compute.vm { drive_newline_sector, newline_padded_to_whole_sectors, vm_vmm_realization_allowance }
-import gunbc.runner.runner_microvm_network_shape { RunnerMicroVmNetworking, GuestNetworkTap, GuestNetworkAbsent }
 
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
-import std.measure {
-  Mebibyte,
-  ByteSize,
-  Gibibyte,
-  gibibyte,
-  gibibyte_to_byte_size,
-  HardwareThreadCount,
-  byte_size_count,
-  byte_size,
-  mebibyte,
-  mebibyte_count,
-  mebibyte_to_byte_size,
-  hardware_thread_count,
-  hardware_thread_count_value,
-  mebibyte_scale_factor_bytes,
-}
-import product.fabric.work { ExecutionRequirements }
-import product.fabric.envelope { StorageRequirement }
-import gunbc.floor.floor_demand { floor_execution_requirements }
-import gunbc.floor.floor_demand {
-  floor_storage_demand, StorageDemandStated, StorageDemandUnrepresentable,
-  round_up_to_gibibyte_grain,
-  gunbc_floor_held_set_standing, HeldSetUnmeasured, HeldSetMeasured, HeldSetReceiptUnrepresentable,
-  receipt_last_unstalled_beat, beat_reclaimable_cache,
-}
-import std.measure { MeasureDifference, MeasureSubtrahendExceedsMinuend, GrainRounded, GrainUnrepresentable }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import product.fabric.isolation {
-  IsolationProfile,
-  IsolationGuarantee,
-  DedicatedKernel,
-  dedicated_kernel_sandbox_profile,
-  isolation_profile_satisfies,
-}
-import gunbc.runner.runner_slot_allocation { gunbc_runner_slot_desired_for }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, RunnerSlotDesired, CpuQuotaResolved, SlotCpuQuotaUnbounded }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.runner.runner_unit {
-  RunnerUnitLifecycleIntent,
-  gunbc_runner_lifecycle_intent,
-  lifecycle_intent_stops_finished_incarnation,
-  gunbc_runner_main_exits_when_incarnation_ends,
-}
-import product.fabric.sanitation { CellId }
-import gunbc.runner.runner_microvm_cell_readiness {
-  CellIncarnationAdmission, CellIncarnationAdmitted, CellRecoveryRequired, CellWithdrawn,
-  HostWithdrawn, HostWithdrawal, CellWithdrawal, CellBoundAttempt,
-}
-import extdeps.github.actions_runner {
-  ActionsRunnerRelease, actions_runner_release_2_337_0, actions_runner_jitconfig_env_name,
-}
-import extdeps.virtualization.firecracker {
-  FirecrackerVmConfig,
-  FirecrackerBootSource,
-  FirecrackerDrive,
-  FirecrackerNetworkInterface,
-  FirecrackerMachineConfig,
-  FirecrackerRelease,
-  firecracker_release_aarch64,
-  firecracker_config_has_single_root,
-  firecracker_block_sector_size,
-  firecracker_drive_guest_device,
-  firecracker_vcpu_range_v1_16_1,
-  firecracker_vcpu_count_admission,
-  VcpuCountAdmitted,
-  VcpuCountUnsupported,
-}
-import std.bytes { utf8_encode_bytes, bytes_octets }
 
-data runner_microvm_disposition: ConstructionMechanism = SingleAuthority
+data runner_microvm_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type RunnerGuestImage {
-  distribution: NonEmptyStr
-  release_series: NonEmptyStr
-  arch: NonEmptyStr
-  runner: ActionsRunnerRelease
+  distribution: std.types.NonEmptyStr
+  release_series: std.types.NonEmptyStr
+  arch: std.types.NonEmptyStr
+  runner: extdeps.github.actions_runner.ActionsRunnerRelease
 }
 
 data gunbc_runner_guest_image: RunnerGuestImage = RunnerGuestImage {
   distribution: "ubuntu",
   release_series: "24.04",
   arch: "aarch64",
-  runner: actions_runner_release_2_337_0,
+  runner: extdeps.github.actions_runner.actions_runner_release_2_337_0,
 }
 
 type JitCredentialTransport
-  = JitConfigOnReadOnlyDrive { drive_id: NonEmptyStr }
-  | JitConfigInSharedSlotDirectory { path: FilePath }
+  = JitConfigOnReadOnlyDrive { drive_id: std.types.NonEmptyStr }
+  | JitConfigInSharedSlotDirectory { path: std.types.FilePath }
 
 data gunbc_runner_jit_transport: JitCredentialTransport = JitConfigOnReadOnlyDrive {
   drive_id: "jitcfg",
 }
 
 type JitDriveDeviceResolution
-  = JitDriveDevice { device: NonEmptyStr }
+  = JitDriveDevice { device: std.types.NonEmptyStr }
   | JitDriveNotAttached { cause: String }
 
 fn jit_drive_guest_device() -> JitDriveDeviceResolution {
@@ -107,41 +36,41 @@ fn jit_drive_guest_device() -> JitDriveDeviceResolution {
     jit_config_path: "jit.img",
     transport: gunbc_runner_jit_transport,
   )
-  match firecracker_drive_guest_device(drives: drives, drive_id: jit_transport_drive_id(t: gunbc_runner_jit_transport)) {
-    Present { value: d } => JitDriveDevice { device: d as NonEmptyStr }
+  match extdeps.virtualization.firecracker.firecracker_drive_guest_device(drives: drives, drive_id: jit_transport_drive_id(t: gunbc_runner_jit_transport)) {
+    Present { value: d } => JitDriveDevice { device: d as std.types.NonEmptyStr }
     Absent => JitDriveNotAttached {
       cause: "the credential drive is not among the first 26 drives runner_microvm_drives attaches, so no guest device names it",
     }
   }
 }
 
-fn jit_drive_assignment(encoded_jit_config: NonEmptyStr) -> String {
-  join([actions_runner_jitconfig_env_name(), "=", encoded_jit_config as String, "\n"], "")
+fn jit_drive_assignment(encoded_jit_config: std.types.NonEmptyStr) -> String {
+  join([extdeps.github.actions_runner.actions_runner_jitconfig_env_name(), "=", encoded_jit_config as String, "\n"], "")
 }
 
 fn jit_drive_without_credential() -> String {
-  drive_newline_sector()
+  gunbc.compute.vm.drive_newline_sector()
 }
 
-fn jit_drive_content(encoded_jit_config: NonEmptyStr) -> String {
-  newline_padded_to_whole_sectors(body: jit_drive_assignment(encoded_jit_config: encoded_jit_config))
+fn jit_drive_content(encoded_jit_config: std.types.NonEmptyStr) -> String {
+  gunbc.compute.vm.newline_padded_to_whole_sectors(body: jit_drive_assignment(encoded_jit_config: encoded_jit_config))
 }
 
 type RunnerMicroVmSize {
-  vcpu_count: HardwareThreadCount
-  memory: Mebibyte
+  vcpu_count: std.measure.HardwareThreadCount
+  memory: std.measure.Mebibyte
 }
 
-type CellMemoryEnvelope { bytes: ByteSize }
-type GuestMemoryRequest { bytes: ByteSize }
+type CellMemoryEnvelope { bytes: std.measure.ByteSize }
+type GuestMemoryRequest { bytes: std.measure.ByteSize }
 
 data guest_memory_mib_representable_max: Int = 8796093022207
 
 type GuestResources
-  = GuestResourcesValidated { memory: GuestMemoryRequest, vcpus: HardwareThreadCount }
+  = GuestResourcesValidated { memory: GuestMemoryRequest, vcpus: std.measure.HardwareThreadCount }
   | GuestResourcesInvalid { cause: String }
 
-fn guest_resources_of_machine_config(mc: FirecrackerMachineConfig) -> GuestResources {
+fn guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig) -> GuestResources {
   if mc.mem_size_mib <= 0 {
     GuestResourcesInvalid {
       cause: "the guest machine configuration declares a memory size that is zero or negative, which is not a magnitude; a guest cannot be provisioned with it and no fit judgment against the cell is meaningful",
@@ -157,17 +86,17 @@ fn guest_resources_of_machine_config(mc: FirecrackerMachineConfig) -> GuestResou
           cause: "the guest machine configuration declares a vCPU count that is zero or negative, which is not a cardinality; the guest could not be started with it",
         }
       } else {
-        match firecracker_vcpu_count_admission(range: firecracker_vcpu_range_v1_16_1, count: hardware_thread_count(count: mc.vcpu_count)) {
-          VcpuCountUnsupported { requested: r, minimum: lo, maximum: hi } =>
+        match extdeps.virtualization.firecracker.firecracker_vcpu_count_admission(range: extdeps.virtualization.firecracker.firecracker_vcpu_range_v1_16_1, count: std.measure.hardware_thread_count(count: mc.vcpu_count)) {
+          extdeps.virtualization.firecracker.VcpuCountUnsupported { requested: r, minimum: lo, maximum: hi } =>
             GuestResourcesInvalid {
-              cause: join(["the guest machine configuration declares ", to_string(hardware_thread_count_value(t: r)), " vCPUs, outside the ", to_string(hardware_thread_count_value(t: lo)), "..", to_string(hardware_thread_count_value(t: hi)), " range the pinned Firecracker release accepts; the VMM would refuse the configuration before any boot"], ""),
+              cause: join(["the guest machine configuration declares ", to_string(std.measure.hardware_thread_count_value(t: r)), " vCPUs, outside the ", to_string(std.measure.hardware_thread_count_value(t: lo)), "..", to_string(std.measure.hardware_thread_count_value(t: hi)), " range the pinned Firecracker release accepts; the VMM would refuse the configuration before any boot"], ""),
             }
-          VcpuCountAdmitted { count: _ } =>
+          extdeps.virtualization.firecracker.VcpuCountAdmitted { count: _ } =>
             GuestResourcesValidated {
               memory: GuestMemoryRequest {
-                bytes: mebibyte_to_byte_size(m: mebibyte(count: mc.mem_size_mib)),
+                bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: mc.mem_size_mib)),
               },
-              vcpus: hardware_thread_count(count: mc.vcpu_count),
+              vcpus: std.measure.hardware_thread_count(count: mc.vcpu_count),
             }
         }
       }
@@ -176,7 +105,7 @@ fn guest_resources_of_machine_config(mc: FirecrackerMachineConfig) -> GuestResou
 }
 
 type RealizationReserve
-  = ReserveDeclared { bytes: ByteSize }
+  = ReserveDeclared { bytes: std.measure.ByteSize }
   | ReserveUnmodeled { cause: String }
 
 type MemoryFitJudgment
@@ -195,12 +124,12 @@ fn guest_memory_fits(
         cause: concat("the guest's memory cannot be judged against the cell without the realization's own reserve: ", c),
       }
     ReserveDeclared { bytes: r } =>
-      if byte_size_count(b: r) > byte_size_count(b: envelope.bytes) {
+      if std.measure.byte_size_count(b: r) > std.measure.byte_size_count(b: envelope.bytes) {
         GuestExceedsCell {
           detail: "the realization's own reserve alone exceeds the cell's MemoryMax, so no guest of any size fits beside it",
         }
       } else {
-        if byte_size_count(b: guest.bytes) <= byte_size_count(b: envelope.bytes) - byte_size_count(b: r) {
+        if std.measure.byte_size_count(b: guest.bytes) <= std.measure.byte_size_count(b: envelope.bytes) - std.measure.byte_size_count(b: r) {
           GuestFitsWithinCell
         } else {
           GuestExceedsCell {
@@ -213,18 +142,18 @@ fn guest_memory_fits(
 
 fn gunbc_runner_microvm_realization_reserve() -> RealizationReserve {
   ReserveDeclared {
-    bytes: gibibyte_to_byte_size(vm_vmm_realization_allowance),
+    bytes: std.measure.gibibyte_to_byte_size(gunbc.compute.vm.vm_vmm_realization_allowance),
   }
 }
 
 type CellCpuEntitlement
-  = CpuEntitlementAbsolute { threads: HardwareThreadCount }
+  = CpuEntitlementAbsolute { threads: std.measure.HardwareThreadCount }
   | CpuEntitlementRelativeOnly { cause: String }
 
 fn gunbc_runner_microvm_cell_cpu_entitlement() -> CellCpuEntitlement {
-  match gunbc_runner_slot_desired().cpu_quota {
-    CpuQuotaResolved { threads: t } => CpuEntitlementAbsolute { threads: t }
-    SlotCpuQuotaUnbounded =>
+  match gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().cpu_quota {
+    gunbc.runner.runner_slot_desired.CpuQuotaResolved { threads: t } => CpuEntitlementAbsolute { threads: t }
+    gunbc.runner.runner_slot_desired.SlotCpuQuotaUnbounded =>
       CpuEntitlementRelativeOnly {
         cause: "the slot row declares no absolute CPU ceiling (gunbc.runner.runner_slot_desired gunbc_runner_slot_cpu_quota, operator ruling 2026-09-19), so the cell grants a relative share only"
       }
@@ -232,26 +161,26 @@ fn gunbc_runner_microvm_cell_cpu_entitlement() -> CellCpuEntitlement {
 }
 
 data gunbc_runner_microvm_declared_size: RunnerMicroVmSize = RunnerMicroVmSize {
-  vcpu_count: hardware_thread_count(count: 4),
-  memory: mebibyte(count: 4096),
+  vcpu_count: std.measure.hardware_thread_count(count: 4),
+  memory: std.measure.mebibyte(count: 4096),
 }
 
-data runner_microvm_workspace_grant: Mebibyte = mebibyte(count: 4096)
+data runner_microvm_workspace_grant: std.measure.Mebibyte = std.measure.mebibyte(count: 4096)
 
 type RunnerMicroVmShape {
   size: RunnerMicroVmSize
-  workspace: Mebibyte
+  workspace: std.measure.Mebibyte
   task_ceiling: Int
 }
 
 type RunnerMicroVmShapeRefusal
-  = ShapeRefusedVcpuCountUnsupported { requested: HardwareThreadCount, minimum: HardwareThreadCount, maximum: HardwareThreadCount }
-  | ShapeRefusedWorkThreadsExceedEntitlement { required: HardwareThreadCount, entitled: HardwareThreadCount }
+  = ShapeRefusedVcpuCountUnsupported { requested: std.measure.HardwareThreadCount, minimum: std.measure.HardwareThreadCount, maximum: std.measure.HardwareThreadCount }
+  | ShapeRefusedWorkThreadsExceedEntitlement { required: std.measure.HardwareThreadCount, entitled: std.measure.HardwareThreadCount }
   | ShapeRefusedWorkMemoryUnstated
   | ShapeRefusedReserveUnmodeled { cause: String }
-  | ShapeRefusedReserveExceedsCell { reserve: ByteSize, envelope: ByteSize }
-  | ShapeRefusedWorkMemoryExceedsCellRemainder { required: ByteSize, allowance: ByteSize, remainder: ByteSize }
-  | ShapeRefusedWorkStorageExceedsWorkspace { required: ByteSize, workspace: ByteSize }
+  | ShapeRefusedReserveExceedsCell { reserve: std.measure.ByteSize, envelope: std.measure.ByteSize }
+  | ShapeRefusedWorkMemoryExceedsCellRemainder { required: std.measure.ByteSize, allowance: std.measure.ByteSize, remainder: std.measure.ByteSize }
+  | ShapeRefusedWorkStorageExceedsWorkspace { required: std.measure.ByteSize, workspace: std.measure.ByteSize }
   | ShapeRefusedCacheAllowanceUnderivable { cause: String }
   | ShapeRefusedWorkStorageUnstated { cause: String }
 
@@ -262,19 +191,19 @@ type RunnerMicroVmShapeResolution
 fn runner_microvm_shape_refusal_text(r: RunnerMicroVmShapeRefusal) -> String {
   match r {
     ShapeRefusedVcpuCountUnsupported { requested: r, minimum: lo, maximum: hi } =>
-      join(["the work requires ", to_string(hardware_thread_count_value(t: r)), " vCPUs, outside the ", to_string(hardware_thread_count_value(t: lo)), "..", to_string(hardware_thread_count_value(t: hi)), " range the pinned Firecracker release accepts; the VMM would refuse the configuration before any boot"], "")
+      join(["the work requires ", to_string(std.measure.hardware_thread_count_value(t: r)), " vCPUs, outside the ", to_string(std.measure.hardware_thread_count_value(t: lo)), "..", to_string(std.measure.hardware_thread_count_value(t: hi)), " range the pinned Firecracker release accepts; the VMM would refuse the configuration before any boot"], "")
     ShapeRefusedWorkThreadsExceedEntitlement { required: r, entitled: e } =>
-      join(["the work requires ", to_string(hardware_thread_count_value(t: r)), " threads and the cell entitles ", to_string(hardware_thread_count_value(t: e))], "")
+      join(["the work requires ", to_string(std.measure.hardware_thread_count_value(t: r)), " threads and the cell entitles ", to_string(std.measure.hardware_thread_count_value(t: e))], "")
     ShapeRefusedWorkMemoryUnstated =>
       "the work states no memory requirement, so no guest memory can be judged sufficient for it"
     ShapeRefusedReserveUnmodeled { cause: c } =>
       concat("the realization reserve is unmodeled, so the cell's remainder cannot be computed: ", c)
     ShapeRefusedReserveExceedsCell { reserve: r, envelope: e } =>
-      join(["the realization reserve of ", to_string(byte_size_count(b: r)), " bytes exceeds the cell's MemoryMax of ", to_string(byte_size_count(b: e))], "")
+      join(["the realization reserve of ", to_string(std.measure.byte_size_count(b: r)), " bytes exceeds the cell's MemoryMax of ", to_string(std.measure.byte_size_count(b: e))], "")
     ShapeRefusedWorkMemoryExceedsCellRemainder { required: r, allowance: a, remainder: m } =>
-      join(["the work's memory demand of ", to_string(byte_size_count(b: r)), " bytes plus the guest's cache allowance of ", to_string(byte_size_count(b: a)), " bytes exceeds the ", to_string(byte_size_count(b: m)), " bytes the cell admits beside the realization reserve; raise the cell row, lower the allowance or reduce the demand"], "")
+      join(["the work's memory demand of ", to_string(std.measure.byte_size_count(b: r)), " bytes plus the guest's cache allowance of ", to_string(std.measure.byte_size_count(b: a)), " bytes exceeds the ", to_string(std.measure.byte_size_count(b: m)), " bytes the cell admits beside the realization reserve; raise the cell row, lower the allowance or reduce the demand"], "")
     ShapeRefusedWorkStorageExceedsWorkspace { required: r, workspace: w } =>
-      join(["the work's storage demand of ", to_string(byte_size_count(b: r)), " bytes exceeds the ", to_string(byte_size_count(b: w)), " byte workspace grant"], "")
+      join(["the work's storage demand of ", to_string(std.measure.byte_size_count(b: r)), " bytes exceeds the ", to_string(std.measure.byte_size_count(b: w)), " byte workspace grant"], "")
     ShapeRefusedCacheAllowanceUnderivable { cause: c } =>
       concat("the guest's cache allowance cannot be derived, so no memory fit can be judged: ", c)
     ShapeRefusedWorkStorageUnstated { cause: c } =>
@@ -283,28 +212,28 @@ fn runner_microvm_shape_refusal_text(r: RunnerMicroVmShapeRefusal) -> String {
 }
 
 fn runner_microvm_shape(
-  work: ExecutionRequirements,
-  storage: StorageRequirement,
+  work: product.fabric.work.ExecutionRequirements,
+  storage: product.fabric.envelope.StorageRequirement,
   cpu: CellCpuEntitlement,
   envelope: CellMemoryEnvelope,
   reserve: RealizationReserve,
   cache_allowance: GuestCacheAllowance,
   task_ceiling: Int,
-  workspace: Mebibyte,
+  workspace: std.measure.Mebibyte,
 ) -> RunnerMicroVmShapeResolution {
-  match firecracker_vcpu_count_admission(range: firecracker_vcpu_range_v1_16_1, count: work.shape.hard.threads) {
-    VcpuCountUnsupported { requested: _, minimum: lo, maximum: hi } =>
+  match extdeps.virtualization.firecracker.firecracker_vcpu_count_admission(range: extdeps.virtualization.firecracker.firecracker_vcpu_range_v1_16_1, count: work.shape.hard.threads) {
+    extdeps.virtualization.firecracker.VcpuCountUnsupported { requested: _, minimum: lo, maximum: hi } =>
       MicroVmShapeRefused {
         refusal: ShapeRefusedVcpuCountUnsupported { requested: work.shape.hard.threads, minimum: lo, maximum: hi },
       }
-    VcpuCountAdmitted { count: _ } =>
+    extdeps.virtualization.firecracker.VcpuCountAdmitted { count: _ } =>
       match cpu {
         CpuEntitlementRelativeOnly { cause: _ } => runner_microvm_shape_after_cpu_admitted(
           work: work, storage: storage, envelope: envelope, reserve: reserve, cache_allowance: cache_allowance,
           task_ceiling: task_ceiling, workspace: workspace,
         )
         CpuEntitlementAbsolute { threads: entitled } =>
-          if hardware_thread_count_value(t: work.shape.hard.threads) > hardware_thread_count_value(t: entitled) {
+          if std.measure.hardware_thread_count_value(t: work.shape.hard.threads) > std.measure.hardware_thread_count_value(t: entitled) {
             MicroVmShapeRefused {
               refusal: ShapeRefusedWorkThreadsExceedEntitlement { required: work.shape.hard.threads, entitled: entitled },
             }
@@ -319,13 +248,13 @@ fn runner_microvm_shape(
 }
 
 fn runner_microvm_shape_after_cpu_admitted(
-  work: ExecutionRequirements,
-  storage: StorageRequirement,
+  work: product.fabric.work.ExecutionRequirements,
+  storage: product.fabric.envelope.StorageRequirement,
   envelope: CellMemoryEnvelope,
   reserve: RealizationReserve,
   cache_allowance: GuestCacheAllowance,
   task_ceiling: Int,
-  workspace: Mebibyte,
+  workspace: std.measure.Mebibyte,
 ) -> RunnerMicroVmShapeResolution {
   match work.shape.envelope.memory {
     Absent => MicroVmShapeRefused { refusal: ShapeRefusedWorkMemoryUnstated }
@@ -344,20 +273,20 @@ fn runner_microvm_shape_after_cpu_admitted(
 }
 
 fn runner_microvm_shape_after_cpu(
-  vcpus: HardwareThreadCount,
-  need: ByteSize,
-  storage: StorageRequirement,
+  vcpus: std.measure.HardwareThreadCount,
+  need: std.measure.ByteSize,
+  storage: product.fabric.envelope.StorageRequirement,
   envelope: CellMemoryEnvelope,
   reserve: RealizationReserve,
   cache_allowance: GuestCacheAllowance,
   task_ceiling: Int,
-  workspace: Mebibyte,
+  workspace: std.measure.Mebibyte,
 ) -> RunnerMicroVmShapeResolution {
   match reserve {
     ReserveUnmodeled { cause: c } =>
       MicroVmShapeRefused { refusal: ShapeRefusedReserveUnmodeled { cause: c } }
     ReserveDeclared { bytes: r } =>
-      if byte_size_count(b: r) > byte_size_count(b: envelope.bytes) {
+      if std.measure.byte_size_count(b: r) > std.measure.byte_size_count(b: envelope.bytes) {
         MicroVmShapeRefused { refusal: ShapeRefusedReserveExceedsCell { reserve: r, envelope: envelope.bytes } }
       } else {
         match cache_allowance {
@@ -374,25 +303,25 @@ fn runner_microvm_shape_after_cpu(
 }
 
 fn runner_microvm_shape_after_allowance(
-  vcpus: HardwareThreadCount,
-  need: ByteSize,
-  storage: StorageRequirement,
+  vcpus: std.measure.HardwareThreadCount,
+  need: std.measure.ByteSize,
+  storage: product.fabric.envelope.StorageRequirement,
   envelope: CellMemoryEnvelope,
-  reserve: ByteSize,
-  allowance: ByteSize,
+  reserve: std.measure.ByteSize,
+  allowance: std.measure.ByteSize,
   task_ceiling: Int,
-  workspace: Mebibyte,
+  workspace: std.measure.Mebibyte,
 ) -> RunnerMicroVmShapeResolution {
-  let remainder = byte_size_count(b: envelope.bytes) - byte_size_count(b: reserve)
-  let need_count = byte_size_count(b: need)
-  let allowance_count = byte_size_count(b: allowance)
+  let remainder = std.measure.byte_size_count(b: envelope.bytes) - std.measure.byte_size_count(b: reserve)
+  let need_count = std.measure.byte_size_count(b: need)
+  let allowance_count = std.measure.byte_size_count(b: allowance)
   if need_count > remainder || allowance_count > remainder - need_count {
     MicroVmShapeRefused {
-      refusal: ShapeRefusedWorkMemoryExceedsCellRemainder { required: need, allowance: allowance, remainder: byte_size(remainder) },
+      refusal: ShapeRefusedWorkMemoryExceedsCellRemainder { required: need, allowance: allowance, remainder: std.measure.byte_size(remainder) },
     }
   } else {
-    let workspace_bytes = mebibyte_to_byte_size(m: workspace)
-    if byte_size_count(b: storage.min_bytes) > byte_size_count(b: workspace_bytes) {
+    let workspace_bytes = std.measure.mebibyte_to_byte_size(m: workspace)
+    if std.measure.byte_size_count(b: storage.min_bytes) > std.measure.byte_size_count(b: workspace_bytes) {
       MicroVmShapeRefused {
         refusal: ShapeRefusedWorkStorageExceedsWorkspace { required: storage.min_bytes, workspace: workspace_bytes },
       }
@@ -401,7 +330,7 @@ fn runner_microvm_shape_after_allowance(
         shape: RunnerMicroVmShape {
           size: RunnerMicroVmSize {
             vcpu_count: vcpus,
-            memory: mebibyte(count: remainder / mebibyte_scale_factor_bytes()),
+            memory: std.measure.mebibyte(count: remainder / std.measure.mebibyte_scale_factor_bytes()),
           },
           workspace: workspace,
           task_ceiling: task_ceiling,
@@ -412,26 +341,26 @@ fn runner_microvm_shape_after_allowance(
 }
 
 type GuestCacheAllowance
-  = AllowanceDerived { bytes: ByteSize }
+  = AllowanceDerived { bytes: std.measure.ByteSize }
   | AllowanceUnderivable { cause: String }
 
 fn gunbc_runner_microvm_guest_cache_allowance() -> GuestCacheAllowance {
-  match gunbc_floor_held_set_standing() {
-    HeldSetUnmeasured { instrument: i } =>
+  match gunbc.floor.floor_demand.gunbc_floor_held_set_standing() {
+    gunbc.floor.floor_demand.HeldSetUnmeasured { instrument: i } =>
       AllowanceUnderivable { cause: concat("the floor's held-set demand is unmeasured, so there is no beat to read a cache from; instrument: ", i as String) }
-    HeldSetReceiptUnrepresentable { cause: _ } =>
+    gunbc.floor.floor_demand.HeldSetReceiptUnrepresentable { cause: _ } =>
       AllowanceUnderivable { cause: "the floor's memory.stat receipt carries a beat whose held set the machine cannot represent, so the receipt is torn and no beat of it is evidence" }
-    HeldSetMeasured { receipt: r, peak: _ } =>
-      match receipt_last_unstalled_beat(r: r) {
+    gunbc.floor.floor_demand.HeldSetMeasured { receipt: r, peak: _ } =>
+      match gunbc.floor.floor_demand.receipt_last_unstalled_beat(r: r) {
         Absent => AllowanceUnderivable { cause: "the receipt has no unstalled beat before its peak, so no cache was observed beside the demand while the slot was not thrashing" }
         Present { value: b } =>
-          match beat_reclaimable_cache(b: b) {
-            MeasureSubtrahendExceedsMinuend =>
+          match gunbc.floor.floor_demand.beat_reclaimable_cache(b: b) {
+            std.measure.MeasureSubtrahendExceedsMinuend =>
               AllowanceUnderivable { cause: "the last unstalled beat reports more shmem than file, which the kernel's accounting forbids; the line is torn and no cache can be read from it" }
-            MeasureDifference { value: cache } =>
-              match round_up_to_gibibyte_grain(bytes: cache) {
-                GrainUnrepresentable { cause: _ } => AllowanceUnderivable { cause: "the last unstalled beat's cache is within a gibibyte of the representable bound, so its grain cannot be taken" }
-                GrainRounded { bytes: g } => AllowanceDerived { bytes: g }
+            std.measure.MeasureDifference { value: cache } =>
+              match gunbc.floor.floor_demand.round_up_to_gibibyte_grain(bytes: cache) {
+                std.measure.GrainUnrepresentable { cause: _ } => AllowanceUnderivable { cause: "the last unstalled beat's cache is within a gibibyte of the representable bound, so its grain cannot be taken" }
+                std.measure.GrainRounded { bytes: g } => AllowanceDerived { bytes: g }
               }
           }
       }
@@ -439,20 +368,20 @@ fn gunbc_runner_microvm_guest_cache_allowance() -> GuestCacheAllowance {
 }
 
 fn gunbc_runner_microvm_shape() -> RunnerMicroVmShapeResolution {
-  gunbc_runner_microvm_shape_in_cell(cell: gunbc_runner_slot_desired())
+  gunbc_runner_microvm_shape_in_cell(cell: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired())
 }
 
-fn gunbc_runner_microvm_shape_for_slot(slot: RunnerSlotIdentity) -> RunnerMicroVmShapeResolution {
-  gunbc_runner_microvm_shape_in_cell(cell: gunbc_runner_slot_desired_for(slot: slot))
+fn gunbc_runner_microvm_shape_for_slot(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> RunnerMicroVmShapeResolution {
+  gunbc_runner_microvm_shape_in_cell(cell: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: slot))
 }
 
-fn gunbc_runner_microvm_shape_in_cell(cell: RunnerSlotDesired) -> RunnerMicroVmShapeResolution {
-  match floor_storage_demand() {
-    StorageDemandUnrepresentable { cause: _ } =>
+fn gunbc_runner_microvm_shape_in_cell(cell: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> RunnerMicroVmShapeResolution {
+  match gunbc.floor.floor_demand.floor_storage_demand() {
+    gunbc.floor.floor_demand.StorageDemandUnrepresentable { cause: _ } =>
       MicroVmShapeRefused { refusal: ShapeRefusedWorkStorageUnstated { cause: "the floor's storage components do not sum within the representable bound, so the demand is not a figure" } }
-    StorageDemandStated { requirement: storage } =>
+    gunbc.floor.floor_demand.StorageDemandStated { requirement: storage } =>
       runner_microvm_shape(
-        work: floor_execution_requirements(),
+        work: gunbc.floor.floor_demand.floor_execution_requirements(),
         storage: storage,
         cpu: gunbc_runner_microvm_cell_cpu_entitlement(),
         envelope: CellMemoryEnvelope { bytes: cell.memory_max },
@@ -465,17 +394,17 @@ fn gunbc_runner_microvm_shape_in_cell(cell: RunnerSlotDesired) -> RunnerMicroVmS
 }
 
 fn gunbc_runner_microvm_task_ceiling() -> Int {
-  gunbc_runner_slot_desired().tasks_max
+  gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().tasks_max
 }
 
 
-fn runner_microvm_isolation_profile() -> IsolationProfile {
-  dedicated_kernel_sandbox_profile()
+fn runner_microvm_isolation_profile() -> product.fabric.isolation.IsolationProfile {
+  product.fabric.isolation.dedicated_kernel_sandbox_profile()
 }
 
 fn runner_microvm_provides_dedicated_kernel() -> Bool {
-  isolation_profile_satisfies(
-    required: IsolationProfile { guarantees: [DedicatedKernel] },
+  product.fabric.isolation.isolation_profile_satisfies(
+    required: product.fabric.isolation.IsolationProfile { guarantees: [product.fabric.isolation.DedicatedKernel] },
     provided: runner_microvm_isolation_profile(),
   )
 }
@@ -484,9 +413,9 @@ type VmmProcessTopology = VmmIsMainProcess | VmmUnderLifecycleController
 
 type RunnerMicroVmAdmission
   = RunnerMicroVmAdmitted
-  | RunnerMicroVmRefusedHostWithdrawn { withdrawal: HostWithdrawal }
-  | RunnerMicroVmRefusedCellWithdrawn { cell: CellId, withdrawal: CellWithdrawal }
-  | RunnerMicroVmRecoveryRequired { bound: CellBoundAttempt }
+  | RunnerMicroVmRefusedHostWithdrawn { withdrawal: gunbc.runner.runner_microvm_cell_readiness.HostWithdrawal }
+  | RunnerMicroVmRefusedCellWithdrawn { cell: product.fabric.sanitation.CellId, withdrawal: gunbc.runner.runner_microvm_cell_readiness.CellWithdrawal }
+  | RunnerMicroVmRecoveryRequired { bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt }
   | RunnerMicroVmRefusedOrphanableUnit { reason: String }
   | RunnerMicroVmRefusedSharedCredential { reason: String }
   | RunnerMicroVmRefusedMalformedVm { reason: String }
@@ -494,19 +423,19 @@ type RunnerMicroVmAdmission
   | RunnerMicroVmRefusedEnvelopeUnresolved { reason: String }
 
 fn runner_microvm_admission(
-  cell: CellIncarnationAdmission,
+  cell: gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmission,
   topology: VmmProcessTopology,
-  intent: RunnerUnitLifecycleIntent,
+  intent: gunbc.runner.runner_unit.RunnerUnitLifecycleIntent,
   main_exits_when_incarnation_ends: Bool,
   transport: JitCredentialTransport,
-  config: FirecrackerVmConfig,
+  config: extdeps.virtualization.firecracker.FirecrackerVmConfig,
   reserve: RealizationReserve,
 ) -> RunnerMicroVmAdmission {
   match cell {
-    HostWithdrawn { withdrawal: w } => RunnerMicroVmRefusedHostWithdrawn { withdrawal: w }
-    CellWithdrawn { cell: c, withdrawal: w } => RunnerMicroVmRefusedCellWithdrawn { cell: c, withdrawal: w }
-    CellRecoveryRequired { bound: b } => RunnerMicroVmRecoveryRequired { bound: b }
-    CellIncarnationAdmitted { cell: _, generation: _ } =>
+    gunbc.runner.runner_microvm_cell_readiness.HostWithdrawn { withdrawal: w } => RunnerMicroVmRefusedHostWithdrawn { withdrawal: w }
+    gunbc.runner.runner_microvm_cell_readiness.CellWithdrawn { cell: c, withdrawal: w } => RunnerMicroVmRefusedCellWithdrawn { cell: c, withdrawal: w }
+    gunbc.runner.runner_microvm_cell_readiness.CellRecoveryRequired { bound: b } => RunnerMicroVmRecoveryRequired { bound: b }
+    gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmitted { cell: _, generation: _ } =>
       runner_microvm_admission_after_cell(
         topology: topology,
         intent: intent,
@@ -520,17 +449,17 @@ fn runner_microvm_admission(
 
 fn runner_microvm_admission_after_cell(
   topology: VmmProcessTopology,
-  intent: RunnerUnitLifecycleIntent,
+  intent: gunbc.runner.runner_unit.RunnerUnitLifecycleIntent,
   main_exits_when_incarnation_ends: Bool,
   transport: JitCredentialTransport,
-  config: FirecrackerVmConfig,
+  config: extdeps.virtualization.firecracker.FirecrackerVmConfig,
   reserve: RealizationReserve,
 ) -> RunnerMicroVmAdmission {
   match topology {
     VmmIsMainProcess =>
       runner_microvm_admission_after_topology(transport: transport, config: config, reserve: reserve)
     VmmUnderLifecycleController =>
-      if lifecycle_intent_stops_finished_incarnation(intent: intent, main_exits_when_incarnation_ends: main_exits_when_incarnation_ends) {
+      if gunbc.runner.runner_unit.lifecycle_intent_stops_finished_incarnation(intent: intent, main_exits_when_incarnation_ends: main_exits_when_incarnation_ends) {
         runner_microvm_admission_after_topology(transport: transport, config: config, reserve: reserve)
       } else {
         RunnerMicroVmRefusedOrphanableUnit {
@@ -542,7 +471,7 @@ fn runner_microvm_admission_after_cell(
 
 fn runner_microvm_admission_after_topology(
   transport: JitCredentialTransport,
-  config: FirecrackerVmConfig,
+  config: extdeps.virtualization.firecracker.FirecrackerVmConfig,
   reserve: RealizationReserve,
 ) -> RunnerMicroVmAdmission {
   match transport {
@@ -556,10 +485,10 @@ fn runner_microvm_admission_after_topology(
 }
 
 fn runner_microvm_admission_after_credential(
-  config: FirecrackerVmConfig,
+  config: extdeps.virtualization.firecracker.FirecrackerVmConfig,
   reserve: RealizationReserve,
 ) -> RunnerMicroVmAdmission {
-  if !firecracker_config_has_single_root(config: config) {
+  if !extdeps.virtualization.firecracker.firecracker_config_has_single_root(config: config) {
     RunnerMicroVmRefusedMalformedVm {
       reason: "the Firecracker configuration does not name exactly one root device, so the guest either cannot boot or its root is ambiguous",
     }
@@ -573,7 +502,7 @@ fn runner_microvm_admission_after_credential(
         match guest_memory_fits(
           guest: g,
           reserve: reserve,
-          envelope: CellMemoryEnvelope { bytes: gunbc_runner_slot_desired().memory_max },
+          envelope: CellMemoryEnvelope { bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max },
         ) {
           MemoryFitUnresolved { cause: c } =>
             RunnerMicroVmRefusedEnvelopeUnresolved {
@@ -589,50 +518,50 @@ fn runner_microvm_admission_after_credential(
   }
 }
 
-fn runner_microvm_network_interfaces(net: RunnerMicroVmNetworking) -> List<FirecrackerNetworkInterface> {
+fn runner_microvm_network_interfaces(net: gunbc.runner.runner_microvm_network_shape.RunnerMicroVmNetworking) -> std.types.List<extdeps.virtualization.firecracker.FirecrackerNetworkInterface> {
   match net {
-    GuestNetworkAbsent { cause: _ } => [] as List<FirecrackerNetworkInterface>
-    GuestNetworkTap { device: d, guest_mac: m } => [
-      FirecrackerNetworkInterface { iface_id: "eth0", host_dev_name: d, guest_mac: m },
+    gunbc.runner.runner_microvm_network_shape.GuestNetworkAbsent { cause: _ } => [] as std.types.List<extdeps.virtualization.firecracker.FirecrackerNetworkInterface>
+    gunbc.runner.runner_microvm_network_shape.GuestNetworkTap { device: d, guest_mac: m } => [
+      extdeps.virtualization.firecracker.FirecrackerNetworkInterface { iface_id: "eth0", host_dev_name: d, guest_mac: m },
     ]
   }
 }
 
 fn runner_microvm_vm_config(
-  rootfs_path: FilePath,
-  jit_config_path: FilePath,
-  kernel_path: FilePath,
-  net: RunnerMicroVmNetworking,
+  rootfs_path: std.types.FilePath,
+  jit_config_path: std.types.FilePath,
+  kernel_path: std.types.FilePath,
+  net: gunbc.runner.runner_microvm_network_shape.RunnerMicroVmNetworking,
   size: RunnerMicroVmSize,
   transport: JitCredentialTransport,
-) -> FirecrackerVmConfig {
-  FirecrackerVmConfig {
-    boot_source: FirecrackerBootSource {
+) -> extdeps.virtualization.firecracker.FirecrackerVmConfig {
+  extdeps.virtualization.firecracker.FirecrackerVmConfig {
+    boot_source: extdeps.virtualization.firecracker.FirecrackerBootSource {
       kernel_image_path: kernel_path,
       boot_args: "keep_bootcon console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw",
     },
     drives: runner_microvm_drives(rootfs_path: rootfs_path, jit_config_path: jit_config_path, transport: transport),
     network_interfaces: runner_microvm_network_interfaces(net: net),
-    machine_config: FirecrackerMachineConfig {
-      vcpu_count: hardware_thread_count_value(t: size.vcpu_count),
-      mem_size_mib: mebibyte_count(m: size.memory),
+    machine_config: extdeps.virtualization.firecracker.FirecrackerMachineConfig {
+      vcpu_count: std.measure.hardware_thread_count_value(t: size.vcpu_count),
+      mem_size_mib: std.measure.mebibyte_count(m: size.memory),
     },
   }
 }
 
 fn runner_microvm_drives(
-  rootfs_path: FilePath,
-  jit_config_path: FilePath,
+  rootfs_path: std.types.FilePath,
+  jit_config_path: std.types.FilePath,
   transport: JitCredentialTransport,
-) -> List<FirecrackerDrive> {
+) -> std.types.List<extdeps.virtualization.firecracker.FirecrackerDrive> {
   [
-    FirecrackerDrive {
+    extdeps.virtualization.firecracker.FirecrackerDrive {
       drive_id: "rootfs",
       path_on_host: rootfs_path,
       is_root_device: true,
       is_read_only: false,
     },
-    FirecrackerDrive {
+    extdeps.virtualization.firecracker.FirecrackerDrive {
       drive_id: jit_transport_drive_id(t: transport),
       path_on_host: jit_config_path,
       is_root_device: false,
@@ -641,17 +570,17 @@ fn runner_microvm_drives(
   ]
 }
 
-fn jit_transport_drive_id(t: JitCredentialTransport) -> NonEmptyStr {
+fn jit_transport_drive_id(t: JitCredentialTransport) -> std.types.NonEmptyStr {
   match t {
     JitConfigOnReadOnlyDrive { drive_id: d } => d
     JitConfigInSharedSlotDirectory { path: _ } => "jitcfg"
   }
 }
 
-data runner_microvm_workspace_drive_id: NonEmptyStr = "work"
+data runner_microvm_workspace_drive_id: std.types.NonEmptyStr = "work"
 
-fn runner_microvm_workspace_drive(path: FilePath) -> FirecrackerDrive {
-  FirecrackerDrive {
+fn runner_microvm_workspace_drive(path: std.types.FilePath) -> extdeps.virtualization.firecracker.FirecrackerDrive {
+  extdeps.virtualization.firecracker.FirecrackerDrive {
     drive_id: runner_microvm_workspace_drive_id,
     path_on_host: path,
     is_root_device: false,
@@ -659,8 +588,8 @@ fn runner_microvm_workspace_drive(path: FilePath) -> FirecrackerDrive {
   }
 }
 
-fn attach_workspace_drive(config: FirecrackerVmConfig, path: FilePath) -> FirecrackerVmConfig {
-  FirecrackerVmConfig {
+fn attach_workspace_drive(config: extdeps.virtualization.firecracker.FirecrackerVmConfig, path: std.types.FilePath) -> extdeps.virtualization.firecracker.FirecrackerVmConfig {
+  extdeps.virtualization.firecracker.FirecrackerVmConfig {
     boot_source: config.boot_source,
     drives: append(config.drives, items: [runner_microvm_workspace_drive(path: path)]),
     network_interfaces: config.network_interfaces,
@@ -669,15 +598,15 @@ fn attach_workspace_drive(config: FirecrackerVmConfig, path: FilePath) -> Firecr
 }
 
 fn gunbc_runner_microvm_admission(
-  cell: CellIncarnationAdmission,
+  cell: gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmission,
   topology: VmmProcessTopology,
-  config: FirecrackerVmConfig,
+  config: extdeps.virtualization.firecracker.FirecrackerVmConfig,
 ) -> RunnerMicroVmAdmission {
   runner_microvm_admission(
     cell: cell,
     topology: topology,
-    intent: gunbc_runner_lifecycle_intent,
-    main_exits_when_incarnation_ends: gunbc_runner_main_exits_when_incarnation_ends,
+    intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent,
+    main_exits_when_incarnation_ends: gunbc.runner.runner_unit.gunbc_runner_main_exits_when_incarnation_ends,
     transport: gunbc_runner_jit_transport,
     config: config,
     reserve: gunbc_runner_microvm_realization_reserve(),
@@ -685,14 +614,14 @@ fn gunbc_runner_microvm_admission(
 }
 
 type RunnerMicroVmConfigResolution
-  = MicroVmConfigResolved { config: FirecrackerVmConfig }
+  = MicroVmConfigResolved { config: extdeps.virtualization.firecracker.FirecrackerVmConfig }
   | MicroVmConfigUnresolved { cause: String }
 
 fn gunbc_runner_microvm_vm_config(
-  rootfs_path: FilePath,
-  jit_config_path: FilePath,
-  kernel_path: FilePath,
-  net: RunnerMicroVmNetworking,
+  rootfs_path: std.types.FilePath,
+  jit_config_path: std.types.FilePath,
+  kernel_path: std.types.FilePath,
+  net: gunbc.runner.runner_microvm_network_shape.RunnerMicroVmNetworking,
 ) -> RunnerMicroVmConfigResolution {
   match gunbc_runner_microvm_shape() {
     MicroVmShapeRefused { refusal: r } =>

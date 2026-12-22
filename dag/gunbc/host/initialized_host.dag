@@ -1,26 +1,14 @@
 module gunbc.host.initialized_host
 
-import std.types { String, NonEmptyStr }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.network.endpoint { SocketAddress }
-import gunbc.fleet.fleet_host_key_enrollment { KnownHostKeyRow }
-import gunbc.host.host_bound_transport { HostBoundTransport }
-import gunbc.host.anchored_host_transport {
-  AnchoredHostBinding, AnchoredBindingBound, anchored_host_binding_refusal_reason, anchored_host_transport_live_per_boot,
-}
-import gunbc.host.per_boot_console_pin { CheckedHostKey }
-import gunbc.host.running_os { RunningOs, RunningOsReading, RunningOsObserved, RunningOsUnobserved }
-import gunbc.host.host_boot_id { HostBootId, BootIdReadEstablished, BootIdReadUnreadable, boot_id_read_verdict }
-import gunbc.host.host_operation_exec { HostOperationOutcome, host_operation_exec, ProcfsReadBootId }
 
 type InitializedOsIdentity {
-  running: RunningOs
-  boot: HostBootId
+  running: gunbc.host.running_os.RunningOs
+  boot: gunbc.host.host_boot_id.HostBootId
 }
 
 type InitializedHost sole_constructor {
-  bound: HostBoundTransport
-  trust: KnownHostKeyRow
+  bound: gunbc.host.host_bound_transport.HostBoundTransport
+  trust: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow
   os: InitializedOsIdentity
 }
 
@@ -28,23 +16,23 @@ type InitializedHostRefusal
   = InitializedHostUntrusted { cause: String }
   | InitializedHostBootUnread { cause: String }
   | InitializedHostRunningOsUnobserved { cause: String }
-  | InitializedHostReadingOfAnotherHost { observed_host: HostIdentity, bound_host: HostIdentity }
-  | InitializedHostBootDisagrees { running_observed_on: HostBootId, read_over_transport: HostBootId }
+  | InitializedHostReadingOfAnotherHost { observed_host: product.host_identity.HostIdentity, bound_host: product.host_identity.HostIdentity }
+  | InitializedHostBootDisagrees { running_observed_on: gunbc.host.host_boot_id.HostBootId, read_over_transport: gunbc.host.host_boot_id.HostBootId }
 
 type InitializedHostStanding
   = HostInitialized { host: InitializedHost }
   | HostNotInitialized { refusal: InitializedHostRefusal }
 
-fn initialized_host_over(binding: AnchoredHostBinding, running: RunningOsReading, read: HostOperationOutcome) -> InitializedHostStanding {
+fn initialized_host_over(binding: gunbc.host.anchored_host_transport.AnchoredHostBinding, running: gunbc.host.running_os.RunningOsReading, read: gunbc.host.host_operation_exec.HostOperationOutcome) -> InitializedHostStanding {
   match binding {
-    AnchoredBindingBound { bound: b, anchor: a } =>
-      match boot_id_read_verdict(host: b.host as String, read: read) {
-        BootIdReadUnreadable { cause: c } => HostNotInitialized { refusal: InitializedHostBootUnread { cause: c } }
-        BootIdReadEstablished { boot: boot } =>
+    gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: b, anchor: a } =>
+      match gunbc.host.host_boot_id.boot_id_read_verdict(host: b.host as String, read: read) {
+        gunbc.host.host_boot_id.BootIdReadUnreadable { cause: c } => HostNotInitialized { refusal: InitializedHostBootUnread { cause: c } }
+        gunbc.host.host_boot_id.BootIdReadEstablished { boot: boot } =>
           match running {
-            RunningOsUnobserved { cause: c } => HostNotInitialized { refusal: InitializedHostRunningOsUnobserved { cause: c } }
-            RunningOsObserved { running: r, observed_host: of, observed_on: seen } =>
-              if host_identity_eq(a: of, b: b.host) == false {
+            gunbc.host.running_os.RunningOsUnobserved { cause: c } => HostNotInitialized { refusal: InitializedHostRunningOsUnobserved { cause: c } }
+            gunbc.host.running_os.RunningOsObserved { running: r, observed_host: of, observed_on: seen } =>
+              if product.host_identity.host_identity_eq(a: of, b: b.host) == false {
                 HostNotInitialized { refusal: InitializedHostReadingOfAnotherHost { observed_host: of, bound_host: b.host } }
               } else {
                 if (seen.boot_id as String) == (boot.boot_id as String) {
@@ -59,35 +47,35 @@ fn initialized_host_over(binding: AnchoredHostBinding, running: RunningOsReading
   }
 }
 
-fn initialized_host_untrusted(binding: AnchoredHostBinding) -> InitializedHostStanding {
-  HostNotInitialized { refusal: InitializedHostUntrusted { cause: anchored_host_binding_refusal_reason(b: binding) } }
+fn initialized_host_untrusted(binding: gunbc.host.anchored_host_transport.AnchoredHostBinding) -> InitializedHostStanding {
+  HostNotInitialized { refusal: InitializedHostUntrusted { cause: gunbc.host.anchored_host_transport.anchored_host_binding_refusal_reason(b: binding) } }
 }
 
-fn initialized_host_live(host: HostIdentity, attempt_raw: String, running: RunningOsReading, host_key: CheckedHostKey?) -> InitializedHostStanding {
+fn initialized_host_live(host: product.host_identity.HostIdentity, attempt_raw: String, running: gunbc.host.running_os.RunningOsReading, host_key: gunbc.host.per_boot_console_pin.CheckedHostKey?) -> InitializedHostStanding {
   match running {
-    RunningOsUnobserved { cause: c } => HostNotInitialized { refusal: InitializedHostRunningOsUnobserved { cause: c } }
-    RunningOsObserved { running: _, observed_host: _, observed_on: seen } =>
-      match anchored_host_transport_live_per_boot(host: host, attempt_raw: attempt_raw, host_key: host_key, expected_boot_id: (seen.boot_id as String) as NonEmptyStr) {
-        AnchoredBindingBound { bound: b, anchor: a } =>
+    gunbc.host.running_os.RunningOsUnobserved { cause: c } => HostNotInitialized { refusal: InitializedHostRunningOsUnobserved { cause: c } }
+    gunbc.host.running_os.RunningOsObserved { running: _, observed_host: _, observed_on: seen } =>
+      match gunbc.host.anchored_host_transport.anchored_host_transport_live_per_boot(host: host, attempt_raw: attempt_raw, host_key: host_key, expected_boot_id: (seen.boot_id as String) as std.types.NonEmptyStr) {
+        gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: b, anchor: a } =>
           initialized_host_over(
-            binding: AnchoredBindingBound { bound: b, anchor: a },
+            binding: gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: b, anchor: a },
             running: running,
-            read: host_operation_exec(transport: b.transport, operation: ProcfsReadBootId),
+            read: gunbc.host.host_operation_exec.host_operation_exec(transport: b.transport, operation: gunbc.host.host_operation_exec.ProcfsReadBootId),
           )
         other => initialized_host_untrusted(binding: other)
       }
   }
 }
 
-fn initialized_host_identity(host: InitializedHost) -> HostIdentity {
+fn initialized_host_identity(host: InitializedHost) -> product.host_identity.HostIdentity {
   host.bound.host
 }
 
-fn initialized_host_reach(host: InitializedHost) -> SocketAddress {
+fn initialized_host_reach(host: InitializedHost) -> extdeps.network.endpoint.SocketAddress {
   host.trust.address
 }
 
-fn initialized_host_transport(host: InitializedHost) -> HostBoundTransport {
+fn initialized_host_transport(host: InitializedHost) -> gunbc.host.host_bound_transport.HostBoundTransport {
   host.bound
 }
 

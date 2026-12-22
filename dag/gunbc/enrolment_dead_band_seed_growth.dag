@@ -1,18 +1,15 @@
 module gunbc.enrolment_dead_band_seed_growth
 
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.seed_growth { SeedGrowthJustification }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data enrolment_dead_band_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
+data enrolment_dead_band_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "floor_enrolment_dead_band_observed_identities", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner.changed_witness_projection_tests", decl_name: "the_dead_band_ground_holds_only_an_exact_reading_inside_margin_and_line", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "floor_enrolment_dead_band_envelope_floor_ms", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "floor_enrolment_roster_envelope_floor_ms", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "floor_enrolment_dead_band_observed_identities", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner.changed_witness_projection_tests", decl_name: "the_dead_band_ground_holds_only_an_exact_reading_inside_margin_and_line", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "floor_enrolment_dead_band_envelope_floor_ms", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "floor_enrolment_roster_envelope_floor_ms", field: std.decl_ref.WholeDeclaration },
   ],
   reason: "The required floor's host must render v2.workflow.floor_enrolment_margin's dead-band ground so a newly enrolled witness honestly costing between the enrolment margin and the per-subject line has a standing, observed only and self-staling, for exactly the identities v2.workflow.floor_enrolment_dead_band names (gunbc#11989). The decoder reads that authority from the model; the unit test is the seed-side RED for both self-staling arms.",
-  owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   trigger: "The enrolment-margin gate's host rendering migrates with required_floor_runner's other enrolment arms: when v2.workflow.floor_enrolment_margin's standing is evaluated from the model on the required path rather than mirrored in host Rust, the decoder and the mirror arms delete; independently, gunbc.rung_drop app_attest_verifier_enrolment_dead_band_observed_only's trigger retires the dead-band ground and this receipt with it.",
   current_boundary: "Reachable only from run_required_floor's enrolment-margin gate (witnesses lane), for identities v2.workflow.floor_enrolment_dead_band names; decides no other gate and touches no other standing.",
 }

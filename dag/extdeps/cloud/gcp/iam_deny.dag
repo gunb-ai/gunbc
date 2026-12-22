@@ -1,80 +1,71 @@
 module extdeps.cloud.gcp.iam_deny
-import std.types { Bearer }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.types { String, NonEmptyStr, Secret, List, Bool }
-import extdeps.cloud.gcp.iam { IamCondition }
-import extdeps.cloud.gcp.gcp { GcpOperation, GoogleRpcStatus }
-import extdeps.cloud.gcp.errors { GcpErrorShape }
 
-import extdeps.ietf.http_semantics { GET, POST }
-import std.resources { Network }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "cloud.google.com/iam/docs/reference/rest/v2/policies" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "cloud.google.com/iam/docs/reference/rest/v2/policies" }
 }
 
 type GcpDenyRule {
-  denied_principals: List<String> from "deniedPrincipals"
-  denied_permissions: List<String> from "deniedPermissions"
-  exception_principals: List<String>? from "exceptionPrincipals"
-  exception_permissions: List<String>? from "exceptionPermissions"
-  denial_condition: IamCondition? from "denialCondition"
+  denied_principals: std.types.List<String> from "deniedPrincipals"
+  denied_permissions: std.types.List<String> from "deniedPermissions"
+  exception_principals: std.types.List<String>? from "exceptionPrincipals"
+  exception_permissions: std.types.List<String>? from "exceptionPermissions"
+  denial_condition: extdeps.cloud.gcp.iam.IamCondition? from "denialCondition"
 }
 
 type GcpDenyPolicyRule { deny_rule: GcpDenyRule? from "denyRule" }
 
-type GcpDenyPolicyWire { name: String, etag: String, rules: List<GcpDenyPolicyRule>? }
+type GcpDenyPolicyWire { name: String, etag: String, rules: std.types.List<GcpDenyPolicyRule>? }
 
 service gcp.IamDeny {
-  config { endpoint: "https://iam.googleapis.com", auth: Bearer, auth_input: access_token }
+  config { endpoint: "https://iam.googleapis.com", auth: std.types.Bearer, auth_input: access_token }
 
   operation GetPolicy {
-    requires Network
-    input { access_token: Secret, attachment_point: NonEmptyStr, policy_id: NonEmptyStr }
-    output { name: String, etag: String, rules: List<GcpDenyPolicyRule>? }
+    requires std.resources.Network
+    input { access_token: Secret, attachment_point: std.types.NonEmptyStr, policy_id: std.types.NonEmptyStr }
+    output { name: String, etag: String, rules: std.types.List<GcpDenyPolicyRule>? }
     readonly
-    transport rest { method: GET, path: "/v2/policies/\{attachment_point\}/denypolicies/\{policy_id\}" }
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/v2/policies/\{attachment_point\}/denypolicies/\{policy_id\}" }
     response {
       200 => GcpDenyPolicyWire
-      401 => GcpErrorShape
-      403 => GcpErrorShape
-      404 => GcpErrorShape
-      429 => GcpErrorShape
-      5xx => GcpErrorShape
+      401 => extdeps.cloud.gcp.errors.GcpErrorShape
+      403 => extdeps.cloud.gcp.errors.GcpErrorShape
+      404 => extdeps.cloud.gcp.errors.GcpErrorShape
+      429 => extdeps.cloud.gcp.errors.GcpErrorShape
+      5xx => extdeps.cloud.gcp.errors.GcpErrorShape
     }
   }
 
   operation CreatePolicy {
-    requires Network
-    input { access_token: Secret, attachment_point: NonEmptyStr, policy_id: NonEmptyStr, rules: List<GcpDenyPolicyRule> }
-    output { operation_name: String from "name", done: Bool?, error: GoogleRpcStatus? }
-    transport rest { method: POST, path: "/v2/policies/\{attachment_point\}/denypolicies",
+    requires std.resources.Network
+    input { access_token: Secret, attachment_point: std.types.NonEmptyStr, policy_id: std.types.NonEmptyStr, rules: std.types.List<GcpDenyPolicyRule> }
+    output { operation_name: String from "name", done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus? }
+    transport rest { method: extdeps.ietf.http_semantics.POST, path: "/v2/policies/\{attachment_point\}/denypolicies",
       query: { policyId: policy_id }, body: { rules: rules } }
     response {
-      200 => GcpOperation
-      401 => GcpErrorShape
-      403 => GcpErrorShape
-      409 => GcpErrorShape
-      429 => GcpErrorShape
-      5xx => GcpErrorShape
+      200 => extdeps.cloud.gcp.gcp.GcpOperation
+      401 => extdeps.cloud.gcp.errors.GcpErrorShape
+      403 => extdeps.cloud.gcp.errors.GcpErrorShape
+      409 => extdeps.cloud.gcp.errors.GcpErrorShape
+      429 => extdeps.cloud.gcp.errors.GcpErrorShape
+      5xx => extdeps.cloud.gcp.errors.GcpErrorShape
     }
   }
 
   operation GetPolicyOperation {
-    requires Network
-    input { access_token: Secret, attachment_point: NonEmptyStr, policy_id: NonEmptyStr, operation_id: NonEmptyStr }
-    output { operation_name: String from "name", done: Bool?, error: GoogleRpcStatus? }
+    requires std.resources.Network
+    input { access_token: Secret, attachment_point: std.types.NonEmptyStr, policy_id: std.types.NonEmptyStr, operation_id: std.types.NonEmptyStr }
+    output { operation_name: String from "name", done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus? }
     readonly
-    transport rest { method: GET, path: "/v2/policies/\{attachment_point\}/denypolicies/\{policy_id\}/operations/\{operation_id\}" }
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/v2/policies/\{attachment_point\}/denypolicies/\{policy_id\}/operations/\{operation_id\}" }
     response {
-      200 => GcpOperation
-      401 => GcpErrorShape
-      403 => GcpErrorShape
-      404 => GcpErrorShape
-      429 => GcpErrorShape
-      5xx => GcpErrorShape
+      200 => extdeps.cloud.gcp.gcp.GcpOperation
+      401 => extdeps.cloud.gcp.errors.GcpErrorShape
+      403 => extdeps.cloud.gcp.errors.GcpErrorShape
+      404 => extdeps.cloud.gcp.errors.GcpErrorShape
+      429 => extdeps.cloud.gcp.errors.GcpErrorShape
+      5xx => extdeps.cloud.gcp.errors.GcpErrorShape
     }
   }
 }

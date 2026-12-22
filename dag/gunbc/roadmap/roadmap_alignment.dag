@@ -1,47 +1,5 @@
 module gunbc.roadmap.roadmap_alignment
 
-import std.types { String, Int, Bool, List, NonEmptyStr, Map }
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonNull,
-  JsonBool,
-  JsonString,
-  JsonNumber,
-  JsonArray,
-  JsonObject,
-  json_string,
-  json_int,
-  json_array,
-  json_object,
-  json_kv,
-  serialize_json,
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-}
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, AdmittedRoot, Closes }
-import gunbc.roadmap.roadmap_status { ticket_needs, ticket_checks, ticket_check, ticket_scope, TicketLine, DerivableLine, AuthoredLine, PlainLine }
-import gunbc.planning.piece { Plan, pid, plan_index }
-import gunbc.planning.result { Result }
-import gunbc.planning.ledger { reached_for_result }
-import gunbc.planning.plan { plan, results }
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, closing_contract_task_for, closing_contract_key_suffix }
-import gunbc.roadmap.roadmap_lineage { lineage_index, lineage_lookup }
-import std.content_hash { content_hash_atom }
-import gunbc.roadmap.roadmap_alignment_verdict {
-  AlignmentVerdict, Aligned, Misaligned, ExtremelyMisaligned, CatastrophicallyMisaligned, RoutedConflict,
-  alignment_verdict_key, alignment_verdict_json, alignment_verdict_decode_json,
-}
-import std.algebra { empty_map, map_insert, map_lookup }
 
 type AlignmentChainLink {
   node_id: String
@@ -56,13 +14,13 @@ type AlignmentChainLink {
 type AlignmentChain
   = AlignmentChained {
       task: AlignmentChainLink,
-      results: List<Result>,
-      root: DeclarationRef,
+      results: std.types.List<gunbc.planning.result.Result>,
+      root: std.decl_ref.DeclarationRef,
     }
   | AlignmentChainRowUndeclared { node_id: String }
 
-fn alignment_root_pointer() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.design_document", decl_name: "design_document")
+fn alignment_root_pointer() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.design_document", decl_name: "design_document")
 }
 
 type AlignmentLinkProjection
@@ -70,89 +28,89 @@ type AlignmentLinkProjection
   | LinkRowUndeclared { node_id: String }
 
 type AlignmentIndex {
-  first: Map<String, RoadmapNode>
-  counts: Map<String, Int>
+  first: std.types.Map<String, gunbc.roadmap.roadmap_model.RoadmapNode>
+  counts: std.types.Map<String, Int>
 }
 
-fn alignment_index(nodes: List<RoadmapNode>) -> AlignmentIndex {
-  let empty: Map<String, Int> = empty_map()
+fn alignment_index(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> AlignmentIndex {
+  let empty: std.types.Map<String, Int> = std.algebra.empty_map()
   AlignmentIndex {
-    first: lineage_index(nodes: nodes),
+    first: gunbc.roadmap.roadmap_lineage.lineage_index(nodes: nodes),
     counts: fold(nodes, init: empty, f: fn(acc, n) {
       let k = n.node as String
-      match map_lookup(m: acc, key: k) {
-        Present { value: c } => map_insert(m: acc, key: k, value: c + 1)
-        Absent => map_insert(m: acc, key: k, value: 1)
+      match std.algebra.map_lookup(m: acc, key: k) {
+        Present { value: c } => std.algebra.map_insert(m: acc, key: k, value: c + 1)
+        Absent => std.algebra.map_insert(m: acc, key: k, value: 1)
       }
     }),
   }
 }
 
 fn alignment_link_project(node_id: String, index: AlignmentIndex) -> AlignmentLinkProjection {
-  let declared = match map_lookup(m: index.counts, key: node_id) { Present { value: c } => c  Absent => 0 }
+  let declared = match std.algebra.map_lookup(m: index.counts, key: node_id) { Present { value: c } => c  Absent => 0 }
   if declared != 1 {
     LinkRowUndeclared { node_id: node_id }
   } else {
-    match lineage_lookup(index: index.first, id: node_id) {
+    match gunbc.roadmap.roadmap_lineage.lineage_lookup(index: index.first, id: node_id) {
       Absent => LinkRowUndeclared { node_id: node_id }
       Present { value: node } =>
         match node.line {
-          TicketLine { ticket } =>
+          gunbc.roadmap.roadmap_status.TicketLine { ticket } =>
             LinkProjected {
               link: AlignmentChainLink {
                 node_id: node_id,
                 purpose: ticket.headline,
-                boundary: ticket_scope(t: ticket),
-                current_approach: ticket_needs(t: ticket),
-                red_control: ticket_checks(t: ticket),
-                handback: ticket_checks(t: ticket),
-                displaced_cost: ticket_needs(t: ticket),
+                boundary: gunbc.roadmap.roadmap_status.ticket_scope(t: ticket),
+                current_approach: gunbc.roadmap.roadmap_status.ticket_needs(t: ticket),
+                red_control: gunbc.roadmap.roadmap_status.ticket_checks(t: ticket),
+                handback: gunbc.roadmap.roadmap_status.ticket_checks(t: ticket),
+                displaced_cost: gunbc.roadmap.roadmap_status.ticket_needs(t: ticket),
               },
             }
-          DerivableLine { prs: _, title: _, description: _ } => LinkRowUndeclared { node_id: node_id }
-          AuthoredLine { content: _ } => LinkRowUndeclared { node_id: node_id }
-          PlainLine { content: _ } => LinkRowUndeclared { node_id: node_id }
+          gunbc.roadmap.roadmap_status.DerivableLine { prs: _, title: _, description: _ } => LinkRowUndeclared { node_id: node_id }
+          gunbc.roadmap.roadmap_status.AuthoredLine { content: _ } => LinkRowUndeclared { node_id: node_id }
+          gunbc.roadmap.roadmap_status.PlainLine { content: _ } => LinkRowUndeclared { node_id: node_id }
         }
     }
   }
 }
 
-fn alignment_chain(node_id: String, nodes: List<RoadmapNode>, reached: List<Result>) -> AlignmentChain {
+fn alignment_chain(node_id: String, nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, reached: std.types.List<gunbc.planning.result.Result>) -> AlignmentChain {
   alignment_chain_in(node_id: node_id, index: alignment_index(nodes: nodes), reached: reached)
 }
 
-fn alignment_chain_in(node_id: String, index: AlignmentIndex, reached: List<Result>) -> AlignmentChain {
+fn alignment_chain_in(node_id: String, index: AlignmentIndex, reached: std.types.List<gunbc.planning.result.Result>) -> AlignmentChain {
   match alignment_link_project(node_id: node_id, index: index) {
     LinkRowUndeclared { node_id: missing } => AlignmentChainRowUndeclared { node_id: missing }
     LinkProjected { link } => AlignmentChained { task: link, results: reached, root: alignment_root_pointer() }
   }
 }
 
-fn alignment_results_reaching(given: Plan, declared: List<Result>, piece: String) -> List<Result> {
-  let index = plan_index(given: given)
-  filter(declared, r => set_contains(reached_for_result(given: given, index: index, result: r), pid(s: piece)))
+fn alignment_results_reaching(given: gunbc.planning.piece.Plan, declared: std.types.List<gunbc.planning.result.Result>, piece: String) -> std.types.List<gunbc.planning.result.Result> {
+  let index = gunbc.planning.piece.plan_index(given: given)
+  filter(declared, r => set_contains(gunbc.planning.ledger.reached_for_result(given: given, index: index, result: r), gunbc.planning.piece.pid(s: piece)))
 }
 
-fn alignment_nodes_for(node_id: String) -> List<RoadmapNode> {
-  let declared = declared_roadmap_nodes()
+fn alignment_nodes_for(node_id: String) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
+  let declared = gunbc.roadmap.roadmap_authority.declared_roadmap_nodes()
   concat(
     declared,
     declared
-      |> filter(n => concat(n.node as String, closing_contract_key_suffix) == node_id)
-      |> map(n => closing_contract_task_for(n: n)),
+      |> filter(n => concat(n.node as String, gunbc.roadmap.roadmap_authority.closing_contract_key_suffix) == node_id)
+      |> map(n => gunbc.roadmap.roadmap_authority.closing_contract_task_for(n: n)),
   )
 }
 
 fn alignment_piece_of(node_id: String, index: AlignmentIndex) -> String {
-  match lineage_lookup(index: index.first, id: node_id) {
+  match gunbc.roadmap.roadmap_lineage.lineage_lookup(index: index.first, id: node_id) {
     Absent => node_id
     Present { value: n } =>
       match n.parent {
         Absent => node_id
         Present { value: p } =>
           match p {
-            Closes { target } => target
-            AdmittedRoot => node_id
+            gunbc.roadmap.roadmap_model.Closes { target } => target
+            gunbc.roadmap.roadmap_model.AdmittedRoot => node_id
           }
       }
   }
@@ -163,7 +121,7 @@ fn alignment_chain_for(node_id: String) -> AlignmentChain {
   alignment_chain_in(
     node_id: node_id,
     index: index,
-    reached: alignment_results_reaching(given: plan, declared: results, piece: alignment_piece_of(node_id: node_id, index: index)),
+    reached: alignment_results_reaching(given: gunbc.planning.plan.plan, declared: gunbc.planning.plan.results, piece: alignment_piece_of(node_id: node_id, index: index)),
   )
 }
 
@@ -205,27 +163,27 @@ fn alignment_clamp_turns(level_index: Int, turns: Int) -> Int {
   )
 }
 
-fn alignment_next_interval(level_index: Int, current: Int, verdict: AlignmentVerdict) -> AlignmentCadenceStep {
+fn alignment_next_interval(level_index: Int, current: Int, verdict: gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict) -> AlignmentCadenceStep {
   match verdict {
-    Aligned =>
+    gunbc.roadmap.roadmap_alignment_verdict.Aligned =>
       CadenceStepInterval { turns: alignment_clamp_turns(level_index: level_index, turns: current + alignment_cadence_step_turns) }
-    Misaligned { direction: _ } =>
+    gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction: _ } =>
       CadenceStepInterval { turns: alignment_clamp_turns(level_index: level_index, turns: current - alignment_cadence_step_turns) }
-    ExtremelyMisaligned { direction: _ } =>
+    gunbc.roadmap.roadmap_alignment_verdict.ExtremelyMisaligned { direction: _ } =>
       CadenceStepInterval { turns: alignment_interval_floor(level_index: level_index) }
-    CatastrophicallyMisaligned { reason: _ } =>
+    gunbc.roadmap.roadmap_alignment_verdict.CatastrophicallyMisaligned { reason: _ } =>
       CadenceStepStopTheLine
-    RoutedConflict { conflict: _ } =>
+    gunbc.roadmap.roadmap_alignment_verdict.RoutedConflict { conflict: _ } =>
       CadenceStepInterval { turns: alignment_clamp_turns(level_index: level_index, turns: current) }
   }
 }
 
 type AlignmentCadenceState {
-  level_intervals: List<Int>
-  last_verdicts: List<AlignmentVerdict>
+  level_intervals: std.types.List<Int>
+  last_verdicts: std.types.List<gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict>
 }
 
-fn alignment_list_int_at(items: List<Int>, index: Int) -> Int? {
+fn alignment_list_int_at(items: std.types.List<Int>, index: Int) -> Int? {
   if index < 0 {
     none
   } else {
@@ -259,16 +217,16 @@ fn alignment_state_interval(state: AlignmentCadenceState, level_index: Int) -> I
 
 type AlignmentLevel
   = TaskContractLevel { link: AlignmentChainLink }
-  | ResultIntentLevel { results: List<Result> }
+  | ResultIntentLevel { results: std.types.List<gunbc.planning.result.Result> }
   | RootPrinciplesLevel
 
 type AlignmentResolvedChain {
   task: AlignmentChainLink
-  results: List<Result>
-  root: DeclarationRef
+  results: std.types.List<gunbc.planning.result.Result>
+  root: std.decl_ref.DeclarationRef
 }
 
-fn alignment_levels(chain: AlignmentResolvedChain) -> List<AlignmentLevel> {
+fn alignment_levels(chain: AlignmentResolvedChain) -> std.types.List<AlignmentLevel> {
   concat(
     concat(
       [RootPrinciplesLevel],
@@ -278,7 +236,7 @@ fn alignment_levels(chain: AlignmentResolvedChain) -> List<AlignmentLevel> {
   )
 }
 
-fn alignment_levels_due(chain: AlignmentResolvedChain, turns_elapsed: Int, state: AlignmentCadenceState) -> List<AlignmentLevel> {
+fn alignment_levels_due(chain: AlignmentResolvedChain, turns_elapsed: Int, state: AlignmentCadenceState) -> std.types.List<AlignmentLevel> {
   if turns_elapsed <= 0 {
     []
   } else {
@@ -286,7 +244,7 @@ fn alignment_levels_due(chain: AlignmentResolvedChain, turns_elapsed: Int, state
     let total = count(levels)
     let due_fold = levels
       |> fold(
-        init: { due: [] as List<AlignmentLevel>, index: 0 },
+        init: { due: [] as std.types.List<AlignmentLevel>, index: 0 },
         f: fn(acc, level) {
           {
             due: if turns_elapsed % alignment_state_interval(state: state, level_index: total - 1 - acc.index) == 0 {
@@ -318,7 +276,7 @@ fn alignment_refusal_reason(cause: AlignmentRefusal) -> String {
 type AlignmentResolution
   = AlignmentReady {
       chain: AlignmentResolvedChain,
-      due_levels: List<AlignmentLevel>,
+      due_levels: std.types.List<AlignmentLevel>,
       rendered_prompt: String,
     }
   | AlignmentUnresolved { cause: AlignmentRefusal }
@@ -334,11 +292,11 @@ fn alignment_link_line(prefix: String, link: AlignmentChainLink) -> String {
   ], "")
 }
 
-fn alignment_result_checks(result: Result) -> String {
-  join(map(result.checks, c => ticket_check(check: c)), ", ")
+fn alignment_result_checks(result: gunbc.planning.result.Result) -> String {
+  join(map(result.checks, c => gunbc.roadmap.roadmap_status.ticket_check(check: c)), ", ")
 }
 
-fn alignment_result_lines(reached: List<Result>) -> String {
+fn alignment_result_lines(reached: std.types.List<gunbc.planning.result.Result>) -> String {
   join(map(reached, r => join([
     "L1 result intent: ", r.id as String, ": ", r.name,
     "\n  checks: ", alignment_result_checks(result: r),
@@ -375,7 +333,7 @@ fn alignment_chain_canonical_text(chain: AlignmentResolvedChain) -> String {
 }
 
 fn alignment_chain_fingerprint(chain: AlignmentResolvedChain) -> String {
-  content_hash_atom(value: alignment_chain_canonical_text(chain: chain) as NonEmptyStr).digest as String
+  std.content_hash.content_hash_atom(value: alignment_chain_canonical_text(chain: chain) as std.types.NonEmptyStr).digest as String
 }
 
 type AlignmentCheckpointIdentity {
@@ -388,7 +346,7 @@ type AlignmentCheckpointIdentity {
 }
 
 fn alignment_checkpoint_identity_digest(id: AlignmentCheckpointIdentity) -> String {
-  content_hash_atom(value: join([
+  std.content_hash.content_hash_atom(value: join([
     "alignment-checkpoint/v1",
     id.attempt_lineage,
     to_string(value: id.epoch),
@@ -396,7 +354,7 @@ fn alignment_checkpoint_identity_digest(id: AlignmentCheckpointIdentity) -> Stri
     id.chain_fingerprint,
     id.conversation_tip,
     id.candidate_subject,
-  ], "") as NonEmptyStr).digest as String
+  ], "") as std.types.NonEmptyStr).digest as String
 }
 
 fn alignment_resolve_chain(chain: AlignmentChain, turns_elapsed: Int, state: AlignmentCadenceState) -> AlignmentResolution {
@@ -426,44 +384,44 @@ fn alignment_base_cadence_state() -> AlignmentCadenceState {
   AlignmentCadenceState { level_intervals: [], last_verdicts: [] }
 }
 
-data alignment_binding_schema: NonEmptyStr = "roadmap-alignment-binding/v1"
+data alignment_binding_schema: std.types.NonEmptyStr = "roadmap-alignment-binding/v1"
 
 type AlignmentBinding {
   attempt_identity: String
   fingerprint: String
 }
 
-fn alignment_binding_json(binding: AlignmentBinding) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: alignment_binding_schema as String)),
-    json_kv(key: "attempt_identity", value: json_string(s: binding.attempt_identity)),
-    json_kv(key: "fingerprint", value: json_string(s: binding.fingerprint)),
+fn alignment_binding_json(binding: AlignmentBinding) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: alignment_binding_schema as String)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_identity", value: extdeps.languages.json.emit.json_string(s: binding.attempt_identity)),
+    extdeps.languages.json.emit.json_kv(key: "fingerprint", value: extdeps.languages.json.emit.json_string(s: binding.fingerprint)),
   ])
 }
 
 fn alignment_binding_text(binding: AlignmentBinding) -> String {
-  serialize_json(v: alignment_binding_json(binding: binding))
+  extdeps.languages.json.emit.serialize_json(v: alignment_binding_json(binding: binding))
 }
 
 type AlignmentBindingDecode
   = AlignmentBindingDecoded { binding: AlignmentBinding }
   | AlignmentBindingNotDecodable { reason: String }
 
-fn alignment_binding_member_string(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => Present { value: s }
-    JsonMemberFound { value: JsonNull } => none
-    JsonMemberFound { value: JsonBool { value: _ } } => none
-    JsonMemberFound { value: JsonNumber { lexeme: _ } } => none
-    JsonMemberFound { value: JsonArray { elements: _ } } => none
-    JsonMemberFound { value: JsonObject { members: _ } } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+fn alignment_binding_member_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => Present { value: s }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn alignment_binding_decode_document(doc: JsonValue) -> AlignmentBindingDecode {
+fn alignment_binding_decode_document(doc: extdeps.languages.json.emit.JsonValue) -> AlignmentBindingDecode {
   match alignment_binding_member_string(doc: doc, key: "schema") {
     Absent => AlignmentBindingNotDecodable { reason: "alignment binding has no schema member" }
     Present { value: schema } =>
@@ -488,61 +446,61 @@ fn alignment_binding_decode_document(doc: JsonValue) -> AlignmentBindingDecode {
 }
 
 fn alignment_binding_decode(text: String) -> AlignmentBindingDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
       AlignmentBindingNotDecodable {
-        reason: concat("the alignment binding is ", json_document_gap_text(gap: gap)),
+        reason: concat("the alignment binding is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)),
       }
-    JsonDocumentParsed { value: doc } => alignment_binding_decode_document(doc: doc)
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => alignment_binding_decode_document(doc: doc)
   }
 }
 
-data alignment_cadence_state_schema: NonEmptyStr = "roadmap-alignment-cadence-state/v1"
+data alignment_cadence_state_schema: std.types.NonEmptyStr = "roadmap-alignment-cadence-state/v1"
 
 
-fn alignment_cadence_state_json(state: AlignmentCadenceState) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: alignment_cadence_state_schema as String)),
-    json_kv(key: "level_intervals", value: json_array(elements: map(state.level_intervals, n => json_int(n: n)))),
-    json_kv(key: "last_verdicts", value: json_array(elements: map(state.last_verdicts, v => alignment_verdict_json(v: v)))),
+fn alignment_cadence_state_json(state: AlignmentCadenceState) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: alignment_cadence_state_schema as String)),
+    extdeps.languages.json.emit.json_kv(key: "level_intervals", value: extdeps.languages.json.emit.json_array(elements: map(state.level_intervals, n => extdeps.languages.json.emit.json_int(n: n)))),
+    extdeps.languages.json.emit.json_kv(key: "last_verdicts", value: extdeps.languages.json.emit.json_array(elements: map(state.last_verdicts, v => gunbc.roadmap.roadmap_alignment_verdict.alignment_verdict_json(v: v)))),
   ])
 }
 
 fn alignment_cadence_state_text(state: AlignmentCadenceState) -> String {
-  serialize_json(v: alignment_cadence_state_json(state: state))
+  extdeps.languages.json.emit.serialize_json(v: alignment_cadence_state_json(state: state))
 }
 
 type AlignmentCadenceStateDecode
   = AlignmentCadenceStateDecoded { state: AlignmentCadenceState }
   | AlignmentCadenceStateNotDecodable { reason: String }
 
-fn alignment_member_string(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => Present { value: s }
-    JsonMemberFound { value: JsonNull } => none
-    JsonMemberFound { value: JsonBool { value: _ } } => none
-    JsonMemberFound { value: JsonNumber { lexeme: _ } } => none
-    JsonMemberFound { value: JsonArray { elements: _ } } => none
-    JsonMemberFound { value: JsonObject { members: _ } } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+fn alignment_member_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => Present { value: s }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn alignment_member_int_array(doc: JsonValue, key: String) -> List<Int>? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonArray { elements } } =>
+fn alignment_member_int_array(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<Int>? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements } } =>
       if count(elements) == 0 {
         Present { value: [] }
       } else {
         let parsed = map(elements, e => match e {
-          JsonNumber { lexeme: lx } => parse_int(s: lx as String)
-          JsonNull => none
-          JsonBool { value: _ } => none
-          JsonString { value: _ } => none
-          JsonArray { elements: _ } => none
-          JsonObject { members: _ } => none
+          extdeps.languages.json.emit.JsonNumber { lexeme: lx } => parse_int(s: lx as String)
+          extdeps.languages.json.emit.JsonNull => none
+          extdeps.languages.json.emit.JsonBool { value: _ } => none
+          extdeps.languages.json.emit.JsonString { value: _ } => none
+          extdeps.languages.json.emit.JsonArray { elements: _ } => none
+          extdeps.languages.json.emit.JsonObject { members: _ } => none
         })
         let readable = filter(parsed, n => match n {
           Present { value: _ } => true
@@ -563,24 +521,24 @@ fn alignment_member_int_array(doc: JsonValue, key: String) -> List<Int>? {
           none
         }
       }
-    JsonMemberFound { value: JsonNull } => none
-    JsonMemberFound { value: JsonBool { value: _ } } => none
-    JsonMemberFound { value: JsonNumber { lexeme: _ } } => none
-    JsonMemberFound { value: JsonString { value: _ } } => none
-    JsonMemberFound { value: JsonObject { members: _ } } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn alignment_member_verdict_array(doc: JsonValue, key: String) -> List<AlignmentVerdict>? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonArray { elements } } =>
+fn alignment_member_verdict_array(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict>? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements } } =>
       if count(elements) == 0 {
         Present { value: [] }
       } else {
-        let parsed = map(elements, e => alignment_verdict_decode_json(v: e))
+        let parsed = map(elements, e => gunbc.roadmap.roadmap_alignment_verdict.alignment_verdict_decode_json(v: e))
         let readable = filter(parsed, n => match n {
           Present { value: _ } => true
           Absent => false
@@ -589,25 +547,25 @@ fn alignment_member_verdict_array(doc: JsonValue, key: String) -> List<Alignment
           Present {
             value: map(readable, n => match n {
               Present { value: v } => v
-              Absent => Aligned
+              Absent => gunbc.roadmap.roadmap_alignment_verdict.Aligned
             }),
           }
         } else {
           none
         }
       }
-    JsonMemberFound { value: JsonNull } => none
-    JsonMemberFound { value: JsonBool { value: _ } } => none
-    JsonMemberFound { value: JsonNumber { lexeme: _ } } => none
-    JsonMemberFound { value: JsonString { value: _ } } => none
-    JsonMemberFound { value: JsonObject { members: _ } } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn alignment_cadence_state_decode_document(doc: JsonValue) -> AlignmentCadenceStateDecode {
+fn alignment_cadence_state_decode_document(doc: extdeps.languages.json.emit.JsonValue) -> AlignmentCadenceStateDecode {
   match alignment_member_string(doc: doc, key: "schema") {
     Absent => AlignmentCadenceStateNotDecodable { reason: "cadence state has no schema member" }
     Present { value: schema } =>
@@ -645,11 +603,11 @@ fn alignment_cadence_state_decode_document(doc: JsonValue) -> AlignmentCadenceSt
 }
 
 fn alignment_cadence_state_decode(text: String) -> AlignmentCadenceStateDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
       AlignmentCadenceStateNotDecodable {
-        reason: concat("the cadence state is ", json_document_gap_text(gap: gap)),
+        reason: concat("the cadence state is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)),
       }
-    JsonDocumentParsed { value: doc } => alignment_cadence_state_decode_document(doc: doc)
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => alignment_cadence_state_decode_document(doc: doc)
   }
 }

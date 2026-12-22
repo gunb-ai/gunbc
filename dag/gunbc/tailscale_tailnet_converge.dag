@@ -1,104 +1,82 @@
 module gunbc.tailscale_tailnet_converge
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery, settled_by_answer, uncertain }
-import extdeps.transports.rest { mutation_status_is_commit_ambiguous }
-import std.optional { Absent, Present }
-import std.unicode.scalar { ascii_lowercase }
-import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash }
-import std.effect_grant { NamespacePosition, ServiceOpTree, Write }
-import std.scoped_authorization { AttemptIdentity, AuthorizationScope, AuthorizationRequest, AuthorizedAction }
-import extdeps.languages.json.emit {
-  JsonValue, JsonKeyValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, serialize_json,
-}
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text }
-import extdeps.tailscale.device_api { TailscaleApiDevice }
-import extdeps.tailscale.acl_api {
-  TailscalePolicyFileAnswer, TailscalePolicyFileOk, TailscalePolicyFileInvalid, TailscalePolicyFilePreconditionFailed,
-  TailscalePolicyFileOtherStatus, TailscalePolicyFileNoStatus,
-}
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_enrollment { FleetParticipation, HostEnrollmentIntent }
-import gunbc.fleet.fleet_tailnet { tailnet_host_from }
-import gunbc.tailscale_fleet_auth_key { tailscale_desired_tags_for_roles }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 
-fn tailnet_policy_canonical(v: JsonValue) -> JsonValue {
+fn tailnet_policy_canonical(v: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue {
   match v {
-    JsonObject { members: ms } =>
-      JsonObject { members: sort_by(map(ms, m => JsonKeyValue { key: m.key, value: tailnet_policy_canonical(v: m.value) }), m => m.key) }
-    JsonArray { elements: es } => JsonArray { elements: map(es, e => tailnet_policy_canonical(v: e)) }
-    JsonNull => JsonNull
-    JsonBool { value: b } => JsonBool { value: b }
-    JsonNumber { lexeme: lx } => JsonNumber { lexeme: lx }
-    JsonString { value: s } => JsonString { value: s }
+    extdeps.languages.json.emit.JsonObject { members: ms } =>
+      extdeps.languages.json.emit.JsonObject { members: sort_by(map(ms, m => extdeps.languages.json.emit.JsonKeyValue { key: m.key, value: tailnet_policy_canonical(v: m.value) }), m => m.key) }
+    extdeps.languages.json.emit.JsonArray { elements: es } => extdeps.languages.json.emit.JsonArray { elements: map(es, e => tailnet_policy_canonical(v: e)) }
+    extdeps.languages.json.emit.JsonNull => extdeps.languages.json.emit.JsonNull
+    extdeps.languages.json.emit.JsonBool { value: b } => extdeps.languages.json.emit.JsonBool { value: b }
+    extdeps.languages.json.emit.JsonNumber { lexeme: lx } => extdeps.languages.json.emit.JsonNumber { lexeme: lx }
+    extdeps.languages.json.emit.JsonString { value: s } => extdeps.languages.json.emit.JsonString { value: s }
   }
 }
 
 type TailnetPolicyDocument
-  = TailnetPolicyReadable { members: List<JsonKeyValue> }
-  | TailnetPolicyUnreadable { cause: NonEmptyStr }
+  = TailnetPolicyReadable { members: std.types.List<extdeps.languages.json.emit.JsonKeyValue> }
+  | TailnetPolicyUnreadable { cause: std.types.NonEmptyStr }
 
 fn tailnet_policy_document(text: String) -> TailnetPolicyDocument {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } => TailnetPolicyUnreadable { cause: concat("not a JSON document: ", json_document_gap_text(gap: g)) as NonEmptyStr }
-    JsonDocumentParsed { value: v } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => TailnetPolicyUnreadable { cause: concat("not a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match tailnet_policy_canonical(v: v) {
-        JsonObject { members: ms } => TailnetPolicyReadable { members: ms }
-        JsonNull => TailnetPolicyUnreadable { cause: "the document is null, not a policy object" as NonEmptyStr }
-        JsonBool { value: _ } => TailnetPolicyUnreadable { cause: "the document is a bool, not a policy object" as NonEmptyStr }
-        JsonNumber { lexeme: _ } => TailnetPolicyUnreadable { cause: "the document is a number, not a policy object" as NonEmptyStr }
-        JsonString { value: _ } => TailnetPolicyUnreadable { cause: "the document is a string, not a policy object" as NonEmptyStr }
-        JsonArray { elements: _ } => TailnetPolicyUnreadable { cause: "the document is an array, not a policy object" as NonEmptyStr }
+        extdeps.languages.json.emit.JsonObject { members: ms } => TailnetPolicyReadable { members: ms }
+        extdeps.languages.json.emit.JsonNull => TailnetPolicyUnreadable { cause: "the document is null, not a policy object" as std.types.NonEmptyStr }
+        extdeps.languages.json.emit.JsonBool { value: _ } => TailnetPolicyUnreadable { cause: "the document is a bool, not a policy object" as std.types.NonEmptyStr }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => TailnetPolicyUnreadable { cause: "the document is a number, not a policy object" as std.types.NonEmptyStr }
+        extdeps.languages.json.emit.JsonString { value: _ } => TailnetPolicyUnreadable { cause: "the document is a string, not a policy object" as std.types.NonEmptyStr }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => TailnetPolicyUnreadable { cause: "the document is an array, not a policy object" as std.types.NonEmptyStr }
       }
   }
 }
 
-fn tailnet_policy_canonical_text(members: List<JsonKeyValue>) -> String {
-  serialize_json(v: JsonObject { members: members })
+fn tailnet_policy_canonical_text(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.JsonObject { members: members })
 }
 
-fn tailnet_policy_digest(members: List<JsonKeyValue>) -> NonEmptyStr {
-  serialize_content_hash(hash: content_hash_of_value(value: tailnet_policy_canonical_text(members: members) as NonEmptyStr))
+fn tailnet_policy_digest(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> std.types.NonEmptyStr {
+  std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: tailnet_policy_canonical_text(members: members) as std.types.NonEmptyStr))
 }
 
 type TailnetPolicyMemberDiff
   = TailnetPolicyMemberAdded { key: String, emitted: String }
   | TailnetPolicyMemberRemoved { key: String, live: String }
-  | TailnetPolicyMemberChanged { key: String, adds: List<String>, removes: List<String> }
+  | TailnetPolicyMemberChanged { key: String, adds: std.types.List<String>, removes: std.types.List<String> }
 
-fn tailnet_policy_units(v: JsonValue) -> List<String> {
+fn tailnet_policy_units(v: extdeps.languages.json.emit.JsonValue) -> std.types.List<String> {
   match v {
-    JsonArray { elements: es } => map(es, e => serialize_json(v: e))
-    JsonObject { members: ms } => map(ms, m => serialize_json(v: JsonObject { members: [m] }))
-    JsonNull => [serialize_json(v: v)]
-    JsonBool { value: _ } => [serialize_json(v: v)]
-    JsonNumber { lexeme: _ } => [serialize_json(v: v)]
-    JsonString { value: _ } => [serialize_json(v: v)]
+    extdeps.languages.json.emit.JsonArray { elements: es } => map(es, e => extdeps.languages.json.emit.serialize_json(v: e))
+    extdeps.languages.json.emit.JsonObject { members: ms } => map(ms, m => extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.JsonObject { members: [m] }))
+    extdeps.languages.json.emit.JsonNull => [extdeps.languages.json.emit.serialize_json(v: v)]
+    extdeps.languages.json.emit.JsonBool { value: _ } => [extdeps.languages.json.emit.serialize_json(v: v)]
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => [extdeps.languages.json.emit.serialize_json(v: v)]
+    extdeps.languages.json.emit.JsonString { value: _ } => [extdeps.languages.json.emit.serialize_json(v: v)]
   }
 }
 
-fn tailnet_policy_member_value(members: List<JsonKeyValue>, key: String) -> JsonValue? {
+fn tailnet_policy_member_value(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, key: String) -> extdeps.languages.json.emit.JsonValue? {
   match filter(members, m => m.key == key).first() {
-    Present { value: m } => Present { value: m.value }
-    Absent => none
+    std.optional.Present { value: m } => std.optional.Present { value: m.value }
+    std.optional.Absent => none
   }
 }
 
-fn tailnet_policy_units_not_in(xs: List<String>, ys: List<String>) -> List<String> {
+fn tailnet_policy_units_not_in(xs: std.types.List<String>, ys: std.types.List<String>) -> std.types.List<String> {
   filter(xs, x => !any(ys, y => y == x))
 }
 
-fn tailnet_policy_member_diff(key: String, emitted: JsonValue?, live: JsonValue?) -> List<TailnetPolicyMemberDiff> {
+fn tailnet_policy_member_diff(key: String, emitted: extdeps.languages.json.emit.JsonValue?, live: extdeps.languages.json.emit.JsonValue?) -> std.types.List<TailnetPolicyMemberDiff> {
   match emitted {
-    Absent => match live {
-      Absent => []
-      Present { value: l } => [TailnetPolicyMemberRemoved { key: key, live: serialize_json(v: l) }]
+    std.optional.Absent => match live {
+      std.optional.Absent => []
+      std.optional.Present { value: l } => [TailnetPolicyMemberRemoved { key: key, live: extdeps.languages.json.emit.serialize_json(v: l) }]
     }
-    Present { value: e } => match live {
-      Absent => [TailnetPolicyMemberAdded { key: key, emitted: serialize_json(v: e) }]
-      Present { value: l } =>
-        if serialize_json(v: e) == serialize_json(v: l) {
+    std.optional.Present { value: e } => match live {
+      std.optional.Absent => [TailnetPolicyMemberAdded { key: key, emitted: extdeps.languages.json.emit.serialize_json(v: e) }]
+      std.optional.Present { value: l } =>
+        if extdeps.languages.json.emit.serialize_json(v: e) == extdeps.languages.json.emit.serialize_json(v: l) {
           []
         } else {
           [TailnetPolicyMemberChanged {
@@ -111,7 +89,7 @@ fn tailnet_policy_member_diff(key: String, emitted: JsonValue?, live: JsonValue?
   }
 }
 
-fn tailnet_policy_keys(emitted: List<JsonKeyValue>, live: List<JsonKeyValue>) -> List<String> {
+fn tailnet_policy_keys(emitted: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, live: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> std.types.List<String> {
   fold(
     concat(map(emitted, m => m.key), map(live, m => m.key)),
     init: [],
@@ -119,7 +97,7 @@ fn tailnet_policy_keys(emitted: List<JsonKeyValue>, live: List<JsonKeyValue>) ->
   )
 }
 
-fn tailnet_policy_diff(emitted: List<JsonKeyValue>, live: List<JsonKeyValue>) -> List<TailnetPolicyMemberDiff> {
+fn tailnet_policy_diff(emitted: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, live: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> std.types.List<TailnetPolicyMemberDiff> {
   flat_map(tailnet_policy_keys(emitted: emitted, live: live), k =>
     tailnet_policy_member_diff(
       key: k,
@@ -129,10 +107,10 @@ fn tailnet_policy_diff(emitted: List<JsonKeyValue>, live: List<JsonKeyValue>) ->
 }
 
 type TailnetPolicyPlan
-  = TailnetPolicyInSync { digest: NonEmptyStr }
-  | TailnetPolicyDiffers { emitted_digest: NonEmptyStr, live_digest: NonEmptyStr, changes: List<TailnetPolicyMemberDiff> }
-  | TailnetPolicyEmittedUnreadable { cause: NonEmptyStr }
-  | TailnetPolicyLiveUnreadable { cause: NonEmptyStr }
+  = TailnetPolicyInSync { digest: std.types.NonEmptyStr }
+  | TailnetPolicyDiffers { emitted_digest: std.types.NonEmptyStr, live_digest: std.types.NonEmptyStr, changes: std.types.List<TailnetPolicyMemberDiff> }
+  | TailnetPolicyEmittedUnreadable { cause: std.types.NonEmptyStr }
+  | TailnetPolicyLiveUnreadable { cause: std.types.NonEmptyStr }
 
 fn tailnet_policy_plan(emitted: String, live: String) -> TailnetPolicyPlan {
   match tailnet_policy_document(text: emitted) {
@@ -159,7 +137,7 @@ fn tailnet_policy_plan(emitted: String, live: String) -> TailnetPolicyPlan {
   }
 }
 
-fn tailnet_policy_member_diff_lines(d: TailnetPolicyMemberDiff) -> List<String> {
+fn tailnet_policy_member_diff_lines(d: TailnetPolicyMemberDiff) -> std.types.List<String> {
   match d {
     TailnetPolicyMemberAdded { key: k, emitted: e } => [join(["+ ", k, " (absent on the tailnet): ", e], "")]
     TailnetPolicyMemberRemoved { key: k, live: l } => [join(["- ", k, " (not in the emitted policy): ", l], "")]
@@ -174,7 +152,7 @@ fn tailnet_policy_member_diff_lines(d: TailnetPolicyMemberDiff) -> List<String> 
   }
 }
 
-fn tailnet_policy_plan_lines(plan: TailnetPolicyPlan) -> List<String> {
+fn tailnet_policy_plan_lines(plan: TailnetPolicyPlan) -> std.types.List<String> {
   match plan {
     TailnetPolicyInSync { digest: d } => [join(["tailnet-policy=in-sync digest=", d as String], "")]
     TailnetPolicyDiffers { emitted_digest: e, live_digest: l, changes: cs } =>
@@ -188,50 +166,50 @@ fn tailnet_policy_plan_lines(plan: TailnetPolicyPlan) -> List<String> {
 }
 
 type TailnetPolicyWriteApproval {
-  emitted_digest: NonEmptyStr
-  live_digest: NonEmptyStr
-  execution_revision: NonEmptyStr
+  emitted_digest: std.types.NonEmptyStr
+  live_digest: std.types.NonEmptyStr
+  execution_revision: std.types.NonEmptyStr
 }
 
-data tailnet_policy_write_resource: NamespacePosition = NamespacePosition {
-  tree: ServiceOpTree { service: "tailscale" },
+data tailnet_policy_write_resource: std.effect_grant.NamespacePosition = std.effect_grant.NamespacePosition {
+  tree: std.effect_grant.ServiceOpTree { service: "tailscale" },
   path: ["tailnet", "acl"],
 }
 
-data tailnet_policy_write_scope: AuthorizationScope = AuthorizationScope {
-  verb: Write,
+data tailnet_policy_write_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Write,
   resource: tailnet_policy_write_resource,
-  action: "tailscale.tailnet.acl.set" as AuthorizedAction,
+  action: "tailscale.tailnet.acl.set" as std.scoped_authorization.AuthorizedAction,
 }
 
 fn tailnet_policy_write_intent_text(a: TailnetPolicyWriteApproval) -> String {
   join(["tailnet-policy-set emitted_digest=", a.emitted_digest as String, " replacing live_digest=", a.live_digest as String, " execution_revision=", a.execution_revision as String], "")
 }
 
-fn tailnet_policy_write_intent_hash(a: TailnetPolicyWriteApproval) -> ContentHash {
-  content_hash_of_value(value: tailnet_policy_write_intent_text(a: a) as NonEmptyStr)
+fn tailnet_policy_write_intent_hash(a: TailnetPolicyWriteApproval) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: tailnet_policy_write_intent_text(a: a) as std.types.NonEmptyStr)
 }
 
-fn tailnet_policy_escalation_id(attempt: AttemptIdentity) -> NonEmptyStr {
-  join(["tailnet-policy-", attempt as String], "") as NonEmptyStr
+fn tailnet_policy_escalation_id(attempt: std.scoped_authorization.AttemptIdentity) -> std.types.NonEmptyStr {
+  join(["tailnet-policy-", attempt as String], "") as std.types.NonEmptyStr
 }
 
-fn tailnet_device_tags_escalation_id(attempt: AttemptIdentity) -> NonEmptyStr {
-  join(["tailnet-device-tags-", attempt as String], "") as NonEmptyStr
+fn tailnet_device_tags_escalation_id(attempt: std.scoped_authorization.AttemptIdentity) -> std.types.NonEmptyStr {
+  join(["tailnet-device-tags-", attempt as String], "") as std.types.NonEmptyStr
 }
 
 fn tailnet_policy_write_request(
   approval: TailnetPolicyWriteApproval,
-  attempt: AttemptIdentity,
-) -> AuthorizationRequest<TailnetPolicyWriteApproval> {
-  AuthorizationRequest {
+  attempt: std.scoped_authorization.AttemptIdentity,
+) -> std.scoped_authorization.AuthorizationRequest<TailnetPolicyWriteApproval> {
+  std.scoped_authorization.AuthorizationRequest {
     escalation_id: tailnet_policy_escalation_id(attempt: attempt),
     scopes: [tailnet_policy_write_scope],
     subject: approval,
     purpose: join([
       "Write the emitted tailnet policy to Tailscale (replaces the whole policy file; reversible by writing the prior policy back): ",
       tailnet_policy_write_intent_text(a: approval),
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
     attempt: attempt,
     intent_hash: tailnet_policy_write_intent_hash(a: approval),
     destructive: false,
@@ -239,28 +217,28 @@ fn tailnet_policy_write_request(
 }
 
 type TailnetPolicyWriteAdmission
-  = TailnetPolicyWriteAdmitted { if_match: NonEmptyStr }
-  | TailnetPolicyWriteRefused { cause: NonEmptyStr }
+  = TailnetPolicyWriteAdmitted { if_match: std.types.NonEmptyStr }
+  | TailnetPolicyWriteRefused { cause: std.types.NonEmptyStr }
 
 fn tailnet_policy_write_admission(approved: TailnetPolicyWriteApproval, emitted: String, live_now: String, etag: String?) -> TailnetPolicyWriteAdmission {
   match tailnet_policy_plan(emitted: emitted, live: live_now) {
-    TailnetPolicyEmittedUnreadable { cause: c } => TailnetPolicyWriteRefused { cause: concat("the emitted policy is unreadable: ", c as String) as NonEmptyStr }
-    TailnetPolicyLiveUnreadable { cause: c } => TailnetPolicyWriteRefused { cause: concat("the live policy is unreadable: ", c as String) as NonEmptyStr }
-    TailnetPolicyInSync { digest: _ } => TailnetPolicyWriteRefused { cause: "the live policy already equals the emitted policy; nothing to write" as NonEmptyStr }
+    TailnetPolicyEmittedUnreadable { cause: c } => TailnetPolicyWriteRefused { cause: concat("the emitted policy is unreadable: ", c as String) as std.types.NonEmptyStr }
+    TailnetPolicyLiveUnreadable { cause: c } => TailnetPolicyWriteRefused { cause: concat("the live policy is unreadable: ", c as String) as std.types.NonEmptyStr }
+    TailnetPolicyInSync { digest: _ } => TailnetPolicyWriteRefused { cause: "the live policy already equals the emitted policy; nothing to write" as std.types.NonEmptyStr }
     TailnetPolicyDiffers { emitted_digest: e, live_digest: l, changes: _ } =>
       if (e as String) != (approved.emitted_digest as String) {
-        TailnetPolicyWriteRefused { cause: join(["the emitted policy is ", e as String, ", not the approved ", approved.emitted_digest as String], "") as NonEmptyStr }
+        TailnetPolicyWriteRefused { cause: join(["the emitted policy is ", e as String, ", not the approved ", approved.emitted_digest as String], "") as std.types.NonEmptyStr }
       } else if (l as String) != (approved.live_digest as String) {
-        TailnetPolicyWriteRefused { cause: join(["the tailnet policy changed since the plan was approved: it is ", l as String, ", the approval replaces ", approved.live_digest as String], "") as NonEmptyStr }
+        TailnetPolicyWriteRefused { cause: join(["the tailnet policy changed since the plan was approved: it is ", l as String, ", the approval replaces ", approved.live_digest as String], "") as std.types.NonEmptyStr }
       } else {
         match etag {
-          Present { value: t } =>
+          std.optional.Present { value: t } =>
             if t == "" {
-              TailnetPolicyWriteRefused { cause: "the final read's ETag is empty, so the write cannot be made conditional on it" as NonEmptyStr }
+              TailnetPolicyWriteRefused { cause: "the final read's ETag is empty, so the write cannot be made conditional on it" as std.types.NonEmptyStr }
             } else {
-              TailnetPolicyWriteAdmitted { if_match: t as NonEmptyStr }
+              TailnetPolicyWriteAdmitted { if_match: t as std.types.NonEmptyStr }
             }
-          Absent => TailnetPolicyWriteRefused { cause: "the final read carried no ETag, so the write cannot be made conditional on it (If-Match)" as NonEmptyStr }
+          std.optional.Absent => TailnetPolicyWriteRefused { cause: "the final read carried no ETag, so the write cannot be made conditional on it (If-Match)" as std.types.NonEmptyStr }
         }
       }
   }
@@ -269,37 +247,37 @@ fn tailnet_policy_write_admission(approved: TailnetPolicyWriteApproval, emitted:
 type TailnetPolicyWriteAnswer
   = TailnetPolicyWriteAccepted
   | TailnetPolicyWriteSubjectChanged
-  | TailnetPolicyWriteRejected { cause: NonEmptyStr }
+  | TailnetPolicyWriteRejected { cause: std.types.NonEmptyStr }
 
-fn tailnet_policy_write_verdict(answer: TailscalePolicyFileAnswer, body: String) -> Delivery<TailnetPolicyWriteAnswer, NonEmptyStr> {
+fn tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.TailscalePolicyFileAnswer, body: String) -> std.delivery.Delivery<TailnetPolicyWriteAnswer, std.types.NonEmptyStr> {
   match answer {
-    TailscalePolicyFileOk => settled_by_answer(answer: TailnetPolicyWriteAccepted)
-    TailscalePolicyFilePreconditionFailed => settled_by_answer(answer: TailnetPolicyWriteSubjectChanged)
-    TailscalePolicyFileInvalid => settled_by_answer(answer: TailnetPolicyWriteRejected { cause: concat("the tailnet refused the policy as invalid (400): ", body) as NonEmptyStr })
-    TailscalePolicyFileOtherStatus { status: st } =>
-      if mutation_status_is_commit_ambiguous(status: st) {
-        uncertain(cause: join(["the tailnet answered ", to_string(st as Int), " (a server-error status), which does not establish that the write did not land: ", body], "") as NonEmptyStr)
+    extdeps.tailscale.acl_api.TailscalePolicyFileOk => std.delivery.settled_by_answer(answer: TailnetPolicyWriteAccepted)
+    extdeps.tailscale.acl_api.TailscalePolicyFilePreconditionFailed => std.delivery.settled_by_answer(answer: TailnetPolicyWriteSubjectChanged)
+    extdeps.tailscale.acl_api.TailscalePolicyFileInvalid => std.delivery.settled_by_answer(answer: TailnetPolicyWriteRejected { cause: concat("the tailnet refused the policy as invalid (400): ", body) as std.types.NonEmptyStr })
+    extdeps.tailscale.acl_api.TailscalePolicyFileOtherStatus { status: st } =>
+      if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: st) {
+        std.delivery.uncertain(cause: join(["the tailnet answered ", to_string(st as Int), " (a server-error status), which does not establish that the write did not land: ", body], "") as std.types.NonEmptyStr)
       } else {
-        settled_by_answer(answer: TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), ": ", body], "") as NonEmptyStr })
+        std.delivery.settled_by_answer(answer: TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), ": ", body], "") as std.types.NonEmptyStr })
       }
-    TailscalePolicyFileNoStatus => uncertain(cause: concat("the write got no HTTP status, so whether it landed is unknown: ", body) as NonEmptyStr)
+    extdeps.tailscale.acl_api.TailscalePolicyFileNoStatus => std.delivery.uncertain(cause: concat("the write got no HTTP status, so whether it landed is unknown: ", body) as std.types.NonEmptyStr)
   }
 }
 
-fn tailnet_policy_write_verdict_line(v: Delivery<TailnetPolicyWriteAnswer, NonEmptyStr>) -> String {
+fn tailnet_policy_write_verdict_line(v: std.delivery.Delivery<TailnetPolicyWriteAnswer, std.types.NonEmptyStr>) -> String {
   match v {
-    Answered { answer: TailnetPolicyWriteAccepted, running: _ } => "tailnet-policy-apply=written"
-    Answered { answer: TailnetPolicyWriteSubjectChanged, running: _ } => "tailnet-policy-apply=refused the tailnet policy changed between the final read and the write (412 If-Match); nothing was written; re-plan and re-approve"
-    Answered { answer: TailnetPolicyWriteRejected { cause: c }, running: _ } => concat("tailnet-policy-apply=refused ", c as String)
-    Uncertain { cause: c } => concat("tailnet-policy-apply=outcome-unknown ", c as String)
-    ProvenNotSent { cause: c } => concat("tailnet-policy-apply=never-sent ", c as String)
+    std.delivery.Answered { answer: TailnetPolicyWriteAccepted, running: _ } => "tailnet-policy-apply=written"
+    std.delivery.Answered { answer: TailnetPolicyWriteSubjectChanged, running: _ } => "tailnet-policy-apply=refused the tailnet policy changed between the final read and the write (412 If-Match); nothing was written; re-plan and re-approve"
+    std.delivery.Answered { answer: TailnetPolicyWriteRejected { cause: c }, running: _ } => concat("tailnet-policy-apply=refused ", c as String)
+    std.delivery.Uncertain { cause: c } => concat("tailnet-policy-apply=outcome-unknown ", c as String)
+    std.delivery.ProvenNotSent { cause: c } => concat("tailnet-policy-apply=never-sent ", c as String)
   }
 }
 
 type TailnetPolicyReadback
-  = TailnetPolicyReadBackMatches { digest: NonEmptyStr }
-  | TailnetPolicyReadBackMismatch { changes: List<TailnetPolicyMemberDiff> }
-  | TailnetPolicyReadBackUnreadable { cause: NonEmptyStr }
+  = TailnetPolicyReadBackMatches { digest: std.types.NonEmptyStr }
+  | TailnetPolicyReadBackMismatch { changes: std.types.List<TailnetPolicyMemberDiff> }
+  | TailnetPolicyReadBackUnreadable { cause: std.types.NonEmptyStr }
 
 fn tailnet_policy_readback(emitted: String, read_back: String) -> TailnetPolicyReadback {
   match tailnet_policy_plan(emitted: emitted, live: read_back) {
@@ -311,16 +289,16 @@ fn tailnet_policy_readback(emitted: String, read_back: String) -> TailnetPolicyR
 }
 
 fn tailnet_dns_name_key(name: String) -> String {
-  let lowered = ascii_lowercase(s: name)
+  let lowered = std.unicode.scalar.ascii_lowercase(s: name)
   if ends_with(s: lowered, suffix: ".") { substring(s: lowered, start: 0, end: string_length(s: lowered) - 1) } else { lowered }
 }
 
 type TailnetDeviceLookup
-  = TailnetDeviceFound { device: TailscaleApiDevice }
-  | TailnetDeviceAbsent { name: NonEmptyStr }
-  | TailnetDeviceAmbiguous { name: NonEmptyStr, node_ids: List<String> }
+  = TailnetDeviceFound { device: extdeps.tailscale.device_api.TailscaleApiDevice }
+  | TailnetDeviceAbsent { name: std.types.NonEmptyStr }
+  | TailnetDeviceAmbiguous { name: std.types.NonEmptyStr, node_ids: std.types.List<String> }
 
-fn tailnet_device_lookup(devices: List<TailscaleApiDevice>, name: NonEmptyStr) -> TailnetDeviceLookup {
+fn tailnet_device_lookup(devices: std.types.List<extdeps.tailscale.device_api.TailscaleApiDevice>, name: std.types.NonEmptyStr) -> TailnetDeviceLookup {
   let matched = filter(devices, d => tailnet_dns_name_key(name: d.name) == tailnet_dns_name_key(name: name as String))
   match matched {
     Empty => TailnetDeviceAbsent { name: name }
@@ -332,35 +310,35 @@ fn tailnet_device_lookup(devices: List<TailscaleApiDevice>, name: NonEmptyStr) -
   }
 }
 
-fn tailnet_device_tags_of(tags: List<String>?) -> List<String> {
+fn tailnet_device_tags_of(tags: std.types.List<String>?) -> std.types.List<String> {
   match tags {
-    Present { value: ts } => ts
-    Absent => []
+    std.optional.Present { value: ts } => ts
+    std.optional.Absent => []
   }
 }
 
-fn tailnet_tags_equal_as_sets(a: List<String>, b: List<String>) -> Bool {
+fn tailnet_tags_equal_as_sets(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
   all(a, x => any(b, y => y == x)) && all(b, y => any(a, x => x == y))
 }
 
-fn tailnet_desired_tags(subject: TailnetTagSubject) -> List<String> {
-  map(tailscale_desired_tags_for_roles(participation: subject.participation, dashboard_instances: subject.dashboard_instances), t => t as String)
+fn tailnet_desired_tags(subject: TailnetTagSubject) -> std.types.List<String> {
+  map(gunbc.tailscale_fleet_auth_key.tailscale_desired_tags_for_roles(participation: subject.participation, dashboard_instances: subject.dashboard_instances), t => t as String)
 }
 
 type TailnetTagSubject {
-  host: HostIdentity
-  participation: List<FleetParticipation>
-  dashboard_instances: List<NonEmptyStr>
+  host: product.host_identity.HostIdentity
+  participation: std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation>
+  dashboard_instances: std.types.List<std.types.NonEmptyStr>
 }
 
 type TailnetHostTagsPlan
-  = TailnetHostTagsInSync { host: HostIdentity, name: NonEmptyStr, node_id: String, tags: List<String> }
-  | TailnetHostTagsChange { host: HostIdentity, name: NonEmptyStr, node_id: String, current: List<String>, desired: List<String> }
-  | TailnetHostNoTailnetName { host: HostIdentity }
-  | TailnetHostNoDevice { host: HostIdentity, name: NonEmptyStr }
-  | TailnetHostAmbiguousDevice { host: HostIdentity, name: NonEmptyStr, node_ids: List<String> }
+  = TailnetHostTagsInSync { host: product.host_identity.HostIdentity, name: std.types.NonEmptyStr, node_id: String, tags: std.types.List<String> }
+  | TailnetHostTagsChange { host: product.host_identity.HostIdentity, name: std.types.NonEmptyStr, node_id: String, current: std.types.List<String>, desired: std.types.List<String> }
+  | TailnetHostNoTailnetName { host: product.host_identity.HostIdentity }
+  | TailnetHostNoDevice { host: product.host_identity.HostIdentity, name: std.types.NonEmptyStr }
+  | TailnetHostAmbiguousDevice { host: product.host_identity.HostIdentity, name: std.types.NonEmptyStr, node_ids: std.types.List<String> }
 
-fn tailnet_tag_subjects(hosts: List<HostIdentity>, intents: List<HostEnrollmentIntent>, dashboards: List<HostDashboardInstance>) -> List<TailnetTagSubject> {
+fn tailnet_tag_subjects(hosts: std.types.List<product.host_identity.HostIdentity>, intents: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>, dashboards: std.types.List<gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance>) -> std.types.List<TailnetTagSubject> {
   map(hosts, h => TailnetTagSubject {
     host: h,
     participation: flat_map(filter(intents, e => e.host == h), e => e.participation),
@@ -368,10 +346,10 @@ fn tailnet_tag_subjects(hosts: List<HostIdentity>, intents: List<HostEnrollmentI
   })
 }
 
-fn tailnet_host_tags_plan(subject: TailnetTagSubject, devices: List<TailscaleApiDevice>) -> TailnetHostTagsPlan {
-  match tailnet_host_from(machine: subject.host) {
-    Absent => TailnetHostNoTailnetName { host: subject.host }
-    Present { value: name } =>
+fn tailnet_host_tags_plan(subject: TailnetTagSubject, devices: std.types.List<extdeps.tailscale.device_api.TailscaleApiDevice>) -> TailnetHostTagsPlan {
+  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: subject.host) {
+    std.optional.Absent => TailnetHostNoTailnetName { host: subject.host }
+    std.optional.Present { value: name } =>
       match tailnet_device_lookup(devices: devices, name: name) {
         TailnetDeviceAbsent { name: n } => TailnetHostNoDevice { host: subject.host, name: n }
         TailnetDeviceAmbiguous { name: n, node_ids: ids } => TailnetHostAmbiguousDevice { host: subject.host, name: n, node_ids: ids }
@@ -388,7 +366,7 @@ fn tailnet_host_tags_plan(subject: TailnetTagSubject, devices: List<TailscaleApi
   }
 }
 
-fn tailnet_device_tags_plan(subjects: List<TailnetTagSubject>, devices: List<TailscaleApiDevice>) -> List<TailnetHostTagsPlan> {
+fn tailnet_device_tags_plan(subjects: std.types.List<TailnetTagSubject>, devices: std.types.List<extdeps.tailscale.device_api.TailscaleApiDevice>) -> std.types.List<TailnetHostTagsPlan> {
   map(subjects, s => tailnet_host_tags_plan(subject: s, devices: devices))
 }
 
@@ -402,7 +380,7 @@ fn tailnet_host_tags_plan_refused(p: TailnetHostTagsPlan) -> Bool {
   }
 }
 
-fn tailnet_tags_text(tags: List<String>) -> String {
+fn tailnet_tags_text(tags: std.types.List<String>) -> String {
   concat(concat("[", join(tags, ",")), "]")
 }
 
@@ -422,16 +400,16 @@ fn tailnet_host_tags_plan_line(p: TailnetHostTagsPlan) -> String {
 }
 
 type TailnetTagChange {
-  name: NonEmptyStr
-  node_id: NonEmptyStr
-  current: List<String>
-  desired: List<String>
+  name: std.types.NonEmptyStr
+  node_id: std.types.NonEmptyStr
+  current: std.types.List<String>
+  desired: std.types.List<String>
 }
 
-fn tailnet_tag_changes(plans: List<TailnetHostTagsPlan>) -> List<TailnetTagChange> {
+fn tailnet_tag_changes(plans: std.types.List<TailnetHostTagsPlan>) -> std.types.List<TailnetTagChange> {
   flat_map(plans, p => match p {
     TailnetHostTagsChange { host: _, name: n, node_id: id, current: c, desired: d } =>
-      if id == "" { [] } else { [TailnetTagChange { name: n, node_id: id as NonEmptyStr, current: c, desired: d }] }
+      if id == "" { [] } else { [TailnetTagChange { name: n, node_id: id as std.types.NonEmptyStr, current: c, desired: d }] }
     TailnetHostTagsInSync { host: _, name: _, node_id: _, tags: _ } => []
     TailnetHostNoTailnetName { host: _ } => []
     TailnetHostNoDevice { host: _, name: _ } => []
@@ -440,19 +418,19 @@ fn tailnet_tag_changes(plans: List<TailnetHostTagsPlan>) -> List<TailnetTagChang
 }
 
 type TailnetDeviceTagsWriteApproval {
-  changes: List<TailnetTagChange>
-  execution_revision: NonEmptyStr
+  changes: std.types.List<TailnetTagChange>
+  execution_revision: std.types.NonEmptyStr
 }
 
-data tailnet_device_tags_write_resource: NamespacePosition = NamespacePosition {
-  tree: ServiceOpTree { service: "tailscale" },
+data tailnet_device_tags_write_resource: std.effect_grant.NamespacePosition = std.effect_grant.NamespacePosition {
+  tree: std.effect_grant.ServiceOpTree { service: "tailscale" },
   path: ["device", "tags"],
 }
 
-data tailnet_device_tags_write_scope: AuthorizationScope = AuthorizationScope {
-  verb: Write,
+data tailnet_device_tags_write_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Write,
   resource: tailnet_device_tags_write_resource,
-  action: "tailscale.device.tags.set" as AuthorizedAction,
+  action: "tailscale.device.tags.set" as std.scoped_authorization.AuthorizedAction,
 }
 
 fn tailnet_tag_change_text(c: TailnetTagChange) -> String {
@@ -463,8 +441,8 @@ fn tailnet_device_tags_write_intent_text(a: TailnetDeviceTagsWriteApproval) -> S
   join(["tailnet-device-tags-set ", join(map(a.changes, c => tailnet_tag_change_text(c: c)), "; "), " execution_revision=", a.execution_revision as String], "")
 }
 
-fn tailnet_device_tags_write_intent_hash(a: TailnetDeviceTagsWriteApproval) -> ContentHash {
-  content_hash_of_value(value: tailnet_device_tags_write_intent_text(a: a) as NonEmptyStr)
+fn tailnet_device_tags_write_intent_hash(a: TailnetDeviceTagsWriteApproval) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: tailnet_device_tags_write_intent_text(a: a) as std.types.NonEmptyStr)
 }
 
 fn tailnet_device_tags_write_untags_a_user(a: TailnetDeviceTagsWriteApproval) -> Bool {
@@ -473,9 +451,9 @@ fn tailnet_device_tags_write_untags_a_user(a: TailnetDeviceTagsWriteApproval) ->
 
 fn tailnet_device_tags_write_request(
   approval: TailnetDeviceTagsWriteApproval,
-  attempt: AttemptIdentity,
-) -> AuthorizationRequest<TailnetDeviceTagsWriteApproval> {
-  AuthorizationRequest {
+  attempt: std.scoped_authorization.AttemptIdentity,
+) -> std.scoped_authorization.AuthorizationRequest<TailnetDeviceTagsWriteApproval> {
+  std.scoped_authorization.AuthorizationRequest {
     escalation_id: tailnet_device_tags_escalation_id(attempt: attempt),
     scopes: [tailnet_device_tags_write_scope],
     subject: approval,
@@ -484,22 +462,22 @@ fn tailnet_device_tags_write_request(
       if tailnet_device_tags_write_untags_a_user(a: approval) { "; a currently untagged device loses its user ownership, which only re-authenticating on it restores" } else { "" },
       "): ",
       tailnet_device_tags_write_intent_text(a: approval),
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
     attempt: attempt,
     intent_hash: tailnet_device_tags_write_intent_hash(a: approval),
     destructive: tailnet_device_tags_write_untags_a_user(a: approval),
   }
 }
 
-fn tailnet_tag_write_admitted(change: TailnetTagChange, current_now: List<String>) -> Bool {
+fn tailnet_tag_write_admitted(change: TailnetTagChange, current_now: std.types.List<String>) -> Bool {
   tailnet_tags_equal_as_sets(a: change.current, b: current_now)
 }
 
 type TailnetTagsReadback
   = TailnetTagsReadBackMatches
-  | TailnetTagsReadBackMismatch { desired: List<String>, read_back: List<String> }
+  | TailnetTagsReadBackMismatch { desired: std.types.List<String>, read_back: std.types.List<String> }
 
-fn tailnet_device_tags_readback(desired: List<String>, read_back: List<String>) -> TailnetTagsReadback {
+fn tailnet_device_tags_readback(desired: std.types.List<String>, read_back: std.types.List<String>) -> TailnetTagsReadback {
   if tailnet_tags_equal_as_sets(a: desired, b: read_back) {
     TailnetTagsReadBackMatches
   } else {

@@ -1,110 +1,101 @@
 module std.retained_materialization
 
-import std.types { String, NonEmptyStr, Int, List, Bool }
-import std.optional { Present, Absent }
-import std.algebra { unique }
-import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name }
-import std.content_hash { sha256_hex_digest, content_hash_of_value, serialize_content_hash }
-import std.fabric_storage { FabricObject, FabricHeadReading, FabricHeadAbsent, FabricHeadAt, FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt }
-import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_count }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonString, JsonNumber, JsonArray, json_object, json_kv, json_int, json_string, json_array, serialize_json }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
 
 type RetainedHead
-  = RetainedOpen { blob: FabricBlobAddress? }
+  = RetainedOpen { blob: std.fabric_blob.FabricBlobAddress? }
   | RetainedClosed
 
 type RetainedOwner {
-  owner: NonEmptyStr
-  revision: CasGeneration
+  owner: std.types.NonEmptyStr
+  revision: std.durable_compare_and_set.CasGeneration
   head: RetainedHead
 }
 
 type RetainedRegistry {
-  revision: CasGeneration
-  owners: List<NonEmptyStr>
+  revision: std.durable_compare_and_set.CasGeneration
+  owners: std.types.List<std.types.NonEmptyStr>
 }
 
-fn retained_expectation(reading: FabricHeadReading) -> FabricHeadExpectation {
+fn retained_expectation(reading: std.fabric_storage.FabricHeadReading) -> std.fabric_storage.FabricHeadExpectation {
   match reading {
-    FabricHeadAbsent => ExpectHeadAbsent
-    FabricHeadAt { object: o, generation: _ } => ExpectHeadAt { object: o }
+    std.fabric_storage.FabricHeadAbsent => std.fabric_storage.ExpectHeadAbsent
+    std.fabric_storage.FabricHeadAt { object: o, generation: _ } => std.fabric_storage.ExpectHeadAt { object: o }
   }
 }
 
-fn retained_owner_name(registry: NonEmptyStr, owner: NonEmptyStr) -> NonEmptyStr {
-  join([registry as String, ".", serialize_content_hash(hash: content_hash_of_value(value: owner)) as String], "") as NonEmptyStr
+fn retained_owner_name(registry: std.types.NonEmptyStr, owner: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([registry as String, ".", std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: owner)) as String], "") as std.types.NonEmptyStr
 }
 
-fn retained_head_json(head: RetainedHead) -> JsonValue {
+fn retained_head_json(head: RetainedHead) -> extdeps.languages.json.emit.JsonValue {
   match head {
-    RetainedClosed => JsonBool { value: false }
+    RetainedClosed => extdeps.languages.json.emit.JsonBool { value: false }
     RetainedOpen { blob: b } => match b {
-      Absent => JsonNull
-      Present { value: address } => json_string(s: fabric_blob_object_name(address: address) as String)
+      std.optional.Absent => extdeps.languages.json.emit.JsonNull
+      std.optional.Present { value: address } => extdeps.languages.json.emit.json_string(s: std.fabric_blob.fabric_blob_object_name(address: address) as String)
     }
   }
 }
 
-fn retained_owner_object(record: RetainedOwner) -> FabricObject {
-  FabricObject { links: [], body: serialize_json(v: json_object(members: [
-    json_kv(key: "format", value: json_string(s: "retained-owner/1")),
-    json_kv(key: "revision", value: json_int(n: cas_generation_count(g: record.revision))),
-    json_kv(key: "owner", value: json_string(s: record.owner as String)),
-    json_kv(key: "head", value: retained_head_json(head: record.head)),
-  ])) as NonEmptyStr }
+fn retained_owner_object(record: RetainedOwner) -> std.fabric_storage.FabricObject {
+  std.fabric_storage.FabricObject { links: [], body: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: "retained-owner/1")),
+    extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_int(n: std.durable_compare_and_set.cas_generation_count(g: record.revision))),
+    extdeps.languages.json.emit.json_kv(key: "owner", value: extdeps.languages.json.emit.json_string(s: record.owner as String)),
+    extdeps.languages.json.emit.json_kv(key: "head", value: retained_head_json(head: record.head)),
+  ])) as std.types.NonEmptyStr }
 }
 
-fn retained_registry_object(record: RetainedRegistry) -> FabricObject {
-  FabricObject { links: [], body: serialize_json(v: json_object(members: [
-    json_kv(key: "format", value: json_string(s: "retained-registry/1")),
-    json_kv(key: "revision", value: json_int(n: cas_generation_count(g: record.revision))),
-    json_kv(key: "owners", value: json_array(elements: record.owners |> map(o => json_string(s: o as String)))),
-  ])) as NonEmptyStr }
+fn retained_registry_object(record: RetainedRegistry) -> std.fabric_storage.FabricObject {
+  std.fabric_storage.FabricObject { links: [], body: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: "retained-registry/1")),
+    extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_int(n: std.durable_compare_and_set.cas_generation_count(g: record.revision))),
+    extdeps.languages.json.emit.json_kv(key: "owners", value: extdeps.languages.json.emit.json_array(elements: record.owners |> map(o => extdeps.languages.json.emit.json_string(s: o as String)))),
+  ])) as std.types.NonEmptyStr }
 }
 
-fn retained_json_field(value: JsonValue, name: String) -> JsonValue {
-  match json_object_unique_member(v: value, key: name) {
-    JsonMemberFound { value: v } => v
-    _ => JsonNull
+fn retained_json_field(value: extdeps.languages.json.emit.JsonValue, name: String) -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.languages.json.parse.json_object_unique_member(v: value, key: name) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } => v
+    _ => extdeps.languages.json.emit.JsonNull
   }
 }
 
-fn retained_json_revision(value: JsonValue) -> CasGeneration? {
+fn retained_json_revision(value: extdeps.languages.json.emit.JsonValue) -> std.durable_compare_and_set.CasGeneration? {
   match retained_json_field(value: value, name: "revision") {
-    JsonNumber { lexeme: n } => match parse_int(s: n as String) {
-      Present { value: i } => cas_generation(n: i)
-      Absent => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: n } => match parse_int(s: n as String) {
+      std.optional.Present { value: i } => std.durable_compare_and_set.cas_generation(n: i)
+      std.optional.Absent => none
     }
     _ => none
   }
 }
 
-fn retained_json_head(value: JsonValue) -> RetainedHead? {
+fn retained_json_head(value: extdeps.languages.json.emit.JsonValue) -> RetainedHead? {
   match value {
-    JsonNull => Present { value: RetainedOpen { blob: none } }
-    JsonBool { value: b } => if b { none } else { Present { value: RetainedClosed } }
-    JsonString { value: s } => match sha256_hex_digest(hex: s) {
-      Present { value: d } => Present { value: RetainedOpen { blob: Present { value: FabricBlobAddress { key: d } } } }
-      Absent => none
+    extdeps.languages.json.emit.JsonNull => std.optional.Present { value: RetainedOpen { blob: none } }
+    extdeps.languages.json.emit.JsonBool { value: b } => if b { none } else { std.optional.Present { value: RetainedClosed } }
+    extdeps.languages.json.emit.JsonString { value: s } => match std.content_hash.sha256_hex_digest(hex: s) {
+      std.optional.Present { value: d } => std.optional.Present { value: RetainedOpen { blob: std.optional.Present { value: std.fabric_blob.FabricBlobAddress { key: d } } } }
+      std.optional.Absent => none
     }
     _ => none
   }
 }
 
-fn retained_owner_decode(object: FabricObject) -> RetainedOwner? {
+fn retained_owner_decode(object: std.fabric_storage.FabricObject) -> RetainedOwner? {
   if count(object.links) != 0 { none } else {
-    match parse_json_document(s: object.body as String) {
-      JsonDocumentUnreadable { gap: _ } => none
-      JsonDocumentParsed { value: v } => match retained_json_revision(value: v) {
-        Absent => none
-        Present { value: revision } => match retained_json_field(value: v, name: "owner") {
-          JsonString { value: owner } => if length(owner) == 0 { none } else {
+    match extdeps.languages.json.parse.parse_json_document(s: object.body as String) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+      extdeps.languages.json.parse.JsonDocumentParsed { value: v } => match retained_json_revision(value: v) {
+        std.optional.Absent => none
+        std.optional.Present { value: revision } => match retained_json_field(value: v, name: "owner") {
+          extdeps.languages.json.emit.JsonString { value: owner } => if length(owner) == 0 { none } else {
             match retained_json_head(value: retained_json_field(value: v, name: "head")) {
-              Absent => none
-              Present { value: head } => {
-                let record = RetainedOwner { owner: owner as NonEmptyStr, revision: revision, head: head }
-                if retained_owner_object(record: record).body == object.body { Present { value: record } } else { none }
+              std.optional.Absent => none
+              std.optional.Present { value: head } => {
+                let record = RetainedOwner { owner: owner as std.types.NonEmptyStr, revision: revision, head: head }
+                if retained_owner_object(record: record).body == object.body { std.optional.Present { value: record } } else { none }
               }
             }
           }
@@ -115,21 +106,21 @@ fn retained_owner_decode(object: FabricObject) -> RetainedOwner? {
   }
 }
 
-fn retained_registry_decode(object: FabricObject) -> RetainedRegistry? {
+fn retained_registry_decode(object: std.fabric_storage.FabricObject) -> RetainedRegistry? {
   if count(object.links) != 0 { none } else {
-    match parse_json_document(s: object.body as String) {
-      JsonDocumentUnreadable { gap: _ } => none
-      JsonDocumentParsed { value: v } => match retained_json_revision(value: v) {
-        Absent => none
-        Present { value: revision } => match retained_json_field(value: v, name: "owners") {
-          JsonArray { elements: xs } => {
+    match extdeps.languages.json.parse.parse_json_document(s: object.body as String) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+      extdeps.languages.json.parse.JsonDocumentParsed { value: v } => match retained_json_revision(value: v) {
+        std.optional.Absent => none
+        std.optional.Present { value: revision } => match retained_json_field(value: v, name: "owners") {
+          extdeps.languages.json.emit.JsonArray { elements: xs } => {
             let owners = xs |> flat_map(x => match x {
-              JsonString { value: s } => if length(s) == 0 { [] } else { [s as NonEmptyStr] }
+              extdeps.languages.json.emit.JsonString { value: s } => if length(s) == 0 { [] } else { [s as std.types.NonEmptyStr] }
               _ => []
             })
             let record = RetainedRegistry { revision: revision, owners: owners }
-            if count(owners) == count(xs) && unique(xs: owners, eq: (a, b) => a == b)
-              && retained_registry_object(record: record).body == object.body { Present { value: record } } else { none }
+            if count(owners) == count(xs) && std.algebra.unique(xs: owners, eq: (a, b) => a == b)
+              && retained_registry_object(record: record).body == object.body { std.optional.Present { value: record } } else { none }
           }
           _ => none
         }
@@ -138,9 +129,9 @@ fn retained_registry_decode(object: FabricObject) -> RetainedRegistry? {
   }
 }
 
-fn retained_head_roots(head: RetainedHead) -> List<FabricBlobAddress> {
+fn retained_head_roots(head: RetainedHead) -> std.types.List<std.fabric_blob.FabricBlobAddress> {
   match head {
     RetainedClosed => []
-    RetainedOpen { blob: b } => match b { Present { value: address } => [address] Absent => [] }
+    RetainedOpen { blob: b } => match b { std.optional.Present { value: address } => [address] std.optional.Absent => [] }
   }
 }

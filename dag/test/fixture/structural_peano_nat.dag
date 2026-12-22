@@ -1,7 +1,5 @@
 module test.fixture.structural_peano_nat
 
-import std.types { Bool }
-import std.algebra { Ordering, Less, Equal, Greater }
 
 type StructuralNat
   = StructuralZero
@@ -19,16 +17,16 @@ fn structural_nat_mul(a: StructuralNat, b: StructuralNat) -> StructuralNat {
   structural_nat_cata(n: a, zero: StructuralZero, succ: fn(acc) { structural_nat_add(a: b, b: acc) })
 }
 
-fn structural_nat_compare(a: StructuralNat, b: StructuralNat) -> Ordering {
+fn structural_nat_compare(a: StructuralNat, b: StructuralNat) -> std.algebra.Ordering {
   match a {
     StructuralZero =>
       match b {
-        StructuralZero => Equal
-        StructuralSucc { prev: _ } => Less
+        StructuralZero => std.algebra.Equal
+        StructuralSucc { prev: _ } => std.algebra.Less
       }
     StructuralSucc { prev: pa } =>
       match b {
-        StructuralZero => Greater
+        StructuralZero => std.algebra.Greater
         StructuralSucc { prev: pb } => structural_nat_compare(a: pa, b: pb)
       }
   }
@@ -88,24 +86,24 @@ fn structural_is_zero(n: StructuralNat) -> Bool {
 
 fn structural_nat_lte(a: StructuralNat, b: StructuralNat) -> Bool {
   match structural_nat_compare(a: a, b: b) {
-    Less => true
-    Equal => true
-    Greater => false
+    std.algebra.Less => true
+    std.algebra.Equal => true
+    std.algebra.Greater => false
   }
 }
 
 fn structural_nat_max(a: StructuralNat, b: StructuralNat) -> StructuralNat {
   match structural_nat_compare(a: a, b: b) {
-    Less => b
-    Equal => a
-    Greater => a
+    std.algebra.Less => b
+    std.algebra.Equal => a
+    std.algebra.Greater => a
   }
 }
 
 fn structural_nat_gte(a: StructuralNat, b: StructuralNat) -> Bool {
   match structural_nat_compare(a: a, b: b) {
-    Less => false
-    Equal => true
-    Greater => true
+    std.algebra.Less => false
+    std.algebra.Equal => true
+    std.algebra.Greater => true
   }
 }

@@ -1,138 +1,112 @@
 module v2.test.lens_cost.helper_properties
 
-import std.nat { Succ, Zero }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.cardinality { NonZeroNat }
-import v2.std.diagnostic {
-  AmbiguousIntent,
-  Diagnostic,
-  Textual,
-  Unavailable,
-  WholeFile,
-}
-import v2.std.node { Atom, Node, Symbol, TypeNode, NodeOccurrence }
-import v2.std.logic { Bool }
-import std.live_tree { LiveTreeDisposition }
-import v2.lens.cost {
-  ConstantCost,
-  LinearCost,
-  LogCost,
-  SizeVariable,
-  SumCost,
-  SymbolicCost,
-  UnknownCost,
-  symbolic_max,
-  symbolic_product,
-  symbolic_sequential,
-  zero_cost,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
 
-fn prop_synthetic_leaf(identity: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: identity } },
+fn prop_synthetic_leaf(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-data prop_leaf: Node = prop_synthetic_leaf(identity: ^prop_size_source)
+data prop_leaf: v2.std.node.Node = prop_synthetic_leaf(identity: ^prop_size_source)
 
-data prop_variable: SizeVariable = SizeVariable { source: NodeOccurrence { node: prop_leaf } }
+data prop_variable: v2.lens.cost.SizeVariable = v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: prop_leaf } }
 
-data prop_diagnostic: Diagnostic = Diagnostic {
+data prop_diagnostic: v2.std.diagnostic.Diagnostic = v2.std.diagnostic.Diagnostic {
   reason: ^cost_reason_unmodeled_symbolic_cost,
-  at: Textual { file: ^prop_virtual_file, extent: WholeFile },
-  correction: Unavailable { reason: AmbiguousIntent },
+  at: v2.std.diagnostic.Textual { file: ^prop_virtual_file, extent: v2.std.diagnostic.WholeFile },
+  correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent },
 }
 
-fn rep_zero() -> SymbolicCost {
-  ConstantCost { value: Zero }
+fn rep_zero() -> v2.lens.cost.SymbolicCost {
+  v2.lens.cost.ConstantCost { value: std.nat.Zero }
 }
 
-fn rep_one() -> SymbolicCost {
-  ConstantCost { value: Succ { prev: Zero } }
+fn rep_one() -> v2.lens.cost.SymbolicCost {
+  v2.lens.cost.ConstantCost { value: std.nat.Succ { prev: std.nat.Zero } }
 }
 
-fn rep_unknown() -> SymbolicCost {
-  UnknownCost { diagnostic: prop_diagnostic }
+fn rep_unknown() -> v2.lens.cost.SymbolicCost {
+  v2.lens.cost.UnknownCost { diagnostic: prop_diagnostic }
 }
 
-fn rep_linear() -> SymbolicCost {
-  LinearCost { variable: prop_variable }
+fn rep_linear() -> v2.lens.cost.SymbolicCost {
+  v2.lens.cost.LinearCost { variable: prop_variable }
 }
 
-fn rep_log() -> SymbolicCost {
-  LogCost { variable: prop_variable }
+fn rep_log() -> v2.lens.cost.SymbolicCost {
+  v2.lens.cost.LogCost { variable: prop_variable }
 }
 
-fn rep_sum() -> SymbolicCost {
-  SumCost { lhs: rep_linear(), rhs: rep_log() }
+fn rep_sum() -> v2.lens.cost.SymbolicCost {
+  v2.lens.cost.SumCost { lhs: rep_linear(), rhs: rep_log() }
 }
 
 test fn sequential_zero_is_left_identity() -> Bool {
-  (symbolic_sequential(zero_cost(), rep_one()) == rep_one())
-    && (symbolic_sequential(zero_cost(), rep_unknown()) == rep_unknown())
-    && (symbolic_sequential(zero_cost(), rep_linear()) == rep_linear())
+  (v2.lens.cost.symbolic_sequential(v2.lens.cost.zero_cost(), rep_one()) == rep_one())
+    && (v2.lens.cost.symbolic_sequential(v2.lens.cost.zero_cost(), rep_unknown()) == rep_unknown())
+    && (v2.lens.cost.symbolic_sequential(v2.lens.cost.zero_cost(), rep_linear()) == rep_linear())
 }
 
 test fn sequential_zero_is_right_identity() -> Bool {
-  (symbolic_sequential(rep_one(), zero_cost()) == rep_one())
-    && (symbolic_sequential(rep_unknown(), zero_cost()) == rep_unknown())
-    && (symbolic_sequential(rep_linear(), zero_cost()) == rep_linear())
+  (v2.lens.cost.symbolic_sequential(rep_one(), v2.lens.cost.zero_cost()) == rep_one())
+    && (v2.lens.cost.symbolic_sequential(rep_unknown(), v2.lens.cost.zero_cost()) == rep_unknown())
+    && (v2.lens.cost.symbolic_sequential(rep_linear(), v2.lens.cost.zero_cost()) == rep_linear())
 }
 
 test fn sequential_unknown_left_wins() -> Bool {
-  (symbolic_sequential(rep_unknown(), rep_linear()) == rep_unknown())
-    && (symbolic_sequential(rep_unknown(), zero_cost()) == rep_unknown())
+  (v2.lens.cost.symbolic_sequential(rep_unknown(), rep_linear()) == rep_unknown())
+    && (v2.lens.cost.symbolic_sequential(rep_unknown(), v2.lens.cost.zero_cost()) == rep_unknown())
 }
 
 test fn sequential_general_case_sums() -> Bool {
-  symbolic_sequential(rep_linear(), rep_log()) == rep_sum()
+  v2.lens.cost.symbolic_sequential(rep_linear(), rep_log()) == rep_sum()
 }
 
 test fn product_zero_absorbs_from_left() -> Bool {
-  (symbolic_product(rep_zero(), rep_one()) == rep_zero())
-    && (symbolic_product(rep_zero(), rep_linear()) == rep_zero())
-    && (symbolic_product(rep_zero(), rep_unknown()) == rep_zero())
+  (v2.lens.cost.symbolic_product(rep_zero(), rep_one()) == rep_zero())
+    && (v2.lens.cost.symbolic_product(rep_zero(), rep_linear()) == rep_zero())
+    && (v2.lens.cost.symbolic_product(rep_zero(), rep_unknown()) == rep_zero())
 }
 
 test fn product_zero_absorbs_from_right() -> Bool {
-  (symbolic_product(rep_one(), rep_zero()) == rep_zero())
-    && (symbolic_product(rep_linear(), rep_zero()) == rep_zero())
-    && (symbolic_product(rep_unknown(), rep_zero()) == rep_zero())
+  (v2.lens.cost.symbolic_product(rep_one(), rep_zero()) == rep_zero())
+    && (v2.lens.cost.symbolic_product(rep_linear(), rep_zero()) == rep_zero())
+    && (v2.lens.cost.symbolic_product(rep_unknown(), rep_zero()) == rep_zero())
 }
 
 test fn product_one_is_identity() -> Bool {
-  (symbolic_product(rep_one(), rep_linear()) == rep_linear())
-    && (symbolic_product(rep_linear(), rep_one()) == rep_linear())
-    && (symbolic_product(rep_one(), rep_unknown()) == rep_unknown())
+  (v2.lens.cost.symbolic_product(rep_one(), rep_linear()) == rep_linear())
+    && (v2.lens.cost.symbolic_product(rep_linear(), rep_one()) == rep_linear())
+    && (v2.lens.cost.symbolic_product(rep_one(), rep_unknown()) == rep_unknown())
 }
 
 test fn product_unknown_propagates() -> Bool {
-  (symbolic_product(rep_unknown(), rep_linear()) == rep_unknown())
-    && (symbolic_product(rep_linear(), rep_unknown()) == rep_unknown())
+  (v2.lens.cost.symbolic_product(rep_unknown(), rep_linear()) == rep_unknown())
+    && (v2.lens.cost.symbolic_product(rep_linear(), rep_unknown()) == rep_unknown())
 }
 
 test fn max_zero_delegates_to_right() -> Bool {
-  (symbolic_max(zero_cost(), rep_one()) == rep_one())
-    && (symbolic_max(zero_cost(), rep_unknown()) == rep_unknown())
-    && (symbolic_max(zero_cost(), rep_linear()) == rep_linear())
+  (v2.lens.cost.symbolic_max(v2.lens.cost.zero_cost(), rep_one()) == rep_one())
+    && (v2.lens.cost.symbolic_max(v2.lens.cost.zero_cost(), rep_unknown()) == rep_unknown())
+    && (v2.lens.cost.symbolic_max(v2.lens.cost.zero_cost(), rep_linear()) == rep_linear())
 }
 
 test fn max_equal_operands_return_themselves() -> Bool {
-  (symbolic_max(rep_linear(), rep_linear()) == rep_linear())
-    && (symbolic_max(rep_unknown(), rep_unknown()) == rep_unknown())
+  (v2.lens.cost.symbolic_max(rep_linear(), rep_linear()) == rep_linear())
+    && (v2.lens.cost.symbolic_max(rep_unknown(), rep_unknown()) == rep_unknown())
 }
 
 test fn max_dominance_orders_linear_over_log() -> Bool {
-  (symbolic_max(rep_linear(), rep_log()) == rep_linear())
-    && (symbolic_max(rep_log(), rep_linear()) == rep_linear())
+  (v2.lens.cost.symbolic_max(rep_linear(), rep_log()) == rep_linear())
+    && (v2.lens.cost.symbolic_max(rep_log(), rep_linear()) == rep_linear())
 }
 
 test fn control_harness_distinguishes_helpers() -> Bool {
-  (symbolic_product(rep_one(), rep_zero()) == rep_zero())
-    && (symbolic_sequential(rep_one(), rep_zero()) == rep_one())
-    && !(symbolic_product(rep_one(), rep_zero()) == symbolic_sequential(rep_one(), rep_zero()))
+  (v2.lens.cost.symbolic_product(rep_one(), rep_zero()) == rep_zero())
+    && (v2.lens.cost.symbolic_sequential(rep_one(), rep_zero()) == rep_one())
+    && !(v2.lens.cost.symbolic_product(rep_one(), rep_zero()) == v2.lens.cost.symbolic_sequential(rep_one(), rep_zero()))
 }

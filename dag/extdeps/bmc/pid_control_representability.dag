@@ -1,78 +1,52 @@
 module extdeps.bmc.pid_control_representability
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.content_hash { ContentHash }
-import extdeps.languages.json.emit { JsonValue }
-import extdeps.languages.json.member_conservation {
-  ConservationVerdict,
-  JsonOccurrenceIdentity,
-  MemberDefective,
-  MemberDisposition,
-  MemberUnmodeled,
-  MemberConsumed,
-  ObjectMemberPartition,
-}
-import extdeps.bmc.pid_control_program {
-  BmcFanControlProgram,
-  phosphor_pid_control_external_authority_anchor,
-}
-import extdeps.bmc.pid_control_semantic_identity { semantic_program_digest }
-import extdeps.bmc.pid_control_decode {
-  ProgramDecode,
-  ProgramDecodeRefused,
-  ProgramDecoded,
-  ProgramMembersNotConserved,
-  ProgramRefusal,
-  decode_program,
-}
-import extdeps.external_authority { ExternalAuthority }
 
-data extdeps_external_authority_anchor: ExternalAuthority = phosphor_pid_control_external_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.bmc.pid_control_program.phosphor_pid_control_external_authority_anchor
 
 type RepresentabilityRefusal
-  = ResidueUnmodeled { identity: JsonOccurrenceIdentity, key: String, residue_count: Int }
-  | KnownFieldDefective { identity: JsonOccurrenceIdentity, key: String, cause: NonEmptyStr }
+  = ResidueUnmodeled { identity: extdeps.languages.json.member_conservation.JsonOccurrenceIdentity, key: String, residue_count: Int }
+  | KnownFieldDefective { identity: extdeps.languages.json.member_conservation.JsonOccurrenceIdentity, key: String, cause: std.types.NonEmptyStr }
 
 type ProgramRepresentability
-  = FanProgramFullyRepresentable { program: BmcFanControlProgram, semantic_digest: ContentHash }
+  = FanProgramFullyRepresentable { program: extdeps.bmc.pid_control_program.BmcFanControlProgram, semantic_digest: std.content_hash.ContentHash }
   | FanProgramNotRepresentable { refusal: RepresentabilityRefusal }
-  | FanProgramNotDecoded { refusal: ProgramRefusal }
-  | FanProgramNotConserved { verdict: ConservationVerdict }
+  | FanProgramNotDecoded { refusal: extdeps.bmc.pid_control_decode.ProgramRefusal }
+  | FanProgramNotConserved { verdict: extdeps.languages.json.member_conservation.ConservationVerdict }
 
-fn unmodeled_of(partition: ObjectMemberPartition) -> List<MemberDisposition> {
+fn unmodeled_of(partition: extdeps.languages.json.member_conservation.ObjectMemberPartition) -> std.types.List<extdeps.languages.json.member_conservation.MemberDisposition> {
   filter(partition.dispositions, disposition =>
     match disposition {
-      MemberUnmodeled { occurrence } => true
-      MemberConsumed { occurrence, role } => false
-      MemberDefective { occurrence, cause } => false
+      extdeps.languages.json.member_conservation.MemberUnmodeled { occurrence } => true
+      extdeps.languages.json.member_conservation.MemberConsumed { occurrence, role } => false
+      extdeps.languages.json.member_conservation.MemberDefective { occurrence, cause } => false
     })
 }
 
-fn defective_of(partition: ObjectMemberPartition) -> List<MemberDisposition> {
+fn defective_of(partition: extdeps.languages.json.member_conservation.ObjectMemberPartition) -> std.types.List<extdeps.languages.json.member_conservation.MemberDisposition> {
   filter(partition.dispositions, disposition =>
     match disposition {
-      MemberDefective { occurrence, cause } => true
-      MemberConsumed { occurrence, role } => false
-      MemberUnmodeled { occurrence } => false
+      extdeps.languages.json.member_conservation.MemberDefective { occurrence, cause } => true
+      extdeps.languages.json.member_conservation.MemberConsumed { occurrence, role } => false
+      extdeps.languages.json.member_conservation.MemberUnmodeled { occurrence } => false
     })
 }
 
-fn residue_refusal(dispositions: List<MemberDisposition>, total: Int) -> List<RepresentabilityRefusal> {
+fn residue_refusal(dispositions: std.types.List<extdeps.languages.json.member_conservation.MemberDisposition>, total: Int) -> std.types.List<RepresentabilityRefusal> {
   map(dispositions, disposition =>
     match disposition {
-      MemberUnmodeled { occurrence } =>
+      extdeps.languages.json.member_conservation.MemberUnmodeled { occurrence } =>
         ResidueUnmodeled {
           identity: occurrence.identity,
           key: occurrence.member.key,
           residue_count: total,
         }
-      MemberDefective { occurrence, cause } =>
+      extdeps.languages.json.member_conservation.MemberDefective { occurrence, cause } =>
         KnownFieldDefective {
           identity: occurrence.identity,
           key: occurrence.member.key,
           cause: cause,
         }
-      MemberConsumed { occurrence, role } =>
+      extdeps.languages.json.member_conservation.MemberConsumed { occurrence, role } =>
         ResidueUnmodeled {
           identity: occurrence.identity,
           key: occurrence.member.key,
@@ -82,8 +56,8 @@ fn residue_refusal(dispositions: List<MemberDisposition>, total: Int) -> List<Re
 }
 
 fn representability_of_partitions(
-  partitions: List<ObjectMemberPartition>,
-) -> List<RepresentabilityRefusal> {
+  partitions: std.types.List<extdeps.languages.json.member_conservation.ObjectMemberPartition>,
+) -> std.types.List<RepresentabilityRefusal> {
   let defective = flat_map(partitions, partition => defective_of(partition: partition))
   let unmodeled = flat_map(partitions, partition => unmodeled_of(partition: partition))
   if defective.length() > 0 {
@@ -93,18 +67,18 @@ fn representability_of_partitions(
   }
 }
 
-fn program_representability(document: JsonValue) -> ProgramRepresentability {
-  match decode_program(document: document) {
-    ProgramDecodeRefused { refusal } => FanProgramNotDecoded { refusal: refusal }
-    ProgramMembersNotConserved { verdict } => FanProgramNotConserved { verdict: verdict }
-    ProgramDecoded { program, partitions, element_partitions } => {
+fn program_representability(document: extdeps.languages.json.emit.JsonValue) -> ProgramRepresentability {
+  match extdeps.bmc.pid_control_decode.decode_program(document: document) {
+    extdeps.bmc.pid_control_decode.ProgramDecodeRefused { refusal } => FanProgramNotDecoded { refusal: refusal }
+    extdeps.bmc.pid_control_decode.ProgramMembersNotConserved { verdict } => FanProgramNotConserved { verdict: verdict }
+    extdeps.bmc.pid_control_decode.ProgramDecoded { program, partitions, element_partitions } => {
       let refusals = representability_of_partitions(partitions: partitions)
       match refusals.first() {
         Present { value: refusal } => FanProgramNotRepresentable { refusal: refusal }
         Absent =>
           FanProgramFullyRepresentable {
             program: program,
-            semantic_digest: semantic_program_digest(program: program),
+            semantic_digest: extdeps.bmc.pid_control_semantic_identity.semantic_program_digest(program: program),
           }
       }
     }

@@ -1,19 +1,8 @@
 module v2.test.claim.namespace_xl0.value_read_refusal
 
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
 
-import std.algebra { fold_list }
-import v2.std.diagnostic { Accepted, Diagnostic, NodeLocus, Rejected, diagnostics_fatal }
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol, node_subtree_nodes }
-import std.optional { Absent, Present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data vrr_header: String = "module mq.vrr\n\nimport std.types { Bool }\n\ntype VrrRecord { f: Bool }\n\n"
 
@@ -34,7 +23,7 @@ data vrr_field_initializer_source: String = vrr_header + "fn p(v: Bool) -> VrrRe
 type VrrObserved
   = VrrAccepted
   | VrrRefusedAt {
-      reason: Symbol
+      reason: v2.std.node.Symbol
       locus_holds_fn_literal: Bool
       locus_holds_arrow_lambda: Bool
       locus_holds_enclosing_token: Bool
@@ -50,35 +39,35 @@ type VrrOutcomes {
   block_arm_lambda: VrrObserved
 }
 
-fn vrr_subtree_has_production(root: Node, emitted: Symbol) -> Bool {
-  fold_list(
-    xs: node_subtree_nodes(root: root),
+fn vrr_subtree_has_production(root: v2.std.node.Node, emitted: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: root),
     empty: false,
     cons: fn(acc, n) {
-      acc || (match parse_production_emitted_identity_optional(node: n) {
-        Present { value: e } => e == emitted
-        Absent => false
+      acc || (match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+        std.optional.Present { value: e } => e == emitted
+        std.optional.Absent => false
       })
     }
   )
 }
 
-fn vrr_subtree_has_token(root: Node, token: Symbol) -> Bool {
-  fold_list(
-    xs: node_subtree_nodes(root: root),
+fn vrr_subtree_has_token(root: v2.std.node.Node, token: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: root),
     empty: false,
     cons: fn(acc, n) {
-      acc || (match node_atom_identity_optional(node: n) {
-        Present { value: id } => id == token
-        Absent => false
+      acc || (match v2.std.grammar.node_atom_identity_optional(node: n) {
+        std.optional.Present { value: id } => id == token
+        std.optional.Absent => false
       })
     }
   )
 }
 
-fn vrr_observe_refusal(d: Diagnostic) -> VrrObserved {
+fn vrr_observe_refusal(d: v2.std.diagnostic.Diagnostic) -> VrrObserved {
   match d.at {
-    NodeLocus { anchor: a } =>
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
       VrrRefusedAt {
         reason: d.reason,
         locus_holds_fn_literal: vrr_subtree_has_production(root: a.at.node, emitted: ^dag_surface_fn_literal),
@@ -96,18 +85,18 @@ fn vrr_observe_refusal(d: Diagnostic) -> VrrObserved {
 }
 
 fn vrr_observe(source: String) -> VrrObserved {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => vrr_observe_refusal(d: diagnostics_fatal(d: d))
-    Accepted { value: prepared, diagnostics: _ } =>
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => vrr_observe_refusal(d: v2.std.diagnostic.diagnostics_fatal(d: d))
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       match tokenize(text: source, file: ^value_read_refusal_file, rules: dag_lex()) {
-        Rejected { diagnostics: d } => vrr_observe_refusal(d: diagnostics_fatal(d: d))
-        Accepted { value: token_stream, diagnostics: _ } =>
-          match parse_module_prepared(tokens: token_stream, prepared: prepared) {
-            Rejected { diagnostics: d } => vrr_observe_refusal(d: diagnostics_fatal(d: d))
-            Accepted { value: artifact, diagnostics: _ } =>
-              match normalize(parse_tree: artifact.tree) {
-                Accepted { value: _, diagnostics: _ } => VrrAccepted
-                Rejected { diagnostics: d } => vrr_observe_refusal(d: diagnostics_fatal(d: d))
+        v2.std.diagnostic.Rejected { diagnostics: d } => vrr_observe_refusal(d: v2.std.diagnostic.diagnostics_fatal(d: d))
+        v2.std.diagnostic.Accepted { value: token_stream, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: token_stream, prepared: prepared) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => vrr_observe_refusal(d: v2.std.diagnostic.diagnostics_fatal(d: d))
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
+                v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => VrrAccepted
+                v2.std.diagnostic.Rejected { diagnostics: d } => vrr_observe_refusal(d: v2.std.diagnostic.diagnostics_fatal(d: d))
               }
           }
       }

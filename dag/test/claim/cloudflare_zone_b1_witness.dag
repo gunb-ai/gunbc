@@ -1,357 +1,314 @@
 module test.claim.cloudflare_zone_b1_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.error_primitives { pure_dag_seam_unreachable_string }
-import std.optional { Absent, Optional, Present }
-import extdeps.dns.domain_name { host_name_eq, HostName, DomainName, DnsLabel, FullyQualified }
-import std.human_intervention { HumanInterventionIdentity }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import gunbc.cloudflare.boot_origin { boot_origin_hostname_standing_for, BootOriginHostnameAllocated, BootOriginHostnameUnallocated }
-import extdeps.cloudflare.zone {
-  CloudflareAccountId, CloudflareZoneId, CloudflareZone, CloudflareDnsRecord,
-  Proxied, Direct, ProxyNotApplicable,
-  RecordTypeA, RecordTypeTXT, RecordTypeMX, RecordTypeNS, RecordTypeSOA,
-  ZoneStatusActive, ZoneStatusPending,
-  ZoneHeld, ZoneNotHeld,
-  r2_custom_domain_zone_admissible, ZoneAdmissible,
-  ZoneRefusedWrongAccount, ZoneRefusedNotActive, ZoneRefusedPaused, ZoneRefusedHold, ZoneRefusedHoldUnobserved,
-  ZoneRefusedBucketAccountUnobserved,
-  r2_custom_domain_requires_zone_reading, r2_custom_domain_requires_zone_citation, cloudflare_r2_custom_domain_is_serving,
-  cloudflare_r2_custom_domain_matches, cloudflare_record_type_admits_proxy, cloudflare_dns_record_key,
-  cloudflare_account_id_from_text, cloudflare_zone_id_from_text,
-  CloudflareR2CustomDomainBinding, CloudflareR2CustomDomainStatus,
-  OwnershipStatusUnknown, SslStatusUnknown, OwnershipVendorUnknown, SslVendorUnknown,
-  r2_ownership_status_of_text, r2_ssl_status_of_text,
-  OwnershipBlocked, SslActive,
-  r2_ownership_status_wire, r2_ssl_status_wire,
-}
-import gunbc.cloudflare.zone {
-  namecheap_copied_records, namecheap_observed_records, cloudflare_served_records,
-  unverified_copied_records, unproxied_contents_agree, copied_record_is_carried, zone_record_copy_standing,
-  CopyPendingRecordList,
-  namecheap_apex_txt, namecheap_apex_mx, namecheap_registrar_soa,
-  cloudflare_apex_txt, cloudflare_apex_mx, fleet_gunb_ai_zone_standing,
-  ZoneLiveButIdentityUnobserved, boot_origin_hostname_binding_verdict, BindingAwaitingZoneIdentity,
-  BindingAwaitingDispatch, BindingNotServing,
-  zone_route_gap, record_list_gap, bind_dispatch_gap,
-  BootOriginBindEffectGap, SelectedRouteUnrealized, CloudflareRecordListUnread, BindDispatchUnmodeled,
-  boot_origin_bind_gap_names,
-  boot_origin_fqdn_decision, BootOriginFqdnDecision, FqdnDecided, PendingFqdnRecommendation,
-  BootOriginHostnameBindingVerdict, BindingAllocated,
-  gunb_ai_bucket_account, boot_origin_bucket, gunb_ai_apex, boot_origin_hostname,
-  gunb_ai_delegated_nameservers, boot_origin_bind_readback, ReadbackNotTaken, ReadbackOf, boot_origin_nxdomain_answers,
-  boot_origin_zone_admissibility, boot_origin_zone_hold_observation, copied_record_of_type,
-}
-import std.algebra { length }
 
 test fn the_module_carries_the_hold_receipt_as_its_own_absence() -> Bool {
-  match boot_origin_zone_hold_observation {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.cloudflare.zone.boot_origin_zone_hold_observation {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
-    && match boot_origin_zone_admissibility() {
-         Absent => true
-         Present { value: standing } => match standing {
-           ZoneAdmissible { zone: _, basis: _ } => false
+    && match gunbc.cloudflare.zone.boot_origin_zone_admissibility() {
+         std.optional.Absent => true
+         std.optional.Present { value: standing } => match standing {
+           extdeps.cloudflare.zone.ZoneAdmissible { zone: _, basis: _ } => false
            _ => true
          }
        }
 }
 
-fn account_fixture(text: String) -> CloudflareAccountId {
-  match cloudflare_account_id_from_text(text: text) {
-    Present { value: account } => account
-    Absent => CloudflareAccountId { value: pure_dag_seam_unreachable_string() as NonEmptyStr }
+fn account_fixture(text: String) -> extdeps.cloudflare.zone.CloudflareAccountId {
+  match extdeps.cloudflare.zone.cloudflare_account_id_from_text(text: text) {
+    std.optional.Present { value: account } => account
+    std.optional.Absent => extdeps.cloudflare.zone.CloudflareAccountId { value: std.error_primitives.pure_dag_seam_unreachable_string() as std.types.NonEmptyStr }
   }
 }
 
-fn zone_id_fixture(text: String) -> CloudflareZoneId {
-  match cloudflare_zone_id_from_text(text: text) {
-    Present { value: zone_id } => zone_id
-    Absent => CloudflareZoneId { value: pure_dag_seam_unreachable_string() as NonEmptyStr }
+fn zone_id_fixture(text: String) -> extdeps.cloudflare.zone.CloudflareZoneId {
+  match extdeps.cloudflare.zone.cloudflare_zone_id_from_text(text: text) {
+    std.optional.Present { value: zone_id } => zone_id
+    std.optional.Absent => extdeps.cloudflare.zone.CloudflareZoneId { value: std.error_primitives.pure_dag_seam_unreachable_string() as std.types.NonEmptyStr }
   }
 }
 
-data same_account: Optional<CloudflareAccountId> = gunb_ai_bucket_account
+data same_account: std.optional.Optional<extdeps.cloudflare.zone.CloudflareAccountId> = gunbc.cloudflare.zone.gunb_ai_bucket_account
 
-fn bucket_account_or_die() -> CloudflareAccountId {
-  match gunb_ai_bucket_account {
-    Present { value: account } => account
-    Absent => CloudflareAccountId { value: pure_dag_seam_unreachable_string() as NonEmptyStr }
+fn bucket_account_or_die() -> extdeps.cloudflare.zone.CloudflareAccountId {
+  match gunbc.cloudflare.zone.gunb_ai_bucket_account {
+    std.optional.Present { value: account } => account
+    std.optional.Absent => extdeps.cloudflare.zone.CloudflareAccountId { value: std.error_primitives.pure_dag_seam_unreachable_string() as std.types.NonEmptyStr }
   }
 }
 
-data same_account_id: CloudflareAccountId = bucket_account_or_die()
-data wrong_account: Optional<CloudflareAccountId> =
-  cloudflare_account_id_from_text(text: "00000000000000000000000000000001")
-data wrong_account_id: CloudflareAccountId = account_fixture(text: "00000000000000000000000000000001")
+data same_account_id: extdeps.cloudflare.zone.CloudflareAccountId = bucket_account_or_die()
+data wrong_account: std.optional.Optional<extdeps.cloudflare.zone.CloudflareAccountId> =
+  extdeps.cloudflare.zone.cloudflare_account_id_from_text(text: "00000000000000000000000000000001")
+data wrong_account_id: extdeps.cloudflare.zone.CloudflareAccountId = account_fixture(text: "00000000000000000000000000000001")
 
-fn zone_in(account: CloudflareAccountId, active: Bool, paused: Bool) -> CloudflareZone {
-  CloudflareZone {
-    apex: gunb_ai_apex,
+fn zone_in(account: extdeps.cloudflare.zone.CloudflareAccountId, active: Bool, paused: Bool) -> extdeps.cloudflare.zone.CloudflareZone {
+  extdeps.cloudflare.zone.CloudflareZone {
+    apex: gunbc.cloudflare.zone.gunb_ai_apex,
     account: account,
     zone_id: zone_id_fixture(text: "0123456789abcdef0123456789abcdef"),
-    status: if active { ZoneStatusActive } else { ZoneStatusPending },
+    status: if active { extdeps.cloudflare.zone.ZoneStatusActive } else { extdeps.cloudflare.zone.ZoneStatusPending },
     paused: paused,
   }
 }
 
 test fn admissible_zone_admits() -> Bool {
-  match r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: true, paused: false), bucket_account: same_account, hold: Present { value: ZoneNotHeld }) {
-    ZoneAdmissible { zone: _, basis: _ } => true
+  match extdeps.cloudflare.zone.r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: true, paused: false), bucket_account: same_account, hold: (std.optional.Present { value: extdeps.cloudflare.zone.ZoneNotHeld })) {
+    extdeps.cloudflare.zone.ZoneAdmissible { zone: _, basis: _ } => true
     _ => false
   }
 }
 
 test fn wrong_account_refuses() -> Bool {
-  match r2_custom_domain_zone_admissible(zone: zone_in(account: wrong_account_id, active: true, paused: false), bucket_account: same_account, hold: Present { value: ZoneNotHeld }) {
-    ZoneRefusedWrongAccount { zone: _, bucket_account: _, basis: _ } => true
+  match extdeps.cloudflare.zone.r2_custom_domain_zone_admissible(zone: zone_in(account: wrong_account_id, active: true, paused: false), bucket_account: same_account, hold: (std.optional.Present { value: extdeps.cloudflare.zone.ZoneNotHeld })) {
+    extdeps.cloudflare.zone.ZoneRefusedWrongAccount { zone: _, bucket_account: _, basis: _ } => true
     _ => false
   }
 }
 
 test fn inactive_zone_refuses() -> Bool {
-  match r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: false, paused: false), bucket_account: same_account, hold: Present { value: ZoneNotHeld }) {
-    ZoneRefusedNotActive { zone: _, basis: _ } => true
+  match extdeps.cloudflare.zone.r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: false, paused: false), bucket_account: same_account, hold: (std.optional.Present { value: extdeps.cloudflare.zone.ZoneNotHeld })) {
+    extdeps.cloudflare.zone.ZoneRefusedNotActive { zone: _, basis: _ } => true
     _ => false
   }
 }
 
 test fn paused_zone_refuses() -> Bool {
-  match r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: true, paused: true), bucket_account: same_account, hold: Present { value: ZoneNotHeld }) {
-    ZoneRefusedPaused { zone: _, basis: _ } => true
+  match extdeps.cloudflare.zone.r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: true, paused: true), bucket_account: same_account, hold: (std.optional.Present { value: extdeps.cloudflare.zone.ZoneNotHeld })) {
+    extdeps.cloudflare.zone.ZoneRefusedPaused { zone: _, basis: _ } => true
     _ => false
   }
 }
 
 test fn cited_reading_names_the_same_account_rule() -> Bool {
-  string_contains(s: r2_custom_domain_requires_zone_reading, pattern: "zone in the same account as the R2 bucket")
+  string_contains(s: extdeps.cloudflare.zone.r2_custom_domain_requires_zone_reading, pattern: "zone in the same account as the R2 bucket")
 }
 
 test fn held_zone_refuses_even_when_active_in_account() -> Bool {
-  match r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: true, paused: false), bucket_account: same_account, hold: Present { value: ZoneHeld }) {
-    ZoneRefusedHold { zone: _, basis: _ } => true
+  match extdeps.cloudflare.zone.r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: true, paused: false), bucket_account: same_account, hold: (std.optional.Present { value: extdeps.cloudflare.zone.ZoneHeld })) {
+    extdeps.cloudflare.zone.ZoneRefusedHold { zone: _, basis: _ } => true
     _ => false
   }
 }
 
 test fn unobserved_hold_refuses_for_its_own_reason() -> Bool {
-  match r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: true, paused: false), bucket_account: same_account, hold: Absent) {
-    ZoneRefusedHoldUnobserved { zone: _, basis: _ } => true
+  match extdeps.cloudflare.zone.r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: true, paused: false), bucket_account: same_account, hold: std.optional.Absent) {
+    extdeps.cloudflare.zone.ZoneRefusedHoldUnobserved { zone: _, basis: _ } => true
     _ => false
   }
 }
 
 test fn a_hold_refusal_is_not_any_other_refusal() -> Bool {
-  match r2_custom_domain_zone_admissible(zone: zone_in(account: wrong_account_id, active: false, paused: true), bucket_account: same_account, hold: Present { value: ZoneHeld }) {
-    ZoneRefusedWrongAccount { zone: _, bucket_account: _, basis: _ } => true
+  match extdeps.cloudflare.zone.r2_custom_domain_zone_admissible(zone: zone_in(account: wrong_account_id, active: false, paused: true), bucket_account: same_account, hold: (std.optional.Present { value: extdeps.cloudflare.zone.ZoneHeld })) {
+    extdeps.cloudflare.zone.ZoneRefusedWrongAccount { zone: _, bucket_account: _, basis: _ } => true
     _ => false
   }
 }
 
-fn keys_of(records: List<CloudflareDnsRecord>) -> List<String> {
-  map(records, record => cloudflare_dns_record_key(record: record))
+fn keys_of(records: std.types.List<extdeps.cloudflare.zone.CloudflareDnsRecord>) -> std.types.List<String> {
+  map(records, record => extdeps.cloudflare.zone.cloudflare_dns_record_key(record: record))
 }
 
-fn key_is_in(key: String, keys: List<String>) -> Bool {
+fn key_is_in(key: String, keys: std.types.List<String>) -> Bool {
   fold(keys, init: false, f: (acc, k) => acc || k == key)
 }
 
 test fn copy_is_a_keyed_subjoin_of_the_observed_set() -> Bool {
-  let observed_keys = keys_of(records: namecheap_observed_records())
+  let observed_keys = keys_of(records: gunbc.cloudflare.zone.namecheap_observed_records())
   fold(
-    namecheap_copied_records(),
+    gunbc.cloudflare.zone.namecheap_copied_records(),
     init: true,
-    f: (acc, record) => acc && key_is_in(key: cloudflare_dns_record_key(record: record), keys: observed_keys)
+    f: (acc, record) => acc && key_is_in(key: extdeps.cloudflare.zone.cloudflare_dns_record_key(record: record), keys: observed_keys)
   )
 }
 
 test fn the_uncopied_observed_rows_are_the_registars_own() -> Bool {
-  let copied_keys = keys_of(records: namecheap_copied_records())
+  let copied_keys = keys_of(records: gunbc.cloudflare.zone.namecheap_copied_records())
   fold(
-    namecheap_observed_records(),
+    gunbc.cloudflare.zone.namecheap_observed_records(),
     init: true,
     f: (acc, record) =>
-      if key_is_in(key: cloudflare_dns_record_key(record: record), keys: copied_keys) {
+      if key_is_in(key: extdeps.cloudflare.zone.cloudflare_dns_record_key(record: record), keys: copied_keys) {
         acc
       } else {
         acc && match record.record_type {
-          RecordTypeNS => true
-          RecordTypeSOA => true
+          extdeps.cloudflare.zone.RecordTypeNS => true
+          extdeps.cloudflare.zone.RecordTypeSOA => true
           _ => false
         }
       }
   )
     && key_is_in(
-         key: join(["gunb.ai", "SOA", namecheap_registrar_soa], "/"),
-         keys: keys_of(records: namecheap_observed_records())
+         key: join(["gunb.ai", "SOA", gunbc.cloudflare.zone.namecheap_registrar_soa], "/"),
+         keys: keys_of(records: gunbc.cloudflare.zone.namecheap_observed_records())
        )
 }
 
 test fn unproxied_contents_agree_on_both_sides() -> Bool {
-  unproxied_contents_agree()
-    && namecheap_apex_txt == cloudflare_apex_txt
-    && namecheap_apex_mx == cloudflare_apex_mx
+  gunbc.cloudflare.zone.unproxied_contents_agree()
+    && gunbc.cloudflare.zone.namecheap_apex_txt == gunbc.cloudflare.zone.cloudflare_apex_txt
+    && gunbc.cloudflare.zone.namecheap_apex_mx == gunbc.cloudflare.zone.cloudflare_apex_mx
 }
 
 test fn unproxied_copied_records_are_carried() -> Bool {
-  match copied_record_of_type(record_type: RecordTypeTXT) {
-    Present { value: txt } => copied_record_is_carried(record: txt) && (txt.content as String) == (namecheap_apex_txt as String)
-    Absent => false
+  match gunbc.cloudflare.zone.copied_record_of_type(record_type: extdeps.cloudflare.zone.RecordTypeTXT) {
+    std.optional.Present { value: txt } => gunbc.cloudflare.zone.copied_record_is_carried(record: txt) && (txt.content as String) == (gunbc.cloudflare.zone.namecheap_apex_txt as String)
+    std.optional.Absent => false
   }
-    && match copied_record_of_type(record_type: RecordTypeMX) {
-         Present { value: mx } => copied_record_is_carried(record: mx) && (mx.content as String) == (namecheap_apex_mx as String)
-         Absent => false
+    && match gunbc.cloudflare.zone.copied_record_of_type(record_type: extdeps.cloudflare.zone.RecordTypeMX) {
+         std.optional.Present { value: mx } => gunbc.cloudflare.zone.copied_record_is_carried(record: mx) && (mx.content as String) == (gunbc.cloudflare.zone.namecheap_apex_mx as String)
+         std.optional.Absent => false
        }
 }
 
-fn every_record_proxy_agrees_with_its_type(records: List<CloudflareDnsRecord>) -> Bool {
+fn every_record_proxy_agrees_with_its_type(records: std.types.List<extdeps.cloudflare.zone.CloudflareDnsRecord>) -> Bool {
   fold(
     records,
     init: true,
     f: (acc, record) => acc
       && match record.proxy {
-           Proxied => cloudflare_record_type_admits_proxy(record_type: record.record_type)
-           Direct => cloudflare_record_type_admits_proxy(record_type: record.record_type)
-           ProxyNotApplicable => !cloudflare_record_type_admits_proxy(record_type: record.record_type)
+           extdeps.cloudflare.zone.Proxied => extdeps.cloudflare.zone.cloudflare_record_type_admits_proxy(record_type: record.record_type)
+           extdeps.cloudflare.zone.Direct => extdeps.cloudflare.zone.cloudflare_record_type_admits_proxy(record_type: record.record_type)
+           extdeps.cloudflare.zone.ProxyNotApplicable => !extdeps.cloudflare.zone.cloudflare_record_type_admits_proxy(record_type: record.record_type)
          }
   )
 }
 
 test fn no_record_carries_a_proxy_state_its_type_cannot_have() -> Bool {
-  every_record_proxy_agrees_with_its_type(records: namecheap_observed_records())
-    && every_record_proxy_agrees_with_its_type(records: cloudflare_served_records())
+  every_record_proxy_agrees_with_its_type(records: gunbc.cloudflare.zone.namecheap_observed_records())
+    && every_record_proxy_agrees_with_its_type(records: gunbc.cloudflare.zone.cloudflare_served_records())
 }
 
 test fn the_filter_excludes_exactly_the_registrar_rows() -> Bool {
-  match copied_record_of_type(record_type: RecordTypeNS) {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.cloudflare.zone.copied_record_of_type(record_type: extdeps.cloudflare.zone.RecordTypeNS) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
-    && match copied_record_of_type(record_type: RecordTypeSOA) {
-         Absent => true
-         Present { value: _ } => false
+    && match gunbc.cloudflare.zone.copied_record_of_type(record_type: extdeps.cloudflare.zone.RecordTypeSOA) {
+         std.optional.Absent => true
+         std.optional.Present { value: _ } => false
        }
-    && match copied_record_of_type(record_type: RecordTypeTXT) {
-         Present { value: _ } => true
-         Absent => false
+    && match gunbc.cloudflare.zone.copied_record_of_type(record_type: extdeps.cloudflare.zone.RecordTypeTXT) {
+         std.optional.Present { value: _ } => true
+         std.optional.Absent => false
        }
-    && match copied_record_of_type(record_type: RecordTypeMX) {
-         Present { value: _ } => true
-         Absent => false
+    && match gunbc.cloudflare.zone.copied_record_of_type(record_type: extdeps.cloudflare.zone.RecordTypeMX) {
+         std.optional.Present { value: _ } => true
+         std.optional.Absent => false
        }
-    && match copied_record_of_type(record_type: RecordTypeA) {
-         Present { value: _ } => true
-         Absent => false
+    && match gunbc.cloudflare.zone.copied_record_of_type(record_type: extdeps.cloudflare.zone.RecordTypeA) {
+         std.optional.Present { value: _ } => true
+         std.optional.Absent => false
        }
 }
 
 test fn outstanding_set_is_the_proxied_nine() -> Bool {
-  length(xs: unverified_copied_records()) == 9
+  std.algebra.length(xs: gunbc.cloudflare.zone.unverified_copied_records()) == 9
     && fold(
-         unverified_copied_records(),
+         gunbc.cloudflare.zone.unverified_copied_records(),
          init: true,
-         f: (acc, record) => acc && cloudflare_record_type_admits_proxy(record_type: record.record_type)
+         f: (acc, record) => acc && extdeps.cloudflare.zone.cloudflare_record_type_admits_proxy(record_type: record.record_type)
        )
 }
 
 test fn copy_stands_pending_with_its_nine_outstanding() -> Bool {
-  match zone_record_copy_standing() {
-    CopyPendingRecordList { outstanding, unproxied_contents_agree: agree } =>
-      length(xs: outstanding) == 9 && agree
+  match gunbc.cloudflare.zone.zone_record_copy_standing() {
+    gunbc.cloudflare.zone.CopyPendingRecordList { outstanding, unproxied_contents_agree: agree } =>
+      std.algebra.length(xs: outstanding) == 9 && agree
     _ => false
   }
 }
 
 test fn zone_is_live_but_identity_unobserved() -> Bool {
-  match fleet_gunb_ai_zone_standing() {
-    ZoneLiveButIdentityUnobserved { nameservers, soa } =>
-      length(xs: nameservers) == 2 && string_contains(s: soa, pattern: "alexandra.ns.cloudflare.com")
+  match gunbc.cloudflare.zone.fleet_gunb_ai_zone_standing() {
+    gunbc.cloudflare.zone.ZoneLiveButIdentityUnobserved { nameservers, soa } =>
+      std.algebra.length(xs: nameservers) == 2 && string_contains(s: soa, pattern: "alexandra.ns.cloudflare.com")
     _ => false
   }
 }
 
 test fn delegated_nameservers_match_the_parent_reading() -> Bool {
-  length(xs: gunb_ai_delegated_nameservers) == 2
+  std.algebra.length(xs: gunbc.cloudflare.zone.gunb_ai_delegated_nameservers) == 2
     && fold(
-         gunb_ai_delegated_nameservers,
+         gunbc.cloudflare.zone.gunb_ai_delegated_nameservers,
          init: 0,
          f: (acc, ns) => if ns == "alexandra.ns.cloudflare.com" || ns == "austin.ns.cloudflare.com" { acc + 1 } else { acc }
        ) == 2
 }
 
 test fn boot_hostname_is_absent_from_the_served_set() -> Bool {
-  boot_origin_nxdomain_answers == 6
+  gunbc.cloudflare.zone.boot_origin_nxdomain_answers == 6
     && fold(
-         cloudflare_served_records(),
+         gunbc.cloudflare.zone.cloudflare_served_records(),
          init: true,
-         f: (acc, record) => acc && !host_name_eq(a: record.name, b: boot_origin_hostname)
+         f: (acc, record) => acc && !extdeps.dns.domain_name.host_name_eq(a: record.name, b: gunbc.cloudflare.zone.boot_origin_hostname)
        )
 }
 
 test fn the_readback_is_absence_not_a_fabricated_binding() -> Bool {
-  match boot_origin_bind_readback {
-    ReadbackNotTaken { gap } => match gap {
-      BindDispatchUnmodeled { missing: _, basis: _ } => gap_reports(gap: gap) == 1
+  match gunbc.cloudflare.zone.boot_origin_bind_readback {
+    gunbc.cloudflare.zone.ReadbackNotTaken { gap } => match gap {
+      gunbc.cloudflare.zone.BindDispatchUnmodeled { missing: _, basis: _ } => gap_reports(gap: gap) == 1
       _ => false
     }
-    ReadbackOf { binding: _, observed_at: _ } => false
+    gunbc.cloudflare.zone.ReadbackOf { binding: _, observed_at: _ } => false
   }
 }
 
 test fn a_read_identity_matches_its_own_zone_and_absence_hands_the_rule_nothing() -> Bool {
   let right_zone = zone_in(account: same_account_id, active: true, paused: false)
   let read_binding = binding_with(ownership: "active", ssl: "active", enabled: true)
-  cloudflare_r2_custom_domain_matches(binding: read_binding, zone: right_zone, bucket: boot_origin_bucket)
-    && !cloudflare_r2_custom_domain_matches(binding: read_binding, zone: right_zone, bucket: "some-other-bucket" as NonEmptyStr)
-    && match boot_origin_bind_readback {
-         ReadbackNotTaken { gap: _ } => true
-         ReadbackOf { binding: _, observed_at: _ } => false
+  extdeps.cloudflare.zone.cloudflare_r2_custom_domain_matches(binding: read_binding, zone: right_zone, bucket: gunbc.cloudflare.zone.boot_origin_bucket)
+    && !extdeps.cloudflare.zone.cloudflare_r2_custom_domain_matches(binding: read_binding, zone: right_zone, bucket: "some-other-bucket" as std.types.NonEmptyStr)
+    && match gunbc.cloudflare.zone.boot_origin_bind_readback {
+         gunbc.cloudflare.zone.ReadbackNotTaken { gap: _ } => true
+         gunbc.cloudflare.zone.ReadbackOf { binding: _, observed_at: _ } => false
        }
 }
 
 test fn an_unread_bucket_account_refuses_for_its_own_reason() -> Bool {
-  match r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: true, paused: false), bucket_account: Absent, hold: Present { value: ZoneNotHeld }) {
-    ZoneRefusedBucketAccountUnobserved { zone: _, basis: _ } => true
+  match extdeps.cloudflare.zone.r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: true, paused: false), bucket_account: std.optional.Absent, hold: (std.optional.Present { value: extdeps.cloudflare.zone.ZoneNotHeld })) {
+    extdeps.cloudflare.zone.ZoneRefusedBucketAccountUnobserved { zone: _, basis: _ } => true
     _ => false
   }
-    && match r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: true, paused: false), bucket_account: Absent, hold: Present { value: ZoneNotHeld }) {
-         ZoneRefusedBucketAccountUnobserved { zone: _, basis: _ } => true
+    && match extdeps.cloudflare.zone.r2_custom_domain_zone_admissible(zone: zone_in(account: same_account_id, active: true, paused: false), bucket_account: std.optional.Absent, hold: (std.optional.Present { value: extdeps.cloudflare.zone.ZoneNotHeld })) {
+         extdeps.cloudflare.zone.ZoneRefusedBucketAccountUnobserved { zone: _, basis: _ } => true
          _ => false
        }
-    && match r2_custom_domain_zone_admissible(zone: zone_in(account: wrong_account_id, active: true, paused: false), bucket_account: same_account, hold: Present { value: ZoneNotHeld }) {
-         ZoneRefusedWrongAccount { zone: _, bucket_account: _, basis: _ } => true
+    && match extdeps.cloudflare.zone.r2_custom_domain_zone_admissible(zone: zone_in(account: wrong_account_id, active: true, paused: false), bucket_account: same_account, hold: (std.optional.Present { value: extdeps.cloudflare.zone.ZoneNotHeld })) {
+         extdeps.cloudflare.zone.ZoneRefusedWrongAccount { zone: _, bucket_account: _, basis: _ } => true
          _ => false
        }
 }
 
-fn gap_reports(gap: BootOriginBindEffectGap) -> Int {
-  length(xs: boot_origin_bind_gap_names(gap: gap))
+fn gap_reports(gap: gunbc.cloudflare.zone.BootOriginBindEffectGap) -> Int {
+  std.algebra.length(xs: gunbc.cloudflare.zone.boot_origin_bind_gap_names(gap: gap))
 }
 
 test fn each_gap_constructor_lands_on_its_own_arm() -> Bool {
-  match zone_route_gap() {
-    SelectedRouteUnrealized { missing: _, basis: _ } => gap_reports(gap: zone_route_gap()) == 3
+  match gunbc.cloudflare.zone.zone_route_gap() {
+    gunbc.cloudflare.zone.SelectedRouteUnrealized { missing: _, basis: _ } => gap_reports(gap: gunbc.cloudflare.zone.zone_route_gap()) == 3
     _ => false
   }
-    && match record_list_gap() {
-         CloudflareRecordListUnread { missing: _, basis: _ } => gap_reports(gap: record_list_gap()) == 1
+    && match gunbc.cloudflare.zone.record_list_gap() {
+         gunbc.cloudflare.zone.CloudflareRecordListUnread { missing: _, basis: _ } => gap_reports(gap: gunbc.cloudflare.zone.record_list_gap()) == 1
          _ => false
        }
-    && match bind_dispatch_gap() {
-         BindDispatchUnmodeled { missing: _, basis: _ } => gap_reports(gap: bind_dispatch_gap()) == 1
+    && match gunbc.cloudflare.zone.bind_dispatch_gap() {
+         gunbc.cloudflare.zone.BindDispatchUnmodeled { missing: _, basis: _ } => gap_reports(gap: gunbc.cloudflare.zone.bind_dispatch_gap()) == 1
          _ => false
        }
 }
 
 test fn the_verdict_reports_the_zone_standings_own_gap() -> Bool {
-  match fleet_gunb_ai_zone_standing() {
-    ZoneLiveButIdentityUnobserved { apex: _, nameservers: _, soa: _, gap, observed_at: _, basis: _ } =>
+  match gunbc.cloudflare.zone.fleet_gunb_ai_zone_standing() {
+    gunbc.cloudflare.zone.ZoneLiveButIdentityUnobserved { apex: _, nameservers: _, soa: _, gap, observed_at: _, basis: _ } =>
       match gap {
-        SelectedRouteUnrealized { missing: _, basis: _ } => {
-          match boot_origin_hostname_binding_verdict() {
-            BindingAwaitingZoneIdentity { gap: verdict_gap } => match verdict_gap {
-              SelectedRouteUnrealized { missing: _, basis: _ } => gap_reports(gap: verdict_gap) == gap_reports(gap: gap)
+        gunbc.cloudflare.zone.SelectedRouteUnrealized { missing: _, basis: _ } => {
+          match gunbc.cloudflare.zone.boot_origin_hostname_binding_verdict() {
+            gunbc.cloudflare.zone.BindingAwaitingZoneIdentity { gap: verdict_gap } => match verdict_gap {
+              gunbc.cloudflare.zone.SelectedRouteUnrealized { missing: _, basis: _ } => gap_reports(gap: verdict_gap) == gap_reports(gap: gap)
               _ => false
             }
             _ => false
@@ -364,10 +321,10 @@ test fn the_verdict_reports_the_zone_standings_own_gap() -> Bool {
 }
 
 test fn the_copy_standing_carries_the_record_list_gap() -> Bool {
-  match zone_record_copy_standing() {
-    CopyPendingRecordList { copied: _, outstanding: _, unproxied_contents_agree: _, gap, observed_at: _, basis: _ } =>
+  match gunbc.cloudflare.zone.zone_record_copy_standing() {
+    gunbc.cloudflare.zone.CopyPendingRecordList { copied: _, outstanding: _, unproxied_contents_agree: _, gap, observed_at: _, basis: _ } =>
       match gap {
-        CloudflareRecordListUnread { missing: _, basis: _ } => gap_reports(gap: gap) == 1
+        gunbc.cloudflare.zone.CloudflareRecordListUnread { missing: _, basis: _ } => gap_reports(gap: gap) == 1
         _ => false
       }
     _ => false
@@ -375,163 +332,163 @@ test fn the_copy_standing_carries_the_record_list_gap() -> Bool {
 }
 
 test fn awaiting_dispatch_is_not_not_serving() -> Bool {
-  match BindingAwaitingDispatch { gap: bind_dispatch_gap() } {
-    BindingAwaitingDispatch { gap } => gap_reports(gap: gap) == 1
+  match (gunbc.cloudflare.zone.BindingAwaitingDispatch { gap: gunbc.cloudflare.zone.bind_dispatch_gap() }) {
+    gunbc.cloudflare.zone.BindingAwaitingDispatch { gap } => gap_reports(gap: gap) == 1
     _ => false
   }
-    && match BindingNotServing { binding: binding_with(ownership: "blocked", ssl: "active", enabled: true) } {
-         BindingNotServing { binding: reported } => {
+    && match (gunbc.cloudflare.zone.BindingNotServing { binding: binding_with(ownership: "blocked", ssl: "active", enabled: true) }) {
+         gunbc.cloudflare.zone.BindingNotServing { binding: reported } => {
            match reported.status.ownership {
-             OwnershipBlocked => true
+             extdeps.cloudflare.zone.OwnershipBlocked => true
              _ => false
            }
              && match reported.status.ssl {
-                  SslActive => true
+                  extdeps.cloudflare.zone.SslActive => true
                   _ => false
                 }
-             && !cloudflare_r2_custom_domain_is_serving(binding: reported)
+             && !extdeps.cloudflare.zone.cloudflare_r2_custom_domain_is_serving(binding: reported)
          }
          _ => false
        }
 }
 
 test fn the_fqdn_is_recommended_and_not_yet_decided() -> Bool {
-  match boot_origin_fqdn_decision {
-         PendingFqdnRecommendation { hostname, recommended_by, at: _ } => host_name_eq(a: hostname, b: boot_origin_hostname)
+  match gunbc.cloudflare.zone.boot_origin_fqdn_decision {
+         gunbc.cloudflare.zone.PendingFqdnRecommendation { hostname, recommended_by, at: _ } => extdeps.dns.domain_name.host_name_eq(a: hostname, b: gunbc.cloudflare.zone.boot_origin_hostname)
            && (recommended_by as String) == "bright-swift-248"
-         FqdnDecided { hostname: _, decided_by: _, citation: _ } => false
+         gunbc.cloudflare.zone.FqdnDecided { hostname: _, decided_by: _, citation: _ } => false
        }
 }
 
-fn decided_for(domain: HostName) -> BootOriginFqdnDecision {
-  FqdnDecided {
+fn decided_for(domain: extdeps.dns.domain_name.HostName) -> gunbc.cloudflare.zone.BootOriginFqdnDecision {
+  gunbc.cloudflare.zone.FqdnDecided {
     hostname: domain,
-    decided_by: "operator-fixture" as HumanInterventionIdentity,
-    citation: r2_custom_domain_requires_zone_citation,
+    decided_by: "operator-fixture" as std.human_intervention.HumanInterventionIdentity,
+    citation: extdeps.cloudflare.zone.r2_custom_domain_requires_zone_citation,
   }
 }
 
-fn other_hostname() -> HostName {
-  HostName {
-    name: DomainName { labels: ["other" as DnsLabel, "gunb" as DnsLabel, "ai" as DnsLabel] },
-    qualification: FullyQualified,
+fn other_hostname() -> extdeps.dns.domain_name.HostName {
+  extdeps.dns.domain_name.HostName {
+    name: extdeps.dns.domain_name.DomainName { labels: ["other" as extdeps.dns.domain_name.DnsLabel, "gunb" as extdeps.dns.domain_name.DnsLabel, "ai" as extdeps.dns.domain_name.DnsLabel] },
+    qualification: extdeps.dns.domain_name.FullyQualified,
   }
 }
 
-fn allocated_verdict(domain: HostName) -> BootOriginHostnameBindingVerdict {
-  BindingAllocated {
-    binding: CloudflareR2CustomDomainBinding {
+fn allocated_verdict(domain: extdeps.dns.domain_name.HostName) -> gunbc.cloudflare.zone.BootOriginHostnameBindingVerdict {
+  gunbc.cloudflare.zone.BindingAllocated {
+    binding: extdeps.cloudflare.zone.CloudflareR2CustomDomainBinding {
       domain: domain,
-      bucket: boot_origin_bucket,
-      zone_id: Present { value: zone_id_fixture(text: "0123456789abcdef0123456789abcdef") },
+      bucket: gunbc.cloudflare.zone.boot_origin_bucket,
+      zone_id: std.optional.Present { value: zone_id_fixture(text: "0123456789abcdef0123456789abcdef") },
       enabled: true,
-      status: CloudflareR2CustomDomainStatus {
-        ownership: r2_ownership_status_of_text(text: "active"),
-        ssl: r2_ssl_status_of_text(text: "active"),
+      status: extdeps.cloudflare.zone.CloudflareR2CustomDomainStatus {
+        ownership: extdeps.cloudflare.zone.r2_ownership_status_of_text(text: "active"),
+        ssl: extdeps.cloudflare.zone.r2_ssl_status_of_text(text: "active"),
       },
     },
-    observed_at: "2026-10-29T00:00:00Z" as Rfc3339Timestamp,
+    observed_at: "2026-10-29T00:00:00Z" as extdeps.time.rfc3339.Rfc3339Timestamp,
   }
 }
 
 test fn gate_leg1_agreed_hosts_allocate_naming_the_decided_host() -> Bool {
-  match boot_origin_hostname_standing_for(verdict: allocated_verdict(domain: boot_origin_hostname), decision: decided_for(domain: boot_origin_hostname)) {
-    BootOriginHostnameAllocated { fqdn } => host_name_eq(a: fqdn, b: boot_origin_hostname)
+  match gunbc.cloudflare.boot_origin.boot_origin_hostname_standing_for(verdict: allocated_verdict(domain: gunbc.cloudflare.zone.boot_origin_hostname), decision: decided_for(domain: gunbc.cloudflare.zone.boot_origin_hostname)) {
+    gunbc.cloudflare.boot_origin.BootOriginHostnameAllocated { fqdn } => extdeps.dns.domain_name.host_name_eq(a: fqdn, b: gunbc.cloudflare.zone.boot_origin_hostname)
     _ => false
   }
 }
 
 test fn gate_leg2_mismatch_serving_other_refuses() -> Bool {
-  match boot_origin_hostname_standing_for(verdict: allocated_verdict(domain: other_hostname()), decision: decided_for(domain: boot_origin_hostname)) {
-    BootOriginHostnameUnallocated { intervention: _ } => true
-    BootOriginHostnameAllocated { fqdn: _ } => false
+  match gunbc.cloudflare.boot_origin.boot_origin_hostname_standing_for(verdict: allocated_verdict(domain: other_hostname()), decision: decided_for(domain: gunbc.cloudflare.zone.boot_origin_hostname)) {
+    gunbc.cloudflare.boot_origin.BootOriginHostnameUnallocated { intervention: _ } => true
+    gunbc.cloudflare.boot_origin.BootOriginHostnameAllocated { fqdn: _ } => false
   }
 }
 
 test fn gate_leg3_mirror_mismatch_refuses() -> Bool {
-  match boot_origin_hostname_standing_for(verdict: allocated_verdict(domain: boot_origin_hostname), decision: decided_for(domain: other_hostname())) {
-    BootOriginHostnameUnallocated { intervention: _ } => true
-    BootOriginHostnameAllocated { fqdn: _ } => false
+  match gunbc.cloudflare.boot_origin.boot_origin_hostname_standing_for(verdict: allocated_verdict(domain: gunbc.cloudflare.zone.boot_origin_hostname), decision: decided_for(domain: other_hostname())) {
+    gunbc.cloudflare.boot_origin.BootOriginHostnameUnallocated { intervention: _ } => true
+    gunbc.cloudflare.boot_origin.BootOriginHostnameAllocated { fqdn: _ } => false
   }
 }
 
 test fn gate_leg4_recommendation_never_allocates() -> Bool {
-  match boot_origin_hostname_standing_for(verdict: allocated_verdict(domain: boot_origin_hostname), decision: boot_origin_fqdn_decision) {
-    BootOriginHostnameUnallocated { intervention: _ } => true
-    BootOriginHostnameAllocated { fqdn: _ } => false
+  match gunbc.cloudflare.boot_origin.boot_origin_hostname_standing_for(verdict: allocated_verdict(domain: gunbc.cloudflare.zone.boot_origin_hostname), decision: gunbc.cloudflare.zone.boot_origin_fqdn_decision) {
+    gunbc.cloudflare.boot_origin.BootOriginHostnameUnallocated { intervention: _ } => true
+    gunbc.cloudflare.boot_origin.BootOriginHostnameAllocated { fqdn: _ } => false
   }
 }
 
-fn binding_with(ownership: String, ssl: String, enabled: Bool) -> CloudflareR2CustomDomainBinding {
-  CloudflareR2CustomDomainBinding {
-    domain: boot_origin_hostname,
-    bucket: boot_origin_bucket,
-    zone_id: Present { value: zone_id_fixture(text: "0123456789abcdef0123456789abcdef") },
+fn binding_with(ownership: String, ssl: String, enabled: Bool) -> extdeps.cloudflare.zone.CloudflareR2CustomDomainBinding {
+  extdeps.cloudflare.zone.CloudflareR2CustomDomainBinding {
+    domain: gunbc.cloudflare.zone.boot_origin_hostname,
+    bucket: gunbc.cloudflare.zone.boot_origin_bucket,
+    zone_id: std.optional.Present { value: zone_id_fixture(text: "0123456789abcdef0123456789abcdef") },
     enabled: enabled,
-    status: CloudflareR2CustomDomainStatus {
-      ownership: r2_ownership_status_of_text(text: ownership),
-      ssl: r2_ssl_status_of_text(text: ssl),
+    status: extdeps.cloudflare.zone.CloudflareR2CustomDomainStatus {
+      ownership: extdeps.cloudflare.zone.r2_ownership_status_of_text(text: ownership),
+      ssl: extdeps.cloudflare.zone.r2_ssl_status_of_text(text: ssl),
     },
   }
 }
 
 test fn published_status_values_decode_to_their_arms() -> Bool {
-  match r2_ownership_status_of_text(text: "blocked") {
-    OwnershipBlocked => true
+  match extdeps.cloudflare.zone.r2_ownership_status_of_text(text: "blocked") {
+    extdeps.cloudflare.zone.OwnershipBlocked => true
     _ => false
   }
-    && match r2_ssl_status_of_text(text: "initializing") {
+    && match extdeps.cloudflare.zone.r2_ssl_status_of_text(text: "initializing") {
          SslInitializing => true
          _ => false
        }
 }
 
 test fn unpublished_status_reaches_unknown_with_its_wire() -> Bool {
-  match r2_ownership_status_of_text(text: "verifying-ownership") {
-    OwnershipStatusUnknown { wire } => wire == "verifying-ownership"
+  match extdeps.cloudflare.zone.r2_ownership_status_of_text(text: "verifying-ownership") {
+    extdeps.cloudflare.zone.OwnershipStatusUnknown { wire } => wire == "verifying-ownership"
     _ => false
   }
-    && match r2_ssl_status_of_text(text: "revoked") {
-         SslStatusUnknown { wire } => wire == "revoked"
+    && match extdeps.cloudflare.zone.r2_ssl_status_of_text(text: "revoked") {
+         extdeps.cloudflare.zone.SslStatusUnknown { wire } => wire == "revoked"
          _ => false
        }
 }
 
 test fn status_wires_round_trip() -> Bool {
-  r2_ownership_status_wire(status: r2_ownership_status_of_text(text: "pending")) == "pending"
-    && r2_ownership_status_wire(status: r2_ownership_status_of_text(text: "deactivated")) == "deactivated"
-    && r2_ownership_status_wire(status: r2_ownership_status_of_text(text: "blocked")) == "blocked"
-    && r2_ownership_status_wire(status: r2_ownership_status_of_text(text: "error")) == "error"
-    && r2_ssl_status_wire(status: r2_ssl_status_of_text(text: "initializing")) == "initializing"
-    && r2_ssl_status_wire(status: r2_ssl_status_of_text(text: "pending")) == "pending"
-    && r2_ssl_status_wire(status: r2_ssl_status_of_text(text: "active")) == "active"
-    && r2_ssl_status_wire(status: r2_ssl_status_of_text(text: "deactivated")) == "deactivated"
+  extdeps.cloudflare.zone.r2_ownership_status_wire(status: extdeps.cloudflare.zone.r2_ownership_status_of_text(text: "pending")) == "pending"
+    && extdeps.cloudflare.zone.r2_ownership_status_wire(status: extdeps.cloudflare.zone.r2_ownership_status_of_text(text: "deactivated")) == "deactivated"
+    && extdeps.cloudflare.zone.r2_ownership_status_wire(status: extdeps.cloudflare.zone.r2_ownership_status_of_text(text: "blocked")) == "blocked"
+    && extdeps.cloudflare.zone.r2_ownership_status_wire(status: extdeps.cloudflare.zone.r2_ownership_status_of_text(text: "error")) == "error"
+    && extdeps.cloudflare.zone.r2_ssl_status_wire(status: extdeps.cloudflare.zone.r2_ssl_status_of_text(text: "initializing")) == "initializing"
+    && extdeps.cloudflare.zone.r2_ssl_status_wire(status: extdeps.cloudflare.zone.r2_ssl_status_of_text(text: "pending")) == "pending"
+    && extdeps.cloudflare.zone.r2_ssl_status_wire(status: extdeps.cloudflare.zone.r2_ssl_status_of_text(text: "active")) == "active"
+    && extdeps.cloudflare.zone.r2_ssl_status_wire(status: extdeps.cloudflare.zone.r2_ssl_status_of_text(text: "deactivated")) == "deactivated"
 }
 
 test fn published_unknown_is_its_own_arm_not_an_unmodeled_value() -> Bool {
-  match r2_ownership_status_of_text(text: "unknown") {
-    OwnershipVendorUnknown => true
-    OwnershipStatusUnknown { wire: _ } => false
+  match extdeps.cloudflare.zone.r2_ownership_status_of_text(text: "unknown") {
+    extdeps.cloudflare.zone.OwnershipVendorUnknown => true
+    extdeps.cloudflare.zone.OwnershipStatusUnknown { wire: _ } => false
     _ => false
   }
-    && match r2_ssl_status_of_text(text: "unknown") {
-         SslVendorUnknown => true
-         SslStatusUnknown { wire: _ } => false
+    && match extdeps.cloudflare.zone.r2_ssl_status_of_text(text: "unknown") {
+         extdeps.cloudflare.zone.SslVendorUnknown => true
+         extdeps.cloudflare.zone.SslStatusUnknown { wire: _ } => false
          _ => false
        }
-    && r2_ownership_status_wire(status: r2_ownership_status_of_text(text: "unknown")) == "unknown"
-    && r2_ssl_status_wire(status: r2_ssl_status_of_text(text: "unknown")) == "unknown"
-    && !cloudflare_r2_custom_domain_is_serving(binding: binding_with(ownership: "unknown", ssl: "active", enabled: true))
-    && !cloudflare_r2_custom_domain_is_serving(binding: binding_with(ownership: "active", ssl: "unknown", enabled: true))
+    && extdeps.cloudflare.zone.r2_ownership_status_wire(status: extdeps.cloudflare.zone.r2_ownership_status_of_text(text: "unknown")) == "unknown"
+    && extdeps.cloudflare.zone.r2_ssl_status_wire(status: extdeps.cloudflare.zone.r2_ssl_status_of_text(text: "unknown")) == "unknown"
+    && !extdeps.cloudflare.zone.cloudflare_r2_custom_domain_is_serving(binding: binding_with(ownership: "unknown", ssl: "active", enabled: true))
+    && !extdeps.cloudflare.zone.cloudflare_r2_custom_domain_is_serving(binding: binding_with(ownership: "active", ssl: "unknown", enabled: true))
 }
 
 test fn serving_needs_enabled_and_both_active() -> Bool {
-  cloudflare_r2_custom_domain_is_serving(binding: binding_with(ownership: "active", ssl: "active", enabled: true))
-    && !cloudflare_r2_custom_domain_is_serving(binding: binding_with(ownership: "active", ssl: "pending", enabled: true))
-    && !cloudflare_r2_custom_domain_is_serving(binding: binding_with(ownership: "blocked", ssl: "active", enabled: true))
-    && !cloudflare_r2_custom_domain_is_serving(binding: binding_with(ownership: "active", ssl: "active", enabled: false))
+  extdeps.cloudflare.zone.cloudflare_r2_custom_domain_is_serving(binding: binding_with(ownership: "active", ssl: "active", enabled: true))
+    && !extdeps.cloudflare.zone.cloudflare_r2_custom_domain_is_serving(binding: binding_with(ownership: "active", ssl: "pending", enabled: true))
+    && !extdeps.cloudflare.zone.cloudflare_r2_custom_domain_is_serving(binding: binding_with(ownership: "blocked", ssl: "active", enabled: true))
+    && !extdeps.cloudflare.zone.cloudflare_r2_custom_domain_is_serving(binding: binding_with(ownership: "active", ssl: "active", enabled: false))
 }
 
 test fn address_record_identity_is_its_wire_spelling() -> Bool {
-  cloudflare_record_type_admits_proxy(record_type: RecordTypeA)
+  extdeps.cloudflare.zone.cloudflare_record_type_admits_proxy(record_type: extdeps.cloudflare.zone.RecordTypeA)
 }

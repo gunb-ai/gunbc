@@ -1,12 +1,10 @@
 module gunbc.recurring_failure_mode.helper_rematching_a_plan_its_caller_already_discriminated
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { FoundAtAmbiguous, RecurringFailureMode, RungUnread }
 
-data helper_rematching_a_plan_its_caller_already_discriminated: RecurringFailureMode = RecurringFailureMode {
-  identity: "helper_rematching_a_plan_its_caller_already_discriminated" as NonEmptyStr,
+data helper_rematching_a_plan_its_caller_already_discriminated: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "helper_rematching_a_plan_its_caller_already_discriminated" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: FoundAtAmbiguous },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.FoundAtAmbiguous },
 
   receipts: [
     "INVALID STATE: a helper receives the inputs of a decision its caller has already made, and makes the decision AGAIN -- re-calling the discriminator and handling only the interesting arm. The arms it declines to handle have to return SOMETHING, and what they return is almost always the empty value of the helper's own result type: [] for a list, \"\" for a script, none for an optional. That empty value is indistinguishable, at every site downstream, from a legitimate 'there was nothing to do'. The caller's discrimination is therefore not only duplicated, it is defeatable one layer down: a REFUSED input reaches the helper and comes back looking like a successful no-op.",

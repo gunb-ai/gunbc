@@ -1,6 +1,5 @@
 module test.claim.filesystem_write_closure_scale_witness
 
-import extdeps.filesystem.filesystem_io { Filesystem }
 
 data filesystem_write_closure_scale_anchor: ResourceHandle = ResourceHandle {
   type: "filesystem",
@@ -12,8 +11,8 @@ data filesystem_write_closure_scale_anchor: ResourceHandle = ResourceHandle {
 fn witness_filesystem_write_survives_name_collision() -> Bool {
   let target = "/tmp/gunbc_fs_closure_scale_witness.txt"
   let payload = "filesystem service survives the std.resources name collision\n"
-  let w = Filesystem.Write(path: target, content: payload)
-  let r = Filesystem.Read(path: target)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: target, content: payload)
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: target)
   return w.success && (w.path == target) && r.success && (r.content == payload)
 }
 

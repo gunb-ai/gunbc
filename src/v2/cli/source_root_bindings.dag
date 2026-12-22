@@ -1,23 +1,16 @@
 module v2.cli.source_root_bindings
 
-import std.types { List }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, collection_concat_shape }
-import std.optional { Absent, Present }
-import v2.compiler.module_acquisition { SourceRootBinding, acquisition_host_directory }
-import v2.cli.repository_layout { repository_tree_of_root_argument }
-import v2.std.cross_tree.import_model { SourceRootRef }
-import v2.std.text { String }
 
 type SourceRootBindings
-  = SourceRootsBound { bindings: List<SourceRootBinding> }
+  = SourceRootsBound { bindings: std.types.List<v2.compiler.module_acquisition.SourceRootBinding> }
   | SourceRootsUnrecognized { argument: String }
   | SourceRootsDuplicated { argument: String }
 
-fn source_root_bound(tree: SourceRootRef, argument: String, bindings: List<SourceRootBinding>) -> SourceRootBindings {
-  match acquisition_host_directory(bindings: bindings, tree: tree) {
-    Present { value: _ } => SourceRootsDuplicated { argument: argument }
-    Absent =>
-      SourceRootsBound { bindings: Cons { head: SourceRootBinding { tree: tree, host_directory: argument }, tail: bindings } }
+fn source_root_bound(tree: v2.std.cross_tree.import_model.SourceRootRef, argument: String, bindings: std.types.List<v2.compiler.module_acquisition.SourceRootBinding>) -> SourceRootBindings {
+  match v2.compiler.module_acquisition.acquisition_host_directory(bindings: bindings, tree: tree) {
+    std.optional.Present { value: _ } => SourceRootsDuplicated { argument: argument }
+    std.optional.Absent =>
+      SourceRootsBound { bindings: std.algebra.Cons { head: v2.compiler.module_acquisition.SourceRootBinding { tree: tree, host_directory: argument }, tail: bindings } }
   }
 }
 
@@ -26,15 +19,15 @@ fn source_root_bindings_step(acc: SourceRootBindings, argument: String) -> Sourc
     SourceRootsUnrecognized { argument: _ } => acc
     SourceRootsDuplicated { argument: _ } => acc
     SourceRootsBound { bindings: bindings } =>
-      match repository_tree_of_root_argument(argument: argument) {
-        Absent => SourceRootsUnrecognized { argument: argument }
-        Present { value: tree } => source_root_bound(tree: tree, argument: argument, bindings: bindings)
+      match v2.cli.repository_layout.repository_tree_of_root_argument(argument: argument) {
+        std.optional.Absent => SourceRootsUnrecognized { argument: argument }
+        std.optional.Present { value: tree } => source_root_bound(tree: tree, argument: argument, bindings: bindings)
       }
   }
 }
 
-fn source_root_bindings(roots: FreeMonoid<String>) -> SourceRootBindings {
-  fold_list(xs: roots, empty: SourceRootsBound { bindings: Empty }, cons: source_root_bindings_step)
+fn source_root_bindings(roots: std.algebra.FreeMonoid<String>) -> SourceRootBindings {
+  std.algebra.fold_list(xs: roots, empty: SourceRootsBound { bindings: std.algebra.Empty }, cons: source_root_bindings_step)
 }
 
 fn source_root_bindings_refusal_text(bindings: SourceRootBindings) -> String {

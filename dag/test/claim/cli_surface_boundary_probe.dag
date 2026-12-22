@@ -1,127 +1,110 @@
 module test.claim.cli_surface_boundary_probe
 
-import std.algebra { Cons, Empty, list_append, list_snoc_item, fold_list, empty_map }
-import std.types { Bool, String, List }
 
-import v2.std.compilers.cli_surface {
-  CliArgumentSyntax,
-  cli_argument_text,
-  cli_surface_arguments,
-  serialize_cli_arguments
-}
-import v2.std.compilers.lexing {
-  LexRuleSet,
-  LiteralPattern,
-  ModeledLexRules,
-  TokenRule
-}
-import v2.std.compilers.target_model { BoundToken, ConcreteSyntaxToken, FixedToken, bound_tokens_source_text, render_target_text }
-import v2.std.node { Symbol }
-import v2.std.diagnostic { Accepted, Rejected }
 
 data probe_dash_option_class: String = "probe_dash_option"
 data probe_equals_class: String = "probe_equals"
 data probe_value_class: String = "probe_value"
 
-fn probe_lex_rules() -> ModeledLexRules {
-  ModeledLexRules {
-    root: LexRuleSet {
+fn probe_lex_rules() -> v2.std.compilers.lexing.ModeledLexRules {
+  v2.std.compilers.lexing.ModeledLexRules {
+    root: v2.std.compilers.lexing.LexRuleSet {
       rules: [
-        TokenRule { token_class: ^probe_dash_option, pattern: LiteralPattern { text: "--color" } },
-        TokenRule { token_class: ^probe_equals, pattern: LiteralPattern { text: "=" } },
-        TokenRule { token_class: ^probe_value, pattern: LiteralPattern { text: "never" } },
+        v2.std.compilers.lexing.TokenRule { token_class: ^probe_dash_option, pattern: v2.std.compilers.lexing.LiteralPattern { text: "--color" } },
+        v2.std.compilers.lexing.TokenRule { token_class: ^probe_equals, pattern: v2.std.compilers.lexing.LiteralPattern { text: "=" } },
+        v2.std.compilers.lexing.TokenRule { token_class: ^probe_value, pattern: v2.std.compilers.lexing.LiteralPattern { text: "never" } },
       ],
       modes: []
     }
   }
 }
 
-fn probe_fragments() -> List<ConcreteSyntaxToken> {
+fn probe_fragments() -> std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
   [
-    FixedToken { token_class: ^probe_dash_option },
-    FixedToken { token_class: ^probe_equals },
-    FixedToken { token_class: ^probe_value },
+    v2.std.compilers.target_model.FixedToken { token_class: ^probe_dash_option },
+    v2.std.compilers.target_model.FixedToken { token_class: ^probe_equals },
+    v2.std.compilers.target_model.FixedToken { token_class: ^probe_value },
   ]
 }
 
-fn joined_grouping() -> List<CliArgumentSyntax> {
-  [CliArgumentSyntax { fragments: probe_fragments() }]
+fn joined_grouping() -> std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax> {
+  [v2.std.compilers.cli_surface.CliArgumentSyntax { fragments: probe_fragments() }]
 }
 
-fn separated_grouping() -> List<CliArgumentSyntax> {
-  fold_list(
+fn separated_grouping() -> std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax> {
+  std.algebra.fold_list(
     xs: probe_fragments(),
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, fragment) {
-      list_snoc_item(xs: acc, item: CliArgumentSyntax { fragments: [fragment] })
+      std.algebra.list_snoc_item(xs: acc, item: v2.std.compilers.cli_surface.CliArgumentSyntax { fragments: [fragment] })
     }
   )
 }
 
-fn flatten_grouping(arguments: List<CliArgumentSyntax>) -> List<ConcreteSyntaxToken> {
-  fold_list(
+fn flatten_grouping(arguments: std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax>) -> std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
+  std.algebra.fold_list(
     xs: arguments,
-    empty: Empty,
-    cons: fn(acc, argument) { list_append(left: acc, right: argument.fragments) }
+    empty: std.algebra.Empty,
+    cons: fn(acc, argument) { std.algebra.list_append(left: acc, right: argument.fragments) }
   )
 }
 
-fn argument_texts(arguments: List<CliArgumentSyntax>) -> List<String> {
-  match serialize_cli_arguments(
+fn argument_texts(arguments: std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax>) -> std.types.List<String> {
+  match v2.std.compilers.cli_surface.serialize_cli_arguments(
     arguments: arguments,
     lex: probe_lex_rules(),
-    binding_spellings: empty_map()
+    binding_spellings: std.algebra.empty_map()
   ) {
-    Accepted { value: surface, diagnostics: _ } =>
-      fold_list(
-        xs: cli_surface_arguments(surface: surface),
-        empty: Empty,
+    v2.std.diagnostic.Accepted { value: surface, diagnostics: _ } =>
+      std.algebra.fold_list(
+        xs: v2.std.compilers.cli_surface.cli_surface_arguments(surface: surface),
+        empty: std.algebra.Empty,
         cons: fn(acc, argument) {
-          list_snoc_item(xs: acc, item: cli_argument_text(argument: argument))
+          std.algebra.list_snoc_item(xs: acc, item: v2.std.compilers.cli_surface.cli_argument_text(argument: argument))
         }
       )
-    Rejected { diagnostics: _ } => Empty
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
   }
 }
 
 test fn joined_fragments_render_one_argument() -> Bool {
   match argument_texts(arguments: joined_grouping()) {
-    Empty => false
-    Cons { head: only, tail: rest } =>
+    std.algebra.Empty => false
+    std.algebra.Cons { head: only, tail: rest } =>
       match rest {
-        Empty => only == "--color=never"
-        Cons { head: _, tail: _ } => false
+        std.algebra.Empty => only == "--color=never"
+        std.algebra.Cons { head: _, tail: _ } => false
       }
   }
 }
 
 test fn separated_fragments_render_three_arguments() -> Bool {
   match argument_texts(arguments: separated_grouping()) {
-    Empty => false
-    Cons { head: a, tail: r1 } =>
+    std.algebra.Empty => false
+    std.algebra.Cons { head: a, tail: r1 } =>
       match r1 {
-        Empty => false
-        Cons { head: b, tail: r2 } =>
+        std.algebra.Empty => false
+        std.algebra.Cons { head: b, tail: r2 } =>
           match r2 {
-            Empty => false
-            Cons { head: c, tail: r3 } =>
+            std.algebra.Empty => false
+            std.algebra.Cons { head: c, tail: r3 } =>
               match r3 {
-                Empty => (a == "--color") && (b == "=") && (c == "never")
-                Cons { head: _, tail: _ } => false
+                std.algebra.Empty => (a == "--color") && (b == "=") && (c == "never")
+                std.algebra.Cons { head: _, tail: _ } => false
               }
           }
       }
   }
 }
 
-fn grouping_flat_text(arguments: List<CliArgumentSyntax>) -> String {
-  match bound_tokens_source_text(
+fn grouping_flat_text(arguments: std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax>) -> String {
+  match v2.std.compilers.target_model.bound_tokens_source_text(
     tokens: flatten_grouping(arguments: arguments),
     lex: probe_lex_rules(),
-    binding_spellings: empty_map()
+    binding_spellings: std.algebra.empty_map()
   ) {
-    Accepted { value: text, diagnostics: _ } => render_target_text(t: text)
-    Rejected { diagnostics: _ } => ""
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => v2.std.compilers.target_model.render_target_text(t: text)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ""
   }
 }
 
@@ -132,27 +115,27 @@ test fn both_groupings_flatten_to_the_same_text() -> Bool {
 }
 
 test fn keystone_flat_text_is_nonempty() -> Bool {
-  match bound_tokens_source_text(
+  match v2.std.compilers.target_model.bound_tokens_source_text(
     tokens: flatten_grouping(arguments: separated_grouping()),
     lex: probe_lex_rules(),
-    binding_spellings: empty_map()
+    binding_spellings: std.algebra.empty_map()
   ) {
-    Accepted { value: text, diagnostics: _ } =>
-      render_target_text(t: text) == "--color=never"
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } =>
+      v2.std.compilers.target_model.render_target_text(t: text) == "--color=never"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 
 test fn a_bound_fragment_with_no_spelling_refuses() -> Bool {
-  match serialize_cli_arguments(
-    arguments: [CliArgumentSyntax {
-      fragments: [BoundToken { token_class: ^probe_value_class, binding: ^probe_unbound_value }]
-    }],
+  match v2.std.compilers.cli_surface.serialize_cli_arguments(
+    arguments: [(v2.std.compilers.cli_surface.CliArgumentSyntax {
+      fragments: [(v2.std.compilers.target_model.BoundToken { token_class: ^probe_value_class, binding: ^probe_unbound_value })]
+    })],
     lex: probe_lex_rules(),
-    binding_spellings: empty_map()
+    binding_spellings: std.algebra.empty_map()
   ) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }

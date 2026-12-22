@@ -1,42 +1,35 @@
 module extdeps.network.mcx4121a_acat
 
-import std.types { NonEmptyStr }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.storage.types { PcieLink, Gen3 }
-import extdeps.standards.nic_attachment { NicAttachmentClass, PcieCem }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority { uri: Uri {
-  scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri {
+  scheme: extdeps.uri.Https,
   locator: "network.nvidia.com/files/doc-2020/pb-connectx-4-lx-en-card.pdf",
 } }
 
-data mcx4121a_acat_user_manual: ExternalAuthority = ExternalAuthority { uri: Uri {
-  scheme: Https,
+data mcx4121a_acat_user_manual: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri {
+  scheme: extdeps.uri.Https,
   locator: "docs.nvidia.com/nvidia-connectx-4-lx-ethernet-adapter-cards-user-manual.pdf",
 } }
 
 type Mcx4121aAcat {
-  attachment: NicAttachmentClass
-  host_link: PcieLink
-  port_count: Nat
-  port_connector: NonEmptyStr
-  opn: NonEmptyStr
+  attachment: extdeps.standards.nic_attachment.NicAttachmentClass
+  host_link: extdeps.storage.types.PcieLink
+  port_count: std.nat.Nat
+  port_connector: std.types.NonEmptyStr
+  opn: std.types.NonEmptyStr
 }
 
 data mcx4121a_acat: Mcx4121aAcat = Mcx4121aAcat {
-  attachment: PcieCem,
-  host_link: PcieLink { generation: Gen3, lane_count: 8 },
+  attachment: extdeps.standards.nic_attachment.PcieCem,
+  host_link: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen3, lane_count: 8 },
   port_count: 2,
   port_connector: "SFP28",
   opn: "MCX4121A-ACAT",
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.network.mcx4121a_acat", decl_name: "mcx4121a_acat", field: WholeDeclaration,
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.network.mcx4121a_acat", decl_name: "mcx4121a_acat", field: std.decl_ref.WholeDeclaration,
   } },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [mcx4121a_acat_user_manual],

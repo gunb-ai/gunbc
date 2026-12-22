@@ -1,56 +1,47 @@
 module gunbc.host.memory_configuration
 
-import extdeps.board_authority { BoardAuthorityRef }
-import std.types { List, NonEmptyStr }
-import std.measure { ByteSize }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef }
-import extdeps.memory.types { DramModuleCatalogRow }
-import extdeps.firmware.tianocore_edk2.sdram_spd_ddr4 { SPD4_PRIMARY_SDRAM_PACKAGE_TYPE_STRUCT }
-import product.host_identity { HostIdentity }
-import product.installed_bom_reconcile { DimmSlotLocator }
 
 type MemoryPosition {
-  connector: DimmSlotLocator
-  socket: Nat
-  controller: Nat
-  slot: Nat
-  mapping: DeclarationRef
+  connector: product.installed_bom_reconcile.DimmSlotLocator
+  socket: std.nat.Nat
+  controller: std.nat.Nat
+  slot: std.nat.Nat
+  mapping: std.decl_ref.DeclarationRef
 }
 
 type MemoryPackageEvidence {
-  value: SPD4_PRIMARY_SDRAM_PACKAGE_TYPE_STRUCT
-  source: DeclarationRef
+  value: extdeps.firmware.tianocore_edk2.sdram_spd_ddr4.SPD4_PRIMARY_SDRAM_PACKAGE_TYPE_STRUCT
+  source: std.decl_ref.DeclarationRef
 }
 
 type MemoryDeliveryVariant {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   package: MemoryPackageEvidence?
-  register_vendor: NonEmptyStr?
+  register_vendor: std.types.NonEmptyStr?
 }
 
 type MemoryUnitOrigin
-  = RetainedMemoryUnit { serial: NonEmptyStr? }
+  = RetainedMemoryUnit { serial: std.types.NonEmptyStr? }
   | AcquireMemoryUnit
 
 type MemoryModuleIdentity
-  = CatalogMemoryModule { catalog: DramModuleCatalogRow }
-  | ObservedMemoryModule { printed_part: NonEmptyStr, capacity: ByteSize?, source: DeclarationRef, missing_catalog_binding: NonEmptyStr }
+  = CatalogMemoryModule { catalog: extdeps.memory.types.DramModuleCatalogRow }
+  | ObservedMemoryModule { printed_part: std.types.NonEmptyStr, capacity: std.measure.ByteSize?, source: std.decl_ref.DeclarationRef, missing_catalog_binding: std.types.NonEmptyStr }
 
 type MemoryCapacityEvidence {
-  value: ByteSize
-  source: DeclarationRef
+  value: std.measure.ByteSize
+  source: std.decl_ref.DeclarationRef
 }
 
 type PositionedMemoryModule {
   position: MemoryPosition
-  part: DeclarationRef
+  part: std.decl_ref.DeclarationRef
   identity: MemoryModuleIdentity
-  alternatives: List<MemoryDeliveryVariant>
+  alternatives: std.types.List<MemoryDeliveryVariant>
   origin: MemoryUnitOrigin
 }
 
-fn memory_module_label(dimm: PositionedMemoryModule) -> NonEmptyStr {
+fn memory_module_label(dimm: PositionedMemoryModule) -> std.types.NonEmptyStr {
   match dimm.identity {
     CatalogMemoryModule { catalog } => catalog.part_number
     ObservedMemoryModule { printed_part, capacity: _, source: _, missing_catalog_binding: _ } => printed_part
@@ -68,22 +59,22 @@ fn memory_module_capacity(dimm: PositionedMemoryModule) -> MemoryCapacityEvidenc
 }
 
 type MemoryFirmwareSetting {
-  name: NonEmptyStr
-  value: NonEmptyStr
+  name: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type MemoryPlatform {
-  host: HostIdentity
-  board: BoardAuthorityRef
-  board_part: DeclarationRef
-  processor: DeclarationRef
-  firmware: NonEmptyStr
-  settings: List<MemoryFirmwareSetting>
+  host: product.host_identity.HostIdentity
+  board: extdeps.board_authority.BoardAuthorityRef
+  board_part: std.decl_ref.DeclarationRef
+  processor: std.decl_ref.DeclarationRef
+  firmware: std.types.NonEmptyStr
+  settings: std.types.List<MemoryFirmwareSetting>
 }
 
 type MemoryConfiguration {
   platform: MemoryPlatform
-  population: List<PositionedMemoryModule>
+  population: std.types.List<PositionedMemoryModule>
 }
 
 type MemoryOperatingObligation
@@ -97,9 +88,9 @@ type MemoryOperatingObligation
   | MemoryTraining
   | MemoryBoot
   | MemoryTrainingFailureScreen
-  | AdditionalMemoryRequirement { authority: DeclarationRef }
+  | AdditionalMemoryRequirement { authority: std.decl_ref.DeclarationRef }
 
-data memory_operating_obligations: List<MemoryOperatingObligation> = [
+data memory_operating_obligations: std.types.List<MemoryOperatingObligation> = [
   MemoryPlacement, MemoryCatalogBinding, MemorySocketCapacity, MemoryFirmwareScopeCoverage, MemoryPackageMixture, MemoryClassSupport,
   MemorySpecificPartQualification, MemoryTraining, MemoryBoot,
   MemoryTrainingFailureScreen,
@@ -107,13 +98,13 @@ data memory_operating_obligations: List<MemoryOperatingObligation> = [
 
 type MemoryPlanAction
   = MemoryPowerOff
-  | MemoryReplacePopulation { population: List<PositionedMemoryModule> }
+  | MemoryReplacePopulation { population: std.types.List<PositionedMemoryModule> }
   | MemoryInitialize
   | MemoryReadbackRequired
 
 type MemoryChangeProposal {
   initial: MemoryConfiguration
   proposed: MemoryConfiguration
-  actions: List<MemoryPlanAction>
-  additional_requirements: List<MemoryOperatingObligation>
+  actions: std.types.List<MemoryPlanAction>
+  additional_requirements: std.types.List<MemoryOperatingObligation>
 }

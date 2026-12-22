@@ -1,37 +1,31 @@
 module v2.test.claim.module_acquisition_reachability
 
-import std.types { Bool, List }
-import v2.compiler.module_acquisition { AcquireImportedModule, AcquireQualifiedReference, AcquiredModule }
-import v2.test.claim.module_acquisition { a_member, a_request, key_of, verdict_over }
-import std.algebra { list_map }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn reach_member(name: String, imports: List<String>) -> AcquiredModule {
-  a_member(
+fn reach_member(name: String, imports: std.types.List<String>) -> v2.compiler.module_acquisition.AcquiredModule {
+  v2.test.claim.module_acquisition.a_member(
     name: name,
     path: concat("test/reach/", name, ".dag"),
-    requests: list_map(xs: imports, f: fn(spelling) { a_request(from_module: name, spelling: spelling, kind: AcquireImportedModule {}) })
+    requests: std.algebra.list_map(xs: imports, f: fn(spelling) { v2.test.claim.module_acquisition.a_request(from_module: name, spelling: spelling, kind: v2.compiler.module_acquisition.AcquireImportedModule {}) })
   )
 }
 
-fn reach_referencing(name: String, spelling: String) -> AcquiredModule {
-  a_member(
+fn reach_referencing(name: String, spelling: String) -> v2.compiler.module_acquisition.AcquiredModule {
+  v2.test.claim.module_acquisition.a_member(
     name: name,
     path: concat("test/reach/", name, ".dag"),
-    requests: [a_request(from_module: name, spelling: spelling, kind: AcquireQualifiedReference {})]
+    requests: [v2.test.claim.module_acquisition.a_request(from_module: name, spelling: spelling, kind: v2.compiler.module_acquisition.AcquireQualifiedReference {})]
   )
 }
 
-fn reach_verdict(entries: List<String>, modules: List<AcquiredModule>) -> String {
-  verdict_over(entries: entries, modules: modules, reads: list_map(xs: modules, f: fn(member) { key_of(member: member) }))
+fn reach_verdict(entries: std.types.List<String>, modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>) -> String {
+  v2.test.claim.module_acquisition.verdict_over(entries: entries, modules: modules, reads: std.algebra.list_map(xs: modules, f: fn(member) { v2.test.claim.module_acquisition.key_of(member: member) }))
 }
 
 data entry_name: String = "v2.test.reach.entry"
 
-fn from_entry(modules: List<AcquiredModule>) -> String {
+fn from_entry(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>) -> String {
   reach_verdict(entries: [entry_name], modules: modules)
 }
 
@@ -129,12 +123,12 @@ test fn a_shorter_prefix_read_beside_the_longest_is_refused() -> Bool {
 
 test fn a_shorter_prefix_that_something_else_requests_is_exact() -> Bool {
   from_entry(modules: [
-    a_member(
+    v2.test.claim.module_acquisition.a_member(
       name: entry_name,
       path: "test/reach/entry.dag",
       requests: [
-        a_request(from_module: entry_name, spelling: "v2.test.reach.owner.value", kind: AcquireQualifiedReference {}),
-        a_request(from_module: entry_name, spelling: "v2.test.reach", kind: AcquireImportedModule {})
+        v2.test.claim.module_acquisition.a_request(from_module: entry_name, spelling: "v2.test.reach.owner.value", kind: v2.compiler.module_acquisition.AcquireQualifiedReference {}),
+        v2.test.claim.module_acquisition.a_request(from_module: entry_name, spelling: "v2.test.reach", kind: v2.compiler.module_acquisition.AcquireImportedModule {})
       ]
     ),
     reach_member(name: "v2.test.reach.owner", imports: []),

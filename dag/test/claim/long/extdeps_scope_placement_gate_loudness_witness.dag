@@ -1,44 +1,29 @@
 module test.claim.long.extdeps_scope_placement_gate_loudness_witness
 
-import extdeps.filesystem.filesystem_io
-import gunbc.extdeps_scope_frontier {
-  legacy_extdeps_scope_frontier_manifest_path, parse_frontier_manifest,
-  manifest_line_observation,
-  ManifestLinesAdded, ManifestDiffUnreadable,
-  AddedPathsObserved,
-}
-import gunbc.instruments.extdeps_scope_placement_gate {
-  scope_placement_failure_reason,
-  scope_placement_membership_verdict,
-  scope_placement_freeze_verdict,
-  manifest_remove_only_exit,
-}
-import std.process { ProcessExit, ExitSuccess }
-import std.types { String, Bool, List }
 
-fn read_manifest_rows() -> List<String> {
-  parse_frontier_manifest(
-    content: filesystem_read(path: legacy_extdeps_scope_frontier_manifest_path).content
+fn read_manifest_rows() -> std.types.List<String> {
+  gunbc.extdeps_scope_frontier.parse_frontier_manifest(
+    content: filesystem_read(path: gunbc.extdeps_scope_frontier.legacy_extdeps_scope_frontier_manifest_path).content
   )
 }
 
-fn exit_reason_of(e: ProcessExit) -> String {
-  scope_placement_failure_reason(exit: e)
+fn exit_reason_of(e: std.process.ProcessExit) -> String {
+  gunbc.instruments.extdeps_scope_placement_gate.scope_placement_failure_reason(exit: e)
 }
 
-fn exit_is_failure(e: ProcessExit) -> Bool {
-  match e { ExitSuccess => false  _ => true }
+fn exit_is_failure(e: std.process.ProcessExit) -> Bool {
+  match e { std.process.ExitSuccess => false  _ => true }
 }
 
-fn reason_names_all(exit: ProcessExit, markers: List<String>) -> Bool {
+fn reason_names_all(exit: std.process.ProcessExit, markers: std.types.List<String>) -> Bool {
   let reason = exit_reason_of(e: exit)
   reason != "" && all(markers, m => string_contains(s: reason, pattern: m))
 }
 
 test fn red_membership_fixture_names_change_and_path() -> Bool {
   reason_names_all(
-    exit: scope_placement_membership_verdict(
-      observation: AddedPathsObserved { paths: ["dag/extdeps/browser/opera.dag"] }
+    exit: gunbc.instruments.extdeps_scope_placement_gate.scope_placement_membership_verdict(
+      observation: gunbc.extdeps_scope_frontier.AddedPathsObserved { paths: ["dag/extdeps/browser/opera.dag"] }
     ),
     markers: ["THIS CHANGE", "dag/extdeps/browser/opera.dag"]
   )
@@ -48,8 +33,8 @@ test fn red_freeze_fixture_names_manifest_smuggling() -> Bool {
   match read_manifest_rows().first() {
     Present { value: probe } =>
       reason_names_all(
-        exit: scope_placement_freeze_verdict(
-          observation: AddedPathsObserved { paths: [probe] }
+        exit: gunbc.instruments.extdeps_scope_placement_gate.scope_placement_freeze_verdict(
+          observation: gunbc.extdeps_scope_frontier.AddedPathsObserved { paths: [probe] }
         ),
         markers: ["frozen-manifest", "legacy_manifest_freeze_sha"]
       )
@@ -58,7 +43,7 @@ test fn red_freeze_fixture_names_manifest_smuggling() -> Bool {
 }
 
 fn synthetic_manifest_add_diff() -> String {
-  let manifest = legacy_extdeps_scope_frontier_manifest_path
+  let manifest = gunbc.extdeps_scope_frontier.legacy_extdeps_scope_frontier_manifest_path
   join([
     concat("diff --git a/", manifest, " b/", manifest),
     "index 1111111..2222222 100644",
@@ -75,9 +60,9 @@ fn synthetic_manifest_add_diff() -> String {
 }
 
 test fn red_manifest_lines_added_fixture_names_row() -> Bool {
-  let observation = manifest_line_observation(diff_text: synthetic_manifest_add_diff())
+  let observation = gunbc.extdeps_scope_frontier.manifest_line_observation(diff_text: synthetic_manifest_add_diff())
   match observation {
-    ManifestLinesAdded { rows: rows } =>
+    gunbc.extdeps_scope_frontier.ManifestLinesAdded { rows: rows } =>
       (rows |> count) == 1
         && contains(
              xs: rows,
@@ -85,7 +70,7 @@ test fn red_manifest_lines_added_fixture_names_row() -> Bool {
              eq: fn(a, b) { a == b }
            )
         && reason_names_all(
-             exit: manifest_remove_only_exit(observation: observation),
+             exit: gunbc.instruments.extdeps_scope_placement_gate.manifest_remove_only_exit(observation: observation),
              markers: ["ADDS row(s)", "dag/extdeps/vendor/reverted_module.dag"]
            )
     _ => false
@@ -93,17 +78,17 @@ test fn red_manifest_lines_added_fixture_names_row() -> Bool {
 }
 
 test fn red_manifest_diff_unreadable_fixture_refuses() -> Bool {
-  let manifest = legacy_extdeps_scope_frontier_manifest_path
+  let manifest = gunbc.extdeps_scope_frontier.legacy_extdeps_scope_frontier_manifest_path
   let truncated = join([
     concat("diff --git a/", manifest, " b/", manifest),
     "index 1111111..2222222 100644",
     concat("--- a/", manifest)
   ], "\n")
-  let observation = manifest_line_observation(diff_text: truncated)
+  let observation = gunbc.extdeps_scope_frontier.manifest_line_observation(diff_text: truncated)
   match observation {
-    ManifestDiffUnreadable =>
+    gunbc.extdeps_scope_frontier.ManifestDiffUnreadable =>
       reason_names_all(
-        exit: manifest_remove_only_exit(observation: observation),
+        exit: gunbc.instruments.extdeps_scope_placement_gate.manifest_remove_only_exit(observation: observation),
         markers: ["remove-only", "unreadable"]
       )
     _ => false
@@ -112,13 +97,13 @@ test fn red_manifest_diff_unreadable_fixture_refuses() -> Bool {
 
 test fn red_failure_reason_never_empty_on_refusal() -> Bool {
   exit_is_failure(
-    e: scope_placement_membership_verdict(
-      observation: AddedPathsObserved { paths: ["dag/extdeps/browser/opera.dag"] }
+    e: gunbc.instruments.extdeps_scope_placement_gate.scope_placement_membership_verdict(
+      observation: gunbc.extdeps_scope_frontier.AddedPathsObserved { paths: ["dag/extdeps/browser/opera.dag"] }
     )
   )
     && exit_reason_of(
-         e: scope_placement_membership_verdict(
-           observation: AddedPathsObserved { paths: ["dag/extdeps/browser/opera.dag"] }
+         e: gunbc.instruments.extdeps_scope_placement_gate.scope_placement_membership_verdict(
+           observation: gunbc.extdeps_scope_frontier.AddedPathsObserved { paths: ["dag/extdeps/browser/opera.dag"] }
          )
        ) != ""
 }

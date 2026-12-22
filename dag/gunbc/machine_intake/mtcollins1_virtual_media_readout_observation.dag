@@ -1,83 +1,56 @@
 module gunbc.machine_intake.mtcollins1_virtual_media_readout_observation
 
-import std.types { Bool, Int, NonEmptyStr, List, EpochMs, HttpStatus }
-import std.algebra { length }
-import extdeps.ietf.http_semantics { HttpMethod }
-import std.optional { Present, Absent, optional_present, optional_absent }
-import std.list { list_member, first_where }
-import std.content_hash { ContentHash, Sha256Digest, Sha256Hash }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity }
-import extdeps.bmc.access_profile {
-  BmcAccessSurface,
-  BmcObservedIdentity,
-  SurfaceOemRestRemoteMedia,
-  SurfaceRedfishVirtualMedia,
-  SurfaceSystemInventory,
-}
-import extdeps.bmc.redfish_virtual_media {
-  RedfishVirtualMediaLocator,
-  UnderManager,
-  UnderSystem,
-  RedfishVirtualMediaTransferProtocol,
-  TransferHttps,
-}
-import gunbc.machine_intake.mtcollins1_access_observation {
-  mtcollins1_endpoint,
-  mtcollins1_identity,
-}
-import gunbc.host.bmc_release_capability_catalog { megarac_committed_hpm_check_identity }
 
 type BmcMediaRouteAdmission
   = DirectRedfishHttps
   | NfsRelayThroughHolder
-  | RouteUnsettledUnread { cause: NonEmptyStr }
+  | RouteUnsettledUnread { cause: std.types.NonEmptyStr }
 
 type TransferProtocolReadout
-  = ReadoutRead { protocols: List<RedfishVirtualMediaTransferProtocol> }
-  | ReadoutRefusedUnauthenticated { challenge: NonEmptyStr }
+  = ReadoutRead { protocols: std.types.List<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol> }
+  | ReadoutRefusedUnauthenticated { challenge: std.types.NonEmptyStr }
   | ReadoutNeverAttempted
 
 type BmcSurfaceProbeRow {
-  method: HttpMethod
-  path: NonEmptyStr
-  status: HttpStatus
-  served_by: NonEmptyStr
+  method: extdeps.ietf.http_semantics.HttpMethod
+  path: std.types.NonEmptyStr
+  status: std.types.HttpStatus
+  served_by: std.types.NonEmptyStr
 }
 
-data redfish_server: NonEmptyStr = "AMI MegaRAC Redfish Service"
-data oem_web_server: NonEmptyStr = "lighttpd"
+data redfish_server: std.types.NonEmptyStr = "AMI MegaRAC Redfish Service"
+data oem_web_server: std.types.NonEmptyStr = "lighttpd"
 
 type B0CredentialGap
   = GapNone
-  | GapCredentialUnreachable { principal: NonEmptyStr, cause: NonEmptyStr }
+  | GapCredentialUnreachable { principal: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 type B0VirtualMediaReadout {
-  endpoint: BmcControllerEndpoint
-  firmware: BmcFirmwareReleaseIdentity?
-  identity: BmcObservedIdentity
-  ladder: List<BmcSurfaceProbeRow>
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity?
+  identity: extdeps.bmc.access_profile.BmcObservedIdentity
+  ladder: std.types.List<BmcSurfaceProbeRow>
   transfer_protocol_readout: TransferProtocolReadout
-  candidate_locators: List<RedfishVirtualMediaLocator>
+  candidate_locators: std.types.List<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator>
   redfish_service_root_served: Bool
-  offered_auth_schemes: List<NonEmptyStr>
+  offered_auth_schemes: std.types.List<std.types.NonEmptyStr>
   credential_gap: B0CredentialGap
   firmware_converge_live_at_observation: Bool
-  observed_at: EpochMs
-  discovered_surfaces: List<BmcAccessSurface>
-  raw_capture_digest: ContentHash
-  authenticated_refusal_captures: List<ContentHash>
+  observed_at: std.types.EpochMs
+  discovered_surfaces: std.types.List<extdeps.bmc.access_profile.BmcAccessSurface>
+  raw_capture_digest: std.content_hash.ContentHash
+  authenticated_refusal_captures: std.types.List<std.content_hash.ContentHash>
 }
 
-fn redfish_row(path: NonEmptyStr, status: HttpStatus) -> BmcSurfaceProbeRow {
+fn redfish_row(path: std.types.NonEmptyStr, status: std.types.HttpStatus) -> BmcSurfaceProbeRow {
   BmcSurfaceProbeRow { method: GET, path: path, status: status, served_by: redfish_server }
 }
 
-fn oem_row(path: NonEmptyStr, status: HttpStatus) -> BmcSurfaceProbeRow {
+fn oem_row(path: std.types.NonEmptyStr, status: std.types.HttpStatus) -> BmcSurfaceProbeRow {
   BmcSurfaceProbeRow { method: GET, path: path, status: status, served_by: oem_web_server }
 }
 
-data b0_ladder: List<BmcSurfaceProbeRow> = [
+data b0_ladder: std.types.List<BmcSurfaceProbeRow> = [
   redfish_row(path: "/redfish", status: 200),
   redfish_row(path: "/redfish/v1", status: 200),
   redfish_row(path: "/redfish/v1/", status: 200),
@@ -95,23 +68,23 @@ data b0_ladder: List<BmcSurfaceProbeRow> = [
   oem_row(path: "/", status: 200),
 ]
 
-data b0_offered_auth_schemes: List<NonEmptyStr> = ["Basic", "X-Auth-Token"]
+data b0_offered_auth_schemes: std.types.List<std.types.NonEmptyStr> = ["Basic", "X-Auth-Token"]
 
-data b0_unauthenticated_challenge: NonEmptyStr =
+data b0_unauthenticated_challenge: std.types.NonEmptyStr =
   "Basic realm=\"AMI_Redfish_Server\", X-Auth-Token realm=\"AMI_Redfish_Server\""
 
-data b0_candidate_locators: List<RedfishVirtualMediaLocator> = [
-  RedfishVirtualMediaLocator { parent: UnderManager { manager_id: "Self" }, media_id: "CD" },
-  RedfishVirtualMediaLocator { parent: UnderSystem { system_id: "1" }, media_id: "CD" },
+data b0_candidate_locators: std.types.List<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator> = [
+  extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "Self" }, media_id: "CD" },
+  extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderSystem { system_id: "1" }, media_id: "CD" },
 ]
 
-data b0_credential_principal: NonEmptyStr =
+data b0_credential_principal: std.types.NonEmptyStr =
   "gunbc_health (Redfish ReadOnly, gunbc.bmc.bmc_health_reader); not provisioned for mtcollins1; bmc-mtcollins1-gunbc v2 is the boot credential and is not the principal for this read"
 
 data mtcollins1_b0_virtual_media_readout: B0VirtualMediaReadout = B0VirtualMediaReadout {
-  endpoint: mtcollins1_endpoint,
-  firmware: megarac_committed_hpm_check_identity,
-  identity: mtcollins1_identity,
+  endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint,
+  firmware: gunbc.host.bmc_release_capability_catalog.megarac_committed_hpm_check_identity,
+  identity: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity,
   ladder: b0_ladder,
   transfer_protocol_readout: ReadoutRefusedUnauthenticated { challenge: b0_unauthenticated_challenge },
   candidate_locators: b0_candidate_locators,
@@ -123,47 +96,47 @@ data mtcollins1_b0_virtual_media_readout: B0VirtualMediaReadout = B0VirtualMedia
   },
   firmware_converge_live_at_observation: false,
   observed_at: 1793073612000,
-  discovered_surfaces: [SurfaceSystemInventory, SurfaceRedfishVirtualMedia, SurfaceOemRestRemoteMedia],
-  raw_capture_digest: Sha256Hash(Sha256Digest { hex: "7cd6a2d7ccfbca1ae916eb4941b85adbcb236c184160e6653010429467c29341" }),
+  discovered_surfaces: [extdeps.bmc.access_profile.SurfaceSystemInventory, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia],
+  raw_capture_digest: std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: "7cd6a2d7ccfbca1ae916eb4941b85adbcb236c184160e6653010429467c29341" }),
   authenticated_refusal_captures: [
-    Sha256Hash(Sha256Digest { hex: "16a18fed0a9630d33194fef1a0a5efb80807f64b2363ad7e63f94cc44dec498f" }),
-    Sha256Hash(Sha256Digest { hex: "e419f3fcc65dea77b6774ae037067c82a03acf3e3784ea4ef5f63be8d41b2822" }),
+    std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: "16a18fed0a9630d33194fef1a0a5efb80807f64b2363ad7e63f94cc44dec498f" }),
+    std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: "e419f3fcc65dea77b6774ae037067c82a03acf3e3784ea4ef5f63be8d41b2822" }),
   ],
 }
 
-fn protocol_eq(a: RedfishVirtualMediaTransferProtocol, b: RedfishVirtualMediaTransferProtocol) -> Bool {
+fn protocol_eq(a: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol, b: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol) -> Bool {
   a == b
 }
 
-fn protocol_in(xs: List<RedfishVirtualMediaTransferProtocol>, x: RedfishVirtualMediaTransferProtocol) -> Bool {
-  list_member(xs: xs, x: x, eq: protocol_eq)
+fn protocol_in(xs: std.types.List<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol>, x: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol) -> Bool {
+  std.list.list_member(xs: xs, x: x, eq: protocol_eq)
 }
 
-fn ladder_status(readout: B0VirtualMediaReadout, path: NonEmptyStr) -> HttpStatus? {
-  match first_where(readout.ladder, r => r.path == path) {
-    Present { value: row } => optional_present(value: row.status)
-    Absent => optional_absent()
+fn ladder_status(readout: B0VirtualMediaReadout, path: std.types.NonEmptyStr) -> std.types.HttpStatus? {
+  match std.list.first_where(readout.ladder, r => r.path == path) {
+    std.optional.Present { value: row } => std.optional.optional_present(value: row.status)
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn ladder_answered(readout: B0VirtualMediaReadout, path: NonEmptyStr) -> Bool {
+fn ladder_answered(readout: B0VirtualMediaReadout, path: std.types.NonEmptyStr) -> Bool {
   match ladder_status(readout: readout, path: path) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn ladder_answered_with(readout: B0VirtualMediaReadout, path: NonEmptyStr, status: HttpStatus) -> Bool {
+fn ladder_answered_with(readout: B0VirtualMediaReadout, path: std.types.NonEmptyStr, status: std.types.HttpStatus) -> Bool {
   match ladder_status(readout: readout, path: path) {
-    Present { value: seen } => seen == status
-    Absent => false
+    std.optional.Present { value: seen } => seen == status
+    std.optional.Absent => false
   }
 }
 
-fn ladder_answered_not(readout: B0VirtualMediaReadout, path: NonEmptyStr, status: HttpStatus) -> Bool {
+fn ladder_answered_not(readout: B0VirtualMediaReadout, path: std.types.NonEmptyStr, status: std.types.HttpStatus) -> Bool {
   match ladder_status(readout: readout, path: path) {
-    Present { value: seen } => seen != status
-    Absent => false
+    std.optional.Present { value: seen } => seen != status
+    std.optional.Absent => false
   }
 }
 
@@ -174,11 +147,11 @@ fn ladder_is_get_only(readout: B0VirtualMediaReadout) -> Bool {
 fn b0_media_route_admission(readout: B0VirtualMediaReadout) -> BmcMediaRouteAdmission {
   match readout.transfer_protocol_readout {
     ReadoutRead { protocols: protocols } =>
-      if length(xs: protocols) == 0 {
+      if std.algebra.length(xs: protocols) == 0 {
         RouteUnsettledUnread {
           cause: "VirtualMedia answered and admitted no protocol at all: nothing was admitted, which is not an admission of NFS and so selects neither route",
         }
-      } else if protocol_in(xs: protocols, x: TransferHttps) {
+      } else if protocol_in(xs: protocols, x: extdeps.bmc.redfish_virtual_media.TransferHttps) {
         DirectRedfishHttps
       } else {
         NfsRelayThroughHolder
@@ -198,7 +171,7 @@ fn b0_media_route_admission(readout: B0VirtualMediaReadout) -> BmcMediaRouteAdmi
 data mtcollins1_b0_media_route: BmcMediaRouteAdmission =
   b0_media_route_admission(readout: mtcollins1_b0_virtual_media_readout)
 
-data b0_credential_unreachable_cause: NonEmptyStr =
+data b0_credential_unreachable_cause: std.types.NonEmptyStr =
   "read-only credential unreachable from the observation lane: its Secret Manager container is dispatched only from the fleet-converge runner identity, and this container has no ADC, no workload-identity federation and no grant"
 
 fn b0_credential_gap(readout: B0VirtualMediaReadout) -> B0CredentialGap {
@@ -212,19 +185,19 @@ fn b0_serves_no_redfish_premise_still_holds(readout: B0VirtualMediaReadout) -> B
   !readout.redfish_service_root_served
 }
 
-fn b0_challenge_of(readout: B0VirtualMediaReadout) -> NonEmptyStr? {
+fn b0_challenge_of(readout: B0VirtualMediaReadout) -> std.types.NonEmptyStr? {
   match readout.transfer_protocol_readout {
-    ReadoutRefusedUnauthenticated { challenge: challenge } => optional_present(value: challenge)
-    ReadoutRead { protocols: _ } => optional_absent()
-    ReadoutNeverAttempted => optional_absent()
+    ReadoutRefusedUnauthenticated { challenge: challenge } => std.optional.optional_present(value: challenge)
+    ReadoutRead { protocols: _ } => std.optional.optional_absent()
+    ReadoutNeverAttempted => std.optional.optional_absent()
   }
 }
 
-fn b0_route_cause(route: BmcMediaRouteAdmission) -> NonEmptyStr? {
+fn b0_route_cause(route: BmcMediaRouteAdmission) -> std.types.NonEmptyStr? {
   match route {
-    RouteUnsettledUnread { cause: cause } => optional_present(value: cause)
-    DirectRedfishHttps => optional_absent()
-    NfsRelayThroughHolder => optional_absent()
+    RouteUnsettledUnread { cause: cause } => std.optional.optional_present(value: cause)
+    DirectRedfishHttps => std.optional.optional_absent()
+    NfsRelayThroughHolder => std.optional.optional_absent()
   }
 }
 

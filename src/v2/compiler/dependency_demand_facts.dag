@@ -1,143 +1,130 @@
 module v2.compiler.dependency_demand_facts
 
-import std.algebra { FreeMonoid, fold_list }
-import v2.compiler.dependency_demand { OperationFact, RequirementClass, RequiresNone, RequiresUndeclared }
-import std.types { List }
-import std.algebra { list_at_optional }
-import v2.std.diagnostic { Accepted, DeclarationLocus, InvariantPortLocus, NodeLocus, NonEmptyDiagnostics, Rejected, SourcePortLocus, Textual, diagnostics_fatal }
-import v2.std.grammar { node_atom_identity_optional }
-import std.types { Bool }
-import v2.std.node { positional_child_target_nodes, Arrow, Atom, Bind, Branch, ComputationNode, Conj, Disj, Instantiation, Loop, Match, Node, NodeKind, Symbol, Transform, TypeNode, Value, symbol_lexeme }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.qualified_name { QualifiedName, declaration_reference_path_optional, qualified_name_from_node, qualified_name_spine_shape_present, qualified_name_to_dotted_string }
-import std.decl_ref { DeclarationRef, decl_ref }
-import v2.std.operation_declaration { operation_declaration_projected_host_seam_at, operation_declaration_for, declaration_ref_of_qualified_name }
-import v2.std.text { String }
 
-fn demand_facts_declaration_is_host_seam(path: QualifiedName) -> Bool {
-  match declaration_ref_of_qualified_name(path: path) {
-    Absent => false
-    Present { value: declaration } =>
-      match operation_declaration_projected_host_seam_at(declaration: declaration) {
-        Present { value: _ } => true
-        Absent => false
+fn demand_facts_declaration_is_host_seam(path: v2.std.qualified_name.QualifiedName) -> Bool {
+  match v2.std.operation_declaration.declaration_ref_of_qualified_name(path: path) {
+    std.optional.Absent => false
+    std.optional.Present { value: declaration } =>
+      match v2.std.operation_declaration.operation_declaration_projected_host_seam_at(declaration: declaration) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
   }
 }
 
-fn demand_facts_seam_operation_fact(path: QualifiedName) -> OperationFact {
-  OperationFact {
+fn demand_facts_seam_operation_fact(path: v2.std.qualified_name.QualifiedName) -> v2.compiler.dependency_demand.OperationFact {
+  v2.compiler.dependency_demand.OperationFact {
     path: path,
-    requirement: match declaration_ref_of_qualified_name(path: path) {
-      Present { value: declaration } => demand_facts_seam_requirement(declaration: declaration)
-      Absent => RequiresUndeclared
+    requirement: match v2.std.operation_declaration.declaration_ref_of_qualified_name(path: path) {
+      std.optional.Present { value: declaration } => demand_facts_seam_requirement(declaration: declaration)
+      std.optional.Absent => v2.compiler.dependency_demand.RequiresUndeclared
     }
   }
 }
 
-fn demand_facts_seam_requirement(declaration: DeclarationRef) -> RequirementClass {
-  match operation_declaration_for(declaration: declaration) {
-    Present { value: row } => row.requirement
-    Absent => RequiresUndeclared
+fn demand_facts_seam_requirement(declaration: std.decl_ref.DeclarationRef) -> v2.compiler.dependency_demand.RequirementClass {
+  match v2.std.operation_declaration.operation_declaration_for(declaration: declaration) {
+    std.optional.Present { value: row } => row.requirement
+    std.optional.Absent => v2.compiler.dependency_demand.RequiresUndeclared
   }
 }
 
 type DemandFactsUnboundLocus
-  = UnboundNamed { name: Symbol }
-  | UnboundShaped { kind: NodeKind, reference: Optional<QualifiedName> }
+  = UnboundNamed { name: v2.std.node.Symbol }
+  | UnboundShaped { kind: v2.std.node.NodeKind, reference: std.optional.Optional<v2.std.qualified_name.QualifiedName> }
 
-fn demand_facts_shaped_reference_optional(node: Node) -> Optional<QualifiedName> {
+fn demand_facts_shaped_reference_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
   match demand_facts_reference_path_optional(node: node) {
-    Present { value: p } => optional_present(value: p)
-    Absent =>
-      match list_at_optional(xs: positional_child_target_nodes(node: node), index: 0) {
-        Absent => optional_absent()
-        Present { value: head } => demand_facts_reference_path_optional(node: head)
+    std.optional.Present { value: p } => std.optional.optional_present(value: p)
+    std.optional.Absent =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: node), index: 0) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: head } => demand_facts_reference_path_optional(node: head)
       }
   }
 }
 
-fn demand_facts_reference_path_optional(node: Node) -> Optional<QualifiedName> {
-  match declaration_reference_path_optional(node: node) {
-    Present { value: p } => optional_present(value: p)
-    Absent =>
-      if qualified_name_spine_shape_present(root: node) {
-        match qualified_name_from_node(root: node) {
-          Accepted { value: qn, diagnostics: _ } => optional_present(value: qn)
-          Rejected { diagnostics: _ } => optional_absent()
+fn demand_facts_reference_path_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: node) {
+    std.optional.Present { value: p } => std.optional.optional_present(value: p)
+    std.optional.Absent =>
+      if v2.std.qualified_name.qualified_name_spine_shape_present(root: node) {
+        match v2.std.qualified_name.qualified_name_from_node(root: node) {
+          v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } => std.optional.optional_present(value: qn)
+          v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
         }
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
   }
 }
 
-fn demand_facts_unbound_locus_from_diagnostics(d: NonEmptyDiagnostics) -> Optional<DemandFactsUnboundLocus> {
-  let fatal = diagnostics_fatal(d: d)
+fn demand_facts_unbound_locus_from_diagnostics(d: v2.std.diagnostic.NonEmptyDiagnostics) -> std.optional.Optional<DemandFactsUnboundLocus> {
+  let fatal = v2.std.diagnostic.diagnostics_fatal(d: d)
   if fatal.reason == ^resolve_reason_unbound_symbol {
     match fatal.at {
-      NodeLocus { anchor: a } =>
-        match node_atom_identity_optional(node: a.at.node) {
-          Present { value: n } => optional_present(value: UnboundNamed { name: n })
-          Absent =>
-            optional_present(value: UnboundShaped {
+      v2.std.diagnostic.NodeLocus { anchor: a } =>
+        match v2.std.grammar.node_atom_identity_optional(node: a.at.node) {
+          std.optional.Present { value: n } => std.optional.optional_present(value: UnboundNamed { name: n })
+          std.optional.Absent =>
+            std.optional.optional_present(value: UnboundShaped {
               kind: a.at.node.kind,
               reference: demand_facts_shaped_reference_optional(node: a.at.node)
             })
         }
-      Textual { file: _, extent: _ } => optional_absent()
-      SourcePortLocus { anchor: _, file: _, extent: _ } => optional_absent()
-      InvariantPortLocus { anchor: _, invariant: _ } => optional_absent()
-      DeclarationLocus { declaration: _ } => optional_absent()
+      v2.std.diagnostic.Textual { file: _, extent: _ } => std.optional.optional_absent()
+      v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => std.optional.optional_absent()
+      v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => std.optional.optional_absent()
+      v2.std.diagnostic.DeclarationLocus { declaration: _ } => std.optional.optional_absent()
     }
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
 
-fn demand_facts_text(parts: List<String>) -> String {
-  fold_list(xs: parts, empty: "", cons: fn(acc, p) { concat(acc, p) })
+fn demand_facts_text(parts: std.types.List<String>) -> String {
+  std.algebra.fold_list(xs: parts, empty: "", cons: fn(acc, p) { concat(acc, p) })
 }
 
 
-fn demand_facts_node_kind_word(k: NodeKind) -> String {
+fn demand_facts_node_kind_word(k: v2.std.node.NodeKind) -> String {
   match k {
-    TypeNode { connective: Atom { identity: _ } } => "atom"
-    TypeNode { connective: Conj } => "conj"
-    TypeNode { connective: Disj } => "disj"
-    TypeNode { connective: Arrow } => "arrow"
-    TypeNode { connective: Instantiation } => "instantiation"
-    ComputationNode { behavior: Value } => "value"
-    ComputationNode { behavior: Transform } => "transform"
-    ComputationNode { behavior: Branch } => "branch"
-    ComputationNode { behavior: Loop } => "loop"
-    ComputationNode { behavior: Bind } => "bind"
-    ComputationNode { behavior: Match } => "match"
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => "atom"
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => "conj"
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => "disj"
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => "arrow"
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => "instantiation"
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => "value"
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => "transform"
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } => "branch"
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => "loop"
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => "bind"
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => "match"
   }
 }
 
 fn demand_facts_unbound_site_word(loc: DemandFactsUnboundLocus) -> String {
   match loc {
-    UnboundNamed { name: n } => symbol_lexeme(sym: n)
+    UnboundNamed { name: n } => v2.std.node.symbol_lexeme(sym: n)
     UnboundShaped { kind: k, reference: p } =>
       match p {
-        Absent => demand_facts_node_kind_word(k: k)
-        Present { value: qn } => qualified_name_to_dotted_string(qn: qn)
+        std.optional.Absent => demand_facts_node_kind_word(k: k)
+        std.optional.Present { value: qn } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
       }
   }
 }
 
-fn demand_facts_unbound_site_text(u: Optional<DemandFactsUnboundLocus>) -> String {
+fn demand_facts_unbound_site_text(u: std.optional.Optional<DemandFactsUnboundLocus>) -> String {
   match u {
-    Absent => "unbound_locus="
-    Present { value: loc } =>
+    std.optional.Absent => "unbound_locus="
+    std.optional.Present { value: loc } =>
       match loc {
-        UnboundNamed { name: n } => demand_facts_text(parts: ["unbound_name=", symbol_lexeme(sym: n)])
+        UnboundNamed { name: n } => demand_facts_text(parts: ["unbound_name=", v2.std.node.symbol_lexeme(sym: n)])
         UnboundShaped { kind: k, reference: p } =>
           match p {
-            Absent => demand_facts_text(parts: ["unbound_kind=", demand_facts_node_kind_word(k: k)])
-            Present { value: qn } => demand_facts_text(parts: ["unbound_ref=", qualified_name_to_dotted_string(qn: qn)])
+            std.optional.Absent => demand_facts_text(parts: ["unbound_kind=", demand_facts_node_kind_word(k: k)])
+            std.optional.Present { value: qn } => demand_facts_text(parts: ["unbound_ref=", v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)])
           }
       }
   }

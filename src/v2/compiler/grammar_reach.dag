@@ -1,11 +1,5 @@
 module v2.compiler.grammar_reach
 
-import std.algebra { Cons, map_lookup }
-import std.optional { Absent, Present }
-import std.types { List, Map }
-import v2.compiler.parse { grammar_choice_plan_peek_depth, symbol_list_contains }
-import v2.std.grammar { AfterLineBreak, Choice, Expect, GrammarExpr, GrammarProduction, InfixTable, LiteralTerminal, Nonterminal, NotPredicate, RefuseOnMatch, Repeat, Sequence, Terminal }
-import v2.std.node { Symbol }
 
 type Reach
   = Reaches { tokens: Int }
@@ -17,7 +11,7 @@ type ExaminedReach {
   rejected: Reach
 }
 
-fn grammar_production_tail(productions: Map<Symbol, GrammarProduction>, production: Symbol) -> Reach {
+fn grammar_production_tail(productions: std.types.Map<v2.std.node.Symbol, v2.std.grammar.GrammarProduction>, production: v2.std.node.Symbol) -> Reach {
   reach_nonterminal(name: production, productions: productions, visiting: []).tail
 }
 
@@ -56,43 +50,43 @@ fn examined_reach_unbounded() -> ExaminedReach {
   ExaminedReach { consumed: ReachUnbounded, tail: ReachUnbounded, rejected: ReachUnbounded }
 }
 
-fn grammar_expr_reach(expr: GrammarExpr, productions: Map<Symbol, GrammarProduction>, visiting: List<Symbol>) -> ExaminedReach {
+fn grammar_expr_reach(expr: v2.std.grammar.GrammarExpr, productions: std.types.Map<v2.std.node.Symbol, v2.std.grammar.GrammarProduction>, visiting: std.types.List<v2.std.node.Symbol>) -> ExaminedReach {
   match expr {
-    Terminal { token_class: _, stamp: _ } => reach_of_terminal()
-    LiteralTerminal { token_class: _, lexeme: _ } => reach_of_terminal()
-    Nonterminal { production: name } => reach_nonterminal(name: name, productions: productions, visiting: visiting)
-    Sequence { left: left, right: right } =>
+    v2.std.grammar.Terminal { token_class: _, stamp: _ } => reach_of_terminal()
+    v2.std.grammar.LiteralTerminal { token_class: _, lexeme: _ } => reach_of_terminal()
+    v2.std.grammar.Nonterminal { production: name } => reach_nonterminal(name: name, productions: productions, visiting: visiting)
+    v2.std.grammar.Sequence { left: left, right: right } =>
       reach_of_sequence(
         left: grammar_expr_reach(expr: left, productions: productions, visiting: visiting),
         right: grammar_expr_reach(expr: right, productions: productions, visiting: visiting)
       )
-    Choice { left: left, right: right } =>
+    v2.std.grammar.Choice { left: left, right: right } =>
       reach_of_choice(
         left: grammar_expr_reach(expr: left, productions: productions, visiting: visiting),
         right: grammar_expr_reach(expr: right, productions: productions, visiting: visiting)
       )
     v2.std.grammar.Optional { element: element } =>
       reach_of_optional(element: grammar_expr_reach(expr: element, productions: productions, visiting: visiting))
-    Repeat { element: element } =>
+    v2.std.grammar.Repeat { element: element } =>
       reach_of_repeat(element: grammar_expr_reach(expr: element, productions: productions, visiting: visiting))
-    Expect { element: element, reason: _ } => grammar_expr_reach(expr: element, productions: productions, visiting: visiting)
-    RefuseOnMatch { element: element, reason: _ } =>
+    v2.std.grammar.Expect { element: element, reason: _ } => grammar_expr_reach(expr: element, productions: productions, visiting: visiting)
+    v2.std.grammar.RefuseOnMatch { element: element, reason: _ } =>
       reach_of_refuse_on_match(element: grammar_expr_reach(expr: element, productions: productions, visiting: visiting))
-    AfterLineBreak { element: _ } => examined_reach_unbounded()
-    NotPredicate { element: element } =>
+    v2.std.grammar.AfterLineBreak { element: _ } => examined_reach_unbounded()
+    v2.std.grammar.NotPredicate { element: element } =>
       reach_of_not_predicate(element: grammar_expr_reach(expr: element, productions: productions, visiting: visiting))
-    InfixTable { operand: _, continuation_guard: _, operators: _ } => examined_reach_unbounded()
+    v2.std.grammar.InfixTable { operand: _, continuation_guard: _, operators: _ } => examined_reach_unbounded()
   }
 }
 
-fn reach_nonterminal(name: Symbol, productions: Map<Symbol, GrammarProduction>, visiting: List<Symbol>) -> ExaminedReach {
-  if symbol_list_contains(xs: visiting, item: name) {
+fn reach_nonterminal(name: v2.std.node.Symbol, productions: std.types.Map<v2.std.node.Symbol, v2.std.grammar.GrammarProduction>, visiting: std.types.List<v2.std.node.Symbol>) -> ExaminedReach {
+  if v2.compiler.parse.symbol_list_contains(xs: visiting, item: name) {
     examined_reach_unbounded()
   } else {
-    match map_lookup(m: productions, key: name) {
-      Present { value: production } =>
-        grammar_expr_reach(expr: production.expression, productions: productions, visiting: Cons { head: name, tail: visiting })
-      Absent => ExaminedReach { consumed: reach_none(), tail: reach_none(), rejected: reach_none() }
+    match std.algebra.map_lookup(m: productions, key: name) {
+      std.optional.Present { value: production } =>
+        grammar_expr_reach(expr: production.expression, productions: productions, visiting: std.algebra.Cons { head: name, tail: visiting })
+      std.optional.Absent => ExaminedReach { consumed: reach_none(), tail: reach_none(), rejected: reach_none() }
     }
   }
 }
@@ -116,7 +110,7 @@ fn reach_of_sequence(left: ExaminedReach, right: ExaminedReach) -> ExaminedReach
 }
 
 fn reach_of_choice(left: ExaminedReach, right: ExaminedReach) -> ExaminedReach {
-  let peek = Reaches { tokens: grammar_choice_plan_peek_depth() }
+  let peek = Reaches { tokens: v2.compiler.parse.grammar_choice_plan_peek_depth() }
   ExaminedReach {
     consumed: reach_max(left: left.consumed, right: right.consumed),
     tail: reach_max(left: reach_max(left: left.tail, right: right.tail), right: reach_max(left: left.rejected, right: peek)),
