@@ -1987,12 +1987,12 @@ fn local_store_probe(root: MaterializationStoreRoot, budgets: List<LocalStoreFam
             StoreMarkerDecoded { catalog: decoded } =>
               if store_marker_catalog_field(budgets: decoded) != store_marker_catalog_field(budgets: budgets) {
                 match local_store_catalog_extension(existing: decoded, offered: budgets) {
-                  CatalogExtensionAdmitted { added: _ } => local_store_probe_bound(root: root, binding_budgets: decoded, req: req)
+                  CatalogExtensionAdmitted { added: _ } => local_store_probe_bound(root: root, marker_content: c, binding_budgets: decoded, req: req)
                   CatalogExtensionRefused { difference: d } =>
                     LocalStoreProbeUnavailable { root_path: root_path, cause: LocalStoreCatalogExtensionRefused { marker_path: marker_path, difference: d } }
                 }
               } else {
-                local_store_probe_bound(root: root, binding_budgets: decoded, req: req)
+                local_store_probe_bound(root: root, marker_content: c, binding_budgets: decoded, req: req)
               }
           }
       }
@@ -2000,20 +2000,14 @@ fn local_store_probe(root: MaterializationStoreRoot, budgets: List<LocalStoreFam
   }
 }
 
-fn local_store_probe_bound(root: MaterializationStoreRoot, binding_budgets: List<LocalStoreFamilyBudget>, req: ArtifactRequest) -> LocalStoreProbe {
+fn local_store_probe_bound(root: MaterializationStoreRoot, marker_content: String, binding_budgets: List<LocalStoreFamilyBudget>, req: ArtifactRequest) -> LocalStoreProbe {
   match addressed_request(req: req) {
     RequestAddressRefused { components: f, scope: sc } =>
       LocalStoreProbed { binding: LocalStoreBinding { root: root, store: local_store_descriptor_of_marker(marker_content: ""), budgets: binding_budgets }, lookup: StoreLookupRefused { key: request_key(req: req), refusal: StoreLookupAddressRefused { components: f, scope: sc } }, parts: [] }
     RequestAddressed { addressed: a } => {
-      let marker = local_store_read(root: root, name: materialization_store_marker_name)
-      match marker {
-        FilesystemExactPathRead { path: _, content: c } => {
-          let binding = LocalStoreBinding { root: root, store: local_store_descriptor_of_marker(marker_content: c), budgets: binding_budgets }
-          let pl = local_store_lookup_parts_bound(binding: binding, addressed: a)
-          LocalStoreProbed { binding: binding, lookup: pl.lookup, parts: pl.parts }
-        }
-        _ => LocalStoreUnprovisioned { marker_path: store_path(root_path: materialization_store_root_path(root: root), name: materialization_store_marker_name) }
-      }
+      let binding = LocalStoreBinding { root: root, store: local_store_descriptor_of_marker(marker_content: marker_content), budgets: binding_budgets }
+      let pl = local_store_lookup_parts_bound(binding: binding, addressed: a)
+      LocalStoreProbed { binding: binding, lookup: pl.lookup, parts: pl.parts }
     }
   }
 }

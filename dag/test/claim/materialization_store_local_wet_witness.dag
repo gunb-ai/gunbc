@@ -53,6 +53,7 @@ import extdeps.realization.materialization_store_local {
   local_store_index_window, local_store_digits_int,
   LocalStoreRecordDeleteAttempt, LocalStoreRecordGone, LocalStoreRecordFileRefused, LocalStoreRecordPartsRefused, LocalStoreRecordPartsUnlisted, LocalStoreStagedPart, LocalStorePartsLookup, local_store_lookup_parts, local_store_part_name,
   LocalStoreCatalogExtensionRefused,
+  local_store_probe, LocalStoreProbed, LocalStoreUnprovisioned, LocalStoreProbeUnavailable,
 }
 import gunbc.process_hold_identity { self_process_identity, SelfIdentified, SelfUnidentified, process_hold_text }
 import gunbc.build_cache.build_cache_instance { ProcessIdentity }
@@ -972,6 +973,28 @@ test fn a_byte_part_commits_and_is_served_verified_by_real_execution() -> Bool {
         && store_lookup_is_hit(l: served.lookup)
         && count(served.parts) == 1
         && served.parts |> all(r => Filesystem.Read(path: fabric_blob_reading_path(reading: r) as String).content == "exe-bytes-p")
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root_path)
+  verdict && removed.success
+}
+
+test fn a_probe_after_commit_answers_verified_from_its_single_marker_observation_by_real_execution() -> Bool {
+  let root_path = fresh_root_path()
+  let root = WitnessScratchRoot { root: root_path }
+  let verdict = match opened(root: root) {
+    Absent => false
+    Present { value: store } => {
+      let c = local_store_commit(capability: store, req: bundle_req(module: "probe1"), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-probe1", bytes: "exe-bytes-probe1"))
+      match local_store_probe(root: root, budgets: witness_family_budgets, req: bundle_req(module: "probe1")) {
+        LocalStoreProbed { binding: _, lookup, parts } =>
+          commit_tag(c: c.commit) == "committed"
+            && store_lookup_is_hit(l: lookup)
+            && count(parts) == 1
+            && parts |> all(r => Filesystem.Read(path: fabric_blob_reading_path(reading: r) as String).content == "exe-bytes-probe1")
+        LocalStoreUnprovisioned { marker_path: _ } => false
+        LocalStoreProbeUnavailable { root_path: _, cause: _ } => false
+      }
     }
   }
   let removed = shell.Remove.RecursiveForce(path: root_path)
