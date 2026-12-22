@@ -20,13 +20,16 @@ type MeasuredMountKind = | KeyholePadRoundEnd
 type MountLocatorStanding = | ConeLocatorProposedByOperator
 type BoardCaptureStanding = | CaptureAgainstLiftUnestablished
 type LockScrewPlacement = PlacedFromTwoEdgeOffsets | PlacedFromEdgeOffsetAndCornerDiagonal
-type LockScrewPosition = | LockScrewPositionFromSurveyedEdges {placement:LockScrewPlacement,assignment:SpanAssignmentStanding,from_left_low_nm:Int,from_left_high_nm:Int,from_front_low_nm:Int,from_front_high_nm:Int}
+type LockReadingContact = ReadToCentreStatedByOperator | ReadToCentreAssumed
+type LockScrewPosition = LockScrewPositionFromSurveyedEdges {placement:LockScrewPlacement,assignment:SpanAssignmentStanding,contact:LockReadingContact,from_left_low_nm:Int,from_left_high_nm:Int,from_front_low_nm:Int,from_front_high_nm:Int}
+ | LockScrewTriangleInfeasible {diagonal_high_nm:Int,perpendicular_low_nm:Int}
 type UndersideReliefCoverage = | BackplatesTallestPerOperator
 type MeasuredLockScrew {silkscreen:std.types.NonEmptyStr,thread_diameter_low_nm:Int,thread_diameter_high_nm:Int,position:LockScrewPosition}
 type MeasuredMountFastening = | KeyholeLocatorsWithLockScrews {
  locator:MountLocatorStanding,capture:BoardCaptureStanding,cone_base_diameter:std.measure.Micrometer,cone_slant_height:std.measure.Micrometer,
  underside_protrusion_low_nm:Int,underside_protrusion_high_nm:Int,underside_coverage:UndersideReliefCoverage,
- locks:std.types.List<MeasuredLockScrew>
+ locks:std.types.List<MeasuredLockScrew>,
+ evidence:std.types.List<std.claim_evidence.RecordedFactId>
 }
 type MeasuredMountCoverage = | KeyholePadsOnly
 type MeasuredMountPoint {
@@ -152,7 +155,7 @@ fn standard_location_label(id:extdeps.standards.motherboard_mounting_location.Mo
 }
 fn measured_fastening_json(f:MeasuredMountFastening) -> extdeps.languages.json.emit.JsonValue {
  match f {
- KeyholeLocatorsWithLockScrews {locator:l,capture:cap,cone_base_diameter:b,cone_slant_height:h,underside_protrusion_low_nm:ul,underside_protrusion_high_nm:uh,underside_coverage:c,locks:ks}=>extdeps.languages.json.emit.json_object(members:[
+ KeyholeLocatorsWithLockScrews {locator:l,capture:cap,cone_base_diameter:b,cone_slant_height:h,underside_protrusion_low_nm:ul,underside_protrusion_high_nm:uh,underside_coverage:c,locks:ks,evidence:ev}=>extdeps.languages.json.emit.json_object(members:[
  extdeps.languages.json.emit.json_kv(key:"form",value:extdeps.languages.json.emit.json_string(s:"slide-and-lock: each keyhole drops over a locator and slides to its narrow end, then lock screws stop it sliding back")),
  extdeps.languages.json.emit.json_kv(key:"locator",value:extdeps.languages.json.emit.json_object(members:[
   extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:match l {ConeLocatorProposedByOperator=>"proposed by the operator: a cone centred on each keyhole's round end, its tip entering the slot and its body seating in the round end"})),
@@ -161,11 +164,13 @@ fn measured_fastening_json(f:MeasuredMountFastening) -> extdeps.languages.json.e
  extdeps.languages.json.emit.json_kv(key:"capture",value:extdeps.languages.json.emit.json_string(s:match cap {CaptureAgainstLiftUnestablished=>"unestablished: a cone locates the board but has no head to hold it against lifting, and the lock screws' carrying capacity is not shown; the chassis's original headed studs are the reference until measured"})),
  extdeps.languages.json.emit.json_kv(key:"underside_protrusion_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:ul),extdeps.languages.json.emit.json_int(n:uh)])),
  extdeps.languages.json.emit.json_kv(key:"underside_coverage",value:extdeps.languages.json.emit.json_string(s:match c {BackplatesTallestPerOperator=>"the socket backplates are the tallest underside feature, as the observer stated; only the backplates were measured"})),
+ extdeps.languages.json.emit.json_kv(key:"evidence",value:extdeps.languages.json.emit.json_array(elements:map(ev,e=>extdeps.languages.json.emit.json_string(s:e as String)))),
  extdeps.languages.json.emit.json_kv(key:"locks",value:extdeps.languages.json.emit.json_array(elements:map(ks,k=>extdeps.languages.json.emit.json_object(members:[
   extdeps.languages.json.emit.json_kv(key:"silkscreen",value:extdeps.languages.json.emit.json_string(s:k.silkscreen)),
   extdeps.languages.json.emit.json_kv(key:"thread_outside_diameter_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:k.thread_diameter_low_nm),extdeps.languages.json.emit.json_int(n:k.thread_diameter_high_nm)])),
-  extdeps.languages.json.emit.json_kv(key:"position",value:match k.position {LockScrewPositionFromSurveyedEdges {placement:pl,assignment:a,from_left_low_nm:xl,from_left_high_nm:xh,from_front_low_nm:yl,from_front_high_nm:yh}=>extdeps.languages.json.emit.json_object(members:[
+  extdeps.languages.json.emit.json_kv(key:"position",value:match k.position {LockScrewTriangleInfeasible {diagonal_high_nm:dh,perpendicular_low_nm:pl}=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"refused",value:extdeps.languages.json.emit.json_string(s:"the diagonal reading is shorter than the perpendicular reading even at their widest, so no right triangle places this screw")),extdeps.languages.json.emit.json_kv(key:"diagonal_high_nm",value:extdeps.languages.json.emit.json_int(n:dh)),extdeps.languages.json.emit.json_kv(key:"perpendicular_low_nm",value:extdeps.languages.json.emit.json_int(n:pl))]) LockScrewPositionFromSurveyedEdges {placement:pl,assignment:a,contact:ct,from_left_low_nm:xl,from_left_high_nm:xh,from_front_low_nm:yl,from_front_high_nm:yh}=>extdeps.languages.json.emit.json_object(members:[
    extdeps.languages.json.emit.json_kv(key:"placement",value:extdeps.languages.json.emit.json_string(s:match pl {PlacedFromTwoEdgeOffsets=>"a centre offset read from each of two surveyed edges" PlacedFromEdgeOffsetAndCornerDiagonal=>"a centre offset read from one surveyed edge and a centre-to-corner diagonal, the other leg derived from the two"})),
+   extdeps.languages.json.emit.json_kv(key:"contact",value:extdeps.languages.json.emit.json_string(s:match ct {ReadToCentreStatedByOperator=>"read to the screw's centre, as the observer stated" ReadToCentreAssumed=>"assumed read to the screw's centre; the observer did not state the contact point"})),
    extdeps.languages.json.emit.json_kv(key:"edge_assignment",value:extdeps.languages.json.emit.json_string(s:match a {SpanStatedByOperator=>"stated by the observer" SpanPairOrderInferredFromPhotograph=>"which edge each reading runs from was inferred from a photograph"})),
    extdeps.languages.json.emit.json_kv(key:"from_left_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:xl),extdeps.languages.json.emit.json_int(n:xh)])),
    extdeps.languages.json.emit.json_kv(key:"from_front_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:yl),extdeps.languages.json.emit.json_int(n:yh)]))])})]))))])

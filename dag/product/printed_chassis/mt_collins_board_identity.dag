@@ -27,10 +27,27 @@ type CollinsAssemblyRevision
   | CollinsRevisionUnmapped { revision: std.types.NonEmptyStr }
   | CollinsRevisionContradictsFru { revision: std.types.NonEmptyStr }
 
+fn text_or(t: String?, default: String) -> String {
+  match t {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => default
+  }
+}
+
+fn fru_field_values(fru: String, key: String) -> std.types.List<String> {
+  let fields = map(split(s: fru, delimiter: "\n"), line => split(s: line, delimiter: ": "))
+  map(filter(fields, f => length(f) == 2 && std.algebra.trim(s: text_or(t: first(f), default: "")) == key), f => std.algebra.trim(s: text_or(t: last(f), default: "")))
+}
+
+fn pcba_revisions(fru: String) -> std.types.List<String> {
+  let marked = map(fru_field_values(fru: fru, key: "Board Extra"), v => split(s: v, delimiter: "PCBAVer:"))
+  map(filter(marked, m => length(m) == 2 && text_or(t: first(m), default: "x") == ""), m => text_or(t: last(m), default: ""))
+}
+
 fn fru_agrees(reading: CollinsBoardLabelReading, fru: String) -> Bool {
-  std.algebra.string_contains(s: fru, pattern: concat("Board Serial          : ", reading.serial as String))
-    && std.algebra.string_contains(s: fru, pattern: concat("Board Part Number     : ", reading.assembly_part as String))
-    && std.algebra.string_contains(s: fru, pattern: concat("PCBAVer:", reading.motherboard_revision as String))
+  fru_field_values(fru: fru, key: "Board Serial") == [reading.serial as String]
+    && fru_field_values(fru: fru, key: "Board Part Number") == [reading.assembly_part as String]
+    && pcba_revisions(fru: fru) == [reading.motherboard_revision as String]
 }
 
 fn assembly_revision_of(reading: CollinsBoardLabelReading, fru: String) -> CollinsAssemblyRevision {
