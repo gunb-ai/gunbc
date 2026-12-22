@@ -2192,8 +2192,8 @@ mod tests {
         let filtered = |cf: ClassFilter, sf: SubjectFilter, sev: Severity| -> i64 {
             census_count_sum(
                 &CensusSelector::Filtered {
-                    class_filter: cf,
-                    subject_filter: sf,
+                    class_filter: Rc::new(cf),
+                    subject_filter: Rc::new(sf),
                     severity: sev,
                 },
                 &rows,
@@ -2387,7 +2387,7 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::Classes {
-                    classes: vec![],
+                    classes: rc_vec(vec![]),
                     severity: Severity::SeverityBlocking
                 },
                 &rows
@@ -2397,7 +2397,7 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::Classes {
-                    classes: vec!["TypeMismatch".to_string()],
+                    classes: rc_vec(vec!["TypeMismatch".to_string()]),
                     severity: Severity::SeverityBlocking
                 },
                 &rows
@@ -2411,7 +2411,7 @@ mod tests {
             census_count_sum(&CensusSelector::AllBlocking, &rows),
             census_count_sum(
                 &CensusSelector::Classes {
-                    classes: vec!["TypeMismatch".to_string()],
+                    classes: rc_vec(vec!["TypeMismatch".to_string()]),
                     severity: Severity::SeverityBlocking
                 },
                 &rows
@@ -2422,7 +2422,7 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::Classes {
-                    classes: vec![],
+                    classes: rc_vec(vec![]),
                     severity: Severity::SeverityEither
                 },
                 &rows
@@ -2432,7 +2432,7 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::Classes {
-                    classes: vec![],
+                    classes: rc_vec(vec![]),
                     severity: Severity::SeverityAdvisory
                 },
                 &rows
@@ -2513,7 +2513,7 @@ mod tests {
         };
         let delta = |selector: CensusSelector, cmp: CensusDeltaCmp, k: i64| {
             CensusPairRelation::CountDelta {
-                selector,
+                selector: Rc::new(selector),
                 cmp,
                 k,
                 measure: CensusMeasure::MeasureOccurrences,
@@ -2577,7 +2577,7 @@ mod tests {
         // Under the SCV selector the delta is +1; under AllBlocking it is +3 -- so the selector, not total
         // blocking, is what is subtracted (TotalBlockingDelta would have inverted this claim).
         let scv = CensusSelector::Classes {
-            classes: vec!["SoleConstructorViolation".to_string()],
+            classes: rc_vec(vec!["SoleConstructorViolation".to_string()]),
             severity: Severity::SeverityBlocking,
         };
         let control = vec![row("SoleConstructorViolation", "f", true, 1)];
@@ -2634,11 +2634,11 @@ mod tests {
             row("Deprecation", "note", false, 3),
         ];
         let dep_blocking = CensusSelector::Classes {
-            classes: vec!["Deprecation".to_string()],
+            classes: rc_vec(vec!["Deprecation".to_string()]),
             severity: Severity::SeverityBlocking,
         };
         let dep_either = CensusSelector::Classes {
-            classes: vec!["Deprecation".to_string()],
+            classes: rc_vec(vec!["Deprecation".to_string()]),
             severity: Severity::SeverityEither,
         };
         assert!(!census_pair_relation_holds(
@@ -2715,7 +2715,9 @@ mod tests {
                 FIXTURE_SOURCE_PATH,
                 FixtureAcquisition::MeasureArmedSingleSource,
                 CompileExpectation::CensusExpected {
-                    predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+                    predicate: Rc::new(CensusPredicate::ExactBlocking {
+                        rows: rc_rows(Vec::new()),
+                    }),
                 },
             )
         };
@@ -2887,7 +2889,9 @@ mod tests {
             "m/entry.dag",
             FixtureAcquisition::HermeticRenderedManifest,
             CompileExpectation::CensusExpected {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+                predicate: Rc::new(CensusPredicate::ExactBlocking {
+                    rows: rc_rows(Vec::new()),
+                }),
             },
         );
         let mut ops: Vec<FixtureOperand> = Vec::new();
@@ -2940,8 +2944,8 @@ mod tests {
             FixtureAcquisition::HermeticRenderedManifest,
             CompileExpectation::EmittedTextExpected {
                 emitted_file: "src/m_entry.rs".to_string(),
-                includes: Vec::new(),
-                excludes: Vec::new(),
+                includes: rc_vec(Vec::new()),
+                excludes: rc_vec(Vec::new()),
             },
         );
         assert!(
@@ -3015,7 +3019,7 @@ mod tests {
             FixtureAcquisition::HermeticRenderedManifest,
             CompileExpectation::CensusPairExpected {
                 source_b: "module other\n".to_string(),
-                relation: CensusPairRelation::BlockingHistogramsEqual,
+                relation: Rc::new(CensusPairRelation::BlockingHistogramsEqual),
             },
         );
         assert!(
@@ -3052,7 +3056,9 @@ mod tests {
             "m/entry.dag",
             FixtureAcquisition::HermeticRenderedManifest,
             CompileExpectation::CensusExpected {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+                predicate: Rc::new(CensusPredicate::ExactBlocking {
+                    rows: rc_rows(Vec::new()),
+                }),
             },
         );
         assert!(
@@ -3095,7 +3101,9 @@ mod tests {
             "m/dup.dag",
             FixtureAcquisition::HermeticRenderedManifest,
             CompileExpectation::CensusExpected {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+                predicate: Rc::new(CensusPredicate::ExactBlocking {
+                    rows: rc_rows(Vec::new()),
+                }),
             },
         );
         let mut ops: Vec<FixtureOperand> = Vec::new();
@@ -3131,7 +3139,9 @@ mod tests {
             "m/absent.dag",
             FixtureAcquisition::HermeticRenderedManifest,
             CompileExpectation::CensusExpected {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+                predicate: Rc::new(CensusPredicate::ExactBlocking {
+                    rows: rc_rows(Vec::new()),
+                }),
             },
         );
         let mut ops: Vec<FixtureOperand> = Vec::new();
@@ -3159,7 +3169,7 @@ mod tests {
         );
         let pin = CensusPredicate::ExactBlocking { rows: Vec::new() };
         let sum = CensusPredicate::Count {
-            selector: CensusSelector::AllBlocking,
+            selector: Rc::new(CensusSelector::AllBlocking),
             cmp: CensusCmp::CountAtLeast,
             k: 0,
             measure: CensusMeasure::MeasureOccurrences,
@@ -3168,19 +3178,19 @@ mod tests {
         // a histogram is the typed refusal, never a SelectorCountsEq read as `0 == 0` (Held) and never a
         // PrimaryBlockingClass read as "no blocking rows" (DidNotHold) -- both must REFUSE.
         let counts_eq = CensusPredicate::SelectorCountsEq {
-            selector_a: CensusSelector::AllBlocking,
+            selector_a: Rc::new(CensusSelector::AllBlocking),
             cmp: CensusCmp::CountEq,
-            selector_b: CensusSelector::Classes {
-                classes: vec!["MissingField".to_string()],
+            selector_b: Rc::new(CensusSelector::Classes {
+                classes: rc_vec(vec!["MissingField".to_string()]),
                 severity: Severity::SeverityBlocking,
-            },
+            }),
         };
         let primary = CensusPredicate::PrimaryBlockingClass {
             expected_class: "MissingField".to_string(),
         };
         // Predicates over the SAME shared observation all refuse -- including the 0==0 trap arm.
         for predicate in [&pin, &sum, &counts_eq, &primary] {
-            match run_census_check(&**predicate, &not_runnable) {
+            match run_census_check(predicate, &not_runnable) {
                 CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { .. }) => {}
                 other => {
                     panic!("a NotRunnable census must be the runner's typed refusal, got {other:?}")
@@ -3326,7 +3336,7 @@ mod tests {
 
     /// THE SHARED-VECTOR WRAPPERS for the emitted records' `Rc<Vec<..>>` fields: the emitter renders a
     /// `.dag` `List` that way, so a test states a plain `Vec` and hands it over.
-    fn rc_vec<T>(xs: Vec<T>) -> Rc<Vec<T>> {
+    fn rc_vec<T: Clone>(xs: Vec<T>) -> Rc<Vec<T>> {
         Rc::new(im::Vector::from(xs))
     }
 
