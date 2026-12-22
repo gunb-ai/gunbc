@@ -1,39 +1,35 @@
 module gunbc.fabric.fabric_m0_origin_readback
 
-import std.types { NonEmptyStr, String }
-import std.content_hash { Sha256Digest, sha256_hex_digest }
-import extdeps.crypto.hash { sha256sum_line_digest }
-import extdeps.crypto.hash
 
 type OriginReading sole_constructor {
-  observed_digest: Sha256Digest
+  observed_digest: std.content_hash.Sha256Digest
 }
 
 type OriginReadingOutcome
   = OriginReadingTaken { reading: OriginReading }
-  | OriginReadingUnavailable { staged_path: NonEmptyStr, cause: NonEmptyStr }
+  | OriginReadingUnavailable { staged_path: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 type OriginFetchOutcome
-  = OriginObjectStaged { key: NonEmptyStr, reading: OriginReading }
-  | OriginObjectAbsent { key: NonEmptyStr }
-  | OriginFetchUnavailable { key: NonEmptyStr, cause: NonEmptyStr }
+  = OriginObjectStaged { key: std.types.NonEmptyStr, reading: OriginReading }
+  | OriginObjectAbsent { key: std.types.NonEmptyStr }
+  | OriginFetchUnavailable { key: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
-fn read_origin_staged_file(staged_path: NonEmptyStr) -> OriginReadingOutcome {
-  let observed = crypto.Sha256Sum.File(path: staged_path as String)
+fn read_origin_staged_file(staged_path: std.types.NonEmptyStr) -> OriginReadingOutcome {
+  let observed = extdeps.crypto.hash.crypto.Sha256Sum.File(path: staged_path as String)
   if observed.success == false {
     OriginReadingUnavailable {
       staged_path: staged_path,
       cause: "sha256sum could not read the origin readback's staged output at " + staged_path,
     }
   } else {
-    match sha256sum_line_digest(line: observed.line) {
+    match extdeps.crypto.hash.sha256sum_line_digest(line: observed.line) {
       Absent =>
         OriginReadingUnavailable {
           staged_path: staged_path,
           cause: "sha256sum printed no digest field for the origin readback's staged output at " + staged_path,
         }
       Present { value: d } =>
-        match sha256_hex_digest(hex: d.hex as String) {
+        match std.content_hash.sha256_hex_digest(hex: d.hex as String) {
           Absent =>
             OriginReadingUnavailable {
               staged_path: staged_path,
@@ -48,6 +44,6 @@ fn read_origin_staged_file(staged_path: NonEmptyStr) -> OriginReadingOutcome {
   }
 }
 
-fn origin_reading_digest(reading: OriginReading) -> Sha256Digest {
+fn origin_reading_digest(reading: OriginReading) -> std.content_hash.Sha256Digest {
   reading.observed_digest
 }

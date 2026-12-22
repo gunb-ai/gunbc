@@ -1,67 +1,32 @@
 module test.claim.fabric.fabric_demand_effect_witness
 
-import std.durable_exclusive_hold { hold_fence_of }
-import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
-import std.durable_compare_and_set { cas_generation_first }
 
-import std.types { NonEmptyStr, Bool, List }
-import test.claim.fabric.provider_use_fixture { fixture_route, fixture_permit_for }
-import extdeps.currency.currency { Usd }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.measure { money_amount_micro, MoneyOnce }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.fabric.identity { FabricIdentity, DemandKey, WorkKey, OfferKey, ExecutionAttemptKey }
-import product.fabric.demand {
-  Demand, SatisfactionRequirement, AdmissionTerms, BuyTerms, admission_terms,
-  debt_payoff_objective,
-  DemandCommand, SubmitDemand, WithdrawDemand, SupersedeDemand,
-  UnknownDemand, DemandPrincipalMismatch, DuplicateDemand,
-  ReplacementAlreadyRegistered, SupersedeCrossesPrincipal, ReplacementWorkMismatch,
-  DemandRefusal, SatisfactionDirective, CommandAttestation,
-  attest_command_principal, AttestationDoesNotCoverPrincipal,
-  CoreCommand, CommandAdmission, CommandAdmitted, CommandAdmissionRefused,
-  admit_command, DemandPopulation, empty_demand_population, population_demands,
-  TerminalReceiptAvailability, TerminalReceiptPresent, NoTerminalReceipt,
-  acting_principal,
-  SatisfiedByTerminalReceipt, AttachToExistingExecution, RequireNewAttempt, AwaitAdmission,
-  ReuseAcceptedStepReceipts, RefuseStepReuseAtDeclaredFrame,
-}
-import product.fabric.execution { execution_lease_identity, ExecutionGrant, ReservationRef, FabricGrantObject, FabricGrantContext, FabricGrantEvidence, LeaseIdentity }
-import product.fabric.supply { QuotedFlatPerGrant }
-import std.content_hash { content_hash_of_value }
-import product.fabric.arbitration {
-  DemandCommandEffect, CommandRefused, DemandAdmitted,
-  WorkStillRequiredAttemptContinues, WorkStillRequiredNothingRunning,
-  WorkReleasedAttemptStops, WorkReleasedNothingRunning,
-  decide_demand_command,
-}
-import std.algebra { Cons, Empty }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn work_of(principal: NonEmptyStr, key: WorkKey) -> FabricIdentity<NonEmptyStr, WorkKey> {
-  FabricIdentity { principal: principal, key: key }
+fn work_of(principal: std.types.NonEmptyStr, key: product.fabric.identity.WorkKey) -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey> {
+  product.fabric.identity.FabricIdentity { principal: principal, key: key }
 }
 
-fn demand_id(principal: NonEmptyStr, key: DemandKey) -> FabricIdentity<NonEmptyStr, DemandKey> {
-  FabricIdentity { principal: principal, key: key }
+fn demand_id(principal: std.types.NonEmptyStr, key: product.fabric.identity.DemandKey) -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey> {
+  product.fabric.identity.FabricIdentity { principal: principal, key: key }
 }
 
-fn terms() -> AdmissionTerms {
-  admission_terms(
-    buy: BuyTerms {
+fn terms() -> product.fabric.demand.AdmissionTerms {
+  product.fabric.demand.admission_terms(
+    buy: product.fabric.demand.BuyTerms {
       budget_account: "fleet-ci",
-      currency: Usd,
-      reservation_price: money_amount_micro(count: 100000),
-      maximum_buy_order: money_amount_micro(count: 200000),
+      currency: extdeps.currency.currency.Usd,
+      reservation_price: std.measure.money_amount_micro(count: 100000),
+      maximum_buy_order: std.measure.money_amount_micro(count: 200000),
     },
     deadline: none,
-    objective: debt_payoff_objective,
+    objective: product.fabric.demand.debt_payoff_objective,
   )
 }
 
-fn attaching_satisfaction() -> SatisfactionRequirement {
-  SatisfactionRequirement {
+fn attaching_satisfaction() -> product.fabric.demand.SatisfactionRequirement {
+  product.fabric.demand.SatisfactionRequirement {
     terminal_receipt_may_satisfy: true,
     new_attempt_required: false,
     step_reuse_permitted: true,
@@ -69,12 +34,12 @@ fn attaching_satisfaction() -> SatisfactionRequirement {
 }
 
 fn demand_of(
-  principal: NonEmptyStr,
-  key: DemandKey,
-  work_key: WorkKey,
-  satisfaction: SatisfactionRequirement,
-) -> Demand<NonEmptyStr> {
-  Demand {
+  principal: std.types.NonEmptyStr,
+  key: product.fabric.identity.DemandKey,
+  work_key: product.fabric.identity.WorkKey,
+  satisfaction: product.fabric.demand.SatisfactionRequirement,
+) -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
+  product.fabric.demand.Demand {
     id: demand_id(principal: principal, key: key),
     work: work_of(principal: principal, key: work_key),
     origin: "observation-1",
@@ -84,8 +49,8 @@ fn demand_of(
   }
 }
 
-fn github_demand() -> Demand<NonEmptyStr> {
-  Demand {
+fn github_demand() -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
+  product.fabric.demand.Demand {
     id: demand_id(principal: "github", key: "demand-gh"),
     work: work_of(principal: "fabric", key: "work-1"),
     origin: "gh-pr-7",
@@ -95,8 +60,8 @@ fn github_demand() -> Demand<NonEmptyStr> {
   }
 }
 
-fn gitlab_demand() -> Demand<NonEmptyStr> {
-  Demand {
+fn gitlab_demand() -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
+  product.fabric.demand.Demand {
     id: demand_id(principal: "gitlab", key: "demand-gl"),
     work: work_of(principal: "fabric", key: "work-1"),
     origin: "gl-mr-3",
@@ -106,37 +71,37 @@ fn gitlab_demand() -> Demand<NonEmptyStr> {
   }
 }
 
-fn running_grant() -> ExecutionGrant<NonEmptyStr>? {
-  match fixture_permit_for(
-    route: fixture_route(),
-    offer: FabricIdentity { principal: "supplier", key: "offer-1" },
+fn running_grant() -> product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>? {
+  match test.claim.fabric.provider_use_fixture.fixture_permit_for(
+    route: test.claim.fabric.provider_use_fixture.fixture_route(),
+    offer: (product.fabric.identity.FabricIdentity { principal: "supplier", key: "offer-1" }),
     demand: demand_id(principal: "github", key: "demand-gh"),
     work: work_of(principal: "fabric", key: "work-1"),
   ) {
     Absent => none
     Present { value: permit } => Present {
-      value: ExecutionGrant {
-        id: FabricIdentity { principal: "fabric", key: "grant-1" },
-        object: FabricGrantObject {
-          offer: FabricIdentity { principal: "supplier", key: "offer-1" },
-          quote: QuotedFlatPerGrant(
-            MoneyOnce { amount: money_amount_micro(count: 50000), currency: Usd },
+      value: product.fabric.execution.ExecutionGrant {
+        id: product.fabric.identity.FabricIdentity { principal: "fabric", key: "grant-1" },
+        object: product.fabric.execution.FabricGrantObject {
+          offer: product.fabric.identity.FabricIdentity { principal: "supplier", key: "offer-1" },
+          quote: product.fabric.supply.QuotedFlatPerGrant(
+            std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: 50000), currency: extdeps.currency.currency.Usd },
           ),
         },
-        context: FabricGrantContext {
+        context: product.fabric.execution.FabricGrantContext {
           demand: demand_id(principal: "github", key: "demand-gh"),
           work: work_of(principal: "fabric", key: "work-1"),
-          attempt: FabricIdentity { principal: "fabric", key: "attempt-1" },
+          attempt: product.fabric.identity.FabricIdentity { principal: "fabric", key: "attempt-1" },
           executor: "supplier",
-          lease: execution_lease_identity(
+          lease: product.fabric.execution.execution_lease_identity(
             resource: "lease-1",
-            resource_fingerprint: content_hash_of_value(value: "slice-a"),
+            resource_fingerprint: std.content_hash.content_hash_of_value(value: "slice-a"),
             generation: 1),
-          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
+          acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: std.durable_compare_and_set.cas_generation_first()),
           issued_at: "2026-08-24T00:00:02Z",
-          maximum_liability: money_amount_micro(count: 200000),
+          maximum_liability: std.measure.money_amount_micro(count: 200000),
         },
-        evidence: FabricGrantEvidence {
+        evidence: product.fabric.execution.FabricGrantEvidence {
           fungibility_receipt: "ev-1",
           offer_authority: "ev-2",
           resource_conservation: "ev-3",
@@ -151,116 +116,116 @@ fn running_grant() -> ExecutionGrant<NonEmptyStr>? {
   }
 }
 
-fn effect_label(e: DemandCommandEffect<NonEmptyStr>) -> NonEmptyStr {
+fn effect_label(e: product.fabric.arbitration.DemandCommandEffect<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match e {
-    CommandRefused { refusal: r } => refusal_label(r: r)
-    DemandAdmitted { population: _, directive: d } => directive_label(d: d)
-    WorkStillRequiredNothingRunning { population: _, remaining: _ } =>
+    product.fabric.arbitration.CommandRefused { refusal: r } => refusal_label(r: r)
+    product.fabric.arbitration.DemandAdmitted { population: _, directive: d } => directive_label(d: d)
+    product.fabric.arbitration.WorkStillRequiredNothingRunning { population: _, remaining: _ } =>
       "still-required-nothing-running"
-    WorkStillRequiredAttemptContinues { population: _, remaining: _, attempts: _ } =>
+    product.fabric.arbitration.WorkStillRequiredAttemptContinues { population: _, remaining: _, attempts: _ } =>
       "still-required-attempt-continues"
-    WorkReleasedAttemptStops { population: _, work: _, release_plan: _ } =>
+    product.fabric.arbitration.WorkReleasedAttemptStops { population: _, work: _, release_plan: _ } =>
       "released-attempt-stops"
-    WorkReleasedNothingRunning { population: _, work: _ } => "released-nothing-running"
+    product.fabric.arbitration.WorkReleasedNothingRunning { population: _, work: _ } => "released-nothing-running"
   }
 }
 
-fn refusal_label(r: DemandRefusal<NonEmptyStr>) -> NonEmptyStr {
+fn refusal_label(r: product.fabric.demand.DemandRefusal<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match r {
-    UnknownDemand { demand: _ } => "unknown-demand"
-    AttestationDoesNotCoverPrincipal { attested: _, acting: _ } => "attestation-does-not-cover-principal"
-    DemandPrincipalMismatch { demand: _ } => "principal-mismatch"
-    DuplicateDemand { demand: _ } => "duplicate-demand"
-    ReplacementAlreadyRegistered { demand: _ } => "replacement-already-registered"
-    SupersedeCrossesPrincipal { superseded: _, replacement: _ } => "supersede-crosses-principal"
-    ReplacementWorkMismatch { superseded_work: _, replacement_work: _ } => "replacement-work-mismatch"
+    product.fabric.demand.UnknownDemand { demand: _ } => "unknown-demand"
+    product.fabric.demand.AttestationDoesNotCoverPrincipal { attested: _, acting: _ } => "attestation-does-not-cover-principal"
+    product.fabric.demand.DemandPrincipalMismatch { demand: _ } => "principal-mismatch"
+    product.fabric.demand.DuplicateDemand { demand: _ } => "duplicate-demand"
+    product.fabric.demand.ReplacementAlreadyRegistered { demand: _ } => "replacement-already-registered"
+    product.fabric.demand.SupersedeCrossesPrincipal { superseded: _, replacement: _ } => "supersede-crosses-principal"
+    product.fabric.demand.ReplacementWorkMismatch { superseded_work: _, replacement_work: _ } => "replacement-work-mismatch"
   }
 }
 
-fn directive_label(d: SatisfactionDirective) -> NonEmptyStr {
+fn directive_label(d: product.fabric.demand.SatisfactionDirective) -> std.types.NonEmptyStr {
   match d {
-    SatisfiedByTerminalReceipt => "satisfied-by-terminal-receipt"
-    AttachToExistingExecution => "attach-to-existing-execution"
-    AwaitAdmission => "await-admission"
-    RequireNewAttempt { reuse: p } =>
+    product.fabric.demand.SatisfiedByTerminalReceipt => "satisfied-by-terminal-receipt"
+    product.fabric.demand.AttachToExistingExecution => "attach-to-existing-execution"
+    product.fabric.demand.AwaitAdmission => "await-admission"
+    product.fabric.demand.RequireNewAttempt { reuse: p } =>
       match p {
-        ReuseAcceptedStepReceipts => "new-attempt-reusing-steps"
-        RefuseStepReuseAtDeclaredFrame => "new-attempt-refusing-step-reuse"
+        product.fabric.demand.ReuseAcceptedStepReceipts => "new-attempt-reusing-steps"
+        product.fabric.demand.RefuseStepReuseAtDeclaredFrame => "new-attempt-refusing-step-reuse"
       }
   }
 }
 
-fn effect_population(e: DemandCommandEffect<NonEmptyStr>) -> DemandPopulation<NonEmptyStr> {
+fn effect_population(e: product.fabric.arbitration.DemandCommandEffect<std.types.NonEmptyStr>) -> product.fabric.demand.DemandPopulation<std.types.NonEmptyStr> {
   match e {
-    CommandRefused { refusal: _ } => empty_demand_population()
-    DemandAdmitted { population: p, directive: _ } => p
-    WorkStillRequiredAttemptContinues { population: p, remaining: _, attempts: _ } => p
-    WorkStillRequiredNothingRunning { population: p, remaining: _ } => p
-    WorkReleasedAttemptStops { population: p, work: _, release_plan: _ } => p
-    WorkReleasedNothingRunning { population: p, work: _ } => p
+    product.fabric.arbitration.CommandRefused { refusal: _ } => product.fabric.demand.empty_demand_population()
+    product.fabric.arbitration.DemandAdmitted { population: p, directive: _ } => p
+    product.fabric.arbitration.WorkStillRequiredAttemptContinues { population: p, remaining: _, attempts: _ } => p
+    product.fabric.arbitration.WorkStillRequiredNothingRunning { population: p, remaining: _ } => p
+    product.fabric.arbitration.WorkReleasedAttemptStops { population: p, work: _, release_plan: _ } => p
+    product.fabric.arbitration.WorkReleasedNothingRunning { population: p, work: _ } => p
   }
 }
 
-fn released_reservations(e: DemandCommandEffect<NonEmptyStr>) -> List<ReservationRef> {
+fn released_reservations(e: product.fabric.arbitration.DemandCommandEffect<std.types.NonEmptyStr>) -> std.types.List<product.fabric.execution.ReservationRef> {
   match e {
-    CommandRefused { refusal: _ } => []
-    DemandAdmitted { population: _, directive: _ } => []
-    WorkStillRequiredAttemptContinues { population: _, remaining: _, attempts: _ } => []
-    WorkStillRequiredNothingRunning { population: _, remaining: _ } => []
-    WorkReleasedNothingRunning { population: _, work: _ } => []
-    WorkReleasedAttemptStops { population: _, work: _, release_plan: plan } =>
+    product.fabric.arbitration.CommandRefused { refusal: _ } => []
+    product.fabric.arbitration.DemandAdmitted { population: _, directive: _ } => []
+    product.fabric.arbitration.WorkStillRequiredAttemptContinues { population: _, remaining: _, attempts: _ } => []
+    product.fabric.arbitration.WorkStillRequiredNothingRunning { population: _, remaining: _ } => []
+    product.fabric.arbitration.WorkReleasedNothingRunning { population: _, work: _ } => []
+    product.fabric.arbitration.WorkReleasedAttemptStops { population: _, work: _, release_plan: plan } =>
       plan |> flat_map(rel => concat([rel.money_reservation], rel.resource_reservations))
   }
 }
 
-fn withdraw(principal: NonEmptyStr, key: DemandKey) -> DemandCommand<NonEmptyStr> {
-  WithdrawDemand { demand: demand_id(principal: principal, key: key), evidence: "withdrawal-1" }
+fn withdraw(principal: std.types.NonEmptyStr, key: product.fabric.identity.DemandKey) -> product.fabric.demand.DemandCommand<std.types.NonEmptyStr> {
+  product.fabric.demand.WithdrawDemand { demand: demand_id(principal: principal, key: key), evidence: "withdrawal-1" }
 }
 
-fn both_demands() -> DemandPopulation<NonEmptyStr> {
+fn both_demands() -> product.fabric.demand.DemandPopulation<std.types.NonEmptyStr> {
   let first = decide_as(
     attested: "github",
-    population: empty_demand_population(),
+    population: product.fabric.demand.empty_demand_population(),
     grants: [],
-    command: SubmitDemand { demand: github_demand() },
+    command: product.fabric.demand.SubmitDemand { demand: github_demand() },
   )
   effect_population(
     e: decide_as(
       attested: "gitlab",
       population: effect_population(e: first),
       grants: [],
-      command: SubmitDemand { demand: gitlab_demand() },
+      command: product.fabric.demand.SubmitDemand { demand: gitlab_demand() },
     ),
   )
 }
 
-fn single_github_registry() -> DemandPopulation<NonEmptyStr> {
+fn single_github_registry() -> product.fabric.demand.DemandPopulation<std.types.NonEmptyStr> {
   effect_population(
     e: decide_as(
       attested: "github",
-      population: empty_demand_population(),
+      population: product.fabric.demand.empty_demand_population(),
       grants: [],
-      command: SubmitDemand { demand: github_demand() },
+      command: product.fabric.demand.SubmitDemand { demand: github_demand() },
     ),
   )
 }
 
-fn single_gitlab_registry() -> DemandPopulation<NonEmptyStr> {
+fn single_gitlab_registry() -> product.fabric.demand.DemandPopulation<std.types.NonEmptyStr> {
   effect_population(
     e: decide_as(
       attested: "gitlab",
-      population: empty_demand_population(),
+      population: product.fabric.demand.empty_demand_population(),
       grants: [],
-      command: SubmitDemand { demand: gitlab_demand() },
+      command: product.fabric.demand.SubmitDemand { demand: gitlab_demand() },
     ),
   )
 }
 
-fn attesting(principal: NonEmptyStr) -> CommandAttestation<NonEmptyStr> {
-  attest_command_principal(
+fn attesting(principal: std.types.NonEmptyStr) -> product.fabric.demand.CommandAttestation<std.types.NonEmptyStr> {
+  product.fabric.demand.attest_command_principal(
     principal: principal,
     evidence: "binding-auth-1",
-    verification_authority: decl_ref(
+    verification_authority: std.decl_ref.decl_ref(
       module_path: "test.claim.fabric.fabric_demand_effect_witness",
       decl_name: "attesting",
     ),
@@ -268,67 +233,67 @@ fn attesting(principal: NonEmptyStr) -> CommandAttestation<NonEmptyStr> {
 }
 
 fn admitted_core(
-  attested: NonEmptyStr,
-  command: DemandCommand<NonEmptyStr>,
-) -> List<CoreCommand<NonEmptyStr>> {
-  match admit_command(attestation: attesting(principal: attested), command: command) {
-    CommandAdmitted { core: c } => [c]
-    CommandAdmissionRefused { refusal: _ } => []
+  attested: std.types.NonEmptyStr,
+  command: product.fabric.demand.DemandCommand<std.types.NonEmptyStr>,
+) -> std.types.List<product.fabric.demand.CoreCommand<std.types.NonEmptyStr>> {
+  match product.fabric.demand.admit_command(attestation: attesting(principal: attested), command: command) {
+    product.fabric.demand.CommandAdmitted { core: c } => [c]
+    product.fabric.demand.CommandAdmissionRefused { refusal: _ } => []
   }
 }
 
-fn admission_label(a: CommandAdmission<NonEmptyStr>) -> NonEmptyStr {
+fn admission_label(a: product.fabric.demand.CommandAdmission<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match a {
-    CommandAdmitted { core: _ } => "admitted"
-    CommandAdmissionRefused { refusal: r } => refusal_label(r: r)
+    product.fabric.demand.CommandAdmitted { core: _ } => "admitted"
+    product.fabric.demand.CommandAdmissionRefused { refusal: r } => refusal_label(r: r)
   }
 }
 
 fn decide_as(
-  attested: NonEmptyStr,
-  population: DemandPopulation<NonEmptyStr>,
-  grants: List<ExecutionGrant<NonEmptyStr>>,
-  command: DemandCommand<NonEmptyStr>,
-) -> DemandCommandEffect<NonEmptyStr> {
+  attested: std.types.NonEmptyStr,
+  population: product.fabric.demand.DemandPopulation<std.types.NonEmptyStr>,
+  grants: std.types.List<product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>>,
+  command: product.fabric.demand.DemandCommand<std.types.NonEmptyStr>,
+) -> product.fabric.arbitration.DemandCommandEffect<std.types.NonEmptyStr> {
   match admitted_core(attested: attested, command: command) {
-    Empty {} =>
-      CommandRefused {
-        refusal: AttestationDoesNotCoverPrincipal {
+    std.algebra.Empty {} =>
+      product.fabric.arbitration.CommandRefused {
+        refusal: product.fabric.demand.AttestationDoesNotCoverPrincipal {
           attested: attested,
-          acting: acting_principal(command: command),
+          acting: product.fabric.demand.acting_principal(command: command),
         }
       }
-    Cons { head: c, tail: _ } =>
-      decide_demand_command(
+    std.algebra.Cons { head: c, tail: _ } =>
+      product.fabric.arbitration.decide_demand_command(
         registry: population,
         grants: grants,
-        terminal: NoTerminalReceipt,
+        terminal: product.fabric.demand.NoTerminalReceipt,
         core: c,
       )
   }
 }
 
 fn decide(
-  population: List<Demand<NonEmptyStr>>,
-  grants: List<ExecutionGrant<NonEmptyStr>>,
-  command: DemandCommand<NonEmptyStr>,
-) -> DemandCommandEffect<NonEmptyStr> {
+  population: std.types.List<product.fabric.demand.Demand<std.types.NonEmptyStr>>,
+  grants: std.types.List<product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>>,
+  command: product.fabric.demand.DemandCommand<std.types.NonEmptyStr>,
+) -> product.fabric.arbitration.DemandCommandEffect<std.types.NonEmptyStr> {
   decide_as(
-    attested: acting_principal(command: command),
+    attested: product.fabric.demand.acting_principal(command: command),
     population: population,
     grants: grants,
     command: command,
   )
 }
 
-fn one_running() -> List<ExecutionGrant<NonEmptyStr>>? {
+fn one_running() -> std.types.List<product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>>? {
   match running_grant() {
     Absent => none
     Present { value: g } => Present { value: [g] }
   }
 }
 
-fn two_running() -> List<ExecutionGrant<NonEmptyStr>>? {
+fn two_running() -> std.types.List<product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>>? {
   match running_grant() {
     Absent => none
     Present { value: a } =>
@@ -340,10 +305,10 @@ fn two_running() -> List<ExecutionGrant<NonEmptyStr>>? {
 }
 
 fn decide_live(
-  population: DemandPopulation<NonEmptyStr>,
-  grants: List<ExecutionGrant<NonEmptyStr>>?,
-  command: DemandCommand<NonEmptyStr>,
-) -> DemandCommandEffect<NonEmptyStr>? {
+  population: product.fabric.demand.DemandPopulation<std.types.NonEmptyStr>,
+  grants: std.types.List<product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>>?,
+  command: product.fabric.demand.DemandCommand<std.types.NonEmptyStr>,
+) -> product.fabric.arbitration.DemandCommandEffect<std.types.NonEmptyStr>? {
   match grants {
     Absent => none
     Present { value: gs } => Present {
@@ -352,7 +317,7 @@ fn decide_live(
   }
 }
 
-fn shown(e: DemandCommandEffect<NonEmptyStr>?) -> NonEmptyStr {
+fn shown(e: product.fabric.arbitration.DemandCommandEffect<std.types.NonEmptyStr>?) -> std.types.NonEmptyStr {
   match e {
     Absent => "no-permit"
     Present { value: x } => effect_label(e: x)
@@ -364,7 +329,7 @@ test fn withdrawing_one_of_two_demands_leaves_the_work_required() -> Bool {
     Absent => false
     Present { value: e } =>
       effect_label(e: e) == "still-required-attempt-continues"
-        && population_demands(p: effect_population(e: e)).length() == 1
+        && product.fabric.demand.population_demands(p: effect_population(e: e)).length() == 1
         && released_reservations(e: e).length() == 0
   }
 }
@@ -381,7 +346,7 @@ test fn withdrawing_the_last_demand_releases_the_work_and_stops_the_attempt() ->
         Absent => false
         Present { value: e } =>
           effect_label(e: e) == "released-attempt-stops"
-            && population_demands(p: effect_population(e: e)).length() == 0
+            && product.fabric.demand.population_demands(p: effect_population(e: e)).length() == 0
             && released_reservations(e: e).length() == 2
       }
   }
@@ -403,56 +368,56 @@ test fn an_unregistered_key_refuses_as_unknown_not_as_a_principal_mismatch() -> 
     == "unknown-demand"
 }
 
-fn decide_with_receipt(command: DemandCommand<NonEmptyStr>) -> DemandCommandEffect<NonEmptyStr> {
+fn decide_with_receipt(command: product.fabric.demand.DemandCommand<std.types.NonEmptyStr>) -> product.fabric.arbitration.DemandCommandEffect<std.types.NonEmptyStr> {
   match admitted_core(attested: "github", command: command) {
-    Empty {} => CommandRefused { refusal: UnknownDemand { demand: demand_id(principal: "github", key: "unreachable") } }
-    Cons { head: c, tail: _ } =>
-      decide_demand_command(
-        registry: empty_demand_population(),
+    std.algebra.Empty {} => product.fabric.arbitration.CommandRefused { refusal: product.fabric.demand.UnknownDemand { demand: demand_id(principal: "github", key: "unreachable") } }
+    std.algebra.Cons { head: c, tail: _ } =>
+      product.fabric.arbitration.decide_demand_command(
+        registry: product.fabric.demand.empty_demand_population(),
         grants: [],
-        terminal: TerminalReceiptPresent,
+        terminal: product.fabric.demand.TerminalReceiptPresent,
         core: c,
       )
   }
 }
 
 test fn the_terminal_receipt_answer_alone_decides_whether_a_receipt_satisfies() -> Bool {
-  let may = demand_of(principal: "github", key: "d-1", work_key: "w-1", satisfaction: SatisfactionRequirement { terminal_receipt_may_satisfy: true, new_attempt_required: false, step_reuse_permitted: true })
-  let may_not = demand_of(principal: "github", key: "d-1", work_key: "w-1", satisfaction: SatisfactionRequirement { terminal_receipt_may_satisfy: false, new_attempt_required: false, step_reuse_permitted: true })
-  effect_label(e: decide_with_receipt(command: SubmitDemand { demand: may }))
+  let may = demand_of(principal: "github", key: "d-1", work_key: "w-1", satisfaction: product.fabric.demand.SatisfactionRequirement { terminal_receipt_may_satisfy: true, new_attempt_required: false, step_reuse_permitted: true })
+  let may_not = demand_of(principal: "github", key: "d-1", work_key: "w-1", satisfaction: product.fabric.demand.SatisfactionRequirement { terminal_receipt_may_satisfy: false, new_attempt_required: false, step_reuse_permitted: true })
+  effect_label(e: decide_with_receipt(command: product.fabric.demand.SubmitDemand { demand: may }))
     == "satisfied-by-terminal-receipt"
-    && effect_label(e: decide_with_receipt(command: SubmitDemand { demand: may_not }))
+    && effect_label(e: decide_with_receipt(command: product.fabric.demand.SubmitDemand { demand: may_not }))
       == "await-admission"
 }
 
 test fn the_new_attempt_answer_alone_decides_attach_versus_fresh_attempt() -> Bool {
   let attaches = github_demand()
-  let reruns = Demand {
+  let reruns = product.fabric.demand.Demand {
     id: demand_id(principal: "github", key: "demand-gh"),
     work: work_of(principal: "fabric", key: "work-1"),
     origin: "gh-pr-7",
     submitted_at: "2026-08-24T00:00:00Z",
     admission: terms(),
-    satisfaction: SatisfactionRequirement { terminal_receipt_may_satisfy: true, new_attempt_required: true, step_reuse_permitted: true },
+    satisfaction: product.fabric.demand.SatisfactionRequirement { terminal_receipt_may_satisfy: true, new_attempt_required: true, step_reuse_permitted: true },
   }
-  shown(e: decide_live(population: single_gitlab_registry(), grants: one_running(), command: SubmitDemand { demand: attaches }))
+  shown(e: decide_live(population: single_gitlab_registry(), grants: one_running(), command: product.fabric.demand.SubmitDemand { demand: attaches }))
     == "attach-to-existing-execution"
-    && shown(e: decide_live(population: single_gitlab_registry(), grants: one_running(), command: SubmitDemand { demand: reruns }))
+    && shown(e: decide_live(population: single_gitlab_registry(), grants: one_running(), command: product.fabric.demand.SubmitDemand { demand: reruns }))
       == "new-attempt-reusing-steps"
 }
 
 test fn the_step_reuse_answer_alone_decides_what_the_new_attempt_may_reuse() -> Bool {
-  let reusing = demand_of(principal: "github", key: "d-2", work_key: "w-2", satisfaction: SatisfactionRequirement { terminal_receipt_may_satisfy: false, new_attempt_required: true, step_reuse_permitted: true })
-  let clean = demand_of(principal: "github", key: "d-2", work_key: "w-2", satisfaction: SatisfactionRequirement { terminal_receipt_may_satisfy: false, new_attempt_required: true, step_reuse_permitted: false })
-  effect_label(e: decide(population: empty_demand_population(), grants: [], command: SubmitDemand { demand: reusing }))
+  let reusing = demand_of(principal: "github", key: "d-2", work_key: "w-2", satisfaction: product.fabric.demand.SatisfactionRequirement { terminal_receipt_may_satisfy: false, new_attempt_required: true, step_reuse_permitted: true })
+  let clean = demand_of(principal: "github", key: "d-2", work_key: "w-2", satisfaction: product.fabric.demand.SatisfactionRequirement { terminal_receipt_may_satisfy: false, new_attempt_required: true, step_reuse_permitted: false })
+  effect_label(e: decide(population: product.fabric.demand.empty_demand_population(), grants: [], command: product.fabric.demand.SubmitDemand { demand: reusing }))
     == "new-attempt-reusing-steps"
-    && effect_label(e: decide(population: empty_demand_population(), grants: [], command: SubmitDemand { demand: clean }))
+    && effect_label(e: decide(population: product.fabric.demand.empty_demand_population(), grants: [], command: product.fabric.demand.SubmitDemand { demand: clean }))
       == "new-attempt-refusing-step-reuse"
 }
 
 test fn a_supersede_onto_a_different_work_refuses_while_the_matching_one_is_admitted() -> Bool {
   let elsewhere = demand_of(principal: "github", key: "demand-gh2", work_key: "work-2", satisfaction: attaching_satisfaction())
-  let same_work = Demand {
+  let same_work = product.fabric.demand.Demand {
     id: demand_id(principal: "github", key: "demand-gh2"),
     work: work_of(principal: "fabric", key: "work-1"),
     origin: "gh-pr-8",
@@ -463,24 +428,24 @@ test fn a_supersede_onto_a_different_work_refuses_while_the_matching_one_is_admi
   let refused = decide_live(
     population: both_demands(),
     grants: one_running(),
-    command: SupersedeDemand { superseded: demand_id(principal: "github", key: "demand-gh"), replacement: elsewhere, evidence: "sup-1" },
+    command: product.fabric.demand.SupersedeDemand { superseded: demand_id(principal: "github", key: "demand-gh"), replacement: elsewhere, evidence: "sup-1" },
   )
   let admitted = decide_live(
     population: both_demands(),
     grants: one_running(),
-    command: SupersedeDemand { superseded: demand_id(principal: "github", key: "demand-gh"), replacement: same_work, evidence: "sup-1" },
+    command: product.fabric.demand.SupersedeDemand { superseded: demand_id(principal: "github", key: "demand-gh"), replacement: same_work, evidence: "sup-1" },
   )
   shown(e: refused) == "replacement-work-mismatch"
     && match admitted {
       Absent => false
       Present { value: e } =>
         effect_label(e: e) == "attach-to-existing-execution"
-          && population_demands(p: effect_population(e: e)).length() == 2
+          && product.fabric.demand.population_demands(p: effect_population(e: e)).length() == 2
     }
 }
 
 test fn a_supersede_of_the_only_demand_never_releases_the_work() -> Bool {
-  let replacement = Demand {
+  let replacement = product.fabric.demand.Demand {
     id: demand_id(principal: "github", key: "demand-gh2"),
     work: work_of(principal: "fabric", key: "work-1"),
     origin: "gh-pr-8",
@@ -491,12 +456,12 @@ test fn a_supersede_of_the_only_demand_never_releases_the_work() -> Bool {
   match decide_live(
     population: single_github_registry(),
     grants: one_running(),
-    command: SupersedeDemand { superseded: demand_id(principal: "github", key: "demand-gh"), replacement: replacement, evidence: "sup-1" },
+    command: (product.fabric.demand.SupersedeDemand { superseded: demand_id(principal: "github", key: "demand-gh"), replacement: replacement, evidence: "sup-1" }),
   ) {
     Absent => false
     Present { value: e } =>
       effect_label(e: e) == "attach-to-existing-execution"
-        && population_demands(p: effect_population(e: e)).length() == 1
+        && product.fabric.demand.population_demands(p: effect_population(e: e)).length() == 1
         && released_reservations(e: e).length() == 0
   }
 }
@@ -507,18 +472,18 @@ test fn a_supersede_may_not_replace_another_principals_demand() -> Bool {
     e: decide_live(
       population: both_demands(),
       grants: one_running(),
-      command: SupersedeDemand { superseded: demand_id(principal: "github", key: "demand-gh"), replacement: intruder, evidence: "sup-1" },
+      command: product.fabric.demand.SupersedeDemand { superseded: demand_id(principal: "github", key: "demand-gh"), replacement: intruder, evidence: "sup-1" },
     ),
   ) == "supersede-crosses-principal"
 }
 
 test fn resubmitting_a_registered_identity_refuses_rather_than_overwriting() -> Bool {
-  effect_label(e: decide(population: both_demands(), grants: [], command: SubmitDemand { demand: github_demand() }))
+  effect_label(e: decide(population: both_demands(), grants: [], command: product.fabric.demand.SubmitDemand { demand: github_demand() }))
     == "duplicate-demand"
 }
 
 test fn a_binding_may_not_withdraw_a_demand_it_did_not_attest_to() -> Bool {
-  let impersonating = admit_command(
+  let impersonating = product.fabric.demand.admit_command(
     attestation: attesting(principal: "github"),
     command: withdraw(principal: "gitlab", key: "demand-gl"),
   )
@@ -539,44 +504,44 @@ test fn a_binding_may_not_withdraw_a_demand_it_did_not_attest_to() -> Bool {
 
 test fn a_binding_may_not_submit_a_demand_under_a_principal_it_did_not_attest_to() -> Bool {
   admission_label(
-    a: admit_command(
+    a: product.fabric.demand.admit_command(
       attestation: attesting(principal: "github"),
-      command: SubmitDemand { demand: gitlab_demand() },
+      command: product.fabric.demand.SubmitDemand { demand: gitlab_demand() },
     ),
   ) == "attestation-does-not-cover-principal"
 }
 
-fn second_running_grant() -> ExecutionGrant<NonEmptyStr>? {
-  match fixture_permit_for(
-    route: fixture_route(),
-    offer: FabricIdentity { principal: "supplier", key: "offer-2" },
+fn second_running_grant() -> product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>? {
+  match test.claim.fabric.provider_use_fixture.fixture_permit_for(
+    route: test.claim.fabric.provider_use_fixture.fixture_route(),
+    offer: (product.fabric.identity.FabricIdentity { principal: "supplier", key: "offer-2" }),
     demand: demand_id(principal: "gitlab", key: "demand-gl"),
     work: work_of(principal: "fabric", key: "work-1"),
   ) {
     Absent => none
     Present { value: permit } => Present {
-      value: ExecutionGrant {
-        id: FabricIdentity { principal: "fabric", key: "grant-2" },
-        object: FabricGrantObject {
-          offer: FabricIdentity { principal: "supplier", key: "offer-2" },
-          quote: QuotedFlatPerGrant(
-            MoneyOnce { amount: money_amount_micro(count: 50000), currency: Usd },
+      value: product.fabric.execution.ExecutionGrant {
+        id: product.fabric.identity.FabricIdentity { principal: "fabric", key: "grant-2" },
+        object: product.fabric.execution.FabricGrantObject {
+          offer: product.fabric.identity.FabricIdentity { principal: "supplier", key: "offer-2" },
+          quote: product.fabric.supply.QuotedFlatPerGrant(
+            std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: 50000), currency: extdeps.currency.currency.Usd },
           ),
         },
-        context: FabricGrantContext {
+        context: product.fabric.execution.FabricGrantContext {
           demand: demand_id(principal: "gitlab", key: "demand-gl"),
           work: work_of(principal: "fabric", key: "work-1"),
-          attempt: FabricIdentity { principal: "fabric", key: "attempt-2" },
+          attempt: product.fabric.identity.FabricIdentity { principal: "fabric", key: "attempt-2" },
           executor: "supplier",
-          lease: execution_lease_identity(
+          lease: product.fabric.execution.execution_lease_identity(
             resource: "lease-2",
-            resource_fingerprint: content_hash_of_value(value: "slice-b"),
+            resource_fingerprint: std.content_hash.content_hash_of_value(value: "slice-b"),
             generation: 1),
-          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
+          acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: std.durable_compare_and_set.cas_generation_first()),
           issued_at: "2026-08-24T00:00:03Z",
-          maximum_liability: money_amount_micro(count: 200000),
+          maximum_liability: std.measure.money_amount_micro(count: 200000),
         },
-        evidence: FabricGrantEvidence {
+        evidence: product.fabric.execution.FabricGrantEvidence {
           fungibility_receipt: "ev-1",
           offer_authority: "ev-2",
           resource_conservation: "ev-3",
@@ -626,20 +591,20 @@ test fn a_surviving_work_names_every_running_attempt() -> Bool {
 }
 
 fn continuing_attempts(
-  e: DemandCommandEffect<NonEmptyStr>,
-) -> List<FabricIdentity<NonEmptyStr, ExecutionAttemptKey>> {
+  e: product.fabric.arbitration.DemandCommandEffect<std.types.NonEmptyStr>,
+) -> std.types.List<product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>> {
   match e {
-    CommandRefused { refusal: _ } => []
-    DemandAdmitted { population: _, directive: _ } => []
-    WorkStillRequiredNothingRunning { population: _, remaining: _ } => []
-    WorkReleasedNothingRunning { population: _, work: _ } => []
-    WorkReleasedAttemptStops { population: _, work: _, release_plan: _ } => []
-    WorkStillRequiredAttemptContinues { population: _, remaining: _, attempts: a } => a
+    product.fabric.arbitration.CommandRefused { refusal: _ } => []
+    product.fabric.arbitration.DemandAdmitted { population: _, directive: _ } => []
+    product.fabric.arbitration.WorkStillRequiredNothingRunning { population: _, remaining: _ } => []
+    product.fabric.arbitration.WorkReleasedNothingRunning { population: _, work: _ } => []
+    product.fabric.arbitration.WorkReleasedAttemptStops { population: _, work: _, release_plan: _ } => []
+    product.fabric.arbitration.WorkStillRequiredAttemptContinues { population: _, remaining: _, attempts: a } => a
   }
 }
 
 test fn the_registry_can_only_be_built_by_the_cores_own_transitions() -> Bool {
-  population_demands(p: both_demands()).length() == 2
+  product.fabric.demand.population_demands(p: both_demands()).length() == 2
     && shown(
       e: decide_live(
         population: both_demands(),
@@ -670,22 +635,22 @@ test fn a_release_names_the_authority_that_vouched_for_the_command() -> Bool {
   }
 }
 
-fn release_authorities(e: DemandCommandEffect<NonEmptyStr>) -> List<DeclarationRef> {
+fn release_authorities(e: product.fabric.arbitration.DemandCommandEffect<std.types.NonEmptyStr>) -> std.types.List<std.decl_ref.DeclarationRef> {
   match e {
-    CommandRefused { refusal: _ } => []
-    DemandAdmitted { population: _, directive: _ } => []
-    WorkStillRequiredNothingRunning { population: _, remaining: _ } => []
-    WorkStillRequiredAttemptContinues { population: _, remaining: _, attempts: _ } => []
-    WorkReleasedNothingRunning { population: _, work: _ } => []
-    WorkReleasedAttemptStops { population: _, work: _, release_plan: plan } =>
+    product.fabric.arbitration.CommandRefused { refusal: _ } => []
+    product.fabric.arbitration.DemandAdmitted { population: _, directive: _ } => []
+    product.fabric.arbitration.WorkStillRequiredNothingRunning { population: _, remaining: _ } => []
+    product.fabric.arbitration.WorkStillRequiredAttemptContinues { population: _, remaining: _, attempts: _ } => []
+    product.fabric.arbitration.WorkReleasedNothingRunning { population: _, work: _ } => []
+    product.fabric.arbitration.WorkReleasedAttemptStops { population: _, work: _, release_plan: plan } =>
       plan
         |> filter(rel => rel.vouched_by == witness_authority())
         |> map(rel => rel.vouched_by)
   }
 }
 
-fn witness_authority() -> DeclarationRef {
-  decl_ref(
+fn witness_authority() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(
     module_path: "test.claim.fabric.fabric_demand_effect_witness",
     decl_name: "attesting",
   )

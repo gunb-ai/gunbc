@@ -1,14 +1,9 @@
 module gunbc.machine_intake.kernel_module_decompression_observation
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { trim }
-import std.optional { Present }
-import extdeps.linux.module_decompress { linux_module_zstd_decompress_failed_prefix, linux_module_zstd_decompress_failed_stem, ZstdErrorCode, zstd_error_code_of, zstd_error_code_name }
-import extdeps.kmod.libkmod { libkmod_insert_failed_prefix, libkmod_insert_failed_stem, libkmod_insert_failed_path_end }
 
 type ModuleDecompressionRefusal {
   at: String
-  status: ZstdErrorCode
+  status: extdeps.linux.module_decompress.ZstdErrorCode
 }
 
 type UnparsedRecord {
@@ -24,7 +19,7 @@ type LaterDriverReading
 type ModuleInsertFailure {
   at: String
   loader: String
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   error: String
   module_name: String
   later: LaterDriverReading
@@ -32,15 +27,15 @@ type ModuleInsertFailure {
 
 type RefusalIdentityReading
   = RefusalIdentityUnread
-  | RefusalIdentityCandidates { candidates: List<ModuleInsertFailure> }
+  | RefusalIdentityCandidates { candidates: std.types.List<ModuleInsertFailure> }
 
 type KernelModuleDecompressionObservation
-  = NoRefusalRecorded { insert_failures: List<ModuleInsertFailure>, unparsed_insert_records: List<UnparsedRecord> }
+  = NoRefusalRecorded { insert_failures: std.types.List<ModuleInsertFailure>, unparsed_insert_records: std.types.List<UnparsedRecord> }
   | RefusalRecorded {
-      refusals: List<ModuleDecompressionRefusal>,
-      unparsed_refusal_records: List<UnparsedRecord>,
-      insert_failures: List<ModuleInsertFailure>,
-      unparsed_insert_records: List<UnparsedRecord>,
+      refusals: std.types.List<ModuleDecompressionRefusal>,
+      unparsed_refusal_records: std.types.List<UnparsedRecord>,
+      insert_failures: std.types.List<ModuleInsertFailure>,
+      unparsed_insert_records: std.types.List<UnparsedRecord>,
       identity: RefusalIdentityReading,
     }
 
@@ -48,10 +43,10 @@ data refused_decompression_strerror: String = "Invalid argument"
 
 data request_identity_on_sol_text: String = "requesting device/modalias: unread on SOL (kmsg ring only)"
 
-fn first_or_empty(xs: List<String>) -> String {
+fn first_or_empty(xs: std.types.List<String>) -> String {
   match first(xs) {
     Absent => ""
-    Present { value: x } => x
+    std.optional.Present { value: x } => x
   }
 }
 
@@ -67,9 +62,9 @@ type StampedLine {
 fn stamped(raw: String) -> StampedLine {
   let line = console_line(raw: raw)
   let closed = split(s: line, delimiter: "] ")
-  if starts_with(s: trim(line), prefix: "[") && count(closed) >= 2 {
+  if starts_with(s: std.algebra.trim(line), prefix: "[") && count(closed) >= 2 {
     StampedLine {
-      at: trim(join(split(s: first_or_empty(xs: closed), delimiter: "["), "")),
+      at: std.algebra.trim(join(split(s: first_or_empty(xs: closed), delimiter: "["), "")),
       rest: join(closed.skip(n: 1), "] "),
     }
   } else {
@@ -83,15 +78,15 @@ type RefusalLineReading
   | RefusalLineUnparsed { record: UnparsedRecord }
 
 fn refusal_line_reading(l: StampedLine) -> RefusalLineReading {
-  if !string_contains(s: l.rest, pattern: linux_module_zstd_decompress_failed_stem as String) { NotARefusalLine } else {
-    let prefix = linux_module_zstd_decompress_failed_prefix as String
-    let status_text = trim(join(split(s: l.rest, delimiter: prefix).skip(n: 1), prefix))
+  if !string_contains(s: l.rest, pattern: extdeps.linux.module_decompress.linux_module_zstd_decompress_failed_stem as String) { NotARefusalLine } else {
+    let prefix = extdeps.linux.module_decompress.linux_module_zstd_decompress_failed_prefix as String
+    let status_text = std.algebra.trim(join(split(s: l.rest, delimiter: prefix).skip(n: 1), prefix))
     if !string_contains(s: l.rest, pattern: prefix) || status_text == "" {
       RefusalLineUnparsed { record: UnparsedRecord { at: l.at, line: l.rest, field: "status" } }
     } else {
       match parse_int(s: status_text) {
         Absent => RefusalLineUnparsed { record: UnparsedRecord { at: l.at, line: l.rest, field: "status" } }
-        Present { value: code } => RefusalLineParsed { refusal: ModuleDecompressionRefusal { at: l.at, status: zstd_error_code_of(code: code) } }
+        std.optional.Present { value: code } => RefusalLineParsed { refusal: ModuleDecompressionRefusal { at: l.at, status: extdeps.linux.module_decompress.zstd_error_code_of(code: code) } }
       }
     }
   }
@@ -99,23 +94,23 @@ fn refusal_line_reading(l: StampedLine) -> RefusalLineReading {
 
 type InsertLineReading
   = NotAnInsertLine
-  | InsertLineParsed { at: String, loader: String, path: NonEmptyStr, error: String }
+  | InsertLineParsed { at: String, loader: String, path: std.types.NonEmptyStr, error: String }
   | InsertLineUnparsed { record: UnparsedRecord }
 
 fn insert_line_reading(l: StampedLine) -> InsertLineReading {
-  if !string_contains(s: l.rest, pattern: libkmod_insert_failed_stem as String) { NotAnInsertLine } else {
-    let prefix = libkmod_insert_failed_prefix as String
-    let end = libkmod_insert_failed_path_end as String
+  if !string_contains(s: l.rest, pattern: extdeps.kmod.libkmod.libkmod_insert_failed_stem as String) { NotAnInsertLine } else {
+    let prefix = extdeps.kmod.libkmod.libkmod_insert_failed_prefix as String
+    let end = extdeps.kmod.libkmod.libkmod_insert_failed_path_end as String
     let parts = split(s: l.rest, delimiter: prefix)
     let path_and_error = split(s: join(parts.skip(n: 1), prefix), delimiter: end)
     let path = first_or_empty(xs: path_and_error)
-    let error = trim(join(path_and_error.skip(n: 1), end))
+    let error = std.algebra.trim(join(path_and_error.skip(n: 1), end))
     if count(parts) < 2 || count(path_and_error) < 2 || path == "" {
       InsertLineUnparsed { record: UnparsedRecord { at: l.at, line: l.rest, field: "path" } }
     } else if error == "" {
       InsertLineUnparsed { record: UnparsedRecord { at: l.at, line: l.rest, field: "errno" } }
     } else {
-      InsertLineParsed { at: l.at, loader: trim(join(split(s: trim(first_or_empty(xs: parts)), delimiter: ":"), "")), path: path as NonEmptyStr, error: error }
+      InsertLineParsed { at: l.at, loader: std.algebra.trim(join(split(s: std.algebra.trim(first_or_empty(xs: parts)), delimiter: ":"), "")), path: path as std.types.NonEmptyStr, error: error }
     }
   }
 }
@@ -126,15 +121,15 @@ fn module_name_of_path(path: String) -> String {
   join(split(s: first_or_empty(xs: split(s: file, delimiter: ".ko")), delimiter: "-"), "_")
 }
 
-fn later_driver(lines: List<StampedLine>, after_index: Int, module_name: String) -> LaterDriverReading {
-  let later: List<StampedLine> = filter(lines.skip(n: after_index + 1), l => starts_with(s: l.rest, prefix: concat(module_name, " ")) || starts_with(s: l.rest, prefix: concat(module_name, ":")))
+fn later_driver(lines: std.types.List<StampedLine>, after_index: Int, module_name: String) -> LaterDriverReading {
+  let later: std.types.List<StampedLine> = filter(lines.skip(n: after_index + 1), l => starts_with(s: l.rest, prefix: concat(module_name, " ")) || starts_with(s: l.rest, prefix: concat(module_name, ":")))
   match first(later) {
     Absent => DriverNotSeenInCapture
-    Present { value: l } => DriverPrintedLater { at: l.at, line: l.rest }
+    std.optional.Present { value: l } => DriverPrintedLater { at: l.at, line: l.rest }
   }
 }
 
-fn kernel_module_decompression_observation(lines: List<String>) -> KernelModuleDecompressionObservation {
+fn kernel_module_decompression_observation(lines: std.types.List<String>) -> KernelModuleDecompressionObservation {
   let stamped_lines = map(lines, raw => stamped(raw: raw))
   let refusal_readings = map(stamped_lines, l => refusal_line_reading(l: l))
   let refusals = flat_map(refusal_readings, r => match r { RefusalLineParsed { refusal: x } => [x] NotARefusalLine => [] RefusalLineUnparsed { record: _ } => [] })
@@ -154,7 +149,7 @@ fn kernel_module_decompression_observation(lines: List<String>) -> KernelModuleD
   if count(refusals) == 0 && count(unparsed_refusals) == 0 {
     NoRefusalRecorded { insert_failures: insert_failures, unparsed_insert_records: unparsed_inserts }
   } else {
-    let candidates: List<ModuleInsertFailure> = filter(insert_failures, f => f.error == refused_decompression_strerror)
+    let candidates: std.types.List<ModuleInsertFailure> = filter(insert_failures, f => f.error == refused_decompression_strerror)
     RefusalRecorded {
       refusals: refusals,
       unparsed_refusal_records: unparsed_refusals,
@@ -166,7 +161,7 @@ fn kernel_module_decompression_observation(lines: List<String>) -> KernelModuleD
 }
 
 fn refusal_text(r: ModuleDecompressionRefusal) -> String {
-  concat("[", r.at, "] status ", zstd_error_code_name(code: r.status))
+  concat("[", r.at, "] status ", extdeps.linux.module_decompress.zstd_error_code_name(code: r.status))
 }
 
 fn unparsed_text(u: UnparsedRecord) -> String {
@@ -184,14 +179,14 @@ fn insert_failure_text(f: ModuleInsertFailure) -> String {
   concat("[", f.at, "] ", f.loader, " ", f.path as String, ": ", f.error, "; ", f.module_name, " ", later_text(l: f.later))
 }
 
-fn insert_population_text(failures: List<ModuleInsertFailure>, unparsed: List<UnparsedRecord>) -> String {
+fn insert_population_text(failures: std.types.List<ModuleInsertFailure>, unparsed: std.types.List<UnparsedRecord>) -> String {
   concat(
     "named insert failures: ", if count(failures) == 0 { "none" } else { join(map(failures, f => insert_failure_text(f: f)), "; ") },
     if count(unparsed) == 0 { "" } else { concat("; UNPARSED insert records: ", join(map(unparsed, u => unparsed_text(u: u)), "; ")) },
   )
 }
 
-fn refusal_count_text(refusals: List<ModuleDecompressionRefusal>, unparsed: List<UnparsedRecord>) -> String {
+fn refusal_count_text(refusals: std.types.List<ModuleDecompressionRefusal>, unparsed: std.types.List<UnparsedRecord>) -> String {
   if count(unparsed) == 0 {
     concat(to_string(count(refusals)), " time(s)")
   } else {

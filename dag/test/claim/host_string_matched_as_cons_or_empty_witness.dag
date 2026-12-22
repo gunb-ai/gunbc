@@ -1,37 +1,33 @@
 module test.claim.host_string_matched_as_cons_or_empty_witness
 
-import std.types { Bool, Char, String }
-import std.algebra { FreeMonoid, FreeSemigroup, length }
-import std.coercion { unicode_scalar_fold, unicode_scalar_unfold }
-import v2.std.text { string_eq, string_replace }
 
-data dot_char: Char = 46
+data dot_char: std.types.Char = 46
 data control_module: String = "a.b.c"
 
-fn repl_uncrossed() -> FreeMonoid<Char> {
-  string_replace(source: control_module, needle: FreeSemigroup { head: dot_char, tail: Empty }, replacement: "_")
+fn repl_uncrossed() -> std.algebra.FreeMonoid<std.types.Char> {
+  v2.std.text.string_replace(source: control_module, needle: std.algebra.FreeSemigroup { head: dot_char, tail: Empty }, replacement: "_")
 }
-fn stem_uncrossed() -> String { unicode_scalar_fold(xs: repl_uncrossed()) }
+fn stem_uncrossed() -> String { std.coercion.unicode_scalar_fold(xs: repl_uncrossed()) }
 
-fn repl_crossed() -> FreeMonoid<Char> {
-  string_replace(
-    source: unicode_scalar_unfold(s: control_module),
-    needle: FreeSemigroup { head: dot_char, tail: Empty },
-    replacement: unicode_scalar_unfold(s: "_")
+fn repl_crossed() -> std.algebra.FreeMonoid<std.types.Char> {
+  v2.std.text.string_replace(
+    source: std.coercion.unicode_scalar_unfold(s: control_module),
+    needle: std.algebra.FreeSemigroup { head: dot_char, tail: Empty },
+    replacement: std.coercion.unicode_scalar_unfold(s: "_")
   )
 }
-fn stem_crossed() -> String { unicode_scalar_fold(xs: repl_crossed()) }
+fn stem_crossed() -> String { std.coercion.unicode_scalar_fold(xs: repl_crossed()) }
 
 test fn the_interpreter_reads_a_host_string_as_cons_by_a_structural_fold_pins_the_current_misreading() -> Bool {
-  string_eq(a: stem_uncrossed(), b: "a_Cons { head: 98, tail: Empty }_Cons { head: 99, tail: Empty }")
-    && length(xs: repl_uncrossed()) == 63
+  v2.std.text.string_eq(a: stem_uncrossed(), b: "a_Cons { head: 98, tail: Empty }_Cons { head: 99, tail: Empty }")
+    && std.algebra.length(xs: repl_uncrossed()) == 63
 }
 
 test fn the_uncrossed_fold_is_not_the_correct_stem() -> Bool {
-  !(string_eq(a: stem_uncrossed(), b: "a_b_c"))
+  !(v2.std.text.string_eq(a: stem_uncrossed(), b: "a_b_c"))
 }
 
 test fn the_crossing_in_control_reads_the_correct_stem() -> Bool {
-  string_eq(a: stem_crossed(), b: "a_b_c")
-    && length(xs: repl_crossed()) == 5
+  v2.std.text.string_eq(a: stem_crossed(), b: "a_b_c")
+    && std.algebra.length(xs: repl_crossed()) == 5
 }

@@ -1,26 +1,7 @@
 module v2.std.host_transport
 
-import std.types { List }
-import std.algebra { length }
-import v2.std.integer { Int }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  Outcome,
-  Rejected,
-  CorrectionNotModeled,
-  None,
-  Unavailable,
-  diagnostics_singleton,
-  outcome_rejected,
-  invariant_port_locus
-}
-import v2.std.machine { Byte }
-import v2.std.node { Node, Symbol }
-import v2.std.runtime { RuntimePrimitive, RuntimeValue }
-import v2.std.text { String }
 
-type ByteString = List<Byte>
+type ByteString = std.types.List<std.bit.Byte>
 
 type RelPath = String
 
@@ -50,7 +31,7 @@ type ProcessProgram
 
 type ProcessInvocation {
   program: ProcessProgram
-  args: List<InvocationArg>
+  args: std.types.List<InvocationArg>
 }
 
 type RuntimeValueCodec
@@ -58,25 +39,25 @@ type RuntimeValueCodec
   | SignedI32Le
 
 type HostTransportDescriptor {
-  identity: Symbol
-  workspace: List<WorkspaceFile>
-  build: List<ProcessInvocation>
+  identity: v2.std.node.Symbol
+  workspace: std.types.List<WorkspaceFile>
+  build: std.types.List<ProcessInvocation>
   run: ProcessInvocation
   runtime_value_codec: RuntimeValueCodec
   build_environment: HostBuildEnvironment
 }
 
 type HostBuildEnvironment {
-  ambient_names: List<String>
+  ambient_names: std.types.List<String>
 }
 
-fn host_process_location_names() -> List<String> {
+fn host_process_location_names() -> std.types.List<String> {
   ["PATH", "HOME", "TMPDIR"]
 }
 
 type EmitHostRuntimeRow {
   transport: HostTransportDescriptor
-  runtime_primitive_type: Node
+  runtime_primitive_type: v2.std.node.Node
 }
 
 type TargetEmitHostRuntimeRow
@@ -85,25 +66,25 @@ type TargetEmitHostRuntimeRow
 
 data target_emit_host_runtime_row_unconfigured: TargetEmitHostRuntimeRow = HostRuntimeRowAbsent
 
-fn emit_host_runtime_row_unconfigured_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn emit_host_runtime_row_unconfigured_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^emit_host_runtime_row_unconfigured_reason,
-    at: invariant_port_locus(
+    at: v2.std.diagnostic.invariant_port_locus(
       port: ^emit_host_runtime_row_lookup_port,
       invariant: ^emit_host_runtime_row_unconfigured_reason
     ),
-    correction: Unavailable { reason: CorrectionNotModeled }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
 
-fn emit_host_runtime_row_parse_byte_width_mismatch_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn emit_host_runtime_row_parse_byte_width_mismatch_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^emit_host_runtime_row_parse_byte_width_mismatch,
-    at: invariant_port_locus(
+    at: v2.std.diagnostic.invariant_port_locus(
       port: ^emit_host_runtime_row_parse_port,
       invariant: ^emit_host_runtime_row_parse_byte_width_mismatch
     ),
-    correction: Unavailable { reason: CorrectionNotModeled }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
 
@@ -117,21 +98,21 @@ fn runtime_value_codec_expected_byte_count(codec: RuntimeValueCodec) -> Int {
 fn runtime_value_parse_from_row(
   row: EmitHostRuntimeRow,
   bytes: ByteString
-) -> Outcome<RuntimeValue> {
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   let expected = runtime_value_codec_expected_byte_count(codec: row.transport.runtime_value_codec)
-  if length(xs: bytes) == expected {
-    Accepted {
-      value: RuntimePrimitive {
+  if std.algebra.length(xs: bytes) == expected {
+    v2.std.diagnostic.Accepted {
+      value: v2.std.runtime.RuntimePrimitive {
         value: {
           primitive_type: row.runtime_primitive_type,
           bytes: bytes
         }
       },
-      diagnostics: None
+      diagnostics: v2.std.diagnostic.None
     }
   } else {
-    Rejected {
-      diagnostics: diagnostics_singleton(
+    v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(
         d: emit_host_runtime_row_parse_byte_width_mismatch_diagnostic()
       )
     }
@@ -140,12 +121,12 @@ fn runtime_value_parse_from_row(
 
 fn configured_emit_host_runtime_row_from_target_row(
   row: TargetEmitHostRuntimeRow
-) -> Outcome<EmitHostRuntimeRow> {
+) -> v2.std.diagnostic.Outcome<EmitHostRuntimeRow> {
   match row {
     HostRuntimeRowPresent { row: configured } =>
-      Accepted { value: configured, diagnostics: None }
+      v2.std.diagnostic.Accepted { value: configured, diagnostics: v2.std.diagnostic.None }
     HostRuntimeRowAbsent =>
-      outcome_rejected(d: emit_host_runtime_row_unconfigured_diagnostic())
+      v2.std.diagnostic.outcome_rejected(d: emit_host_runtime_row_unconfigured_diagnostic())
   }
 }
 

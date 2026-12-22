@@ -1,61 +1,55 @@
 module v2.test.claim.compiler.infer_type_decl_identity_coproduct
 
-import v2.compiler.infer { infer_type_decl_identity_node }
-import v2.std.node { Atom, Authored, Conj, Disj, Edge, Node, NotADeclaration, Symbol, TypeNode, node_same_occurrence }
-import v2.std.node_query { node_is_coproduct }
-import v2.std.qualified_name { QualifiedName }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn tdi_atom(s: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: s } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn tdi_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn tdi_named(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn tdi_named(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn tdi_rustc_span_read_payload() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn tdi_rustc_span_read_payload() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [tdi_named(name: ^location, target: tdi_atom(s: ^RustcDiagnosticLocation))],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn tdi_rustc_span_read_declaration() -> Node {
-  Node {
-    kind: TypeNode { connective: Disj },
+fn tdi_rustc_span_read_declaration() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
     children: [
       tdi_named(name: ^RustcSpanRead, target: tdi_rustc_span_read_payload()),
       tdi_named(name: ^RustcSpanUnreadable, target: tdi_atom(s: ^RustcSpanUnreadable))
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn tdi_identity() -> QualifiedName {
+fn tdi_identity() -> v2.std.qualified_name.QualifiedName {
   [^extdeps, ^rust, ^cargo_diagnostic, ^RustcSpanRead]
 }
 
 test fn infer_type_decl_identity_returns_a_coproduct_not_its_same_named_variant_holds() -> Bool {
-  let got = infer_type_decl_identity_node(declared: tdi_rustc_span_read_declaration(), identity: tdi_identity())
-  node_is_coproduct(node: got) && node_same_occurrence(a: got, b: tdi_rustc_span_read_declaration())
+  let got = v2.compiler.infer.infer_type_decl_identity_node(declared: tdi_rustc_span_read_declaration(), identity: tdi_identity())
+  v2.std.node_query.node_is_coproduct(node: got) && v2.std.node.node_same_occurrence(a: got, b: tdi_rustc_span_read_declaration())
 }
 
-fn tdi_wrapper() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn tdi_wrapper() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [tdi_named(name: ^RustcSpanRead, target: tdi_rustc_span_read_declaration())],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn infer_type_decl_identity_descends_a_non_coproduct_to_the_named_member_holds() -> Bool {
-  node_same_occurrence(
-    a: infer_type_decl_identity_node(declared: tdi_wrapper(), identity: tdi_identity()),
+  v2.std.node.node_same_occurrence(
+    a: v2.compiler.infer.infer_type_decl_identity_node(declared: tdi_wrapper(), identity: tdi_identity()),
     b: tdi_rustc_span_read_declaration()
   )
 }

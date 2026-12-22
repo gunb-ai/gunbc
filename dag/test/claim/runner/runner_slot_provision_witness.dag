@@ -1,120 +1,11 @@
 module test.claim.runner.runner_slot_provision_witness
 
-import test.fixture.runner_slot_names { fixture_srv1_unit }
-import std.types { NonEmptyStr, List, String }
-import std.algebra { string_contains, length }
-import extdeps.toolchain.types { Aarch64 }
-import extdeps.cpu.ampere { altra_max_m12830_catalog }
-import extdeps.github.actions_runner {
-  actions_runner_registration_decode,
-  ActionsRunnerRegistrationDecoded, ActionsRunnerRegistrationUnreadable,
-  ActionsRunnerRegistrationPersistent, ActionsRunnerRegistrationEphemeral,
-  AgentNameRead, AgentNameAbsent, AgentNameUnreadable,
-  actions_runner_release_2_336_0,
-  actions_runner_binary_artifact_for_arch,
-  actions_runner_download_url,
-}
-import gunbc.runner.runner_host_deploy {
-  admitted_deploy_for,
-  runner_host_deploy_for,
-  RunnerHostDeployFound,
-  RunnerHostDeployUnmodeled,
-  RunnerHostDeployZeroWidth,
-  fleet_runner_host_deploys,
-  runner_host_installer_command_argv,
-  runner_instance_names,
-  gunbc_ci_github_app,
-  RunnerHostDeploy,
-}
-import gunbc.runner.runner_slot_provision {
-  runner_slot_member_ownership,
-  runner_slot_member_observed,
-  RunnerSlotProvenance,
-  SlotProvenanceObserved,
-  SlotProvenanceUnobserved,
-  RunnerSlotRegistration, SlotUnregistered, SlotRegisteredPersistent, SlotRegisteredEphemeral, SlotRegistrationUnreadable,
-  runner_slot_provenance_wire,
-  RunnerSlotMemberAt,
-  desired_runner_slot_members,
-  runner_slot_membership_reconcile,
-  runner_slot_provision_plan,
-  runner_slot_provision_plan_over,
-  runner_slot_enumeration_postcondition,
-  RunnerSlotEnumerationMatched,
-  RunnerSlotEnumerationMismatch,
-  RunnerSlotEnumerationWidthUnresolved,
-  RunnerSlotMember,
-  runner_slot_provision_has_width_increase,
-  RunnerSlotObservation,
-  RunnerSlotsObserved,
-  RunnerSlotsUnobserved,
-  RunnerSlotConvergeVerdict,
-  RunnerSlotConvergePlanned,
-  RunnerSlotConvergeRefused,
-  runner_slot_converge_verdict,
-  runner_slot_member_from_instance_name,
-  runner_slot_member_key,
-}
-import gunbc.membership_reconcile {
-  membership_added_count,
-  MembershipPlan,
-  MemberAdded,
-  MemberChanged,
-  MemberRemoved,
-  MemberRemovalRefused,
-  MemberRosterDuplicateKeyRefused,
-  OwnershipUnknown,
-}
-import gunbc.ownership { Owned }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_slot_allocation {
-  gunbc_runner_committed_width,
-  RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
-  host_fabric_slot_count,
-  committed_slot_identities, CommittedPopulationDerived, CommittedPopulationWidthUnresolved, identity_in_list,
-  memory_admitted_total_width,
-  host_ci_width_is_ruled_zero,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import extdeps.exec.command { shell_command_render }
-import gunbc.runner.runner_slot_retirement {
-  SlotRetirementEvidence,
-  SlotRetirementEvidenceAbsent,
-  SlotRetirementEvidencePresent,
-  RunnerRetirementStanding,
-  RetirementComplete,
-  RetirementPendingDrain,
-  runner_retirement_standing,
-  retirement_observation_from_readings,
-  interruption_authorization_for_host,
-  srv4_transition_interruption_authorization,
-  InterruptionAuthorization,
-  HostInterruptionAuthorizationPresent,
-  HostInterruptionAuthorizationAbsent,
-  transition_retirement_admission_over,
-  CgroupObservedPopulated,
-  CgroupAbsent,
-  CgroupUnobserved,
-}
-import std.nat { nat_range_inclusive }
-import gunbc.runner.runner_unit { runner_slot_name_in_host_grammar, read_runner_unit_name, runner_slot_unit_name, RunnerUnitInstance, NotARunnerUnit, RunnerUnitInstanceMalformed }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
-import gunbc.runner.runner_width_transition {
-  required_retirees_for_host,
-  RetireesKnown,
-  RetireesUnresolved,
-}
-import gunbc.runner.runner_host_deploy { runner_host_deploy_for, RunnerHostDeployFound, RunnerHostDeployUnmodeled, RunnerHostDeployRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
-import gunbc.ci.ci_runner_placement { runner_deployment_plan, runner_host_deployment_for, HostRunnerDeploymentStanding, HostRunnerDeploymentDerived, HostRunnerDeploymentRefused, RefusedHostDeployment, ZeroRunnerWidth, HostMemoryAdmission, MemoryConserves, MemoryAdmittedUnderDeclaredOvercommit }
-import gunbc.runner.runner_slot_desired { host_build_pool_overcommit, host_build_pool_overcommit_cites, BuildPoolOvercommitDeclared, NoBuildPoolOvercommitDeclared }
-import std.decl_ref { decl_ref }
 
 test fn witness_actions_runner_release_cites_github_digest() -> Bool {
-  match actions_runner_binary_artifact_for_arch(binary_release: actions_runner_release_2_336_0, arch: Aarch64) {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: extdeps.github.actions_runner.actions_runner_release_2_336_0, arch: extdeps.toolchain.types.Aarch64) {
     Present { value: artifact } =>
-      string_contains(
-        s: actions_runner_download_url(artifact: artifact),
+      std.algebra.string_contains(
+        s: extdeps.github.actions_runner.actions_runner_download_url(artifact: artifact),
         pattern: "github.com/actions/runner/releases/download/v2.336.0/actions-runner-linux-arm64-2.336.0.tar.gz",
       )
     Absent => false
@@ -122,394 +13,394 @@ test fn witness_actions_runner_release_cites_github_digest() -> Bool {
 }
 
 test fn witness_runner_count_not_in_installer_argv() -> Bool {
-  let rendered = shell_command_render(
-    command: runner_host_installer_command_argv(
+  let rendered = extdeps.exec.command.shell_command_render(
+    command: gunbc.runner.runner_host_deploy.runner_host_installer_command_argv(
       deploy: wt_srv3_deploy(),
       installer_path: "/tmp/install-actions-runner.sh",
       pem_src_path: "/tmp/app.pem",
     ),
   )
-  string_contains(s: rendered, pattern: "CTRL_RUNNER_HOST_LABEL=srv3")
-    && (string_contains(s: rendered, pattern: "runner_count") == false)
-    && (string_contains(s: rendered, pattern: "CTRL_RUNNER_SLOT") == false)
+  std.algebra.string_contains(s: rendered, pattern: "CTRL_RUNNER_HOST_LABEL=srv3")
+    && (std.algebra.string_contains(s: rendered, pattern: "runner_count") == false)
+    && (std.algebra.string_contains(s: rendered, pattern: "CTRL_RUNNER_SLOT") == false)
 }
 
 test fn witness_srv3_deploy_row_names_its_declared_slots() -> Bool {
-  let names = runner_instance_names(deploy: wt_srv3_deploy())
-  length(xs: names) == wt_srv3_deploy().runner_count
-    && (match names.first() { Present { value: n } => string_contains(s: n, pattern: "srv3-01") Absent => false })
-    && length(xs: names) > 1
+  let names = gunbc.runner.runner_host_deploy.runner_instance_names(deploy: wt_srv3_deploy())
+  std.algebra.length(xs: names) == wt_srv3_deploy().runner_count
+    && (match names.first() { Present { value: n } => std.algebra.string_contains(s: n, pattern: "srv3-01") Absent => false })
+    && std.algebra.length(xs: names) > 1
     && roster_names_are_distinct(names: names)
 }
 
-fn fixture_five_slot_deploy() -> RunnerHostDeploy {
-  RunnerHostDeploy {
+fn fixture_five_slot_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  gunbc.runner.runner_host_deploy.RunnerHostDeploy {
     host: "wfix",
     ssh_target: "fixture@invalid.example",
     runner_user: "fixture",
     unit_user: "root",
     job_user: "fixture",
-    app: gunbc_ci_github_app,
+    app: gunbc.runner.runner_host_deploy.gunbc_ci_github_app,
     runner_count: 5,
   }
 }
 
 test fn witness_membership_reconcile_adds_delta_slots() -> Bool {
-  let observed: List<RunnerSlotMember> = [
-    RunnerSlotMember {
-      instance_name: "wfix-01" as NonEmptyStr,
-      slot_dir: "/opt/actions-runner/wfix-01" as NonEmptyStr,
-      provenance: SlotProvenanceUnobserved,
+  let observed: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember> = [
+    gunbc.runner.runner_slot_provision.RunnerSlotMember {
+      instance_name: "wfix-01" as std.types.NonEmptyStr,
+      slot_dir: "/opt/actions-runner/wfix-01" as std.types.NonEmptyStr,
+      provenance: gunbc.runner.runner_slot_provision.SlotProvenanceUnobserved,
     },
-    RunnerSlotMember {
-      instance_name: "wfix-02" as NonEmptyStr,
-      slot_dir: "/opt/actions-runner/wfix-02" as NonEmptyStr,
-      provenance: SlotProvenanceUnobserved,
+    gunbc.runner.runner_slot_provision.RunnerSlotMember {
+      instance_name: "wfix-02" as std.types.NonEmptyStr,
+      slot_dir: "/opt/actions-runner/wfix-02" as std.types.NonEmptyStr,
+      provenance: gunbc.runner.runner_slot_provision.SlotProvenanceUnobserved,
     },
   ]
-  let plan = runner_slot_membership_reconcile(
-    desired: desired_runner_slot_members(deploy: fixture_five_slot_deploy()),
+  let plan = gunbc.runner.runner_slot_provision.runner_slot_membership_reconcile(
+    desired: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: fixture_five_slot_deploy()),
     observed: observed,
   )
-  membership_added_count(plan: plan) == 3
+  gunbc.membership_reconcile.membership_added_count(plan: plan) == 3
 }
 
 test fn witness_provision_plan_extracts_only_upserts() -> Bool {
-  match actions_runner_binary_artifact_for_arch(binary_release: actions_runner_release_2_336_0, arch: Aarch64) {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: extdeps.github.actions_runner.actions_runner_release_2_336_0, arch: extdeps.toolchain.types.Aarch64) {
     Present { value: artifact } =>
-      let observed: List<RunnerSlotMember> = [
-        RunnerSlotMember {
-          instance_name: "wfix-01" as NonEmptyStr,
-          slot_dir: "/opt/actions-runner/wfix-01" as NonEmptyStr,
-          provenance: SlotProvenanceUnobserved,
+      let observed: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember> = [
+        gunbc.runner.runner_slot_provision.RunnerSlotMember {
+          instance_name: "wfix-01" as std.types.NonEmptyStr,
+          slot_dir: "/opt/actions-runner/wfix-01" as std.types.NonEmptyStr,
+          provenance: gunbc.runner.runner_slot_provision.SlotProvenanceUnobserved,
         },
       ]
-      let plan = runner_slot_provision_plan(
+      let plan = gunbc.runner.runner_slot_provision.runner_slot_provision_plan(
         deploy: fixture_five_slot_deploy(),
         artifact: artifact,
         observed: observed,
         retirement_evidence: no_retirement_evidence(),
       )
-      runner_slot_provision_has_width_increase(plan: plan)
-        && length(xs: plan.upsert_extract_scripts) == 4
-        && string_contains(s: plan.base_dir_script, pattern: "/opt/actions-runner")
-        && (match plan.upsert_extract_scripts.first() { Present { value: n } => string_contains(s: n, pattern: "sha256sum -c") Absent => false })
+      gunbc.runner.runner_slot_provision.runner_slot_provision_has_width_increase(plan: plan)
+        && std.algebra.length(xs: plan.upsert_extract_scripts) == 4
+        && std.algebra.string_contains(s: plan.base_dir_script, pattern: "/opt/actions-runner")
+        && (match plan.upsert_extract_scripts.first() { Present { value: n } => std.algebra.string_contains(s: n, pattern: "sha256sum -c") Absent => false })
     Absent => false
   }
 }
 
 test fn witness_enumeration_postcondition_red_on_under_count() -> Bool {
-  let observed: List<RunnerSlotMember> = [
-    RunnerSlotMember {
-      instance_name: "srv3-01" as NonEmptyStr,
-      slot_dir: "/opt/actions-runner/srv3-01" as NonEmptyStr,
-      provenance: SlotProvenanceUnobserved,
+  let observed: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember> = [
+    gunbc.runner.runner_slot_provision.RunnerSlotMember {
+      instance_name: "srv3-01" as std.types.NonEmptyStr,
+      slot_dir: "/opt/actions-runner/srv3-01" as std.types.NonEmptyStr,
+      provenance: gunbc.runner.runner_slot_provision.SlotProvenanceUnobserved,
     },
   ]
-  match runner_slot_enumeration_postcondition(host: operator_host_srv3, observed: observed) {
-    RunnerSlotEnumerationMismatch { host: h, declared_count: d, observed_count: o } =>
-      h == operator_host_srv3
-        && d == provision_width_of(host: operator_host_srv3)
+  match gunbc.runner.runner_slot_provision.runner_slot_enumeration_postcondition(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, observed: observed) {
+    gunbc.runner.runner_slot_provision.RunnerSlotEnumerationMismatch { host: h, declared_count: d, observed_count: o } =>
+      h == gunbc.fleet.fleet_host_identity.operator_host_srv3
+        && d == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
         && o == 1
         && d > o
-    RunnerSlotEnumerationMatched => false
-    RunnerSlotEnumerationWidthUnresolved { host: _, cause: _ } => false
+    gunbc.runner.runner_slot_provision.RunnerSlotEnumerationMatched => false
+    gunbc.runner.runner_slot_provision.RunnerSlotEnumerationWidthUnresolved { host: _, cause: _ } => false
   }
 }
 
 test fn witness_srv4_instance_roster_matches_its_declared_count() -> Bool {
-  let names = runner_instance_names(deploy: wt_srv4_deploy())
-  length(xs: names) == wt_srv4_deploy().runner_count
+  let names = gunbc.runner.runner_host_deploy.runner_instance_names(deploy: wt_srv4_deploy())
+  std.algebra.length(xs: names) == wt_srv4_deploy().runner_count
     && roster_names_are_distinct(names: names)
 }
 
-fn roster_names_are_distinct(names: List<String>) -> Bool {
-  !any(names, a => length(xs: filter(names, b => b == a)) > 1)
+fn roster_names_are_distinct(names: std.types.List<String>) -> Bool {
+  !any(names, a => std.algebra.length(xs: filter(names, b => b == a)) > 1)
 }
 
-data authored_three_slot_deploy: RunnerHostDeploy = RunnerHostDeploy {
+data authored_three_slot_deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy = gunbc.runner.runner_host_deploy.RunnerHostDeploy {
   host: "fixture-host",
   ssh_target: "fixture@203.0.113.1",
   runner_user: "fixture",
   unit_user: "root",
   job_user: "fixturejob",
-  app: gunbc_ci_github_app,
+  app: gunbc.runner.runner_host_deploy.gunbc_ci_github_app,
   runner_count: 3,
 }
 
 test fn an_authored_count_enumerates_exactly_that_many_indexed_names() -> Bool {
-  let names = runner_instance_names(deploy: authored_three_slot_deploy)
-  length(xs: names) == 3
-    && (match names.first() { Present { value: n } => string_contains(s: n, pattern: "fixture-host-01") Absent => false })
-    && (match names.skip(n: 2).first() { Present { value: n } => string_contains(s: n, pattern: "fixture-host-03") Absent => false })
+  let names = gunbc.runner.runner_host_deploy.runner_instance_names(deploy: authored_three_slot_deploy)
+  std.algebra.length(xs: names) == 3
+    && (match names.first() { Present { value: n } => std.algebra.string_contains(s: n, pattern: "fixture-host-01") Absent => false })
+    && (match names.skip(n: 2).first() { Present { value: n } => std.algebra.string_contains(s: n, pattern: "fixture-host-03") Absent => false })
     && roster_names_are_distinct(names: names)
 }
 
-data unobserved_fixture: RunnerSlotObservation = RunnerSlotsUnobserved {
-  reason: "FIXTURE: the base-directory listing refused" as NonEmptyStr,
+data unobserved_fixture: gunbc.runner.runner_slot_provision.RunnerSlotObservation = gunbc.runner.runner_slot_provision.RunnerSlotsUnobserved {
+  reason: "FIXTURE: the base-directory listing refused" as std.types.NonEmptyStr,
 }
 
-fn observed_one_fixture() -> RunnerSlotObservation {
-  RunnerSlotsObserved { members: desired_runner_slot_members(deploy: wt_srv1_deploy()).skip(n: 1) }
+fn observed_one_fixture() -> gunbc.runner.runner_slot_provision.RunnerSlotObservation {
+  gunbc.runner.runner_slot_provision.RunnerSlotsObserved { members: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv1_deploy()).skip(n: 1) }
 }
 
 test fn an_unobserved_host_refuses_instead_of_planning() -> Bool {
-  match actions_runner_binary_artifact_for_arch(binary_release: actions_runner_release_2_336_0, arch: Aarch64) {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: extdeps.github.actions_runner.actions_runner_release_2_336_0, arch: extdeps.toolchain.types.Aarch64) {
     Absent => false
     Present { value: artifact } =>
-      match runner_slot_converge_verdict(
-        host: operator_host_srv1,
+      match gunbc.runner.runner_slot_provision.runner_slot_converge_verdict(
+        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
         deploy: wt_srv1_deploy(),
         artifact: artifact,
         observation: unobserved_fixture,
         retirement_evidence: no_retirement_evidence(),
       ) {
-        RunnerSlotConvergeRefused { host: h, reason: _ } => (h as String) == (operator_host_srv1 as String)
-        RunnerSlotConvergePlanned { host: _, plan: _ } => false
+        gunbc.runner.runner_slot_provision.RunnerSlotConvergeRefused { host: h, reason: _ } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String)
+        gunbc.runner.runner_slot_provision.RunnerSlotConvergePlanned { host: _, plan: _ } => false
       }
   }
 }
 
 test fn an_observed_host_plans_the_missing_slots() -> Bool {
-  match actions_runner_binary_artifact_for_arch(binary_release: actions_runner_release_2_336_0, arch: Aarch64) {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: extdeps.github.actions_runner.actions_runner_release_2_336_0, arch: extdeps.toolchain.types.Aarch64) {
     Absent => false
     Present { value: artifact } =>
-      match runner_slot_converge_verdict(
-        host: operator_host_srv1,
+      match gunbc.runner.runner_slot_provision.runner_slot_converge_verdict(
+        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
         deploy: wt_srv1_deploy(),
         artifact: artifact,
         observation: observed_one_fixture(),
         retirement_evidence: no_retirement_evidence(),
       ) {
-        RunnerSlotConvergePlanned { host: _, plan: p } =>
-          runner_slot_provision_has_width_increase(plan: p)
-            && length(xs: desired_runner_slot_members(deploy: wt_srv1_deploy())) > 0
-            && membership_added_count(plan: p.membership) == 1
-        RunnerSlotConvergeRefused { host: _, reason: _ } => false
+        gunbc.runner.runner_slot_provision.RunnerSlotConvergePlanned { host: _, plan: p } =>
+          gunbc.runner.runner_slot_provision.runner_slot_provision_has_width_increase(plan: p)
+            && std.algebra.length(xs: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv1_deploy())) > 0
+            && gunbc.membership_reconcile.membership_added_count(plan: p.membership) == 1
+        gunbc.runner.runner_slot_provision.RunnerSlotConvergeRefused { host: _, reason: _ } => false
       }
   }
 }
 
 test fn every_enrolled_host_resolves_and_none_is_unmodeled() -> Bool {
   all(
-    [operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4],
-    h => match runner_host_deploy_for(host: h) {
-      RunnerHostDeployFound { deploy: d } => (d.host as String) == (h as String)
-      RunnerHostDeployRefused { host: rh, cause: c } => (rh as String) == (h as String) && c != ""
-      RunnerHostDeployUnmodeled { host: _ } => false
-      RunnerHostDeployZeroWidth { spec: sp } => (sp.host as String) == (h as String) && host_ci_width_is_ruled_zero(host: h)
+    [gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv2, gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4],
+    h => match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: h) {
+      gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => (d.host as String) == (h as String)
+      gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: rh, cause: c } => (rh as String) == (h as String) && c != ""
+      gunbc.runner.runner_host_deploy.RunnerHostDeployUnmodeled { host: _ } => false
+      gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidth { spec: sp } => (sp.host as String) == (h as String) && gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: h)
     }
   )
 }
 
 test fn srv2_resolves_as_its_ruled_zero_width_and_the_others_as_rows() -> Bool {
-  match runner_host_deploy_for(host: operator_host_srv2) {
-    RunnerHostDeployZeroWidth { spec: sp } =>
-      (sp.host as String) == (operator_host_srv2 as String)
-        && host_ci_width_is_ruled_zero(host: operator_host_srv2)
-        && all([operator_host_srv1, operator_host_srv3, operator_host_srv4],
-          h => match runner_host_deploy_for(host: h) {
-            RunnerHostDeployFound { deploy: d } => d.runner_count > 0
-            RunnerHostDeployRefused { host: _, cause: _ } => false
-            RunnerHostDeployUnmodeled { host: _ } => false
-            RunnerHostDeployZeroWidth { spec: _ } => false
+  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+    gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidth { spec: sp } =>
+      (sp.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv2 as String)
+        && gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)
+        && all([gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4],
+          h => match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: h) {
+            gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => d.runner_count > 0
+            gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: _, cause: _ } => false
+            gunbc.runner.runner_host_deploy.RunnerHostDeployUnmodeled { host: _ } => false
+            gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidth { spec: _ } => false
           })
-    RunnerHostDeployRefused { host: _, cause: _ } => false
-    RunnerHostDeployFound { deploy: _ } => false
-    RunnerHostDeployUnmodeled { host: _ } => false
+    gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: _, cause: _ } => false
+    gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: _ } => false
+    gunbc.runner.runner_host_deploy.RunnerHostDeployUnmodeled { host: _ } => false
   }
 }
 
 test fn an_unmodeled_host_has_no_deploy_row() -> Bool {
-  match runner_host_deploy_for(host: "srv-does-not-exist" as HostIdentity) {
-    RunnerHostDeployUnmodeled { host: h } => (h as String) == "srv-does-not-exist"
-    RunnerHostDeployRefused { host: _, cause: _ } => false
-    RunnerHostDeployFound { deploy: _ } => false
-    RunnerHostDeployZeroWidth { spec: _ } => false
+  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: "srv-does-not-exist" as product.host_identity.HostIdentity) {
+    gunbc.runner.runner_host_deploy.RunnerHostDeployUnmodeled { host: h } => (h as String) == "srv-does-not-exist"
+    gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: _, cause: _ } => false
+    gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: _ } => false
+    gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidth { spec: _ } => false
   }
 }
 
-fn deploy_row_within_memory(d: RunnerHostDeploy) -> Bool {
-  match memory_admitted_total_width(host: d.host) {
-    RunnerWidthUnresolved { cause: _ } => false
-    RunnerWidthDerived { slots: total } =>
+fn deploy_row_within_memory(d: gunbc.runner.runner_host_deploy.RunnerHostDeploy) -> Bool {
+  match gunbc.runner.runner_slot_allocation.memory_admitted_total_width(host: d.host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: total } =>
       d.runner_count > 0
         && (d.runner_count <= total
           || plan_admits_count_under_declared_overcommit(
                host: d.host,
                count: d.runner_count,
-               standing: runner_host_deployment_for(p: runner_deployment_plan(), host: d.host),
+               standing: gunbc.ci.ci_runner_placement.runner_host_deployment_for(p: gunbc.ci.ci_runner_placement.runner_deployment_plan(), host: d.host),
              ))
   }
 }
 
-fn plan_admits_count_under_declared_overcommit(host: HostIdentity, count: Int, standing: HostRunnerDeploymentStanding) -> Bool {
+fn plan_admits_count_under_declared_overcommit(host: product.host_identity.HostIdentity, count: Int, standing: gunbc.ci.ci_runner_placement.HostRunnerDeploymentStanding) -> Bool {
   match standing {
-    HostRunnerDeploymentRefused { refusal: _ } => false
-    HostRunnerDeploymentDerived { deployment: dep } =>
+    gunbc.ci.ci_runner_placement.HostRunnerDeploymentRefused { refusal: _ } => false
+    gunbc.ci.ci_runner_placement.HostRunnerDeploymentDerived { deployment: dep } =>
       dep.runner_count == count && admission_overrides_the_memory_total(host: host, admission: dep.memory_admission)
   }
 }
 
-fn admission_overrides_the_memory_total(host: HostIdentity, admission: HostMemoryAdmission) -> Bool {
+fn admission_overrides_the_memory_total(host: product.host_identity.HostIdentity, admission: gunbc.ci.ci_runner_placement.HostMemoryAdmission) -> Bool {
   match admission {
-    MemoryConserves => false
-    MemoryAdmittedUnderDeclaredOvercommit { drop: d } => host_build_pool_overcommit_cites(host: host, drop: d)
+    gunbc.ci.ci_runner_placement.MemoryConserves => false
+    gunbc.ci.ci_runner_placement.MemoryAdmittedUnderDeclaredOvercommit { drop: d } => gunbc.runner.runner_slot_desired.host_build_pool_overcommit_cites(host: host, drop: d)
   }
 }
 
 test fn no_deploy_row_out_commits_the_memory_budget() -> Bool {
-  all(fleet_runner_host_deploys, d => deploy_row_within_memory(d: d))
+  all(gunbc.runner.runner_host_deploy.fleet_runner_host_deploys, d => deploy_row_within_memory(d: d))
 }
 
 test fn only_the_declared_overcommit_of_the_hosts_own_pool_row_lifts_the_memory_total() -> Bool {
-  match host_build_pool_overcommit(host: operator_host_srv1) {
-    NoBuildPoolOvercommitDeclared => false
-    BuildPoolOvercommitDeclared { drop: d, pool: _ } =>
-      admission_overrides_the_memory_total(host: operator_host_srv1, admission: MemoryAdmittedUnderDeclaredOvercommit { drop: d })
-        && !admission_overrides_the_memory_total(host: operator_host_srv3, admission: MemoryAdmittedUnderDeclaredOvercommit { drop: d })
+  match gunbc.runner.runner_slot_desired.host_build_pool_overcommit(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    gunbc.runner.runner_slot_desired.NoBuildPoolOvercommitDeclared => false
+    gunbc.runner.runner_slot_desired.BuildPoolOvercommitDeclared { drop: d, pool: _ } =>
+      admission_overrides_the_memory_total(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, admission: gunbc.ci.ci_runner_placement.MemoryAdmittedUnderDeclaredOvercommit { drop: d })
+        && !admission_overrides_the_memory_total(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, admission: gunbc.ci.ci_runner_placement.MemoryAdmittedUnderDeclaredOvercommit { drop: d })
         && !admission_overrides_the_memory_total(
-             host: operator_host_srv1,
-             admission: MemoryAdmittedUnderDeclaredOvercommit {
-               drop: decl_ref(module_path: "gunbc.rung_drop.rust_unit_tests_off_pull_requests", decl_name: "rust_unit_tests_off_pull_requests"),
+             host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+             admission: gunbc.ci.ci_runner_placement.MemoryAdmittedUnderDeclaredOvercommit {
+               drop: std.decl_ref.decl_ref(module_path: "gunbc.rung_drop.rust_unit_tests_off_pull_requests", decl_name: "rust_unit_tests_off_pull_requests"),
              },
            )
-        && !admission_overrides_the_memory_total(host: operator_host_srv3, admission: MemoryConserves)
+        && !admission_overrides_the_memory_total(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, admission: gunbc.ci.ci_runner_placement.MemoryConserves)
         && !plan_admits_count_under_declared_overcommit(
-             host: operator_host_srv3,
+             host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
              count: 1,
-             standing: HostRunnerDeploymentRefused { refusal: RefusedHostDeployment { host: operator_host_srv3, cause: ZeroRunnerWidth } },
+             standing: gunbc.ci.ci_runner_placement.HostRunnerDeploymentRefused { refusal: gunbc.ci.ci_runner_placement.RefusedHostDeployment { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, cause: gunbc.ci.ci_runner_placement.ZeroRunnerWidth } },
            )
   }
 }
 
 test fn the_fabric_slots_are_not_provisioning_targets() -> Bool {
   let names = map(
-    desired_runner_slot_members(deploy: wt_srv1_deploy()),
-    m => runner_slot_member_key(m: m) as String,
+    gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv1_deploy()),
+    m => gunbc.runner.runner_slot_provision.runner_slot_member_key(m: m) as String,
   )
   (any(names, n => n == "srv1-13") == false)
     && (any(names, n => n == "srv1-14") == false)
-    && length(xs: names) == provision_width_of(host: operator_host_srv1) - 2
+    && std.algebra.length(xs: names) == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) - 2
 }
 
-fn provision_width_of(host: HostIdentity) -> Int {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: _ } => 0 - 1
-    RunnerWidthDerived { slots: n } => n
+fn provision_width_of(host: product.host_identity.HostIdentity) -> Int {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => 0 - 1
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => n
   }
 }
 
-fn resolution_count_is(r: RunnerWidthResolution, expected: Int) -> Bool {
+fn resolution_count_is(r: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, expected: Int) -> Bool {
   match r {
-    RunnerWidthUnresolved { cause: _ } => false
-    RunnerWidthDerived { slots: n } => n == expected
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => n == expected
   }
 }
 
 test fn only_the_fabric_hosts_lose_provisioning_targets() -> Bool {
-  length(xs: desired_runner_slot_members(deploy: wt_srv1_deploy()))
-    == provision_width_of(host: operator_host_srv1) - 2
-    && resolution_count_is(r: host_fabric_slot_count(host: operator_host_srv1), expected: 2)
-    && length(xs: desired_runner_slot_members(deploy: wt_srv3_deploy()))
-         == provision_width_of(host: operator_host_srv3)
-    && resolution_count_is(r: host_fabric_slot_count(host: operator_host_srv3), expected: 0)
-    && length(xs: desired_runner_slot_members(deploy: wt_srv4_deploy()))
-         == provision_width_of(host: operator_host_srv4)
-    && resolution_count_is(r: host_fabric_slot_count(host: operator_host_srv4), expected: 0)
+  std.algebra.length(xs: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv1_deploy()))
+    == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) - 2
+    && resolution_count_is(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), expected: 2)
+    && std.algebra.length(xs: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv3_deploy()))
+         == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+    && resolution_count_is(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), expected: 0)
+    && std.algebra.length(xs: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv4_deploy()))
+         == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+    && resolution_count_is(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv4), expected: 0)
 }
 
 
-fn provenance_witness_member(name: String, p: RunnerSlotProvenance) -> RunnerSlotMember {
-  runner_slot_member_observed(instance_name: name, provenance: p)
+fn provenance_witness_member(name: String, p: gunbc.runner.runner_slot_provision.RunnerSlotProvenance) -> gunbc.runner.runner_slot_provision.RunnerSlotMember {
+  gunbc.runner.runner_slot_provision.runner_slot_member_observed(instance_name: name, provenance: p)
 }
 
-fn provenance_witness_reconcile(observed: List<RunnerSlotMember>) -> MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt> {
-  runner_slot_membership_reconcile(desired: [], observed: observed)
+fn provenance_witness_reconcile(observed: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>) -> gunbc.membership_reconcile.MembershipPlan<gunbc.runner.runner_slot_provision.RunnerSlotMember, gunbc.runner.runner_slot_provision.RunnerSlotMemberAt> {
+  gunbc.runner.runner_slot_provision.runner_slot_membership_reconcile(desired: [], observed: observed)
 }
 
 test fn a_retired_incarnation_is_owned_and_plans_removal() -> Bool {
-  match actions_runner_binary_artifact_for_arch(
-    binary_release: actions_runner_release_2_336_0,
-    arch: altra_max_m12830_catalog.architecture,
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(
+    binary_release: extdeps.github.actions_runner.actions_runner_release_2_336_0,
+    arch: extdeps.cpu.ampere.altra_max_m12830_catalog.architecture,
   ) {
     Absent => false
     Present { value: artifact } => {
       let retired = provenance_witness_member(
         name: "wfix-40",
-        p: SlotProvenanceObserved { in_host_grammar: true, registration: SlotUnregistered, unit_active: false, unit_enabled: false },
+        p: gunbc.runner.runner_slot_provision.SlotProvenanceObserved { in_host_grammar: true, registration: gunbc.runner.runner_slot_provision.SlotUnregistered, unit_active: false, unit_enabled: false },
       )
-      let plan = runner_slot_provision_plan(
+      let plan = gunbc.runner.runner_slot_provision.runner_slot_provision_plan(
         deploy: fixture_five_slot_deploy(),
         artifact: artifact,
         observed: [retired],
         retirement_evidence: no_retirement_evidence(),
       )
-      (plan.teardown_scripts |> filter(s => string_contains(s: s, pattern: "unit=actions-runner@wfix-40.service")) |> count) == 1
-        && (plan.teardown_scripts |> all(s => string_contains(s: s, pattern: "__GUNBC_CONVERGE_WITHHELD__")))
-        && (plan.teardown_scripts |> all(s => !string_contains(s: s, pattern: "-rf")))
+      (plan.teardown_scripts |> filter(s => std.algebra.string_contains(s: s, pattern: "unit=actions-runner@wfix-40.service")) |> count) == 1
+        && (plan.teardown_scripts |> all(s => std.algebra.string_contains(s: s, pattern: "__GUNBC_CONVERGE_WITHHELD__")))
+        && (plan.teardown_scripts |> all(s => !std.algebra.string_contains(s: s, pattern: "-rf")))
     }
   }
 }
 
 test fn a_registered_or_active_or_enabled_tree_still_refuses_removal() -> Bool {
   let live = [
-    provenance_witness_member(name: "wfix-41", p: SlotProvenanceObserved { in_host_grammar: true, registration: SlotRegisteredPersistent, unit_active: false, unit_enabled: false }),
-    provenance_witness_member(name: "wfix-42", p: SlotProvenanceObserved { in_host_grammar: true, registration: SlotUnregistered, unit_active: true, unit_enabled: false }),
-    provenance_witness_member(name: "wfix-43", p: SlotProvenanceObserved { in_host_grammar: true, registration: SlotUnregistered, unit_active: false, unit_enabled: true }),
-    provenance_witness_member(name: "wfix-44", p: SlotProvenanceUnobserved),
+    provenance_witness_member(name: "wfix-41", p: gunbc.runner.runner_slot_provision.SlotProvenanceObserved { in_host_grammar: true, registration: gunbc.runner.runner_slot_provision.SlotRegisteredPersistent, unit_active: false, unit_enabled: false }),
+    provenance_witness_member(name: "wfix-42", p: gunbc.runner.runner_slot_provision.SlotProvenanceObserved { in_host_grammar: true, registration: gunbc.runner.runner_slot_provision.SlotUnregistered, unit_active: true, unit_enabled: false }),
+    provenance_witness_member(name: "wfix-43", p: gunbc.runner.runner_slot_provision.SlotProvenanceObserved { in_host_grammar: true, registration: gunbc.runner.runner_slot_provision.SlotUnregistered, unit_active: false, unit_enabled: true }),
+    provenance_witness_member(name: "wfix-44", p: gunbc.runner.runner_slot_provision.SlotProvenanceUnobserved),
   ]
-  (live |> all(m => runner_slot_member_ownership(m: m) == Absent))
+  (live |> all(m => gunbc.runner.runner_slot_provision.runner_slot_member_ownership(m: m) == Absent))
     && (provenance_witness_reconcile(observed: live).actions |> all(a => match a {
-      MemberRemovalRefused { from: _, cause: OwnershipUnknown } => true
-      MemberRemovalRefused { from: _, cause: _ } => false
-      MemberRemoved { at: _, from: _ } => false
-      MemberAdded { at: _, to: _ } => false
-      MemberChanged { at: _, from: _, to: _ } => false
-      MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => false
+      gunbc.membership_reconcile.MemberRemovalRefused { from: _, cause: gunbc.membership_reconcile.OwnershipUnknown } => true
+      gunbc.membership_reconcile.MemberRemovalRefused { from: _, cause: _ } => false
+      gunbc.membership_reconcile.MemberRemoved { at: _, from: _ } => false
+      gunbc.membership_reconcile.MemberAdded { at: _, to: _ } => false
+      gunbc.membership_reconcile.MemberChanged { at: _, from: _, to: _ } => false
+      gunbc.membership_reconcile.MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => false
     }))
 }
 
 test fn a_dead_ephemeral_registration_is_a_retired_incarnation() -> Bool {
   let ghost = provenance_witness_member(
     name: "wfix-11",
-    p: SlotProvenanceObserved { in_host_grammar: true, registration: SlotRegisteredEphemeral, unit_active: false, unit_enabled: false },
+    p: gunbc.runner.runner_slot_provision.SlotProvenanceObserved { in_host_grammar: true, registration: gunbc.runner.runner_slot_provision.SlotRegisteredEphemeral, unit_active: false, unit_enabled: false },
   )
-  (runner_slot_member_ownership(m: ghost) == Present { value: Owned })
+  (gunbc.runner.runner_slot_provision.runner_slot_member_ownership(m: ghost) == Present { value: gunbc.ownership.Owned })
     && (provenance_witness_reconcile(observed: [ghost]).actions |> count) == 1
-    && string_contains(s: runner_slot_provenance_wire(p: ghost.provenance), pattern: "ephemeral")
+    && std.algebra.string_contains(s: gunbc.runner.runner_slot_provision.runner_slot_provenance_wire(p: ghost.provenance), pattern: "ephemeral")
 }
 
 test fn an_active_ephemeral_registration_and_an_unreadable_one_still_refuse() -> Bool {
   let live = provenance_witness_member(
     name: "wfix-12",
-    p: SlotProvenanceObserved { in_host_grammar: true, registration: SlotRegisteredEphemeral, unit_active: true, unit_enabled: true },
+    p: gunbc.runner.runner_slot_provision.SlotProvenanceObserved { in_host_grammar: true, registration: gunbc.runner.runner_slot_provision.SlotRegisteredEphemeral, unit_active: true, unit_enabled: true },
   )
   let unreadable = provenance_witness_member(
     name: "wfix-13",
-    p: SlotProvenanceObserved { in_host_grammar: true, registration: SlotRegistrationUnreadable { reason: "not json" }, unit_active: false, unit_enabled: false },
+    p: gunbc.runner.runner_slot_provision.SlotProvenanceObserved { in_host_grammar: true, registration: gunbc.runner.runner_slot_provision.SlotRegistrationUnreadable { reason: "not json" }, unit_active: false, unit_enabled: false },
   )
-  runner_slot_member_ownership(m: live) == Absent && runner_slot_member_ownership(m: unreadable) == Absent
+  gunbc.runner.runner_slot_provision.runner_slot_member_ownership(m: live) == Absent && gunbc.runner.runner_slot_provision.runner_slot_member_ownership(m: unreadable) == Absent
 }
 
 data fixture_runner_registration_ephemeral: String = "{\"AgentId\":\"1\",\"AgentName\":\"wfix-11-1-1\",\"Ephemeral\":\"True\",\"PoolId\":\"1\",\"GitHubUrl\":\"https://github.com/example\"}"
 data fixture_runner_registration_persistent: String = "{\"AgentId\":\"2\",\"AgentName\":\"wfix-01\",\"PoolId\":\"1\",\"GitHubUrl\":\"https://github.com/example\"}"
 
 test fn the_registration_file_decodes_its_ephemeral_member() -> Bool {
-  let ephemeral = match actions_runner_registration_decode(raw: fixture_runner_registration_ephemeral) {
-    ActionsRunnerRegistrationDecoded { registration: ActionsRunnerRegistrationEphemeral, agent_name: _ } => true
+  let ephemeral = match extdeps.github.actions_runner.actions_runner_registration_decode(raw: fixture_runner_registration_ephemeral) {
+    extdeps.github.actions_runner.ActionsRunnerRegistrationDecoded { registration: extdeps.github.actions_runner.ActionsRunnerRegistrationEphemeral, agent_name: _ } => true
     _ => false
   }
-  let persistent = match actions_runner_registration_decode(raw: fixture_runner_registration_persistent) {
-    ActionsRunnerRegistrationDecoded { registration: ActionsRunnerRegistrationPersistent, agent_name: _ } => true
+  let persistent = match extdeps.github.actions_runner.actions_runner_registration_decode(raw: fixture_runner_registration_persistent) {
+    extdeps.github.actions_runner.ActionsRunnerRegistrationDecoded { registration: extdeps.github.actions_runner.ActionsRunnerRegistrationPersistent, agent_name: _ } => true
     _ => false
   }
-  let garbage = match actions_runner_registration_decode(raw: "not json") {
-    ActionsRunnerRegistrationUnreadable { reason: _ } => true
+  let garbage = match extdeps.github.actions_runner.actions_runner_registration_decode(raw: "not json") {
+    extdeps.github.actions_runner.ActionsRunnerRegistrationUnreadable { reason: _ } => true
     _ => false
   }
-  let widened = match actions_runner_registration_decode(raw: "{\"Ephemeral\":\"maybe\"}") {
-    ActionsRunnerRegistrationUnreadable { reason } => string_contains(s: reason, pattern: "outside")
+  let widened = match extdeps.github.actions_runner.actions_runner_registration_decode(raw: "{\"Ephemeral\":\"maybe\"}") {
+    extdeps.github.actions_runner.ActionsRunnerRegistrationUnreadable { reason } => std.algebra.string_contains(s: reason, pattern: "outside")
     _ => false
   }
   ephemeral && persistent && garbage && widened
@@ -522,27 +413,27 @@ data fixture_runner_registration_empty_name: String = "{\"AgentId\":\"7\",\"Agen
 data fixture_runner_registration_bad_ephemeral: String = "{\"AgentId\":\"7\",\"AgentName\":\"srv3-02-1792746455-1106408\",\"Ephemeral\":\"maybe\"}"
 
 test fn a_malformed_ephemeral_refuses_rather_than_reporting_an_agent_name() -> Bool {
-  match actions_runner_registration_decode(raw: fixture_runner_registration_bad_ephemeral) {
-    ActionsRunnerRegistrationUnreadable { reason: r } => string_contains(s: r, pattern: "Ephemeral")
+  match extdeps.github.actions_runner.actions_runner_registration_decode(raw: fixture_runner_registration_bad_ephemeral) {
+    extdeps.github.actions_runner.ActionsRunnerRegistrationUnreadable { reason: r } => std.algebra.string_contains(s: r, pattern: "Ephemeral")
     _ => false
   }
 }
 
 test fn the_registration_file_also_carries_the_name_the_listener_registered_under() -> Bool {
-  let minted = match actions_runner_registration_decode(raw: fixture_runner_registration_minted) {
-    ActionsRunnerRegistrationDecoded { registration: ActionsRunnerRegistrationEphemeral, agent_name: AgentNameRead { value: n } } => (n as String) == "srv3-02-1792746455-1106408"
+  let minted = match extdeps.github.actions_runner.actions_runner_registration_decode(raw: fixture_runner_registration_minted) {
+    extdeps.github.actions_runner.ActionsRunnerRegistrationDecoded { registration: extdeps.github.actions_runner.ActionsRunnerRegistrationEphemeral, agent_name: extdeps.github.actions_runner.AgentNameRead { value: n } } => (n as String) == "srv3-02-1792746455-1106408"
     _ => false
   }
-  let nameless = match actions_runner_registration_decode(raw: fixture_runner_registration_nameless) {
-    ActionsRunnerRegistrationDecoded { registration: ActionsRunnerRegistrationEphemeral, agent_name: AgentNameAbsent } => true
+  let nameless = match extdeps.github.actions_runner.actions_runner_registration_decode(raw: fixture_runner_registration_nameless) {
+    extdeps.github.actions_runner.ActionsRunnerRegistrationDecoded { registration: extdeps.github.actions_runner.ActionsRunnerRegistrationEphemeral, agent_name: extdeps.github.actions_runner.AgentNameAbsent } => true
     _ => false
   }
-  let not_a_string = match actions_runner_registration_decode(raw: fixture_runner_registration_name_not_a_string) {
-    ActionsRunnerRegistrationDecoded { registration: _, agent_name: AgentNameUnreadable { reason: _ } } => true
+  let not_a_string = match extdeps.github.actions_runner.actions_runner_registration_decode(raw: fixture_runner_registration_name_not_a_string) {
+    extdeps.github.actions_runner.ActionsRunnerRegistrationDecoded { registration: _, agent_name: extdeps.github.actions_runner.AgentNameUnreadable { reason: _ } } => true
     _ => false
   }
-  let empty = match actions_runner_registration_decode(raw: fixture_runner_registration_empty_name) {
-    ActionsRunnerRegistrationDecoded { registration: _, agent_name: AgentNameUnreadable { reason } } => string_contains(s: reason, pattern: "empty")
+  let empty = match extdeps.github.actions_runner.actions_runner_registration_decode(raw: fixture_runner_registration_empty_name) {
+    extdeps.github.actions_runner.ActionsRunnerRegistrationDecoded { registration: _, agent_name: extdeps.github.actions_runner.AgentNameUnreadable { reason } } => std.algebra.string_contains(s: reason, pattern: "empty")
     _ => false
   }
   minted && nameless && not_a_string && empty
@@ -551,75 +442,75 @@ test fn the_registration_file_also_carries_the_name_the_listener_registered_unde
 test fn a_name_outside_the_host_grammar_refuses_even_when_dead() -> Bool {
   let script = provenance_witness_member(
     name: "jit-runner.sh",
-    p: SlotProvenanceObserved { in_host_grammar: false, registration: SlotUnregistered, unit_active: false, unit_enabled: false },
+    p: gunbc.runner.runner_slot_provision.SlotProvenanceObserved { in_host_grammar: false, registration: gunbc.runner.runner_slot_provision.SlotUnregistered, unit_active: false, unit_enabled: false },
   )
-  runner_slot_member_ownership(m: script) == Absent
+  gunbc.runner.runner_slot_provision.runner_slot_member_ownership(m: script) == Absent
 }
 
 test fn host_grammar_round_trips_through_the_allocation_renderer() -> Bool {
-  let host = "wfix" as HostIdentity
-  runner_slot_name_in_host_grammar(host: host, instance_name: "wfix-40" as NonEmptyStr)
-    && runner_slot_name_in_host_grammar(host: host, instance_name: "wfix-01" as NonEmptyStr)
-    && !runner_slot_name_in_host_grammar(host: host, instance_name: "wfix-1" as NonEmptyStr)
-    && !runner_slot_name_in_host_grammar(host: host, instance_name: "wfix-00" as NonEmptyStr)
-    && !runner_slot_name_in_host_grammar(host: host, instance_name: "srv2-40" as NonEmptyStr)
-    && !runner_slot_name_in_host_grammar(host: host, instance_name: "jit-runner.sh" as NonEmptyStr)
-    && !runner_slot_name_in_host_grammar(host: host, instance_name: "wfix-40-x" as NonEmptyStr)
+  let host = "wfix" as product.host_identity.HostIdentity
+  gunbc.runner.runner_unit.runner_slot_name_in_host_grammar(host: host, instance_name: "wfix-40" as std.types.NonEmptyStr)
+    && gunbc.runner.runner_unit.runner_slot_name_in_host_grammar(host: host, instance_name: "wfix-01" as std.types.NonEmptyStr)
+    && !gunbc.runner.runner_unit.runner_slot_name_in_host_grammar(host: host, instance_name: "wfix-1" as std.types.NonEmptyStr)
+    && !gunbc.runner.runner_unit.runner_slot_name_in_host_grammar(host: host, instance_name: "wfix-00" as std.types.NonEmptyStr)
+    && !gunbc.runner.runner_unit.runner_slot_name_in_host_grammar(host: host, instance_name: "srv2-40" as std.types.NonEmptyStr)
+    && !gunbc.runner.runner_unit.runner_slot_name_in_host_grammar(host: host, instance_name: "jit-runner.sh" as std.types.NonEmptyStr)
+    && !gunbc.runner.runner_unit.runner_slot_name_in_host_grammar(host: host, instance_name: "wfix-40-x" as std.types.NonEmptyStr)
 }
 
 test fn the_plan_realizes_removal_through_the_privileged_seam() -> Bool {
-  match actions_runner_binary_artifact_for_arch(binary_release: actions_runner_release_2_336_0, arch: Aarch64) {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: extdeps.github.actions_runner.actions_runner_release_2_336_0, arch: extdeps.toolchain.types.Aarch64) {
     Absent => false
     Present { value: artifact } => {
       let retired = provenance_witness_member(
         name: "wfix-40",
-        p: SlotProvenanceObserved { in_host_grammar: true, registration: SlotUnregistered, unit_active: false, unit_enabled: false },
+        p: gunbc.runner.runner_slot_provision.SlotProvenanceObserved { in_host_grammar: true, registration: gunbc.runner.runner_slot_provision.SlotUnregistered, unit_active: false, unit_enabled: false },
       )
-      let withheld = runner_slot_provision_plan(
+      let withheld = gunbc.runner.runner_slot_provision.runner_slot_provision_plan(
         deploy: fixture_five_slot_deploy(),
         artifact: artifact,
         observed: [retired],
         retirement_evidence: no_retirement_evidence(),
       )
-      (withheld.teardown_scripts |> all(s => !string_contains(s: s, pattern: "-rf")))
+      (withheld.teardown_scripts |> all(s => !std.algebra.string_contains(s: s, pattern: "-rf")))
     }
   }
 }
 
 
-fn no_retirement_evidence() -> SlotRetirementEvidence {
-  SlotRetirementEvidenceAbsent { cause: "this control binds no observation" }
+fn no_retirement_evidence() -> gunbc.runner.runner_slot_retirement.SlotRetirementEvidence {
+  gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this control binds no observation" }
 }
 
-fn srv1_deploy() -> RunnerHostDeploy {
-  match runner_host_deploy_for(host: operator_host_srv1) {
-    RunnerHostDeployFound { deploy: d } => d
-    RunnerHostDeployUnmodeled { host: _ } => fixture_five_slot_deploy()
-    RunnerHostDeployRefused { host: _, cause: _ } => fixture_five_slot_deploy()
-    RunnerHostDeployZeroWidth { spec: _ } => fixture_five_slot_deploy()
+fn srv1_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => d
+    gunbc.runner.runner_host_deploy.RunnerHostDeployUnmodeled { host: _ } => fixture_five_slot_deploy()
+    gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: _, cause: _ } => fixture_five_slot_deploy()
+    gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidth { spec: _ } => fixture_five_slot_deploy()
   }
 }
 
-fn fixture_surplus_member(name: String, active: Bool, enabled: Bool) -> RunnerSlotMember {
+fn fixture_surplus_member(name: String, active: Bool, enabled: Bool) -> gunbc.runner.runner_slot_provision.RunnerSlotMember {
   provenance_witness_member(
     name: name,
-    p: SlotProvenanceObserved {
+    p: gunbc.runner.runner_slot_provision.SlotProvenanceObserved {
       in_host_grammar: true,
-      registration: SlotUnregistered,
+      registration: gunbc.runner.runner_slot_provision.SlotUnregistered,
       unit_active: active,
       unit_enabled: enabled,
     },
   )
 }
 
-fn real_srv1_plan(observed: List<RunnerSlotMember>, evidence: SlotRetirementEvidence) -> List<String> {
-  match actions_runner_binary_artifact_for_arch(
-    binary_release: actions_runner_release_2_336_0,
-    arch: altra_max_m12830_catalog.architecture,
+fn real_srv1_plan(observed: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>, evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence) -> std.types.List<String> {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(
+    binary_release: extdeps.github.actions_runner.actions_runner_release_2_336_0,
+    arch: extdeps.cpu.ampere.altra_max_m12830_catalog.architecture,
   ) {
     Absent => []
     Present { value: artifact } => {
-      let plan = runner_slot_provision_plan(
+      let plan = gunbc.runner.runner_slot_provision.runner_slot_provision_plan(
         deploy: srv1_deploy(),
         artifact: artifact,
         observed: observed,
@@ -630,31 +521,31 @@ fn real_srv1_plan(observed: List<RunnerSlotMember>, evidence: SlotRetirementEvid
   }
 }
 
-fn fixture_authorization() -> InterruptionAuthorization {
-  srv4_transition_interruption_authorization
+fn fixture_authorization() -> gunbc.runner.runner_slot_retirement.InterruptionAuthorization {
+  gunbc.runner.runner_slot_retirement.srv4_transition_interruption_authorization
 }
 
-fn fixture_required_retirees() -> List<NonEmptyStr> {
+fn fixture_required_retirees() -> std.types.List<std.types.NonEmptyStr> {
   fixture_authorization().scope
 }
 
-fn fixture_evidence(standings: List<RunnerRetirementStanding>) -> SlotRetirementEvidence {
-  SlotRetirementEvidencePresent { authorization: fixture_authorization(), standings: standings, jobs: [] }
+fn fixture_evidence(standings: std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementStanding>) -> gunbc.runner.runner_slot_retirement.SlotRetirementEvidence {
+  gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: fixture_authorization(), standings: standings, jobs: [] }
 }
 
-fn fixture_plan(observed: List<RunnerSlotMember>, evidence: SlotRetirementEvidence) -> List<String> {
-  match actions_runner_binary_artifact_for_arch(
-    binary_release: actions_runner_release_2_336_0,
-    arch: altra_max_m12830_catalog.architecture,
+fn fixture_plan(observed: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>, evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence) -> std.types.List<String> {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(
+    binary_release: extdeps.github.actions_runner.actions_runner_release_2_336_0,
+    arch: extdeps.cpu.ampere.altra_max_m12830_catalog.architecture,
   ) {
     Absent => []
     Present { value: artifact } => {
-      let plan = runner_slot_provision_plan_over(
+      let plan = gunbc.runner.runner_slot_provision.runner_slot_provision_plan_over(
         deploy: fixture_five_slot_deploy(),
         artifact: artifact,
         observed: observed,
         retirement_evidence: evidence,
-        required: RetireesKnown { units: fixture_required_retirees() },
+        required: gunbc.runner.runner_width_transition.RetireesKnown { units: fixture_required_retirees() },
         maskable: fixture_authorization().scope,
       )
       concat(plan.retirement_scripts, plan.teardown_scripts)
@@ -662,7 +553,7 @@ fn fixture_plan(observed: List<RunnerSlotMember>, evidence: SlotRetirementEviden
   }
 }
 
-fn srv1_07_through_12_units() -> List<String> {
+fn srv1_07_through_12_units() -> std.types.List<String> {
   [
     "actions-runner@srv1-07.service",
     "actions-runner@srv1-08.service",
@@ -673,52 +564,52 @@ fn srv1_07_through_12_units() -> List<String> {
   ]
 }
 
-fn srv1_this_run_standings(required: List<NonEmptyStr>) -> List<RunnerRetirementStanding> {
+fn srv1_this_run_standings(required: std.types.List<std.types.NonEmptyStr>) -> std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementStanding> {
   required |> map(u =>
     if any(srv1_07_through_12_units(), x => x == (u as String)) {
-      RetirementComplete { unit: u as String }
+      gunbc.runner.runner_slot_retirement.RetirementComplete { unit: u as String }
     } else {
-      RetirementPendingDrain { unit: u as String, cause: "this run: still present" }
+      gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: u as String, cause: "this run: still present" }
     }
   )
 }
 
-fn line_emits_mask_for(lines: List<String>, unit: String) -> Bool {
-  any(lines, l => string_contains(s: l, pattern: "'mask'") && string_contains(s: l, pattern: unit))
+fn line_emits_mask_for(lines: std.types.List<String>, unit: String) -> Bool {
+  any(lines, l => std.algebra.string_contains(s: l, pattern: "'mask'") && std.algebra.string_contains(s: l, pattern: unit))
 }
 
 test fn srv1_provision_plan_masks_the_authorized_remainder_when_07_through_12_are_complete() -> Bool {
-  match required_retirees_for_host(host: operator_host_srv1) {
-    RetireesUnresolved { host: _, cause: _ } => false
-    RetireesKnown { units: required } =>
-      match interruption_authorization_for_host(host: operator_host_srv1) {
-        HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
-        HostInterruptionAuthorizationPresent { authorization: auth } =>
-          match transition_retirement_admission_over(
-            host: operator_host_srv1,
+  match gunbc.runner.runner_width_transition.required_retirees_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => false
+    gunbc.runner.runner_width_transition.RetireesKnown { units: required } =>
+      match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+        gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
+        gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: auth } =>
+          match gunbc.runner.runner_slot_retirement.transition_retirement_admission_over(
+            host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
             auth: auth,
             required: required,
             standings: srv1_this_run_standings(required: required),
             jobs: [],
           ) {
-            SlotRetirementEvidenceAbsent { cause: _ } => false
-            SlotRetirementEvidencePresent { authorization: _, standings: ss, jobs: _ } => {
+            gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: _ } => false
+            gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: _, standings: ss, jobs: _ } => {
               let lines = real_srv1_plan(
                 observed: [],
-                evidence: SlotRetirementEvidencePresent { authorization: auth, standings: ss, jobs: [] },
+                evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: auth, standings: ss, jobs: [] },
               )
               any(required, r => any(auth.scope, a => (a as String) == (r as String)))
-                && line_emits_mask_for(lines: lines, unit: fixture_srv1_unit(index: 15))
-                && line_emits_mask_for(lines: lines, unit: fixture_srv1_unit(index: 50))
-                && !line_emits_mask_for(lines: lines, unit: fixture_srv1_unit(index: 7))
-                && !line_emits_mask_for(lines: lines, unit: fixture_srv1_unit(index: 12))
+                && line_emits_mask_for(lines: lines, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 15))
+                && line_emits_mask_for(lines: lines, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 50))
+                && !line_emits_mask_for(lines: lines, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 7))
+                && !line_emits_mask_for(lines: lines, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 12))
                 && !any(lines, l =>
-                  string_contains(s: l, pattern: "-rf")
-                    && string_contains(s: l, pattern: "srv1-07")
+                  std.algebra.string_contains(s: l, pattern: "-rf")
+                    && std.algebra.string_contains(s: l, pattern: "srv1-07")
                 )
                 && !any(lines, l =>
-                  string_contains(s: l, pattern: "__GUNBC_CONVERGE_WITHHELD__")
-                    && string_contains(s: l, pattern: "actions-runner@srv1-15.service")
+                  std.algebra.string_contains(s: l, pattern: "__GUNBC_CONVERGE_WITHHELD__")
+                    && std.algebra.string_contains(s: l, pattern: "actions-runner@srv1-15.service")
                 )
             }
           }
@@ -731,10 +622,10 @@ type FixtureSubject
   | FixtureSubjectAbsent { cause: String }
 
 fn fixture_unit_instance(unit: String) -> String {
-  match read_runner_unit_name(observed: unit as NonEmptyStr) {
-    RunnerUnitInstance { registration_name: r } => r as String
-    NotARunnerUnit { observed: _ } => ""
-    RunnerUnitInstanceMalformed { observed: _, cause: _ } => ""
+  match gunbc.runner.runner_unit.read_runner_unit_name(observed: unit as std.types.NonEmptyStr) {
+    gunbc.runner.runner_unit.RunnerUnitInstance { registration_name: r } => r as String
+    gunbc.runner.runner_unit.NotARunnerUnit { observed: _ } => ""
+    gunbc.runner.runner_unit.RunnerUnitInstanceMalformed { observed: _, cause: _ } => ""
   }
 }
 
@@ -759,12 +650,12 @@ fn fixture_outside_subject() -> FixtureSubject {
   }
 }
 
-fn emits_no_tree_removal(lines: List<String>) -> Bool {
-  !any(lines, l => string_contains(s: l, pattern: "-rf"))
+fn emits_no_tree_removal(lines: std.types.List<String>) -> Bool {
+  !any(lines, l => std.algebra.string_contains(s: l, pattern: "-rf"))
 }
 
-fn emits_mask(lines: List<String>) -> Bool {
-  any(lines, l => string_contains(s: l, pattern: "'mask'"))
+fn emits_mask(lines: std.types.List<String>) -> Bool {
+  any(lines, l => std.algebra.string_contains(s: l, pattern: "'mask'"))
 }
 
 test fn an_active_surplus_slot_is_never_deleted() -> Bool {
@@ -787,12 +678,12 @@ test fn an_active_authorized_required_retiree_is_masked_and_not_deleted() -> Boo
         let lines = fixture_plan(
           observed: [fixture_surplus_member(name: i0, active: true, enabled: true)],
           evidence: fixture_evidence(standings: [
-            runner_retirement_standing(
-              o: retirement_observation_from_readings(
-                unit: u0 as NonEmptyStr,
+            gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+              o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+                unit: u0 as std.types.NonEmptyStr,
                 unit_file_state: "enabled",
                 active_state: "active",
-                occupancy: CgroupObservedPopulated,
+                occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedPopulated,
               ),
             ),
           ]),
@@ -809,12 +700,12 @@ test fn an_unobserved_required_retiree_outside_membership_is_named_as_withheld()
         let lines = fixture_plan(
           observed: [fixture_surplus_member(name: i0, active: true, enabled: true)],
           evidence: fixture_evidence(standings: [
-            runner_retirement_standing(
-              o: retirement_observation_from_readings(
-                unit: u0 as NonEmptyStr,
+            gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+              o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+                unit: u0 as std.types.NonEmptyStr,
                 unit_file_state: "enabled",
                 active_state: "active",
-                occupancy: CgroupUnobserved { cause: "probe refused" },
+                occupancy: gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: "probe refused" },
               ),
             ),
           ]),
@@ -822,8 +713,8 @@ test fn an_unobserved_required_retiree_outside_membership_is_named_as_withheld()
         !emits_mask(lines: lines)
           && emits_no_tree_removal(lines: lines)
           && any(lines, l =>
-            string_contains(s: l, pattern: "__GUNBC_CONVERGE_WITHHELD__")
-              && string_contains(s: l, pattern: u0)
+            std.algebra.string_contains(s: l, pattern: "__GUNBC_CONVERGE_WITHHELD__")
+              && std.algebra.string_contains(s: l, pattern: u0)
           )
     }
   }
@@ -836,18 +727,18 @@ test fn an_inactive_slot_with_a_populated_cgroup_is_not_deleted() -> Bool {
         let lines = fixture_plan(
           observed: [fixture_surplus_member(name: i0, active: false, enabled: false)],
           evidence: fixture_evidence(standings: [
-            runner_retirement_standing(
-              o: retirement_observation_from_readings(
-                unit: u0 as NonEmptyStr,
+            gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+              o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+                unit: u0 as std.types.NonEmptyStr,
                 unit_file_state: "masked",
                 active_state: "inactive",
-                occupancy: CgroupObservedPopulated,
+                occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedPopulated,
               ),
             ),
           ]),
         )
         emits_no_tree_removal(lines: lines)
-          && any(lines, l => string_contains(s: l, pattern: "__GUNBC_CONVERGE_WITHHELD__"))
+          && any(lines, l => std.algebra.string_contains(s: l, pattern: "__GUNBC_CONVERGE_WITHHELD__"))
     }
   }
 }
@@ -872,12 +763,12 @@ test fn a_pending_unmasked_standing_still_emits_the_inhibitor() -> Bool {
         let lines = fixture_plan(
           observed: [fixture_surplus_member(name: i0, active: false, enabled: false)],
           evidence: fixture_evidence(standings: [
-            runner_retirement_standing(
-              o: retirement_observation_from_readings(
-                unit: u0 as NonEmptyStr,
+            gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+              o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+                unit: u0 as std.types.NonEmptyStr,
                 unit_file_state: "disabled",
                 active_state: "inactive",
-                occupancy: CgroupAbsent,
+                occupancy: gunbc.runner.runner_slot_retirement.CgroupAbsent,
               ),
             ),
           ]),
@@ -894,17 +785,17 @@ test fn a_completed_retirement_authorizes_exactly_that_tree_removal() -> Bool {
         let lines = fixture_plan(
           observed: [fixture_surplus_member(name: i0, active: false, enabled: false)],
           evidence: fixture_evidence(standings: [
-            runner_retirement_standing(
-              o: retirement_observation_from_readings(
-                unit: u0 as NonEmptyStr,
+            gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+              o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+                unit: u0 as std.types.NonEmptyStr,
                 unit_file_state: "masked",
                 active_state: "inactive",
-                occupancy: CgroupAbsent,
+                occupancy: gunbc.runner.runner_slot_retirement.CgroupAbsent,
               ),
             ),
           ]),
         )
-        any(lines, l => string_contains(s: l, pattern: "-rf") && string_contains(s: l, pattern: join(["/opt/actions-runner/", i0], "")))
+        any(lines, l => std.algebra.string_contains(s: l, pattern: "-rf") && std.algebra.string_contains(s: l, pattern: join(["/opt/actions-runner/", i0], "")))
           && !emits_mask(lines: lines)
     }
   }
@@ -917,17 +808,17 @@ test fn a_completed_srv1_surplus_retirement_emits_the_teardown_argv() -> Bool {
         let lines = fixture_plan(
           observed: [fixture_surplus_member(name: i0, active: false, enabled: false)],
           evidence: fixture_evidence(standings: [
-            runner_retirement_standing(
-              o: retirement_observation_from_readings(
-                unit: u0 as NonEmptyStr,
+            gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+              o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+                unit: u0 as std.types.NonEmptyStr,
                 unit_file_state: "masked",
                 active_state: "inactive",
-                occupancy: CgroupAbsent,
+                occupancy: gunbc.runner.runner_slot_retirement.CgroupAbsent,
               ),
             ),
           ]),
         )
-        any(lines, l => string_contains(s: l, pattern: "-rf") && string_contains(s: l, pattern: join(["/opt/actions-runner/", i0], "")))
+        any(lines, l => std.algebra.string_contains(s: l, pattern: "-rf") && std.algebra.string_contains(s: l, pattern: join(["/opt/actions-runner/", i0], "")))
           && !emits_mask(lines: lines)
     }
   }
@@ -940,18 +831,18 @@ test fn an_unobserved_cgroup_withholds_the_removal_by_name() -> Bool {
         let lines = fixture_plan(
           observed: [fixture_surplus_member(name: i0, active: false, enabled: false)],
           evidence: fixture_evidence(standings: [
-            runner_retirement_standing(
-              o: retirement_observation_from_readings(
-                unit: u0 as NonEmptyStr,
+            gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+              o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+                unit: u0 as std.types.NonEmptyStr,
                 unit_file_state: "masked",
                 active_state: "inactive",
-                occupancy: CgroupUnobserved { cause: "probe refused" },
+                occupancy: gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: "probe refused" },
               ),
             ),
           ]),
         )
         emits_no_tree_removal(lines: lines)
-          && any(lines, l => string_contains(s: l, pattern: u0))
+          && any(lines, l => std.algebra.string_contains(s: l, pattern: u0))
           && !emits_mask(lines: lines)
     }
   }
@@ -967,12 +858,12 @@ test fn a_completed_receipt_for_another_slot_authorizes_nothing() -> Bool {
             let lines = fixture_plan(
               observed: [fixture_surplus_member(name: i0, active: false, enabled: false)],
               evidence: fixture_evidence(standings: [
-                runner_retirement_standing(
-                  o: retirement_observation_from_readings(
-                    unit: u1 as NonEmptyStr,
+                gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+                  o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+                    unit: u1 as std.types.NonEmptyStr,
                     unit_file_state: "masked",
                     active_state: "inactive",
-                    occupancy: CgroupAbsent,
+                    occupancy: gunbc.runner.runner_slot_retirement.CgroupAbsent,
                   ),
                 ),
               ]),
@@ -1010,34 +901,34 @@ test fn absent_evidence_emits_neither_mask_nor_removal() -> Bool {
   }
 }
 
-fn wt_missing_deploy() -> RunnerHostDeploy {
-  RunnerHostDeploy {
+fn wt_missing_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  gunbc.runner.runner_host_deploy.RunnerHostDeploy {
     host: "wt-unadmitted",
     ssh_target: "unadmitted@invalid.example",
     runner_user: "unadmitted",
     unit_user: "unadmitted",
     job_user: "unadmitted",
-    app: gunbc_ci_github_app,
+    app: gunbc.runner.runner_host_deploy.gunbc_ci_github_app,
     runner_count: 1,
   }
 }
 
-fn wt_srv1_deploy() -> RunnerHostDeploy {
-  match admitted_deploy_for(host: operator_host_srv1) {
+fn wt_srv1_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }
 }
 
-fn wt_srv3_deploy() -> RunnerHostDeploy {
-  match admitted_deploy_for(host: operator_host_srv3) {
+fn wt_srv3_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }
 }
 
-fn wt_srv4_deploy() -> RunnerHostDeploy {
-  match admitted_deploy_for(host: operator_host_srv4) {
+fn wt_srv4_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }

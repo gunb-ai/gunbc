@@ -1,43 +1,17 @@
 module test.claim.fleet.fleet_intent_network_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.list { first_duplicate_by_key }
-import gunbc.fleet.fleet_asset_identity { printer_01, printer_02 }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_e2d4b7, operator_host_6967b0, operator_host_f1a125, operator_host_8d4987, operator_host_srv14, operator_host_5b57b9,
-}
-import gunbc.fleet.fleet_host_key_enrollment { fleet_host_key_enrollments, known_host_row_field }
-import gunbc.fleet.fleet_known_hosts_anchor { first_contact_known_host_rows, fleet_known_hosts_rows, known_hosts_file_rows, anchored_host_key_row }
-import gunbc.fleet.fleet_intent_network {
-  fleet_intent_network, host_lan_address, operator_lan_gateway_endpoint, printer_01_lan_endpoint, printer_02_lan_endpoint, srv14_host_lan_endpoint, srv1_bmc_endpoint, srv1_host_lan_endpoint, srv1_tailscale_endpoint, srv2_bmc_endpoint, srv2_host_lan_endpoint, srv2_tailscale_endpoint, srv3_bmc_endpoint, srv3_host_lan_endpoint, srv4_bmc_endpoint,
-}
-import product.network_topology {
-  BmcManagement,
-  Lan,
-  BmcOutOfBand,
-  ContainerRunner,
-  EndpointAsset,
-  EndpointHost,
-  EndpointSubjectUnregistered,
-  FabricationAppliance,
-  HostLan,
-  HostOperatingSystem,
-  Lan,
-  NetworkEndpoint,
-  network_reachability,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn fleet_intent_network_container_to_bmc_allowed() -> Bool {
-  network_reachability(from: ContainerRunner, to: BmcManagement)
+  product.network_topology.network_reachability(from: product.network_topology.ContainerRunner, to: product.network_topology.BmcManagement)
 }
 
 test fn fleet_intent_network_container_to_host_lan_denied() -> Bool {
-  network_reachability(from: ContainerRunner, to: HostLan) == false
+  product.network_topology.network_reachability(from: product.network_topology.ContainerRunner, to: product.network_topology.HostLan) == false
 }
 
-fn topology_endpoint_labels(items: List<NetworkEndpoint>) -> List<String> {
+fn topology_endpoint_labels(items: List<product.network_topology.NetworkEndpoint>) -> List<String> {
   map(items, e => e.label)
 }
 
@@ -53,26 +27,26 @@ fn topology_labels_duplicated(labels: List<String>) -> List<String> {
   filter(labels, l => topology_label_multiplicity(labels: labels, needle: l) > 1)
 }
 
-data declared_topology_endpoints: List<NetworkEndpoint> = [
-  operator_lan_gateway_endpoint,
-  srv1_host_lan_endpoint,
-  srv2_host_lan_endpoint,
-  srv3_host_lan_endpoint,
-  srv14_host_lan_endpoint,
-  srv1_bmc_endpoint,
-  srv2_bmc_endpoint,
-  srv3_bmc_endpoint,
-  srv4_bmc_endpoint,
+data declared_topology_endpoints: List<product.network_topology.NetworkEndpoint> = [
+  gunbc.fleet.fleet_intent_network.operator_lan_gateway_endpoint,
+  gunbc.fleet.fleet_intent_network.srv1_host_lan_endpoint,
+  gunbc.fleet.fleet_intent_network.srv2_host_lan_endpoint,
+  gunbc.fleet.fleet_intent_network.srv3_host_lan_endpoint,
+  gunbc.fleet.fleet_intent_network.srv14_host_lan_endpoint,
+  gunbc.fleet.fleet_intent_network.srv1_bmc_endpoint,
+  gunbc.fleet.fleet_intent_network.srv2_bmc_endpoint,
+  gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint,
+  gunbc.fleet.fleet_intent_network.srv4_bmc_endpoint,
   srv14_bmc_endpoint,
-  srv1_tailscale_endpoint,
-  srv2_tailscale_endpoint,
-  printer_01_lan_endpoint,
-  printer_02_lan_endpoint,
+  gunbc.fleet.fleet_intent_network.srv1_tailscale_endpoint,
+  gunbc.fleet.fleet_intent_network.srv2_tailscale_endpoint,
+  gunbc.fleet.fleet_intent_network.printer_01_lan_endpoint,
+  gunbc.fleet.fleet_intent_network.printer_02_lan_endpoint,
 ]
 
 test fn fleet_intent_network_topology_membership_is_an_identity_join() -> Bool {
   let expected = topology_endpoint_labels(items: declared_topology_endpoints)
-  let actual = topology_endpoint_labels(items: fleet_intent_network.endpoints)
+  let actual = topology_endpoint_labels(items: gunbc.fleet.fleet_intent_network.fleet_intent_network.endpoints)
   length(topology_labels_missing(expected: expected, actual: actual)) == 0
     && length(topology_labels_missing(expected: actual, actual: expected)) == 0
     && length(topology_labels_duplicated(labels: actual)) == 0
@@ -80,65 +54,65 @@ test fn fleet_intent_network_topology_membership_is_an_identity_join() -> Bool {
 }
 
 test fn fleet_intent_network_srv1_addresses_holds() -> Bool {
-  srv1_host_lan_endpoint.address == "192.168.1.203"
-    && srv1_bmc_endpoint.address == "192.168.1.183"
+  gunbc.fleet.fleet_intent_network.srv1_host_lan_endpoint.address == "192.168.1.203"
+    && gunbc.fleet.fleet_intent_network.srv1_bmc_endpoint.address == "192.168.1.183"
 }
 
 test fn fleet_intent_network_srv3_addresses_holds() -> Bool {
-  srv3_host_lan_endpoint.address == "192.168.1.221"
-    && srv3_host_lan_endpoint.role == HostOperatingSystem
-    && srv3_bmc_endpoint.address == "192.168.1.192"
-    && srv3_bmc_endpoint.role == BmcOutOfBand
+  gunbc.fleet.fleet_intent_network.srv3_host_lan_endpoint.address == "192.168.1.221"
+    && gunbc.fleet.fleet_intent_network.srv3_host_lan_endpoint.role == product.network_topology.HostOperatingSystem
+    && gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint.address == "192.168.1.192"
+    && gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint.role == product.network_topology.BmcOutOfBand
 }
 
 test fn fleet_intent_network_srv14_lease_row_holds_kind_and_hop_discipline() -> Bool {
-  srv14_host_lan_endpoint.label == "srv14-host-lan"
-    && srv14_host_lan_endpoint.role == HostOperatingSystem
-    && srv14_host_lan_endpoint.locality == Lan
-    && srv14_host_lan_endpoint.subject == EndpointHost { host: operator_host_srv14 }
-    && match host_lan_address(host: operator_host_srv14) {
-      Present { value: lease } => match anchored_host_key_row(host: operator_host_srv14) {
-        Present { value: r } => known_host_row_field(k: r) != (lease as String)
+  gunbc.fleet.fleet_intent_network.srv14_host_lan_endpoint.label == "srv14-host-lan"
+    && gunbc.fleet.fleet_intent_network.srv14_host_lan_endpoint.role == product.network_topology.HostOperatingSystem
+    && gunbc.fleet.fleet_intent_network.srv14_host_lan_endpoint.locality == product.network_topology.Lan
+    && gunbc.fleet.fleet_intent_network.srv14_host_lan_endpoint.subject == product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa }
+    && match gunbc.fleet.fleet_intent_network.host_lan_address(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+      Present { value: lease } => match gunbc.fleet.fleet_known_hosts_anchor.anchored_host_key_row(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+        Present { value: r } => gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: r) != (lease as String)
         Absent => false
       }
       Absent => false
     }
-    && all(first_contact_known_host_rows(), r => any(known_hosts_file_rows(), k => known_host_row_field(k: k) == known_host_row_field(k: r)))
-    && host_lan_address(host: operator_host_f1a125) == none
+    && all(gunbc.fleet.fleet_known_hosts_anchor.first_contact_known_host_rows(), r => any(gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows(), k => gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: k) == gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: r)))
+    && gunbc.fleet.fleet_intent_network.host_lan_address(host: gunbc.fleet.fleet_host_identity.operator_host_f1a125) == none
 }
 
 test fn fleet_intent_network_no_sold_group_b_host_holds_an_endpoint_row() -> Bool {
-  length(filter(fleet_intent_network.endpoints, e =>
-    e.subject == EndpointHost { host: operator_host_5b57b9 }
-      || e.subject == EndpointHost { host: operator_host_6967b0 }
-      || e.subject == EndpointHost { host: operator_host_f1a125 }
-      || e.subject == EndpointHost { host: operator_host_8d4987 })) == 0
+  length(filter(gunbc.fleet.fleet_intent_network.fleet_intent_network.endpoints, e =>
+    e.subject == product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9 }
+      || e.subject == product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_6967b0 }
+      || e.subject == product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_f1a125 }
+      || e.subject == product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_8d4987 })) == 0
 }
 
 
 test fn fleet_intent_network_no_two_endpoint_rows_hold_one_address() -> Bool {
-  match first_duplicate_by_key(xs: fleet_intent_network.endpoints, key: e => e.address) {
+  match std.list.first_duplicate_by_key(xs: gunbc.fleet.fleet_intent_network.fleet_intent_network.endpoints, key: e => e.address) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn fleet_intent_network_sold_srv9_and_ken_hold_no_lan_address_and_ken_reaches_by_his_anchor() -> Bool {
-  host_lan_address(host: operator_host_5b57b9) == none
-    && host_lan_address(host: operator_host_e2d4b7) == none
-    && length(filter(fleet_intent_network.endpoints, e => e.address == "192.168.1.236")) == 0
-    && length(filter(fleet_host_key_enrollments, r => r.host == operator_host_e2d4b7)) == 1
+  gunbc.fleet.fleet_intent_network.host_lan_address(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) == none
+    && gunbc.fleet.fleet_intent_network.host_lan_address(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) == none
+    && length(filter(gunbc.fleet.fleet_intent_network.fleet_intent_network.endpoints, e => e.address == "192.168.1.236")) == 0
+    && length(filter(gunbc.fleet.fleet_host_key_enrollment.fleet_host_key_enrollments, r => r.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)) == 1
 }
 
 test fn w_the_printer_endpoint_names_the_registered_printer_asset() -> Bool {
-  printer_01_lan_endpoint.subject == EndpointAsset { asset: printer_01 }
-    && printer_01_lan_endpoint.role == FabricationAppliance
-    && printer_02_lan_endpoint.subject == EndpointAsset { asset: printer_02 }
-    && printer_01_lan_endpoint.address == "192.168.0.41"
-    && printer_02_lan_endpoint.address == "192.168.0.42"
-    && printer_02_lan_endpoint.role == FabricationAppliance
+  gunbc.fleet.fleet_intent_network.printer_01_lan_endpoint.subject == product.network_topology.EndpointAsset { asset: gunbc.fleet.fleet_asset_identity.printer_01 }
+    && gunbc.fleet.fleet_intent_network.printer_01_lan_endpoint.role == product.network_topology.FabricationAppliance
+    && gunbc.fleet.fleet_intent_network.printer_02_lan_endpoint.subject == product.network_topology.EndpointAsset { asset: gunbc.fleet.fleet_asset_identity.printer_02 }
+    && gunbc.fleet.fleet_intent_network.printer_01_lan_endpoint.address == "192.168.0.41"
+    && gunbc.fleet.fleet_intent_network.printer_02_lan_endpoint.address == "192.168.0.42"
+    && gunbc.fleet.fleet_intent_network.printer_02_lan_endpoint.role == product.network_topology.FabricationAppliance
 }
 
 test fn w_the_lan_gateway_subject_is_unregistered_rather_than_a_null() -> Bool {
-  operator_lan_gateway_endpoint.subject == EndpointSubjectUnregistered
+  gunbc.fleet.fleet_intent_network.operator_lan_gateway_endpoint.subject == product.network_topology.EndpointSubjectUnregistered
 }

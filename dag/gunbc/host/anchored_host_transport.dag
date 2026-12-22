@@ -1,109 +1,50 @@
 module gunbc.host.anchored_host_transport
 
-import gunbc.hostname_allocation { allocated_canonical_hostname, fleet_machine_mtcollins1 }
-import std.types { String, NonEmptyStr, List, Bool }
-import std.optional { Present, Absent }
-import gunbc.actions_run_binding { actions_run_attempt_label_of_run }
-import std.algebra { trim }
-import v2.std.node { Node }
-import v2.std.diagnostic { Outcome, Accepted, Rejected }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import v2.extdeps.languages.bash_build {
-  bash_build_command_with_words, bash_build_word_lit, bash_build_word_var, bash_build_word_concat_from_nodes,
-  bash_build_command_from_lits, bash_build_word_cmdsubst, bash_build_assign,
-  bash_build_test_bracket, bash_build_if_from_stmts, bash_build_and_then,
-  bash_build_pipe, bash_build_with_redir, bash_build_exit,
-}
-import std.decl_ref { decl_ref }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.exec.command { ArgvCommand, LocalExec, argv_words, shell_command_render }
-import extdeps.tools.gcloud { gcloud_secrets_create_command, gcloud_secrets_versions_add_stdin_command }
-import extdeps.tools.gnu_coreutils { mkdir_create_only_with_mode_command, cat_file_command, rm_force_command, rmdir_command }
-import extdeps.tools.util_linux_findmnt { findmnt_fstype_for_path_command }
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import std.disposition { Disposition, RealizationDispatch, Scaffold }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.shell
-import extdeps.network.endpoint { SocketAddress, render_network_host }
-import extdeps.ssh.openssh_client_commands { ssh_keyscan_command, ssh_keygen_generate_command, ssh_keygen_ed25519_type }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.fleet.fleet_ssh_access { mtcollins1_ssh_host_key_secret, fleet_automation_ssh_key, fleet_automation_ssh_key_fingerprint }
-import gunbc.fleet.fleet_host_key_enrollment {
-  KnownHostKeyRow, ScannedFirstContact, ConsolePerBoot, ProvisionedInstall, known_hosts_line, fleet_name_at_ssh_port,
-}
-import gunbc.provisioning.network_install_receipt { NetworkInstallReceipt, InstalledToDisk, InstallNotEstablished, network_install_client, CurrentInstallForHost, CurrentInstallEstablished, CurrentInstallUnestablished }
-import gunbc.host.per_boot_console_pin { AnchoredHostRow, PerBootHostPin, CheckedHostKey, per_boot_pin_from_checked_key }
-import gunbc.host.host_boot_id { BootIdReadEstablished, BootIdReadUnreadable, boot_id_read_verdict }
-import gunbc.host.host_operation_exec { HostOperationOutcome, host_operation_exec, ProcfsReadBootId }
-import extdeps.network.mac { mac_addresses_are_equal }
-import gunbc.host.host_effect { HostEffectTransport, FleetSsh }
-import gunbc.host.host_bound_transport {
-  HostBoundTransport, HostBoundTransportResolved, HostBoundTransportRefused, host_bound_transport_of,
-}
-import gunbc.command_runner { run_shell_command_capture }
-import gunbc.fleet.fleet_ssh_locus { prepare_ssh_agent_context, fleet_locus_ssh_target, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,SshTargetResolved, SshTargetRefused }
-import gunbc.auth.authorization_pattern_selection {
-  PrivilegedEffect, HumanSurfaceOnly, ApiSurface, WorkloadIdentityUnbindable, MintsNoCredential, MintsResourceScopedCredential,
-  ReversibleByReapply, IrreversibleEffect, NoBillingConsequence, NoWitnessDischarge,
-  PatternSelected, ManualStepRequired, NoAdmissiblePattern,
-  PatternSelectionNeedsEvidence, PatternSelectionNeedsPolicy, PatternSelectionRefused,
-  select_authorization_pattern,
-}
-import gunbc.auth.access_token_source {
-  AccessTokenSourceSelection, AccessTokenSourceSelected, AccessTokenSourceUnavailable,
-  select_access_token_source,
-}
-import std.human_intervention {
-  HumanIntervention, HumanInterventionIdentity, HumanInterventionFrequency, FleetOnce, NoDischargeSiteModeled,
-}
 
-data anchored_hosts: List<AnchoredHostRow> = [mtcollins1_anchored_host_row]
+data anchored_hosts: std.types.List<gunbc.host.per_boot_console_pin.AnchoredHostRow> = [mtcollins1_anchored_host_row]
 
-data mtcollins1_host_key_read_obligation: NonEmptyStr = concat("scan mtcollins1 at sshd's standard port on a live boot (this module's anchored_host_key_scan_wet, GATED) and match the presented key against the anchor row; the private half lives in Secret Manager (secret name ", concat(mtcollins1_ssh_host_key_secret.secret as String, ") and only the public half is transcribed, so an un-matched row is a figure nobody read back. Discharging this also discharges the scan's share of gunbc.runner.runner_lost_boot_sweep_plan lost_boot_sweep_effect_pairing_frontier: the minted evidence must be recorded through the real dispatch. The live boot and scan wait on merry-fox-82's go, relayed by snappy-koi-83.")) as NonEmptyStr
+data mtcollins1_host_key_read_obligation: std.types.NonEmptyStr = concat("scan mtcollins1 at sshd's standard port on a live boot (this module's anchored_host_key_scan_wet, GATED) and match the presented key against the anchor row; the private half lives in Secret Manager (secret name ", concat(gunbc.fleet.fleet_ssh_access.mtcollins1_ssh_host_key_secret.secret as String, ") and only the public half is transcribed, so an un-matched row is a figure nobody read back. Discharging this also discharges the scan's share of gunbc.runner.runner_lost_boot_sweep_plan lost_boot_sweep_effect_pairing_frontier: the minted evidence must be recorded through the real dispatch. The live boot and scan wait on merry-fox-82's go, relayed by snappy-koi-83.")) as std.types.NonEmptyStr
 
-data mtcollins1_anchored_host_row: AnchoredHostRow = AnchoredHostRow {
-  host: operator_host_mtcollins1,
+data mtcollins1_anchored_host_row: gunbc.host.per_boot_console_pin.AnchoredHostRow = gunbc.host.per_boot_console_pin.AnchoredHostRow {
+  host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
   anchor: mtcollins1_host_key_anchor(),
   read_obligation: mtcollins1_host_key_read_obligation,
-  host_key_secret: mtcollins1_ssh_host_key_secret,
-  address: fleet_name_at_ssh_port(labels: [allocated_canonical_hostname(allocation: fleet_machine_mtcollins1)]),
+  host_key_secret: gunbc.fleet.fleet_ssh_access.mtcollins1_ssh_host_key_secret,
+  address: gunbc.fleet.fleet_host_key_enrollment.fleet_name_at_ssh_port(labels: [gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_mtcollins1)]),
 }
 
-fn mtcollins1_host_key_anchor() -> KnownHostKeyRow? {
+fn mtcollins1_host_key_anchor() -> gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow? {
   none
 }
 
-fn anchored_host_row_for(host: HostIdentity) -> AnchoredHostRow? {
+fn anchored_host_row_for(host: product.host_identity.HostIdentity) -> gunbc.host.per_boot_console_pin.AnchoredHostRow? {
   fold(anchored_hosts, init: none, f: fn(acc, row) {
     match acc {
-      Present { value: _ } => acc
-      Absent => if host_identity_eq(a: row.host, b: host) { Present { value: row } } else { none }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if product.host_identity.host_identity_eq(a: row.host, b: host) { std.optional.Present { value: row } } else { none }
     }
   })
 }
 
 fn anchored_host_trusted_row(
-  host: HostIdentity,
-  address: SocketAddress,
-  host_key_secret: SecretRef,
-  read_obligation: NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  address: extdeps.network.endpoint.SocketAddress,
+  host_key_secret: extdeps.cloud.gcp.secret_ref.SecretRef,
+  read_obligation: std.types.NonEmptyStr,
   public_key_base64: String,
   sha256_fingerprint: String,
-) -> KnownHostKeyRow
+) -> gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "mtcollins1_host_key_anchor"),
-    decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "anchored_fixture_row"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "mtcollins1_host_key_anchor"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "anchored_fixture_row"),
   ]
-  = KnownHostKeyRow {
+  = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
     host: host,
     address: address,
     key_type: "ssh-ed25519",
     public_key_base64: public_key_base64,
     sha256_fingerprint: sha256_fingerprint,
-    provenance: ScannedFirstContact {
+    provenance: gunbc.fleet.fleet_host_key_enrollment.ScannedFirstContact {
       scanned_from: join([
         "transcription (never read back) of the public half of the Secret Manager stable host key ",
         host_key_secret.secret as String,
@@ -114,39 +55,39 @@ fn anchored_host_trusted_row(
     },
   }
 
-data anchored_host_transport_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_transport_of"),
+data anchored_host_transport_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_transport_of"),
     reason: "anchored_host_transport_of is called only by this module's witness and by anchored_host_transport_against; no production fold routes a FleetSsh transport to an anchored host through it, so no live transport is host-authenticated yet and unanchored binding through host_bound_transport_of remains the only production path",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when a production fold that sends traffic to an anchored host calls anchored_host_transport_of with that host's FleetSsh transport and the presented line from a live readback, and refuses the leg on any non-Bound arm; a witness claim does not fire this"
     )
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.runner.runner_host_medium", decl_name: "runner_host_key_gen_argv"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_host_medium", decl_name: "runner_host_key_gen_argv"),
     reason: "the host-key stages' inhabitance claim, test.claim.runner.runner_host_key_stage_real_execution_witness, executes the real stages against ssh-keygen but is run BY HAND only. The SOL reader it pairs with now HAS a production consumer (gunbc.runner.runner_host_medium runner_host_checked_key_of, inside the boot run's runner-host-up readback, feeding the per-boot pin), which was this row's old trigger; it is NOT enrolled anywhere because no job executes the wet claim lane at all since the required lanes were withdrawn (gunbc.rung_drop v1_required_lanes_withdrawn: every claim of v2.workflow.local_repo_wet_terminal local_repo_wet_schedule is executed by no required job), so a schedule row would be a decoration. An edit to the key stages is therefore re-paired with a real run only when its author runs this witness by hand (merry-fox-82's ruling 2026-11-08, option B)",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when a job executes the wet claim lane again (the capability v1_required_lanes_withdrawn names as its restoration trigger, member (1a): the native binary executes the local_repo_wet_schedule claims on a required job with their host effects bounded) on a runner carrying ssh-keygen, at which point this witness is enrolled in local_repo_wet_schedule and executes on every change to the key stages (runner_host_key_gen_argv, runner_host_key_pub_argv, runner_host_key_fingerprint_argv); a hand-run does not fire this"
     )
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_key_scan_wet"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_key_scan_wet"),
     reason: "the gated readback is prepared and GATED: it is called only by the witness (wet arms never execute) and no workflow dispatches it, so no presented key has ever been read back and every production anchor stays Absent. SUPERSEDED FOR mtcollins1 by the operator's 2026-11-08 decision that its host trust is the per-boot pin (anchored_host_transport_live_per_boot): the static anchor is not to be filled, so this row's trigger below is not to be fired, and deleting the static-anchor path (this arm, anchored_host_trusted_row, the row's anchor field) is a named follow-up",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when the static-anchor path is DELETED (delete-first, no consumer remains): anchored_host_key_scan_wet, anchored_host_trusted_row, anchored_host_transport_of over AnchoredHostRow.anchor, mtcollins1_host_key_anchor and mtcollins1_host_key_read_obligation. Filling the anchor does NOT fire this: the operator's 2026-11-08 decision makes mtcollins1's host trust the per-boot pin and forbids a static anchor fill or mint, and no other host has a row"
     )
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.fleet.host_credential_custody_roster", decl_name: "host_credential_custody_row"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_credential_custody_roster", decl_name: "host_credential_custody_row"),
     reason: "the Mtcollins1SshHostKey arm delivers /run/gunbc-ssh/ssh_host_ed25519_key under custody, but nothing in this diff consumes the placed file: the RAM image has no sshd in this slice (gunbc.runner.runner_host_first_boot_receipt unobserved_after_first_boot), so the delivery is the precondition of a consumer, not its proof",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when the boot route for mtcollins1 starts sshd with HostKey pointing at exactly the custody-placed path and a live boot's presented key is read back and matched (the read obligation on this module's anchor row); a placement receipt alone does not fire this"
     )
   ),
 ]
 
 type AnchoredHostBinding
-  = AnchoredBindingBound { bound: HostBoundTransport, anchor: KnownHostKeyRow }
+  = AnchoredBindingBound { bound: gunbc.host.host_bound_transport.HostBoundTransport, anchor: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow }
   | AnchoredBindingNotTheAnchoredHost { cause: String }
   | AnchoredBindingAnchorNotForRow { cause: String }
   | AnchoredBindingAnchorAbsent { cause: String }
@@ -158,15 +99,15 @@ type AnchoredHostBinding
   | AnchoredBindingCurrentInstallUnestablished { why: String }
   | AnchoredBindingRefused { cause: String }
 
-fn anchored_host_transport_of(transport: HostEffectTransport, presented_key_line: String) -> AnchoredHostBinding {
-  match host_bound_transport_of(transport: transport) {
-    HostBoundTransportRefused { cause: cause } => AnchoredBindingRefused { cause: cause }
-    HostBoundTransportResolved { bound: bound } => match anchored_host_row_for(host: bound.host) {
-      Absent => AnchoredBindingAnchorAbsent {
+fn anchored_host_transport_of(transport: gunbc.host.host_effect.HostEffectTransport, presented_key_line: String) -> AnchoredHostBinding {
+  match gunbc.host.host_bound_transport.host_bound_transport_of(transport: transport) {
+    gunbc.host.host_bound_transport.HostBoundTransportRefused { cause: cause } => AnchoredBindingRefused { cause: cause }
+    gunbc.host.host_bound_transport.HostBoundTransportResolved { bound: bound } => match anchored_host_row_for(host: bound.host) {
+      std.optional.Absent => AnchoredBindingAnchorAbsent {
         cause: join(["no anchored row exists for ", bound.host as String, "; a transport is only host-authenticated against a trusted statement of its host's key"], ""),
       }
-      Present { value: row } => match row.anchor {
-        Absent => AnchoredBindingAnchorAbsent {
+      std.optional.Present { value: row } => match row.anchor {
+        std.optional.Absent => AnchoredBindingAnchorAbsent {
           cause: join([
             "no trusted statement about ", bound.host as String, "'s host key exists: the stable key (secret name ",
             row.host_key_secret.secret as String,
@@ -174,43 +115,43 @@ fn anchored_host_transport_of(transport: HostEffectTransport, presented_key_line
             row.read_obligation as String,
           ], ""),
         }
-        Present { value: anchor } => anchored_host_transport_against(row: row, anchor: anchor, transport: transport, presented_key_line: presented_key_line)
+        std.optional.Present { value: anchor } => anchored_host_transport_against(row: row, anchor: anchor, transport: transport, presented_key_line: presented_key_line)
       }
     }
   }
 }
 
 fn anchored_host_transport_against(
-  row: AnchoredHostRow,
-  anchor: KnownHostKeyRow,
-  transport: HostEffectTransport,
+  row: gunbc.host.per_boot_console_pin.AnchoredHostRow,
+  anchor: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow,
+  transport: gunbc.host.host_effect.HostEffectTransport,
   presented_key_line: String,
 ) -> AnchoredHostBinding
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_transport_of"),
-    decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_transport_per_boot"),
-    decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_presented_key_refuses_the_transport"),
-    decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "matching_presented_key_binds_the_anchored_host"),
-    decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_the_anchored_host"),
-    decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_local_shell_refuses_before_any_key_is_read"),
-    decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_empty_presented_line_never_binds"),
-    decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_anchor_for_another_machine_refuses_the_row"),
-    decl_ref(module_path: "test.claim.host.initialized_host_witness", decl_name: "mtcollins1_binding"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_transport_of"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_transport_per_boot"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_presented_key_refuses_the_transport"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "matching_presented_key_binds_the_anchored_host"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_the_anchored_host"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_local_shell_refuses_before_any_key_is_read"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_empty_presented_line_never_binds"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_anchor_for_another_machine_refuses_the_row"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.initialized_host_witness", decl_name: "mtcollins1_binding"),
   ] {
-  match host_bound_transport_of(transport: transport) {
-    HostBoundTransportRefused { cause: cause } => AnchoredBindingRefused { cause: cause }
-    HostBoundTransportResolved { bound: bound } =>
-      if host_identity_eq(a: bound.host, b: row.host) {
-        if !host_identity_eq(a: anchor.host, b: row.host) || anchor.address != row.address {
+  match gunbc.host.host_bound_transport.host_bound_transport_of(transport: transport) {
+    gunbc.host.host_bound_transport.HostBoundTransportRefused { cause: cause } => AnchoredBindingRefused { cause: cause }
+    gunbc.host.host_bound_transport.HostBoundTransportResolved { bound: bound } =>
+      if product.host_identity.host_identity_eq(a: bound.host, b: row.host) {
+        if !product.host_identity.host_identity_eq(a: anchor.host, b: row.host) || anchor.address != row.address {
           AnchoredBindingAnchorNotForRow {
             cause: join([
               "the anchor statement names ", anchor.host as String, " at ",
-              render_network_host(host: anchor.address.host) as String,
+              extdeps.network.endpoint.render_network_host(host: anchor.address.host) as String,
               "; the row is the trust record of ", row.host as String,
               "; an anchor is admitted only for the machine and endpoint its row names, and pairing them is refused"], ""),
           }
         } else {
-          let expected = known_hosts_line(k: anchor)
+          let expected = gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: anchor)
           if expected == presented_key_line {
             AnchoredBindingBound { bound: bound, anchor: anchor }
           } else {
@@ -226,26 +167,26 @@ fn anchored_host_transport_against(
 }
 
 fn anchored_host_transport_per_boot(
-  transport: HostEffectTransport,
-  expected_boot_id: NonEmptyStr,
-  pin: PerBootHostPin?,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  expected_boot_id: std.types.NonEmptyStr,
+  pin: gunbc.host.per_boot_console_pin.PerBootHostPin?,
   presented_key_line: String,
 ) -> AnchoredHostBinding {
   match pin {
-    Absent => AnchoredBindingAnchorAbsent {
+    std.optional.Absent => AnchoredBindingAnchorAbsent {
       cause: "no per-boot host-key pin: the console read of this boot's checked host-key fields is absent or malformed; matching against nothing is accepting anything",
     }
-    Present { value: p } =>
+    std.optional.Present { value: p } =>
       if (p.boot_id as String) != (expected_boot_id as String) {
         AnchoredBindingPinFromAnotherBoot { pinned_boot: p.boot_id as String, expected_boot: expected_boot_id as String }
       } else {
-        match host_bound_transport_of(transport: transport) {
-          HostBoundTransportRefused { cause: cause } => AnchoredBindingRefused { cause: cause }
-          HostBoundTransportResolved { bound: bound } => match anchored_host_row_for(host: bound.host) {
-            Absent => AnchoredBindingAnchorAbsent {
+        match gunbc.host.host_bound_transport.host_bound_transport_of(transport: transport) {
+          gunbc.host.host_bound_transport.HostBoundTransportRefused { cause: cause } => AnchoredBindingRefused { cause: cause }
+          gunbc.host.host_bound_transport.HostBoundTransportResolved { bound: bound } => match anchored_host_row_for(host: bound.host) {
+            std.optional.Absent => AnchoredBindingAnchorAbsent {
               cause: join(["no anchored row exists for ", bound.host as String], ""),
             }
-            Present { value: row } => anchored_host_transport_against(row: row, anchor: p.anchor, transport: transport, presented_key_line: presented_key_line)
+            std.optional.Present { value: row } => anchored_host_transport_against(row: row, anchor: p.anchor, transport: transport, presented_key_line: presented_key_line)
           }
         }
       }
@@ -253,45 +194,45 @@ fn anchored_host_transport_per_boot(
 }
 
 fn anchored_host_transport_provisioned(
-  pin: KnownHostKeyRow,
-  current_install: CurrentInstallForHost,
-  transport: HostEffectTransport,
+  pin: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow,
+  current_install: gunbc.provisioning.network_install_receipt.CurrentInstallForHost,
+  transport: gunbc.host.host_effect.HostEffectTransport,
   presented_key_line: String,
 ) -> AnchoredHostBinding admit_callers: [
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "anchored_pin_and_current_install_record_bind_the_host"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_reinstall_without_re_enrolment_refuses_the_old_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_key_refuses_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unattested_install_never_binds_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_pin_from_another_record_never_vouches_an_installed_contact"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_install_record_of_another_machine_never_vouches_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_current_install_carrier_for_another_host_never_binds"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unestablished_current_install_never_binds_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "anchored_pin_and_current_install_record_bind_the_host"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_reinstall_without_re_enrolment_refuses_the_old_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_key_refuses_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unattested_install_never_binds_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_pin_from_another_record_never_vouches_an_installed_contact"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_install_record_of_another_machine_never_vouches_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_current_install_carrier_for_another_host_never_binds"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unestablished_current_install_never_binds_a_provisioned_pin"),
 ] {
-  match host_bound_transport_of(transport: transport) {
-    HostBoundTransportRefused { cause: cause } => AnchoredBindingRefused { cause: cause }
-    HostBoundTransportResolved { bound: bound } =>
-      if !host_identity_eq(a: bound.host, b: pin.host) {
+  match gunbc.host.host_bound_transport.host_bound_transport_of(transport: transport) {
+    gunbc.host.host_bound_transport.HostBoundTransportRefused { cause: cause } => AnchoredBindingRefused { cause: cause }
+    gunbc.host.host_bound_transport.HostBoundTransportResolved { bound: bound } =>
+      if !product.host_identity.host_identity_eq(a: bound.host, b: pin.host) {
         AnchoredBindingNotTheAnchoredHost {
           cause: join(["the transport bound to ", bound.host as String, ", not to ", pin.host as String, "; a provisioned binding binds its host and nothing else"], ""),
         }
       } else {
           match pin.provenance {
-          ProvisionedInstall { install_client_mac: pinned_mac, install_attempt: pinned_attempt, authority: _ } => match current_install {
-            CurrentInstallUnestablished { why: why } =>
+          gunbc.fleet.fleet_host_key_enrollment.ProvisionedInstall { install_client_mac: pinned_mac, install_attempt: pinned_attempt, authority: _ } => match current_install {
+            gunbc.provisioning.network_install_receipt.CurrentInstallUnestablished { why: why } =>
               AnchoredBindingCurrentInstallUnestablished { why: why as String }
-            CurrentInstallEstablished { host: carrier_host, install: install } =>
-              if !host_identity_eq(a: carrier_host, b: bound.host) {
+            gunbc.provisioning.network_install_receipt.CurrentInstallEstablished { host: carrier_host, install: install } =>
+              if !product.host_identity.host_identity_eq(a: carrier_host, b: bound.host) {
                 AnchoredBindingCurrentInstallUnestablished {
                   why: join(["the current-install carrier names ", carrier_host as String, ", not the transport's bound host ", bound.host as String, "; a receipt whose association with this transport's host is unestablished never vouches the contact"], ""),
                 }
               } else { match install {
-            InstallNotEstablished { subject: subject, gaps: _ } =>
+            gunbc.provisioning.network_install_receipt.InstallNotEstablished { subject: subject, gaps: _ } =>
               AnchoredBindingInstallNotAttested {
                 why: join(["no complete install record attests the installed system of attempt `", subject.attempt.attempt as String, "`; a provisioned pin vouches only against the complete record of the install that minted it; contacting NO host"], ""),
               }
-            InstalledToDisk { subject: subject, client_class: _, root_chain: _, root_disk_serial: _, root_created_at: _, installer_record_at: _, secure_boot: _, trust: _, observed_at: _ } =>
-              if !mac_addresses_are_equal(left: network_install_client(subject: subject), right: pinned_mac) {
+            gunbc.provisioning.network_install_receipt.InstalledToDisk { subject: subject, client_class: _, root_chain: _, root_disk_serial: _, root_created_at: _, installer_record_at: _, secure_boot: _, trust: _, observed_at: _ } =>
+              if !extdeps.network.mac.mac_addresses_are_equal(left: gunbc.provisioning.network_install_receipt.network_install_client(subject: subject), right: pinned_mac) {
                 AnchoredBindingInstallNotAttested {
                   why: join(["the install record on file is not this machine's: its install-boot client MAC is not the MAC the provisioned pin for ", pin.host as String, " names; one host's install record never vouches another host"], ""),
                 }
@@ -300,18 +241,18 @@ fn anchored_host_transport_provisioned(
                   pinned_install: pinned_attempt as String,
                   current_install: subject.attempt.attempt as String,
                 }
-              } else if known_hosts_line(k: pin) == presented_key_line {
+              } else if gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin) == presented_key_line {
                 AnchoredBindingBound { bound: bound, anchor: pin }
               } else {
                 AnchoredBindingPresentedKeyMismatch {
-                  expected_line: known_hosts_line(k: pin),
+                  expected_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
                   observed_line: presented_key_line,
                 }
               }
               }
             }
           }
-          ScannedFirstContact { scanned_from: _ } =>
+          gunbc.fleet.fleet_host_key_enrollment.ScannedFirstContact { scanned_from: _ } =>
             AnchoredBindingPinNotInstallRecord {
               cause: join(["the pin for ", pin.host as String, " is a scanned first contact, not an install record; an installed-system contact is vouched only by its install's provisioning record"], ""),
             }
@@ -319,7 +260,7 @@ fn anchored_host_transport_provisioned(
             AnchoredBindingPinNotInstallRecord {
               cause: join(["the pin for ", pin.host as String, " is an independently anchored transcription, not this installed system's install record"], ""),
             }
-          ConsolePerBoot { boot_id: _, channel: _ } =>
+          gunbc.fleet.fleet_host_key_enrollment.ConsolePerBoot { boot_id: _, channel: _ } =>
             AnchoredBindingPinNotInstallRecord {
               cause: join(["the pin for ", pin.host as String, " is a per-boot console pin, not this installed system's install record"], ""),
             }
@@ -347,133 +288,133 @@ fn anchored_host_binding_refusal_reason(b: AnchoredHostBinding) -> String {
   }
 }
 
-fn anchored_host_key_readback_go_step(host: HostIdentity) -> HumanIntervention {
-  HumanIntervention {
-    identity: concat("anchored_host_key_readback_go_", host as String) as HumanInterventionIdentity,
-    frequency: FleetOnce,
-    subject: "the one readback scan that discharges the anchor's read obligation on a live boot of this host" as NonEmptyStr,
-    instruction: "on the booted host: run this module's anchored_host_key_scan_wet with GUNBC_HOST_KEY_READBACK_GO present (the operator go for mtcollins1 comes from merry-fox-82, relayed by snappy-koi-83), and record the presented key through the real dispatch (gunbc.runner.runner_lost_boot_sweep_plan lost_boot_sweep_effect_pairing_frontier)" as NonEmptyStr,
-    completion_evidence: NoDischargeSiteModeled,
+fn anchored_host_key_readback_go_step(host: product.host_identity.HostIdentity) -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: concat("anchored_host_key_readback_go_", host as String) as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.FleetOnce,
+    subject: "the one readback scan that discharges the anchor's read obligation on a live boot of this host" as std.types.NonEmptyStr,
+    instruction: "on the booted host: run this module's anchored_host_key_scan_wet with GUNBC_HOST_KEY_READBACK_GO present (the operator go for mtcollins1 comes from merry-fox-82, relayed by snappy-koi-83), and record the presented key through the real dispatch (gunbc.runner.runner_lost_boot_sweep_plan lost_boot_sweep_effect_pairing_frontier)" as std.types.NonEmptyStr,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
-fn anchored_host_key_scan_effect(host: HostIdentity) -> PrivilegedEffect {
+fn anchored_host_key_scan_effect(host: product.host_identity.HostIdentity) -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
   let row_opt = anchored_host_row_for(host: host)
   let go = anchored_host_key_readback_go_step(host: host)
   match row_opt {
-    Absent => PrivilegedEffect {
-      subject: "run the gated host-key readback scan for a host that is not anchored: it contacts a live host's sshd at the standard port with ssh-keyscan (an anonymous read that offers no credential) and resolves the run's access token source to authorize the leg; the named human go is the human step, and no workflow dispatches this" as NonEmptyStr,
+    std.optional.Absent => gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+      subject: "run the gated host-key readback scan for a host that is not anchored: it contacts a live host's sshd at the standard port with ssh-keyscan (an anonymous read that offers no credential) and resolves the run's access token source to authorize the leg; the named human go is the human step, and no workflow dispatches this" as std.types.NonEmptyStr,
       frequency: go.frequency,
-      reversibility: ReversibleByReapply,
-      surface: HumanSurfaceOnly { step: go },
-      workload_identity: WorkloadIdentityUnbindable { cause: "the leg is authorized by the named human go, not by a workload identity bound to a token exchange; ssh-keyscan itself authenticates nothing about the caller" as NonEmptyStr },
-      minted_reach: MintsNoCredential,
-      billing: NoBillingConsequence,
-      witness_discharge: NoWitnessDischarge,
+      reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+      surface: gunbc.auth.authorization_pattern_selection.HumanSurfaceOnly { step: go },
+      workload_identity: gunbc.auth.authorization_pattern_selection.WorkloadIdentityUnbindable { cause: "the leg is authorized by the named human go, not by a workload identity bound to a token exchange; ssh-keyscan itself authenticates nothing about the caller" as std.types.NonEmptyStr },
+      minted_reach: gunbc.auth.authorization_pattern_selection.MintsNoCredential,
+      billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+      witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
     }
-    Present { value: row } => PrivilegedEffect {
+    std.optional.Present { value: row } => gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
       subject: join([
         "run the gated ", row.host as String, " host-key readback scan: contact ", row.host as String,
         "'s sshd at the standard port with ssh-keyscan (an anonymous read that offers no credential) and resolve the run's access token source to authorize the leg; the named human go (",
         row.host_key_secret.secret as String, " backs the anchor) is the human step, and no workflow dispatches this",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
       frequency: go.frequency,
-      reversibility: ReversibleByReapply,
-      surface: HumanSurfaceOnly { step: go },
-      workload_identity: WorkloadIdentityUnbindable { cause: "the leg is authorized by the named human go, not by a workload identity bound to a token exchange; ssh-keyscan itself authenticates nothing about the caller" as NonEmptyStr },
-      minted_reach: MintsNoCredential,
-      billing: NoBillingConsequence,
-      witness_discharge: NoWitnessDischarge,
+      reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+      surface: gunbc.auth.authorization_pattern_selection.HumanSurfaceOnly { step: go },
+      workload_identity: gunbc.auth.authorization_pattern_selection.WorkloadIdentityUnbindable { cause: "the leg is authorized by the named human go, not by a workload identity bound to a token exchange; ssh-keyscan itself authenticates nothing about the caller" as std.types.NonEmptyStr },
+      minted_reach: gunbc.auth.authorization_pattern_selection.MintsNoCredential,
+      billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+      witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
     }
   }
 }
 
-fn anchored_host_pattern_citation(host: HostIdentity) -> String {
-  match select_authorization_pattern(e: anchored_host_key_scan_effect(host: host)) {
-    PatternSelected { pattern: _, receipt: _ } => "select_authorization_pattern: PatternSelected (the admissible pattern, with its selection receipt)"
-    ManualStepRequired { step: _, receipt: _ } => "select_authorization_pattern: ManualStepRequired (authorization selected the human-only candidate: the relayed go is what stands behind this leg, with its receipt)"
-    NoAdmissiblePattern { causes: causes, scope: _ } => join(["select_authorization_pattern: NoAdmissiblePattern causes=", join(map(causes, c => c as String), "; ")], "")
-    PatternSelectionNeedsEvidence { needs: _ } => "select_authorization_pattern: PatternSelectionNeedsEvidence"
-    PatternSelectionNeedsPolicy { survivors: _ } => "select_authorization_pattern: PatternSelectionNeedsPolicy"
-    PatternSelectionRefused { defects: _ } => "select_authorization_pattern: PatternSelectionRefused"
+fn anchored_host_pattern_citation(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: anchored_host_key_scan_effect(host: host)) {
+    gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: _, receipt: _ } => "select_authorization_pattern: PatternSelected (the admissible pattern, with its selection receipt)"
+    gunbc.auth.authorization_pattern_selection.ManualStepRequired { step: _, receipt: _ } => "select_authorization_pattern: ManualStepRequired (authorization selected the human-only candidate: the relayed go is what stands behind this leg, with its receipt)"
+    gunbc.auth.authorization_pattern_selection.NoAdmissiblePattern { causes: causes, scope: _ } => join(["select_authorization_pattern: NoAdmissiblePattern causes=", join(map(causes, c => c as String), "; ")], "")
+    gunbc.auth.authorization_pattern_selection.PatternSelectionNeedsEvidence { needs: _ } => "select_authorization_pattern: PatternSelectionNeedsEvidence"
+    gunbc.auth.authorization_pattern_selection.PatternSelectionNeedsPolicy { survivors: _ } => "select_authorization_pattern: PatternSelectionNeedsPolicy"
+    gunbc.auth.authorization_pattern_selection.PatternSelectionRefused { defects: _ } => "select_authorization_pattern: PatternSelectionRefused"
   }
 }
 
-fn anchored_host_token_source_citation(selection: AccessTokenSourceSelection) -> String {
+fn anchored_host_token_source_citation(selection: gunbc.auth.access_token_source.AccessTokenSourceSelection) -> String {
   match selection {
-    AccessTokenSourceSelected { source: _ } => "select_access_token_source: AccessTokenSourceSelected"
-    AccessTokenSourceUnavailable { cause: cause } => join(["select_access_token_source: AccessTokenSourceUnavailable -- ", cause as String], "")
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: _ } => "select_access_token_source: AccessTokenSourceSelected"
+    gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: cause } => join(["select_access_token_source: AccessTokenSourceUnavailable -- ", cause as String], "")
   }
 }
 
-fn anchored_host_key_scan_command(row: AnchoredHostRow) -> ArgvCommand {
-  ssh_keyscan_command(
-    host: render_network_host(host: row.address.host) as String,
+fn anchored_host_key_scan_command(row: gunbc.host.per_boot_console_pin.AnchoredHostRow) -> extdeps.exec.command.ArgvCommand {
+  extdeps.ssh.openssh_client_commands.ssh_keyscan_command(
+    host: extdeps.network.endpoint.render_network_host(host: row.address.host) as String,
     key_type: "ed25519",
     timeout_seconds: 5,
   )
 }
 
-fn anchored_host_key_scan_argv_text(row: AnchoredHostRow) -> String {
+fn anchored_host_key_scan_argv_text(row: gunbc.host.per_boot_console_pin.AnchoredHostRow) -> String {
   let cmd = anchored_host_key_scan_command(row: row)
   join(concat([cmd.program.invocation as String], cmd.arguments), " ")
 }
 
-fn anchored_host_key_scan_wet(host: HostIdentity) -> String {
+fn anchored_host_key_scan_wet(host: product.host_identity.HostIdentity) -> String {
   match anchored_host_row_for(host: host) {
-    Absent => join(["scan refused: ", anchored_host_binding_refusal_reason(b: AnchoredBindingAnchorAbsent { cause: join(["no anchored row exists for ", host as String], "") }), "\n"], "")
-    Present { value: row } => match shell.Env.Get(name: "GUNBC_HOST_KEY_READBACK_GO").value {
-      Absent => join([
+    std.optional.Absent => join(["scan refused: ", anchored_host_binding_refusal_reason(b: AnchoredBindingAnchorAbsent { cause: join(["no anchored row exists for ", host as String], "") }), "\n"], "")
+    std.optional.Present { value: row } => match extdeps.shell.shell.Env.Get(name: "GUNBC_HOST_KEY_READBACK_GO").value {
+      std.optional.Absent => join([
         "GATED: the ", row.host as String, " host-key readback does not run without GUNBC_HOST_KEY_READBACK_GO in the environment ",
         "(the operator go for the live boot and scan comes from merry-fox-82, relayed by snappy-koi-83); nothing contacted, nothing minted.\n",
         "prepared argv: ", anchored_host_key_scan_argv_text(row: row), "\n",
-        "selectors cited -- ", anchored_host_pattern_citation(host: host), " | ", anchored_host_token_source_citation(selection: select_access_token_source()), "\n",
+        "selectors cited -- ", anchored_host_pattern_citation(host: host), " | ", anchored_host_token_source_citation(selection: gunbc.auth.access_token_source.select_access_token_source()), "\n",
       ], "")
-      Present { value: _ } =>
-        match run_shell_command_capture(command: anchored_host_key_scan_command(row: row), transport: LocalExec) {
-          ProcessOutputPresent { text: key_text } => join([
+      std.optional.Present { value: _ } =>
+        match gunbc.command_runner.run_shell_command_capture(command: anchored_host_key_scan_command(row: row), transport: extdeps.exec.command.LocalExec) {
+          extdeps.shell.exec.ProcessOutputPresent { text: key_text } => join([
             "scan host=", row.host as String, " outcome=observed\n",
-            "presented ", trim(s: key_text), "\n",
+            "presented ", std.algebra.trim(s: key_text), "\n",
             "record this presented line through the REAL dispatch (lost_boot_sweep_effect_pairing_frontier); ",
-            "selectors cited -- ", anchored_host_pattern_citation(host: host), " | ", anchored_host_token_source_citation(selection: select_access_token_source()), "\n",
+            "selectors cited -- ", anchored_host_pattern_citation(host: host), " | ", anchored_host_token_source_citation(selection: gunbc.auth.access_token_source.select_access_token_source()), "\n",
           ], "")
-          ProcessOutputAbsent => join(["scan host=", row.host as String, " outcome=no-key-offered; nothing to anchor-match\n"], "")
-          ProcessRefused { exit_code: _, stderr: e } => join(["scan host=", row.host as String, " outcome=refused cause=", trim(s: e), "\n"], "")
+          extdeps.shell.exec.ProcessOutputAbsent => join(["scan host=", row.host as String, " outcome=no-key-offered; nothing to anchor-match\n"], "")
+          extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => join(["scan host=", row.host as String, " outcome=refused cause=", std.algebra.trim(s: e), "\n"], "")
         }
     }
   }
 }
 
-fn anchored_host_transport_live_per_boot(host: HostIdentity, attempt_raw: String, host_key: CheckedHostKey?, expected_boot_id: NonEmptyStr) -> AnchoredHostBinding {
+fn anchored_host_transport_live_per_boot(host: product.host_identity.HostIdentity, attempt_raw: String, host_key: gunbc.host.per_boot_console_pin.CheckedHostKey?, expected_boot_id: std.types.NonEmptyStr) -> AnchoredHostBinding {
   match anchored_host_row_for(host: host) {
-    Absent => AnchoredBindingAnchorAbsent { cause: join(["no anchored row exists for ", host as String], "") }
-    Present { value: row } => match host_key {
-      Absent => AnchoredBindingAnchorAbsent {
+    std.optional.Absent => AnchoredBindingAnchorAbsent { cause: join(["no anchored row exists for ", host as String], "") }
+    std.optional.Present { value: row } => match host_key {
+      std.optional.Absent => AnchoredBindingAnchorAbsent {
         cause: join(["no per-boot host-key pin for ", host as String, ": its boot's running-OS receipt carried no checked host key; nothing contacted"], ""),
       }
-      Present { value: key } => {
-        let pin = per_boot_pin_from_checked_key(row: row, parsed: key)
+      std.optional.Present { value: key } => {
+        let pin = gunbc.host.per_boot_console_pin.per_boot_pin_from_checked_key(row: row, parsed: key)
         if (pin.boot_id as String) != (expected_boot_id as String) {
           AnchoredBindingPinFromAnotherBoot { pinned_boot: pin.boot_id as String, expected_boot: expected_boot_id as String }
         } else {
-          match shell.Env.Get(name: "GUNBC_HOST_KEY_READBACK_GO").value {
-            Absent => AnchoredBindingRefused {
+          match extdeps.shell.shell.Env.Get(name: "GUNBC_HOST_KEY_READBACK_GO").value {
+            std.optional.Absent => AnchoredBindingRefused {
               cause: join(["GATED: no live transport to ", host as String, " without GUNBC_HOST_KEY_READBACK_GO (the operator go relayed by merry-fox-82); nothing contacted"], ""),
             }
-            Present { value: _ } => match prepare_ssh_agent_context(attempt_raw: attempt_raw, key: fleet_automation_ssh_key, fingerprint: fleet_automation_ssh_key_fingerprint as NonEmptyStr, rows: [pin.anchor]) {
-              FleetSshContextRefused { cause: c } => AnchoredBindingRefused { cause: c }
-              FleetSshContextReady { context: context, receipt: _ } => match fleet_locus_ssh_target(host: host) {
-                SshTargetRefused { endpoint: e, refusal: _ } => AnchoredBindingRefused { cause: join(["the fleet endpoint ", e, " for ", host as String, " is not an SSH target"], "") }
-                SshTargetResolved { target: target } =>
-                  match run_shell_command_capture(command: anchored_host_key_scan_command(row: row), transport: LocalExec) {
-                    ProcessOutputPresent { text: key_text } =>
-                      match anchored_host_transport_per_boot(transport: FleetSsh {kind: ProbeLeg, target: target, context: context }, expected_boot_id: expected_boot_id, pin: Present { value: pin }, presented_key_line: trim(s: key_text)) {
+            std.optional.Present { value: _ } => match gunbc.fleet.fleet_ssh_locus.prepare_ssh_agent_context(attempt_raw: attempt_raw, key: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key, fingerprint: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key_fingerprint as std.types.NonEmptyStr, rows: [pin.anchor]) {
+              gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => AnchoredBindingRefused { cause: c }
+              gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => match gunbc.fleet.fleet_ssh_locus.fleet_locus_ssh_target(host: host) {
+                gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: _ } => AnchoredBindingRefused { cause: join(["the fleet endpoint ", e, " for ", host as String, " is not an SSH target"], "") }
+                gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
+                  match gunbc.command_runner.run_shell_command_capture(command: anchored_host_key_scan_command(row: row), transport: extdeps.exec.command.LocalExec) {
+                    extdeps.shell.exec.ProcessOutputPresent { text: key_text } =>
+                      match anchored_host_transport_per_boot(transport: (gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: target, context: context }), expected_boot_id: expected_boot_id, pin: (std.optional.Present { value: pin }), presented_key_line: std.algebra.trim(s: key_text)) {
                         AnchoredBindingBound { bound: b, anchor: a } =>
-                          anchored_host_binding_on_pinned_boot(binding: AnchoredBindingBound { bound: b, anchor: a }, pinned_boot: pin.boot_id, read: host_operation_exec(transport: b.transport, operation: ProcfsReadBootId))
+                          anchored_host_binding_on_pinned_boot(binding: AnchoredBindingBound { bound: b, anchor: a }, pinned_boot: pin.boot_id, read: gunbc.host.host_operation_exec.host_operation_exec(transport: b.transport, operation: gunbc.host.host_operation_exec.ProcfsReadBootId))
                         other => other
                       }
-                    ProcessOutputAbsent => AnchoredBindingRefused { cause: join([host as String, " offered no host key to the scan"], "") }
-                    ProcessRefused { exit_code: _, stderr: e } => AnchoredBindingRefused { cause: join(["the host-key scan of ", host as String, " was refused: ", trim(s: e)], "") }
+                    extdeps.shell.exec.ProcessOutputAbsent => AnchoredBindingRefused { cause: join([host as String, " offered no host key to the scan"], "") }
+                    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => AnchoredBindingRefused { cause: join(["the host-key scan of ", host as String, " was refused: ", std.algebra.trim(s: e)], "") }
                   }
               }
             }
@@ -484,12 +425,12 @@ fn anchored_host_transport_live_per_boot(host: HostIdentity, attempt_raw: String
   }
 }
 
-fn anchored_host_binding_on_pinned_boot(binding: AnchoredHostBinding, pinned_boot: NonEmptyStr, read: HostOperationOutcome) -> AnchoredHostBinding {
+fn anchored_host_binding_on_pinned_boot(binding: AnchoredHostBinding, pinned_boot: std.types.NonEmptyStr, read: gunbc.host.host_operation_exec.HostOperationOutcome) -> AnchoredHostBinding {
   match binding {
     AnchoredBindingBound { bound: b, anchor: a } =>
-      match boot_id_read_verdict(host: b.host as String, read: read) {
-        BootIdReadUnreadable { cause: c } => AnchoredBindingRefused { cause: concat("the pinned host's kernel boot id was not read over the authenticated transport: ", c) }
-        BootIdReadEstablished { boot: live } =>
+      match gunbc.host.host_boot_id.boot_id_read_verdict(host: b.host as String, read: read) {
+        gunbc.host.host_boot_id.BootIdReadUnreadable { cause: c } => AnchoredBindingRefused { cause: concat("the pinned host's kernel boot id was not read over the authenticated transport: ", c) }
+        gunbc.host.host_boot_id.BootIdReadEstablished { boot: live } =>
           if (live.boot_id as String) == (pinned_boot as String) {
             AnchoredBindingBound { bound: b, anchor: a }
           } else {
@@ -500,9 +441,9 @@ fn anchored_host_binding_on_pinned_boot(binding: AnchoredHostBinding, pinned_boo
   }
 }
 
-fn anchored_host_transport_for_run(host: HostIdentity, prefix: String, host_key: CheckedHostKey, expected_boot_id: NonEmptyStr) -> AnchoredHostBinding {
-  match actions_run_attempt_label_of_run(prefix: prefix) {
-    Absent => AnchoredBindingRefused { cause: "GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT is unset, so the SSH context has no attempt-owned path" }
-    Present { value: label } => anchored_host_transport_live_per_boot(host: host, attempt_raw: label as String, host_key: Present { value: host_key }, expected_boot_id: expected_boot_id)
+fn anchored_host_transport_for_run(host: product.host_identity.HostIdentity, prefix: String, host_key: gunbc.host.per_boot_console_pin.CheckedHostKey, expected_boot_id: std.types.NonEmptyStr) -> AnchoredHostBinding {
+  match gunbc.actions_run_binding.actions_run_attempt_label_of_run(prefix: prefix) {
+    std.optional.Absent => AnchoredBindingRefused { cause: "GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT is unset, so the SSH context has no attempt-owned path" }
+    std.optional.Present { value: label } => anchored_host_transport_live_per_boot(host: host, attempt_raw: label as String, host_key: std.optional.Present { value: host_key }, expected_boot_id: expected_boot_id)
   }
 }

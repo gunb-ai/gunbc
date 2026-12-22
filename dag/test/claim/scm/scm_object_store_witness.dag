@@ -1,107 +1,26 @@
 module test.claim.scm.scm_object_store_witness
 
-import std.types { String, Bool, List, Int, NonEmptyStr }
-import std.occurrence_identity { OccurrenceId, node_occurrence_identity_minted }
 
-import v2.std.node {
-  Node,
-  NodeKind,
-  TypeNode,
-  Connective,
-  Atom,
-  Conj,
-  Edge,
-  EdgeLabel,
-  Authored,
-  Symbol,
-  ComputationNode,
-  Behavior,
-  Value,
-  Transform,
-  Branch,
-  Loop,
-  Bind,
-  Match,
-  Positional,
-  node_synthetic,
-  node_with_occurrence_id,
-  content_hash,
-  symbol_identity_digest,
-  canonicalize_node_for_content_hash,
-  NotADeclaration
+
+
+fn atom_node(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [])
 }
 
-import gunbc.scm.object_store {
-  PathUniqueManifestEntries,
-  empty_path_unique_entries, path_unique_with_path_bound, path_unique_entry_list,
-  corpus_manifest_identity,
-  StoreOutcome,
-  Stored,
-  LocatorCollision,
-  ObjectId,
-  ObjectRecord,
-  StoredEdge,
-  SemanticNodeTarget,
-  node_target_locator,
-  ObjectStore,
-  NodeRecordFound,
-  NodeRecordAbsent,
-  NodeRecordIsAuthoredSource,
-  NodeRecordIsCorpusManifest,
-  find_node_record,
-  store_contains,
-  store_object_count,
-  copy_object,
-  CopyOutcome,
-  Copied,
-  CopySourceAbsent,
-  CopyLocatorCollision,
-  empty_store,
-  store_node,
-  object_id_eq,
-  store_authored_source,
-  SourceStoreOutcome,
-  SourceStored,
-  SourceLocatorCollision,
-  AuthoredSourceObjectRef,
-  authored_source_target_of,
-  CorpusManifestEntry,
-  CorpusManifestStoreOutcome,
-  CorpusManifestStored,
-  CorpusManifestDuplicatePath,
-  CorpusManifestLocatorCollision,
-  store_corpus_manifest,
-}
-import gunbc.scm.checkout {
-  Commit,
-  CheckoutRefusal,
-  MissingObject,
-  ObjectIsAuthoredSource,
-  ObjectIsCorpusManifest,
-  commit_of_root,
-  checkout,
-  CheckedOut,
-  CheckoutRefused,
+fn named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn atom_node(identity: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
-}
-
-fn named_edge(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
-}
-
-fn program_a() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn program_a() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [named_edge(name: ^left, target: atom_node(identity: ^L))],
   )
 }
 
-fn program_ab() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn program_ab() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       named_edge(name: ^left, target: atom_node(identity: ^L)),
       named_edge(name: ^right, target: atom_node(identity: ^R)),
@@ -109,174 +28,174 @@ fn program_ab() -> Node {
   )
 }
 
-fn minted_atom_node(identity: Symbol, id: Int) -> Node {
-  node_with_occurrence_id(
-    kind: TypeNode { connective: Atom { identity: identity } },
+fn minted_atom_node(identity: v2.std.node.Symbol, id: Int) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } },
     children: [],
-    occurrence_id: node_occurrence_identity_minted(id: OccurrenceId { value: id }),
+    occurrence_id: std.occurrence_identity.node_occurrence_identity_minted(id: std.occurrence_identity.OccurrenceId { value: id }),
   )
 }
 
-fn minted_program_ab(base: Int) -> Node {
-  node_with_occurrence_id(
-    kind: TypeNode { connective: Conj },
+fn minted_program_ab(base: Int) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       named_edge(name: ^left, target: minted_atom_node(identity: ^L, id: base + 1)),
       named_edge(name: ^right, target: minted_atom_node(identity: ^R, id: base + 2)),
     ],
-    occurrence_id: node_occurrence_identity_minted(id: OccurrenceId { value: base }),
+    occurrence_id: std.occurrence_identity.node_occurrence_identity_minted(id: std.occurrence_identity.OccurrenceId { value: base }),
   )
 }
 
-fn canonicalize_tree(n: Node) -> Node {
-  canonicalize_node_for_content_hash(
-    n: node_synthetic(
+fn canonicalize_tree(n: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.canonicalize_node_for_content_hash(
+    n: v2.std.node.node_synthetic(
       kind: n.kind,
       children: fold(n.children, init: [], f: fn(acc, e) {
-        concat(acc, [Edge { label: e.label, target: canonicalize_tree(n: e.target), declaration: e.declaration }])
+        concat(acc, [v2.std.node.Edge { label: e.label, target: canonicalize_tree(n: e.target), declaration: e.declaration }])
       }),
     )
   )
 }
 
-fn structurally_same(left: Node, right: Node) -> Bool {
+fn structurally_same(left: v2.std.node.Node, right: v2.std.node.Node) -> Bool {
   canonicalize_tree(n: left) == canonicalize_tree(n: right)
 }
 
 type Put {
-  store: ObjectStore
-  identity: SemanticNodeTarget
+  store: gunbc.scm.object_store.ObjectStore
+  identity: gunbc.scm.object_store.SemanticNodeTarget
   collided: Bool
 }
 
-fn put_node(store: ObjectStore, n: Node) -> Put {
-  match store_node(store: store, n: n) {
-    Stored { store: s, node: i } =>
+fn put_node(store: gunbc.scm.object_store.ObjectStore, n: v2.std.node.Node) -> Put {
+  match gunbc.scm.object_store.store_node(store: store, n: n) {
+    gunbc.scm.object_store.Stored { store: s, node: i } =>
       Put { store: s, identity: node_target_of(reference: i), collided: false }
-    LocatorCollision { identity: i, existing: _, incoming: _ } =>
-      Put { store: empty_store(), identity: SemanticNodeTarget { locator: i }, collided: true }
+    gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } =>
+      Put { store: gunbc.scm.object_store.empty_store(), identity: gunbc.scm.object_store.SemanticNodeTarget { locator: i }, collided: true }
   }
 }
 
-fn refusal_names(store: ObjectStore, commit: Commit, expected: ObjectId) -> Bool {
-  match checkout(store: store, commit: commit) {
-    CheckedOut { program: _ } => false
-    CheckoutRefused { cause: cause } =>
+fn refusal_names(store: gunbc.scm.object_store.ObjectStore, commit: gunbc.scm.checkout.Commit, expected: gunbc.scm.object_store.ObjectId) -> Bool {
+  match gunbc.scm.checkout.checkout(store: store, commit: commit) {
+    gunbc.scm.checkout.CheckedOut { program: _ } => false
+    gunbc.scm.checkout.CheckoutRefused { cause: cause } =>
       match cause {
-        MissingObject { identity: identity } => object_id_eq(left: identity, right: expected)
-        ObjectIsAuthoredSource { identity: _ } => false
-        ObjectIsCorpusManifest { identity: _ } => false
+        gunbc.scm.checkout.MissingObject { identity: identity } => gunbc.scm.object_store.object_id_eq(left: identity, right: expected)
+        gunbc.scm.checkout.ObjectIsAuthoredSource { identity: _ } => false
+        gunbc.scm.checkout.ObjectIsCorpusManifest { identity: _ } => false
       }
   }
 }
 
-fn checkout_matches(store: ObjectStore, commit: Commit, expected: Node) -> Bool {
-  match checkout(store: store, commit: commit) {
-    CheckoutRefused { cause: _ } => false
-    CheckedOut { program: got } => structurally_same(left: got, right: expected)
+fn checkout_matches(store: gunbc.scm.object_store.ObjectStore, commit: gunbc.scm.checkout.Commit, expected: v2.std.node.Node) -> Bool {
+  match gunbc.scm.checkout.checkout(store: store, commit: commit) {
+    gunbc.scm.checkout.CheckoutRefused { cause: _ } => false
+    gunbc.scm.checkout.CheckedOut { program: got } => structurally_same(left: got, right: expected)
   }
 }
 
-fn checkout_refuses(store: ObjectStore, commit: Commit) -> Bool {
-  match checkout(store: store, commit: commit) {
-    CheckoutRefused { cause: _ } => true
-    CheckedOut { program: _ } => false
+fn checkout_refuses(store: gunbc.scm.object_store.ObjectStore, commit: gunbc.scm.checkout.Commit) -> Bool {
+  match gunbc.scm.checkout.checkout(store: store, commit: commit) {
+    gunbc.scm.checkout.CheckoutRefused { cause: _ } => true
+    gunbc.scm.checkout.CheckedOut { program: _ } => false
   }
 }
 
-fn store_of_root_only(full: ObjectStore, root: ObjectId) -> ObjectStore {
-  match copy_object(from: full, to: empty_store(), identity: root) {
-    Copied { store: store, reference: _ } => store
-    CopySourceAbsent { identity: _ } => empty_store()
-    CopyLocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
+fn store_of_root_only(full: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.ObjectId) -> gunbc.scm.object_store.ObjectStore {
+  match gunbc.scm.object_store.copy_object(from: full, to: gunbc.scm.object_store.empty_store(), identity: root) {
+    gunbc.scm.object_store.Copied { store: store, reference: _ } => store
+    gunbc.scm.object_store.CopySourceAbsent { identity: _ } => gunbc.scm.object_store.empty_store()
+    gunbc.scm.object_store.CopyLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
   }
 }
 
 test fn round_trip_reconstructs_the_exact_program() -> Bool {
-  let stored = put_node(store: empty_store(), n: program_ab())
+  let stored = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
   checkout_matches(
     store: stored.store,
-    commit: commit_of_root(root: stored.identity),
+    commit: gunbc.scm.checkout.commit_of_root(root: stored.identity),
     expected: program_ab(),
   )
 }
 
 test fn round_trip_refuses_a_wrong_expectation() -> Bool {
-  let stored = put_node(store: empty_store(), n: program_ab())
+  let stored = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
   !checkout_matches(
     store: stored.store,
-    commit: commit_of_root(root: stored.identity),
+    commit: gunbc.scm.checkout.commit_of_root(root: stored.identity),
     expected: program_a(),
   )
 }
 
 test fn later_objects_do_not_change_an_existing_commit() -> Bool {
-  let first = put_node(store: empty_store(), n: program_a())
+  let first = put_node(store: gunbc.scm.object_store.empty_store(), n: program_a())
   let grown = put_node(store: first.store, n: program_ab())
   checkout_matches(
     store: grown.store,
-    commit: commit_of_root(root: first.identity),
+    commit: gunbc.scm.checkout.commit_of_root(root: first.identity),
     expected: program_a(),
   )
 }
 
 test fn absent_root_refuses() -> Bool {
-  let stored = put_node(store: empty_store(), n: program_ab())
+  let stored = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
   checkout_refuses(
-    store: empty_store(),
-    commit: commit_of_root(root: stored.identity),
+    store: gunbc.scm.object_store.empty_store(),
+    commit: gunbc.scm.checkout.commit_of_root(root: stored.identity),
   )
 }
 
 test fn missing_reachable_child_refuses() -> Bool {
-  let stored = put_node(store: empty_store(), n: program_ab())
+  let stored = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
   let severed = store_of_root_only(
     full: stored.store,
-    root: node_target_locator(target: stored.identity),
+    root: gunbc.scm.object_store.node_target_locator(target: stored.identity),
   )
   checkout_refuses(
     store: severed,
-    commit: commit_of_root(root: stored.identity),
+    commit: gunbc.scm.checkout.commit_of_root(root: stored.identity),
   )
 }
 
 test fn the_refusal_names_the_missing_child_not_the_root() -> Bool {
-  let stored = put_node(store: empty_store(), n: program_ab())
+  let stored = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
   let severed = store_of_root_only(
     full: stored.store,
-    root: node_target_locator(target: stored.identity),
+    root: gunbc.scm.object_store.node_target_locator(target: stored.identity),
   )
-  let left_child = put_node(store: empty_store(), n: atom_node(identity: ^L))
+  let left_child = put_node(store: gunbc.scm.object_store.empty_store(), n: atom_node(identity: ^L))
   refusal_names(
     store: severed,
-    commit: commit_of_root(root: stored.identity),
-    expected: node_target_locator(target: left_child.identity),
-  ) && !object_id_eq(
-    left: node_target_locator(target: left_child.identity),
-    right: node_target_locator(target: stored.identity),
+    commit: gunbc.scm.checkout.commit_of_root(root: stored.identity),
+    expected: gunbc.scm.object_store.node_target_locator(target: left_child.identity),
+  ) && !gunbc.scm.object_store.object_id_eq(
+    left: gunbc.scm.object_store.node_target_locator(target: left_child.identity),
+    right: gunbc.scm.object_store.node_target_locator(target: stored.identity),
   )
 }
 
 test fn severed_store_still_holds_its_root() -> Bool {
-  let stored = put_node(store: empty_store(), n: program_ab())
+  let stored = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
   let severed = store_of_root_only(
     full: stored.store,
-    root: node_target_locator(target: stored.identity),
+    root: gunbc.scm.object_store.node_target_locator(target: stored.identity),
   )
-  store_object_count(store: severed) == 1
+  gunbc.scm.object_store.store_object_count(store: severed) == 1
 }
 
 test fn a_complete_closure_does_not_refuse() -> Bool {
-  let stored = put_node(store: empty_store(), n: program_ab())
+  let stored = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
   !checkout_refuses(
     store: stored.store,
-    commit: commit_of_root(root: stored.identity),
+    commit: gunbc.scm.checkout.commit_of_root(root: stored.identity),
   )
 }
 
-fn alpha_first() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn alpha_first() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       named_edge(name: ^alpha, target: atom_node(identity: ^A)),
       named_edge(name: ^beta, target: atom_node(identity: ^B)),
@@ -284,9 +203,9 @@ fn alpha_first() -> Node {
   )
 }
 
-fn beta_first() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn beta_first() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       named_edge(name: ^beta, target: atom_node(identity: ^B)),
       named_edge(name: ^alpha, target: atom_node(identity: ^A)),
@@ -295,52 +214,52 @@ fn beta_first() -> Node {
 }
 
 test fn reordered_named_children_share_one_identity() -> Bool {
-  object_id_eq(left: content_hash(n: alpha_first()), right: content_hash(n: beta_first()))
+  gunbc.scm.object_store.object_id_eq(left: v2.std.node.content_hash(n: alpha_first()), right: v2.std.node.content_hash(n: beta_first()))
 }
 
-fn same_record(left: ObjectStore, right: ObjectStore, identity: ObjectId) -> Bool {
-  match find_node_record(store: left, identity: identity) {
-    NodeRecordAbsent { identity: _ } => false
-    NodeRecordIsAuthoredSource { identity: _ } => false
-    NodeRecordIsCorpusManifest { identity: _ } => false
-    NodeRecordFound(l) =>
-      match find_node_record(store: right, identity: identity) {
-        NodeRecordAbsent { identity: _ } => false
-        NodeRecordIsAuthoredSource { identity: _ } => false
-        NodeRecordIsCorpusManifest { identity: _ } => false
-    NodeRecordIsCorpusManifest { identity: _ } => false
-        NodeRecordFound(r) => (l.kind == r.kind) && (l.children == r.children)
+fn same_record(left: gunbc.scm.object_store.ObjectStore, right: gunbc.scm.object_store.ObjectStore, identity: gunbc.scm.object_store.ObjectId) -> Bool {
+  match gunbc.scm.object_store.find_node_record(store: left, identity: identity) {
+    gunbc.scm.object_store.NodeRecordAbsent { identity: _ } => false
+    gunbc.scm.object_store.NodeRecordIsAuthoredSource { identity: _ } => false
+    gunbc.scm.object_store.NodeRecordIsCorpusManifest { identity: _ } => false
+    gunbc.scm.object_store.NodeRecordFound(l) =>
+      match gunbc.scm.object_store.find_node_record(store: right, identity: identity) {
+        gunbc.scm.object_store.NodeRecordAbsent { identity: _ } => false
+        gunbc.scm.object_store.NodeRecordIsAuthoredSource { identity: _ } => false
+        gunbc.scm.object_store.NodeRecordIsCorpusManifest { identity: _ } => false
+    gunbc.scm.object_store.NodeRecordIsCorpusManifest { identity: _ } => false
+        gunbc.scm.object_store.NodeRecordFound(r) => (l.kind == r.kind) && (l.children == r.children)
       }
   }
 }
 
 test fn both_insertion_orders_produce_the_same_canonical_record() -> Bool {
-  let a_then_b = put_node(store: put_node(store: empty_store(), n: alpha_first()).store, n: beta_first())
-  let b_then_a = put_node(store: put_node(store: empty_store(), n: beta_first()).store, n: alpha_first())
-  same_record(left: a_then_b.store, right: b_then_a.store, identity: node_target_locator(target: a_then_b.identity))
+  let a_then_b = put_node(store: put_node(store: gunbc.scm.object_store.empty_store(), n: alpha_first()).store, n: beta_first())
+  let b_then_a = put_node(store: put_node(store: gunbc.scm.object_store.empty_store(), n: beta_first()).store, n: alpha_first())
+  same_record(left: a_then_b.store, right: b_then_a.store, identity: gunbc.scm.object_store.node_target_locator(target: a_then_b.identity))
 }
 
 test fn the_record_comparison_discriminates() -> Bool {
-  let stored = put_node(store: empty_store(), n: alpha_first())
-  !same_record(left: stored.store, right: empty_store(), identity: node_target_locator(target: stored.identity))
+  let stored = put_node(store: gunbc.scm.object_store.empty_store(), n: alpha_first())
+  !same_record(left: stored.store, right: gunbc.scm.object_store.empty_store(), identity: gunbc.scm.object_store.node_target_locator(target: stored.identity))
 }
 
 test fn storing_both_orders_adds_one_object_in_either_write_order() -> Bool {
-  let a_then_b = put_node(store: put_node(store: empty_store(), n: alpha_first()).store, n: beta_first())
-  let b_then_a = put_node(store: put_node(store: empty_store(), n: beta_first()).store, n: alpha_first())
-  store_object_count(store: a_then_b.store) == store_object_count(store: put_node(store: empty_store(), n: alpha_first()).store)
-    && store_object_count(store: b_then_a.store) == store_object_count(store: a_then_b.store)
+  let a_then_b = put_node(store: put_node(store: gunbc.scm.object_store.empty_store(), n: alpha_first()).store, n: beta_first())
+  let b_then_a = put_node(store: put_node(store: gunbc.scm.object_store.empty_store(), n: beta_first()).store, n: alpha_first())
+  gunbc.scm.object_store.store_object_count(store: a_then_b.store) == gunbc.scm.object_store.store_object_count(store: put_node(store: gunbc.scm.object_store.empty_store(), n: alpha_first()).store)
+    && gunbc.scm.object_store.store_object_count(store: b_then_a.store) == gunbc.scm.object_store.store_object_count(store: a_then_b.store)
 }
 
 test fn checkout_is_independent_of_which_order_was_written_first() -> Bool {
-  let a_then_b = put_node(store: put_node(store: empty_store(), n: alpha_first()).store, n: beta_first())
-  let b_then_a = put_node(store: put_node(store: empty_store(), n: beta_first()).store, n: alpha_first())
-  match checkout(store: a_then_b.store, commit: commit_of_root(root: a_then_b.identity)) {
-    CheckoutRefused { cause: _ } => false
-    CheckedOut { program: first } =>
-      match checkout(store: b_then_a.store, commit: commit_of_root(root: b_then_a.identity)) {
-        CheckoutRefused { cause: _ } => false
-        CheckedOut { program: second } => structurally_same(left: first, right: second)
+  let a_then_b = put_node(store: put_node(store: gunbc.scm.object_store.empty_store(), n: alpha_first()).store, n: beta_first())
+  let b_then_a = put_node(store: put_node(store: gunbc.scm.object_store.empty_store(), n: beta_first()).store, n: alpha_first())
+  match gunbc.scm.checkout.checkout(store: a_then_b.store, commit: gunbc.scm.checkout.commit_of_root(root: a_then_b.identity)) {
+    gunbc.scm.checkout.CheckoutRefused { cause: _ } => false
+    gunbc.scm.checkout.CheckedOut { program: first } =>
+      match gunbc.scm.checkout.checkout(store: b_then_a.store, commit: gunbc.scm.checkout.commit_of_root(root: b_then_a.identity)) {
+        gunbc.scm.checkout.CheckoutRefused { cause: _ } => false
+        gunbc.scm.checkout.CheckedOut { program: second } => structurally_same(left: first, right: second)
       }
   }
 }
@@ -350,17 +269,17 @@ test fn the_two_orders_are_different_as_authored() -> Bool {
 }
 
 test fn independently_built_equal_programs_share_one_identity() -> Bool {
-  let one = put_node(store: empty_store(), n: program_ab())
-  let two = put_node(store: empty_store(), n: program_ab())
-  object_id_eq(left: node_target_locator(target: one.identity), right: node_target_locator(target: two.identity))
+  let one = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
+  let two = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
+  gunbc.scm.object_store.object_id_eq(left: gunbc.scm.object_store.node_target_locator(target: one.identity), right: gunbc.scm.object_store.node_target_locator(target: two.identity))
 }
 
 test fn identity_survives_reminted_occurrences() -> Bool {
-  let synthetic = put_node(store: empty_store(), n: program_ab())
-  let minted_low = put_node(store: empty_store(), n: minted_program_ab(base: 10))
-  let minted_high = put_node(store: empty_store(), n: minted_program_ab(base: 900))
-  object_id_eq(left: node_target_locator(target: synthetic.identity), right: node_target_locator(target: minted_low.identity))
-    && object_id_eq(left: node_target_locator(target: minted_low.identity), right: node_target_locator(target: minted_high.identity))
+  let synthetic = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
+  let minted_low = put_node(store: gunbc.scm.object_store.empty_store(), n: minted_program_ab(base: 10))
+  let minted_high = put_node(store: gunbc.scm.object_store.empty_store(), n: minted_program_ab(base: 900))
+  gunbc.scm.object_store.object_id_eq(left: gunbc.scm.object_store.node_target_locator(target: synthetic.identity), right: gunbc.scm.object_store.node_target_locator(target: minted_low.identity))
+    && gunbc.scm.object_store.object_id_eq(left: gunbc.scm.object_store.node_target_locator(target: minted_low.identity), right: gunbc.scm.object_store.node_target_locator(target: minted_high.identity))
 }
 
 test fn reminted_programs_carry_different_occurrences() -> Bool {
@@ -368,79 +287,79 @@ test fn reminted_programs_carry_different_occurrences() -> Bool {
 }
 
 test fn different_programs_get_different_identities() -> Bool {
-  let one = put_node(store: empty_store(), n: program_a())
-  let two = put_node(store: empty_store(), n: program_ab())
-  !object_id_eq(left: node_target_locator(target: one.identity), right: node_target_locator(target: two.identity))
+  let one = put_node(store: gunbc.scm.object_store.empty_store(), n: program_a())
+  let two = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
+  !gunbc.scm.object_store.object_id_eq(left: gunbc.scm.object_store.node_target_locator(target: one.identity), right: gunbc.scm.object_store.node_target_locator(target: two.identity))
 }
 
 test fn restoring_one_program_adds_no_objects() -> Bool {
-  let one = put_node(store: empty_store(), n: program_ab())
+  let one = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
   let twice = put_node(store: one.store, n: program_ab())
-  store_object_count(store: one.store) == store_object_count(store: twice.store)
+  gunbc.scm.object_store.store_object_count(store: one.store) == gunbc.scm.object_store.store_object_count(store: twice.store)
 }
 
 test fn no_fixture_collides() -> Bool {
-  !put_node(store: empty_store(), n: program_ab()).collided
-    && !put_node(store: empty_store(), n: alpha_first()).collided
-    && !put_node(store: put_node(store: empty_store(), n: alpha_first()).store, n: beta_first()).collided
-    && !put_node(store: put_node(store: empty_store(), n: program_a()).store, n: program_ab()).collided
+  !put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab()).collided
+    && !put_node(store: gunbc.scm.object_store.empty_store(), n: alpha_first()).collided
+    && !put_node(store: put_node(store: gunbc.scm.object_store.empty_store(), n: alpha_first()).store, n: beta_first()).collided
+    && !put_node(store: put_node(store: gunbc.scm.object_store.empty_store(), n: program_a()).store, n: program_ab()).collided
 }
 
-fn computation(behavior: Behavior) -> Node {
-  node_synthetic(kind: ComputationNode { behavior: behavior }, children: [])
+fn computation(behavior: v2.std.node.Behavior) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: behavior }, children: [])
 }
 
 test fn the_oracle_distinguishes_every_behavior_it_used_to_erase() -> Bool {
-  !structurally_same(left: computation(behavior: Transform), right: computation(behavior: Branch))
-    && !structurally_same(left: computation(behavior: Value), right: computation(behavior: Match))
-    && !structurally_same(left: computation(behavior: Loop), right: computation(behavior: Bind))
-    && structurally_same(left: computation(behavior: Loop), right: computation(behavior: Loop))
+  !structurally_same(left: computation(behavior: v2.std.node.Transform), right: computation(behavior: v2.std.node.Branch))
+    && !structurally_same(left: computation(behavior: v2.std.node.Value), right: computation(behavior: v2.std.node.Match))
+    && !structurally_same(left: computation(behavior: v2.std.node.Loop), right: computation(behavior: v2.std.node.Bind))
+    && structurally_same(left: computation(behavior: v2.std.node.Loop), right: computation(behavior: v2.std.node.Loop))
 }
 
 test fn the_oracle_distinguishes_atoms_and_labels() -> Bool {
   !structurally_same(left: atom_node(identity: ^foo), right: atom_node(identity: ^bar))
     && !structurally_same(
-         left: node_synthetic(kind: TypeNode { connective: Conj }, children: [named_edge(name: ^foo, target: atom_node(identity: ^A))]),
-         right: node_synthetic(kind: TypeNode { connective: Conj }, children: [named_edge(name: ^bar, target: atom_node(identity: ^A))]),
+         left: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [named_edge(name: ^foo, target: atom_node(identity: ^A))]),
+         right: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [named_edge(name: ^bar, target: atom_node(identity: ^A))]),
        )
     && !structurally_same(
-         left: node_synthetic(kind: TypeNode { connective: Conj }, children: [named_edge(name: ^foo, target: atom_node(identity: ^A))]),
-         right: node_synthetic(kind: TypeNode { connective: Conj }, children: [Edge { label: Positional, target: atom_node(identity: ^A), declaration: NotADeclaration }]),
+         left: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [named_edge(name: ^foo, target: atom_node(identity: ^A))]),
+         right: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [v2.std.node.Edge { label: v2.std.node.Positional, target: atom_node(identity: ^A), declaration: v2.std.node.NotADeclaration }]),
        )
 }
 
 test fn the_oracle_distinguishes_node_kinds() -> Bool {
   !structurally_same(
-    left: computation(behavior: Value),
-    right: node_synthetic(kind: TypeNode { connective: Conj }, children: []),
+    left: computation(behavior: v2.std.node.Value),
+    right: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: []),
   )
 }
 
 test fn grafting_an_absent_object_refuses() -> Bool {
-  let stored = put_node(store: empty_store(), n: program_ab())
-  match copy_object(
-    from: empty_store(),
-    to: empty_store(),
-    identity: node_target_locator(target: stored.identity),
+  let stored = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
+  match gunbc.scm.object_store.copy_object(
+    from: gunbc.scm.object_store.empty_store(),
+    to: gunbc.scm.object_store.empty_store(),
+    identity: gunbc.scm.object_store.node_target_locator(target: stored.identity),
   ) {
-    CopySourceAbsent { identity: identity } =>
-      object_id_eq(left: identity, right: node_target_locator(target: stored.identity))
-    Copied { store: _, reference: _ } => false
-    CopyLocatorCollision { identity: _, existing: _, incoming: _ } => false
+    gunbc.scm.object_store.CopySourceAbsent { identity: identity } =>
+      gunbc.scm.object_store.object_id_eq(left: identity, right: gunbc.scm.object_store.node_target_locator(target: stored.identity))
+    gunbc.scm.object_store.Copied { store: _, reference: _ } => false
+    gunbc.scm.object_store.CopyLocatorCollision { identity: _, existing: _, incoming: _ } => false
   }
 }
 
 test fn grafting_a_present_object_copies_it() -> Bool {
-  let stored = put_node(store: empty_store(), n: program_ab())
-  match copy_object(
+  let stored = put_node(store: gunbc.scm.object_store.empty_store(), n: program_ab())
+  match gunbc.scm.object_store.copy_object(
     from: stored.store,
-    to: empty_store(),
-    identity: node_target_locator(target: stored.identity),
+    to: gunbc.scm.object_store.empty_store(),
+    identity: gunbc.scm.object_store.node_target_locator(target: stored.identity),
   ) {
-    Copied { store: store, reference: _ } =>
-      store_contains(store: store, identity: node_target_locator(target: stored.identity))
-    CopySourceAbsent { identity: _ } => false
-    CopyLocatorCollision { identity: _, existing: _, incoming: _ } => false
+    gunbc.scm.object_store.Copied { store: store, reference: _ } =>
+      gunbc.scm.object_store.store_contains(store: store, identity: gunbc.scm.object_store.node_target_locator(target: stored.identity))
+    gunbc.scm.object_store.CopySourceAbsent { identity: _ } => false
+    gunbc.scm.object_store.CopyLocatorCollision { identity: _, existing: _, incoming: _ } => false
   }
 }
 
@@ -448,9 +367,9 @@ test fn the_oracle_erases_descendant_occurrence_ids() -> Bool {
   structurally_same(left: minted_program_ab(base: 10), right: minted_program_ab(base: 900))
 }
 
-fn nested_under(inner: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn nested_under(inner: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [named_edge(name: ^outer, target: inner)],
   )
 }
@@ -466,10 +385,10 @@ test fn the_recursive_oracle_still_distinguishes_nested_content() -> Bool {
   )
 }
 
-fn stored_identity_matches_content_hash(n: Node) -> Bool {
-  object_id_eq(
-    left: node_target_locator(target: put_node(store: empty_store(), n: n).identity),
-    right: content_hash(n: n),
+fn stored_identity_matches_content_hash(n: v2.std.node.Node) -> Bool {
+  gunbc.scm.object_store.object_id_eq(
+    left: gunbc.scm.object_store.node_target_locator(target: put_node(store: gunbc.scm.object_store.empty_store(), n: n).identity),
+    right: v2.std.node.content_hash(n: n),
   )
 }
 
@@ -482,48 +401,48 @@ test fn store_node_identity_commutes_with_content_hash() -> Bool {
 }
 
 
-fn ms_two_sources() -> ObjectStore? {
-  match store_authored_source(store: empty_store(), text: "alpha\n") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => none
-    SourceStored { store: one, source: _ } =>
-      match store_authored_source(store: one, text: "beta\n") {
-        SourceLocatorCollision { identity: _, existing: _, incoming: _ } => none
-        SourceStored { store: two, source: _ } => Present { value: two }
+fn ms_two_sources() -> gunbc.scm.object_store.ObjectStore? {
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "alpha\n") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => none
+    gunbc.scm.object_store.SourceStored { store: one, source: _ } =>
+      match gunbc.scm.object_store.store_authored_source(store: one, text: "beta\n") {
+        gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => none
+        gunbc.scm.object_store.SourceStored { store: two, source: _ } => Present { value: two }
       }
   }
 }
 
-fn ms_source(text: String) -> AuthoredSourceObjectRef? {
-  match store_authored_source(store: empty_store(), text: text) {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => none
-    SourceStored { store: _, source: source } => Present { value: source }
+fn ms_source(text: String) -> gunbc.scm.object_store.AuthoredSourceObjectRef? {
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: text) {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => none
+    gunbc.scm.object_store.SourceStored { store: _, source: source } => Present { value: source }
   }
 }
 
-fn ms_entry(path: NonEmptyStr, source: AuthoredSourceObjectRef) -> CorpusManifestEntry {
-  CorpusManifestEntry { path: path, source: authored_source_target_of(reference: source) }
+fn ms_entry(path: std.types.NonEmptyStr, source: gunbc.scm.object_store.AuthoredSourceObjectRef) -> gunbc.scm.object_store.CorpusManifestEntry {
+  gunbc.scm.object_store.CorpusManifestEntry { path: path, source: gunbc.scm.object_store.authored_source_target_of(reference: source) }
 }
 
-fn ms_stored_identity(entries: List<CorpusManifestEntry>) -> ObjectId? {
+fn ms_stored_identity(entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>) -> gunbc.scm.object_store.ObjectId? {
   match ms_two_sources() {
     Absent => none
     Present { value: store } =>
-      match store_corpus_manifest(store: store, entries: entries) {
-        CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => none
-        CorpusManifestDuplicatePath { path: _ } => none
-        CorpusManifestStored { store: _, manifest: manifest } =>
+      match gunbc.scm.object_store.store_corpus_manifest(store: store, entries: entries) {
+        gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => none
+        gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } => none
+        gunbc.scm.object_store.CorpusManifestStored { store: _, manifest: manifest } =>
           Present { value: manifest.locator }
       }
   }
 }
 
-fn ms_identities_agree(left: List<CorpusManifestEntry>, right: List<CorpusManifestEntry>) -> Bool {
+fn ms_identities_agree(left: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>, right: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>) -> Bool {
   match ms_stored_identity(entries: left) {
     Absent => false
     Present { value: a } =>
       match ms_stored_identity(entries: right) {
         Absent => false
-        Present { value: b } => object_id_eq(left: a, right: b)
+        Present { value: b } => gunbc.scm.object_store.object_id_eq(left: a, right: b)
       }
   }
 }
@@ -537,12 +456,12 @@ test fn ms_enumeration_order_does_not_change_the_manifest() -> Bool {
         Present { value: beta } =>
           ms_identities_agree(
             left: [
-              ms_entry(path: "a.dag" as NonEmptyStr, source: alpha),
-              ms_entry(path: "b.dag" as NonEmptyStr, source: beta),
+              ms_entry(path: "a.dag" as std.types.NonEmptyStr, source: alpha),
+              ms_entry(path: "b.dag" as std.types.NonEmptyStr, source: beta),
             ],
             right: [
-              ms_entry(path: "b.dag" as NonEmptyStr, source: beta),
-              ms_entry(path: "a.dag" as NonEmptyStr, source: alpha),
+              ms_entry(path: "b.dag" as std.types.NonEmptyStr, source: beta),
+              ms_entry(path: "a.dag" as std.types.NonEmptyStr, source: alpha),
             ],
           )
       }
@@ -558,12 +477,12 @@ test fn ms_which_source_a_path_names_changes_the_manifest() -> Bool {
         Present { value: beta } =>
           ms_identities_agree(
             left: [
-              ms_entry(path: "a.dag" as NonEmptyStr, source: alpha),
-              ms_entry(path: "b.dag" as NonEmptyStr, source: beta),
+              ms_entry(path: "a.dag" as std.types.NonEmptyStr, source: alpha),
+              ms_entry(path: "b.dag" as std.types.NonEmptyStr, source: beta),
             ],
             right: [
-              ms_entry(path: "a.dag" as NonEmptyStr, source: beta),
-              ms_entry(path: "b.dag" as NonEmptyStr, source: alpha),
+              ms_entry(path: "a.dag" as std.types.NonEmptyStr, source: beta),
+              ms_entry(path: "b.dag" as std.types.NonEmptyStr, source: alpha),
             ],
           ) == false
       }
@@ -580,16 +499,16 @@ test fn ms_a_path_naming_two_sources_refuses() -> Bool {
           match ms_two_sources() {
             Absent => false
             Present { value: store } =>
-              match store_corpus_manifest(
+              match gunbc.scm.object_store.store_corpus_manifest(
                 store: store,
                 entries: [
-                  ms_entry(path: "a.dag" as NonEmptyStr, source: alpha),
-                  ms_entry(path: "a.dag" as NonEmptyStr, source: beta),
+                  ms_entry(path: "a.dag" as std.types.NonEmptyStr, source: alpha),
+                  ms_entry(path: "a.dag" as std.types.NonEmptyStr, source: beta),
                 ],
               ) {
-                CorpusManifestDuplicatePath { path: path } => (path as String) == "a.dag"
-                CorpusManifestStored { store: _, manifest: _ } => false
-                CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => false
+                gunbc.scm.object_store.CorpusManifestDuplicatePath { path: path } => (path as String) == "a.dag"
+                gunbc.scm.object_store.CorpusManifestStored { store: _, manifest: _ } => false
+                gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => false
               }
           }
       }
@@ -603,16 +522,16 @@ test fn ms_one_source_at_two_paths_is_admitted() -> Bool {
       match ms_two_sources() {
         Absent => false
         Present { value: store } =>
-          match store_corpus_manifest(
+          match gunbc.scm.object_store.store_corpus_manifest(
             store: store,
             entries: [
-              ms_entry(path: "a.dag" as NonEmptyStr, source: alpha),
-              ms_entry(path: "b.dag" as NonEmptyStr, source: alpha),
+              ms_entry(path: "a.dag" as std.types.NonEmptyStr, source: alpha),
+              ms_entry(path: "b.dag" as std.types.NonEmptyStr, source: alpha),
             ],
           ) {
-            CorpusManifestStored { store: _, manifest: _ } => true
-            CorpusManifestDuplicatePath { path: _ } => false
-            CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => false
+            gunbc.scm.object_store.CorpusManifestStored { store: _, manifest: _ } => true
+            gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } => false
+            gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => false
           }
       }
   }
@@ -623,35 +542,35 @@ test fn ms_binding_order_does_not_reach_the_manifest_identity() -> Bool {
   match ms_source(text: "alpha\n") {
     Absent => false
     Present { value: alpha } =>
-      let a = "a.dag" as NonEmptyStr
-      let b = "b.dag" as NonEmptyStr
-      let c = "c.dag" as NonEmptyStr
-      let target = authored_source_target_of(reference: alpha)
-      let forward = path_unique_with_path_bound(
-        unique: path_unique_with_path_bound(
-          unique: path_unique_with_path_bound(unique: empty_path_unique_entries(), path: a, source: target),
+      let a = "a.dag" as std.types.NonEmptyStr
+      let b = "b.dag" as std.types.NonEmptyStr
+      let c = "c.dag" as std.types.NonEmptyStr
+      let target = gunbc.scm.object_store.authored_source_target_of(reference: alpha)
+      let forward = gunbc.scm.object_store.path_unique_with_path_bound(
+        unique: gunbc.scm.object_store.path_unique_with_path_bound(
+          unique: gunbc.scm.object_store.path_unique_with_path_bound(unique: gunbc.scm.object_store.empty_path_unique_entries(), path: a, source: target),
           path: b,
           source: target,
         ),
         path: c,
         source: target,
       )
-      let backward = path_unique_with_path_bound(
-        unique: path_unique_with_path_bound(
-          unique: path_unique_with_path_bound(unique: empty_path_unique_entries(), path: c, source: target),
+      let backward = gunbc.scm.object_store.path_unique_with_path_bound(
+        unique: gunbc.scm.object_store.path_unique_with_path_bound(
+          unique: gunbc.scm.object_store.path_unique_with_path_bound(unique: gunbc.scm.object_store.empty_path_unique_entries(), path: c, source: target),
           path: b,
           source: target,
         ),
         path: a,
         source: target,
       )
-      let fe = path_unique_entry_list(unique: forward)
-      let be = path_unique_entry_list(unique: backward)
+      let fe = gunbc.scm.object_store.path_unique_entry_list(unique: forward)
+      let be = gunbc.scm.object_store.path_unique_entry_list(unique: backward)
       count(fe) == 3
         && count(be) == 3
-        && object_id_eq(
-             left: corpus_manifest_identity(entries: fe),
-             right: corpus_manifest_identity(entries: be),
+        && gunbc.scm.object_store.object_id_eq(
+             left: gunbc.scm.object_store.corpus_manifest_identity(entries: fe),
+             right: gunbc.scm.object_store.corpus_manifest_identity(entries: be),
            )
   }
 }
@@ -663,25 +582,25 @@ test fn ms_rebinding_a_path_leaves_one_binding() -> Bool {
       match ms_source(text: "beta\n") {
         Absent => false
         Present { value: beta } =>
-          let p = "a.dag" as NonEmptyStr
-          let first = authored_source_target_of(reference: alpha)
-          let second = authored_source_target_of(reference: beta)
-          let rebound = path_unique_with_path_bound(
-            unique: path_unique_with_path_bound(
-              unique: empty_path_unique_entries(),
+          let p = "a.dag" as std.types.NonEmptyStr
+          let first = gunbc.scm.object_store.authored_source_target_of(reference: alpha)
+          let second = gunbc.scm.object_store.authored_source_target_of(reference: beta)
+          let rebound = gunbc.scm.object_store.path_unique_with_path_bound(
+            unique: gunbc.scm.object_store.path_unique_with_path_bound(
+              unique: gunbc.scm.object_store.empty_path_unique_entries(),
               path: p,
               source: first,
             ),
             path: p,
             source: second,
           )
-          let entries = path_unique_entry_list(unique: rebound)
+          let entries = gunbc.scm.object_store.path_unique_entry_list(unique: rebound)
           count(entries) == 1
             && fold(entries, init: false, f: fn(acc, e) {
-                 acc || object_id_eq(left: e.source.locator, right: second.locator)
+                 acc || gunbc.scm.object_store.object_id_eq(left: e.source.locator, right: second.locator)
                })
             && !fold(entries, init: false, f: fn(acc, e) {
-                 acc || object_id_eq(left: e.source.locator, right: first.locator)
+                 acc || gunbc.scm.object_store.object_id_eq(left: e.source.locator, right: first.locator)
                })
       }
   }
@@ -692,15 +611,15 @@ test fn ms_the_projection_is_ascending_by_path() -> Bool {
   match ms_source(text: "alpha\n") {
     Absent => false
     Present { value: alpha } =>
-      let target = authored_source_target_of(reference: alpha)
+      let target = gunbc.scm.object_store.authored_source_target_of(reference: alpha)
       let bound = fold(
         ["m.dag", "b.dag", "z.dag", "a.dag", "q.dag", "c.dag", "y.dag", "d.dag"],
-        init: empty_path_unique_entries(),
+        init: gunbc.scm.object_store.empty_path_unique_entries(),
         f: fn(acc, p) {
-          path_unique_with_path_bound(unique: acc, path: p as NonEmptyStr, source: target)
+          gunbc.scm.object_store.path_unique_with_path_bound(unique: acc, path: p as std.types.NonEmptyStr, source: target)
         },
       )
-      let entries = path_unique_entry_list(unique: bound)
+      let entries = gunbc.scm.object_store.path_unique_entry_list(unique: bound)
       count(entries) == 8
         && fold(entries, init: AscendingScan { previous: none, ascending: true }, f: fn(acc, e) {
              match acc.previous {

@@ -1,172 +1,154 @@
 module test.claim.serving.serving_replica_choice_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Optional, Present, Absent }
-import std.algebra { string_contains }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_identity }
-import std.pareto { axis_point_reading, AxisGap, AxisReading, ParetoEntry, SelectionAxis }
-import std.decision {
-  CausalModelEstablished, ConstraintSatisfied, DecisionAssessment, FleetObservedCoupling, MonotoneIncreasing,
-  ParameterBound, PhysicalModelEstablished, SelectedWithin, SelectionNeedsEvidence, VariesAlong,
-}
-import extdeps.external_authority { CitedToAuthority, ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import gunbc.fleet.fleet_host_identity { HostIdentity, operator_host_6ce85c, operator_host_srv1, operator_host_srv3, operator_host_srv4 }
-import gunbc.serving.serving_replica_choice {
-  ax_host_cost_month, ax_host_disk_bytes, ax_host_ram_bytes, ax_restart_cost_ms, ax_save_cost_bytes,
-  ax_throughput_200k, funded_axes, host_configuration_choice, host_configuration_choice_today,
-  host_choice_field, host_monthly_price_agreement, id_constraints, id_parameter, id_region, id_term, id_var,
-  monthly_axis_obligation, rsc_policy, rsc_subject, rsc_subject_identity,
-}
 
 test fn the_unread_fleet_refuses_on_every_host() -> Bool {
-  fold([srv1(), srv3(), srv4(), h11()], init: true, f: (acc, host) => acc && match host_configuration_choice_today(host: host) {
-    SelectionNeedsEvidence { needs: ns } => ns.length() > 0
+  fold([srv1(), srv3(), srv4(), h11()], init: true, f: (acc, host) => acc && match gunbc.serving.serving_replica_choice.host_configuration_choice_today(host: host) {
+    std.decision.SelectionNeedsEvidence { needs: ns } => ns.length() > 0
     _ => false
   })
 }
 
 test fn the_unread_fleet_never_answers_with_a_configuration() -> Bool {
-  fold([srv1(), srv3(), srv4(), h11()], init: true, f: (acc, host) => acc && match host_configuration_choice_today(host: host) {
-    SelectedWithin { candidate: _, receipt: _ } => false
+  fold([srv1(), srv3(), srv4(), h11()], init: true, f: (acc, host) => acc && match gunbc.serving.serving_replica_choice.host_configuration_choice_today(host: host) {
+    std.decision.SelectedWithin { candidate: _, receipt: _ } => false
     _ => true
   })
 }
 
 test fn srv1s_field_is_its_configurations_gapped_on_the_reading_it_lacks() -> Bool {
-  let field = host_choice_field(host: srv1())
+  let field = gunbc.serving.serving_replica_choice.host_choice_field(host: srv1())
   field.length() == 3
     && fold(field, init: true, f: (acc, c) => acc && c.missing_inputs.any(g =>
-      declaration_ref_identity(reference: g.axis).digest == declaration_ref_identity(reference: ax_throughput_200k).digest
-        && string_contains(s: g.cause as String, pattern: "150000" as String)
-        && string_contains(s: g.cause as String, pattern: "229376" as String)))
+      std.decl_ref.declaration_ref_identity(reference: g.axis).digest == std.decl_ref.declaration_ref_identity(reference: gunbc.serving.serving_replica_choice.ax_throughput_200k).digest
+        && std.algebra.string_contains(s: g.cause as String, pattern: "150000" as String)
+        && std.algebra.string_contains(s: g.cause as String, pattern: "229376" as String)))
 }
 
 test fn the_monthly_bill_is_declared_and_unfunded() -> Bool {
-  funded_axes().length() == 5
-    && !funded_axes().any(a => declaration_ref_identity(reference: a.identity).digest == declaration_ref_identity(reference: ax_host_cost_month).digest)
-    && string_contains(s: monthly_axis_obligation(host: srv1()) as String, pattern: "monthly" as String)
-    && fold([srv1(), srv3(), srv4(), h11()], init: true, f: (acc, host) => acc && fold(host_choice_field(host: host), init: true, f: (inner, c) =>
-      inner && !c.readings.any(r => declaration_ref_identity(reference: r.axis).digest == declaration_ref_identity(reference: ax_host_cost_month).digest)
-        && !c.missing_inputs.any(g => declaration_ref_identity(reference: g.axis).digest == declaration_ref_identity(reference: ax_host_cost_month).digest)))
+  gunbc.serving.serving_replica_choice.funded_axes().length() == 5
+    && !gunbc.serving.serving_replica_choice.funded_axes().any(a => std.decl_ref.declaration_ref_identity(reference: a.identity).digest == std.decl_ref.declaration_ref_identity(reference: gunbc.serving.serving_replica_choice.ax_host_cost_month).digest)
+    && std.algebra.string_contains(s: gunbc.serving.serving_replica_choice.monthly_axis_obligation(host: srv1()) as String, pattern: "monthly" as String)
+    && fold([srv1(), srv3(), srv4(), h11()], init: true, f: (acc, host) => acc && fold(gunbc.serving.serving_replica_choice.host_choice_field(host: host), init: true, f: (inner, c) =>
+      inner && !c.readings.any(r => std.decl_ref.declaration_ref_identity(reference: r.axis).digest == std.decl_ref.declaration_ref_identity(reference: gunbc.serving.serving_replica_choice.ax_host_cost_month).digest)
+        && !c.missing_inputs.any(g => std.decl_ref.declaration_ref_identity(reference: g.axis).digest == std.decl_ref.declaration_ref_identity(reference: gunbc.serving.serving_replica_choice.ax_host_cost_month).digest)))
 }
 
 test fn every_candidate_accounts_for_every_funded_axis() -> Bool {
-  fold([srv1(), srv3(), srv4(), h11()], init: true, f: (acc, host) => acc && fold(host_choice_field(host: host), init: true, f: (inner, c) =>
-    inner && all_axes(axes: funded_axes(), entry: c)))
+  fold([srv1(), srv3(), srv4(), h11()], init: true, f: (acc, host) => acc && fold(gunbc.serving.serving_replica_choice.host_choice_field(host: host), init: true, f: (inner, c) =>
+    inner && all_axes(axes: gunbc.serving.serving_replica_choice.funded_axes(), entry: c)))
 }
 
 test fn a_dominated_field_selects_the_dominating_configuration() -> Bool {
-  match host_configuration_choice(host: srv1(), assessment: read_assessment(host: srv1()), field: [better_entry(), worse_entry()]) {
-    SelectedWithin { candidate: c, receipt: _ } => c.identity.decl_name == "rsc-candidate-fixture-better"
+  match gunbc.serving.serving_replica_choice.host_configuration_choice(host: srv1(), assessment: read_assessment(host: srv1()), field: [better_entry(), worse_entry()]) {
+    std.decision.SelectedWithin { candidate: c, receipt: _ } => c.identity.decl_name == "rsc-candidate-fixture-better"
     _ => false
   }
 }
 
 test fn one_gap_still_refuses_to_choose() -> Bool {
-  match host_configuration_choice(host: srv1(), assessment: read_assessment(host: srv1()), field: [better_entry_missing_ram(), worse_entry()]) {
-    SelectionNeedsEvidence { needs: ns } => ns.length() > 0
+  match gunbc.serving.serving_replica_choice.host_configuration_choice(host: srv1(), assessment: read_assessment(host: srv1()), field: [better_entry_missing_ram(), worse_entry()]) {
+    std.decision.SelectionNeedsEvidence { needs: ns } => ns.length() > 0
     _ => false
   }
 }
 
 test fn disagreeing_monthly_prices_resolve_unread() -> Bool {
-  match host_monthly_price_agreement(prices: [10000000, 20000000]) {
-    Absent => match host_monthly_price_agreement(prices: [10000000, 10000000]) {
-      Present { value: cents } => cents == 10000000
-      Absent => false
+  match gunbc.serving.serving_replica_choice.host_monthly_price_agreement(prices: [10000000, 20000000]) {
+    std.optional.Absent => match gunbc.serving.serving_replica_choice.host_monthly_price_agreement(prices: [10000000, 10000000]) {
+      std.optional.Present { value: cents } => cents == 10000000
+      std.optional.Absent => false
     }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn no_price_is_not_a_zero_price() -> Bool {
-  match host_monthly_price_agreement(prices: [] as List<Int>) {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.serving.serving_replica_choice.host_monthly_price_agreement(prices: [] as std.types.List<Int>) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn each_host_gets_its_own_decision() -> Bool {
-  declaration_ref_identity(reference: rsc_subject_identity(host: srv1())).digest
-    != declaration_ref_identity(reference: rsc_subject_identity(host: srv3())).digest
+  std.decl_ref.declaration_ref_identity(reference: gunbc.serving.serving_replica_choice.rsc_subject_identity(host: srv1())).digest
+    != std.decl_ref.declaration_ref_identity(reference: gunbc.serving.serving_replica_choice.rsc_subject_identity(host: srv3())).digest
 }
 
-fn srv1() -> HostIdentity { operator_host_srv1 }
-fn srv3() -> HostIdentity { operator_host_srv3 }
-fn srv4() -> HostIdentity { operator_host_srv4 }
-fn h11() -> HostIdentity { operator_host_6ce85c }
+fn srv1() -> product.host_identity.HostIdentity { gunbc.fleet.fleet_host_identity.operator_host_srv1 }
+fn srv3() -> product.host_identity.HostIdentity { gunbc.fleet.fleet_host_identity.operator_host_srv3 }
+fn srv4() -> product.host_identity.HostIdentity { gunbc.fleet.fleet_host_identity.operator_host_srv4 }
+fn h11() -> product.host_identity.HostIdentity { gunbc.fleet.fleet_host_identity.operator_host_6ce85c }
 
-fn fixture_identity(name: String) -> DeclarationRef {
-  decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: name)
+fn fixture_identity(name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: name)
 }
 
 
-fn better_entry() -> ParetoEntry {
-  ParetoEntry {
+fn better_entry() -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: fixture_identity(name: "rsc-candidate-fixture-better"),
-    display_label: "fixture-better" as NonEmptyStr,
+    display_label: "fixture-better" as std.types.NonEmptyStr,
     readings: [
-      axis_point_reading(axis: ax_throughput_200k, point_micro: 600),
-      axis_point_reading(axis: ax_host_ram_bytes, point_micro: 20000000000),
-      axis_point_reading(axis: ax_host_disk_bytes, point_micro: 100000000000),
-      axis_point_reading(axis: ax_save_cost_bytes, point_micro: 1000000000),
-      axis_point_reading(axis: ax_restart_cost_ms, point_micro: 156),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_throughput_200k, point_micro: 600),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_host_ram_bytes, point_micro: 20000000000),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_host_disk_bytes, point_micro: 100000000000),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_save_cost_bytes, point_micro: 1000000000),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_restart_cost_ms, point_micro: 156),
     ],
     missing_inputs: [],
   }
 }
 
-fn worse_entry() -> ParetoEntry {
-  ParetoEntry {
+fn worse_entry() -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: fixture_identity(name: "rsc-candidate-fixture-worse"),
-    display_label: "fixture-worse" as NonEmptyStr,
+    display_label: "fixture-worse" as std.types.NonEmptyStr,
     readings: [
-      axis_point_reading(axis: ax_throughput_200k, point_micro: 300),
-      axis_point_reading(axis: ax_host_ram_bytes, point_micro: 90000000000),
-      axis_point_reading(axis: ax_host_disk_bytes, point_micro: 400000000000),
-      axis_point_reading(axis: ax_save_cost_bytes, point_micro: 4000000000),
-      axis_point_reading(axis: ax_restart_cost_ms, point_micro: 900000),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_throughput_200k, point_micro: 300),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_host_ram_bytes, point_micro: 90000000000),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_host_disk_bytes, point_micro: 400000000000),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_save_cost_bytes, point_micro: 4000000000),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_restart_cost_ms, point_micro: 900000),
     ],
     missing_inputs: [],
   }
 }
 
-fn better_entry_missing_ram() -> ParetoEntry {
-  ParetoEntry {
+fn better_entry_missing_ram() -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: fixture_identity(name: "rsc-candidate-fixture-better"),
-    display_label: "fixture-better" as NonEmptyStr,
+    display_label: "fixture-better" as std.types.NonEmptyStr,
     readings: [
-      axis_point_reading(axis: ax_throughput_200k, point_micro: 600),
-      axis_point_reading(axis: ax_host_disk_bytes, point_micro: 100000000000),
-      axis_point_reading(axis: ax_save_cost_bytes, point_micro: 1000000000),
-      axis_point_reading(axis: ax_restart_cost_ms, point_micro: 156),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_throughput_200k, point_micro: 600),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_host_disk_bytes, point_micro: 100000000000),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_save_cost_bytes, point_micro: 1000000000),
+      std.pareto.axis_point_reading(axis: gunbc.serving.serving_replica_choice.ax_restart_cost_ms, point_micro: 156),
     ],
-    missing_inputs: [AxisGap { axis: ax_host_ram_bytes, cause: "fixture: the host-RAM charge was not read" as NonEmptyStr }],
+    missing_inputs: [std.pareto.AxisGap { axis: gunbc.serving.serving_replica_choice.ax_host_ram_bytes, cause: "fixture: the host-RAM charge was not read" as std.types.NonEmptyStr }],
   }
 }
 
-fn all_axes(axes: List<SelectionAxis>, entry: ParetoEntry) -> Bool {
+fn all_axes(axes: std.types.List<std.pareto.SelectionAxis>, entry: std.pareto.ParetoEntry) -> Bool {
   fold(axes, init: true, f: (acc, a) => acc && (
-    entry.readings.any(r => declaration_ref_identity(reference: r.axis).digest == declaration_ref_identity(reference: a.identity).digest)
-      || entry.missing_inputs.any(g => declaration_ref_identity(reference: g.axis).digest == declaration_ref_identity(reference: a.identity).digest)
+    entry.readings.any(r => std.decl_ref.declaration_ref_identity(reference: r.axis).digest == std.decl_ref.declaration_ref_identity(reference: a.identity).digest)
+      || entry.missing_inputs.any(g => std.decl_ref.declaration_ref_identity(reference: g.axis).digest == std.decl_ref.declaration_ref_identity(reference: a.identity).digest)
   ))
 }
 
-data w_fixture_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "gunb.ai/test/serving-replica-choice-witness#fixture-evidence" },
+data w_fixture_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "gunb.ai/test/serving-replica-choice-witness#fixture-evidence" },
 }
 
-data w_fixture_coupling: DeclarationRef = decl_ref(module_path: "test.claim.serving.serving_replica_choice_witness", decl_name: "w_fixture_coupling")
+data w_fixture_coupling: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.serving.serving_replica_choice_witness", decl_name: "w_fixture_coupling")
 
-fn read_assessment(host: HostIdentity) -> DecisionAssessment {
-  DecisionAssessment {
-    subject: rsc_subject(host: host, term_ground: CitedToAuthority { authority: w_fixture_authority }),
-    sensitivities: [VariesAlong { term: id_term, variable: id_var, region: rsc_region, relation: MonotoneIncreasing, coupling: CitedToAuthority { authority: w_fixture_authority } }],
-    constraints: [ConstraintSatisfied { constraint: id_constraints, evidence: "fixture: the schedule is closed for this witness" as NonEmptyStr }],
-    parameters: [ParameterBound { parameter: id_parameter, evidence: "fixture: the grant bound for this witness" as NonEmptyStr }],
-    selected_candidate: Absent, term_drops: [],
-    physical_model: PhysicalModelEstablished { terms: [id_term] },
-    causal_model: CausalModelEstablished { couplings: [FleetObservedCoupling { receipt: w_fixture_coupling, term: id_term, variable: id_var, subject: rsc_subject_identity(host: host) }] },
+fn read_assessment(host: product.host_identity.HostIdentity) -> std.decision.DecisionAssessment {
+  std.decision.DecisionAssessment {
+    subject: gunbc.serving.serving_replica_choice.rsc_subject(host: host, term_ground: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority }),
+    sensitivities: [std.decision.VariesAlong { term: gunbc.serving.serving_replica_choice.id_term, variable: gunbc.serving.serving_replica_choice.id_var, region: rsc_region, relation: std.decision.MonotoneIncreasing, coupling: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } }],
+    constraints: [std.decision.ConstraintSatisfied { constraint: gunbc.serving.serving_replica_choice.id_constraints, evidence: "fixture: the schedule is closed for this witness" as std.types.NonEmptyStr }],
+    parameters: [std.decision.ParameterBound { parameter: gunbc.serving.serving_replica_choice.id_parameter, evidence: "fixture: the grant bound for this witness" as std.types.NonEmptyStr }],
+    selected_candidate: std.optional.Absent, term_drops: [],
+    physical_model: std.decision.PhysicalModelEstablished { terms: [gunbc.serving.serving_replica_choice.id_term] },
+    causal_model: std.decision.CausalModelEstablished { couplings: [std.decision.FleetObservedCoupling { receipt: w_fixture_coupling, term: gunbc.serving.serving_replica_choice.id_term, variable: gunbc.serving.serving_replica_choice.id_var, subject: gunbc.serving.serving_replica_choice.rsc_subject_identity(host: host) }] },
   }
 }

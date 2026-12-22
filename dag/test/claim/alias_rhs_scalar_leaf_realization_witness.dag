@@ -1,34 +1,25 @@
 module test.claim.alias_rhs_scalar_leaf_realization_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_direct_scalar_element_realizes_natively() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module aliasleaf.direct\n\nimport std.algebra { FreeMonoid }\nimport std.types { Int }\n\ntype Direct = FreeMonoid<Int>\n"))
+fn w_direct_scalar_element_realizes_natively() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module aliasleaf.direct\n\nimport std.algebra { FreeMonoid }\nimport std.types { Int }\n\ntype Direct = FreeMonoid<Int>\n"))
 }
 
-fn w_refinement_alias_element_realizes_natively() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module aliasleaf.refined\n\nimport std.algebra { FreeMonoid }\nimport std.types { Char }\n\ntype Refined = FreeMonoid<Char>\n"))
+fn w_refinement_alias_element_realizes_natively() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module aliasleaf.refined\n\nimport std.algebra { FreeMonoid }\nimport std.types { Char }\n\ntype Refined = FreeMonoid<Char>\n"))
 }
 
-fn w_refinement_alias_whole_rhs_realizes_natively() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module aliasleaf.whole\n\nimport std.types { Char }\n\ntype Whole = Char\n"))
+fn w_refinement_alias_whole_rhs_realizes_natively() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module aliasleaf.whole\n\nimport std.types { Char }\n\ntype Whole = Char\n"))
 }
 
-test data direct_scalar_element_realizes_natively: CompileFixtureRow =
-  row_with_emitted_text(w_direct_scalar_element_realizes_natively(), "src/aliasleaf_direct.rs", ["Rc<Vec<i64>>"], [])
+test data direct_scalar_element_realizes_natively: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_direct_scalar_element_realizes_natively(), "src/aliasleaf_direct.rs", ["Rc<Vec<i64>>"], [])
 
-test data refinement_alias_element_realizes_natively: CompileFixtureRow =
-  row_with_emitted_text(w_refinement_alias_element_realizes_natively(), "src/aliasleaf_refined.rs", ["Rc<Vec<i64>>"], ["Vec<Int>"])
+test data refinement_alias_element_realizes_natively: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_refinement_alias_element_realizes_natively(), "src/aliasleaf_refined.rs", ["Rc<Vec<i64>>"], ["Vec<Int>"])
 
-test data refinement_alias_whole_rhs_realizes_natively: CompileFixtureRow =
-  row_with_emitted_text(w_refinement_alias_whole_rhs_realizes_natively(), "src/aliasleaf_whole.rs", ["pub type Whole = i64;"], ["= Int;"])
+test data refinement_alias_whole_rhs_realizes_natively: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_refinement_alias_whole_rhs_realizes_natively(), "src/aliasleaf_whole.rs", ["pub type Whole = i64;"], ["= Int;"])

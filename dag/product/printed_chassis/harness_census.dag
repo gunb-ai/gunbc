@@ -1,18 +1,5 @@
 module product.printed_chassis.harness_census
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure {Milliampere,milliampere_count,Micrometer,micrometer_count,Millimeter, millimeter, millimeter_count}
-import product.printed_chassis.rear_cooling {RearFanBank,RearCoolingReading,RearFanGeometry,RearCoolingInvalidInput,RearCoolingNoFit,rear_plate_gap_um}
-import product.printed_chassis.node_power_feed {FanHeaderLoad,fan_bank_header_load,FanHeaderLoadAgainstUnreadLimit,FanBankNeedsOneHeaderPerFan}
-import extdeps.external_authority {CitedToAuthority,TranscribedUncited,ObservedByReceipt}
-import extdeps.languages.json.emit {JsonValue,json_object,json_kv,json_string,json_int,json_bool}
-import std.nat { Nat, nat_sub, NatSubtraction, NatDifference, NatSubtrahendExceedsMinuend }
-import std.measure { Millimeter, millimeter, millimeter_count }
-import product.printed_chassis.stack_geometry { stack_pitch, footprint_half_depth }
-import product.printed_chassis.cassette { tray_d, tray_w, rear_plate_z }
-import product.printed_chassis.power_cassette { PowerCassette, PowerCassettePlacement, TopOfColumn, BottomOfColumn, BesideColumn, units_lifted_to_pop, nodes_above }
-import extdeps.fans.arctic { PwmSharingChain, PstPassThrough, NoPassThrough }
-import extdeps.boards.asrock_rack { asrock_altrad8ud_connector_edge, BoardEdge, RearIoEdge, FrontEdge, SideEdgeNearDimmBankA, SideEdgeNearPcieSlots }
 
 type CableRole
   = DcBranch
@@ -22,95 +9,95 @@ type CableRole
   | EthernetPatch
 
 type CableRun {
-  node_index_from_bottom: Nat
+  node_index_from_bottom: std.nat.Nat
   role: CableRole
-  count: Nat
-  each: Millimeter
+  count: std.nat.Nat
+  each: std.measure.Millimeter
 }
 
 type DcInletPlacement = InletAtRear | InletAtFront
 
 type HarnessPlan {
-  node_count: Nat
-  station: PowerCassette
+  node_count: std.nat.Nat
+  station: product.printed_chassis.power_cassette.PowerCassette
   inlet: DcInletPlacement
-  inputs_populated: Nat
+  inputs_populated: std.nat.Nat
   fan: FanHarnessPlan
-  ethernet_per_node: Nat
-  switch_level_from_bottom: Nat
-  service_allowance: Millimeter
+  ethernet_per_node: std.nat.Nat
+  switch_level_from_bottom: std.nat.Nat
+  service_allowance: std.measure.Millimeter
 }
 
-fn pitch_mm() -> Nat { stack_pitch() / 1000 }
+fn pitch_mm() -> std.nat.Nat { product.printed_chassis.stack_geometry.stack_pitch() / 1000 }
 
-data no_levels: Nat = 0
-fn nat_minus(a: Nat, b: Nat) -> Nat { match nat_sub(a: a, b: b) { NatDifference { value: v } => v NatSubtrahendExceedsMinuend => no_levels } }
-fn level_distance(a: Nat, b: Nat) -> Nat { if a > b { nat_minus(a: a, b: b) } else { nat_minus(a: b, b: a) } }
+data no_levels: std.nat.Nat = 0
+fn nat_minus(a: std.nat.Nat, b: std.nat.Nat) -> std.nat.Nat { match std.nat.nat_sub(a: a, b: b) { std.nat.NatDifference { value: v } => v std.nat.NatSubtrahendExceedsMinuend => no_levels } }
+fn level_distance(a: std.nat.Nat, b: std.nat.Nat) -> std.nat.Nat { if a > b { nat_minus(a: a, b: b) } else { nat_minus(a: b, b: a) } }
 
-fn station_vertical_levels(plan: HarnessPlan, node: Nat) -> Nat {
+fn station_vertical_levels(plan: HarnessPlan, node: std.nat.Nat) -> std.nat.Nat {
   match plan.station.placement {
-    TopOfColumn => nodes_above(node_count: plan.node_count, node_index_from_bottom: node) + 1
-    BottomOfColumn => node + 1
-    BesideColumn => node + 1
+    product.printed_chassis.power_cassette.TopOfColumn => product.printed_chassis.power_cassette.nodes_above(node_count: plan.node_count, node_index_from_bottom: node) + 1
+    product.printed_chassis.power_cassette.BottomOfColumn => node + 1
+    product.printed_chassis.power_cassette.BesideColumn => node + 1
   }
 }
-fn station_lateral_mm(plan: HarnessPlan) -> Nat {
-  match plan.station.placement { TopOfColumn => 0 BottomOfColumn => 0 BesideColumn => micrometer_count(m: tray_w) / 1000 }
+fn station_lateral_mm(plan: HarnessPlan) -> std.nat.Nat {
+  match plan.station.placement { product.printed_chassis.power_cassette.TopOfColumn => 0 product.printed_chassis.power_cassette.BottomOfColumn => 0 product.printed_chassis.power_cassette.BesideColumn => std.measure.micrometer_count(m: product.printed_chassis.cassette.tray_w) / 1000 }
 }
 
-fn dc_branch_length(plan: HarnessPlan, node: Nat) -> Millimeter {
+fn dc_branch_length(plan: HarnessPlan, node: std.nat.Nat) -> std.measure.Millimeter {
   let vertical = station_vertical_levels(plan: plan, node: node) * pitch_mm()
-  let crossing = match plan.inlet { InletAtRear => 0 InletAtFront => micrometer_count(m: tray_d) / 1000 }
-  millimeter(count: vertical + station_lateral_mm(plan: plan) + crossing + millimeter_count(m: plan.service_allowance))
+  let crossing = match plan.inlet { InletAtRear => 0 InletAtFront => std.measure.micrometer_count(m: product.printed_chassis.cassette.tray_d) / 1000 }
+  std.measure.millimeter(count: vertical + station_lateral_mm(plan: plan) + crossing + std.measure.millimeter_count(m: plan.service_allowance))
 }
 
-fn pigtail_length(plan: HarnessPlan) -> Millimeter {
-  let crossing = match plan.inlet { InletAtRear => micrometer_count(m: tray_d) / 1000 InletAtFront => 0 }
-  millimeter(count: crossing + millimeter_count(m: plan.service_allowance))
+fn pigtail_length(plan: HarnessPlan) -> std.measure.Millimeter {
+  let crossing = match plan.inlet { InletAtRear => std.measure.micrometer_count(m: product.printed_chassis.cassette.tray_d) / 1000 InletAtFront => 0 }
+  std.measure.millimeter(count: crossing + std.measure.millimeter_count(m: plan.service_allowance))
 }
 
-type FanHarnessPlan {fans:Nat,cable_length:Millimeter,sharing:PwmSharingChain,rated_current:Milliampere,header_run:Millimeter,pst_link_run:Millimeter}
-type SelectedFanHarness = SelectedFanHarnessReady {plan:FanHarnessPlan,load:FanHeaderLoad} | SelectedFanHarnessOpen {reason:String}
-fn selected_fan_harness(bank:RearFanBank,service_allowance:Millimeter) -> SelectedFanHarness {
+type FanHarnessPlan {fans:std.nat.Nat,cable_length:std.measure.Millimeter,sharing:extdeps.fans.arctic.PwmSharingChain,rated_current:std.measure.Milliampere,header_run:std.measure.Millimeter,pst_link_run:std.measure.Millimeter}
+type SelectedFanHarness = SelectedFanHarnessReady {plan:FanHarnessPlan,load:product.printed_chassis.node_power_feed.FanHeaderLoad} | SelectedFanHarnessOpen {reason:String}
+fn selected_fan_harness(bank:product.printed_chassis.rear_cooling.RearFanBank,service_allowance:std.measure.Millimeter) -> SelectedFanHarness {
  if bank.count<=0 {return SelectedFanHarnessOpen {reason:"Invalid selected bank population"}}
  let lead=match bank.fan.cable_length {Present {value:l}=>l Absent=>return SelectedFanHarnessOpen {reason:"Selected fan lead length unread"}}
  let current=match bank.fan.rated_current {Present {value:i}=>i Absent=>return SelectedFanHarnessOpen {reason:"Selected fan current unread"}}
  let sharing=match bank.fan.sharing {Present {value:s}=>s Absent=>return SelectedFanHarnessOpen {reason:"Selected fan sharing facts unread"}}
  let plan=FanHarnessPlan {fans:bank.count,cable_length:lead,sharing:sharing,rated_current:current,
- header_run:millimeter(count:(micrometer_count(m: tray_d)/2-rear_plate_z)/1000+millimeter_count(m:service_allowance)),
- pst_link_run:millimeter(count:(micrometer_count(m: bank.plate_edge_um)+micrometer_count(m: rear_plate_gap_um))/1000)}
- SelectedFanHarnessReady {plan:plan,load:fan_bank_header_load(fans:plan.fans,rated_current:plan.rated_current,sharing:plan.sharing)}
+ header_run:std.measure.millimeter(count:(std.measure.micrometer_count(m: product.printed_chassis.cassette.tray_d)/2-product.printed_chassis.cassette.rear_plate_z)/1000+std.measure.millimeter_count(m:service_allowance)),
+ pst_link_run:std.measure.millimeter(count:(std.measure.micrometer_count(m: bank.plate_edge_um)+std.measure.micrometer_count(m: product.printed_chassis.rear_cooling.rear_plate_gap_um))/1000)}
+ SelectedFanHarnessReady {plan:plan,load:product.printed_chassis.node_power_feed.fan_bank_header_load(fans:plan.fans,rated_current:plan.rated_current,sharing:plan.sharing)}
 }
-fn fan_plan_needs_extension(plan:FanHarnessPlan) -> Bool {millimeter_count(m:plan.header_run)>millimeter_count(m:plan.cable_length)}
+fn fan_plan_needs_extension(plan:FanHarnessPlan) -> Bool {std.measure.millimeter_count(m:plan.header_run)>std.measure.millimeter_count(m:plan.cable_length)}
 fn fan_header_needs_extension(plan: HarnessPlan) -> Bool {fan_plan_needs_extension(plan:plan.fan)}
-fn fan_cables(plan:FanHarnessPlan,node:Nat) -> List<CableRun> {
+fn fan_cables(plan:FanHarnessPlan,node:std.nat.Nat) -> std.types.List<CableRun> {
  if plan.fans==0 {return []}
  match plan.sharing {
- PstPassThrough {max_chained_standing:_}=>concat([CableRun {node_index_from_bottom:node,role:FanHeaderCable,count:1,each:plan.header_run}],if plan.fans>1 {[CableRun {node_index_from_bottom:node,role:FanPstLink,count:nat_minus(a:plan.fans,b:1),each:plan.pst_link_run}]} else {[]})
- NoPassThrough=>[CableRun {node_index_from_bottom:node,role:FanHeaderCable,count:plan.fans,each:plan.header_run}]
+ extdeps.fans.arctic.PstPassThrough {max_chained_standing:_}=>concat([CableRun {node_index_from_bottom:node,role:FanHeaderCable,count:1,each:plan.header_run}],if plan.fans>1 {[CableRun {node_index_from_bottom:node,role:FanPstLink,count:nat_minus(a:plan.fans,b:1),each:plan.pst_link_run}]} else {[]})
+ extdeps.fans.arctic.NoPassThrough=>[CableRun {node_index_from_bottom:node,role:FanHeaderCable,count:plan.fans,each:plan.header_run}]
  }
 }
-fn selected_fan_harness_json(reading:RearCoolingReading,service_allowance:Millimeter) -> JsonValue {
- let selected=match reading {RearFanGeometry {bank:b}=>selected_fan_harness(bank:b,service_allowance:service_allowance) RearCoolingInvalidInput=>SelectedFanHarnessOpen {reason:"Invalid rear cooling input"} RearCoolingNoFit=>SelectedFanHarnessOpen {reason:"No selected rear bank"}}
+fn selected_fan_harness_json(reading:product.printed_chassis.rear_cooling.RearCoolingReading,service_allowance:std.measure.Millimeter) -> extdeps.languages.json.emit.JsonValue {
+ let selected=match reading {product.printed_chassis.rear_cooling.RearFanGeometry {bank:b}=>selected_fan_harness(bank:b,service_allowance:service_allowance) product.printed_chassis.rear_cooling.RearCoolingInvalidInput=>SelectedFanHarnessOpen {reason:"Invalid rear cooling input"} product.printed_chassis.rear_cooling.RearCoolingNoFit=>SelectedFanHarnessOpen {reason:"No selected rear bank"}}
  match selected {
- SelectedFanHarnessOpen {reason:r}=>json_object(members:[json_kv(key:"standing",value:json_string(s:"open")),json_kv(key:"reason",value:json_string(s:r))])
+ SelectedFanHarnessOpen {reason:r}=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:"open")),extdeps.languages.json.emit.json_kv(key:"reason",value:extdeps.languages.json.emit.json_string(s:r))])
  SelectedFanHarnessReady {plan:p,load:load}=>{
  let runs=fan_cables(plan:p,node:0)
  let header=match load {
- FanHeaderLoadAgainstUnreadLimit {header_current:i,fans:_}=>json_object(members:[json_kv(key:"standing",value:json_string(s:"open: board header current limit unread")),json_kv(key:"header_current_ma",value:json_int(n:milliampere_count(i:i)))])
- FanBankNeedsOneHeaderPerFan {fans:n,headers_available:a}=>json_object(members:[json_kv(key:"standing",value:json_string(s:"separate headers required; current rating unresolved")),json_kv(key:"headers_needed",value:json_int(n:n)),json_kv(key:"headers_available",value:json_int(n:a))])
+ product.printed_chassis.node_power_feed.FanHeaderLoadAgainstUnreadLimit {header_current:i,fans:_}=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:"open: board header current limit unread")),extdeps.languages.json.emit.json_kv(key:"header_current_ma",value:extdeps.languages.json.emit.json_int(n:std.measure.milliampere_count(i:i)))])
+ product.printed_chassis.node_power_feed.FanBankNeedsOneHeaderPerFan {fans:n,headers_available:a}=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:"separate headers required; current rating unresolved")),extdeps.languages.json.emit.json_kv(key:"headers_needed",value:extdeps.languages.json.emit.json_int(n:n)),extdeps.languages.json.emit.json_kv(key:"headers_available",value:extdeps.languages.json.emit.json_int(n:a))])
  }
- let chain=match p.sharing {NoPassThrough=>"no pass-through" PstPassThrough {max_chained_standing:s}=>match s {CitedToAuthority {authority:_}=>"cited chain standing; header capacity still required" TranscribedUncited {read_obligation:o}=>o as String ObservedByReceipt {observed:_}=>"observed chain standing; header capacity still required"}}
- json_object(members:[json_kv(key:"standing",value:json_string(s:"design lower-bound route estimate; bend, retention, cable exit and installed fit remain open")),json_kv(key:"lead_mm",value:json_int(n:millimeter_count(m:p.cable_length))),json_kv(key:"header_run_mm",value:json_int(n:millimeter_count(m:p.header_run))),json_kv(key:"service_allowance_mm",value:json_int(n:millimeter_count(m:service_allowance))),json_kv(key:"extension_needed",value:json_bool(b:fan_plan_needs_extension(plan:p))),json_kv(key:"native_fan_cable_count",value:json_int(n:fold(runs,init:0,f:(acc,r)=>acc+r.count))),json_kv(key:"header_load",value:header),json_kv(key:"chain_standing",value:json_string(s:chain)),json_kv(key:"stack_power_and_ethernet",value:json_string(s:"open: station, inlet and switch selections required for complete stack census"))])
+ let chain=match p.sharing {extdeps.fans.arctic.NoPassThrough=>"no pass-through" extdeps.fans.arctic.PstPassThrough {max_chained_standing:s}=>match s {extdeps.external_authority.CitedToAuthority {authority:_}=>"cited chain standing; header capacity still required" extdeps.external_authority.TranscribedUncited {read_obligation:o}=>o as String extdeps.external_authority.ObservedByReceipt {observed:_}=>"observed chain standing; header capacity still required"}}
+ extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:"design lower-bound route estimate; bend, retention, cable exit and installed fit remain open")),extdeps.languages.json.emit.json_kv(key:"lead_mm",value:extdeps.languages.json.emit.json_int(n:std.measure.millimeter_count(m:p.cable_length))),extdeps.languages.json.emit.json_kv(key:"header_run_mm",value:extdeps.languages.json.emit.json_int(n:std.measure.millimeter_count(m:p.header_run))),extdeps.languages.json.emit.json_kv(key:"service_allowance_mm",value:extdeps.languages.json.emit.json_int(n:std.measure.millimeter_count(m:service_allowance))),extdeps.languages.json.emit.json_kv(key:"extension_needed",value:extdeps.languages.json.emit.json_bool(b:fan_plan_needs_extension(plan:p))),extdeps.languages.json.emit.json_kv(key:"native_fan_cable_count",value:extdeps.languages.json.emit.json_int(n:fold(runs,init:0,f:(acc,r)=>acc+r.count))),extdeps.languages.json.emit.json_kv(key:"header_load",value:header),extdeps.languages.json.emit.json_kv(key:"chain_standing",value:extdeps.languages.json.emit.json_string(s:chain)),extdeps.languages.json.emit.json_kv(key:"stack_power_and_ethernet",value:extdeps.languages.json.emit.json_string(s:"open: station, inlet and switch selections required for complete stack census"))])
  }
  }
 }
 
-fn ethernet_length(plan: HarnessPlan, node: Nat) -> Millimeter {
-  millimeter(count: level_distance(a: plan.switch_level_from_bottom, b: node) * pitch_mm() + millimeter_count(m: plan.service_allowance))
+fn ethernet_length(plan: HarnessPlan, node: std.nat.Nat) -> std.measure.Millimeter {
+  std.measure.millimeter(count: level_distance(a: plan.switch_level_from_bottom, b: node) * pitch_mm() + std.measure.millimeter_count(m: plan.service_allowance))
 }
 
-fn node_cables(plan: HarnessPlan, node: Nat) -> List<CableRun> {
+fn node_cables(plan: HarnessPlan, node: std.nat.Nat) -> std.types.List<CableRun> {
   concat([
     CableRun { node_index_from_bottom: node, role: DcBranch, count: 1, each: dc_branch_length(plan: plan, node: node) },
     CableRun { node_index_from_bottom: node, role: Atx12vPigtail, count: plan.inputs_populated, each: pigtail_length(plan: plan) },
@@ -118,14 +105,14 @@ fn node_cables(plan: HarnessPlan, node: Nat) -> List<CableRun> {
   ], fan_cables(plan: plan.fan, node: node))
 }
 
-fn node_indices(n: Nat) -> List<Nat> { nat_range_below(n: n) }
-fn nat_range_below(n: Nat) -> List<Nat> { range_acc(i: 0, n: n, acc: []) }
-fn range_acc(i: Nat, n: Nat, acc: List<Nat>) -> List<Nat> { if i >= n { reverse(acc) } else { range_acc(i: i + 1, n: n, acc: concat([i], acc)) } }
+fn node_indices(n: std.nat.Nat) -> std.types.List<std.nat.Nat> { nat_range_below(n: n) }
+fn nat_range_below(n: std.nat.Nat) -> std.types.List<std.nat.Nat> { range_acc(i: 0, n: n, acc: []) }
+fn range_acc(i: std.nat.Nat, n: std.nat.Nat, acc: std.types.List<std.nat.Nat>) -> std.types.List<std.nat.Nat> { if i >= n { reverse(acc) } else { range_acc(i: i + 1, n: n, acc: concat([i], acc)) } }
 
 type HarnessCensus {
-  runs: List<CableRun>
-  cable_count: Nat
-  total_length: Millimeter
+  runs: std.types.List<CableRun>
+  cable_count: std.nat.Nat
+  total_length: std.measure.Millimeter
   fan_header_extension_needed: Bool
 }
 
@@ -134,11 +121,11 @@ fn harness_census(plan: HarnessPlan) -> HarnessCensus {
   HarnessCensus {
     runs: runs,
     cable_count: fold(runs, init: 0, f: (acc, r) => acc + r.count),
-    total_length: millimeter(count: fold(runs, init: 0, f: (acc, r) => acc + r.count * millimeter_count(m: r.each))),
+    total_length: std.measure.millimeter(count: fold(runs, init: 0, f: (acc, r) => acc + r.count * std.measure.millimeter_count(m: r.each))),
     fan_header_extension_needed: fan_header_needs_extension(plan: plan),
   }
 }
 
-fn disconnect_sets_to_pop(plan: HarnessPlan, node: Nat) -> Nat {
-  units_lifted_to_pop(station: plan.station, node_count: plan.node_count, node_index_from_bottom: node) + 1
+fn disconnect_sets_to_pop(plan: HarnessPlan, node: std.nat.Nat) -> std.nat.Nat {
+  product.printed_chassis.power_cassette.units_lifted_to_pop(station: plan.station, node_count: plan.node_count, node_index_from_bottom: node) + 1
 }

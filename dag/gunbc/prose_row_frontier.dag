@@ -1,8 +1,5 @@
 module gunbc.prose_row_frontier
 
-import std.types { Bool, String, List }
-import std.optional { Optional, Absent, Present }
-import std.algebra { list_at_optional }
 
 type ProseRowRef {
   path: String
@@ -10,23 +7,23 @@ type ProseRowRef {
 }
 
 type ProseRowObservation
-  = StringDataChecked { unread: List<ProseRowRef> }
+  = StringDataChecked { unread: std.types.List<ProseRowRef> }
   | StringDataUnobserved { reason: String }
 
 data row_prefix: String = "unread\t"
 data total_prefix: String = "checked-string-data\t"
 
-fn read_row(line: String) -> Optional<ProseRowRef> {
+fn read_row(line: String) -> std.optional.Optional<ProseRowRef> {
   let fields = split(line, separator: "\t")
-  if count(fields) != 3 { Absent }
+  if count(fields) != 3 { std.optional.Absent }
   else {
-    match list_at_optional(xs: fields, index: 1) {
-      Absent => Absent
-      Present { value: path } => match list_at_optional(xs: fields, index: 2) {
-        Absent => Absent
-        Present { value: name } =>
-          if path == "" || name == "" { Absent }
-          else { Present { value: ProseRowRef { path: path, decl_name: name } } }
+    match std.algebra.list_at_optional(xs: fields, index: 1) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: path } => match std.algebra.list_at_optional(xs: fields, index: 2) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: name } =>
+          if path == "" || name == "" { std.optional.Absent }
+          else { std.optional.Present { value: ProseRowRef { path: path, decl_name: name } } }
       }
     }
   }
@@ -38,8 +35,8 @@ fn string_data_observation(stdout: String, success: Bool, stderr: String) -> Pro
   let findings = filter(lines, line => starts_with(s: line, prefix: row_prefix))
   let unread = fold(findings, init: [], f: fn(acc, line) {
     match read_row(line: line) {
-      Absent => acc
-      Present { value: row } => concat(acc, [row])
+      std.optional.Absent => acc
+      std.optional.Present { value: row } => concat(acc, [row])
     }
   })
   if count(unread) != count(findings) || totals != [concat(total_prefix, to_string(count(unread)))] || success != (count(unread) == 0) {
@@ -53,6 +50,6 @@ fn prose_row_render(row: ProseRowRef) -> String {
   concat(row.path, concat(" ", row.decl_name))
 }
 
-fn prose_rows_render(rows: List<ProseRowRef>) -> String {
+fn prose_rows_render(rows: std.types.List<ProseRowRef>) -> String {
   join(rows |> map(row => prose_row_render(row: row)), ", ")
 }

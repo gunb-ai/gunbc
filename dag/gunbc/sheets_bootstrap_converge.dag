@@ -1,87 +1,49 @@
 module gunbc.sheets_bootstrap_converge
 
-import std.types { NonEmptyStr, String, Bool, Secret, List, Int }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.decl_ref { decl_ref }
-import std.dissolution { unbound_dissolution }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import gunbc.ensure { EnsurePolicy, EnsureObserveOnly, EnsureMayApply }
-import extdeps.cloud.gcp.gcp { GcpProjectId, ServiceAccountEmail }
-import extdeps.cloud.gcp.iam {
-  GcpProjectLifecycleState,
-  ProjectStateUnspecified,
-  ProjectStateActive,
-  ProjectStateDeleteRequested,
-  gcp_project_lifecycle_state_wire,
-  gcp_project_lifecycle_state_from_wire,
-}
-import extdeps.cloud.gcp.iam
-import extdeps.cloud.gcp.iam_admin
-import extdeps.cloud.gcp.serviceusage
-import extdeps.transports.rest {
-  RestReadExchange,
-  RestMutationExchange,
-  RestExchangeStatusRefused,
-  RestExchangeUnreached,
-  RestExchangeUndecodable,
-  RestExchangeCommitAmbiguous,
-  classify_rest_refusal,
-  RestResult,
-  RestAnswered,
-  RestRefused,
-}
-import gunbc.gcp_service_enablement {
-  service_enablement_from_state_wire,
-  ServiceEnablementObservation,
-  ServiceObservedEnabled,
-  ServiceObservedDisabled,
-  ServiceEnablementUnobserved,
-  ServiceEnablementStateForeign,
-}
 
 type ProjectConvergeObservation
-  = ProjectObservedActive { project_id: GcpProjectId }
-  | ProjectObservedOtherState { project_id: GcpProjectId, state: GcpProjectLifecycleState }
-  | ProjectStateUnreadable { project_id: GcpProjectId, raw: String }
+  = ProjectObservedActive { project_id: extdeps.cloud.gcp.gcp.GcpProjectId }
+  | ProjectObservedOtherState { project_id: extdeps.cloud.gcp.gcp.GcpProjectId, state: extdeps.cloud.gcp.iam.GcpProjectLifecycleState }
+  | ProjectStateUnreadable { project_id: extdeps.cloud.gcp.gcp.GcpProjectId, raw: String }
   | ProjectAbsent
-  | ProjectUnreadable { reason: NonEmptyStr }
+  | ProjectUnreadable { reason: std.types.NonEmptyStr }
 
 type ProjectConvergeOutcome
-  = ProjectAlreadyPresent { project_id: GcpProjectId }
+  = ProjectAlreadyPresent { project_id: extdeps.cloud.gcp.gcp.GcpProjectId }
   | ProjectCreateAccepted { operation_name: String }
-  | ProjectConvergeRefused { cause: NonEmptyStr }
+  | ProjectConvergeRefused { cause: std.types.NonEmptyStr }
 
-fn project_observation_from_state(project_id: GcpProjectId, state: String) -> ProjectConvergeObservation {
-  match gcp_project_lifecycle_state_from_wire(raw: state) {
+fn project_observation_from_state(project_id: extdeps.cloud.gcp.gcp.GcpProjectId, state: String) -> ProjectConvergeObservation {
+  match extdeps.cloud.gcp.iam.gcp_project_lifecycle_state_from_wire(raw: state) {
     Absent => ProjectStateUnreadable { project_id: project_id, raw: state }
-    Present { value: ProjectStateActive } => ProjectObservedActive { project_id: project_id }
-    Present { value: ProjectStateDeleteRequested } =>
-      ProjectObservedOtherState { project_id: project_id, state: ProjectStateDeleteRequested }
-    Present { value: ProjectStateUnspecified } =>
-      ProjectObservedOtherState { project_id: project_id, state: ProjectStateUnspecified }
+    Present { value: extdeps.cloud.gcp.iam.ProjectStateActive } => ProjectObservedActive { project_id: project_id }
+    Present { value: extdeps.cloud.gcp.iam.ProjectStateDeleteRequested } =>
+      ProjectObservedOtherState { project_id: project_id, state: extdeps.cloud.gcp.iam.ProjectStateDeleteRequested }
+    Present { value: extdeps.cloud.gcp.iam.ProjectStateUnspecified } =>
+      ProjectObservedOtherState { project_id: project_id, state: extdeps.cloud.gcp.iam.ProjectStateUnspecified }
   }
 }
 
 fn read_project(
   token: Secret,
-  project_id: GcpProjectId,
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
 ) -> ProjectConvergeObservation {
-  match gcp.ResourceManager.GetProject(access_token: token, project_id: project_id) {
-    RestAnswered { answer: read } => project_observation_from_state(project_id: project_id, state: read.state)
-    RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-        RestExchangeStatusRefused { status, body } => project_refusal_is_absence(status: status, body: body)
-        RestExchangeUnreached { cause } =>
+  match extdeps.cloud.gcp.iam.gcp.ResourceManager.GetProject(access_token: token, project_id: project_id) {
+    extdeps.transports.rest.RestAnswered { answer: read } => project_observation_from_state(project_id: project_id, state: read.state)
+    extdeps.transports.rest.RestRefused { refusal } =>
+      match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+        extdeps.transports.rest.RestExchangeStatusRefused { status, body } => project_refusal_is_absence(status: status, body: body)
+        extdeps.transports.rest.RestExchangeUnreached { cause } =>
           ProjectUnreadable {
-            reason: join(["projects.get never reached Resource Manager: ", cause as String], "") as NonEmptyStr
+            reason: join(["projects.get never reached Resource Manager: ", cause as String], "") as std.types.NonEmptyStr
           }
-        RestExchangeUndecodable { status, cause } =>
+        extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
           ProjectUnreadable {
-            reason: join(["projects.get answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+            reason: join(["projects.get answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
           }
-        RestExchangeCommitAmbiguous { detail } =>
+        extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
           ProjectUnreadable {
-            reason: join(["projects.get reported commit ambiguity, which a read may not: ", detail], "") as NonEmptyStr
+            reason: join(["projects.get reported commit ambiguity, which a read may not: ", detail], "") as std.types.NonEmptyStr
           }
       }
   }
@@ -92,33 +54,33 @@ fn project_refusal_is_absence(status: Int, body: String) -> ProjectConvergeObser
     ProjectAbsent
   } else {
     ProjectUnreadable {
-      reason: join(["projects.get refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+      reason: join(["projects.get refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
     }
   }
 }
 
 fn converge_project(
   token: Secret,
-  project_id: GcpProjectId,
-  display_name: NonEmptyStr,
-  parent: NonEmptyStr,
-  policy: EnsurePolicy,
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
+  display_name: std.types.NonEmptyStr,
+  parent: std.types.NonEmptyStr,
+  policy: gunbc.ensure.EnsurePolicy,
 ) -> ProjectConvergeOutcome {
   match read_project(token: token, project_id: project_id) {
     ProjectObservedActive { project_id: p } => ProjectAlreadyPresent { project_id: p }
     ProjectObservedOtherState { project_id: p, state: s } =>
       ProjectConvergeRefused {
         cause: join(
-          ["project ", p as String, " exists in state ", gcp_project_lifecycle_state_wire(s: s), ", which is neither usable nor absent; creating would refuse on the taken id and report a collision for a lifecycle state"],
+          ["project ", p as String, " exists in state ", extdeps.cloud.gcp.iam.gcp_project_lifecycle_state_wire(s: s), ", which is neither usable nor absent; creating would refuse on the taken id and report a collision for a lifecycle state"],
           "",
-        ) as NonEmptyStr
+        ) as std.types.NonEmptyStr
       }
     ProjectStateUnreadable { project_id: p, raw: r } =>
       ProjectConvergeRefused {
         cause: join(
           ["projects.get answered for ", p as String, " with lifecycle state '", r, "', which Resource Manager v3 does not publish; the project may exist in a state this model cannot classify and creating against it would be guessing"],
           "",
-        ) as NonEmptyStr
+        ) as std.types.NonEmptyStr
       }
     ProjectUnreadable { reason: r } => ProjectConvergeRefused { cause: r }
     ProjectAbsent => converge_absent_project(token: token, project_id: project_id, display_name: display_name, parent: parent, policy: policy)
@@ -127,109 +89,109 @@ fn converge_project(
 
 fn converge_absent_project(
   token: Secret,
-  project_id: GcpProjectId,
-  display_name: NonEmptyStr,
-  parent: NonEmptyStr,
-  policy: EnsurePolicy,
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
+  display_name: std.types.NonEmptyStr,
+  parent: std.types.NonEmptyStr,
+  policy: gunbc.ensure.EnsurePolicy,
 ) -> ProjectConvergeOutcome {
   match policy {
-    EnsureObserveOnly =>
+    gunbc.ensure.EnsureObserveOnly =>
       ProjectConvergeRefused {
-        cause: join(["project ", project_id as String, " is absent and policy is observe-only"], "") as NonEmptyStr
+        cause: join(["project ", project_id as String, " is absent and policy is observe-only"], "") as std.types.NonEmptyStr
       }
-    EnsureMayApply => perform_project_create(token: token, project_id: project_id, display_name: display_name, parent: parent)
+    gunbc.ensure.EnsureMayApply => perform_project_create(token: token, project_id: project_id, display_name: display_name, parent: parent)
   }
 }
 
 fn perform_project_create(
   token: Secret,
-  project_id: GcpProjectId,
-  display_name: NonEmptyStr,
-  parent: NonEmptyStr,
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
+  display_name: std.types.NonEmptyStr,
+  parent: std.types.NonEmptyStr,
 ) -> ProjectConvergeOutcome {
-  match gcp.ResourceManager.CreateProject(
+  match extdeps.cloud.gcp.iam.gcp.ResourceManager.CreateProject(
     access_token: token,
     project_id: project_id,
     display_name: display_name,
     parent: parent,
   ) {
-    RestAnswered { answer: created } => ProjectCreateAccepted { operation_name: created.operation_name }
-    RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-        RestExchangeStatusRefused { status, body } =>
+    extdeps.transports.rest.RestAnswered { answer: created } => ProjectCreateAccepted { operation_name: created.operation_name }
+    extdeps.transports.rest.RestRefused { refusal } =>
+      match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+        extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
           ProjectConvergeRefused {
-            cause: join(["projects.create refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+            cause: join(["projects.create refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
           }
-        RestExchangeUnreached { cause } =>
+        extdeps.transports.rest.RestExchangeUnreached { cause } =>
           ProjectConvergeRefused {
-            cause: join(["projects.create never reached Resource Manager, so the project may or may not be being created: ", cause as String], "") as NonEmptyStr
+            cause: join(["projects.create never reached Resource Manager, so the project may or may not be being created: ", cause as String], "") as std.types.NonEmptyStr
           }
-        RestExchangeUndecodable { status, cause } =>
+        extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
           ProjectConvergeRefused {
-            cause: join(["projects.create answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+            cause: join(["projects.create answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
           }
-        RestExchangeCommitAmbiguous { detail } =>
+        extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
           ProjectConvergeRefused {
-            cause: join(["projects.create left the request ambiguous; re-read projects.get before retrying: ", detail], "") as NonEmptyStr
+            cause: join(["projects.create left the request ambiguous; re-read projects.get before retrying: ", detail], "") as std.types.NonEmptyStr
           }
       }
   }
 }
 
 type ServiceEnableOutcome
-  = ServiceAlreadyEnabled { service_id: NonEmptyStr }
-  | ServiceEnableAccepted { service_id: NonEmptyStr, operation_name: String }
-  | ServiceEnableRefused { cause: NonEmptyStr }
+  = ServiceAlreadyEnabled { service_id: std.types.NonEmptyStr }
+  | ServiceEnableAccepted { service_id: std.types.NonEmptyStr, operation_name: String }
+  | ServiceEnableRefused { cause: std.types.NonEmptyStr }
 
 fn read_service_enablement(
   token: Secret,
-  project_id: GcpProjectId,
-  service_id: NonEmptyStr,
-) -> ServiceEnablementObservation {
-  match gcp.ServiceUsage.GetService(
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
+  service_id: std.types.NonEmptyStr,
+) -> gunbc.gcp_service_enablement.ServiceEnablementObservation {
+  match extdeps.cloud.gcp.serviceusage.gcp.ServiceUsage.GetService(
     access_token: token,
     project_id: project_id,
     service_id: service_id as String,
   ) {
-    RestAnswered { answer: read } =>
-      service_enablement_from_state_wire(project: project_id, service_id: service_id, state_wire: read.state)
-    RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-        RestExchangeStatusRefused { status, body } =>
-          ServiceEnablementUnobserved {
+    extdeps.transports.rest.RestAnswered { answer: read } =>
+      gunbc.gcp_service_enablement.service_enablement_from_state_wire(project: project_id, service_id: service_id, state_wire: read.state)
+    extdeps.transports.rest.RestRefused { refusal } =>
+      match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+        extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
+          gunbc.gcp_service_enablement.ServiceEnablementUnobserved {
             project: project_id,
             service_id: service_id,
             cause: join(
               ["serviceusage GetService answered ", to_string(status), ": ", body],
               "",
-            ) as NonEmptyStr,
+            ) as std.types.NonEmptyStr,
           }
-        RestExchangeUnreached { cause } =>
-          ServiceEnablementUnobserved {
+        extdeps.transports.rest.RestExchangeUnreached { cause } =>
+          gunbc.gcp_service_enablement.ServiceEnablementUnobserved {
             project: project_id,
             service_id: service_id,
             cause: join(
               ["serviceusage GetService never reached the endpoint: ", cause as String],
               "",
-            ) as NonEmptyStr,
+            ) as std.types.NonEmptyStr,
           }
-        RestExchangeUndecodable { status, cause } =>
-          ServiceEnablementUnobserved {
+        extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
+          gunbc.gcp_service_enablement.ServiceEnablementUnobserved {
             project: project_id,
             service_id: service_id,
             cause: join(
               ["serviceusage GetService answered ", to_string(status), " with a body this model could not decode: ", cause as String],
               "",
-            ) as NonEmptyStr,
+            ) as std.types.NonEmptyStr,
           }
-        RestExchangeCommitAmbiguous { detail } =>
-          ServiceEnablementUnobserved {
+        extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
+          gunbc.gcp_service_enablement.ServiceEnablementUnobserved {
             project: project_id,
             service_id: service_id,
             cause: join(
               ["serviceusage GetService is a read and reported an ambiguous commit, which should not arise on a read exchange: ", detail as String],
               "",
-            ) as NonEmptyStr,
+            ) as std.types.NonEmptyStr,
           }
       }
   }
@@ -237,117 +199,117 @@ fn read_service_enablement(
 
 fn converge_service_enablement(
   token: Secret,
-  project_id: GcpProjectId,
-  service_id: NonEmptyStr,
-  policy: EnsurePolicy,
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
+  service_id: std.types.NonEmptyStr,
+  policy: gunbc.ensure.EnsurePolicy,
 ) -> ServiceEnableOutcome {
   match read_service_enablement(token: token, project_id: project_id, service_id: service_id) {
-    ServiceObservedEnabled { project: _, service_id: s } => ServiceAlreadyEnabled { service_id: s }
-    ServiceEnablementStateForeign { project: _, service_id: s, raw: raw } =>
+    gunbc.gcp_service_enablement.ServiceObservedEnabled { project: _, service_id: s } => ServiceAlreadyEnabled { service_id: s }
+    gunbc.gcp_service_enablement.ServiceEnablementStateForeign { project: _, service_id: s, raw: raw } =>
       ServiceEnableRefused {
         cause: join(
           ["serviceusage answered an unmodeled state for ", s as String, ": ", raw, "; enabling against a state we could not read would act on an unknown"],
           "",
-        ) as NonEmptyStr
+        ) as std.types.NonEmptyStr
       }
-    ServiceEnablementUnobserved { project: _, service_id: s, cause: c } =>
+    gunbc.gcp_service_enablement.ServiceEnablementUnobserved { project: _, service_id: s, cause: c } =>
       ServiceEnableRefused {
         cause: join(
           ["serviceusage GetService is unobserved for ", s as String, "; an unread state is not a disabled one. ", c as String],
           "",
-        ) as NonEmptyStr
+        ) as std.types.NonEmptyStr
       }
-    ServiceObservedDisabled { project: _, service_id: s } =>
+    gunbc.gcp_service_enablement.ServiceObservedDisabled { project: _, service_id: s } =>
       converge_disabled_service(token: token, project_id: project_id, service_id: s, policy: policy)
   }
 }
 
 fn converge_disabled_service(
   token: Secret,
-  project_id: GcpProjectId,
-  service_id: NonEmptyStr,
-  policy: EnsurePolicy,
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
+  service_id: std.types.NonEmptyStr,
+  policy: gunbc.ensure.EnsurePolicy,
 ) -> ServiceEnableOutcome {
   match policy {
-    EnsureObserveOnly =>
+    gunbc.ensure.EnsureObserveOnly =>
       ServiceEnableRefused {
-        cause: join([service_id as String, " is disabled and policy is observe-only"], "") as NonEmptyStr
+        cause: join([service_id as String, " is disabled and policy is observe-only"], "") as std.types.NonEmptyStr
       }
-    EnsureMayApply => perform_service_enable(token: token, project_id: project_id, service_id: service_id)
+    gunbc.ensure.EnsureMayApply => perform_service_enable(token: token, project_id: project_id, service_id: service_id)
   }
 }
 
 fn perform_service_enable(
   token: Secret,
-  project_id: GcpProjectId,
-  service_id: NonEmptyStr,
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
+  service_id: std.types.NonEmptyStr,
 ) -> ServiceEnableOutcome {
-  match gcp.ServiceUsage.EnableService(
+  match extdeps.cloud.gcp.serviceusage.gcp.ServiceUsage.EnableService(
     access_token: token,
     project_id: project_id,
     service_id: service_id as String,
   ) {
-    RestAnswered { answer: enabled } =>
+    extdeps.transports.rest.RestAnswered { answer: enabled } =>
       ServiceEnableAccepted { service_id: service_id, operation_name: enabled.operation_name }
-    RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-        RestExchangeStatusRefused { status, body } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
+      match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+        extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
           ServiceEnableRefused {
-            cause: join(["services.enable refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+            cause: join(["services.enable refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
           }
-        RestExchangeUnreached { cause } =>
+        extdeps.transports.rest.RestExchangeUnreached { cause } =>
           ServiceEnableRefused {
-            cause: join(["services.enable never reached serviceusage: ", cause as String], "") as NonEmptyStr
+            cause: join(["services.enable never reached serviceusage: ", cause as String], "") as std.types.NonEmptyStr
           }
-        RestExchangeUndecodable { status, cause } =>
+        extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
           ServiceEnableRefused {
-            cause: join(["services.enable answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+            cause: join(["services.enable answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
           }
-        RestExchangeCommitAmbiguous { detail } =>
+        extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
           ServiceEnableRefused {
-            cause: join(["services.enable left the request ambiguous; re-read GetService before retrying: ", detail], "") as NonEmptyStr
+            cause: join(["services.enable left the request ambiguous; re-read GetService before retrying: ", detail], "") as std.types.NonEmptyStr
           }
       }
   }
 }
 
 type ServiceAccountConvergeOutcome
-  = ServiceAccountAlreadyPresent { email: ServiceAccountEmail }
-  | ServiceAccountCreatedAndVerified { email: ServiceAccountEmail }
-  | ServiceAccountCreateUnverified { cause: NonEmptyStr }
-  | ServiceAccountConvergeRefused { cause: NonEmptyStr }
+  = ServiceAccountAlreadyPresent { email: extdeps.cloud.gcp.gcp.ServiceAccountEmail }
+  | ServiceAccountCreatedAndVerified { email: extdeps.cloud.gcp.gcp.ServiceAccountEmail }
+  | ServiceAccountCreateUnverified { cause: std.types.NonEmptyStr }
+  | ServiceAccountConvergeRefused { cause: std.types.NonEmptyStr }
 
 type ServiceAccountObservation
-  = ServiceAccountObserved { email: ServiceAccountEmail }
+  = ServiceAccountObserved { email: extdeps.cloud.gcp.gcp.ServiceAccountEmail }
   | ServiceAccountAbsent
-  | ServiceAccountUnreadable { reason: NonEmptyStr }
+  | ServiceAccountUnreadable { reason: std.types.NonEmptyStr }
 
 fn read_service_account(
   token: Secret,
-  project_id: GcpProjectId,
-  sa_email: ServiceAccountEmail,
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
+  sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
 ) -> ServiceAccountObservation {
-  match gcp.IamAdmin.GetServiceAccount(
+  match extdeps.cloud.gcp.iam_admin.gcp.IamAdmin.GetServiceAccount(
     access_token: token,
     project_id: project_id,
     sa_email: sa_email,
   ) {
-    RestAnswered { answer: read } => ServiceAccountObserved { email: read.email }
-    RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-        RestExchangeStatusRefused { status, body } =>
+    extdeps.transports.rest.RestAnswered { answer: read } => ServiceAccountObserved { email: read.email }
+    extdeps.transports.rest.RestRefused { refusal } =>
+      match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+        extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
           service_account_refusal_is_absence(status: status, body: body)
-        RestExchangeUnreached { cause } =>
+        extdeps.transports.rest.RestExchangeUnreached { cause } =>
           ServiceAccountUnreadable {
-            reason: join(["serviceAccounts.get never reached IAM: ", cause as String], "") as NonEmptyStr
+            reason: join(["serviceAccounts.get never reached IAM: ", cause as String], "") as std.types.NonEmptyStr
           }
-        RestExchangeUndecodable { status, cause } =>
+        extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
           ServiceAccountUnreadable {
-            reason: join(["serviceAccounts.get answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+            reason: join(["serviceAccounts.get answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
           }
-        RestExchangeCommitAmbiguous { detail } =>
+        extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
           ServiceAccountUnreadable {
-            reason: join(["serviceAccounts.get reported commit ambiguity, which a read may not: ", detail], "") as NonEmptyStr
+            reason: join(["serviceAccounts.get reported commit ambiguity, which a read may not: ", detail], "") as std.types.NonEmptyStr
           }
       }
   }
@@ -358,29 +320,29 @@ fn service_account_refusal_is_absence(status: Int, body: String) -> ServiceAccou
     ServiceAccountAbsent
   } else {
     ServiceAccountUnreadable {
-      reason: join(["serviceAccounts.get refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+      reason: join(["serviceAccounts.get refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
     }
   }
 }
 
 fn converge_service_account(
   token: Secret,
-  project_id: GcpProjectId,
-  account_id: NonEmptyStr,
-  display_name: NonEmptyStr,
-  sa_email: ServiceAccountEmail,
-  policy: EnsurePolicy,
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
+  account_id: std.types.NonEmptyStr,
+  display_name: std.types.NonEmptyStr,
+  sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+  policy: gunbc.ensure.EnsurePolicy,
 ) -> ServiceAccountConvergeOutcome {
   match read_service_account(token: token, project_id: project_id, sa_email: sa_email) {
     ServiceAccountObserved { email: e } => ServiceAccountAlreadyPresent { email: e }
     ServiceAccountUnreadable { reason: r } => ServiceAccountConvergeRefused { cause: r }
     ServiceAccountAbsent =>
       match policy {
-        EnsureObserveOnly =>
+        gunbc.ensure.EnsureObserveOnly =>
           ServiceAccountConvergeRefused {
-            cause: join([sa_email as String, " is absent and policy is observe-only"], "") as NonEmptyStr
+            cause: join([sa_email as String, " is absent and policy is observe-only"], "") as std.types.NonEmptyStr
           }
-        EnsureMayApply =>
+        gunbc.ensure.EnsureMayApply =>
           perform_service_account_create(
             token: token,
             project_id: project_id,
@@ -394,34 +356,34 @@ fn converge_service_account(
 
 fn perform_service_account_create(
   token: Secret,
-  project_id: GcpProjectId,
-  account_id: NonEmptyStr,
-  display_name: NonEmptyStr,
-  sa_email: ServiceAccountEmail,
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
+  account_id: std.types.NonEmptyStr,
+  display_name: std.types.NonEmptyStr,
+  sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
 ) -> ServiceAccountConvergeOutcome {
-  match gcp.IamAdmin.CreateServiceAccount(
+  match extdeps.cloud.gcp.iam_admin.gcp.IamAdmin.CreateServiceAccount(
     access_token: token,
     project_id: project_id,
     account_id: account_id,
     display_name: display_name,
   ) {
-    RestAnswered { answer: _ } =>
-      verify_created_service_account(token: token, project_id: project_id, sa_email: sa_email, detail: "serviceAccounts.create answered success" as NonEmptyStr)
-    RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-        RestExchangeCommitAmbiguous { detail } =>
-          verify_created_service_account(token: token, project_id: project_id, sa_email: sa_email, detail: join(["serviceAccounts.create left the write ambiguous (", detail, ")"], "") as NonEmptyStr)
-        RestExchangeStatusRefused { status, body } =>
+    extdeps.transports.rest.RestAnswered { answer: _ } =>
+      verify_created_service_account(token: token, project_id: project_id, sa_email: sa_email, detail: "serviceAccounts.create answered success" as std.types.NonEmptyStr)
+    extdeps.transports.rest.RestRefused { refusal } =>
+      match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+        extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
+          verify_created_service_account(token: token, project_id: project_id, sa_email: sa_email, detail: join(["serviceAccounts.create left the write ambiguous (", detail, ")"], "") as std.types.NonEmptyStr)
+        extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
           ServiceAccountConvergeRefused {
-            cause: join(["serviceAccounts.create refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+            cause: join(["serviceAccounts.create refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
           }
-        RestExchangeUnreached { cause } =>
+        extdeps.transports.rest.RestExchangeUnreached { cause } =>
           ServiceAccountConvergeRefused {
-            cause: join(["serviceAccounts.create never reached IAM: ", cause as String], "") as NonEmptyStr
+            cause: join(["serviceAccounts.create never reached IAM: ", cause as String], "") as std.types.NonEmptyStr
           }
-        RestExchangeUndecodable { status, cause } =>
+        extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
           ServiceAccountConvergeRefused {
-            cause: join(["serviceAccounts.create answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+            cause: join(["serviceAccounts.create answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
           }
       }
   }
@@ -429,47 +391,47 @@ fn perform_service_account_create(
 
 fn verify_created_service_account(
   token: Secret,
-  project_id: GcpProjectId,
-  sa_email: ServiceAccountEmail,
-  detail: NonEmptyStr,
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
+  sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+  detail: std.types.NonEmptyStr,
 ) -> ServiceAccountConvergeOutcome {
   match read_service_account(token: token, project_id: project_id, sa_email: sa_email) {
     ServiceAccountObserved { email: e } => ServiceAccountCreatedAndVerified { email: e }
     ServiceAccountAbsent =>
       ServiceAccountCreateUnverified {
-        cause: join([sa_email as String, " is still absent after ", detail as String], "") as NonEmptyStr
+        cause: join([sa_email as String, " is still absent after ", detail as String], "") as std.types.NonEmptyStr
       }
     ServiceAccountUnreadable { reason: r } =>
       ServiceAccountCreateUnverified {
-        cause: join([detail as String, ", and the verifying read could not settle it: ", r as String], "") as NonEmptyStr
+        cause: join([detail as String, ", and the verifying read could not settle it: ", r as String], "") as std.types.NonEmptyStr
       }
   }
 }
 
-data sheets_bootstrap_project_consumer_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.sheets_bootstrap_converge", decl_name: "ProjectConvergeOutcome"),
+data sheets_bootstrap_project_consumer_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.sheets_bootstrap_converge", decl_name: "ProjectConvergeOutcome"),
     reason: "the project converge result coproduct. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.sheets_bootstrap_converge", decl_name: "read_project"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.sheets_bootstrap_converge", decl_name: "read_project"),
     reason: "the independent project readback. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.sheets_bootstrap_converge", decl_name: "converge_project"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.sheets_bootstrap_converge", decl_name: "converge_project"),
     reason: "the project converge entry: observe, decide, actuate, read back. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.sheets_bootstrap_converge", decl_name: "converge_absent_project"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.sheets_bootstrap_converge", decl_name: "converge_absent_project"),
     reason: "the apply arm for an absent project. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.sheets_bootstrap_converge", decl_name: "perform_project_create"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.sheets_bootstrap_converge", decl_name: "perform_project_create"),
     reason: "the project create with its readback. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   )
 ]

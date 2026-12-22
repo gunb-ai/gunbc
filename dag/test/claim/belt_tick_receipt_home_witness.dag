@@ -1,73 +1,46 @@
 module test.claim.belt_tick_receipt_home_witness
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_principal }
 
 
-import std.types { Bool, String, FilePath, NonEmptyStr }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.host.host_layout { instance_receipts_dir }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  srv1_live_dashboard_instance,
-  srv1_lab_dashboard_instance,
-  dashboard_instance_dispatch_attempt_state_root,
-  dashboard_path_is_under,
-}
-import gunbc.roadmap.roadmap_belt_receipt_store_root { belt_tick_receipt_slots }
-import gunbc.live_deploy.release_locus {
-  ReleaseRevisionBinding,
-  RevisionBoundAtEmission,
-}
-import gunbc.live_deploy.spec {
-  DeploymentArtifactStep,
-  UpsertArtifactKind,
-  gunbc_service_user,
-  BeltEventPathUnit,
-  deployment_belt_exit_path_unit_path,
-  srv1_live_deployment_names,
-}
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import std.types { List, NonEmptyStr, CommitSha }
-import v2.std.orchestration { PipelineStep, Do, Run }
-import std.optional { Present, Absent }
 
-fn belt_tick_receipt_path_for_instance(instance: HostDashboardInstance) -> String {
-  join([instance_receipts_dir(instance_root: instance.instance_root as String), "/", belt_tick_receipt_slots.stem as String, belt_tick_receipt_slots.suffix as String], "")
+fn belt_tick_receipt_path_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  join([gunbc.host.host_layout.instance_receipts_dir(instance_root: instance.instance_root as String), "/", gunbc.roadmap.roadmap_belt_receipt_store_root.belt_tick_receipt_slots.stem as String, gunbc.roadmap.roadmap_belt_receipt_store_root.belt_tick_receipt_slots.suffix as String], "")
 }
 
 test fn the_receipt_is_not_homed_in_the_shared_attempt_state_root() -> Bool {
-  let shared = dashboard_instance_dispatch_attempt_state_root(instance: srv1_live_dashboard_instance())
-  let receipt = belt_tick_receipt_path_for_instance(instance: srv1_live_dashboard_instance())
-  let homed_in_shared = join([shared as String, "/belt-last-tick.json"], "") as FilePath
-  !dashboard_path_is_under(path: receipt as FilePath, root: shared)
-    && dashboard_path_is_under(path: homed_in_shared, root: shared)
+  let shared = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
+  let receipt = belt_tick_receipt_path_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
+  let homed_in_shared = join([shared as String, "/belt-last-tick.json"], "") as std.types.FilePath
+  !gunbc.roadmap.roadmap_dashboard_instance.dashboard_path_is_under(path: receipt as std.types.FilePath, root: shared)
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_path_is_under(path: homed_in_shared, root: shared)
 }
 
 test fn two_instances_on_one_host_get_distinct_receipts() -> Bool {
-  let live = belt_tick_receipt_path_for_instance(instance: srv1_live_dashboard_instance())
-  let lab = belt_tick_receipt_path_for_instance(instance: srv1_lab_dashboard_instance())
+  let live = belt_tick_receipt_path_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
+  let lab = belt_tick_receipt_path_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())
   live != lab
 }
 
 test fn the_receipt_sits_in_the_instance_receipts_directory() -> Bool {
-  let live = belt_tick_receipt_path_for_instance(instance: srv1_live_dashboard_instance())
-  let dir = instance_receipts_dir(instance_root: "/opt/gunbc")
+  let live = belt_tick_receipt_path_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
+  let dir = gunbc.host.host_layout.instance_receipts_dir(instance_root: "/opt/gunbc")
   live == join([dir, "/belt-last-tick.json"], "")
 }
 
 test fn the_receipt_paths_are_the_expected_bytes() -> Bool {
-  let live = belt_tick_receipt_path_for_instance(instance: srv1_live_dashboard_instance())
+  let live = belt_tick_receipt_path_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
   live == "/opt/gunbc/receipts/belt-last-tick.json"
 }
 
 test fn the_receipts_directory_derives_from_its_instance_root() -> Bool {
-  instance_receipts_dir(instance_root: "/opt/gunbc") == "/opt/gunbc/receipts"
-    && instance_receipts_dir(instance_root: "/srv/elsewhere") == "/srv/elsewhere/receipts"
-    && instance_receipts_dir(instance_root: "/var/tmp/x") == "/var/tmp/x/receipts"
+  gunbc.host.host_layout.instance_receipts_dir(instance_root: "/opt/gunbc") == "/opt/gunbc/receipts"
+    && gunbc.host.host_layout.instance_receipts_dir(instance_root: "/srv/elsewhere") == "/srv/elsewhere/receipts"
+    && gunbc.host.host_layout.instance_receipts_dir(instance_root: "/var/tmp/x") == "/var/tmp/x/receipts"
 }
 
 
-fn step_commands(steps: List<PipelineStep>) -> List<String> {
+fn step_commands(steps: std.types.List<v2.std.orchestration.PipelineStep>) -> std.types.List<String> {
   fold(steps, init: [], f: (acc, s) => match s {
-    Do { run: r } =>
+    v2.std.orchestration.Do { run: r } =>
       if string_contains(s: r.command, pattern: "__GUNBC_HOST_SCRIPT_STEP__") {
         acc
       } else {
@@ -77,6 +50,6 @@ fn step_commands(steps: List<PipelineStep>) -> List<String> {
   })
 }
 
-fn has_command(cmds: List<String>, want: String) -> Bool {
+fn has_command(cmds: std.types.List<String>, want: String) -> Bool {
   fold(cmds, init: false, f: (acc, c) => acc || c == want)
 }

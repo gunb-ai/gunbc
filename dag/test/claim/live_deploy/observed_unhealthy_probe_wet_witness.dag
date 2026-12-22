@@ -1,28 +1,7 @@
 module test.claim.live_deploy.observed_unhealthy_probe_wet_witness
 
-import std.types { Bool, String, Int, NonEmptyStr, HttpStatus, http_status_of }
-import std.optional { Present, Absent }
-import std.algebra { list_head, list_tail }
-import extdeps.posix.process
-import extdeps.posix.signal
-import extdeps.posix.process { signal_target_pid }
-import extdeps.http.client
-import extdeps.tools.sleep
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.emit_host_transport { node_http_serve_port_seed, node_http_await_reaped }
-import extdeps.http.client {
-  http_client_get_with_status_argv,
-  http_client_localhost_connect_timeout_flag,
-}
-import std.measure { second }
-import gunbc.roadmap.roadmap_site_surface_types {
-  HealthzBodyRead, HealthzAnsweredUnhealthy, HealthzProbeRefused,
-}
-import gunbc.live_deploy.readiness { healthz_effective_read_from_status_get }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data unhealthy_listener_source: String = "const http=require('http');const server=http.createServer((req,res)=>\{res.writeHead(Number(process.env.UNHEALTHY_STATUS)||503,\{'content-type':'application/json'\});res.end(process.env.UNHEALTHY_BODY||'\{\"status\":\"starting\"\}');\});server.listen(Number(process.env.PORT),process.env.HOST||'127.0.0.1',()=>\{console.log('unhealthy witness listening');\});"
 
@@ -34,37 +13,37 @@ type UnhealthyProbeAttempt {
   body: String
 }
 
-fn unhealthy_probe_poll(url: NonEmptyStr, attempts_left: Int, attempts_used: Int) -> UnhealthyProbeAttempt {
+fn unhealthy_probe_poll(url: std.types.NonEmptyStr, attempts_left: Int, attempts_used: Int) -> UnhealthyProbeAttempt {
   if attempts_left <= 0 {
     UnhealthyProbeAttempt { answered: false, attempts_used: attempts_used, body: "" }
   } else {
-    let probe = http.Client.GetWithinWithStatus(
+    let probe = extdeps.http.client.http.Client.GetWithinWithStatus(
       url: url,
-      connect_seconds: http_client_localhost_connect_timeout_flag(),
+      connect_seconds: extdeps.http.client.http_client_localhost_connect_timeout_flag(),
       max_seconds: "3"
     )
     if probe.success {
       UnhealthyProbeAttempt { answered: true, attempts_used: attempts_used + 1, body: probe.body }
     } else {
-      let _pause = sleep.Delay.Seconds(seconds: "0.25" as NonEmptyStr)
+      let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.25" as std.types.NonEmptyStr)
       unhealthy_probe_poll(url: url, attempts_left: attempts_left - 1, attempts_used: attempts_used + 1)
     }
   }
 }
 
-fn incident_status() -> HttpStatus? { http_status_of(n: 503) }
+fn incident_status() -> std.types.HttpStatus? { std.types.http_status_of(n: 503) }
 
 test fn the_real_probe_answers_a_503_as_answered_unhealthy() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let witnessed = match node_http_serve_port_seed(workdir: dir.path) {
-    Absent => false
-    Present { value: port } => {
-      let listener_js = Filesystem.Write(
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let witnessed = match gunbc.instruments.emit_host_transport.node_http_serve_port_seed(workdir: dir.path) {
+    std.optional.Absent => false
+    std.optional.Present { value: port } => {
+      let listener_js = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: concat(dir.path, "/unhealthy.js"),
         content: unhealthy_listener_source
       )
-      let spawn = posix.Process.StartDetached(
-        program: "env" as NonEmptyStr,
+      let spawn = extdeps.posix.process.posix.Process.StartDetached(
+        program: "env" as std.types.NonEmptyStr,
         arguments: [
           "-C",
           dir.path,
@@ -75,74 +54,74 @@ test fn the_real_probe_answers_a_503_as_answered_unhealthy() -> Bool {
           "node",
           concat(dir.path, "/unhealthy.js"),
         ],
-        stdout_file: concat(dir.path, "/unhealthy.stdout.log") as NonEmptyStr,
-        stderr_file: concat(dir.path, "/unhealthy.stderr.log") as NonEmptyStr
+        stdout_file: concat(dir.path, "/unhealthy.stdout.log") as std.types.NonEmptyStr,
+        stderr_file: concat(dir.path, "/unhealthy.stderr.log") as std.types.NonEmptyStr
       )
       match spawn.spawn {
-        Spawned { pid: pid } => {
+        extdeps.posix.process.Spawned { pid: pid } => {
           let attempt = unhealthy_probe_poll(
-            url: concat("http://127.0.0.1:", to_string(port), "/healthz") as NonEmptyStr,
+            url: concat("http://127.0.0.1:", to_string(port), "/healthz") as std.types.NonEmptyStr,
             attempts_left: 12,
             attempts_used: 0
           )
-          let read = healthz_effective_read_from_status_get(
+          let read = gunbc.live_deploy.readiness.healthz_effective_read_from_status_get(
             success: attempt.answered,
             stdout: attempt.body,
             error: if attempt.answered { "" } else { "the listener never answered within the poll budget" }
           )
-          let kill_sent = match signal_target_pid(pid: pid) {
-            Present { value: target } => posix.Signal.TerminateProcess(target: target).success
-            Absent => false
+          let kill_sent = match extdeps.posix.process.signal_target_pid(pid: pid) {
+            std.optional.Present { value: target } => extdeps.posix.signal.posix.Signal.TerminateProcess(target: target).success
+            std.optional.Absent => false
           }
-          let reaped = node_http_await_reaped(pid: pid, attempts_left: 20)
-          let cleanup = shell.Remove.RecursiveForce(path: dir.path)
+          let reaped = gunbc.instruments.emit_host_transport.node_http_await_reaped(pid: pid, attempts_left: 20)
+          let cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
           listener_js.success
             && cleanup.success
             && kill_sent
             && (match reaped {
-              Absent => false
-              Present { value: outcome } =>
+              std.optional.Absent => false
+              std.optional.Present { value: outcome } =>
                 match outcome {
-                  Signaled { signal: signal } => signal == 15
-                  StillRunning => false
-                  Exited { code: _ } => false
-                  ReapRefused { cause: _ } => false
+                  extdeps.posix.process.Signaled { signal: signal } => signal == 15
+                  extdeps.posix.process.StillRunning => false
+                  extdeps.posix.process.Exited { code: _ } => false
+                  extdeps.posix.process.ReapRefused { cause: _ } => false
                 }
             })
             && attempt.answered
             && string_contains(s: attempt.body, pattern: incident_healthz_body)
             && (match read {
-              HealthzAnsweredUnhealthy { status, detail } =>
+              gunbc.roadmap.roadmap_site_surface_types.HealthzAnsweredUnhealthy { status, detail } =>
                 match incident_status() {
-                  Present { value: expected } =>
+                  std.optional.Present { value: expected } =>
                     status == expected
                       && string_contains(s: detail, pattern: "server error")
                       && string_contains(s: detail, pattern: "starting")
-                  Absent => false
+                  std.optional.Absent => false
                 }
-              HealthzBodyRead { body: _ } => false
-              HealthzProbeRefused { probe_error: _ } => false
+              gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: _ } => false
+              gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: _ } => false
             })
         }
-        SpawnRefused { program: _, cause: _ } => false
+        extdeps.posix.process.SpawnRefused { program: _, cause: _ } => false
       }
     }
   }
-  let _ensure_dir_gone = shell.Remove.RecursiveForce(path: dir.path)
+  let _ensure_dir_gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }
 
 test fn the_ssh_route_argv_answers_a_503_as_answered_unhealthy_too() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let witnessed = match node_http_serve_port_seed(workdir: dir.path) {
-    Absent => false
-    Present { value: port } => {
-      let listener_js = Filesystem.Write(
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let witnessed = match gunbc.instruments.emit_host_transport.node_http_serve_port_seed(workdir: dir.path) {
+    std.optional.Absent => false
+    std.optional.Present { value: port } => {
+      let listener_js = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: concat(dir.path, "/unhealthy.js"),
         content: unhealthy_listener_source
       )
-      let spawn_listener = posix.Process.StartDetached(
-        program: "env" as NonEmptyStr,
+      let spawn_listener = extdeps.posix.process.posix.Process.StartDetached(
+        program: "env" as std.types.NonEmptyStr,
         arguments: [
           "-C",
           dir.path,
@@ -153,80 +132,80 @@ test fn the_ssh_route_argv_answers_a_503_as_answered_unhealthy_too() -> Bool {
           "node",
           concat(dir.path, "/unhealthy.js"),
         ],
-        stdout_file: concat(dir.path, "/unhealthy.stdout.log") as NonEmptyStr,
-        stderr_file: concat(dir.path, "/unhealthy.stderr.log") as NonEmptyStr
+        stdout_file: concat(dir.path, "/unhealthy.stdout.log") as std.types.NonEmptyStr,
+        stderr_file: concat(dir.path, "/unhealthy.stderr.log") as std.types.NonEmptyStr
       )
       match spawn_listener.spawn {
-        Spawned { pid: listener_pid } => {
-          let url = concat("http://127.0.0.1:", to_string(port), "/healthz") as NonEmptyStr
+        extdeps.posix.process.Spawned { pid: listener_pid } => {
+          let url = concat("http://127.0.0.1:", to_string(port), "/healthz") as std.types.NonEmptyStr
           let warm = unhealthy_probe_poll(url: url, attempts_left: 12, attempts_used: 0)
-          let ssh_argv = http_client_get_with_status_argv(
+          let ssh_argv = extdeps.http.client.http_client_get_with_status_argv(
             url: url,
-            max_time: second(count: 30)
+            max_time: std.measure.second(count: 30)
           )
           let probe_out = concat(dir.path, "/curl-ssh-route.stdout")
           let probe_err = concat(dir.path, "/curl-ssh-route.stderr")
-          let ran = match list_head(xs: ssh_argv) {
-            Present { value: program } =>
-              match list_tail(xs: ssh_argv) {
-                Present { value: words } =>
-                  Present {
-                    value: posix.Process.StartDetached(
-                      program: program as NonEmptyStr,
+          let ran = match std.algebra.list_head(xs: ssh_argv) {
+            std.optional.Present { value: program } =>
+              match std.algebra.list_tail(xs: ssh_argv) {
+                std.optional.Present { value: words } =>
+                  std.optional.Present {
+                    value: extdeps.posix.process.posix.Process.StartDetached(
+                      program: program as std.types.NonEmptyStr,
                       arguments: words,
-                      stdout_file: probe_out as NonEmptyStr,
-                      stderr_file: probe_err as NonEmptyStr
+                      stdout_file: probe_out as std.types.NonEmptyStr,
+                      stderr_file: probe_err as std.types.NonEmptyStr
                     )
                   }
-                Absent => Absent
+                std.optional.Absent => std.optional.Absent
               }
-            Absent => Absent
+            std.optional.Absent => std.optional.Absent
           }
           let curl_pid = match ran {
-            Present { value: outcome } =>
+            std.optional.Present { value: outcome } =>
               match outcome.spawn {
-                Spawned { pid: pid } => Present { value: pid }
-                SpawnRefused { program: _, cause: _ } => Absent
+                extdeps.posix.process.Spawned { pid: pid } => std.optional.Present { value: pid }
+                extdeps.posix.process.SpawnRefused { program: _, cause: _ } => std.optional.Absent
               }
-            Absent => Absent
+            std.optional.Absent => std.optional.Absent
           }
           let reaped = match curl_pid {
-            Present { value: pid } => node_http_await_reaped(pid: pid, attempts_left: 20)
-            Absent => Absent
+            std.optional.Present { value: pid } => gunbc.instruments.emit_host_transport.node_http_await_reaped(pid: pid, attempts_left: 20)
+            std.optional.Absent => std.optional.Absent
           }
-          let wrote = Filesystem.Read(path: probe_out as String)
-          let killed_sent = match signal_target_pid(pid: listener_pid) {
-            Present { value: target } => posix.Signal.TerminateProcess(target: target).success
-            Absent => false
+          let wrote = extdeps.filesystem.filesystem_io.Filesystem.Read(path: probe_out as String)
+          let killed_sent = match extdeps.posix.process.signal_target_pid(pid: listener_pid) {
+            std.optional.Present { value: target } => extdeps.posix.signal.posix.Signal.TerminateProcess(target: target).success
+            std.optional.Absent => false
           }
-          let listener_reaped = node_http_await_reaped(pid: listener_pid, attempts_left: 20)
-          let cleanup = shell.Remove.RecursiveForce(path: dir.path)
+          let listener_reaped = gunbc.instruments.emit_host_transport.node_http_await_reaped(pid: listener_pid, attempts_left: 20)
+          let cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
           let curl_gone = match reaped {
-            Present { value: outcome } =>
+            std.optional.Present { value: outcome } =>
               match outcome {
-                Exited { code: _ } => true
-                Signaled { signal: _ } => true
-                StillRunning => false
-                ReapRefused { cause: _ } => false
+                extdeps.posix.process.Exited { code: _ } => true
+                extdeps.posix.process.Signaled { signal: _ } => true
+                extdeps.posix.process.StillRunning => false
+                extdeps.posix.process.ReapRefused { cause: _ } => false
               }
-            Absent => false
+            std.optional.Absent => false
           }
           let curl_answered = match reaped {
-            Present { value: Exited { code: code } } => code == 0
-            Present { value: _ } => false
-            Absent => false
+            std.optional.Present { value: extdeps.posix.process.Exited { code: code } } => code == 0
+            std.optional.Present { value: _ } => false
+            std.optional.Absent => false
           }
           let listener_gone = match listener_reaped {
-            Present { value: outcome } =>
+            std.optional.Present { value: outcome } =>
               match outcome {
-                Signaled { signal: signal } => signal == 15
-                StillRunning => false
-                Exited { code: _ } => false
-                ReapRefused { cause: _ } => false
+                extdeps.posix.process.Signaled { signal: signal } => signal == 15
+                extdeps.posix.process.StillRunning => false
+                extdeps.posix.process.Exited { code: _ } => false
+                extdeps.posix.process.ReapRefused { cause: _ } => false
               }
-            Absent => false
+            std.optional.Absent => false
           }
-          let read = healthz_effective_read_from_status_get(
+          let read = gunbc.live_deploy.readiness.healthz_effective_read_from_status_get(
             success: curl_answered,
             stdout: if wrote.success { wrote.content } else { "" },
             error: if curl_answered { "" } else { "the ssh-route curl obtained no response" }
@@ -240,51 +219,51 @@ test fn the_ssh_route_argv_answers_a_503_as_answered_unhealthy_too() -> Bool {
             && wrote.success
             && string_contains(s: wrote.content, pattern: incident_healthz_body)
             && (match read {
-              HealthzAnsweredUnhealthy { status, detail } =>
+              gunbc.roadmap.roadmap_site_surface_types.HealthzAnsweredUnhealthy { status, detail } =>
                 match incident_status() {
-                  Present { value: expected } =>
+                  std.optional.Present { value: expected } =>
                     status == expected
                       && string_contains(s: detail, pattern: "server error")
                       && string_contains(s: detail, pattern: "starting")
-                  Absent => false
+                  std.optional.Absent => false
                 }
-              HealthzBodyRead { body: _ } => false
-              HealthzProbeRefused { probe_error: _ } => false
+              gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: _ } => false
+              gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: _ } => false
             })
         }
-        SpawnRefused { program: _, cause: _ } => false
+        extdeps.posix.process.SpawnRefused { program: _, cause: _ } => false
       }
     }
   }
-  let _ensure_dir_gone = shell.Remove.RecursiveForce(path: dir.path)
+  let _ensure_dir_gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }
 
 test fn the_real_probe_still_refuses_when_nothing_listens() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let witnessed = match node_http_serve_port_seed(workdir: dir.path) {
-    Absent => false
-    Present { value: port } => {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let witnessed = match gunbc.instruments.emit_host_transport.node_http_serve_port_seed(workdir: dir.path) {
+    std.optional.Absent => false
+    std.optional.Present { value: port } => {
       let attempt = unhealthy_probe_poll(
-        url: concat("http://127.0.0.1:", to_string(port), "/healthz") as NonEmptyStr,
+        url: concat("http://127.0.0.1:", to_string(port), "/healthz") as std.types.NonEmptyStr,
         attempts_left: 3,
         attempts_used: 0
       )
-      let read = healthz_effective_read_from_status_get(
+      let read = gunbc.live_deploy.readiness.healthz_effective_read_from_status_get(
         success: attempt.answered,
         stdout: attempt.body,
         error: if attempt.answered { "" } else { "curl obtained no response" }
       )
-      let cleanup = shell.Remove.RecursiveForce(path: dir.path)
+      let cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
       cleanup.success
         && !attempt.answered
         && (match read {
-          HealthzProbeRefused { probe_error } => string_contains(s: probe_error, pattern: "obtained no response")
-          HealthzAnsweredUnhealthy { status: _, detail: _ } => false
-          HealthzBodyRead { body: _ } => false
+          gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error } => string_contains(s: probe_error, pattern: "obtained no response")
+          gunbc.roadmap.roadmap_site_surface_types.HealthzAnsweredUnhealthy { status: _, detail: _ } => false
+          gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: _ } => false
         })
     }
   }
-  let _ensure_dir_gone = shell.Remove.RecursiveForce(path: dir.path)
+  let _ensure_dir_gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }

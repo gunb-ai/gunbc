@@ -1,25 +1,19 @@
 module extdeps.linux.etc_passwd
 
-import std.types { NonEmptyStr, String, Int, List }
-import std.optional { Present, Absent }
-import std.algebra { trim, skip }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
-    locator: "man7.org/linux/man-pages/man5/passwd.5.html" as NonEmptyStr
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "man7.org/linux/man-pages/man5/passwd.5.html" as std.types.NonEmptyStr
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.etc_passwd",
       decl_name: "EtcPasswdEntry",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -27,7 +21,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type EtcPasswdEntry {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   passwd: String
   uid: Int
   gid: Int
@@ -40,21 +34,21 @@ fn etc_passwd_entry(line: String) -> EtcPasswdEntry? {
   let fields = split(s: line, delimiter: ":")
   if count(fields) != 7 { none } else {
     match first(fields) {
-      Absent => none
-      Present { value: name } =>
+      std.optional.Absent => none
+      std.optional.Present { value: name } =>
         if name == "" { none } else {
           match first(fields |> skip(n: 2)) {
-            Absent => none
-            Present { value: u } => match parse_int(s: trim(s: u)) {
-              Absent => none
-              Present { value: uid } => match first(fields |> skip(n: 3)) {
-                Absent => none
-                Present { value: g } => match parse_int(s: trim(s: g)) {
-                  Absent => none
-                  Present { value: gid } =>
+            std.optional.Absent => none
+            std.optional.Present { value: u } => match parse_int(s: std.algebra.trim(s: u)) {
+              std.optional.Absent => none
+              std.optional.Present { value: uid } => match first(fields |> skip(n: 3)) {
+                std.optional.Absent => none
+                std.optional.Present { value: g } => match parse_int(s: std.algebra.trim(s: g)) {
+                  std.optional.Absent => none
+                  std.optional.Present { value: gid } =>
                     if uid < 0 || gid < 0 { none } else {
-                      Present { value: EtcPasswdEntry {
-                        name: name as NonEmptyStr,
+                      std.optional.Present { value: EtcPasswdEntry {
+                        name: name as std.types.NonEmptyStr,
                         passwd: etc_passwd_field(fields: fields, n: 1),
                         uid: uid,
                         gid: gid,
@@ -72,23 +66,23 @@ fn etc_passwd_entry(line: String) -> EtcPasswdEntry? {
   }
 }
 
-fn etc_passwd_field(fields: List<String>, n: Int) -> String {
-  match first(fields |> skip(n: n)) { Absent => "", Present { value: f } => f }
+fn etc_passwd_field(fields: std.types.List<String>, n: Int) -> String {
+  match first(fields |> skip(n: n)) { std.optional.Absent => "", std.optional.Present { value: f } => f }
 }
 
-fn etc_passwd_entries(text: String) -> List<EtcPasswdEntry> {
-  flat_map(split(s: text, delimiter: "\n"), l => if starts_with(s: trim(s: l), prefix: "#") { [] as List<EtcPasswdEntry> } else {
-    match etc_passwd_entry(line: l) { Absent => [] as List<EtcPasswdEntry>, Present { value: e } => [e] }
+fn etc_passwd_entries(text: String) -> std.types.List<EtcPasswdEntry> {
+  flat_map(split(s: text, delimiter: "\n"), l => if starts_with(s: std.algebra.trim(s: l), prefix: "#") { [] as std.types.List<EtcPasswdEntry> } else {
+    match etc_passwd_entry(line: l) { std.optional.Absent => [] as std.types.List<EtcPasswdEntry>, std.optional.Present { value: e } => [e] }
   })
 }
 
-fn etc_passwd_entry_named(entries: List<EtcPasswdEntry>, name: NonEmptyStr) -> EtcPasswdEntry? {
+fn etc_passwd_entry_named(entries: std.types.List<EtcPasswdEntry>, name: std.types.NonEmptyStr) -> EtcPasswdEntry? {
   first(entries |> filter(e => e.name as String == name as String))
 }
 
-fn etc_passwd_home_of(entries: List<EtcPasswdEntry>, name: NonEmptyStr) -> String? {
+fn etc_passwd_home_of(entries: std.types.List<EtcPasswdEntry>, name: std.types.NonEmptyStr) -> String? {
   match etc_passwd_entry_named(entries: entries, name: name) {
-    Absent => none
-    Present { value: e } => Present { value: e.dir }
+    std.optional.Absent => none
+    std.optional.Present { value: e } => std.optional.Present { value: e.dir }
   }
 }

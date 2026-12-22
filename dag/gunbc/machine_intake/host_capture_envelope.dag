@@ -1,28 +1,7 @@
 module gunbc.machine_intake.host_capture_envelope
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat, nat_to_decimal_string }
-import std.measure {
-  ByteSize,
-  Gibibyte,
-  Mebibyte,
-  byte_size,
-  byte_size_count,
-  gibibyte,
-  gibibyte_to_byte_size,
-  measure_fit_count_floor,
-  mebibyte,
-  mebibyte_count,
-  mebibyte_to_byte_size,
-}
-import std.optional { Present, Absent }
-import extdeps.uuid { Uuid, uuid_of }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.posix.shell_command_language { posix_single_quote }
-import gunbc.machine_intake.terminal_transcript { terminal_transcript_lines }
-import std.integer { int_to_decimal_string }
 
-data host_capture_envelope_tag: NonEmptyStr = "GUNBC-HOST-CAPTURE"
+data host_capture_envelope_tag: std.types.NonEmptyStr = "GUNBC-HOST-CAPTURE"
 
 data host_capture_envelope_rule: String = "====="
 
@@ -58,27 +37,27 @@ fn host_capture_marker_word(marker: HostCaptureEnvelopeMarker) -> String {
 }
 
 type HostCaptureStage {
-  name: NonEmptyStr
-  command: NonEmptyStr
+  name: std.types.NonEmptyStr
+  command: std.types.NonEmptyStr
 }
 
-fn host_capture_edac_counters_command() -> NonEmptyStr {
+fn host_capture_edac_counters_command() -> std.types.NonEmptyStr {
   concat(
     "find ", host_capture_edac_root,
     " -type f -name '*count' | sort | while read -r f; do echo \"$f",
     host_capture_counter_separator,
     "$(cat \"$f\")\"; done",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 data host_capture_workload_chunk_dir: String = "/dev/shm/gunbc"
 
 type HostCaptureWorkloadShape {
-  chunk_stems: List<NonEmptyStr>
-  chunk_size: Gibibyte
+  chunk_stems: std.types.List<std.types.NonEmptyStr>
+  chunk_size: std.measure.Gibibyte
 }
 
-data host_capture_workload_dd_block: Mebibyte = mebibyte(1)
+data host_capture_workload_dd_block: std.measure.Mebibyte = std.measure.mebibyte(1)
 
 fn host_capture_workload_chunk_paths(workload: HostCaptureWorkloadShape) -> String {
   fold(workload.chunk_stems, init: "", f: (acc, stem) => match acc == "" {
@@ -91,17 +70,17 @@ fn host_capture_workload_chunk_count(workload: HostCaptureWorkloadShape) -> Int 
   count(workload.chunk_stems)
 }
 
-fn host_capture_workload_dd_count(workload: HostCaptureWorkloadShape) -> Nat {
-  measure_fit_count_floor(
-    capacity: gibibyte_to_byte_size(g: workload.chunk_size),
-    each: mebibyte_to_byte_size(m: host_capture_workload_dd_block),
+fn host_capture_workload_dd_count(workload: HostCaptureWorkloadShape) -> std.nat.Nat {
+  std.measure.measure_fit_count_floor(
+    capacity: std.measure.gibibyte_to_byte_size(g: workload.chunk_size),
+    each: std.measure.mebibyte_to_byte_size(m: host_capture_workload_dd_block),
   )
 }
 
-fn host_capture_workload_total_bytes(workload: HostCaptureWorkloadShape) -> ByteSize {
+fn host_capture_workload_total_bytes(workload: HostCaptureWorkloadShape) -> std.measure.ByteSize {
   let per_chunk = host_capture_workload_dd_count(workload: workload)
-    * byte_size_count(b: mebibyte_to_byte_size(m: host_capture_workload_dd_block))
-  byte_size(count: fold(workload.chunk_stems, init: 0, f: (acc, _) => acc + per_chunk))
+    * std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: host_capture_workload_dd_block))
+  std.measure.byte_size(count: fold(workload.chunk_stems, init: 0, f: (acc, _) => acc + per_chunk))
 }
 
 data host_capture_workload_bytes_token: String = "workload-bytes="
@@ -114,13 +93,13 @@ data host_capture_workload_preflight_fits: String = "workload-preflight=fits"
 
 data host_capture_workload_preflight_refused: String = "workload-preflight=refused"
 
-fn host_capture_workload_command(workload: HostCaptureWorkloadShape) -> NonEmptyStr {
+fn host_capture_workload_command(workload: HostCaptureWorkloadShape) -> std.types.NonEmptyStr {
   let dir = host_capture_workload_chunk_dir
   let paths = host_capture_workload_chunk_paths(workload: workload)
-  let want = int_to_decimal_string(value: host_capture_workload_chunk_count(workload: workload))
-  let bs = concat(nat_to_decimal_string(value: mebibyte_count(m: host_capture_workload_dd_block)), "M")
-  let dd_count = nat_to_decimal_string(value: host_capture_workload_dd_count(workload: workload))
-  let need = nat_to_decimal_string(value: byte_size_count(b: host_capture_workload_total_bytes(workload: workload)))
+  let want = std.integer.int_to_decimal_string(value: host_capture_workload_chunk_count(workload: workload))
+  let bs = concat(std.nat.nat_to_decimal_string(value: std.measure.mebibyte_count(m: host_capture_workload_dd_block)), "M")
+  let dd_count = std.nat.nat_to_decimal_string(value: host_capture_workload_dd_count(workload: workload))
+  let need = std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: host_capture_workload_total_bytes(workload: workload)))
   concat(
     "need=", need, "; echo ", host_capture_workload_bytes_token, "$need; ",
     "mkdir -p ", dir, " || exit 1; ",
@@ -141,10 +120,10 @@ fn host_capture_workload_command(workload: HostCaptureWorkloadShape) -> NonEmpty
     "ok=0; [ \"$rc\" = 0 ] && [ \"$sa\" = 0 ] && [ \"$sb\" = 0 ] && [ \"$na\" = ", want, " ] && [ \"$nb\" = ", want, " ] && [ \"$a\" = \"$b\" ] && ok=1; ",
     "[ \"$ok\" = 1 ] && echo ", host_capture_workload_stable_token, "; ",
     "rm -rf ", dir, "; [ \"$ok\" = 1 ]",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn host_capture_census_stages(workload: HostCaptureWorkloadShape) -> List<HostCaptureStage> {
+fn host_capture_census_stages(workload: HostCaptureWorkloadShape) -> std.types.List<HostCaptureStage> {
   [
   HostCaptureStage { name: "subject-system", command: "dmidecode --type 1" },
   HostCaptureStage { name: "subject-baseboard", command: "dmidecode --type 2" },
@@ -170,7 +149,7 @@ fn host_capture_census_stages(workload: HostCaptureWorkloadShape) -> List<HostCa
   ]
 }
 
-fn host_capture_marker_line(machine: NonEmptyStr, marker: HostCaptureEnvelopeMarker) -> String {
+fn host_capture_marker_line(machine: std.types.NonEmptyStr, marker: HostCaptureEnvelopeMarker) -> String {
   concat(
     host_capture_envelope_rule, host_capture_envelope_tag as String, " ", machine as String,
     " ", host_capture_run_token, "$GUNBC_BOOT_ID ", host_capture_marker_word(marker: marker),
@@ -178,33 +157,33 @@ fn host_capture_marker_line(machine: NonEmptyStr, marker: HostCaptureEnvelopeMar
   )
 }
 
-data host_capture_program_shell_emit_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: gunbc.machine_intake.host_capture_envelope host_capture_program / host_capture_stage_program / host_capture_edac_counters_command / host_capture_workload_command -- concat-built POSIX sh for the live-session census (exec to the console, per-stage section/argv/exit framing, sync, halt, and the workload stage's capacity preflight: df/MemAvailable reads, the fits/refused guard that must run on the host before any dd, and the chunk writes and hash passes), quoting through extdeps.posix.shell_command_language posix_single_quote. DISSOLVES WHEN [C6 posix-sh-target] (v2.workflow.bash_emit serializes the bash grammar only; there are no POSIX sh / dash dialect rows, and this program runs under /bin/sh on the census image) lands and a stage roster renders as v2.extdeps.languages.bash_build nodes through that dialect -- every construct used here, including exec > console 2>&1, is otherwise already expressible, at which point these renderers become one emitted program derived from the same roster rows.")
+data host_capture_program_shell_emit_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: gunbc.machine_intake.host_capture_envelope host_capture_program / host_capture_stage_program / host_capture_edac_counters_command / host_capture_workload_command -- concat-built POSIX sh for the live-session census (exec to the console, per-stage section/argv/exit framing, sync, halt, and the workload stage's capacity preflight: df/MemAvailable reads, the fits/refused guard that must run on the host before any dd, and the chunk writes and hash passes), quoting through extdeps.posix.shell_command_language posix_single_quote. DISSOLVES WHEN [C6 posix-sh-target] (v2.workflow.bash_emit serializes the bash grammar only; there are no POSIX sh / dash dialect rows, and this program runs under /bin/sh on the census image) lands and a stage roster renders as v2.extdeps.languages.bash_build nodes through that dialect -- every construct used here, including exec > console 2>&1, is otherwise already expressible, at which point these renderers become one emitted program derived from the same roster rows.")
 
 fn host_capture_stage_program(stage: HostCaptureStage) -> String {
   let name = stage.name as String
   concat(
-    "echo ", posix_single_quote(spelling: concat(host_capture_section_open, name, host_capture_line_close)), "\n",
-    "echo ", posix_single_quote(spelling: concat(host_capture_argv_open, name, ": ", stage.command as String)), "\n",
-    "sh -c ", posix_single_quote(spelling: stage.command as String), " 2>&1\n",
+    "echo ", extdeps.posix.shell_command_language.posix_single_quote(spelling: concat(host_capture_section_open, name, host_capture_line_close)), "\n",
+    "echo ", extdeps.posix.shell_command_language.posix_single_quote(spelling: concat(host_capture_argv_open, name, ": ", stage.command as String)), "\n",
+    "sh -c ", extdeps.posix.shell_command_language.posix_single_quote(spelling: stage.command as String), " 2>&1\n",
     "echo \"", host_capture_exit_open, name, ": $?\"\n",
   )
 }
 
 fn host_capture_program(
-  machine: NonEmptyStr,
-  console_device: NonEmptyStr,
-  stages: List<HostCaptureStage>,
-  halt_command: NonEmptyStr,
-) -> NonEmptyStr {
+  machine: std.types.NonEmptyStr,
+  console_device: std.types.NonEmptyStr,
+  stages: std.types.List<HostCaptureStage>,
+  halt_command: std.types.NonEmptyStr,
+) -> std.types.NonEmptyStr {
   host_capture_program_envelopes(machine: machine, console_device: console_device, envelopes: [stages], halt_command: halt_command)
 }
 
 fn host_capture_program_envelopes(
-  machine: NonEmptyStr,
-  console_device: NonEmptyStr,
-  envelopes: List<List<HostCaptureStage>>,
-  halt_command: NonEmptyStr,
-) -> NonEmptyStr {
+  machine: std.types.NonEmptyStr,
+  console_device: std.types.NonEmptyStr,
+  envelopes: std.types.List<std.types.List<HostCaptureStage>>,
+  halt_command: std.types.NonEmptyStr,
+) -> std.types.NonEmptyStr {
   concat(
     "#!/bin/sh\n",
     "exec >", console_device as String, " 2>&1\n",
@@ -216,12 +195,12 @@ fn host_capture_program_envelopes(
     )), ""),
     "sync\n",
     halt_command as String, "\n",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 type HostCaptureRunIdentity
-  = HistoricalAttemptOrdinal { ordinal: NonEmptyStr }
-  | KernelBootId { boot_id: Uuid }
+  = HistoricalAttemptOrdinal { ordinal: std.types.NonEmptyStr }
+  | KernelBootId { boot_id: extdeps.uuid.Uuid }
 
 fn host_capture_run_identity_value(run: HostCaptureRunIdentity) -> String {
   match run {
@@ -240,12 +219,12 @@ fn host_capture_run_identity_field(run: HostCaptureRunIdentity) -> String {
 fn host_capture_run_identity_of(field: String) -> HostCaptureRunIdentity? {
   if starts_with(s: field, prefix: host_capture_historical_attempt_token) {
     let rest = substring(s: field, start: host_capture_historical_attempt_token.length(), end: field.length())
-    if rest.length() == 0 { none } else { Present { value: HistoricalAttemptOrdinal { ordinal: rest as NonEmptyStr } } }
+    if rest.length() == 0 { none } else { std.optional.Present { value: HistoricalAttemptOrdinal { ordinal: rest as std.types.NonEmptyStr } } }
   } else if starts_with(s: field, prefix: host_capture_run_token) {
     let rest = substring(s: field, start: host_capture_run_token.length(), end: field.length())
-    match uuid_of(text: rest) {
-      Absent => none
-      Present { value: u } => Present { value: KernelBootId { boot_id: u } }
+    match extdeps.uuid.uuid_of(text: rest) {
+      std.optional.Absent => none
+      std.optional.Present { value: u } => std.optional.Present { value: KernelBootId { boot_id: u } }
     }
   } else {
     none
@@ -253,14 +232,14 @@ fn host_capture_run_identity_of(field: String) -> HostCaptureRunIdentity? {
 }
 
 type HostCaptureMarker {
-  machine: NonEmptyStr
+  machine: std.types.NonEmptyStr
   run: HostCaptureRunIdentity
   kind: HostCaptureEnvelopeMarker
 }
 
 type HostCaptureMarkerRead
   = NotAMarker
-  | MalformedMarker { machine: NonEmptyStr, kind: HostCaptureEnvelopeMarker }
+  | MalformedMarker { machine: std.types.NonEmptyStr, kind: HostCaptureEnvelopeMarker }
   | ReadMarker { marker: HostCaptureMarker }
 
 fn host_capture_marker_of(line: String) -> HostCaptureMarkerRead {
@@ -268,36 +247,36 @@ fn host_capture_marker_of(line: String) -> HostCaptureMarkerRead {
     NotAMarker
   } else {
     match get(xs: split(s: line, delimiter: concat(host_capture_envelope_tag as String, " ")), index: 1) {
-      Absent => NotAMarker
-      Present { value: after_tag } => {
+      std.optional.Absent => NotAMarker
+      std.optional.Present { value: after_tag } => {
         let fields = split(s: after_tag, delimiter: " ")
         match get(xs: fields, index: 0) {
-          Absent => NotAMarker
-          Present { value: machine } =>
+          std.optional.Absent => NotAMarker
+          std.optional.Present { value: machine } =>
             match get(xs: fields, index: 1) {
-              Absent => NotAMarker
-              Present { value: run_field } =>
+              std.optional.Absent => NotAMarker
+              std.optional.Present { value: run_field } =>
                 match get(xs: fields, index: 2) {
-                  Absent => NotAMarker
-                  Present { value: word } =>
+                  std.optional.Absent => NotAMarker
+                  std.optional.Present { value: word } =>
                     match host_capture_run_identity_of(field: run_field) {
-                      Absent =>
+                      std.optional.Absent =>
                         if machine.length() == 0 {
                           NotAMarker
                         } else if word == host_capture_marker_word(marker: HostCaptureBegin) {
-                          MalformedMarker { machine: machine as NonEmptyStr, kind: HostCaptureBegin }
+                          MalformedMarker { machine: machine as std.types.NonEmptyStr, kind: HostCaptureBegin }
                         } else if word == host_capture_marker_word(marker: HostCaptureEnd) {
-                          MalformedMarker { machine: machine as NonEmptyStr, kind: HostCaptureEnd }
+                          MalformedMarker { machine: machine as std.types.NonEmptyStr, kind: HostCaptureEnd }
                         } else {
                           NotAMarker
                         }
-                      Present { value: run } =>
+                      std.optional.Present { value: run } =>
                         if machine.length() == 0 {
                           NotAMarker
                         } else if word == host_capture_marker_word(marker: HostCaptureBegin) {
-                          ReadMarker { marker: HostCaptureMarker { machine: machine as NonEmptyStr, run: run, kind: HostCaptureBegin } }
+                          ReadMarker { marker: HostCaptureMarker { machine: machine as std.types.NonEmptyStr, run: run, kind: HostCaptureBegin } }
                         } else if word == host_capture_marker_word(marker: HostCaptureEnd) {
-                          ReadMarker { marker: HostCaptureMarker { machine: machine as NonEmptyStr, run: run, kind: HostCaptureEnd } }
+                          ReadMarker { marker: HostCaptureMarker { machine: machine as std.types.NonEmptyStr, run: run, kind: HostCaptureEnd } }
                         } else {
                           NotAMarker
                         }
@@ -311,14 +290,14 @@ fn host_capture_marker_of(line: String) -> HostCaptureMarkerRead {
 }
 
 type HostCaptureBoundSection {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   body: String
 }
 
 type BoundHostCaptureEnvelope {
-  machine: NonEmptyStr
+  machine: std.types.NonEmptyStr
   run: HostCaptureRunIdentity
-  sections: List<HostCaptureBoundSection>
+  sections: std.types.List<HostCaptureBoundSection>
 }
 
 type HostCaptureBinding
@@ -342,7 +321,7 @@ fn host_capture_run_identity_same(a: HostCaptureRunIdentity, b: HostCaptureRunId
   }
 }
 
-fn host_capture_marker_matches(a: HostCaptureMarker, machine: NonEmptyStr, run: HostCaptureRunIdentity) -> Bool {
+fn host_capture_marker_matches(a: HostCaptureMarker, machine: std.types.NonEmptyStr, run: HostCaptureRunIdentity) -> Bool {
   (a.machine as String) == (machine as String)
     && host_capture_run_identity_same(a: a.run, b: run)
 }
@@ -351,12 +330,12 @@ type HostCaptureScan {
   begun: Bool
   closed: Bool
   restarted: Bool
-  machine: NonEmptyStr
+  machine: std.types.NonEmptyStr
   run: HostCaptureRunIdentity?
-  body: List<String>
+  body: std.types.List<String>
 }
 
-fn host_capture_scan_line(acc: HostCaptureScan, line: String, machine: NonEmptyStr) -> HostCaptureScan {
+fn host_capture_scan_line(acc: HostCaptureScan, line: String, machine: std.types.NonEmptyStr) -> HostCaptureScan {
   if acc.closed || acc.restarted {
     acc
   } else {
@@ -374,12 +353,12 @@ fn host_capture_scan_line(acc: HostCaptureScan, line: String, machine: NonEmptyS
             if (m.machine as String) != (machine as String) {
               acc
             } else if acc.begun == false {
-              HostCaptureScan { begun: true, closed: false, restarted: false, machine: m.machine, run: Present { value: m.run }, body: [] }
+              HostCaptureScan { begun: true, closed: false, restarted: false, machine: m.machine, run: std.optional.Present { value: m.run }, body: [] }
             } else {
               HostCaptureScan { begun: true, closed: false, restarted: true, machine: acc.machine, run: acc.run, body: acc.body }
             }
           HostCaptureEnd =>
-            if acc.begun && (match acc.run { Present { value: r } => host_capture_marker_matches(a: m, machine: acc.machine, run: r), Absent => false }) {
+            if acc.begun && (match acc.run { std.optional.Present { value: r } => host_capture_marker_matches(a: m, machine: acc.machine, run: r), std.optional.Absent => false }) {
               HostCaptureScan { begun: true, closed: true, restarted: false, machine: acc.machine, run: acc.run, body: acc.body }
             } else {
               acc
@@ -389,48 +368,48 @@ fn host_capture_scan_line(acc: HostCaptureScan, line: String, machine: NonEmptyS
   }
 }
 
-fn host_capture_section_name_of(line: String) -> NonEmptyStr? {
+fn host_capture_section_name_of(line: String) -> std.types.NonEmptyStr? {
   if starts_with(s: line, prefix: host_capture_section_open) == false {
     none
   } else {
     let rest = substring(s: line, start: host_capture_section_open.length(), end: line.length())
     match get(xs: split(s: rest, delimiter: host_capture_line_close), index: 0) {
-      Absent => none
-      Present { value: name } => if name.length() == 0 { none } else { Present { value: name as NonEmptyStr } }
+      std.optional.Absent => none
+      std.optional.Present { value: name } => if name.length() == 0 { none } else { std.optional.Present { value: name as std.types.NonEmptyStr } }
     }
   }
 }
 
 type HostCaptureSectionScan {
-  sections: List<HostCaptureBoundSection>
-  open_name: NonEmptyStr?
-  open_body: List<String>
+  sections: std.types.List<HostCaptureBoundSection>
+  open_name: std.types.NonEmptyStr?
+  open_body: std.types.List<String>
   duplicate: Bool
 }
 
-fn host_capture_section_seen(sections: List<HostCaptureBoundSection>, name: NonEmptyStr) -> Bool {
+fn host_capture_section_seen(sections: std.types.List<HostCaptureBoundSection>, name: std.types.NonEmptyStr) -> Bool {
   fold(sections, init: false, f: (acc, s) => acc || (s.name as String) == (name as String))
 }
 
-fn host_capture_close_open_section(acc: HostCaptureSectionScan) -> List<HostCaptureBoundSection> {
+fn host_capture_close_open_section(acc: HostCaptureSectionScan) -> std.types.List<HostCaptureBoundSection> {
   match acc.open_name {
-    Absent => acc.sections
-    Present { value: n } => append(acc.sections, items: [HostCaptureBoundSection { name: n, body: join(acc.open_body, "\n") }])
+    std.optional.Absent => acc.sections
+    std.optional.Present { value: n } => append(acc.sections, items: [HostCaptureBoundSection { name: n, body: join(acc.open_body, "\n") }])
   }
 }
 
 fn host_capture_section_scan_line(acc: HostCaptureSectionScan, line: String) -> HostCaptureSectionScan {
   match host_capture_section_name_of(line: line) {
-    Absent =>
+    std.optional.Absent =>
       match acc.open_name {
-        Absent => acc
-        Present { value: _ } => HostCaptureSectionScan { sections: acc.sections, open_name: acc.open_name, open_body: append(acc.open_body, items: [line]), duplicate: acc.duplicate }
+        std.optional.Absent => acc
+        std.optional.Present { value: _ } => HostCaptureSectionScan { sections: acc.sections, open_name: acc.open_name, open_body: append(acc.open_body, items: [line]), duplicate: acc.duplicate }
       }
-    Present { value: n } => {
+    std.optional.Present { value: n } => {
       let closed = host_capture_close_open_section(acc: acc)
       HostCaptureSectionScan {
         sections: closed,
-        open_name: Present { value: n },
+        open_name: std.optional.Present { value: n },
         open_body: [],
         duplicate: acc.duplicate || host_capture_section_seen(sections: closed, name: n),
       }
@@ -438,8 +417,8 @@ fn host_capture_section_scan_line(acc: HostCaptureSectionScan, line: String) -> 
   }
 }
 
-fn host_capture_terminated_lines(capture: String) -> List<String> {
-  let parts = terminal_transcript_lines(text: capture)
+fn host_capture_terminated_lines(capture: String) -> std.types.List<String> {
+  let parts = gunbc.machine_intake.terminal_transcript.terminal_transcript_lines(text: capture)
   if ends_with(s: capture, suffix: "\n") { parts } else { parts.take(n: count(parts) - 1) }
 }
 
@@ -447,22 +426,22 @@ type HostCaptureText
   = HostCaptureLiveStream { text: String }
   | HostCaptureCompletedTranscript { text: String }
 
-fn host_capture_lines(capture: HostCaptureText) -> List<String> {
+fn host_capture_lines(capture: HostCaptureText) -> std.types.List<String> {
   match capture {
     HostCaptureLiveStream { text: t } => host_capture_terminated_lines(capture: t)
-    HostCaptureCompletedTranscript { text: t } => terminal_transcript_lines(text: t)
+    HostCaptureCompletedTranscript { text: t } => gunbc.machine_intake.terminal_transcript.terminal_transcript_lines(text: t)
   }
 }
 
-fn host_capture_bind(capture: String, machine: NonEmptyStr) -> HostCaptureBinding {
+fn host_capture_bind(capture: String, machine: std.types.NonEmptyStr) -> HostCaptureBinding {
   host_capture_bind_text(capture: HostCaptureLiveStream { text: capture }, machine: machine)
 }
 
-fn host_capture_bind_transcript(capture: String, machine: NonEmptyStr) -> HostCaptureBinding {
+fn host_capture_bind_transcript(capture: String, machine: std.types.NonEmptyStr) -> HostCaptureBinding {
   host_capture_bind_text(capture: HostCaptureCompletedTranscript { text: capture }, machine: machine)
 }
 
-fn host_capture_bind_following(capture: String, machine: NonEmptyStr, after: HostCaptureRunIdentity) -> HostCaptureBinding {
+fn host_capture_bind_following(capture: String, machine: std.types.NonEmptyStr, after: HostCaptureRunIdentity) -> HostCaptureBinding {
   let scan = fold(
     host_capture_lines(capture: HostCaptureLiveStream { text: capture }),
     init: HostCaptureFollowingScan { past_end: false, rest: [] },
@@ -489,18 +468,18 @@ fn host_capture_bind_following(capture: String, machine: NonEmptyStr, after: Hos
 
 type HostCaptureFollowingScan {
   past_end: Bool
-  rest: List<String>
+  rest: std.types.List<String>
 }
 
-fn host_capture_bind_text(capture: HostCaptureText, machine: NonEmptyStr) -> HostCaptureBinding {
+fn host_capture_bind_text(capture: HostCaptureText, machine: std.types.NonEmptyStr) -> HostCaptureBinding {
   let scan = fold(
     host_capture_lines(capture: capture),
     init: HostCaptureScan { begun: false, closed: false, restarted: false, machine: machine, run: none, body: [] },
     f: (acc, line) => host_capture_scan_line(acc: acc, line: line, machine: machine),
   )
   match scan.run {
-    Absent => HostCaptureNotBegun
-    Present { value: scan_run } =>
+    std.optional.Absent => HostCaptureNotBegun
+    std.optional.Present { value: scan_run } =>
   if scan.begun == false {
     HostCaptureNotBegun
   } else if scan.restarted {
@@ -534,14 +513,14 @@ fn host_capture_bind_text(capture: HostCaptureText, machine: NonEmptyStr) -> Hos
 
 type HostCaptureSectionReading
   = SectionAbsent
-  | SectionPending { output: List<String> }
-  | SectionComplete { exit_code: String, output: List<String> }
+  | SectionPending { output: std.types.List<String> }
+  | SectionComplete { exit_code: String, output: std.types.List<String> }
   | SectionMalformed { reason: String }
 
 fn host_capture_section_reading(envelope: BoundHostCaptureEnvelope, name: String) -> HostCaptureSectionReading {
   match host_capture_bound_section(envelope: envelope, name: name) {
-    Absent => SectionAbsent
-    Present { value: s } => {
+    std.optional.Absent => SectionAbsent
+    std.optional.Present { value: s } => {
       let exit_prefix = concat(host_capture_exit_open, name, ": ")
       let argv_prefix = concat(host_capture_argv_open, name, ": ")
       let lines = split(s: s.body, delimiter: "\n")
@@ -554,8 +533,8 @@ fn host_capture_section_reading(envelope: BoundHostCaptureEnvelope, name: String
         SectionMalformed { reason: concat("section ", name, " carries two ARGV boundaries; which output the exit belongs to is not a fact") }
       } else {
         match scan.exit_code {
-          Absent => SectionPending { output: scan.output }
-          Present { value: code } => SectionComplete { exit_code: code, output: scan.output }
+          std.optional.Absent => SectionPending { output: scan.output }
+          std.optional.Present { value: code } => SectionComplete { exit_code: code, output: scan.output }
         }
       }
     }
@@ -564,15 +543,15 @@ fn host_capture_section_reading(envelope: BoundHostCaptureEnvelope, name: String
 
 type HostCaptureSectionLineScan {
   after_argv: Bool
-  output: List<String>
+  output: std.types.List<String>
   exit_code: String?
   duplicate_argv: Bool
 }
 
 fn host_capture_section_line_scan(acc: HostCaptureSectionLineScan, line: String, argv_prefix: String, exit_prefix: String) -> HostCaptureSectionLineScan {
   match acc.exit_code {
-    Present { value: _ } => acc
-    Absent =>
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent =>
       if acc.duplicate_argv {
         acc
       } else if starts_with(s: line, prefix: argv_prefix) {
@@ -584,7 +563,7 @@ fn host_capture_section_line_scan(acc: HostCaptureSectionLineScan, line: String,
       } else if acc.after_argv == false {
         acc
       } else if starts_with(s: line, prefix: exit_prefix) {
-        HostCaptureSectionLineScan { after_argv: true, output: acc.output, exit_code: Present { value: substring(s: line, start: exit_prefix.length(), end: line.length()) }, duplicate_argv: false }
+        HostCaptureSectionLineScan { after_argv: true, output: acc.output, exit_code: std.optional.Present { value: substring(s: line, start: exit_prefix.length(), end: line.length()) }, duplicate_argv: false }
       } else if starts_with(s: line, prefix: host_capture_section_open) {
         acc
       } else {
@@ -593,15 +572,15 @@ fn host_capture_section_line_scan(acc: HostCaptureSectionLineScan, line: String,
   }
 }
 
-fn host_capture_output_value_after(output: List<String>, token: String) -> String? {
+fn host_capture_output_value_after(output: std.types.List<String>, token: String) -> String? {
   fold(output, init: none, f: (acc, line) =>
     match acc {
-      Present { value: _ } => acc
-      Absent => if starts_with(s: line, prefix: token) { Present { value: substring(s: line, start: token.length(), end: line.length()) } } else { none }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if starts_with(s: line, prefix: token) { std.optional.Present { value: substring(s: line, start: token.length(), end: line.length()) } } else { none }
     })
 }
 
-fn host_capture_output_has_line(output: List<String>, line: String) -> Bool {
+fn host_capture_output_has_line(output: std.types.List<String>, line: String) -> Bool {
   any(output, l => l == line)
 }
 
@@ -610,8 +589,8 @@ fn host_capture_bound_section(envelope: BoundHostCaptureEnvelope, name: String) 
     envelope.sections,
     init: none,
     f: (acc, s) => match acc {
-      Present { value: _ } => acc
-      Absent => if (s.name as String) == name { Present { value: s } } else { none }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if (s.name as String) == name { std.optional.Present { value: s } } else { none }
     },
   )
 }
@@ -622,15 +601,15 @@ fn host_capture_exit_zero_line(name: String) -> String {
 
 fn host_capture_bound_section_exit_zero(envelope: BoundHostCaptureEnvelope, name: String) -> Bool {
   match host_capture_bound_section(envelope: envelope, name: name) {
-    Absent => false
-    Present { value: s } => string_contains(s: s.body, pattern: host_capture_exit_zero_line(name: name))
+    std.optional.Absent => false
+    std.optional.Present { value: s } => string_contains(s: s.body, pattern: host_capture_exit_zero_line(name: name))
   }
 }
 
 fn host_capture_bound_nproc_exact(envelope: BoundHostCaptureEnvelope, threads: String) -> Bool {
   match host_capture_bound_section(envelope: envelope, name: "nproc") {
-    Absent => false
-    Present { value: s } =>
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
       string_contains(s: s.body, pattern: concat("\n", threads, "\n", host_capture_exit_zero_line(name: "nproc")))
   }
 }
@@ -641,8 +620,8 @@ fn host_capture_mc0_counter(section: String, counter: String, value: String) -> 
 
 fn host_capture_bound_edac_clean(envelope: BoundHostCaptureEnvelope, name: String) -> Bool {
   match host_capture_bound_section(envelope: envelope, name: name) {
-    Absent => false
-    Present { value: s } =>
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
       string_contains(s: s.body, pattern: host_capture_exit_zero_line(name: name))
         && host_capture_mc0_counter(section: s.body, counter: "ce_count", value: "0")
         && host_capture_mc0_counter(section: s.body, counter: "ue_count", value: "0")
@@ -651,8 +630,8 @@ fn host_capture_bound_edac_clean(envelope: BoundHostCaptureEnvelope, name: Strin
 
 fn host_capture_bound_workload_stable(envelope: BoundHostCaptureEnvelope) -> Bool {
   match host_capture_bound_section(envelope: envelope, name: "workload") {
-    Absent => false
-    Present { value: s } =>
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
       string_contains(s: s.body, pattern: host_capture_exit_zero_line(name: "workload"))
         && string_contains(s: s.body, pattern: concat("\n", host_capture_workload_write_rc_token, "0\n"))
         && string_contains(s: s.body, pattern: concat("\n", host_capture_workload_stable_token, "\n"))

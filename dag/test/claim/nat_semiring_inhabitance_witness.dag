@@ -1,36 +1,29 @@
 module test.claim.nat_semiring_inhabitance_witness
 
-import std.types { Bool, String, List }
-import std.algebra {
-  AlgebraProfile, OrderedRingProfile, OrderedSemiringProfile,
-  algebra_templates_for_profile, kernel_algebra_profile
-}
-import std.nat { Nat, Zero, Succ, nat_semiring, nat_additive_commutative_monoid }
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn profile_method_names(profile: AlgebraProfile) -> List<String> {
-  algebra_templates_for_profile(profile: profile) |> map(t => t.name)
+fn profile_method_names(profile: std.algebra.AlgebraProfile) -> std.types.List<String> {
+  std.algebra.algebra_templates_for_profile(profile: profile) |> map(t => t.name)
 }
 
-fn carrier_method_names(carrier: String) -> List<String> {
-  match kernel_algebra_profile |> get(carrier) {
+fn carrier_method_names(carrier: String) -> std.types.List<String> {
+  match std.algebra.kernel_algebra_profile |> get(carrier) {
     Present { value: p } => profile_method_names(profile: p)
     Absent => []
   }
 }
 
-fn names_include(names: List<String>, wanted: String) -> Bool {
+fn names_include(names: std.types.List<String>, wanted: String) -> Bool {
   names |> any(n => n == wanted)
 }
 
 test fn w_nat_has_a_carrier_row_and_it_is_the_ordered_semiring() -> Bool {
-  match kernel_algebra_profile |> get("Nat") {
+  match std.algebra.kernel_algebra_profile |> get("Nat") {
     Present { value: p } =>
       match p {
-        OrderedSemiringProfile => true
+        std.algebra.OrderedSemiringProfile => true
         _ => false
       }
     Absent => false
@@ -55,11 +48,11 @@ test fn w_an_additive_inverse_derives_for_int() -> Bool {
 }
 
 test fn w_the_nat_semiring_witness_computes_as_a_semiring() -> Bool {
-  let two = Succ { prev: Succ { prev: Zero } }
-  let three = Succ { prev: two }
-  nat_semiring.add(two, three) == 5
-    && nat_semiring.mul(two, three) == 6
-    && nat_semiring.add(nat_semiring.zero, three) == three
-    && nat_semiring.mul(nat_semiring.one, three) == three
-    && nat_additive_commutative_monoid.op(two, nat_additive_commutative_monoid.identity) == two
+  let two = std.nat.Succ { prev: std.nat.Succ { prev: std.nat.Zero } }
+  let three = std.nat.Succ { prev: two }
+  std.nat.nat_semiring.add(two, three) == 5
+    && std.nat.nat_semiring.mul(two, three) == 6
+    && std.nat.nat_semiring.add(std.nat.nat_semiring.zero, three) == three
+    && std.nat.nat_semiring.mul(std.nat.nat_semiring.one, three) == three
+    && std.nat.nat_additive_commutative_monoid.op(two, std.nat.nat_additive_commutative_monoid.identity) == two
 }

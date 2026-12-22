@@ -1,43 +1,16 @@
 module gunbc.ci_workflow_scan_producer
 
-import std.types { NonEmptyStr, String, Int, Bool, List, Secret }
-import std.nat { Nat, nat_range_inclusive }
-import extdeps.github.code_search {
-  CodeSearchPageSize,
-  CodeSearchHit,
-  retrievable_result_ceiling,
-  deepest_retrievable_page,
-}
-import gunbc.ci_workflow_source_read {
-  CodeSearchPageRead,
-  CodeSearchPageComplete,
-  CodeSearchPageTruncated,
-  CodeSearchPageRefused,
-  perform_code_search_page,
-}
-import gunbc.github_observation_record {
-  GithubObservation,
-  CodeSearchPageRequest,
-  digest_unobservable,
-  ObservationCompleteness,
-  ObservationComplete,
-  ObservationTruncatedUpstream,
-  ObservationMorePagesRemain,
-  ObservationRefused,
-  github_observation,
-  budget_unobservable,
-}
 
 type ScanStop
   = StoppedExhausted { pages_read: Int }
-  | StoppedTruncated { cause: NonEmptyStr, pages_read: Int }
-  | StoppedRefused { cause: NonEmptyStr, pages_read: Int }
+  | StoppedTruncated { cause: std.types.NonEmptyStr, pages_read: Int }
+  | StoppedRefused { cause: std.types.NonEmptyStr, pages_read: Int }
   | StoppedAtBound { pages_read: Int }
 
 type ScanWalkState {
   pages_read: Int
-  hits: List<CodeSearchHit>
-  records: List<GithubObservation>
+  hits: std.types.List<extdeps.github.code_search.CodeSearchHit>
+  records: std.types.List<gunbc.github_observation_record.GithubObservation>
   total_count_seen: Int
   stop: ScanStop?
 }
@@ -54,18 +27,18 @@ fn initial_walk_state() -> ScanWalkState {
 
 type PartitionEnumerability
   = PartitionFullyEnumerable { total_count: Int }
-  | PartitionSaturated { total_count: Int, ceiling: Int, cause: NonEmptyStr }
+  | PartitionSaturated { total_count: Int, ceiling: Int, cause: std.types.NonEmptyStr }
   | PartitionSizeUnobserved
 
 fn partition_enumerability(total_count_seen: Int, pages_read: Int) -> PartitionEnumerability {
   if pages_read == 0 {
     PartitionSizeUnobserved
   } else {
-    if total_count_seen > retrievable_result_ceiling {
+    if total_count_seen > extdeps.github.code_search.retrievable_result_ceiling {
       PartitionSaturated {
         total_count: total_count_seen,
-        ceiling: retrievable_result_ceiling,
-        cause: "the query reports more results than this endpoint will ever surrender, so its pages are a truncation of an answer whose size is known; the population from this partition is a lower bound and the query must be subdivided before it may be described as enumerated" as NonEmptyStr,
+        ceiling: extdeps.github.code_search.retrievable_result_ceiling,
+        cause: "the query reports more results than this endpoint will ever surrender, so its pages are a truncation of an answer whose size is known; the population from this partition is a lower bound and the query must be subdivided before it may be described as enumerated" as std.types.NonEmptyStr,
       }
     } else {
       PartitionFullyEnumerable { total_count: total_count_seen }
@@ -74,14 +47,14 @@ fn partition_enumerability(total_count_seen: Int, pages_read: Int) -> PartitionE
 }
 
 type ScanReceipt {
-  query: NonEmptyStr
+  query: std.types.NonEmptyStr
   per_page: Int
   page_bound: Int
   pages_read: Int
   hits_read: Int
   enumerability: PartitionEnumerability
   stop: ScanStop
-  records: List<GithubObservation>
+  records: std.types.List<gunbc.github_observation_record.GithubObservation>
 }
 
 fn scan_is_a_declared_population(receipt: ScanReceipt) -> Bool {
@@ -108,18 +81,18 @@ fn walk_stop_or_bound(state: ScanWalkState) -> ScanStop {
 fn advance_scan(
   state: ScanWalkState,
   auth_token: Secret,
-  query: NonEmptyStr,
+  query: std.types.NonEmptyStr,
   per_page: Int,
   page: Int,
-  observed_at: NonEmptyStr,
-  api_version: NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
+  api_version: std.types.NonEmptyStr,
 ) -> ScanWalkState {
   match state.stop {
     Present { value: _ } => state
     Absent =>
       fold_page_into_state(
         state: state,
-        read: perform_code_search_page(
+        read: gunbc.ci_workflow_source_read.perform_code_search_page(
           auth_token: auth_token,
           q: query as String,
           per_page: per_page,
@@ -135,34 +108,34 @@ fn advance_scan(
 }
 
 fn scan_observation(
-  query: NonEmptyStr,
+  query: std.types.NonEmptyStr,
   per_page: Int,
   page: Int,
-  observed_at: NonEmptyStr,
-  api_version: NonEmptyStr,
-  completeness: ObservationCompleteness,
-) -> GithubObservation {
-  github_observation(
-    request: CodeSearchPageRequest { query: query, per_page: per_page, page: page },
+  observed_at: std.types.NonEmptyStr,
+  api_version: std.types.NonEmptyStr,
+  completeness: gunbc.github_observation_record.ObservationCompleteness,
+) -> gunbc.github_observation_record.GithubObservation {
+  gunbc.github_observation_record.github_observation(
+    request: gunbc.github_observation_record.CodeSearchPageRequest { query: query, per_page: per_page, page: page },
     observed_at: observed_at,
     api_version: api_version,
-    body_digest: digest_unobservable(),
+    body_digest: gunbc.github_observation_record.digest_unobservable(),
     completeness: completeness,
-    budget: budget_unobservable(),
+    budget: gunbc.github_observation_record.budget_unobservable(),
   )
 }
 
 fn fold_page_into_state(
   state: ScanWalkState,
-  read: CodeSearchPageRead,
-  query: NonEmptyStr,
+  read: gunbc.ci_workflow_source_read.CodeSearchPageRead,
+  query: std.types.NonEmptyStr,
   per_page: Int,
   page: Int,
-  observed_at: NonEmptyStr,
-  api_version: NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
+  api_version: std.types.NonEmptyStr,
 ) -> ScanWalkState {
   match read {
-    CodeSearchPageRefused { performance: _ } =>
+    gunbc.ci_workflow_source_read.CodeSearchPageRefused { performance: _ } =>
       ScanWalkState {
         pages_read: state.pages_read,
         hits: state.hits,
@@ -170,20 +143,20 @@ fn fold_page_into_state(
           scan_observation(
             query: query, per_page: per_page, page: page,
             observed_at: observed_at, api_version: api_version,
-            completeness: ObservationRefused {
-              cause: "the code search page was refused by the transport; no hits from it may be folded into a population" as NonEmptyStr
+            completeness: gunbc.github_observation_record.ObservationRefused {
+              cause: "the code search page was refused by the transport; no hits from it may be folded into a population" as std.types.NonEmptyStr
             },
           )
         ]),
         total_count_seen: state.total_count_seen,
         stop: Present {
           value: StoppedRefused {
-            cause: "a page of this query was refused, so the walk cannot establish what the query contains" as NonEmptyStr,
+            cause: "a page of this query was refused, so the walk cannot establish what the query contains" as std.types.NonEmptyStr,
             pages_read: state.pages_read,
           }
         },
       }
-    CodeSearchPageTruncated { page: p, hits_read: read_count, cause: c } =>
+    gunbc.ci_workflow_source_read.CodeSearchPageTruncated { page: p, hits_read: read_count, cause: c } =>
       ScanWalkState {
         pages_read: state.pages_read + 1,
         hits: concat(state.hits, p.items),
@@ -191,13 +164,13 @@ fn fold_page_into_state(
           scan_observation(
             query: query, per_page: per_page, page: page,
             observed_at: observed_at, api_version: api_version,
-            completeness: ObservationTruncatedUpstream { cause: c },
+            completeness: gunbc.github_observation_record.ObservationTruncatedUpstream { cause: c },
           )
         ]),
         total_count_seen: p.total_count,
         stop: Present { value: StoppedTruncated { cause: c, pages_read: state.pages_read + 1 } },
       }
-    CodeSearchPageComplete { page: p, hits_read: read_count } =>
+    gunbc.ci_workflow_source_read.CodeSearchPageComplete { page: p, hits_read: read_count } =>
       ScanWalkState {
         pages_read: state.pages_read + 1,
         hits: concat(state.hits, p.items),
@@ -222,25 +195,25 @@ fn exhausted_if_short(read_count: Int, per_page: Int, pages_read: Int) -> ScanSt
   }
 }
 
-fn page_completeness(read_count: Int, per_page: Int, page: Int) -> ObservationCompleteness {
+fn page_completeness(read_count: Int, per_page: Int, page: Int) -> gunbc.github_observation_record.ObservationCompleteness {
   if read_count < per_page {
-    ObservationComplete
+    gunbc.github_observation_record.ObservationComplete
   } else {
-    ObservationMorePagesRemain { next_page: page + 1 }
+    gunbc.github_observation_record.ObservationMorePagesRemain { next_page: page + 1 }
   }
 }
 
 fn scan_partition(
   auth_token: Secret,
-  query: NonEmptyStr,
-  page_size: CodeSearchPageSize,
-  observed_at: NonEmptyStr,
-  api_version: NonEmptyStr,
+  query: std.types.NonEmptyStr,
+  page_size: extdeps.github.code_search.CodeSearchPageSize,
+  observed_at: std.types.NonEmptyStr,
+  api_version: std.types.NonEmptyStr,
 ) -> ScanOutcome {
   let per_page = page_size.size
-  let bound = deepest_retrievable_page(page_size: page_size)
+  let bound = extdeps.github.code_search.deepest_retrievable_page(page_size: page_size)
   let walked = fold(
-    nat_range_inclusive(1, bound),
+    std.nat.nat_range_inclusive(1, bound),
     init: initial_walk_state(),
     f: fn(acc, page) {
       advance_scan(
@@ -275,7 +248,7 @@ fn scan_partition(
 }
 
 type ScanDisposition
-  = ScanDeclaredPopulation { hits: List<CodeSearchHit> }
+  = ScanDeclaredPopulation { hits: std.types.List<extdeps.github.code_search.CodeSearchHit> }
   | ScanNotAPopulation
 
 type ScanOutcome sole_constructor {

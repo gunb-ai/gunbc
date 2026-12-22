@@ -1,26 +1,16 @@
 module extdeps.languages.json.emit
 
-import std.optional { Present, Absent }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.languages.json.grammar { JsonNumberLexeme, json_int_lexeme, json_number_lexeme }
-import extdeps.numeric.base16 { int_to_upper_hex }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalModelScope, ExternalSubjectRef }
-import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
-import std.types { Char, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, collection_join_shape, list_append, list_flat_map, list_reverse }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc8259"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.languages.json.emit", decl_name: "JsonValue", field: WholeDeclaration
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.languages.json.emit", decl_name: "JsonValue", field: std.decl_ref.WholeDeclaration
   } },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
@@ -34,10 +24,10 @@ type JsonKeyValue {
 type JsonValue
   = JsonNull
   | JsonBool { value: Bool }
-  | JsonNumber { lexeme: JsonNumberLexeme }
+  | JsonNumber { lexeme: extdeps.languages.json.grammar.JsonNumberLexeme }
   | JsonString { value: String }
-  | JsonArray { elements: List<JsonValue> }
-  | JsonObject { members: List<JsonKeyValue> }
+  | JsonArray { elements: std.types.List<JsonValue> }
+  | JsonObject { members: std.types.List<JsonKeyValue> }
 
 fn json_kv(key: String, value: JsonValue) -> JsonKeyValue {
   JsonKeyValue { key: key, value: value }
@@ -52,13 +42,13 @@ fn json_bool(b: Bool) -> JsonValue {
 }
 
 fn json_int(n: Int) -> JsonValue {
-  JsonNumber { lexeme: json_int_lexeme(n: n) }
+  JsonNumber { lexeme: extdeps.languages.json.grammar.json_int_lexeme(n: n) }
 }
 
 fn json_number_from_lexeme_string(s: String) -> JsonValue? {
-  match json_number_lexeme(s: s) {
-    Present { value: l } => Present { value: JsonNumber { lexeme: l } }
-    none => Absent
+  match extdeps.languages.json.grammar.json_number_lexeme(s: s) {
+    std.optional.Present { value: l } => std.optional.Present { value: JsonNumber { lexeme: l } }
+    none => std.optional.Absent
   }
 }
 
@@ -66,16 +56,16 @@ fn json_string(s: String) -> JsonValue {
   JsonString { value: s }
 }
 
-fn json_array(elements: List<JsonValue>) -> JsonValue {
+fn json_array(elements: std.types.List<JsonValue>) -> JsonValue {
   JsonArray { elements: elements }
 }
 
-fn json_object(members: List<JsonKeyValue>) -> JsonValue {
+fn json_object(members: std.types.List<JsonKeyValue>) -> JsonValue {
   JsonObject { members: members }
 }
 
 fn json_unicode_escape_hex4(cp: Int) -> String {
-  let h = int_to_upper_hex(n: cp)
+  let h = extdeps.numeric.base16.int_to_upper_hex(n: cp)
   let len = h.length()
   if len == 1 { concat("000", h) }
   else if len == 2 { concat("00", h) }
@@ -84,37 +74,37 @@ fn json_unicode_escape_hex4(cp: Int) -> String {
 }
 
 fn escape_json_string(s: String) -> String {
-  unicode_scalar_fold(xs: list_flat_map(xs: unicode_scalar_unfold(s: s), f: json_escape_scalar))
+  std.coercion.unicode_scalar_fold(xs: std.algebra.list_flat_map(xs: std.coercion.unicode_scalar_unfold(s: s), f: json_escape_scalar))
 }
 
-fn json_escape_scalar(c: Char) -> List<Char> {
-  if c == 34 { unicode_scalar_unfold(s: "\\\"") }
-  else if c == 92 { unicode_scalar_unfold(s: "\\\\") }
+fn json_escape_scalar(c: std.types.Char) -> std.types.List<std.types.Char> {
+  if c == 34 { std.coercion.unicode_scalar_unfold(s: "\\\"") }
+  else if c == 92 { std.coercion.unicode_scalar_unfold(s: "\\\\") }
   else if c >= 32 { [c] }
   else { json_control_escape(code_point: c) }
 }
 
-fn json_control_escape(code_point: Int) -> List<Char> {
-  if code_point == 8 { unicode_scalar_unfold(s: "\\b") }
-  else if code_point == 9 { unicode_scalar_unfold(s: "\\t") }
-  else if code_point == 10 { unicode_scalar_unfold(s: "\\n") }
-  else if code_point == 12 { unicode_scalar_unfold(s: "\\f") }
-  else if code_point == 13 { unicode_scalar_unfold(s: "\\r") }
-  else { list_append(left: unicode_scalar_unfold(s: "\\u"), right: unicode_scalar_unfold(s: json_unicode_escape_hex4(cp: code_point))) }
+fn json_control_escape(code_point: Int) -> std.types.List<std.types.Char> {
+  if code_point == 8 { std.coercion.unicode_scalar_unfold(s: "\\b") }
+  else if code_point == 9 { std.coercion.unicode_scalar_unfold(s: "\\t") }
+  else if code_point == 10 { std.coercion.unicode_scalar_unfold(s: "\\n") }
+  else if code_point == 12 { std.coercion.unicode_scalar_unfold(s: "\\f") }
+  else if code_point == 13 { std.coercion.unicode_scalar_unfold(s: "\\r") }
+  else { std.algebra.list_append(left: std.coercion.unicode_scalar_unfold(s: "\\u"), right: std.coercion.unicode_scalar_unfold(s: json_unicode_escape_hex4(cp: code_point))) }
 }
 
 data json_emit_flush_granularity: Int = 128
 
 type JsonEmitAcc {
   out: String
-  parts: List<String>
+  parts: std.types.List<String>
   pending: Int
 }
 
 fn json_emit_push(acc: JsonEmitAcc, part: String) -> JsonEmitAcc {
   if acc.pending >= json_emit_flush_granularity {
     JsonEmitAcc {
-      out: std.host_text.text_concat(left: acc.out, right: std.host_text.concat_separated(fields: list_reverse(xs: acc.parts), separator: "")),
+      out: std.host_text.text_concat(left: acc.out, right: std.host_text.concat_separated(fields: std.algebra.list_reverse(xs: acc.parts), separator: "")),
       parts: [part],
       pending: 1,
     }
@@ -124,7 +114,7 @@ fn json_emit_push(acc: JsonEmitAcc, part: String) -> JsonEmitAcc {
 }
 
 fn json_emit_finish(acc: JsonEmitAcc) -> String {
-  std.host_text.text_concat(left: acc.out, right: std.host_text.concat_separated(fields: list_reverse(xs: acc.parts), separator: ""))
+  std.host_text.text_concat(left: acc.out, right: std.host_text.concat_separated(fields: std.algebra.list_reverse(xs: acc.parts), separator: ""))
 }
 
 fn quote_json_string(s: String) -> String {
@@ -135,7 +125,7 @@ fn serialize_json_string(s: String) -> String {
   quote_json_string(s: s)
 }
 
-fn join_json_values(items: List<JsonValue>) -> String {
+fn join_json_values(items: std.types.List<JsonValue>) -> String {
   json_emit_finish(acc: fold(
     items,
     init: JsonEmitAcc { out: "", parts: [], pending: 0 },
@@ -151,11 +141,11 @@ fn join_json_values(items: List<JsonValue>) -> String {
   ))
 }
 
-fn serialize_json_array(elements: List<JsonValue>) -> String {
+fn serialize_json_array(elements: std.types.List<JsonValue>) -> String {
   concat("[", concat(join_json_values(items: elements), "]"))
 }
 
-fn serialize_json_object_members(members: List<JsonKeyValue>) -> String {
+fn serialize_json_object_members(members: std.types.List<JsonKeyValue>) -> String {
   json_emit_finish(acc: fold(
     members,
     init: JsonEmitAcc { out: "", parts: [], pending: 0 },
@@ -171,11 +161,11 @@ fn serialize_json_object_members(members: List<JsonKeyValue>) -> String {
   ))
 }
 
-fn serialize_json_object_prefix(members: List<JsonKeyValue>) -> String {
+fn serialize_json_object_prefix(members: std.types.List<JsonKeyValue>) -> String {
   concat("{", serialize_json_object_members(members: members))
 }
 
-fn serialize_json_object(members: List<JsonKeyValue>) -> String {
+fn serialize_json_object(members: std.types.List<JsonKeyValue>) -> String {
   concat(serialize_json_object_prefix(members: members), "}")
 }
 
@@ -190,10 +180,10 @@ fn serialize_json(v: JsonValue) -> String {
   }
 }
 
-fn json_int_list(nums: List<Int>) -> String {
+fn json_int_list(nums: std.types.List<Int>) -> String {
   serialize_json_array(elements: nums |> map(n => json_int(n: n)))
 }
 
-fn json_str_list(items: List<String>) -> String {
+fn json_str_list(items: std.types.List<String>) -> String {
   serialize_json_array(elements: items |> map(s => json_string(s: s)))
 }

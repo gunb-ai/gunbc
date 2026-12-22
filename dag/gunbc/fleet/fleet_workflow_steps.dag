@@ -1,86 +1,15 @@
 module gunbc.fleet.fleet_workflow_steps
 
-import gunbc.ci.workflow_artifact_upload { workflow_artifact_upload_with, AbsenceRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import std.measure { minute_count, second_count, minute }
-import gunbc.fleet.srv1_root_mutation_approval_run { srv1_root_mutation_approval_step_timeout_minutes }
-import gunbc.live_deploy.service_ready { approval_broker_readback_poll_bound }
-import std.types { Duration, List, String, Int, NonEmptyStr }
-import extdeps.languages.yaml.types { yaml_string, yaml_int, yaml_bool, kv, YamlKeyValue }
-import extdeps.github.actions {
-  Step, RunStep, UsesStep, 
-  max_job_timeout_minutes,
-}
-import gunbc.action_use_admission { cache_action, checkout_action, download_artifact_action, google_auth_action, setup_rust_action, upload_artifact_action }
-import gunbc.ci.ci_workflow_expressions {
-  ci_setup_rust_home, ci_cache_path, ci_cache_key, ci_cache_restore_keys,
-}
-import gunbc.ci.ci_compile_jobs { compile_jobs_count_or_serial, ci_compile_jobs }
-import gunbc.ci.ci_runner_target { ci_runner_target_ram_speed_budget, selected_ci_runner_target }
-import gunbc.toolchain_workflow_steps { toolchain_pin_rustup_default_step }
-import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial_rustflags }
-import v2.workflow.ci_workflow_run_emit {
-  ci_native_cache_root_script,
-  ci_toolchain_home_isolation_steps,
-  ci_workflow_do,
-  ci_workflow_run_emit_pipeline,
-}
-import v2.workflow.ci_materialization_emit { ci_sccache_provider_shell_injection }
-import v2.std.orchestration { FailFast, Pipeline, PipelineStep }
-import v2.workflow.ci_release_build_emit { ci_release_build_script }
-import gunbc.fleet.fleet_release_bins_key {
-  release_bins_mode_env, release_bins_key_script_dispatch, release_bins_outcome_script_dispatch,
-  release_bins_pack_script_dispatch, release_bins_consumer_script_dispatch, release_bins_build_script_dispatch,
-  release_bins_key_script, release_bins_lookup_script, release_bins_dispatch_scope_ref_env, release_bins_dispatch_scope_ref_expression, release_bins_outcome_script,
-  release_bins_pack_manifest_script, release_bins_outcome_with_retention_script,
-  release_bins_key_expression, release_bins_consumer_key_expression,
-  release_bins_lookup_standing_expression, release_bins_lookup_entry_expression,
-  release_bins_cache_hit_expression,
-  release_bins_build_condition, release_bins_key_step_id, release_bins_lookup_step_id,
-  release_bins_cache_step_id, release_bins_outcome_step_id, release_bins_preimage_name,
-  release_bins_manifest_name, release_bins_staging_dir, release_bins_download_path_expression,
-}
-import gunbc.ci.ci_release_bins { ci_release_bins_archive_name }
-import gunbc.ci.release_bins_consumer_check_location { release_bins_consumer_check_script_directory, release_bins_consumer_check_script_name }
-import gunbc.fleet.fleet_key_agent { gunbc_ci_fleet_key_agent_script, gunbc_ci_fleet_key_agent_cleanup_script }
-import gunbc.fleet.fleet_host_key_enrollment { probe_identity_secret_access_requirement }
-import gunbc.fleet.fleet_known_hosts_anchor { fleet_ssh_multiplex_directory_name, fleet_ssh_multiplex_runner_temp_env }
-import extdeps.ssh.client_options { shape_openssh_control_command_argv, SshControlExit }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import v2.std.diagnostic { Outcome, Accepted, Rejected, bind_outcome, outcome_accepted }
-import v2.std.node { Node }
-import v2.extdeps.languages.bash_build {
-  BracketQuoted,
-  bash_build_word_var, bash_build_word_lit, bash_build_word_concat_from_nodes, bash_build_assign,
-  bash_build_if_from_stmts, bash_build_test_bracket, bash_build_command_with_words,
-}
 
-import gunbc.repo.repo_self_build { repo_self_seed_build_step_run }
 
-import gunbc.roadmap.roadmap_execution_contract {
-  CargoCapability,
-  RustcCapability,
-  RustfmtCapability,
-  RustupCapability,
-}
-import gunbc.workflow_capability_closure {
-  CapabilityAnnotatedStep,
-  StepCapabilityRole,
-  capability_neutral,
-  provides_only,
-  consumes_only,
-}
-import std.algebra { list_map }
-import gunbc.ci.ci_floor_measurement { gunbc_ci_runner_slot_ram_speed_ceiling }
-import gunbc.merge_admission_produce { ci_repo_root_shell }
 
-fn ci_checkout_step() -> Step {
-  UsesStep {
+fn ci_checkout_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
     name: Present { value: "Checkout" },
     id: none,
-    uses: checkout_action,
+    uses: gunbc.action_use_admission.checkout_action,
     with: Present {
-      value: [kv(key: "fetch-depth", value: yaml_int(n: 0))]
+      value: [extdeps.languages.yaml.types.kv(key: "fetch-depth", value: extdeps.languages.yaml.types.yaml_int(n: 0))]
     },
     env: none,
     if_condition: none,
@@ -90,30 +19,30 @@ fn ci_checkout_step() -> Step {
 }
 
 type FleetPreludeBoundStep {
-  step: Outcome<Step>
-  role: StepCapabilityRole
+  step: v2.std.diagnostic.Outcome<extdeps.github.actions.Step>
+  role: gunbc.workflow_capability_closure.StepCapabilityRole
   step_name: String
 }
 
 fn ci_prelude_bound_steps_with_checkout(
-  checkout: Step,
-  exact_head_preflight: List<Step>,
-) -> List<FleetPreludeBoundStep> {
+  checkout: extdeps.github.actions.Step,
+  exact_head_preflight: std.types.List<extdeps.github.actions.Step>,
+) -> std.types.List<FleetPreludeBoundStep> {
   concat(
     [
       FleetPreludeBoundStep {
-        step: outcome_accepted(value: checkout),
-        role: capability_neutral,
+        step: v2.std.diagnostic.outcome_accepted(value: checkout),
+        role: gunbc.workflow_capability_closure.capability_neutral,
         step_name: "Checkout",
       },
     ],
     concat(
-      list_map(
+      std.algebra.list_map(
         xs: exact_head_preflight,
         f: fn(st) {
           FleetPreludeBoundStep {
-            step: outcome_accepted(value: st),
-            role: capability_neutral,
+            step: v2.std.diagnostic.outcome_accepted(value: st),
+            role: gunbc.workflow_capability_closure.capability_neutral,
             step_name: "Exact-head preflight",
           }
         },
@@ -121,24 +50,24 @@ fn ci_prelude_bound_steps_with_checkout(
       [
         FleetPreludeBoundStep {
           step: ci_isolate_toolchain_step(),
-          role: capability_neutral,
+          role: gunbc.workflow_capability_closure.capability_neutral,
           step_name: "Isolate toolchain dirs",
         },
         FleetPreludeBoundStep {
-          step: outcome_accepted(value: ci_setup_rust_step()),
-          role: provides_only(
-            capabilities: [CargoCapability, RustcCapability, RustfmtCapability, RustupCapability],
+          step: v2.std.diagnostic.outcome_accepted(value: ci_setup_rust_step()),
+          role: gunbc.workflow_capability_closure.provides_only(
+            capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability, gunbc.roadmap.roadmap_execution_contract.RustcCapability, gunbc.roadmap.roadmap_execution_contract.RustfmtCapability, gunbc.roadmap.roadmap_execution_contract.RustupCapability],
           ),
           step_name: "Setup Rust",
         },
         FleetPreludeBoundStep {
           step: ci_native_cache_root_step(),
-          role: consumes_only(capabilities: [RustcCapability]),
+          role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.RustcCapability]),
           step_name: "Derive native-cache root",
         },
         FleetPreludeBoundStep {
-          step: toolchain_pin_rustup_default_step(),
-          role: consumes_only(capabilities: [RustupCapability, CargoCapability]),
+          step: gunbc.toolchain_workflow_steps.toolchain_pin_rustup_default_step(),
+          role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.RustupCapability, gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
           step_name: "Pin rustup default",
         },
       ],
@@ -147,36 +76,36 @@ fn ci_prelude_bound_steps_with_checkout(
 }
 
 fn ci_prelude_annotations_with_checkout(
-  checkout: Step,
-  exact_head_preflight: List<Step>,
-) -> List<CapabilityAnnotatedStep> {
-  list_map(
+  checkout: extdeps.github.actions.Step,
+  exact_head_preflight: std.types.List<extdeps.github.actions.Step>,
+) -> std.types.List<gunbc.workflow_capability_closure.CapabilityAnnotatedStep> {
+  std.algebra.list_map(
     xs: ci_prelude_bound_steps_with_checkout(
       checkout: checkout,
       exact_head_preflight: exact_head_preflight,
     ),
-    f: fn(b) { CapabilityAnnotatedStep { step_name: b.step_name, role: b.role } },
+    f: fn(b) { gunbc.workflow_capability_closure.CapabilityAnnotatedStep { step_name: b.step_name, role: b.role } },
   )
 }
 
-fn ci_prelude_annotations() -> List<CapabilityAnnotatedStep> {
+fn ci_prelude_annotations() -> std.types.List<gunbc.workflow_capability_closure.CapabilityAnnotatedStep> {
   ci_prelude_annotations_with_checkout(checkout: ci_checkout_step(), exact_head_preflight: [])
 }
 
-fn ci_setup_rust_step() -> Step {
-  UsesStep {
+fn ci_setup_rust_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
     name: Present { value: "Setup Rust" },
     id: none,
-    uses: setup_rust_action,
+    uses: gunbc.action_use_admission.setup_rust_action,
     with: Present {
       value: [
-        kv(key: "components", value: yaml_string(s: "rustfmt")),
-        kv(key: "cache", value: yaml_bool(b: false)),
-        kv(key: "rustflags", value: yaml_string(s: repo_self_warning_denial_rustflags()))
+        extdeps.languages.yaml.types.kv(key: "components", value: extdeps.languages.yaml.types.yaml_string(s: "rustfmt")),
+        extdeps.languages.yaml.types.kv(key: "cache", value: extdeps.languages.yaml.types.yaml_bool(b: false)),
+        extdeps.languages.yaml.types.kv(key: "rustflags", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.repo.repo_self_warning_policy.repo_self_warning_denial_rustflags()))
       ]
     },
     env: Present {
-      value: [kv(key: "HOME", value: yaml_string(s: ci_setup_rust_home()))]
+      value: [extdeps.languages.yaml.types.kv(key: "HOME", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.ci.ci_workflow_expressions.ci_setup_rust_home()))]
     },
     if_condition: none,
     continue_on_error: none,
@@ -184,20 +113,20 @@ fn ci_setup_rust_step() -> Step {
   }
 }
 
-fn ci_cache_cargo_step() -> Step {
-  ci_cache_cargo_step_under(condition: Present { value: release_bins_build_condition() })
+fn ci_cache_cargo_step() -> extdeps.github.actions.Step {
+  ci_cache_cargo_step_under(condition: Present { value: gunbc.fleet.fleet_release_bins_key.release_bins_build_condition() })
 }
 
-fn ci_cache_cargo_step_under(condition: String?) -> Step {
-  UsesStep {
+fn ci_cache_cargo_step_under(condition: String?) -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
     name: Present { value: "Cache Cargo" },
     id: none,
-    uses: cache_action,
+    uses: gunbc.action_use_admission.cache_action,
     with: Present {
       value: [
-        kv(key: "path", value: yaml_string(s: ci_cache_path())),
-        kv(key: "key", value: yaml_string(s: ci_cache_key())),
-        kv(key: "restore-keys", value: yaml_string(s: ci_cache_restore_keys()))
+        extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.ci.ci_workflow_expressions.ci_cache_path())),
+        extdeps.languages.yaml.types.kv(key: "key", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.ci.ci_workflow_expressions.ci_cache_key())),
+        extdeps.languages.yaml.types.kv(key: "restore-keys", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.ci.ci_workflow_expressions.ci_cache_restore_keys()))
       ]
     },
     env: none,
@@ -207,8 +136,8 @@ fn ci_cache_cargo_step_under(condition: String?) -> Step {
   }
 }
 
-fn ci_prelude_steps_with_checkout(checkout: Step, exact_head_preflight: List<Step>) -> List<Outcome<Step>> {
-  list_map(
+fn ci_prelude_steps_with_checkout(checkout: extdeps.github.actions.Step, exact_head_preflight: std.types.List<extdeps.github.actions.Step>) -> std.types.List<v2.std.diagnostic.Outcome<extdeps.github.actions.Step>> {
+  std.algebra.list_map(
     xs: ci_prelude_bound_steps_with_checkout(
       checkout: checkout,
       exact_head_preflight: exact_head_preflight,
@@ -217,15 +146,15 @@ fn ci_prelude_steps_with_checkout(checkout: Step, exact_head_preflight: List<Ste
   )
 }
 
-fn ci_prelude_steps() -> List<Outcome<Step>> {
+fn ci_prelude_steps() -> std.types.List<v2.std.diagnostic.Outcome<extdeps.github.actions.Step>> {
   ci_prelude_steps_with_checkout(checkout: ci_checkout_step(), exact_head_preflight: [])
 }
 
-fn ci_isolate_toolchain_step() -> Outcome<Step> {
-  bind_outcome(
+fn ci_isolate_toolchain_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
     o: ci_isolate_toolchain_script(build_jobs_count: ci_cargo_build_jobs_count()),
     f: fn(script) {
-      outcome_accepted(value: RunStep {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
         name: Present { value: "Isolate toolchain dirs" },
         id: none,
         run: script,
@@ -240,11 +169,11 @@ fn ci_isolate_toolchain_step() -> Outcome<Step> {
   )
 }
 
-fn ci_native_cache_root_step() -> Outcome<Step> {
-  bind_outcome(
-    o: ci_native_cache_root_script(),
+fn ci_native_cache_root_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.workflow.ci_workflow_run_emit.ci_native_cache_root_script(),
     f: fn(script) {
-      outcome_accepted(value: RunStep {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
         name: Present { value: ci_native_cache_derive_step_name },
         id: none,
         run: script,
@@ -261,27 +190,27 @@ fn ci_native_cache_root_step() -> Outcome<Step> {
 
 fn ci_native_cache_prelude_order_bridge() -> String {
   concat(
-    concat("HOME: ", ci_setup_rust_home()),
+    concat("HOME: ", gunbc.ci.ci_workflow_expressions.ci_setup_rust_home()),
     concat("\n      - name: ", ci_native_cache_derive_step_name)
   )
 }
 
 fn ci_cargo_build_jobs_count() -> Int {
-  compile_jobs_count_or_serial(jobs: ci_compile_jobs(
-    memory_budget: ci_runner_target_ram_speed_budget(target: selected_ci_runner_target()),
+  gunbc.ci.ci_compile_jobs.compile_jobs_count_or_serial(jobs: gunbc.ci.ci_compile_jobs.ci_compile_jobs(
+    memory_budget: gunbc.ci.ci_runner_target.ci_runner_target_ram_speed_budget(target: gunbc.ci.ci_runner_target.selected_ci_runner_target()),
     force_serial: false
   ))
 }
 
-fn ci_release_build_step() -> Step {
-  RunStep {
+fn ci_release_build_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: "Build release bins (gunbc)" },
     id: Present { value: "release_build" },
-    run: repo_self_seed_build_step_run(command: ci_release_build_script()),
+    run: gunbc.repo.repo_self_build.repo_self_seed_build_step_run(command: v2.workflow.ci_release_build_emit.ci_release_build_script()),
     shell: none,
     env: none,
     working_directory: none,
-    if_condition: Present { value: release_bins_build_condition() },
+    if_condition: Present { value: gunbc.fleet.fleet_release_bins_key.release_bins_build_condition() },
     continue_on_error: none,
     timeout_minutes: Present { value: gunbc_ci_release_build_step_timeout_minutes }
   }
@@ -292,15 +221,15 @@ data release_bins_lookup_step_name: String = "Look up release-bins by exact key 
 data release_bins_cache_step_name: String = "Restore release-bins into isolated staging (transport only; publishes on a verified build)"
 data release_bins_outcome_step_name: String = "Decide release-bins outcome; verify a stored pack completely before any restored binary runs; enforce release-bins cache retention"
 
-fn release_bins_mode_env_kv() -> YamlKeyValue {
-  kv(key: release_bins_mode_env, value: yaml_string(s: join(["$", "{{ github.event.inputs.mode }}"], "")))
+fn release_bins_mode_env_kv() -> extdeps.languages.yaml.types.YamlKeyValue {
+  extdeps.languages.yaml.types.kv(key: gunbc.fleet.fleet_release_bins_key.release_bins_mode_env, value: extdeps.languages.yaml.types.yaml_string(s: join(["$", "{{ github.event.inputs.mode }}"], "")))
 }
 
-fn ci_release_bins_key_step_for(pair_modes: List<String>) -> Step {
-  RunStep {
+fn ci_release_bins_key_step_for(pair_modes: std.types.List<String>) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: release_bins_key_step_name },
-    id: Present { value: release_bins_key_step_id },
-    run: release_bins_key_script_dispatch(pair_modes: pair_modes),
+    id: Present { value: gunbc.fleet.fleet_release_bins_key.release_bins_key_step_id },
+    run: gunbc.fleet.fleet_release_bins_key.release_bins_key_script_dispatch(pair_modes: pair_modes),
     shell: none,
     env: Present { value: [release_bins_mode_env_kv()] },
     working_directory: none,
@@ -310,19 +239,19 @@ fn ci_release_bins_key_step_for(pair_modes: List<String>) -> Step {
   }
 }
 
-fn ci_release_bins_outcome_step_for(pair_modes: List<String>) -> Step {
-  RunStep {
+fn ci_release_bins_outcome_step_for(pair_modes: std.types.List<String>) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: release_bins_outcome_step_name },
-    id: Present { value: release_bins_outcome_step_id },
-    run: release_bins_outcome_script_dispatch(pair_modes: pair_modes),
+    id: Present { value: gunbc.fleet.fleet_release_bins_key.release_bins_outcome_step_id },
+    run: gunbc.fleet.fleet_release_bins_key.release_bins_outcome_script_dispatch(pair_modes: pair_modes),
     shell: none,
     env: Present {
       value: [
-        kv(key: "RELEASE_BINS_KEY", value: yaml_string(s: release_bins_key_expression())),
-        kv(key: "LOOKUP_STANDING", value: yaml_string(s: release_bins_lookup_standing_expression())),
-        kv(key: "LOOKUP_ENTRY", value: yaml_string(s: release_bins_lookup_entry_expression())),
-        kv(key: "CACHE_HIT", value: yaml_string(s: release_bins_cache_hit_expression())),
-        kv(key: "GH_TOKEN", value: yaml_string(s: join(["$", "{{ github.token }}"], ""))),
+        extdeps.languages.yaml.types.kv(key: "RELEASE_BINS_KEY", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_key_expression())),
+        extdeps.languages.yaml.types.kv(key: "LOOKUP_STANDING", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_lookup_standing_expression())),
+        extdeps.languages.yaml.types.kv(key: "LOOKUP_ENTRY", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_lookup_entry_expression())),
+        extdeps.languages.yaml.types.kv(key: "CACHE_HIT", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_cache_hit_expression())),
+        extdeps.languages.yaml.types.kv(key: "GH_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: join(["$", "{{ github.token }}"], ""))),
 
         release_bins_mode_env_kv(),
       ]
@@ -334,43 +263,43 @@ fn ci_release_bins_outcome_step_for(pair_modes: List<String>) -> Step {
   }
 }
 
-fn ci_release_build_step_for(pair_modes: List<String>) -> Step {
-  RunStep {
+fn ci_release_build_step_for(pair_modes: std.types.List<String>) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: "Build release bins (the dispatched mode's product)" },
     id: Present { value: "release_build" },
-    run: repo_self_seed_build_step_run(command: release_bins_build_script_dispatch(pair_modes: pair_modes, fleet_build: ci_release_build_script())),
+    run: gunbc.repo.repo_self_build.repo_self_seed_build_step_run(command: gunbc.fleet.fleet_release_bins_key.release_bins_build_script_dispatch(pair_modes: pair_modes, fleet_build: v2.workflow.ci_release_build_emit.ci_release_build_script())),
     shell: none,
     env: Present { value: [release_bins_mode_env_kv()] },
     working_directory: none,
-    if_condition: Present { value: release_bins_build_condition() },
+    if_condition: Present { value: gunbc.fleet.fleet_release_bins_key.release_bins_build_condition() },
     continue_on_error: none,
     timeout_minutes: Present { value: gunbc_ci_release_build_step_timeout_minutes }
   }
 }
 
-fn ci_release_bins_pack_step_for(pair_modes: List<String>) -> Step {
-  RunStep {
+fn ci_release_bins_pack_step_for(pair_modes: std.types.List<String>) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: "Pack release bins with member manifest into staging (build outcomes only; tar keeps exec bits)" },
     id: none,
-    run: release_bins_pack_script_dispatch(pair_modes: pair_modes),
+    run: gunbc.fleet.fleet_release_bins_key.release_bins_pack_script_dispatch(pair_modes: pair_modes),
     shell: none,
     env: Present {
-      value: [kv(key: "RELEASE_BINS_KEY", value: yaml_string(s: release_bins_key_expression())), release_bins_mode_env_kv()]
+      value: [extdeps.languages.yaml.types.kv(key: "RELEASE_BINS_KEY", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_key_expression())), release_bins_mode_env_kv()]
     },
     working_directory: none,
-    if_condition: Present { value: release_bins_build_condition() },
+    if_condition: Present { value: gunbc.fleet.fleet_release_bins_key.release_bins_build_condition() },
     continue_on_error: none,
     timeout_minutes: Present { value: gunbc_ci_aux_step_timeout_minutes }
   }
 }
 
-fn ci_release_bins_unpack_verify_step_for(pair_modes: List<String>) -> Step {
-  RunStep {
+fn ci_release_bins_unpack_verify_step_for(pair_modes: std.types.List<String>) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: "Verify the handed-off release bins against the build key, then promote and run --verify-build-artifacts (fail-closed)" },
     id: Present { value: "release_bins" },
-    run: release_bins_consumer_script_dispatch(pair_modes: pair_modes),
+    run: gunbc.fleet.fleet_release_bins_key.release_bins_consumer_script_dispatch(pair_modes: pair_modes),
     shell: none,
-    env: Present { value: [kv(key: "RELEASE_BINS_KEY", value: yaml_string(s: release_bins_consumer_key_expression())), release_bins_mode_env_kv()] },
+    env: Present { value: [extdeps.languages.yaml.types.kv(key: "RELEASE_BINS_KEY", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_consumer_key_expression())), release_bins_mode_env_kv()] },
     working_directory: none,
     if_condition: none,
     continue_on_error: none,
@@ -378,11 +307,11 @@ fn ci_release_bins_unpack_verify_step_for(pair_modes: List<String>) -> Step {
   }
 }
 
-fn ci_release_bins_key_step() -> Step {
-  RunStep {
+fn ci_release_bins_key_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: release_bins_key_step_name },
-    id: Present { value: release_bins_key_step_id },
-    run: release_bins_key_script(),
+    id: Present { value: gunbc.fleet.fleet_release_bins_key.release_bins_key_step_id },
+    run: gunbc.fleet.fleet_release_bins_key.release_bins_key_script(),
     shell: none,
     env: none,
     working_directory: none,
@@ -394,22 +323,22 @@ fn ci_release_bins_key_step() -> Step {
 
 fn release_bins_staging_paths() -> String {
   join(
-    map([ci_release_bins_archive_name, release_bins_preimage_name, release_bins_manifest_name], f => join([release_bins_staging_dir, "/", f], "")),
+    map([gunbc.ci.ci_release_bins.ci_release_bins_archive_name, gunbc.fleet.fleet_release_bins_key.release_bins_preimage_name, gunbc.fleet.fleet_release_bins_key.release_bins_manifest_name], f => join([gunbc.fleet.fleet_release_bins_key.release_bins_staging_dir, "/", f], "")),
     "\n",
   )
 }
 
-fn ci_release_bins_lookup_step() -> Step {
-  RunStep {
+fn ci_release_bins_lookup_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: release_bins_lookup_step_name },
-    id: Present { value: release_bins_lookup_step_id },
-    run: release_bins_lookup_script(),
+    id: Present { value: gunbc.fleet.fleet_release_bins_key.release_bins_lookup_step_id },
+    run: gunbc.fleet.fleet_release_bins_key.release_bins_lookup_script(),
     shell: none,
     env: Present {
       value: [
-        kv(key: "RELEASE_BINS_KEY", value: yaml_string(s: release_bins_key_expression())),
-        kv(key: "GH_TOKEN", value: yaml_string(s: join(["$", "{{ github.token }}"], ""))),
-        kv(key: release_bins_dispatch_scope_ref_env, value: yaml_string(s: release_bins_dispatch_scope_ref_expression())),
+        extdeps.languages.yaml.types.kv(key: "RELEASE_BINS_KEY", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_key_expression())),
+        extdeps.languages.yaml.types.kv(key: "GH_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: join(["$", "{{ github.token }}"], ""))),
+        extdeps.languages.yaml.types.kv(key: gunbc.fleet.fleet_release_bins_key.release_bins_dispatch_scope_ref_env, value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_dispatch_scope_ref_expression())),
       ]
     },
     working_directory: none,
@@ -419,15 +348,15 @@ fn ci_release_bins_lookup_step() -> Step {
   }
 }
 
-fn ci_release_bins_cache_step() -> Step {
-  UsesStep {
+fn ci_release_bins_cache_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
     name: Present { value: release_bins_cache_step_name },
-    id: Present { value: release_bins_cache_step_id },
-    uses: cache_action,
+    id: Present { value: gunbc.fleet.fleet_release_bins_key.release_bins_cache_step_id },
+    uses: gunbc.action_use_admission.cache_action,
     with: Present {
       value: [
-        kv(key: "path", value: yaml_string(s: release_bins_staging_paths())),
-        kv(key: "key", value: yaml_string(s: release_bins_key_expression()))
+        extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: release_bins_staging_paths())),
+        extdeps.languages.yaml.types.kv(key: "key", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_key_expression()))
       ]
     },
     env: none,
@@ -437,19 +366,19 @@ fn ci_release_bins_cache_step() -> Step {
   }
 }
 
-fn ci_release_bins_outcome_step() -> Step {
-  RunStep {
+fn ci_release_bins_outcome_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: release_bins_outcome_step_name },
-    id: Present { value: release_bins_outcome_step_id },
-    run: release_bins_outcome_with_retention_script(),
+    id: Present { value: gunbc.fleet.fleet_release_bins_key.release_bins_outcome_step_id },
+    run: gunbc.fleet.fleet_release_bins_key.release_bins_outcome_with_retention_script(),
     shell: none,
     env: Present {
       value: [
-        kv(key: "RELEASE_BINS_KEY", value: yaml_string(s: release_bins_key_expression())),
-        kv(key: "LOOKUP_STANDING", value: yaml_string(s: release_bins_lookup_standing_expression())),
-        kv(key: "LOOKUP_ENTRY", value: yaml_string(s: release_bins_lookup_entry_expression())),
-        kv(key: "CACHE_HIT", value: yaml_string(s: release_bins_cache_hit_expression())),
-        kv(key: "GH_TOKEN", value: yaml_string(s: join(["$", "{{ github.token }}"], ""))),
+        extdeps.languages.yaml.types.kv(key: "RELEASE_BINS_KEY", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_key_expression())),
+        extdeps.languages.yaml.types.kv(key: "LOOKUP_STANDING", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_lookup_standing_expression())),
+        extdeps.languages.yaml.types.kv(key: "LOOKUP_ENTRY", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_lookup_entry_expression())),
+        extdeps.languages.yaml.types.kv(key: "CACHE_HIT", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_cache_hit_expression())),
+        extdeps.languages.yaml.types.kv(key: "GH_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: join(["$", "{{ github.token }}"], ""))),
 
       ]
     },
@@ -460,34 +389,34 @@ fn ci_release_bins_outcome_step() -> Step {
   }
 }
 
-fn ci_release_bins_pack_step() -> Step {
-  RunStep {
+fn ci_release_bins_pack_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: "Pack release bins with member manifest into staging (build outcomes only; tar keeps exec bits)" },
     id: none,
-    run: release_bins_pack_manifest_script(),
+    run: gunbc.fleet.fleet_release_bins_key.release_bins_pack_manifest_script(),
     shell: none,
     env: Present {
-      value: [kv(key: "RELEASE_BINS_KEY", value: yaml_string(s: release_bins_key_expression()))]
+      value: [extdeps.languages.yaml.types.kv(key: "RELEASE_BINS_KEY", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_key_expression()))]
     },
     working_directory: none,
-    if_condition: Present { value: release_bins_build_condition() },
+    if_condition: Present { value: gunbc.fleet.fleet_release_bins_key.release_bins_build_condition() },
     continue_on_error: none,
     timeout_minutes: Present { value: gunbc_ci_aux_step_timeout_minutes }
   }
 }
 
-fn ci_release_bins_upload_step() -> Step {
-  UsesStep {
+fn ci_release_bins_upload_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
     name: Present { value: "Upload release-bins artifact" },
     id: none,
-    uses: upload_artifact_action,
+    uses: gunbc.action_use_admission.upload_artifact_action,
     with: Present {
-      value: workflow_artifact_upload_with(
+      value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
         name: ci_release_bins_artifact_name,
         path: release_bins_staging_paths(),
         retention_days: Present { value: 3 },
         compression_level: Present { value: 0 },
-        absence: AbsenceRefused,
+        absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
       )
     },
     env: none,
@@ -497,15 +426,15 @@ fn ci_release_bins_upload_step() -> Step {
   }
 }
 
-fn ci_release_bins_download_step() -> Step {
-  UsesStep {
+fn ci_release_bins_download_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
     name: Present { value: "Download release-bins artifact" },
     id: none,
-    uses: download_artifact_action,
+    uses: gunbc.action_use_admission.download_artifact_action,
     with: Present {
       value: [
-        kv(key: "name", value: yaml_string(s: ci_release_bins_artifact_name)),
-        kv(key: "path", value: yaml_string(s: release_bins_download_path_expression())),
+        extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: ci_release_bins_artifact_name)),
+        extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_download_path_expression())),
       ]
     },
     env: none,
@@ -515,13 +444,13 @@ fn ci_release_bins_download_step() -> Step {
   }
 }
 
-fn ci_release_bins_unpack_verify_step() -> Step {
-  RunStep {
+fn ci_release_bins_unpack_verify_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: "Verify the handed-off release bins against the build key, then promote and run --verify-build-artifacts (fail-closed)" },
     id: Present { value: "release_bins" },
     run: release_bins_consumer_check_invocation,
     shell: none,
-    env: Present { value: [kv(key: "RELEASE_BINS_KEY", value: yaml_string(s: release_bins_consumer_key_expression()))] },
+    env: Present { value: [extdeps.languages.yaml.types.kv(key: "RELEASE_BINS_KEY", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_release_bins_key.release_bins_consumer_key_expression()))] },
     working_directory: none,
     if_condition: none,
     continue_on_error: none,
@@ -529,37 +458,37 @@ fn ci_release_bins_unpack_verify_step() -> Step {
   }
 }
 
-fn ci_fleet_wif_auth_step() -> Step { ci_fleet_wif_auth_step_when(if_condition: none) }
+fn ci_fleet_wif_auth_step() -> extdeps.github.actions.Step { ci_fleet_wif_auth_step_when(if_condition: none) }
 
-fn ci_fleet_wif_auth_step_when(if_condition: String?) -> Step {
+fn ci_fleet_wif_auth_step_when(if_condition: String?) -> extdeps.github.actions.Step {
   ci_wif_auth_step_with_condition(
     "WIF auth (OIDC -> fleet-cloud-convergence SA, access token only)",
     "wif_auth",
-    probe_identity_secret_access_requirement.wif_provider_resource,
-    probe_identity_secret_access_requirement.service_account,
+    gunbc.fleet.fleet_host_key_enrollment.probe_identity_secret_access_requirement.wif_provider_resource,
+    gunbc.fleet.fleet_host_key_enrollment.probe_identity_secret_access_requirement.service_account,
     if_condition,
   )
 }
 
-fn ci_wif_auth_step_for(name: String, provider_resource: String, service_account: String) -> Step {
+fn ci_wif_auth_step_for(name: String, provider_resource: String, service_account: String) -> extdeps.github.actions.Step {
   ci_wif_auth_step_with_id(name: name, id: "wif_auth", provider_resource: provider_resource, service_account: service_account)
 }
 
-fn ci_wif_auth_step_with_id(name: String, id: String, provider_resource: String, service_account: String) -> Step {
+fn ci_wif_auth_step_with_id(name: String, id: String, provider_resource: String, service_account: String) -> extdeps.github.actions.Step {
   ci_wif_auth_step_with_condition(name: name, id: id, provider_resource: provider_resource, service_account: service_account, if_condition: none)
 }
 
-fn ci_wif_auth_step_with_condition(name: String, id: String, provider_resource: String, service_account: String, if_condition: String?) -> Step {
-  UsesStep {
+fn ci_wif_auth_step_with_condition(name: String, id: String, provider_resource: String, service_account: String, if_condition: String?) -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
     name: Present { value: name },
     id: Present { value: id },
-    uses: google_auth_action,
+    uses: gunbc.action_use_admission.google_auth_action,
     with: Present {
       value: [
-        kv(key: "workload_identity_provider", value: yaml_string(s: provider_resource)),
-        kv(key: "service_account", value: yaml_string(s: service_account)),
-        kv(key: "token_format", value: yaml_string(s: "access_token")),
-        kv(key: "create_credentials_file", value: yaml_bool(b: false))
+        extdeps.languages.yaml.types.kv(key: "workload_identity_provider", value: extdeps.languages.yaml.types.yaml_string(s: provider_resource)),
+        extdeps.languages.yaml.types.kv(key: "service_account", value: extdeps.languages.yaml.types.yaml_string(s: service_account)),
+        extdeps.languages.yaml.types.kv(key: "token_format", value: extdeps.languages.yaml.types.yaml_string(s: "access_token")),
+        extdeps.languages.yaml.types.kv(key: "create_credentials_file", value: extdeps.languages.yaml.types.yaml_bool(b: false))
       ]
     },
     env: none,
@@ -569,22 +498,22 @@ fn ci_wif_auth_step_with_condition(name: String, id: String, provider_resource: 
   }
 }
 
-fn ci_fleet_key_agent_step() -> Outcome<Step> {
+fn ci_fleet_key_agent_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
   ci_fleet_key_agent_step_when(if_condition: none)
 }
 
-fn ci_fleet_key_agent_step_when(if_condition: String?) -> Outcome<Step> {
-  bind_outcome(
-    o: gunbc_ci_fleet_key_agent_script(),
+fn ci_fleet_key_agent_step_when(if_condition: String?) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.fleet.fleet_key_agent.gunbc_ci_fleet_key_agent_script(),
     f: fn(script) {
-      outcome_accepted(
-        value: RunStep {
+      v2.std.diagnostic.outcome_accepted(
+        value: extdeps.github.actions.RunStep {
           name: Present { value: "Materialize fleet key in-run (SM versions/1 pinned -> RUNNER_TEMP 0600 -> ssh-agent -> wipe file)" },
           id: none,
           run: script,
           shell: none,
           env: Present {
-            value: [kv(key: "WIF_ACCESS_TOKEN", value: yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}"))]
+            value: [extdeps.languages.yaml.types.kv(key: "WIF_ACCESS_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}"))]
           },
           working_directory: none,
           if_condition: if_condition,
@@ -596,65 +525,65 @@ fn ci_fleet_key_agent_step_when(if_condition: String?) -> Outcome<Step> {
   )
 }
 
-data fleet_ssh_multiplex_teardown_destination: NonEmptyStr = "fleet-ssh-mux-teardown" as NonEmptyStr
+data fleet_ssh_multiplex_teardown_destination: std.types.NonEmptyStr = "fleet-ssh-mux-teardown" as std.types.NonEmptyStr
 data fleet_ssh_multiplex_directory_var: String = "MUX_DIR"
 
-fn fleet_ssh_multiplex_teardown_statements() -> List<Node> {
-  let dir = bash_build_word_var(name: fleet_ssh_multiplex_directory_var)
+fn fleet_ssh_multiplex_teardown_statements() -> std.types.List<v2.std.node.Node> {
+  let dir = v2.extdeps.languages.bash_build.bash_build_word_var(name: fleet_ssh_multiplex_directory_var)
   let exit_words = map(
-    shape_openssh_control_command_argv(command: SshControlExit, control_path: "\{}", destination: fleet_ssh_multiplex_teardown_destination),
-    w => bash_build_word_lit(text: w),
+    extdeps.ssh.client_options.shape_openssh_control_command_argv(command: extdeps.ssh.client_options.SshControlExit, control_path: "\{}", destination: fleet_ssh_multiplex_teardown_destination),
+    w => v2.extdeps.languages.bash_build.bash_build_word_lit(text: w),
   )
   [
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: fleet_ssh_multiplex_directory_var,
-      value: bash_build_word_concat_from_nodes(parts: [
-        bash_build_word_var(name: fleet_ssh_multiplex_runner_temp_env),
-        bash_build_word_lit(text: concat("/", fleet_ssh_multiplex_directory_name)),
+      value: v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_runner_temp_env),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: concat("/", gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_name)),
       ]),
     ),
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(words: [bash_build_word_lit(text: "-d"), dir], spelling: BracketQuoted),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-d"), dir], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
       then_stmts: [
-        bash_build_command_with_words(words: concat(
+        v2.extdeps.languages.bash_build.bash_build_command_with_words(words: concat(
           [
-            bash_build_word_lit(text: "find"), dir,
-            bash_build_word_lit(text: "-mindepth"), bash_build_word_lit(text: "1"),
-            bash_build_word_lit(text: "-maxdepth"), bash_build_word_lit(text: "1"),
-            bash_build_word_lit(text: "-type"), bash_build_word_lit(text: "s"),
-            bash_build_word_lit(text: "-exec"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "find"), dir,
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-mindepth"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "1"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-maxdepth"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "1"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-type"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "s"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-exec"),
           ],
-          concat(exit_words, [bash_build_word_lit(text: ";")]),
+          concat(exit_words, [v2.extdeps.languages.bash_build.bash_build_word_lit(text: ";")]),
         )),
-        bash_build_command_with_words(words: [
-          bash_build_word_lit(text: "rm"), bash_build_word_lit(text: "-rf"), bash_build_word_lit(text: "--"), dir,
+        v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "rm"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-rf"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--"), dir,
         ]),
       ],
     ),
   ]
 }
 
-fn fleet_ssh_multiplex_teardown_emitted() -> Outcome<String> {
-  bash_emit_stmts(statements: fleet_ssh_multiplex_teardown_statements(), set_e: false)
+fn fleet_ssh_multiplex_teardown_emitted() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_emit.bash_emit_stmts(statements: fleet_ssh_multiplex_teardown_statements(), set_e: false)
 }
 
 fn fleet_ssh_multiplex_teardown_admitted() -> Bool {
   match fleet_ssh_multiplex_teardown_emitted() {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn ci_fleet_key_agent_cleanup_script() -> String {
   let teardown = match fleet_ssh_multiplex_teardown_emitted() {
-    Accepted { value: v, diagnostics: _ } => v
-    Rejected { diagnostics: _ } => ""
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ""
   }
-  join([teardown, "\n", gunbc_ci_fleet_key_agent_cleanup_script()], "")
+  join([teardown, "\n", gunbc.fleet.fleet_key_agent.gunbc_ci_fleet_key_agent_cleanup_script()], "")
 }
 
-fn ci_fleet_key_agent_cleanup_step() -> Step {
-  RunStep {
+fn ci_fleet_key_agent_cleanup_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: "End the fleet ssh masters, then kill the in-run ssh-agent (key never outlives the job)" },
     id: none,
     run: ci_fleet_key_agent_cleanup_script(),
@@ -670,39 +599,39 @@ fn ci_fleet_key_agent_cleanup_step() -> Step {
 data ci_native_cache_derive_step_name: String = "Derive native-cache root (rustc-version segment; after setup-rust-toolchain)"
 
 data ci_release_bins_artifact_name: String = "release-bins"
-data fleet_converge_release_bins_job_id: NonEmptyStr = "build" as NonEmptyStr
+data fleet_converge_release_bins_job_id: std.types.NonEmptyStr = "build" as std.types.NonEmptyStr
 
-data gunbc_ci_aux_step_timeout_minutes: Duration = 5
+data gunbc_ci_aux_step_timeout_minutes: std.types.Duration = 5
 
-data gunbc_ci_fleet_converge_plan_step_timeout_minutes: Duration = 15
+data gunbc_ci_fleet_converge_plan_step_timeout_minutes: std.types.Duration = 15
 
-data gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes: Duration = 45
+data gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes: std.types.Duration = 45
 
-data gunbc_ci_spark_serving_step_timeout_minutes: Duration = 60
+data gunbc_ci_spark_serving_step_timeout_minutes: std.types.Duration = 60
 
-data gunbc_ci_runner_guest_image_step_timeout_minutes: Duration = 30
+data gunbc_ci_runner_guest_image_step_timeout_minutes: std.types.Duration = 30
 
-data gunbc_ci_mtcollins1_census_image_step_timeout_minutes: Duration = 30
+data gunbc_ci_mtcollins1_census_image_step_timeout_minutes: std.types.Duration = 30
 
-data gunbc_ci_gunbc_run_resolve_step_timeout_minutes: Duration = 15
+data gunbc_ci_gunbc_run_resolve_step_timeout_minutes: std.types.Duration = 15
 
-data gunbc_ci_site_pxe_edge_converge_step_timeout_minutes: Duration = 45
+data gunbc_ci_site_pxe_edge_converge_step_timeout_minutes: std.types.Duration = 45
 
-data gunbc_ci_v1_compiler_tests_compile_gate_timeout_minutes: Duration = 15
+data gunbc_ci_v1_compiler_tests_compile_gate_timeout_minutes: std.types.Duration = 15
 
-data gunbc_ci_stage0_partition_compile_gate_timeout_minutes: Duration = 15
+data gunbc_ci_stage0_partition_compile_gate_timeout_minutes: std.types.Duration = 15
 
-data gunbc_ci_v1_compiler_test_targets_compile_gate_timeout_minutes: Duration = 10
+data gunbc_ci_v1_compiler_test_targets_compile_gate_timeout_minutes: std.types.Duration = 10
 
-data gunbc_ci_artifact_transfer_step_timeout_minutes: Duration = 10
+data gunbc_ci_artifact_transfer_step_timeout_minutes: std.types.Duration = 10
 
-data gunbc_ci_prelude_allowance_minutes: Duration = 5
+data gunbc_ci_prelude_allowance_minutes: std.types.Duration = 5
 
-data gunbc_ci_release_build_step_timeout_minutes: Duration = 45
+data gunbc_ci_release_build_step_timeout_minutes: std.types.Duration = 45
 
-data gunbc_ci_live_deploy_step_timeout_minutes: Duration = 30
+data gunbc_ci_live_deploy_step_timeout_minutes: std.types.Duration = 30
 
-data gunbc_ci_dashboard_deploy_step_timeout_minutes: Duration = 60
+data gunbc_ci_dashboard_deploy_step_timeout_minutes: std.types.Duration = 60
 
 data fleet_host_mutation_group_prefix: String = "gunbc-host-mutation-"
 
@@ -712,7 +641,7 @@ data fleet_host_mutation_concurrency_group_expression: String = join([fleet_host
 
 data fleet_arm_mutation_group_glm_group_b_native: String = "gunbc-arm-mutation-glm-group-b-native"
 
-data fleet_srv1_control_plane_mutation_group: String = join([fleet_host_mutation_group_prefix, operator_host_srv1 as String], "")
+data fleet_srv1_control_plane_mutation_group: String = join([fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_srv1 as String], "")
 
 fn gunbc_ci_rlm_launch_deployment_receipt_job_backstop_minute_count() -> Nat {
   gunbc_ci_prelude_allowance_minutes
@@ -722,7 +651,7 @@ fn gunbc_ci_rlm_launch_deployment_receipt_job_backstop_minute_count() -> Nat {
 }
 
 fn gunbc_ci_rlm_launch_deployment_receipt_job_backstop_timeout() -> Minute {
-  minute(count: gunbc_ci_rlm_launch_deployment_receipt_job_backstop_minute_count())
+  std.measure.minute(count: gunbc_ci_rlm_launch_deployment_receipt_job_backstop_minute_count())
 }
 
 fn gunbc_ci_build_job_backstop_timeout_minutes() -> Int {
@@ -742,10 +671,10 @@ type JobTimeoutBudget
   | JobTimeoutExceedsCeiling { minutes: Int, ceiling: Int }
 
 fn checked_job_timeout_minutes(computed: Int) -> JobTimeoutBudget {
-  if computed <= max_job_timeout_minutes {
+  if computed <= extdeps.github.actions.max_job_timeout_minutes {
     JobTimeoutWithinCeiling { minutes: computed }
   } else {
-    JobTimeoutExceedsCeiling { minutes: computed, ceiling: max_job_timeout_minutes }
+    JobTimeoutExceedsCeiling { minutes: computed, ceiling: extdeps.github.actions.max_job_timeout_minutes }
   }
 }
 
@@ -754,11 +683,11 @@ fn gunbc_ci_root_mutation_job_frame_timeout_minutes() -> Int {
     + gunbc_ci_artifact_transfer_step_timeout_minutes
     + gunbc_ci_aux_step_timeout_minutes
     + gunbc_ci_aux_step_timeout_minutes
-    + (minute_count(srv1_root_mutation_approval_step_timeout_minutes()) as Int)
+    + (std.measure.minute_count(gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_approval_step_timeout_minutes()) as Int)
     + gunbc_ci_artifact_transfer_step_timeout_minutes
 }
 
-fn gunbc_ci_job_backstop_for(step_timeout: Duration) -> Int {
+fn gunbc_ci_job_backstop_for(step_timeout: std.types.Duration) -> Int {
   gunbc_ci_root_mutation_job_frame_timeout_minutes() + step_timeout
 }
 
@@ -774,18 +703,18 @@ fn gunbc_ci_microvm_controller_install_job_backstop_timeout_minutes() -> Int {
   gunbc_ci_live_deploy_shaped_job_backstop_timeout_minutes() + gunbc_ci_live_deploy_step_timeout_minutes
 }
 
-data gunbc_ci_approval_broker_dark_install_render_allowance: Minute = minute(count: 12)
+data gunbc_ci_approval_broker_dark_install_render_allowance: Minute = std.measure.minute(count: 12)
 
 fn gunbc_ci_approval_broker_dark_install_step_timeout_minute_count() -> Nat {
   gunbc_ci_gunbc_run_resolve_step_timeout_minutes
     + gunbc_ci_aux_step_timeout_minutes
-    + minute_count(gunbc_ci_approval_broker_dark_install_render_allowance)
+    + std.measure.minute_count(gunbc_ci_approval_broker_dark_install_render_allowance)
     + gunbc_ci_aux_step_timeout_minutes
-    + ((second_count(s: approval_broker_readback_poll_bound) + 59) / 60)
+    + ((std.measure.second_count(s: gunbc.live_deploy.service_ready.approval_broker_readback_poll_bound) + 59) / 60)
 }
 
 fn gunbc_ci_approval_broker_dark_install_step_timeout() -> Minute {
-  minute(count: gunbc_ci_approval_broker_dark_install_step_timeout_minute_count())
+  std.measure.minute(count: gunbc_ci_approval_broker_dark_install_step_timeout_minute_count())
 }
 
 fn gunbc_ci_approval_broker_dark_install_job_backstop_timeout_minute_count() -> Nat {
@@ -794,12 +723,12 @@ fn gunbc_ci_approval_broker_dark_install_job_backstop_timeout_minute_count() -> 
     + gunbc_ci_aux_step_timeout_minutes
     + gunbc_ci_approval_broker_dark_install_step_timeout_minute_count()
     + gunbc_ci_aux_step_timeout_minutes
-    + minute_count(srv1_root_mutation_approval_step_timeout_minutes())
+    + std.measure.minute_count(gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_approval_step_timeout_minutes())
     + gunbc_ci_artifact_transfer_step_timeout_minutes
 }
 
 fn gunbc_ci_approval_broker_dark_install_job_backstop_timeout() -> Minute {
-  minute(count: gunbc_ci_approval_broker_dark_install_job_backstop_timeout_minute_count())
+  std.measure.minute(count: gunbc_ci_approval_broker_dark_install_job_backstop_timeout_minute_count())
 }
 
 fn gunbc_ci_mtcollins1_boot_job_backstop_timeout_minutes(boot_step_minutes: Int) -> Int {
@@ -826,28 +755,28 @@ fn ci_isolate_cargo_build_jobs_command(build_jobs_count: Int) -> String {
   )
 }
 
-fn ci_fleet_build_tuning_steps(build_jobs_count: Int) -> List<PipelineStep> {
+fn ci_fleet_build_tuning_steps(build_jobs_count: Int) -> std.types.List<v2.std.orchestration.PipelineStep> {
   [
-    ci_workflow_do(command: ci_isolate_echo_makeflags_command),
-    ci_workflow_do(command: ci_isolate_cargo_build_jobs_command(build_jobs_count: build_jobs_count)),
-    ci_workflow_do(command: ci_sccache_provider_shell_injection())
+    v2.workflow.ci_workflow_run_emit.ci_workflow_do(command: ci_isolate_echo_makeflags_command),
+    v2.workflow.ci_workflow_run_emit.ci_workflow_do(command: ci_isolate_cargo_build_jobs_command(build_jobs_count: build_jobs_count)),
+    v2.workflow.ci_workflow_run_emit.ci_workflow_do(command: v2.workflow.ci_materialization_emit.ci_sccache_provider_shell_injection())
   ]
 }
 
-fn ci_isolate_toolchain_intent(build_jobs_count: Int) -> Pipeline {
-  Pipeline {
+fn ci_isolate_toolchain_intent(build_jobs_count: Int) -> v2.std.orchestration.Pipeline {
+  v2.std.orchestration.Pipeline {
     steps: concat(
-      ci_toolchain_home_isolation_steps(),
+      v2.workflow.ci_workflow_run_emit.ci_toolchain_home_isolation_steps(),
       ci_fleet_build_tuning_steps(build_jobs_count: build_jobs_count)
     ),
-    on_failure: FailFast
+    on_failure: v2.std.orchestration.FailFast
   }
 }
 
-fn ci_isolate_toolchain_script(build_jobs_count: Int) -> Outcome<String> {
-  ci_workflow_run_emit_pipeline(p: ci_isolate_toolchain_intent(build_jobs_count: build_jobs_count))
+fn ci_isolate_toolchain_script(build_jobs_count: Int) -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.ci_workflow_run_emit.ci_workflow_run_emit_pipeline(p: ci_isolate_toolchain_intent(build_jobs_count: build_jobs_count))
 }
 
 data release_bins_consumer_check_invocation: String = join([
-  "bash -e \"$GITHUB_WORKSPACE\"/", release_bins_consumer_check_script_directory, "/", release_bins_consumer_check_script_name,
+  "bash -e \"$GITHUB_WORKSPACE\"/", gunbc.ci.release_bins_consumer_check_location.release_bins_consumer_check_script_directory, "/", gunbc.ci.release_bins_consumer_check_location.release_bins_consumer_check_script_name,
 ], "")

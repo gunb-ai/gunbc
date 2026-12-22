@@ -1,30 +1,20 @@
 module extdeps.linux.cgroup_v2_memory
 
 
-import std.algebra { trim, skip, list_at_optional, collection_join_shape, list_push }
-import std.list { first_where }
-import std.checked_arithmetic { nat_magnitude }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Https, Uri }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.types { Int, NonEmptyStr, String, List }
-import std.nat { Nat, nat_to_decimal_string, nat_range_inclusive }
-import std.optional { Present, Absent }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.cgroup_v2_memory",
       decl_name: "CgroupMemoryInterfaceFile",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -47,7 +37,7 @@ type CgroupMemoryInterfaceFile
   | MemoryEvents
   | MemoryEventsLocal
 
-fn cgroup_memory_interface_file_name(f: CgroupMemoryInterfaceFile) -> NonEmptyStr {
+fn cgroup_memory_interface_file_name(f: CgroupMemoryInterfaceFile) -> std.types.NonEmptyStr {
   match f {
     MemoryCurrent => "memory.current"
     MemoryPeak => "memory.peak"
@@ -75,15 +65,15 @@ fn cgroup_memory_metric_kind(f: CgroupMemoryInterfaceFile) -> CgroupMemoryMetric
   }
 }
 
-fn parse_cgroup_nonnegative_bytes(text: String) -> ByteSize? {
-  match parse_int(s: trim(text)) {
-    Present { value: n } =>
+fn parse_cgroup_nonnegative_bytes(text: String) -> std.measure.ByteSize? {
+  match parse_int(s: std.algebra.trim(text)) {
+    std.optional.Present { value: n } =>
       if n < 0 {
         none
       } else {
-        Present { value: byte_size(count: nat_magnitude(a: n)) }
+        std.optional.Present { value: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: n)) }
       }
-    Absent => none
+    std.optional.Absent => none
   }
 }
 
@@ -91,50 +81,50 @@ type CgroupMemoryEventsReading
   = CgroupMemoryEventsObserved { counters: CgroupMemoryEventCounters }
   | CgroupMemoryEventsUnreadable { detail: String }
 
-fn cgroup_memory_events_field(body: String, key: String) -> Nat? {
+fn cgroup_memory_events_field(body: String, key: String) -> std.nat.Nat? {
   let lines = split(s: body, delimiter: "\n")
-  let hit = first_where(xs: lines, keep: fn(l) { starts_with(s: trim(l), prefix: concat(key, " ")) })
+  let hit = std.list.first_where(xs: lines, keep: fn(l) { starts_with(s: std.algebra.trim(l), prefix: concat(key, " ")) })
   match hit {
-    Absent => none
-    Present { value: l } =>
-      let words = skip(xs: split(s: trim(l), delimiter: " "), n: 1)
+    std.optional.Absent => none
+    std.optional.Present { value: l } =>
+      let words = std.algebra.skip(xs: split(s: std.algebra.trim(l), delimiter: " "), n: 1)
       match words |> first {
-        Present { value: v } => match parse_int(s: trim(v)) {
-          Present { value: n } => if n < 0 { none } else { Present { value: nat_magnitude(a: n) } }
-          Absent => none
+        std.optional.Present { value: v } => match parse_int(s: std.algebra.trim(v)) {
+          std.optional.Present { value: n } => if n < 0 { none } else { std.optional.Present { value: std.checked_arithmetic.nat_magnitude(a: n) } }
+          std.optional.Absent => none
         }
-        Absent => none
+        std.optional.Absent => none
       }
   }
 }
 
-fn cgroup_memory_events_systemd_field(tokens: List<String>, key: String) -> Nat? {
-  match first_where(xs: tokens, keep: tk => starts_with(s: tk, prefix: concat(key, "="))) {
-    Absent => none
-    Present { value: tk } =>
+fn cgroup_memory_events_systemd_field(tokens: std.types.List<String>, key: String) -> std.nat.Nat? {
+  match std.list.first_where(xs: tokens, keep: tk => starts_with(s: tk, prefix: concat(key, "="))) {
+    std.optional.Absent => none
+    std.optional.Present { value: tk } =>
       match parse_int(s: substring(s: tk, start: length(key) + 1, end: length(tk))) {
-        Present { value: n } => if n < 0 { none } else { Present { value: nat_magnitude(a: n) } }
-        Absent => none
+        std.optional.Present { value: n } => if n < 0 { none } else { std.optional.Present { value: std.checked_arithmetic.nat_magnitude(a: n) } }
+        std.optional.Absent => none
       }
   }
 }
 
-fn cgroup_memory_events_from(field: fn(String) -> Nat?) -> CgroupMemoryEventsReading {
+fn cgroup_memory_events_from(field: fn(String) -> std.nat.Nat?) -> CgroupMemoryEventsReading {
   match field("low") {
-    Absent => CgroupMemoryEventsUnreadable { detail: "no readable low=" }
-    Present { value: low } =>
+    std.optional.Absent => CgroupMemoryEventsUnreadable { detail: "no readable low=" }
+    std.optional.Present { value: low } =>
       match field("high") {
-        Absent => CgroupMemoryEventsUnreadable { detail: "no readable high=" }
-        Present { value: high } =>
+        std.optional.Absent => CgroupMemoryEventsUnreadable { detail: "no readable high=" }
+        std.optional.Present { value: high } =>
           match field("max") {
-            Absent => CgroupMemoryEventsUnreadable { detail: "no readable max=" }
-            Present { value: mx } =>
+            std.optional.Absent => CgroupMemoryEventsUnreadable { detail: "no readable max=" }
+            std.optional.Present { value: mx } =>
               match field("oom") {
-                Absent => CgroupMemoryEventsUnreadable { detail: "no readable oom=" }
-                Present { value: oom } =>
+                std.optional.Absent => CgroupMemoryEventsUnreadable { detail: "no readable oom=" }
+                std.optional.Present { value: oom } =>
                   match field("oom_kill") {
-                    Absent => CgroupMemoryEventsUnreadable { detail: "no readable oom_kill=" }
-                    Present { value: oom_kill } =>
+                    std.optional.Absent => CgroupMemoryEventsUnreadable { detail: "no readable oom_kill=" }
+                    std.optional.Present { value: oom_kill } =>
                       CgroupMemoryEventsObserved { counters: CgroupMemoryEventCounters { low: low, high: high, max: mx, oom: oom, oom_kill: oom_kill } }
                   }
               }
@@ -155,55 +145,55 @@ fn parse_cgroup_memory_events_systemd_property(raw: String) -> CgroupMemoryEvent
 fn cgroup_memory_events_wire(reading: CgroupMemoryEventsReading) -> String {
   match reading {
     CgroupMemoryEventsObserved { counters: c } =>
-      join(["low=", nat_to_decimal_string(value: c.low), " high=", nat_to_decimal_string(value: c.high),
-            " max=", nat_to_decimal_string(value: c.max), " oom=", nat_to_decimal_string(value: c.oom),
-            " oom_kill=", nat_to_decimal_string(value: c.oom_kill)], "")
+      join(["low=", std.nat.nat_to_decimal_string(value: c.low), " high=", std.nat.nat_to_decimal_string(value: c.high),
+            " max=", std.nat.nat_to_decimal_string(value: c.max), " oom=", std.nat.nat_to_decimal_string(value: c.oom),
+            " oom_kill=", std.nat.nat_to_decimal_string(value: c.oom_kill)], "")
     CgroupMemoryEventsUnreadable { detail: d } => concat("unreadable(", d, ")")
   }
 }
 
 type CgroupMemoryLimitValue
-  = CgroupMemoryLimited { bytes: ByteSize }
+  = CgroupMemoryLimited { bytes: std.measure.ByteSize }
   | CgroupMemoryUnlimited
   | CgroupMemoryLimitUnparseable { body: String }
 
 fn parse_cgroup_memory_limit(body: String) -> CgroupMemoryLimitValue {
-  if trim(body) == "max" {
+  if std.algebra.trim(body) == "max" {
     CgroupMemoryUnlimited
   } else {
     match parse_cgroup_nonnegative_bytes(text: body) {
-      Present { value: b } => CgroupMemoryLimited { bytes: b }
-      Absent => CgroupMemoryLimitUnparseable { body: body }
+      std.optional.Present { value: b } => CgroupMemoryLimited { bytes: b }
+      std.optional.Absent => CgroupMemoryLimitUnparseable { body: body }
     }
   }
 }
 
 fn cgroup_memory_limit_kernel_text(v: CgroupMemoryLimitValue) -> String {
   match v {
-    CgroupMemoryLimited { bytes: b } => nat_to_decimal_string(value: byte_size_count(b: b))
+    CgroupMemoryLimited { bytes: b } => std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: b))
     CgroupMemoryUnlimited => "max"
     CgroupMemoryLimitUnparseable { body: x } => x
   }
 }
 
 type CgroupMemoryCountValue
-  = CgroupMemoryCount { bytes: ByteSize }
+  = CgroupMemoryCount { bytes: std.measure.ByteSize }
   | CgroupMemoryCountUnparseable { body: String }
 
 fn parse_cgroup_memory_count(body: String) -> CgroupMemoryCountValue {
   match parse_cgroup_nonnegative_bytes(text: body) {
-    Present { value: b } => CgroupMemoryCount { bytes: b }
-    Absent => CgroupMemoryCountUnparseable { body: body }
+    std.optional.Present { value: b } => CgroupMemoryCount { bytes: b }
+    std.optional.Absent => CgroupMemoryCountUnparseable { body: body }
   }
 }
 
 type CgroupMemoryLevel
-  = CgroupMemoryLevelRead { dir: NonEmptyStr, max: CgroupMemoryLimitValue, high: CgroupMemoryLimitValue }
-  | CgroupMemoryLevelWithoutFiles { dir: NonEmptyStr }
-  | CgroupMemoryLevelUnread { dir: NonEmptyStr, cause: String }
+  = CgroupMemoryLevelRead { dir: std.types.NonEmptyStr, max: CgroupMemoryLimitValue, high: CgroupMemoryLimitValue }
+  | CgroupMemoryLevelWithoutFiles { dir: std.types.NonEmptyStr }
+  | CgroupMemoryLevelUnread { dir: std.types.NonEmptyStr, cause: String }
 
 type CgroupHardMemoryLimit
-  = CgroupHardLimitBinds { dir: NonEmptyStr, bytes: ByteSize }
+  = CgroupHardLimitBinds { dir: std.types.NonEmptyStr, bytes: std.measure.ByteSize }
   | CgroupNoHardLimit
 
 fn cgroup_level_hard_limit(level: CgroupMemoryLevel) -> CgroupHardMemoryLimit {
@@ -223,53 +213,53 @@ fn cgroup_tighter_hard_limit(a: CgroupHardMemoryLimit, b: CgroupHardMemoryLimit)
     CgroupNoHardLimit => b
     CgroupHardLimitBinds { dir: _, bytes: x } => match b {
       CgroupNoHardLimit => a
-      CgroupHardLimitBinds { dir: _, bytes: y } => if byte_size_count(b: y) < byte_size_count(b: x) { b } else { a }
+      CgroupHardLimitBinds { dir: _, bytes: y } => if std.measure.byte_size_count(b: y) < std.measure.byte_size_count(b: x) { b } else { a }
     }
   }
 }
 
-fn cgroup_tightest_hard_memory_limit(levels: List<CgroupMemoryLevel>) -> CgroupHardMemoryLimit {
+fn cgroup_tightest_hard_memory_limit(levels: std.types.List<CgroupMemoryLevel>) -> CgroupHardMemoryLimit {
   fold(levels, init: CgroupNoHardLimit, f: (acc, l) => cgroup_tighter_hard_limit(a: acc, b: cgroup_level_hard_limit(level: l)))
 }
 
 type CgroupBoundingDirsFold {
   prefix: String
-  dirs: List<NonEmptyStr>
+  dirs: std.types.List<std.types.NonEmptyStr>
 }
 
-fn cgroup_v2_bounding_dirs(mount_point: NonEmptyStr, relative_path: NonEmptyStr) -> List<NonEmptyStr> {
+fn cgroup_v2_bounding_dirs(mount_point: std.types.NonEmptyStr, relative_path: std.types.NonEmptyStr) -> std.types.List<std.types.NonEmptyStr> {
   fold(filter(split(s: relative_path as String, delimiter: "/"), p => p != ""),
-    init: CgroupBoundingDirsFold { prefix: mount_point as String, dirs: [] as List<NonEmptyStr> },
+    init: CgroupBoundingDirsFold { prefix: mount_point as String, dirs: [] as std.types.List<std.types.NonEmptyStr> },
     f: (acc, part) => {
       let next = join([acc.prefix, "/", part], "")
-      CgroupBoundingDirsFold { prefix: next, dirs: acc.dirs |> list_push(next as NonEmptyStr) }
+      CgroupBoundingDirsFold { prefix: next, dirs: acc.dirs |> list_push(next as std.types.NonEmptyStr) }
     }).dirs
 }
 
 type CgroupMemoryStat {
-  anon: ByteSize
-  file: ByteSize
-  file_mapped: ByteSize
-  workingset_refault_file: Nat
-  pgmajfault: Nat
+  anon: std.measure.ByteSize
+  file: std.measure.ByteSize
+  file_mapped: std.measure.ByteSize
+  workingset_refault_file: std.nat.Nat
+  pgmajfault: std.nat.Nat
 }
 
 type CgroupMemoryStatReading
   = CgroupMemoryStatRead { stat: CgroupMemoryStat }
-  | CgroupMemoryStatIncomplete { missing: List<String> }
+  | CgroupMemoryStatIncomplete { missing: std.types.List<String> }
 
-fn cgroup_memory_stat_value(body: String, key: String) -> Nat? {
-  list_at_optional(xs: flat_map(split(s: body, delimiter: "\n"), line => {
-    let words = filter(split(s: trim(s: line), delimiter: " "), w => w != "")
-    match list_at_optional(xs: words, index: 0) {
-      Absent => [] as List<Nat>
-      Present { value: k } =>
-        if k != key { [] as List<Nat> } else {
-          match list_at_optional(xs: words, index: 1) {
-            Absent => [] as List<Nat>
-            Present { value: v } => match parse_int(s: v) {
-              Absent => [] as List<Nat>
-              Present { value: n } => if n < 0 { [] as List<Nat> } else { [nat_magnitude(a: n)] }
+fn cgroup_memory_stat_value(body: String, key: String) -> std.nat.Nat? {
+  std.algebra.list_at_optional(xs: flat_map(split(s: body, delimiter: "\n"), line => {
+    let words = filter(split(s: std.algebra.trim(s: line), delimiter: " "), w => w != "")
+    match std.algebra.list_at_optional(xs: words, index: 0) {
+      std.optional.Absent => [] as std.types.List<std.nat.Nat>
+      std.optional.Present { value: k } =>
+        if k != key { [] as std.types.List<std.nat.Nat> } else {
+          match std.algebra.list_at_optional(xs: words, index: 1) {
+            std.optional.Absent => [] as std.types.List<std.nat.Nat>
+            std.optional.Present { value: v } => match parse_int(s: v) {
+              std.optional.Absent => [] as std.types.List<std.nat.Nat>
+              std.optional.Present { value: n } => if n < 0 { [] as std.types.List<std.nat.Nat> } else { [std.checked_arithmetic.nat_magnitude(a: n)] }
             }
           }
         }
@@ -279,21 +269,21 @@ fn cgroup_memory_stat_value(body: String, key: String) -> Nat? {
 
 fn parse_cgroup_memory_stat(body: String) -> CgroupMemoryStatReading {
   let keys = ["anon", "file", "file_mapped", "workingset_refault_file", "pgmajfault"]
-  let missing = filter(keys, k => match cgroup_memory_stat_value(body: body, key: k) { Present { value: _ } => false  Absent => true })
+  let missing = filter(keys, k => match cgroup_memory_stat_value(body: body, key: k) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
   match cgroup_memory_stat_value(body: body, key: "anon") {
-    Absent => CgroupMemoryStatIncomplete { missing: missing }
-    Present { value: anon } => match cgroup_memory_stat_value(body: body, key: "file") {
-      Absent => CgroupMemoryStatIncomplete { missing: missing }
-      Present { value: file } => match cgroup_memory_stat_value(body: body, key: "file_mapped") {
-        Absent => CgroupMemoryStatIncomplete { missing: missing }
-        Present { value: mapped } => match cgroup_memory_stat_value(body: body, key: "workingset_refault_file") {
-          Absent => CgroupMemoryStatIncomplete { missing: missing }
-          Present { value: refault } => match cgroup_memory_stat_value(body: body, key: "pgmajfault") {
-            Absent => CgroupMemoryStatIncomplete { missing: missing }
-            Present { value: majfault } => CgroupMemoryStatRead { stat: CgroupMemoryStat {
-              anon: byte_size(count: anon),
-              file: byte_size(count: file),
-              file_mapped: byte_size(count: mapped),
+    std.optional.Absent => CgroupMemoryStatIncomplete { missing: missing }
+    std.optional.Present { value: anon } => match cgroup_memory_stat_value(body: body, key: "file") {
+      std.optional.Absent => CgroupMemoryStatIncomplete { missing: missing }
+      std.optional.Present { value: file } => match cgroup_memory_stat_value(body: body, key: "file_mapped") {
+        std.optional.Absent => CgroupMemoryStatIncomplete { missing: missing }
+        std.optional.Present { value: mapped } => match cgroup_memory_stat_value(body: body, key: "workingset_refault_file") {
+          std.optional.Absent => CgroupMemoryStatIncomplete { missing: missing }
+          std.optional.Present { value: refault } => match cgroup_memory_stat_value(body: body, key: "pgmajfault") {
+            std.optional.Absent => CgroupMemoryStatIncomplete { missing: missing }
+            std.optional.Present { value: majfault } => CgroupMemoryStatRead { stat: CgroupMemoryStat {
+              anon: std.measure.byte_size(count: anon),
+              file: std.measure.byte_size(count: file),
+              file_mapped: std.measure.byte_size(count: mapped),
               workingset_refault_file: refault,
               pgmajfault: majfault,
             } }
@@ -305,11 +295,11 @@ fn parse_cgroup_memory_stat(body: String) -> CgroupMemoryStatReading {
 }
 
 type CgroupMemoryEventCounters {
-  low: Nat
-  high: Nat
-  max: Nat
-  oom: Nat
-  oom_kill: Nat
+  low: std.nat.Nat
+  high: std.nat.Nat
+  max: std.nat.Nat
+  oom: std.nat.Nat
+  oom_kill: std.nat.Nat
 }
 
 type CgroupFileRead
@@ -326,7 +316,7 @@ fn cgroup_file_path(dir: String, name: String) -> String {
 }
 
 fn cgroup_body_echo(body: String) -> String {
-  join(filter(split(s: body, delimiter: "\n"), line => trim(s: line) != ""), " ")
+  join(filter(split(s: body, delimiter: "\n"), line => std.algebra.trim(s: line) != ""), " ")
 }
 
 fn cgroup_memory_read_refusal_text(refusal: CgroupMemoryReadRefusal) -> String {
@@ -350,13 +340,13 @@ fn cgroup_file_refusal(dir: String, name: String, read: CgroupFileRead) -> Cgrou
 }
 
 type CgroupCountResult
-  = CgroupCountRead { value: Nat }
+  = CgroupCountRead { value: std.nat.Nat }
   | CgroupCountRefused { refusal: CgroupMemoryReadRefusal }
 
 fn cgroup_read_count(read: fn(String) -> CgroupFileRead, dir: String, name: String) -> CgroupCountResult {
   match read(name) {
     CgroupFileBody { body: b } => match parse_cgroup_memory_count(body: b) {
-      CgroupMemoryCount { bytes: n } => CgroupCountRead { value: byte_size_count(b: n) }
+      CgroupMemoryCount { bytes: n } => CgroupCountRead { value: std.measure.byte_size_count(b: n) }
       CgroupMemoryCountUnparseable { body: _ } =>
         CgroupCountRefused { refusal: CgroupValueUnparseable { file: name, body: b } }
     }
@@ -383,12 +373,12 @@ fn cgroup_read_text(read: fn(String) -> CgroupFileRead, dir: String, name: Strin
 
 type CgroupMemorySnapshot {
   dir: String
-  peak: Nat
+  peak: std.nat.Nat
   limit_max: String
   limit_high: String
-  high_events: Nat
-  max_events: Nat
-  oom_kills: Nat
+  high_events: std.nat.Nat
+  max_events: std.nat.Nat
+  oom_kills: std.nat.Nat
 }
 
 type CgroupMemorySnapshotReading
@@ -429,8 +419,8 @@ fn cgroup_memory_snapshot(dir: String, read: fn(String) -> CgroupFileRead) -> Cg
 
 type CgroupSwapSnapshot {
   swap_max: String
-  swap_current: Nat
-  swap_peak: Nat?
+  swap_current: std.nat.Nat
+  swap_peak: std.nat.Nat?
 }
 
 type CgroupSwapSnapshotReading
@@ -449,7 +439,7 @@ fn cgroup_swap_snapshot(dir: String, read: fn(String) -> CgroupFileRead) -> Cgro
         CgroupCountRead { value: swap_current } => match read(peak_name) {
           CgroupFileBody { body: b } => match parse_cgroup_memory_count(body: b) {
             CgroupMemoryCount { bytes: n } =>
-              CgroupSwapSnapshotRead { snapshot: CgroupSwapSnapshot { swap_max: swap_max, swap_current: swap_current, swap_peak: Present { value: byte_size_count(b: n) } } }
+              CgroupSwapSnapshotRead { snapshot: CgroupSwapSnapshot { swap_max: swap_max, swap_current: swap_current, swap_peak: std.optional.Present { value: std.measure.byte_size_count(b: n) } } }
             CgroupMemoryCountUnparseable { body: _ } =>
               CgroupSwapSnapshotRefused { refusal: CgroupValueUnparseable { file: peak_name, body: b } }
           }
@@ -460,23 +450,23 @@ fn cgroup_swap_snapshot(dir: String, read: fn(String) -> CgroupFileRead) -> Cgro
   }
 }
 type CgroupLiveMemoryCounts {
-  current: Nat?
-  peak: Nat?
+  current: std.nat.Nat?
+  peak: std.nat.Nat?
 }
 
 fn cgroup_live_memory_counts(dir: String, read: fn(String) -> CgroupFileRead) -> CgroupLiveMemoryCounts {
   let current = match cgroup_read_count(read: read, dir: dir, name: cgroup_memory_interface_file_name(f: MemoryCurrent)) {
-    CgroupCountRead { value: v } => Present { value: v }
+    CgroupCountRead { value: v } => std.optional.Present { value: v }
     CgroupCountRefused { refusal: _ } => none
   }
   let peak = match cgroup_read_count(read: read, dir: dir, name: cgroup_memory_interface_file_name(f: MemoryPeak)) {
-    CgroupCountRead { value: v } => Present { value: v }
+    CgroupCountRead { value: v } => std.optional.Present { value: v }
     CgroupCountRefused { refusal: _ } => none
   }
   CgroupLiveMemoryCounts { current: current, peak: peak }
 }
 
-data cgroup_memory_stat_keys: List<String> = [
+data cgroup_memory_stat_keys: std.types.List<String> = [
     "anon",
     "file",
     "kernel",
@@ -494,14 +484,14 @@ data cgroup_memory_stat_keys: List<String> = [
 ]
 
 fn cgroup_memory_stat_field(body: String, key: String) -> String {
-  let hit = first_where(xs: split(s: body, delimiter: "\n"), keep: fn(l) { starts_with(s: trim(l), prefix: concat(key, " ")) })
+  let hit = std.list.first_where(xs: split(s: body, delimiter: "\n"), keep: fn(l) { starts_with(s: std.algebra.trim(l), prefix: concat(key, " ")) })
   match hit {
-    Absent => "absent"
-    Present { value: l } =>
-      let words = filter(xs: split(s: trim(l), delimiter: " "), keep: fn(w) { w != "" })
-      match list_at_optional(xs: words, index: 1) {
-        Present { value: v } => v
-        Absent => "absent"
+    std.optional.Absent => "absent"
+    std.optional.Present { value: l } =>
+      let words = filter(xs: split(s: std.algebra.trim(l), delimiter: " "), keep: fn(w) { w != "" })
+      match std.algebra.list_at_optional(xs: words, index: 1) {
+        std.optional.Present { value: v } => v
+        std.optional.Absent => "absent"
       }
   }
 }
@@ -532,20 +522,20 @@ fn cgroup_memory_stat_group(read: fn(String) -> CgroupFileRead) -> String {
   join(["memory.stat[", join(map(cgroup_memory_stat_keys(), key => join([key, "=", cgroup_memory_stat_field(body: body, key: key)], "")), " "), "]"], "")
 }
 
-fn cgroup_parent_dir(path: NonEmptyStr) -> NonEmptyStr {
+fn cgroup_parent_dir(path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   let parts = filter(split(s: path as String, delimiter: "/"), p => p != "")
   if count(parts) <= 1 { "/" } else { join(["/", join(parts.take(n: count(parts) - 1), "/")], "") }
 }
 
 type CgroupAncestorChainFold {
-  chain: List<NonEmptyStr>
-  current: NonEmptyStr
+  chain: std.types.List<std.types.NonEmptyStr>
+  current: std.types.NonEmptyStr
   stopped: Bool
 }
 
-fn cgroup_ancestor_chain(dir: NonEmptyStr, mount_root: NonEmptyStr) -> List<NonEmptyStr> {
-  fold(nat_range_inclusive(lo: 1, hi: count(split(s: dir as String, delimiter: "/"))),
-    init: CgroupAncestorChainFold { chain: [] as List<NonEmptyStr>, current: dir, stopped: false },
+fn cgroup_ancestor_chain(dir: std.types.NonEmptyStr, mount_root: std.types.NonEmptyStr) -> std.types.List<std.types.NonEmptyStr> {
+  fold(std.nat.nat_range_inclusive(lo: 1, hi: count(split(s: dir as String, delimiter: "/"))),
+    init: CgroupAncestorChainFold { chain: [] as std.types.List<std.types.NonEmptyStr>, current: dir, stopped: false },
     f: (acc, step) =>
       if acc.stopped {
         acc
@@ -565,7 +555,7 @@ fn cgroup_ancestor_chain(dir: NonEmptyStr, mount_root: NonEmptyStr) -> List<NonE
 }
 
 type CgroupLimitsFold {
-  rendered: List<String>
+  rendered: std.types.List<String>
   stopped: Bool
 }
 
@@ -575,9 +565,9 @@ fn cgroup_level_binds(read: fn(String, String) -> CgroupFileRead, dir: String) -
   (maximum != "max" && maximum != "absent") || (high != "max" && high != "absent")
 }
 
-fn cgroup_binding_limits_group(levels: List<NonEmptyStr>, mount_root: NonEmptyStr, read: fn(String, String) -> CgroupFileRead) -> String {
+fn cgroup_binding_limits_group(levels: std.types.List<std.types.NonEmptyStr>, mount_root: std.types.NonEmptyStr, read: fn(String, String) -> CgroupFileRead) -> String {
   join(fold(levels,
-    init: CgroupLimitsFold { rendered: [] as List<String>, stopped: false },
+    init: CgroupLimitsFold { rendered: [] as std.types.List<String>, stopped: false },
     f: (acc, level) =>
       if acc.stopped {
         acc
@@ -590,6 +580,6 @@ fn cgroup_binding_limits_group(levels: List<NonEmptyStr>, mount_root: NonEmptySt
       }).rendered, " > ")
 }
 
-fn cgroup_memory_diagnostic_render(phase: NonEmptyStr, pid: Nat, dir: NonEmptyStr, mount_root: NonEmptyStr, read: fn(String, String) -> CgroupFileRead) -> String {
-  join(["required-regen: cgroup-diag phase=", phase as String, " pid=", nat_to_decimal_string(value: pid), " cgroup=", dir as String, " ", cgroup_memory_observation_group(read: name => read(dir as String, name)), " ", cgroup_memory_events_group(read: name => read(dir as String, name)), " ", cgroup_memory_stat_group(read: name => read(dir as String, name)), " limits=", cgroup_binding_limits_group(levels: cgroup_ancestor_chain(dir: dir, mount_root: mount_root), mount_root: mount_root, read: read)], "")
+fn cgroup_memory_diagnostic_render(phase: std.types.NonEmptyStr, pid: std.nat.Nat, dir: std.types.NonEmptyStr, mount_root: std.types.NonEmptyStr, read: fn(String, String) -> CgroupFileRead) -> String {
+  join(["required-regen: cgroup-diag phase=", phase as String, " pid=", std.nat.nat_to_decimal_string(value: pid), " cgroup=", dir as String, " ", cgroup_memory_observation_group(read: name => read(dir as String, name)), " ", cgroup_memory_events_group(read: name => read(dir as String, name)), " ", cgroup_memory_stat_group(read: name => read(dir as String, name)), " limits=", cgroup_binding_limits_group(levels: cgroup_ancestor_chain(dir: dir, mount_root: mount_root), mount_root: mount_root, read: read)], "")
 }

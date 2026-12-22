@@ -1,12 +1,6 @@
 
 module gunbc.generated_artifact
 
-import gunbc.os_install { HostAutoinstall }
-import gunbc.ci.release_bins_consumer_check_location { release_bins_consumer_check_script_directory, release_bins_consumer_check_script_name }
-import gunbc.fleet.fleet_intent { ComputeHost }
-import product.host_identity { HostIdentity }
-import std.algebra { FreeMonoid, contains, for_all }
-import v2.std.text { string_eq }
 
 type GeneratedArtifact
   = WitnessFloorYamlArtifact
@@ -40,8 +34,8 @@ type GeneratedArtifact
   | SourceLayoutSeedProjectionGeneratedRsArtifact
   | InstrumentRegistryGeneratedRsArtifact
   | Fci1BoundedExecutionContextArtifact
-  | AutoinstallUserDataArtifact { spec: HostAutoinstall }
-  | RunnerHostSudoersArtifact { host: HostIdentity }
+  | AutoinstallUserDataArtifact { spec: gunbc.os_install.HostAutoinstall }
+  | RunnerHostSudoersArtifact { host: product.host_identity.HostIdentity }
   | CouponCadQueryProgramArtifact
   | WholeCorpusCompileMeasuredRootDemandsArtifact
   | ApprovalDeviceVectorsArtifact
@@ -116,7 +110,7 @@ fn artifact_location(a: GeneratedArtifact) -> ArtifactLocation {
     GithooksPrePushArtifact => ArtifactLocation { directory: ".githooks", name: "pre-push" }
     GithooksPreCommitArtifact => ArtifactLocation { directory: ".githooks", name: "pre-commit" }
     ReleaseBinsConsumerCheckScriptArtifact =>
-      ArtifactLocation { directory: release_bins_consumer_check_script_directory, name: release_bins_consumer_check_script_name }
+      ArtifactLocation { directory: gunbc.ci.release_bins_consumer_check_location.release_bins_consumer_check_script_directory, name: gunbc.ci.release_bins_consumer_check_location.release_bins_consumer_check_script_name }
     GeneratedArtifactMergeDriverArtifact => ArtifactLocation { directory: ".githooks", name: "generated-artifact-merge" }
     RunnerDeployArtifact => ArtifactLocation { directory: ".github", name: "fleet-runner-deploy.manifest" }
     CouponCadQueryProgramArtifact =>
@@ -316,6 +310,6 @@ data generated_artifact_forbidden_closure_paths: List<String> = [
   "dag/gunbc/whole_corpus_compile_admission.dag"
 ]
 
-fn generated_artifact_closure_excludes_forbidden(closure: FreeMonoid<String>) -> Bool {
-  for_all(xs: closure, predicate: fn(path) { !contains(xs: generated_artifact_forbidden_closure_paths, item: path, eq: string_eq) })
+fn generated_artifact_closure_excludes_forbidden(closure: std.algebra.FreeMonoid<String>) -> Bool {
+  std.algebra.for_all(xs: closure, predicate: fn(path) { !std.algebra.contains(xs: generated_artifact_forbidden_closure_paths, item: path, eq: v2.std.text.string_eq) })
 }

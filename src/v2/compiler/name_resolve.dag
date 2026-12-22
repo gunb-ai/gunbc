@@ -1,178 +1,41 @@
 module v2.compiler.name_resolve
 
-import std.types { List, Map, String }
-import v2.std.language_model { LanguageModel }
-import v2.std.member_declaration_kind { MemberKindChannel, no_member_declaration_kinds }
 
-import v2.compiler.symbol_index_fill { symbol_index_fill_module_declarations, symbol_index_fill_module_roots }
-import v2.compiler.normalized_tree {
-  NormalizedTree,
-  normalized_tree_import_bindings,
-  normalized_tree_imported_modules,
-  normalized_tree_record_declarations,
-  normalized_tree_resource_declarations,
-  normalized_tree_roots_to_binding_sources
-}
-import v2.std.declaration_marker { TestCodeIndex, test_code_index_add_module, test_code_index_empty }
-import v2.std.namespace_alias { AliasBindingRow, CapturedImportTarget }
-import v2.std.symbol_index { SymbolIndex, empty_symbol_index, symbol_index_enclosing_declaration_paths, symbol_index_owning_module_of }
-import v2.compiler.body_lowering_fold { TypeDeclarationModifierChannel }
-import v2.compiler.resolve {
-  empty_module_outcome_index,
-  Namespace,
-  ModuleOutcomeIndex,
-  namespace_bindings_augment_from_module_atoms,
-  namespace_with_module_outcomes,
-  ObservationIncomplete,
-  ResolveContext,
-  ResolveNodeWalk,
-  ResolveWalkRefused,
-  DeclarationAvailable,
-  DeclarationRefused,
-  ModuleObserved,
-  ModuleOutcome,
-  ModuleUnavailable,
-  member_kind_channel_of_tree,
-  ResolvedTree,
-  resolved_tree_outcome,
-  resolve_ctx_init,
-  resolve_ctx_with_under_module_root,
-  resolve_labeled_child_edge,
-  resolve_walk_prefix_pending,
-  resolve_walk_with_namespace_policy,
-  ResolveWalkAccepted,
-  type_declaration_modifier_channel_of_trees,
-  module_outcome_index
-}
-import v2.compiler.lexical_scope {
-  DeclaredBinding,
-  ModuleRootBinding,
-  module_binding_edge_is_namespace_body,
-  module_root_bindings,
-  try_edge_declared_binding
-}
-import v2.std.resolution_policy {
-  ImportScoped,
-  NameResolutionPolicy,
-  NamespaceOnlyY,
-  default_name_resolution_policy
-}
-import v2.extdeps.languages.dag {
-  qualified_name_from_module_node,
-  namespace_graft_node_is_module_body
-}
-import v2.compiler.namespace_graft {
-  namespace_graft_module_body_root
-}
-import v2.compiler.parse { parse_tree_projection_edge }
-import std.algebra { Cons, Empty, FreeMonoid, list_find_first, list_snoc_item, fold_list, PointwisePower, empty_map, map_contains_key, map_lookup, map_insert }
-import std.graph {
-  CallGraph,
-  GraphEdge,
-  graph_strongly_connected_components
-}
-import v2.std.witness { map_get_checked }
-import std.optional { Optional, Absent, Present, optional_absent, optional_present }
-import v2.std.diagnostic {
-  Accepted,
-  DeclarationLocus,
-  DeclarerRefused,
-  Diagnostic,
-  Diagnostics,
-  ExternalContractUnknown,
-  Locus,
-  NonEmptyDiagnostics,
-  None,
-  Outcome,
-  Rejected,
-  RequestedModuleMissing,
-  Unavailable,
-  diagnostics_merge,
-  diagnostics_singleton,
-  invariant_port_locus,
-  rejected_with_pending,
-  textual_whole_file_diagnostic
-}
 
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import v2.std.qualified_name {
-  QualifiedName,
-  declaration_reference_path_optional,
-  qualified_name_init,
-  qualified_name_snoc,
-  qualified_name_to_dotted_string
-}
-import v2.std.node {
-  Authored,
-  Disj,
-  Arrow,
-  Instantiation,
-  ComputationNode,
-  Atom,
-  Conj,
-  Edge,
-  Node,
-  NodeFoldTopDown,
-  Symbol,
-  TypeNode,
-  fold_node_topdown,
-  well_formed,
-  symbol_intern_lexeme,
-  symbol_lexeme,
-  NotADeclaration
-}
-import v2.std.passing_candidate_fold {
-  ManyPassingCandidates,
-  NoPassingCandidate,
-  OnePassingCandidate,
-  PassingCandidateFold
-}
-import v2.std.cross_tree.import_model {
-  SourceRootRef
-}
-import v2.std.cross_tree.resolution {
-  EdgeCrossAdmitted,
-  EdgeCrossAmbiguous,
-  EdgeCrossDenied,
-  EdgeNormalResolution,
-  SourceRootIndex,
-  cross_tree_edge_decision,
-  source_root_index_empty
-}
 
 type ImportVisibility
   = ImportVisible
   | ImportHidden
 
 type Import {
-  target: QualifiedName
+  target: v2.std.qualified_name.QualifiedName
   visibility: ImportVisibility
 }
 
 type ResolutionSubject {
-  name: QualifiedName
+  name: v2.std.qualified_name.QualifiedName
 }
 
 type Admission {
   subject: ResolutionSubject
-  imports: FreeMonoid<Import>
+  imports: std.algebra.FreeMonoid<Import>
 }
 
 type ValidatedModuleRoots {
-  roots: FreeMonoid<NormalizedTree>
-  by_name: Map<QualifiedName, NormalizedTree>
-  test_code: TestCodeIndex
-  blocked_members: FreeMonoid<BlockedMember>
+  roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>
+  by_name: std.types.Map<v2.std.qualified_name.QualifiedName, v2.compiler.normalized_tree.NormalizedTree>
+  test_code: v2.std.declaration_marker.TestCodeIndex
+  blocked_members: std.algebra.FreeMonoid<BlockedMember>
 }
 
 type BlockedMember {
-  module: QualifiedName
-  refusal: NonEmptyDiagnostics
+  module: v2.std.qualified_name.QualifiedName
+  refusal: v2.std.diagnostic.NonEmptyDiagnostics
 }
 
 fn validated_module_roots_with_blocked_members(
   roots: ValidatedModuleRoots,
-  blocked_members: FreeMonoid<BlockedMember>
+  blocked_members: std.algebra.FreeMonoid<BlockedMember>
 ) -> ValidatedModuleRoots {
   ValidatedModuleRoots {
     roots: roots.roots,
@@ -184,70 +47,70 @@ fn validated_module_roots_with_blocked_members(
 
 fn validated_module_roots_blocked_member(
   roots: ValidatedModuleRoots,
-  name: QualifiedName
-) -> Optional<BlockedMember> {
-  list_find_first(xs: roots.blocked_members, predicate: fn(blocked) { blocked.module == name })
+  name: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<BlockedMember> {
+  std.algebra.list_find_first(xs: roots.blocked_members, predicate: fn(blocked) { blocked.module == name })
 }
 
 type ResolutionContext {
-  lm: LanguageModel
+  lm: v2.std.language_model.LanguageModel
   roots: ValidatedModuleRoots
-  symbol_index: SymbolIndex
-  index: SourceRootIndex
-  active_roots: FreeMonoid<SourceRootRef>
-  policy: NameResolutionPolicy
-  namespaces: Map<QualifiedName, NamespaceProviderEntry>
+  symbol_index: v2.std.symbol_index.SymbolIndex
+  index: v2.std.cross_tree.resolution.SourceRootIndex
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>
+  policy: v2.std.resolution_policy.NameResolutionPolicy
+  namespaces: std.types.Map<v2.std.qualified_name.QualifiedName, NamespaceProviderEntry>
   namespaces_built: Int
-  closure_declarations: Optional<ClosureIndex>
-  type_declaration_modifiers: TypeDeclarationModifierChannel
+  closure_declarations: std.optional.Optional<ClosureIndex>
+  type_declaration_modifiers: v2.compiler.body_lowering_fold.TypeDeclarationModifierChannel
 }
 
 type ClosureIndex {
-  declarations: SymbolIndex
-  module_outcomes: List<ModuleOutcome>
-  outcome_index: ModuleOutcomeIndex
+  declarations: v2.std.symbol_index.SymbolIndex
+  module_outcomes: std.types.List<v2.compiler.resolve.ModuleOutcome>
+  outcome_index: v2.compiler.resolve.ModuleOutcomeIndex
 }
 
 type NamespaceProviderEntry {
   admission: Admission
-  admitted: Outcome<AdmittedSubject>
+  admitted: v2.std.diagnostic.Outcome<AdmittedSubject>
 }
 
 fn resolution_context(
-  lm: LanguageModel,
-  roots: FreeMonoid<NormalizedTree>,
-  index: SourceRootIndex,
-  active_roots: FreeMonoid<SourceRootRef>,
-  policy: NameResolutionPolicy
-) -> Outcome<ResolutionContext> {
+  lm: v2.std.language_model.LanguageModel,
+  roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
+  index: v2.std.cross_tree.resolution.SourceRootIndex,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>,
+  policy: v2.std.resolution_policy.NameResolutionPolicy
+) -> v2.std.diagnostic.Outcome<ResolutionContext> {
   resolution_context_with_blocked_members(
     lm: lm,
     roots: roots,
     index: index,
     active_roots: active_roots,
     policy: policy,
-    blocked_members: Empty
+    blocked_members: std.algebra.Empty
   )
 }
 
 fn resolution_context_with_blocked_members(
-  lm: LanguageModel,
-  roots: FreeMonoid<NormalizedTree>,
-  index: SourceRootIndex,
-  active_roots: FreeMonoid<SourceRootRef>,
-  policy: NameResolutionPolicy,
-  blocked_members: FreeMonoid<BlockedMember>
-) -> Outcome<ResolutionContext> {
+  lm: v2.std.language_model.LanguageModel,
+  roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
+  index: v2.std.cross_tree.resolution.SourceRootIndex,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>,
+  policy: v2.std.resolution_policy.NameResolutionPolicy,
+  blocked_members: std.algebra.FreeMonoid<BlockedMember>
+) -> v2.std.diagnostic.Outcome<ResolutionContext> {
   match validate_module_roots(roots: roots) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: validated_roots, diagnostics: d } =>
-      Accepted {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: validated_roots, diagnostics: d } =>
+      v2.std.diagnostic.Accepted {
         value: resolution_context_of_validated(
           lm: lm,
           roots: validated_module_roots_with_blocked_members(roots: validated_roots, blocked_members: blocked_members),
-          symbol_index: symbol_index_fill_module_roots(
-            index: empty_symbol_index(),
-            roots: normalized_tree_roots_to_binding_sources(roots: validated_roots.roots)
+          symbol_index: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
+            index: v2.std.symbol_index.empty_symbol_index(),
+            roots: v2.compiler.normalized_tree.normalized_tree_roots_to_binding_sources(roots: validated_roots.roots)
           ),
           index: index,
           active_roots: active_roots,
@@ -259,12 +122,12 @@ fn resolution_context_with_blocked_members(
 }
 
 fn resolution_context_of_validated(
-  lm: LanguageModel,
+  lm: v2.std.language_model.LanguageModel,
   roots: ValidatedModuleRoots,
-  symbol_index: SymbolIndex,
-  index: SourceRootIndex,
-  active_roots: FreeMonoid<SourceRootRef>,
-  policy: NameResolutionPolicy
+  symbol_index: v2.std.symbol_index.SymbolIndex,
+  index: v2.std.cross_tree.resolution.SourceRootIndex,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>,
+  policy: v2.std.resolution_policy.NameResolutionPolicy
 ) -> ResolutionContext {
   ResolutionContext {
     lm: lm,
@@ -273,37 +136,37 @@ fn resolution_context_of_validated(
     index: index,
     active_roots: active_roots,
     policy: policy,
-    namespaces: empty_map(),
+    namespaces: std.algebra.empty_map(),
     namespaces_built: 0,
-    closure_declarations: optional_absent(),
-    type_declaration_modifiers: type_declaration_modifier_channel_of_trees(trees: roots.roots)
+    closure_declarations: std.optional.optional_absent(),
+    type_declaration_modifiers: v2.compiler.resolve.type_declaration_modifier_channel_of_trees(trees: roots.roots)
   }
 }
 
 fn resolution_context_of_importer_roots_and_census_roots(
-  lm: LanguageModel,
-  importer_roots: FreeMonoid<NormalizedTree>,
-  census_roots: FreeMonoid<v2.compiler.normalized_tree.CensusTree>,
-  index: SourceRootIndex,
-  active_roots: FreeMonoid<SourceRootRef>,
-  policy: NameResolutionPolicy
-) -> Outcome<ResolutionContext> {
+  lm: v2.std.language_model.LanguageModel,
+  importer_roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
+  census_roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.CensusTree>,
+  index: v2.std.cross_tree.resolution.SourceRootIndex,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>,
+  policy: v2.std.resolution_policy.NameResolutionPolicy
+) -> v2.std.diagnostic.Outcome<ResolutionContext> {
   match validate_module_roots(roots: importer_roots) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: validated, diagnostics: d } =>
-      Accepted {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: validated, diagnostics: d } =>
+      v2.std.diagnostic.Accepted {
         value: resolution_context_of_validated(
           lm: lm,
           roots: validated,
-          symbol_index: symbol_index_fill_module_roots(
-            index: symbol_index_fill_module_roots(
-              index: empty_symbol_index(),
-              roots: normalized_tree_roots_to_binding_sources(roots: validated.roots)
+          symbol_index: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
+            index: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
+              index: v2.std.symbol_index.empty_symbol_index(),
+              roots: v2.compiler.normalized_tree.normalized_tree_roots_to_binding_sources(roots: validated.roots)
             ),
-            roots: fold_list(
+            roots: std.algebra.fold_list(
               xs: census_roots,
-              empty: Empty,
-              cons: fn(acc, t) { list_snoc_item(xs: acc, item: v2.compiler.normalized_tree.census_tree_binding_source(t: t)) }
+              empty: std.algebra.Empty,
+              cons: fn(acc, t) { std.algebra.list_snoc_item(xs: acc, item: v2.compiler.normalized_tree.census_tree_binding_source(t: t)) }
             )
           ),
           index: index,
@@ -316,66 +179,66 @@ fn resolution_context_of_importer_roots_and_census_roots(
 }
 
 type AdmittedSubject {
-  namespace: Namespace
-  subject_root: NormalizedTree
+  namespace: v2.compiler.resolve.Namespace
+  subject_root: v2.compiler.normalized_tree.NormalizedTree
 }
 
 type AdmissionState
   = AdmissionAccepted {
-      bindings: Map<Symbol, Symbol>,
-      origins: Map<Symbol, QualifiedName>
+      bindings: std.types.Map<v2.std.node.Symbol, v2.std.node.Symbol>,
+      origins: std.types.Map<v2.std.node.Symbol, v2.std.qualified_name.QualifiedName>
     }
-  | AdmissionRejected { diagnostics: NonEmptyDiagnostics }
+  | AdmissionRejected { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
 type ModuleRootValidateState
-  = ModuleRootsValid { seen: Map<QualifiedName, NormalizedTree>, test_code: TestCodeIndex, diagnostics: Diagnostics }
-  | ModuleRootsDuplicate { diagnostics: Diagnostics }
-  | ModuleRootsProjectionRejected { diagnostics: NonEmptyDiagnostics }
+  = ModuleRootsValid { seen: std.types.Map<v2.std.qualified_name.QualifiedName, v2.compiler.normalized_tree.NormalizedTree>, test_code: v2.std.declaration_marker.TestCodeIndex, diagnostics: v2.std.diagnostic.Diagnostics }
+  | ModuleRootsDuplicate { diagnostics: v2.std.diagnostic.Diagnostics }
+  | ModuleRootsProjectionRejected { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
-fn resolve_diagnostic(reason: Symbol) -> Diagnostic {
-  Diagnostic {
+fn resolve_diagnostic(reason: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: invariant_port_locus(port: ^resolve_diagnostic_port, invariant: reason),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^resolve_diagnostic_port, invariant: reason),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn resolve_diagnostics(reason: Symbol) -> NonEmptyDiagnostics {
-  diagnostics_singleton(d: resolve_diagnostic(reason: reason))
+fn resolve_diagnostics(reason: v2.std.node.Symbol) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.diagnostics_singleton(d: resolve_diagnostic(reason: reason))
 }
 
 type ModuleRootLookup
-  = ModuleRootFound { root: NormalizedTree }
-  | ModuleRootMissing { requested: QualifiedName }
-  | ModuleRootAmbiguous { requested: QualifiedName }
-  | ModuleRootLookupRejected { diagnostics: NonEmptyDiagnostics }
+  = ModuleRootFound { root: v2.compiler.normalized_tree.NormalizedTree }
+  | ModuleRootMissing { requested: v2.std.qualified_name.QualifiedName }
+  | ModuleRootAmbiguous { requested: v2.std.qualified_name.QualifiedName }
+  | ModuleRootLookupRejected { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
 fn resolve_module_not_found_diagnostic_from_missing(
-  requested: QualifiedName
-) -> NonEmptyDiagnostics {
-  diagnostics_singleton(
-    d: Diagnostic {
+  requested: v2.std.qualified_name.QualifiedName
+) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.diagnostics_singleton(
+    d: v2.std.diagnostic.Diagnostic {
       reason: ^resolve_module_not_found,
-      at: DeclarationLocus { declaration: requested },
-      correction: Unavailable { reason: RequestedModuleMissing { requested: requested } }
+      at: v2.std.diagnostic.DeclarationLocus { declaration: requested },
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.RequestedModuleMissing { requested: requested } }
     }
   )
 }
 
-fn resolve_module_not_found_diagnostic(name: QualifiedName) -> NonEmptyDiagnostics {
+fn resolve_module_not_found_diagnostic(name: v2.std.qualified_name.QualifiedName) -> v2.std.diagnostic.NonEmptyDiagnostics {
   resolve_module_not_found_diagnostic_from_missing(requested: name)
 }
 
-fn admission_initial(base: Namespace) -> AdmissionState {
+fn admission_initial(base: v2.compiler.resolve.Namespace) -> AdmissionState {
   AdmissionAccepted {
     bindings: base.bindings,
-    origins: empty_map()
+    origins: std.algebra.empty_map()
   }
 }
 
 fn admit_export_symbol(
-  sym: Symbol,
-  origin: QualifiedName,
+  sym: v2.std.node.Symbol,
+  origin: v2.std.qualified_name.QualifiedName,
   state: AdmissionState
 ) -> AdmissionState {
   match state {
@@ -383,27 +246,27 @@ fn admit_export_symbol(
       AdmissionRejected { diagnostics: d }
     AdmissionAccepted { bindings: b, origins: os } =>
 
-      match map_get_checked(os, sym) {
-        Accepted { value: opt, diagnostics: _ } => match opt {
-          Present { value: _ } =>
+      match v2.std.witness.map_get_checked(os, sym) {
+        v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } => match opt {
+          std.optional.Present { value: _ } =>
             AdmissionRejected {
               diagnostics: resolve_diagnostics(reason: ^resolve_ambiguous_export)
             }
-          Absent =>
+          std.optional.Absent =>
             AdmissionAccepted {
-              bindings: map_insert(m: b, key: sym, value: sym),
-              origins: map_insert(m: os, key: sym, value: origin)
+              bindings: std.algebra.map_insert(m: b, key: sym, value: sym),
+              origins: std.algebra.map_insert(m: os, key: sym, value: origin)
             }
         }
-        Rejected { diagnostics: d } => AdmissionRejected { diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: d } => AdmissionRejected { diagnostics: d }
       }
   }
 }
 
-fn validate_module_roots(roots: FreeMonoid<NormalizedTree>) -> Outcome<ValidatedModuleRoots> {
-  match fold_list(
+fn validate_module_roots(roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>) -> v2.std.diagnostic.Outcome<ValidatedModuleRoots> {
+  match std.algebra.fold_list(
     xs: roots,
-    empty: ModuleRootsValid { seen: empty_map(), test_code: test_code_index_empty(), diagnostics: v2.std.diagnostic.None },
+    empty: ModuleRootsValid { seen: std.algebra.empty_map(), test_code: v2.std.declaration_marker.test_code_index_empty(), diagnostics: v2.std.diagnostic.None },
     cons: fn(acc, root) {
       match acc {
         ModuleRootsDuplicate { diagnostics: d } =>
@@ -411,32 +274,32 @@ fn validate_module_roots(roots: FreeMonoid<NormalizedTree>) -> Outcome<Validated
         ModuleRootsProjectionRejected { diagnostics: d } =>
           ModuleRootsProjectionRejected { diagnostics: d }
         ModuleRootsValid { seen: prior, test_code: prior_test_code, diagnostics: acc_diag } =>
-          if well_formed(n: root.root) {
-            match qualified_name_from_module_node(root: root.root) {
-              Rejected { diagnostics: d } =>
+          if v2.std.node.well_formed(n: root.root) {
+            match v2.extdeps.languages.dag.qualified_name_from_module_node(root: root.root) {
+              v2.std.diagnostic.Rejected { diagnostics: d } =>
                 ModuleRootsProjectionRejected {
-                  diagnostics: rejected_with_pending(pending: acc_diag, rejected: d)
+                  diagnostics: v2.std.diagnostic.rejected_with_pending(pending: acc_diag, rejected: d)
                 }
-              Accepted { value: name, diagnostics: proj_diag } =>
-                let merged_diag = diagnostics_merge(outer: acc_diag, inner: proj_diag)
-                match map_lookup(m: prior, key: name) {
-                  Absent =>
+              v2.std.diagnostic.Accepted { value: name, diagnostics: proj_diag } =>
+                let merged_diag = v2.std.diagnostic.diagnostics_merge(outer: acc_diag, inner: proj_diag)
+                match std.algebra.map_lookup(m: prior, key: name) {
+                  std.optional.Absent =>
                     ModuleRootsValid {
-                      seen: map_insert(m: prior, key: name, value: root),
-                      test_code: test_code_index_add_module(
+                      seen: std.algebra.map_insert(m: prior, key: name, value: root),
+                      test_code: v2.std.declaration_marker.test_code_index_add_module(
                         index: prior_test_code,
                         module_qn: name,
                         channel: root.test_markers
                       ),
                       diagnostics: merged_diag
                     }
-                  Present { value: _ } =>
+                  std.optional.Present { value: _ } =>
                     ModuleRootsDuplicate { diagnostics: merged_diag }
                 }
             }
           } else {
             ModuleRootsProjectionRejected {
-              diagnostics: rejected_with_pending(
+              diagnostics: v2.std.diagnostic.rejected_with_pending(
                 pending: acc_diag,
                 rejected: resolve_diagnostics(reason: ^resolve_reason_malformed_imported_root)
               )
@@ -446,103 +309,103 @@ fn validate_module_roots(roots: FreeMonoid<NormalizedTree>) -> Outcome<Validated
     }
   ) {
     ModuleRootsValid { seen: by_name, test_code: test_code, diagnostics: d } =>
-      Accepted { value: ValidatedModuleRoots { roots: roots, by_name: by_name, test_code: test_code, blocked_members: Empty }, diagnostics: d }
+      v2.std.diagnostic.Accepted { value: ValidatedModuleRoots { roots: roots, by_name: by_name, test_code: test_code, blocked_members: std.algebra.Empty }, diagnostics: d }
     ModuleRootsDuplicate { diagnostics: d } =>
-      Rejected {
-        diagnostics: rejected_with_pending(
+      v2.std.diagnostic.Rejected {
+        diagnostics: v2.std.diagnostic.rejected_with_pending(
           pending: d,
           rejected: resolve_diagnostics(reason: ^resolve_duplicate_module_name)
         )
       }
     ModuleRootsProjectionRejected { diagnostics: d } =>
-      Rejected { diagnostics: d }
+      v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 fn module_root_lookup(
-  roots: FreeMonoid<NormalizedTree>,
-  name: QualifiedName
+  roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
+  name: v2.std.qualified_name.QualifiedName
 ) -> ModuleRootLookup {
-  match fold_list(
+  match std.algebra.fold_list(
     xs: roots,
-    empty: Accepted { value: NoPassingCandidate, diagnostics: v2.std.diagnostic.None },
+    empty: (v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.NoPassingCandidate, diagnostics: v2.std.diagnostic.None }),
     cons: fn(acc, root) {
       match acc {
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: fold_state, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: d } => (v2.std.diagnostic.Rejected { diagnostics: d })
+        v2.std.diagnostic.Accepted { value: fold_state, diagnostics: _ } =>
           match fold_state {
-            ManyPassingCandidates =>
-              Accepted { value: ManyPassingCandidates, diagnostics: v2.std.diagnostic.None }
+            v2.std.passing_candidate_fold.ManyPassingCandidates =>
+              (v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.ManyPassingCandidates, diagnostics: v2.std.diagnostic.None })
             _ =>
-              match qualified_name_from_module_node(root: root.root) {
-                Rejected { diagnostics: d } =>
-                  Rejected { diagnostics: d }
-                Accepted { value: candidate, diagnostics: _ } =>
-                  Accepted {
+              match v2.extdeps.languages.dag.qualified_name_from_module_node(root: root.root) {
+                v2.std.diagnostic.Rejected { diagnostics: d } =>
+                  (v2.std.diagnostic.Rejected { diagnostics: d })
+                v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
+                  (v2.std.diagnostic.Accepted {
                     value: match candidate == name {
                       true =>
                         match fold_state {
-                          NoPassingCandidate => OnePassingCandidate { candidate: root }
-                          OnePassingCandidate { candidate: _ } => ManyPassingCandidates
-                          ManyPassingCandidates => ManyPassingCandidates
+                          v2.std.passing_candidate_fold.NoPassingCandidate => (v2.std.passing_candidate_fold.OnePassingCandidate { candidate: root })
+                          v2.std.passing_candidate_fold.OnePassingCandidate { candidate: _ } => v2.std.passing_candidate_fold.ManyPassingCandidates
+                          v2.std.passing_candidate_fold.ManyPassingCandidates => v2.std.passing_candidate_fold.ManyPassingCandidates
                         }
                       false => fold_state
                     },
                     diagnostics: v2.std.diagnostic.None
-                  }
+                  })
               }
           }
       }
     }
   ) {
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       ModuleRootLookupRejected { diagnostics: d }
-    Accepted { value: fold_state, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: fold_state, diagnostics: _ } =>
       match fold_state {
-        NoPassingCandidate =>
+        v2.std.passing_candidate_fold.NoPassingCandidate =>
           ModuleRootMissing { requested: name }
-        OnePassingCandidate { candidate: root } =>
+        v2.std.passing_candidate_fold.OnePassingCandidate { candidate: root } =>
           ModuleRootFound { root: root }
-        ManyPassingCandidates =>
+        v2.std.passing_candidate_fold.ManyPassingCandidates =>
           ModuleRootAmbiguous { requested: name }
       }
   }
 }
 
 fn module_root_find(
-  roots: FreeMonoid<NormalizedTree>,
-  name: QualifiedName
-) -> Outcome<NormalizedTree> {
+  roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
+  name: v2.std.qualified_name.QualifiedName
+) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
   match module_root_lookup(roots: roots, name: name) {
     ModuleRootFound { root: root } =>
-      Accepted { value: root, diagnostics: v2.std.diagnostic.None }
+      v2.std.diagnostic.Accepted { value: root, diagnostics: v2.std.diagnostic.None }
     ModuleRootMissing { requested: requested } =>
-      Rejected {
+      v2.std.diagnostic.Rejected {
         diagnostics: resolve_module_not_found_diagnostic_from_missing(
           requested: requested
         )
       }
     ModuleRootAmbiguous { requested: _ } =>
-      Rejected { diagnostics: resolve_diagnostics(reason: ^resolve_duplicate_module_name) }
+      v2.std.diagnostic.Rejected { diagnostics: resolve_diagnostics(reason: ^resolve_duplicate_module_name) }
     ModuleRootLookupRejected { diagnostics: d } =>
-      Rejected { diagnostics: d }
+      v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
-fn try_admitted_export_binding(e: Edge) -> DeclaredBinding? {
-  match try_edge_declared_binding(e: e) {
-    Present { value: b } =>
-      if parse_tree_projection_edge(name: b.name) {
-        optional_absent()
+fn try_admitted_export_binding(e: v2.std.node.Edge) -> v2.compiler.lexical_scope.DeclaredBinding? {
+  match v2.compiler.lexical_scope.try_edge_declared_binding(e: e) {
+    std.optional.Present { value: b } =>
+      if v2.compiler.parse.parse_tree_projection_edge(name: b.name) {
+        std.optional.optional_absent()
       } else {
-        optional_present(value: b)
+        std.optional.optional_present(value: b)
       }
-    Absent => optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
 type AdmitExportsFold {
-  origin: QualifiedName
+  origin: v2.std.qualified_name.QualifiedName
   state: AdmissionState
   at_conj: Bool
   scope: ExportAdmissionScope
@@ -553,8 +416,8 @@ type ExportAdmissionScope
   | ImportedModuleExports
 
 fn admit_named_export_edge(
-  edge: Edge,
-  origin: QualifiedName,
+  edge: v2.std.node.Edge,
+  origin: v2.std.qualified_name.QualifiedName,
   state: AdmissionState,
   scope: ExportAdmissionScope
 ) -> AdmissionState {
@@ -562,33 +425,33 @@ fn admit_named_export_edge(
     state
   } else {
     match try_admitted_export_binding(e: edge) {
-      Present { value: b } =>
+      std.optional.Present { value: b } =>
         admit_export_symbol(sym: b.name, origin: origin, state: state)
-      Absent => state
+      std.optional.Absent => state
     }
   }
 }
 
-fn export_edge_is_withheld(edge: Edge, scope: ExportAdmissionScope) -> Bool {
+fn export_edge_is_withheld(edge: v2.std.node.Edge, scope: ExportAdmissionScope) -> Bool {
   match scope {
-    OwnModuleBody => module_binding_edge_is_namespace_body(e: edge)
+    OwnModuleBody => v2.compiler.lexical_scope.module_binding_edge_is_namespace_body(e: edge)
     ImportedModuleExports => false
   }
 }
 
-fn named_exports_topdown_algebra() -> NodeFoldTopDown<AdmitExportsFold, AdmitExportsFold> {
-  NodeFoldTopDown {
+fn named_exports_topdown_algebra() -> v2.std.node.NodeFoldTopDown<AdmitExportsFold, AdmitExportsFold> {
+  v2.std.node.NodeFoldTopDown {
     init: fn(n, fold) {
       AdmitExportsFold {
         origin: fold.origin,
         state: fold.state,
         at_conj: match n.kind {
-          TypeNode { connective: Conj } => true
-          TypeNode { connective: Atom { identity: _ } } => false
-          TypeNode { connective: Disj } => false
-          TypeNode { connective: Arrow } => false
-          TypeNode { connective: Instantiation } => false
-          ComputationNode { behavior: _ } => false
+          v2.std.node.TypeNode { connective: v2.std.node.Conj } => true
+          v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => false
+          v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
+          v2.std.node.TypeNode { connective: v2.std.node.Arrow } => false
+          v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
+          v2.std.node.ComputationNode { behavior: _ } => false
         },
         scope: fold.scope
       }
@@ -615,15 +478,15 @@ fn named_exports_topdown_algebra() -> NodeFoldTopDown<AdmitExportsFold, AdmitExp
 }
 
 fn admit_named_exports(
-  root: Node,
-  origin: QualifiedName,
+  root: v2.std.node.Node,
+  origin: v2.std.qualified_name.QualifiedName,
   state: AdmissionState,
   scope: ExportAdmissionScope
 ) -> AdmissionState {
-  let working = namespace_graft_module_body_root(root: root)
+  let working = v2.compiler.namespace_graft.namespace_graft_module_body_root(root: root)
   match working.kind {
-    TypeNode { connective: Conj } =>
-      match fold_node_topdown(
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match v2.std.node.fold_node_topdown(
         n: working,
         ctx: AdmitExportsFold {
           origin: origin,
@@ -636,24 +499,24 @@ fn admit_named_exports(
         AdmitExportsFold { state: folded_state, origin: _, at_conj: _, scope: _ } =>
           folded_state
       }
-    TypeNode { connective: Atom { identity: _ } } => state
-    TypeNode { connective: Disj } => state
-    TypeNode { connective: Arrow } => state
-    TypeNode { connective: Instantiation } => state
-    ComputationNode { behavior: _ } => state
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => state
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => state
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => state
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => state
+    v2.std.node.ComputationNode { behavior: _ } => state
   }
 }
 
 fn admit_import_root_find(
-  found: Outcome<NormalizedTree>,
-  origin: QualifiedName,
+  found: v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree>,
+  origin: v2.std.qualified_name.QualifiedName,
   state: AdmissionState
 ) -> AdmissionState {
   match found {
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       AdmissionRejected { diagnostics: d }
-    Accepted { value: imported_root, diagnostics: _ } =>
-      if well_formed(n: imported_root.root) {
+    v2.std.diagnostic.Accepted { value: imported_root, diagnostics: _ } =>
+      if v2.std.node.well_formed(n: imported_root.root) {
         admit_named_exports(
           root: imported_root.root,
           origin: origin,
@@ -683,25 +546,25 @@ fn admit_import_visible_entry(
   )
 }
 
-fn import_admission_diagnostics(reason: Symbol, at: Optional<Locus>) -> NonEmptyDiagnostics {
+fn import_admission_diagnostics(reason: v2.std.node.Symbol, at: std.optional.Optional<v2.std.diagnostic.Locus>) -> v2.std.diagnostic.NonEmptyDiagnostics {
   match at {
-    Present { value: locus } =>
-      diagnostics_singleton(d: Diagnostic {
+    std.optional.Present { value: locus } =>
+      v2.std.diagnostic.diagnostics_singleton(d: v2.std.diagnostic.Diagnostic {
         reason: reason,
         at: locus,
-        correction: Unavailable { reason: ExternalContractUnknown }
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       })
-    Absent => resolve_diagnostics(reason: reason)
+    std.optional.Absent => resolve_diagnostics(reason: reason)
   }
 }
 
 fn admit_import_cross_tree_gate(
   import_edge: Import,
-  at: Optional<Locus>,
+  at: std.optional.Optional<v2.std.diagnostic.Locus>,
   state: AdmissionState,
-  subject_qn: QualifiedName,
-  index: SourceRootIndex,
-  active_roots: FreeMonoid<SourceRootRef>
+  subject_qn: v2.std.qualified_name.QualifiedName,
+  index: v2.std.cross_tree.resolution.SourceRootIndex,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>
 ) -> AdmissionState {
   match state {
     AdmissionRejected { diagnostics: d } =>
@@ -719,13 +582,13 @@ fn admit_import_cross_tree_gate(
             to_qn: import_edge.target,
             active_roots: active_roots
           ) {
-            EdgeNormalResolution => state
-            EdgeCrossAdmitted => state
-            EdgeCrossDenied =>
+            v2.std.cross_tree.resolution.EdgeNormalResolution => state
+            v2.std.cross_tree.resolution.EdgeCrossAdmitted => state
+            v2.std.cross_tree.resolution.EdgeCrossDenied =>
               AdmissionRejected {
                 diagnostics: import_admission_diagnostics(reason: ^resolve_cross_tree_import_denied, at: at)
               }
-            EdgeCrossAmbiguous =>
+            v2.std.cross_tree.resolution.EdgeCrossAmbiguous =>
               AdmissionRejected {
                 diagnostics: import_admission_diagnostics(reason: ^resolve_cross_tree_import_ambiguous, at: at)
               }
@@ -738,13 +601,13 @@ fn admit_import_entry(
   roots: ValidatedModuleRoots,
   import_edge: Import,
   state: AdmissionState,
-  subject_qn: QualifiedName,
-  index: SourceRootIndex,
-  active_roots: FreeMonoid<SourceRootRef>
+  subject_qn: v2.std.qualified_name.QualifiedName,
+  index: v2.std.cross_tree.resolution.SourceRootIndex,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>
 ) -> AdmissionState {
   match admit_import_cross_tree_gate(
     import_edge: import_edge,
-    at: optional_absent(),
+    at: std.optional.optional_absent(),
     state: state,
     subject_qn: subject_qn,
     index: index,
@@ -759,13 +622,13 @@ fn admit_import_entry(
 
 fn admit_imports(
   roots: ValidatedModuleRoots,
-  imports: FreeMonoid<Import>,
+  imports: std.algebra.FreeMonoid<Import>,
   state: AdmissionState,
-  subject_qn: QualifiedName,
-  index: SourceRootIndex,
-  active_roots: FreeMonoid<SourceRootRef>
+  subject_qn: v2.std.qualified_name.QualifiedName,
+  index: v2.std.cross_tree.resolution.SourceRootIndex,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>
 ) -> AdmissionState {
-  fold_list(
+  std.algebra.fold_list(
     xs: imports,
     empty: state,
     cons: fn(acc, import_edge) {
@@ -781,29 +644,29 @@ fn admit_imports(
   )
 }
 
-fn admission_namespace_base(canonical_symbols: PointwisePower<Symbol>) -> Namespace {
-  Namespace {
-    bindings: empty_map(),
+fn admission_namespace_base(canonical_symbols: std.algebra.PointwisePower<v2.std.node.Symbol>) -> v2.compiler.resolve.Namespace {
+  v2.compiler.resolve.Namespace {
+    bindings: std.algebra.empty_map(),
     canonical_symbols: canonical_symbols,
-    symbol_index: empty_symbol_index(),
-    module_qn: Empty,
-    test_code: test_code_index_empty(),
-    declared_in: Empty,
-    imported_origins: empty_map(),
-    module_outcomes: empty_module_outcome_index()
+    symbol_index: v2.std.symbol_index.empty_symbol_index(),
+    module_qn: std.algebra.Empty,
+    test_code: v2.std.declaration_marker.test_code_index_empty(),
+    declared_in: std.algebra.Empty,
+    imported_origins: std.algebra.empty_map(),
+    module_outcomes: v2.compiler.resolve.empty_module_outcome_index()
   }
 }
 
-fn import_edge_from_binding_row(row: AliasBindingRow) -> Import {
+fn import_edge_from_binding_row(row: v2.std.namespace_alias.AliasBindingRow) -> Import {
   Import {
-    target: qualified_name_init(qn: row.target),
+    target: v2.std.qualified_name.qualified_name_init(qn: row.target),
     visibility: ImportVisible
   }
 }
 
 fn admit_imported_module_existence(
   roots: ValidatedModuleRoots,
-  located: CapturedImportTarget,
+  located: v2.std.namespace_alias.CapturedImportTarget,
   state: AdmissionState
 ) -> AdmissionState {
   match state {
@@ -811,10 +674,10 @@ fn admit_imported_module_existence(
       AdmissionRejected { diagnostics: d }
     AdmissionAccepted { bindings: _, origins: _ } =>
       match validated_module_root_for_name(roots: roots, name: located.target) {
-        Rejected { diagnostics: d } =>
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           AdmissionRejected {
-            diagnostics: NonEmptyDiagnostics {
-              head: Diagnostic {
+            diagnostics: v2.std.diagnostic.NonEmptyDiagnostics {
+              head: v2.std.diagnostic.Diagnostic {
                 reason: d.head.reason,
                 at: located.at,
                 correction: d.head.correction
@@ -822,27 +685,27 @@ fn admit_imported_module_existence(
               tail: d.tail
             }
           }
-        Accepted { value: _, diagnostics: _ } => state
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => state
       }
   }
 }
 
 fn admit_imported_modules(
   roots: ValidatedModuleRoots,
-  modules: FreeMonoid<CapturedImportTarget>,
+  modules: std.algebra.FreeMonoid<v2.std.namespace_alias.CapturedImportTarget>,
   state: AdmissionState,
-  subject_qn: QualifiedName,
-  index: SourceRootIndex,
-  active_roots: FreeMonoid<SourceRootRef>
+  subject_qn: v2.std.qualified_name.QualifiedName,
+  index: v2.std.cross_tree.resolution.SourceRootIndex,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>
 ) -> AdmissionState {
-  fold_list(
+  std.algebra.fold_list(
     xs: modules,
     empty: state,
     cons: fn(acc, located) {
       let edge = Import { target: located.target, visibility: ImportVisible }
       match admit_import_cross_tree_gate(
         import_edge: edge,
-        at: optional_present(value: located.at),
+        at: std.optional.optional_present(value: located.at),
         state: acc,
         subject_qn: subject_qn,
         index: index,
@@ -858,19 +721,19 @@ fn admit_imported_modules(
 }
 
 fn admit_captured_import_rows(
-  rows: FreeMonoid<AliasBindingRow>,
+  rows: std.algebra.FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
   state: AdmissionState,
-  subject_qn: QualifiedName,
-  index: SourceRootIndex,
-  active_roots: FreeMonoid<SourceRootRef>
+  subject_qn: v2.std.qualified_name.QualifiedName,
+  index: v2.std.cross_tree.resolution.SourceRootIndex,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>
 ) -> AdmissionState {
-  fold_list(
+  std.algebra.fold_list(
     xs: rows,
     empty: state,
     cons: fn(acc, row) {
       match admit_import_cross_tree_gate(
         import_edge: import_edge_from_binding_row(row: row),
-        at: optional_absent(),
+        at: std.optional.optional_absent(),
         state: acc,
         subject_qn: subject_qn,
         index: index,
@@ -881,7 +744,7 @@ fn admit_captured_import_rows(
         AdmissionAccepted { bindings: b, origins: o } =>
           AdmissionAccepted {
             bindings: b,
-            origins: map_insert(m: o, key: row.binding, value: qualified_name_init(qn: row.target))
+            origins: std.algebra.map_insert(m: o, key: row.binding, value: v2.std.qualified_name.qualified_name_init(qn: row.target))
           }
       }
     }
@@ -889,50 +752,50 @@ fn admit_captured_import_rows(
 }
 
 fn resolve_imported_module_refused_diagnostic(
-  requested: QualifiedName,
+  requested: v2.std.qualified_name.QualifiedName,
   blocked: BlockedMember
-) -> NonEmptyDiagnostics {
-  diagnostics_singleton(
-    d: Diagnostic {
+) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.diagnostics_singleton(
+    d: v2.std.diagnostic.Diagnostic {
       reason: ^resolve_imported_module_refused,
-      at: DeclarationLocus { declaration: requested },
-      correction: Unavailable { reason: DeclarerRefused { declarer: blocked.module } }
+      at: v2.std.diagnostic.DeclarationLocus { declaration: requested },
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.DeclarerRefused { declarer: blocked.module } }
     }
   )
 }
 
 fn validated_module_root_for_name(
   roots: ValidatedModuleRoots,
-  name: QualifiedName
-) -> Outcome<NormalizedTree> {
-  match map_lookup(m: roots.by_name, key: name) {
-    Present { value: root } => Accepted { value: root, diagnostics: v2.std.diagnostic.None }
-    Absent => match validated_module_roots_blocked_member(roots: roots, name: name) {
-      Present { value: blocked } =>
-        Rejected { diagnostics: resolve_imported_module_refused_diagnostic(requested: name, blocked: blocked) }
-      Absent => Rejected { diagnostics: resolve_module_not_found_diagnostic_from_missing(requested: name) }
+  name: v2.std.qualified_name.QualifiedName
+) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  match std.algebra.map_lookup(m: roots.by_name, key: name) {
+    std.optional.Present { value: root } => v2.std.diagnostic.Accepted { value: root, diagnostics: v2.std.diagnostic.None }
+    std.optional.Absent => match validated_module_roots_blocked_member(roots: roots, name: name) {
+      std.optional.Present { value: blocked } =>
+        v2.std.diagnostic.Rejected { diagnostics: resolve_imported_module_refused_diagnostic(requested: name, blocked: blocked) }
+      std.optional.Absent => v2.std.diagnostic.Rejected { diagnostics: resolve_module_not_found_diagnostic_from_missing(requested: name) }
     }
   }
 }
 
-fn subject_member_kind_channel(roots: ValidatedModuleRoots, name: QualifiedName) -> Outcome<MemberKindChannel> {
-  match map_lookup(m: roots.by_name, key: name) {
-    Present { value: root } => member_kind_channel_of_tree(tree: root)
-    Absent => Accepted { value: no_member_declaration_kinds(), diagnostics: v2.std.diagnostic.None }
+fn subject_member_kind_channel(roots: ValidatedModuleRoots, name: v2.std.qualified_name.QualifiedName) -> v2.std.diagnostic.Outcome<v2.std.member_declaration_kind.MemberKindChannel> {
+  match std.algebra.map_lookup(m: roots.by_name, key: name) {
+    std.optional.Present { value: root } => v2.compiler.resolve.member_kind_channel_of_tree(tree: root)
+    std.optional.Absent => v2.std.diagnostic.Accepted { value: v2.std.member_declaration_kind.no_member_declaration_kinds(), diagnostics: v2.std.diagnostic.None }
   }
 }
 
 fn namespace_admission_initial_state(
-  policy: NameResolutionPolicy,
-  canonical_symbols: PointwisePower<Symbol>,
-  subject_module_root: NormalizedTree,
-  subject_qn: QualifiedName
+  policy: v2.std.resolution_policy.NameResolutionPolicy,
+  canonical_symbols: std.algebra.PointwisePower<v2.std.node.Symbol>,
+  subject_module_root: v2.compiler.normalized_tree.NormalizedTree,
+  subject_qn: v2.std.qualified_name.QualifiedName
 ) -> AdmissionState {
   let base = admission_namespace_base(canonical_symbols: canonical_symbols)
   match policy {
-    NamespaceOnlyY =>
+    v2.std.resolution_policy.NamespaceOnlyY =>
       admission_initial(base: base)
-    ImportScoped =>
+    v2.std.resolution_policy.ImportScoped =>
       admit_named_exports(
         root: subject_module_root.root,
         origin: subject_qn,
@@ -943,17 +806,17 @@ fn namespace_admission_initial_state(
 }
 
 fn admitted_subject_from_bindings(
-  bindings: Map<Symbol, Symbol>,
-  base: Namespace,
-  subject_module_root: NormalizedTree,
-  symbol_index: SymbolIndex,
-  module_qn: QualifiedName,
-  origins: Map<Symbol, QualifiedName>,
-  test_code: TestCodeIndex
+  bindings: std.types.Map<v2.std.node.Symbol, v2.std.node.Symbol>,
+  base: v2.compiler.resolve.Namespace,
+  subject_module_root: v2.compiler.normalized_tree.NormalizedTree,
+  symbol_index: v2.std.symbol_index.SymbolIndex,
+  module_qn: v2.std.qualified_name.QualifiedName,
+  origins: std.types.Map<v2.std.node.Symbol, v2.std.qualified_name.QualifiedName>,
+  test_code: v2.std.declaration_marker.TestCodeIndex
 ) -> AdmittedSubject {
   AdmittedSubject {
-    namespace: Namespace {
-      bindings: namespace_bindings_augment_from_module_atoms(
+    namespace: v2.compiler.resolve.Namespace {
+      bindings: v2.compiler.resolve.namespace_bindings_augment_from_module_atoms(
         root: subject_module_root.root,
         bindings: bindings
       ),
@@ -963,33 +826,33 @@ fn admitted_subject_from_bindings(
       test_code: test_code,
       declared_in: module_qn,
       imported_origins: origins,
-      module_outcomes: empty_module_outcome_index()
+      module_outcomes: v2.compiler.resolve.empty_module_outcome_index()
     },
     subject_root: subject_module_root
   }
 }
 
 type NamespaceDemand {
-  admitted: Outcome<AdmittedSubject>
+  admitted: v2.std.diagnostic.Outcome<AdmittedSubject>
   context: ResolutionContext
 }
 
 fn resolution_context_namespace(
   shared: ResolutionContext,
-  validate_diag: Diagnostics,
+  validate_diag: v2.std.diagnostic.Diagnostics,
   admission: Admission
 ) -> NamespaceDemand {
-  match map_lookup(m: shared.namespaces, key: admission.subject.name) {
-    Present { value: entry } =>
+  match std.algebra.map_lookup(m: shared.namespaces, key: admission.subject.name) {
+    std.optional.Present { value: entry } =>
       if entry.admission == admission {
         NamespaceDemand { admitted: entry.admitted, context: shared }
       } else {
         NamespaceDemand {
-          admitted: Rejected { diagnostics: namespace_provider_admission_conflict_diagnostic(name: admission.subject.name) },
+          admitted: v2.std.diagnostic.Rejected { diagnostics: namespace_provider_admission_conflict_diagnostic(name: admission.subject.name) },
           context: shared
         }
       }
-    Absent =>
+    std.optional.Absent =>
       let admitted = namespace_for_subject_produced(shared: shared, validate_diag: validate_diag, admission: admission)
       NamespaceDemand {
         admitted: admitted,
@@ -1000,7 +863,7 @@ fn resolution_context_namespace(
           index: shared.index,
           active_roots: shared.active_roots,
           policy: shared.policy,
-          namespaces: map_insert(
+          namespaces: std.algebra.map_insert(
             m: shared.namespaces,
             key: admission.subject.name,
             value: NamespaceProviderEntry { admission: admission, admitted: admitted }
@@ -1013,25 +876,25 @@ fn resolution_context_namespace(
   }
 }
 
-fn namespace_provider_admission_conflict_diagnostic(name: QualifiedName) -> NonEmptyDiagnostics {
-  diagnostics_singleton(
-    d: textual_whole_file_diagnostic(
+fn namespace_provider_admission_conflict_diagnostic(name: v2.std.qualified_name.QualifiedName) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.diagnostics_singleton(
+    d: v2.std.diagnostic.textual_whole_file_diagnostic(
       reason: ^resolve_reason_namespace_provider_admission_conflict,
-      module_file: symbol_intern_lexeme(lexeme: qualified_name_to_dotted_string(qn: name)),
-      correction: Unavailable { reason: ExternalContractUnknown }
+      module_file: v2.std.node.symbol_intern_lexeme(lexeme: v2.std.qualified_name.qualified_name_to_dotted_string(qn: name)),
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     )
   )
 }
 
 fn namespace_for_subject_produced(
   shared: ResolutionContext,
-  validate_diag: Diagnostics,
+  validate_diag: v2.std.diagnostic.Diagnostics,
   admission: Admission
-) -> Outcome<AdmittedSubject> {
+) -> v2.std.diagnostic.Outcome<AdmittedSubject> {
   match validated_module_root_for_name(roots: shared.roots, name: admission.subject.name) {
-    Rejected { diagnostics: r } =>
-      Rejected { diagnostics: rejected_with_pending(pending: validate_diag, rejected: r) }
-    Accepted { value: subject_module_root, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.rejected_with_pending(pending: validate_diag, rejected: r) }
+    v2.std.diagnostic.Accepted { value: subject_module_root, diagnostics: _ } =>
       namespace_for_subject_root(
         shared: shared,
         validate_diag: validate_diag,
@@ -1046,15 +909,15 @@ fn namespace_for_subject_produced(
 
 fn namespace_for_subject_root(
   shared: ResolutionContext,
-  validate_diag: Diagnostics,
-  subject_module_root: NormalizedTree,
+  validate_diag: v2.std.diagnostic.Diagnostics,
+  subject_module_root: v2.compiler.normalized_tree.NormalizedTree,
   admission: Admission,
-  index: SourceRootIndex,
-  active_roots: FreeMonoid<SourceRootRef>,
-  policy: NameResolutionPolicy
-) -> Outcome<AdmittedSubject> {
+  index: v2.std.cross_tree.resolution.SourceRootIndex,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>,
+  policy: v2.std.resolution_policy.NameResolutionPolicy
+) -> v2.std.diagnostic.Outcome<AdmittedSubject> {
   let validated_roots = shared.roots
-  if well_formed(n: subject_module_root.root) {
+  if v2.std.node.well_formed(n: subject_module_root.root) {
     let base = admission_namespace_base(canonical_symbols: shared.lm.canonical_symbols)
     let initial = namespace_admission_initial_state(
       policy: policy,
@@ -1063,39 +926,39 @@ fn namespace_for_subject_root(
       subject_qn: admission.subject.name
     )
     match policy {
-      NamespaceOnlyY =>
+      v2.std.resolution_policy.NamespaceOnlyY =>
         match initial {
           AdmissionRejected { diagnostics: d } =>
-            Rejected {
-              diagnostics: rejected_with_pending(pending: validate_diag, rejected: d)
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.rejected_with_pending(pending: validate_diag, rejected: d)
             }
           AdmissionAccepted { bindings: _, origins: _ } =>
             match admit_imported_modules(
               roots: validated_roots,
-              modules: normalized_tree_imported_modules(tree: subject_module_root),
+              modules: v2.compiler.normalized_tree.normalized_tree_imported_modules(tree: subject_module_root),
               state: initial,
               subject_qn: admission.subject.name,
               index: index,
               active_roots: active_roots
             ) {
               AdmissionRejected { diagnostics: missing } =>
-                Rejected {
-                  diagnostics: rejected_with_pending(pending: validate_diag, rejected: missing)
+                v2.std.diagnostic.Rejected {
+                  diagnostics: v2.std.diagnostic.rejected_with_pending(pending: validate_diag, rejected: missing)
                 }
               AdmissionAccepted { bindings: _, origins: _ } =>
             match admit_captured_import_rows(
-              rows: normalized_tree_import_bindings(tree: subject_module_root),
+              rows: v2.compiler.normalized_tree.normalized_tree_import_bindings(tree: subject_module_root),
               state: initial,
               subject_qn: admission.subject.name,
               index: index,
               active_roots: active_roots
             ) {
               AdmissionRejected { diagnostics: denied } =>
-                Rejected {
-                  diagnostics: rejected_with_pending(pending: validate_diag, rejected: denied)
+                v2.std.diagnostic.Rejected {
+                  diagnostics: v2.std.diagnostic.rejected_with_pending(pending: validate_diag, rejected: denied)
                 }
               AdmissionAccepted { bindings: b, origins: o } =>
-                Accepted {
+                v2.std.diagnostic.Accepted {
                   value: admitted_subject_from_bindings(
                     bindings: b,
                     base: base,
@@ -1110,7 +973,7 @@ fn namespace_for_subject_root(
             }
             }
         }
-      ImportScoped =>
+      v2.std.resolution_policy.ImportScoped =>
         match admit_imports(
           roots: validated_roots,
           imports: admission.imports,
@@ -1120,7 +983,7 @@ fn namespace_for_subject_root(
           active_roots: active_roots
         ) {
           AdmissionAccepted { bindings: b, origins: o } =>
-            Accepted {
+            v2.std.diagnostic.Accepted {
               value: admitted_subject_from_bindings(
                 bindings: b,
                 base: base,
@@ -1133,14 +996,14 @@ fn namespace_for_subject_root(
               diagnostics: validate_diag
             }
           AdmissionRejected { diagnostics: d } =>
-            Rejected {
-              diagnostics: rejected_with_pending(pending: validate_diag, rejected: d)
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.rejected_with_pending(pending: validate_diag, rejected: d)
             }
         }
     }
   } else {
-    Rejected {
-      diagnostics: rejected_with_pending(
+    v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.rejected_with_pending(
         pending: validate_diag,
         rejected: resolve_diagnostics(reason: ^resolve_reason_malformed_imported_root)
       )
@@ -1149,13 +1012,13 @@ fn namespace_for_subject_root(
 }
 
 fn resolve_with_admission_policy(
-  lm: LanguageModel,
-  roots: FreeMonoid<NormalizedTree>,
+  lm: v2.std.language_model.LanguageModel,
+  roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
   admission: Admission,
-  index: SourceRootIndex,
-  active_roots: FreeMonoid<SourceRootRef>,
-  policy: NameResolutionPolicy
-) -> Outcome<ResolvedTree> {
+  index: v2.std.cross_tree.resolution.SourceRootIndex,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>,
+  policy: v2.std.resolution_policy.NameResolutionPolicy
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   resolve_in_context(
     context: resolution_context(lm: lm, roots: roots, index: index, active_roots: active_roots, policy: policy),
     admission: admission
@@ -1163,20 +1026,20 @@ fn resolve_with_admission_policy(
 }
 
 type ContextResolved {
-  resolved: Outcome<ResolvedTree>
-  context: Outcome<ResolutionContext>
+  resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>
+  context: v2.std.diagnostic.Outcome<ResolutionContext>
 }
 
 type ContextWalk {
-  walk: ResolveNodeWalk
-  context: Outcome<ResolutionContext>
+  walk: v2.compiler.resolve.ResolveNodeWalk
+  context: v2.std.diagnostic.Outcome<ResolutionContext>
 }
 
-fn resolve_in_context(context: Outcome<ResolutionContext>, admission: Admission) -> ContextResolved {
+fn resolve_in_context(context: v2.std.diagnostic.Outcome<ResolutionContext>, admission: Admission) -> ContextResolved {
   match context {
-    Rejected { diagnostics: r } =>
-      ContextResolved { resolved: Rejected { diagnostics: r }, context: context }
-    Accepted { value: shared, diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      ContextResolved { resolved: v2.std.diagnostic.Rejected { diagnostics: r }, context: context }
+    v2.std.diagnostic.Accepted { value: shared, diagnostics: d } =>
       let closure = closure_declarations_demand(shared: shared)
       let walk_context = ResolutionContext {
         lm: shared.lm,
@@ -1191,17 +1054,17 @@ fn resolve_in_context(context: Outcome<ResolutionContext>, admission: Admission)
         type_declaration_modifiers: closure.context.type_declaration_modifiers
       }
       let walked = resolve_walk_in_context(
-        context: Accepted { value: walk_context, diagnostics: d },
+        context: v2.std.diagnostic.Accepted { value: walk_context, diagnostics: d },
         admission: admission
       )
       match walked.context {
-        Rejected { diagnostics: r } => ContextResolved { resolved: Rejected { diagnostics: r }, context: walked.context }
-        Accepted { value: after, diagnostics: d2 } =>
+        v2.std.diagnostic.Rejected { diagnostics: r } => ContextResolved { resolved: v2.std.diagnostic.Rejected { diagnostics: r }, context: walked.context }
+        v2.std.diagnostic.Accepted { value: after, diagnostics: d2 } =>
           ContextResolved {
             resolved: match subject_member_kind_channel(roots: after.roots, name: admission.subject.name) {
-              Rejected { diagnostics: r } => Rejected { diagnostics: r }
-              Accepted { value: channel, diagnostics: _ } =>
-                resolved_tree_outcome(
+              v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+              v2.std.diagnostic.Accepted { value: channel, diagnostics: _ } =>
+                v2.compiler.resolve.resolved_tree_outcome(
                   w: walked.walk,
                   symbol_index: after.symbol_index,
                   closure_declarations: closure.declarations,
@@ -1211,118 +1074,118 @@ fn resolve_in_context(context: Outcome<ResolutionContext>, admission: Admission)
                   type_declaration_modifiers: after.type_declaration_modifiers
                 )
             },
-            context: Accepted { value: after, diagnostics: d2 }
+            context: v2.std.diagnostic.Accepted { value: after, diagnostics: d2 }
           }
       }
   }
 }
 
 type ClosureDeclarations {
-  declarations: SymbolIndex
-  module_outcomes: List<ModuleOutcome>
-  outcome_index: ModuleOutcomeIndex
+  declarations: v2.std.symbol_index.SymbolIndex
+  module_outcomes: std.types.List<v2.compiler.resolve.ModuleOutcome>
+  outcome_index: v2.compiler.resolve.ModuleOutcomeIndex
   context: ResolutionContext
 }
 
 type DeclLocalOutcome
-  = LocallyResolved { node: Node }
-  | LocallyRefused { refusal: NonEmptyDiagnostics }
+  = LocallyResolved { node: v2.std.node.Node }
+  | LocallyRefused { refusal: v2.std.diagnostic.NonEmptyDiagnostics }
 
 type DeclPhase1Row {
-  module: QualifiedName
-  name: Symbol
-  path: QualifiedName
+  module: v2.std.qualified_name.QualifiedName
+  name: v2.std.node.Symbol
+  path: v2.std.qualified_name.QualifiedName
   local: DeclLocalOutcome
-  callees: List<QualifiedName>
+  callees: std.types.List<v2.std.qualified_name.QualifiedName>
 }
 
 type ClosurePhase1Acc {
-  rows: List<DeclPhase1Row>
-  unavailable: List<ModuleOutcome>
-  trees: List<NormalizedTree>
+  rows: std.types.List<DeclPhase1Row>
+  unavailable: std.types.List<v2.compiler.resolve.ModuleOutcome>
+  trees: std.types.List<v2.compiler.normalized_tree.NormalizedTree>
   context: ResolutionContext
 }
 
-fn phase1_callees_from_dependencies(ds: List<QualifiedName>) -> List<QualifiedName> {
-  fold_list(
+fn phase1_callees_from_dependencies(ds: std.types.List<v2.std.qualified_name.QualifiedName>) -> std.types.List<v2.std.qualified_name.QualifiedName> {
+  std.algebra.fold_list(
     xs: ds,
     empty: [],
-    cons: fn(a, d) { list_snoc_item(xs: a, item: d) }
+    cons: fn(a, d) { std.algebra.list_snoc_item(xs: a, item: d) }
   )
 }
 
 
 fn closure_unavailable_by_module(
-  unavailable: List<ModuleOutcome>
-) -> Map<QualifiedName, NonEmptyDiagnostics> {
-  let empty: Map<QualifiedName, NonEmptyDiagnostics> = empty_map()
-  fold_list(xs: unavailable, empty: empty, cons: fn(acc, o) {
+  unavailable: std.types.List<v2.compiler.resolve.ModuleOutcome>
+) -> std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.diagnostic.NonEmptyDiagnostics> {
+  let empty: std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.diagnostic.NonEmptyDiagnostics> = std.algebra.empty_map()
+  std.algebra.fold_list(xs: unavailable, empty: empty, cons: fn(acc, o) {
     match o {
-      ModuleUnavailable { module: m, refusal: r } => map_insert(m: acc, key: m, value: r)
-      ModuleObserved { module: _, declarations: _ } => acc
+      v2.compiler.resolve.ModuleUnavailable { module: m, refusal: r } => std.algebra.map_insert(m: acc, key: m, value: r)
+      v2.compiler.resolve.ModuleObserved { module: _, declarations: _ } => acc
     }
   })
 }
 
 fn closure_unavailable_owner_refusal(
-  index: SymbolIndex,
-  unavailable: Map<QualifiedName, NonEmptyDiagnostics>,
-  callee: QualifiedName
-) -> Optional<NonEmptyDiagnostics> {
-  match symbol_index_owning_module_of(index: index, path: callee) {
-    Present { value: owner } => map_lookup(m: unavailable, key: owner)
-    Absent => optional_absent()
+  index: v2.std.symbol_index.SymbolIndex,
+  unavailable: std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.diagnostic.NonEmptyDiagnostics>,
+  callee: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  match v2.std.symbol_index.symbol_index_owning_module_of(index: index, path: callee) {
+    std.optional.Present { value: owner } => std.algebra.map_lookup(m: unavailable, key: owner)
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
 fn closure_callee_blocking_refusal(
-  index: SymbolIndex,
-  blocked: Map<QualifiedName, NonEmptyDiagnostics>,
-  unavailable: Map<QualifiedName, NonEmptyDiagnostics>,
-  callee: QualifiedName
-) -> Optional<NonEmptyDiagnostics> {
-  match fold_list(xs: symbol_index_enclosing_declaration_paths(index: index, path: callee), empty: optional_absent(), cons: fn(found, enclosing) {
+  index: v2.std.symbol_index.SymbolIndex,
+  blocked: std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.diagnostic.NonEmptyDiagnostics>,
+  unavailable: std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.diagnostic.NonEmptyDiagnostics>,
+  callee: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  match std.algebra.fold_list(xs: v2.std.symbol_index.symbol_index_enclosing_declaration_paths(index: index, path: callee), empty: std.optional.optional_absent(), cons: fn(found, enclosing) {
     match found {
-      Present { value: _ } => found
-      Absent => map_lookup(m: blocked, key: enclosing)
+      std.optional.Present { value: _ } => found
+      std.optional.Absent => std.algebra.map_lookup(m: blocked, key: enclosing)
     }
   }) {
-    Present { value: r } => optional_present(value: r)
-    Absent => closure_unavailable_owner_refusal(index: index, unavailable: unavailable, callee: callee)
+    std.optional.Present { value: r } => std.optional.optional_present(value: r)
+    std.optional.Absent => closure_unavailable_owner_refusal(index: index, unavailable: unavailable, callee: callee)
   }
 }
 
-fn closure_filter_root_published(root: Node, published: Map<Symbol, Node>) -> Node {
-  if namespace_graft_node_is_module_body(node: root) {
-    Node {
+fn closure_filter_root_published(root: v2.std.node.Node, published: std.types.Map<v2.std.node.Symbol, v2.std.node.Node>) -> v2.std.node.Node {
+  if v2.extdeps.languages.dag.namespace_graft_node_is_module_body(node: root) {
+    v2.std.node.Node {
       kind: root.kind,
       children: fold(root.children, init: [], f: fn(acc, e) {
-        if module_binding_edge_is_namespace_body(e: e) {
-          list_snoc_item(
+        if v2.compiler.lexical_scope.module_binding_edge_is_namespace_body(e: e) {
+          std.algebra.list_snoc_item(
             xs: acc,
-            item: Edge { label: e.label, target: closure_filter_root_published(root: e.target, published: published), declaration: e.declaration }
+            item: v2.std.node.Edge { label: e.label, target: closure_filter_root_published(root: e.target, published: published), declaration: e.declaration }
           )
         } else {
-          match try_edge_declared_binding(e: e) {
-            Present { value: b } =>
-              match map_lookup(m: published, key: b.name) {
-                Present { value: resolved } =>
-                  list_snoc_item(xs: acc, item: Edge { label: e.label, target: resolved, declaration: e.declaration })
-                Absent => acc
+          match v2.compiler.lexical_scope.try_edge_declared_binding(e: e) {
+            std.optional.Present { value: b } =>
+              match std.algebra.map_lookup(m: published, key: b.name) {
+                std.optional.Present { value: resolved } =>
+                  std.algebra.list_snoc_item(xs: acc, item: v2.std.node.Edge { label: e.label, target: resolved, declaration: e.declaration })
+                std.optional.Absent => acc
               }
-            Absent => list_snoc_item(xs: acc, item: e)
+            std.optional.Absent => std.algebra.list_snoc_item(xs: acc, item: e)
           }
         }
       }),
       occurrence_id: root.occurrence_id
     }
   } else {
-    Node {
+    v2.std.node.Node {
       kind: root.kind,
       children: fold(root.children, init: [], f: fn(acc, e) {
-        list_snoc_item(
+        std.algebra.list_snoc_item(
           xs: acc,
-          item: Edge { label: e.label, target: closure_filter_root_published(root: e.target, published: published), declaration: e.declaration }
+          item: v2.std.node.Edge { label: e.label, target: closure_filter_root_published(root: e.target, published: published), declaration: e.declaration }
         )
       }),
       occurrence_id: root.occurrence_id
@@ -1330,35 +1193,35 @@ fn closure_filter_root_published(root: Node, published: Map<Symbol, Node>) -> No
   }
 }
 
-fn closure_symbols_published(xs: FreeMonoid<Symbol>, published: Map<Symbol, Node>) -> FreeMonoid<Symbol> {
-  fold_list(xs: xs, empty: Empty, cons: fn(acc, s) {
-    match map_lookup(m: published, key: s) {
-      Present { value: _ } => list_snoc_item(xs: acc, item: s)
-      Absent => acc
+fn closure_symbols_published(xs: std.algebra.FreeMonoid<v2.std.node.Symbol>, published: std.types.Map<v2.std.node.Symbol, v2.std.node.Node>) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  std.algebra.fold_list(xs: xs, empty: std.algebra.Empty, cons: fn(acc, s) {
+    match std.algebra.map_lookup(m: published, key: s) {
+      std.optional.Present { value: _ } => std.algebra.list_snoc_item(xs: acc, item: s)
+      std.optional.Absent => acc
     }
   })
 }
 
-fn closure_qn_vertex(qn: QualifiedName) -> String {
-  symbol_lexeme(sym: symbol_intern_lexeme(lexeme: qualified_name_to_dotted_string(qn: qn)))
+fn closure_qn_vertex(qn: v2.std.qualified_name.QualifiedName) -> String {
+  v2.std.node.symbol_lexeme(sym: v2.std.node.symbol_intern_lexeme(lexeme: v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)))
 }
 
-fn closure_decl_name_list(rows: List<DeclPhase1Row>) -> List<String> {
-  fold_list(xs: rows, empty: [], cons: fn(acc, row) {
-    list_snoc_item(xs: acc, item: closure_qn_vertex(qn: row.path))
+fn closure_decl_name_list(rows: std.types.List<DeclPhase1Row>) -> std.types.List<String> {
+  std.algebra.fold_list(xs: rows, empty: [], cons: fn(acc, row) {
+    std.algebra.list_snoc_item(xs: acc, item: closure_qn_vertex(qn: row.path))
   })
 }
 
-fn closure_decl_call_graph(rows: List<DeclPhase1Row>) -> CallGraph {
-  CallGraph {
-    edges: fold_list(xs: rows, empty: [], cons: fn(acc, row) {
-      fold_list(xs: row.callees, empty: acc, cons: fn(eacc, callee) {
+fn closure_decl_call_graph(rows: std.types.List<DeclPhase1Row>) -> std.graph.CallGraph {
+  std.graph.CallGraph {
+    edges: std.algebra.fold_list(xs: rows, empty: [], cons: fn(acc, row) {
+      std.algebra.fold_list(xs: row.callees, empty: acc, cons: fn(eacc, callee) {
         if callee == row.path {
           eacc
         } else {
-          list_snoc_item(
+          std.algebra.list_snoc_item(
             xs: eacc,
-            item: GraphEdge {
+            item: std.graph.GraphEdge {
               caller: closure_qn_vertex(qn: row.path),
               callee: closure_qn_vertex(qn: callee)
             }
@@ -1369,42 +1232,42 @@ fn closure_decl_call_graph(rows: List<DeclPhase1Row>) -> CallGraph {
   }
 }
 
-fn closure_rows_by_path(rows: List<DeclPhase1Row>) -> Map<String, DeclPhase1Row> {
-  let empty: Map<String, DeclPhase1Row> = empty_map()
-  fold_list(xs: rows, empty: empty, cons: fn(acc, row) {
-    map_insert(m: acc, key: closure_qn_vertex(qn: row.path), value: row)
+fn closure_rows_by_path(rows: std.types.List<DeclPhase1Row>) -> std.types.Map<String, DeclPhase1Row> {
+  let empty: std.types.Map<String, DeclPhase1Row> = std.algebra.empty_map()
+  std.algebra.fold_list(xs: rows, empty: empty, cons: fn(acc, row) {
+    std.algebra.map_insert(m: acc, key: closure_qn_vertex(qn: row.path), value: row)
   })
 }
 
-fn closure_row_at(rows: Map<String, DeclPhase1Row>, path: String) -> Optional<DeclPhase1Row> {
-  map_lookup(m: rows, key: path)
+fn closure_row_at(rows: std.types.Map<String, DeclPhase1Row>, path: String) -> std.optional.Optional<DeclPhase1Row> {
+  std.algebra.map_lookup(m: rows, key: path)
 }
 
-fn closure_reverse_components(xs: List<List<String>>) -> List<List<String>> {
-  fold_list(xs: xs, empty: [], cons: fn(acc, c) { Cons { head: c, tail: acc } })
+fn closure_reverse_components(xs: std.types.List<std.types.List<String>>) -> std.types.List<std.types.List<String>> {
+  std.algebra.fold_list(xs: xs, empty: [], cons: fn(acc, c) { std.algebra.Cons { head: c, tail: acc } })
 }
 
 fn closure_component_blocking_refusal(
-  index: SymbolIndex,
-  rows: Map<String, DeclPhase1Row>,
-  blocked: Map<QualifiedName, NonEmptyDiagnostics>,
-  unavailable: Map<QualifiedName, NonEmptyDiagnostics>,
-  component: List<String>
-) -> Optional<NonEmptyDiagnostics> {
-  fold_list(xs: component, empty: optional_absent(), cons: fn(found, name) {
+  index: v2.std.symbol_index.SymbolIndex,
+  rows: std.types.Map<String, DeclPhase1Row>,
+  blocked: std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.diagnostic.NonEmptyDiagnostics>,
+  unavailable: std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.diagnostic.NonEmptyDiagnostics>,
+  component: std.types.List<String>
+) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  std.algebra.fold_list(xs: component, empty: std.optional.optional_absent(), cons: fn(found, name) {
     match found {
-      Present { value: _ } => found
-      Absent =>
+      std.optional.Present { value: _ } => found
+      std.optional.Absent =>
         match closure_row_at(rows: rows, path: name) {
-          Absent => found
-          Present { value: row } =>
+          std.optional.Absent => found
+          std.optional.Present { value: row } =>
             match row.local {
-              LocallyRefused { refusal: r } => optional_present(value: r)
+              LocallyRefused { refusal: r } => std.optional.optional_present(value: r)
               LocallyResolved { node: _ } =>
-                fold_list(xs: row.callees, empty: found, cons: fn(hit, callee) {
+                std.algebra.fold_list(xs: row.callees, empty: found, cons: fn(hit, callee) {
                   match hit {
-                    Present { value: _ } => hit
-                    Absent =>
+                    std.optional.Present { value: _ } => hit
+                    std.optional.Absent =>
                       if callee == row.path {
                         hit
                       } else {
@@ -1424,26 +1287,26 @@ fn closure_component_blocking_refusal(
 }
 
 fn closure_phase2_blocked(
-  index: SymbolIndex,
-  rows: List<DeclPhase1Row>,
-  unavailable: List<ModuleOutcome>
-) -> Map<QualifiedName, NonEmptyDiagnostics> {
+  index: v2.std.symbol_index.SymbolIndex,
+  rows: std.types.List<DeclPhase1Row>,
+  unavailable: std.types.List<v2.compiler.resolve.ModuleOutcome>
+) -> std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.diagnostic.NonEmptyDiagnostics> {
   let by_path = closure_rows_by_path(rows: rows)
   let unavailable_by_module = closure_unavailable_by_module(unavailable: unavailable)
-  let seed_empty: Map<QualifiedName, NonEmptyDiagnostics> = empty_map()
-  let seed = fold_list(xs: rows, empty: seed_empty, cons: fn(acc, row) {
+  let seed_empty: std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.diagnostic.NonEmptyDiagnostics> = std.algebra.empty_map()
+  let seed = std.algebra.fold_list(xs: rows, empty: seed_empty, cons: fn(acc, row) {
     match row.local {
       LocallyResolved { node: _ } => acc
-      LocallyRefused { refusal: r } => map_insert(m: acc, key: row.path, value: r)
+      LocallyRefused { refusal: r } => std.algebra.map_insert(m: acc, key: row.path, value: r)
     }
   })
   let components = closure_reverse_components(
-    xs: graph_strongly_connected_components(
+    xs: std.graph.graph_strongly_connected_components(
       names: closure_decl_name_list(rows: rows),
       graph: closure_decl_call_graph(rows: rows)
     )
   )
-  fold_list(xs: components, empty: seed, cons: fn(blocked, component) {
+  std.algebra.fold_list(xs: components, empty: seed, cons: fn(blocked, component) {
     match closure_component_blocking_refusal(
       index: index,
       rows: by_path,
@@ -1451,12 +1314,12 @@ fn closure_phase2_blocked(
       unavailable: unavailable_by_module,
       component: component
     ) {
-      Absent => blocked
-      Present { value: r } =>
-        fold_list(xs: component, empty: blocked, cons: fn(acc, name) {
+      std.optional.Absent => blocked
+      std.optional.Present { value: r } =>
+        std.algebra.fold_list(xs: component, empty: blocked, cons: fn(acc, name) {
           match closure_row_at(rows: by_path, path: name) {
-            Absent => acc
-            Present { value: row } => map_insert(m: acc, key: row.path, value: r)
+            std.optional.Absent => acc
+            std.optional.Present { value: row } => std.algebra.map_insert(m: acc, key: row.path, value: r)
           }
         })
     }
@@ -1464,57 +1327,57 @@ fn closure_phase2_blocked(
 }
 
 fn closure_publish_module(
-  nt: NormalizedTree,
-  module_qn: QualifiedName,
-  rows: List<DeclPhase1Row>,
-  blocked: Map<QualifiedName, NonEmptyDiagnostics>,
-  index: SymbolIndex
-) -> SymbolIndex {
-  let published = fold_list(xs: rows, empty: empty_map(), cons: fn(acc, row) {
+  nt: v2.compiler.normalized_tree.NormalizedTree,
+  module_qn: v2.std.qualified_name.QualifiedName,
+  rows: std.types.List<DeclPhase1Row>,
+  blocked: std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.diagnostic.NonEmptyDiagnostics>,
+  index: v2.std.symbol_index.SymbolIndex
+) -> v2.std.symbol_index.SymbolIndex {
+  let published = std.algebra.fold_list(xs: rows, empty: std.algebra.empty_map(), cons: fn(acc, row) {
     if row.module == module_qn {
-      match map_lookup(m: blocked, key: row.path) {
-        Present { value: _ } => acc
-        Absent =>
+      match std.algebra.map_lookup(m: blocked, key: row.path) {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           match row.local {
             LocallyRefused { refusal: _ } => acc
-            LocallyResolved { node: n } => map_insert(m: acc, key: row.name, value: n)
+            LocallyResolved { node: n } => std.algebra.map_insert(m: acc, key: row.name, value: n)
           }
       }
     } else {
       acc
     }
   })
-  symbol_index_fill_module_declarations(
+  v2.compiler.symbol_index_fill.symbol_index_fill_module_declarations(
     index: index,
     root: closure_filter_root_published(root: nt.root, published: published),
     record_declarations: closure_symbols_published(
-      xs: normalized_tree_record_declarations(t: nt),
+      xs: v2.compiler.normalized_tree.normalized_tree_record_declarations(t: nt),
       published: published
     ),
     resource_declarations: closure_symbols_published(
-      xs: normalized_tree_resource_declarations(t: nt),
+      xs: v2.compiler.normalized_tree.normalized_tree_resource_declarations(t: nt),
       published: published
     )
   )
 }
 
 fn closure_observed_outcome(
-  module_qn: QualifiedName,
-  rows: List<DeclPhase1Row>,
-  blocked: Map<QualifiedName, NonEmptyDiagnostics>
-) -> ModuleOutcome {
-  ModuleObserved {
+  module_qn: v2.std.qualified_name.QualifiedName,
+  rows: std.types.List<DeclPhase1Row>,
+  blocked: std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.diagnostic.NonEmptyDiagnostics>
+) -> v2.compiler.resolve.ModuleOutcome {
+  v2.compiler.resolve.ModuleObserved {
     module: module_qn,
-    declarations: fold_list(xs: rows, empty: [], cons: fn(acc, row) {
+    declarations: std.algebra.fold_list(xs: rows, empty: [], cons: fn(acc, row) {
       if row.module == module_qn {
-        list_snoc_item(
+        std.algebra.list_snoc_item(
           xs: acc,
-          item: match map_lookup(m: blocked, key: row.path) {
-            Present { value: r } => DeclarationRefused { path: row.path, refusal: r }
-            Absent =>
+          item: match std.algebra.map_lookup(m: blocked, key: row.path) {
+            std.optional.Present { value: r } => v2.compiler.resolve.DeclarationRefused { path: row.path, refusal: r }
+            std.optional.Absent =>
               match row.local {
-                LocallyResolved { node: _ } => DeclarationAvailable { path: row.path }
-                LocallyRefused { refusal: r } => DeclarationRefused { path: row.path, refusal: r }
+                LocallyResolved { node: _ } => v2.compiler.resolve.DeclarationAvailable { path: row.path }
+                LocallyRefused { refusal: r } => v2.compiler.resolve.DeclarationRefused { path: row.path, refusal: r }
               }
           }
         )
@@ -1527,40 +1390,40 @@ fn closure_observed_outcome(
 
 fn closure_phase1_walk_module(
   acc: ClosurePhase1Acc,
-  nt: NormalizedTree,
-  module_qn: QualifiedName
+  nt: v2.compiler.normalized_tree.NormalizedTree,
+  module_qn: v2.std.qualified_name.QualifiedName
 ) -> ClosurePhase1Acc {
   let demand = resolution_context_namespace(
     shared: acc.context,
-    validate_diag: None,
+    validate_diag: v2.std.diagnostic.None,
     admission: Admission { subject: ResolutionSubject { name: module_qn }, imports: [] }
   )
   match demand.admitted {
-    Rejected { diagnostics: r } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
       ClosurePhase1Acc {
         rows: acc.rows,
-        unavailable: list_snoc_item(
+        unavailable: std.algebra.list_snoc_item(
           xs: acc.unavailable,
-          item: ModuleUnavailable { module: module_qn, refusal: r }
+          item: v2.compiler.resolve.ModuleUnavailable { module: module_qn, refusal: r }
         ),
         trees: acc.trees,
         context: demand.context
       }
-    Accepted { value: admitted, diagnostics: _ } =>
-      let ctx = resolve_ctx_init(namespace: admitted.namespace, lm: acc.context.lm, policy: acc.context.policy)
-      let rows = fold_list(
-        xs: module_root_bindings(root: admitted.subject_root.root),
+    v2.std.diagnostic.Accepted { value: admitted, diagnostics: _ } =>
+      let ctx = v2.compiler.resolve.resolve_ctx_init(namespace: admitted.namespace, lm: acc.context.lm, policy: acc.context.policy)
+      let rows = std.algebra.fold_list(
+        xs: v2.compiler.lexical_scope.module_root_bindings(root: admitted.subject_root.root),
         empty: acc.rows,
         cons: fn(racc, binding) {
-          let path = qualified_name_snoc(qn: module_qn, segment: binding.name)
-          let walk = resolve_labeled_child_edge(
-            ctx: resolve_ctx_with_under_module_root(ctx: ctx, under_module_root: true),
-            e: Edge { label: Authored { name: binding.name }, target: binding.declaration, declaration: NotADeclaration }
+          let path = v2.std.qualified_name.qualified_name_snoc(qn: module_qn, segment: binding.name)
+          let walk = v2.compiler.resolve.resolve_labeled_child_edge(
+            ctx: v2.compiler.resolve.resolve_ctx_with_under_module_root(ctx: ctx, under_module_root: true),
+            e: v2.std.node.Edge { label: v2.std.node.Authored { name: binding.name }, target: binding.declaration, declaration: v2.std.node.NotADeclaration }
           )
-          list_snoc_item(
+          std.algebra.list_snoc_item(
             xs: racc,
             item: match walk {
-              ResolveWalkAccepted { value: resolved, diagnostics: _, bindings: _, dependencies: ds } =>
+              v2.compiler.resolve.ResolveWalkAccepted { value: resolved, diagnostics: _, bindings: _, dependencies: ds } =>
                 DeclPhase1Row {
                   module: module_qn,
                   name: binding.name,
@@ -1568,7 +1431,7 @@ fn closure_phase1_walk_module(
                   local: LocallyResolved { node: resolved },
                   callees: phase1_callees_from_dependencies(ds: ds)
                 }
-              ResolveWalkRefused { first: first, rest: _, observation: _, partial: _, partial_dependencies: pds } =>
+              v2.compiler.resolve.ResolveWalkRefused { first: first, rest: _, observation: _, partial: _, partial_dependencies: pds } =>
                 DeclPhase1Row {
                   module: module_qn,
                   name: binding.name,
@@ -1583,52 +1446,52 @@ fn closure_phase1_walk_module(
       ClosurePhase1Acc {
         rows: rows,
         unavailable: acc.unavailable,
-        trees: list_snoc_item(xs: acc.trees, item: nt),
+        trees: std.algebra.list_snoc_item(xs: acc.trees, item: nt),
         context: demand.context
       }
   }
 }
 
-fn closure_blocked_member_outcomes(blocked: FreeMonoid<BlockedMember>) -> List<ModuleOutcome> {
-  fold_list(xs: blocked, empty: [], cons: fn(acc, b) {
-    list_snoc_item(xs: acc, item: ModuleUnavailable { module: b.module, refusal: b.refusal })
+fn closure_blocked_member_outcomes(blocked: std.algebra.FreeMonoid<BlockedMember>) -> std.types.List<v2.compiler.resolve.ModuleOutcome> {
+  std.algebra.fold_list(xs: blocked, empty: [], cons: fn(acc, b) {
+    std.algebra.list_snoc_item(xs: acc, item: v2.compiler.resolve.ModuleUnavailable { module: b.module, refusal: b.refusal })
   })
 }
 
 fn closure_declarations_demand(shared: ResolutionContext) -> ClosureDeclarations {
   match shared.closure_declarations {
-    Present { value: closure } => ClosureDeclarations { declarations: closure.declarations, module_outcomes: closure.module_outcomes, outcome_index: closure.outcome_index, context: shared }
-    Absent =>
-      let phase1 = fold_list(
+    std.optional.Present { value: closure } => ClosureDeclarations { declarations: closure.declarations, module_outcomes: closure.module_outcomes, outcome_index: closure.outcome_index, context: shared }
+    std.optional.Absent =>
+      let phase1 = std.algebra.fold_list(
         xs: shared.roots.roots,
         empty: ClosurePhase1Acc { rows: [], unavailable: closure_blocked_member_outcomes(blocked: shared.roots.blocked_members), trees: [], context: shared },
         cons: fn(acc, nt) {
-          match qualified_name_from_module_node(root: nt.root) {
-            Rejected { diagnostics: _ } => acc
-            Accepted { value: module_qn, diagnostics: _ } =>
+          match v2.extdeps.languages.dag.qualified_name_from_module_node(root: nt.root) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => acc
+            v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
               closure_phase1_walk_module(acc: acc, nt: nt, module_qn: module_qn)
           }
         }
       )
       let blocked = closure_phase2_blocked(index: phase1.context.symbol_index, rows: phase1.rows, unavailable: phase1.unavailable)
-      let index = fold_list(xs: phase1.trees, empty: empty_symbol_index(), cons: fn(acc, nt) {
-        match qualified_name_from_module_node(root: nt.root) {
-          Rejected { diagnostics: _ } => acc
-          Accepted { value: module_qn, diagnostics: _ } =>
+      let index = std.algebra.fold_list(xs: phase1.trees, empty: v2.std.symbol_index.empty_symbol_index(), cons: fn(acc, nt) {
+        match v2.extdeps.languages.dag.qualified_name_from_module_node(root: nt.root) {
+          v2.std.diagnostic.Rejected { diagnostics: _ } => acc
+          v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
             closure_publish_module(nt: nt, module_qn: module_qn, rows: phase1.rows, blocked: blocked, index: acc)
         }
       })
-      let observed = fold_list(xs: phase1.trees, empty: phase1.unavailable, cons: fn(acc, nt) {
-        match qualified_name_from_module_node(root: nt.root) {
-          Rejected { diagnostics: _ } => acc
-          Accepted { value: module_qn, diagnostics: _ } =>
-            list_snoc_item(
+      let observed = std.algebra.fold_list(xs: phase1.trees, empty: phase1.unavailable, cons: fn(acc, nt) {
+        match v2.extdeps.languages.dag.qualified_name_from_module_node(root: nt.root) {
+          v2.std.diagnostic.Rejected { diagnostics: _ } => acc
+          v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
+            std.algebra.list_snoc_item(
               xs: acc,
               item: closure_observed_outcome(module_qn: module_qn, rows: phase1.rows, blocked: blocked)
             )
         }
       })
-      let outcome_index = module_outcome_index(outcomes: observed)
+      let outcome_index = v2.compiler.resolve.module_outcome_index(outcomes: observed)
       ClosureDeclarations {
         declarations: index,
         module_outcomes: observed,
@@ -1642,53 +1505,53 @@ fn closure_declarations_demand(shared: ResolutionContext) -> ClosureDeclarations
           policy: phase1.context.policy,
           namespaces: phase1.context.namespaces,
           namespaces_built: phase1.context.namespaces_built,
-          closure_declarations: optional_present(value: ClosureIndex { declarations: index, module_outcomes: observed, outcome_index: outcome_index }),
+          closure_declarations: std.optional.optional_present(value: ClosureIndex { declarations: index, module_outcomes: observed, outcome_index: outcome_index }),
           type_declaration_modifiers: phase1.context.type_declaration_modifiers
         }
       }
   }
 }
 
-fn resolve_walk_in_context(context: Outcome<ResolutionContext>, admission: Admission) -> ContextWalk {
+fn resolve_walk_in_context(context: v2.std.diagnostic.Outcome<ResolutionContext>, admission: Admission) -> ContextWalk {
   match context {
-    Rejected { diagnostics: r } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
       ContextWalk {
-        walk: ResolveWalkRefused {
+        walk: v2.compiler.resolve.ResolveWalkRefused {
           first: r,
           rest: [],
-          observation: ObservationIncomplete { reason: ^resolve_observation_context_refused },
+          observation: v2.compiler.resolve.ObservationIncomplete { reason: ^resolve_observation_context_refused },
           partial: [],
           partial_dependencies: []
         },
         context: context
       }
-    Accepted { value: shared, diagnostics: validate_diag } =>
+    v2.std.diagnostic.Accepted { value: shared, diagnostics: validate_diag } =>
       let demand = resolution_context_namespace(shared: shared, validate_diag: validate_diag, admission: admission)
-      let threaded = Accepted { value: demand.context, diagnostics: validate_diag }
+      let threaded = v2.std.diagnostic.Accepted { value: demand.context, diagnostics: validate_diag }
       match demand.admitted {
-        Accepted { value: admitted, diagnostics: namespace_diag } =>
+        v2.std.diagnostic.Accepted { value: admitted, diagnostics: namespace_diag } =>
           let outcomes = match demand.context.closure_declarations {
-            Present { value: closure } => closure.outcome_index
-            Absent => empty_module_outcome_index()
+            std.optional.Present { value: closure } => closure.outcome_index
+            std.optional.Absent => v2.compiler.resolve.empty_module_outcome_index()
           }
           ContextWalk {
-            walk: resolve_walk_prefix_pending(
+            walk: v2.compiler.resolve.resolve_walk_prefix_pending(
               pending: namespace_diag,
-              w: resolve_walk_with_namespace_policy(
+              w: v2.compiler.resolve.resolve_walk_with_namespace_policy(
                 tree: admitted.subject_root,
-                namespace: namespace_with_module_outcomes(namespace: admitted.namespace, providers: outcomes),
+                namespace: v2.compiler.resolve.namespace_with_module_outcomes(namespace: admitted.namespace, providers: outcomes),
                 lm: shared.lm,
                 policy: shared.policy
               )
             ),
             context: threaded
           }
-        Rejected { diagnostics: r } =>
+        v2.std.diagnostic.Rejected { diagnostics: r } =>
           ContextWalk {
-            walk: ResolveWalkRefused {
+            walk: v2.compiler.resolve.ResolveWalkRefused {
               first: r,
               rest: [],
-              observation: ObservationIncomplete { reason: ^resolve_observation_namespace_refused },
+              observation: v2.compiler.resolve.ObservationIncomplete { reason: ^resolve_observation_namespace_refused },
               partial: [],
               partial_dependencies: []
             },
@@ -1699,33 +1562,33 @@ fn resolve_walk_in_context(context: Outcome<ResolutionContext>, admission: Admis
 }
 
 fn resolve_with_admission(
-  lm: LanguageModel,
-  roots: FreeMonoid<NormalizedTree>,
+  lm: v2.std.language_model.LanguageModel,
+  roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
   admission: Admission
-) -> Outcome<ResolvedTree> {
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   resolve_with_admission_policy(
     lm: lm,
     roots: roots,
     admission: admission,
     index: v2.std.cross_tree.resolution.source_root_index_empty(),
-    active_roots: Empty,
-    policy: default_name_resolution_policy()
+    active_roots: std.algebra.Empty,
+    policy: v2.std.resolution_policy.default_name_resolution_policy()
   )
 }
 
 fn resolve_with_admission_grounded(
-  lm: LanguageModel,
-  roots: FreeMonoid<NormalizedTree>,
+  lm: v2.std.language_model.LanguageModel,
+  roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
   admission: Admission,
-  index: SourceRootIndex,
-  active_roots: FreeMonoid<SourceRootRef>
-) -> Outcome<ResolvedTree> {
+  index: v2.std.cross_tree.resolution.SourceRootIndex,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   resolve_with_admission_policy(
     lm: lm,
     roots: roots,
     admission: admission,
     index: index,
     active_roots: active_roots,
-    policy: default_name_resolution_policy()
+    policy: v2.std.resolution_policy.default_name_resolution_policy()
   )
 }

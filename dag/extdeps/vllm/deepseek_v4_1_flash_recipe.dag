@@ -1,58 +1,52 @@
 module extdeps.vllm.deepseek_v4_1_flash_recipe
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Gigabyte, gigabyte, gigabyte_count, Percent, percent, percent_count }
-import extdeps.units.dimensionless { percent_unity_hundred_count }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "recipes.vllm.ai/deepseek-ai/DeepSeek-V4.1-Flash"
   },
 }
 
 type VllmPublishedFigure sole_constructor {
-  subject: NonEmptyStr
-  value: NonEmptyStr
-  derivation: NonEmptyStr
+  subject: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
+  derivation: std.types.NonEmptyStr
 }
 
 data v41_flash_checkpoint_on_disk: VllmPublishedFigure = VllmPublishedFigure {
-  subject: "checkpoint size on disk" as NonEmptyStr,
-  value: join([to_string(gigabyte_count(g: v41_flash_checkpoint)), " GB (476 GiB)"], "") as NonEmptyStr,
-  derivation: "stated by the recipe, with a component table: routed + DSpark experts MXFP4 557.2B params 259.5 GiB; Engram tables MXFP8 196.6B 188.8 GiB; attention, norms, routers MXFP8 6.0B 5.6 GiB; embedding + LM head + misc 3.0B 5.8 GiB; quantization scales 23.6B 21.9 GiB" as NonEmptyStr,
+  subject: "checkpoint size on disk" as std.types.NonEmptyStr,
+  value: join([to_string(std.measure.gigabyte_count(g: v41_flash_checkpoint)), " GB (476 GiB)"], "") as std.types.NonEmptyStr,
+  derivation: "stated by the recipe, with a component table: routed + DSpark experts MXFP4 557.2B params 259.5 GiB; Engram tables MXFP8 196.6B 188.8 GiB; attention, norms, routers MXFP8 6.0B 5.6 GiB; embedding + LM head + misc 3.0B 5.8 GiB; quantization scales 23.6B 21.9 GiB" as std.types.NonEmptyStr,
 }
 
-data v41_flash_checkpoint: Gigabyte = gigabyte(count: 511)
-data v41_flash_headroom_factor: Percent = percent(count: 120)
+data v41_flash_checkpoint: std.measure.Gigabyte = std.measure.gigabyte(count: 511)
+data v41_flash_headroom_factor: std.measure.Percent = std.measure.percent(count: 120)
 
-fn v41_flash_headroom(total: Gigabyte) -> Gigabyte {
-  let scale = percent_unity_hundred_count()
-  gigabyte(count: (gigabyte_count(g: total) * percent_count(p: v41_flash_headroom_factor) + (scale - 1)) / scale)
+fn v41_flash_headroom(total: std.measure.Gigabyte) -> std.measure.Gigabyte {
+  let scale = extdeps.units.dimensionless.percent_unity_hundred_count()
+  std.measure.gigabyte(count: (std.measure.gigabyte_count(g: total) * std.measure.percent_count(p: v41_flash_headroom_factor) + (scale - 1)) / scale)
 }
 
-data v41_flash_vram_minimum: Gigabyte = gigabyte(count: 614)
+data v41_flash_vram_minimum: std.measure.Gigabyte = std.measure.gigabyte(count: 614)
 
 data v41_flash_vram_minimum_figure: VllmPublishedFigure = VllmPublishedFigure {
-  subject: "vram_minimum_gb" as NonEmptyStr,
-  value: to_string(gigabyte_count(g: v41_flash_vram_minimum)) as NonEmptyStr,
-  derivation: "the checkpoint total times the recipe schema's 1.2 headroom factor, stated verbatim on the page as `vram_minimum_gb: 614 is that total times the schema's 1.2 headroom factor`" as NonEmptyStr,
+  subject: "vram_minimum_gb" as std.types.NonEmptyStr,
+  value: to_string(std.measure.gigabyte_count(g: v41_flash_vram_minimum)) as std.types.NonEmptyStr,
+  derivation: "the checkpoint total times the recipe schema's 1.2 headroom factor, stated verbatim on the page as `vram_minimum_gb: 614 is that total times the schema's 1.2 headroom factor`" as std.types.NonEmptyStr,
 }
 
-data v41_flash_verified_hardware: List<NonEmptyStr> = [
-  "h200" as NonEmptyStr,
-  "gb200" as NonEmptyStr,
-  "gb300" as NonEmptyStr,
-  "mi350x" as NonEmptyStr,
+data v41_flash_verified_hardware: std.types.List<std.types.NonEmptyStr> = [
+  "h200" as std.types.NonEmptyStr,
+  "gb200" as std.types.NonEmptyStr,
+  "gb300" as std.types.NonEmptyStr,
+  "mi350x" as std.types.NonEmptyStr,
 ]
 
-fn v41_flash_hardware_verified(hardware: NonEmptyStr) -> Bool {
+fn v41_flash_hardware_verified(hardware: std.types.NonEmptyStr) -> Bool {
   fold(v41_flash_verified_hardware, init: false, f: (acc, h) =>
     if acc { true } else { h as String == hardware as String })
 }
 
-data v41_flash_documented_image: NonEmptyStr = "vllm/vllm-openai:deepseekv41-flash" as NonEmptyStr
-data v41_flash_documented_engine_floor: NonEmptyStr = "vLLM 0.30.0+" as NonEmptyStr
+data v41_flash_documented_image: std.types.NonEmptyStr = "vllm/vllm-openai:deepseekv41-flash" as std.types.NonEmptyStr
+data v41_flash_documented_engine_floor: std.types.NonEmptyStr = "vLLM 0.30.0+" as std.types.NonEmptyStr

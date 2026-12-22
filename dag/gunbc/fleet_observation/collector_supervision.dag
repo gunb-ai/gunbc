@@ -1,66 +1,46 @@
 module gunbc.fleet_observation.collector_supervision
 
-import std.types { Bool, Int, NonEmptyStr }
-import std.nat { Nat }
-import std.measure {
-  ByteSize,
-  byte_size_count,
-  ObservationInstant,
-  ClockDomain,
-  InstantOrder,
-  InstantBefore,
-  InstantSame,
-  InstantAfter,
-  InstantIncomparable,
-  compare_instants,
-}
-import std.process_termination {
-  ProcessTermination,
-  ProcessExited,
-  ProcessSignaled,
-  ProcessTerminationUnobserved,
-}
 
 type SpawnOutcome
-  = SpawnProducedChild { child_identity: NonEmptyStr }
-  | SpawnRefused { cause: NonEmptyStr }
+  = SpawnProducedChild { child_identity: std.types.NonEmptyStr }
+  | SpawnRefused { cause: std.types.NonEmptyStr }
 
 type DrainProgress
-  = DrainedDuringOperation { bytes: ByteSize, watched_until: ObservationInstant, last_progress_at: ObservationInstant }
-  | DrainObservedEmpty { watched_until: ObservationInstant }
+  = DrainedDuringOperation { bytes: std.measure.ByteSize, watched_until: std.measure.ObservationInstant, last_progress_at: std.measure.ObservationInstant }
+  | DrainObservedEmpty { watched_until: std.measure.ObservationInstant }
   | DrainNotObserved
 
 type SupervisionDisposition
-  = ClosedAtDeadline { termination: ProcessTermination, drained: DrainProgress, deadline: ObservationInstant }
-  | InterruptedBeforeDeadline { termination: ProcessTermination, drained: DrainProgress }
+  = ClosedAtDeadline { termination: std.process_termination.ProcessTermination, drained: DrainProgress, deadline: std.measure.ObservationInstant }
+  | InterruptedBeforeDeadline { termination: std.process_termination.ProcessTermination, drained: DrainProgress }
   | TerminationNotObserved { drained: DrainProgress }
-  | NeverSpawned { cause: NonEmptyStr }
-  | CleanupFailed { detail: NonEmptyStr }
-  | SupervisionUndecidable { deadline_domain: ClockDomain, observed_domain: ClockDomain }
+  | NeverSpawned { cause: std.types.NonEmptyStr }
+  | CleanupFailed { detail: std.types.NonEmptyStr }
+  | SupervisionUndecidable { deadline_domain: std.measure.ClockDomain, observed_domain: std.measure.ClockDomain }
 
 fn supervision_disposition(
   spawn: SpawnOutcome,
-  termination: ProcessTermination,
-  deadline: ObservationInstant,
-  observed_end: ObservationInstant,
+  termination: std.process_termination.ProcessTermination,
+  deadline: std.measure.ObservationInstant,
+  observed_end: std.measure.ObservationInstant,
   drained: DrainProgress,
 ) -> SupervisionDisposition {
   match spawn {
     SpawnRefused { cause: cause } => NeverSpawned { cause: cause }
     SpawnProducedChild { child_identity: _ } =>
       match termination {
-        ProcessTerminationUnobserved =>
+        std.process_termination.ProcessTerminationUnobserved =>
           TerminationNotObserved { drained: drained }
-        ProcessExited { code: _ } =>
+        std.process_termination.ProcessExited { code: _ } =>
           disposition_by_order(
-            order: compare_instants(a: observed_end, b: deadline),
+            order: std.measure.compare_instants(a: observed_end, b: deadline),
             termination: termination,
             drained: drained,
             deadline: deadline,
           )
-        ProcessSignaled { signal: _ } =>
+        std.process_termination.ProcessSignaled { signal: _ } =>
           disposition_by_order(
-            order: compare_instants(a: observed_end, b: deadline),
+            order: std.measure.compare_instants(a: observed_end, b: deadline),
             termination: termination,
             drained: drained,
             deadline: deadline,
@@ -70,19 +50,19 @@ fn supervision_disposition(
 }
 
 fn disposition_by_order(
-  order: InstantOrder,
-  termination: ProcessTermination,
+  order: std.measure.InstantOrder,
+  termination: std.process_termination.ProcessTermination,
   drained: DrainProgress,
-  deadline: ObservationInstant,
+  deadline: std.measure.ObservationInstant,
 ) -> SupervisionDisposition {
   match order {
-    InstantBefore =>
+    std.measure.InstantBefore =>
       InterruptedBeforeDeadline { termination: termination, drained: drained }
-    InstantSame =>
+    std.measure.InstantSame =>
       ClosedAtDeadline { termination: termination, drained: drained, deadline: deadline }
-    InstantAfter =>
+    std.measure.InstantAfter =>
       ClosedAtDeadline { termination: termination, drained: drained, deadline: deadline }
-    InstantIncomparable { left: left, right: right } =>
+    std.measure.InstantIncomparable { left: left, right: right } =>
       SupervisionUndecidable { deadline_domain: right, observed_domain: left }
   }
 }
@@ -90,8 +70,8 @@ fn disposition_by_order(
 type SupervisionCoverage
   = WindowCovered
   | WindowNotCoveredPipeUnread { disposition: SupervisionDisposition }
-  | WindowNotCoveredPipeUnwatchedToDeadline { watched_until: ObservationInstant, deadline: ObservationInstant }
-  | WindowCoverageUndecidable { watch_domain: ClockDomain, deadline_domain: ClockDomain }
+  | WindowNotCoveredPipeUnwatchedToDeadline { watched_until: std.measure.ObservationInstant, deadline: std.measure.ObservationInstant }
+  | WindowCoverageUndecidable { watch_domain: std.measure.ClockDomain, deadline_domain: std.measure.ClockDomain }
   | WindowNotCoveredSupervision { disposition: SupervisionDisposition }
 
 fn supervision_coverage(disposition: SupervisionDisposition) -> SupervisionCoverage {
@@ -120,13 +100,13 @@ fn supervision_coverage(disposition: SupervisionDisposition) -> SupervisionCover
   }
 }
 
-fn watch_reaches_deadline(watched_until: ObservationInstant, deadline: ObservationInstant) -> SupervisionCoverage {
-  match compare_instants(a: watched_until, b: deadline) {
-    InstantSame => WindowCovered
-    InstantAfter => WindowCovered
-    InstantBefore =>
+fn watch_reaches_deadline(watched_until: std.measure.ObservationInstant, deadline: std.measure.ObservationInstant) -> SupervisionCoverage {
+  match std.measure.compare_instants(a: watched_until, b: deadline) {
+    std.measure.InstantSame => WindowCovered
+    std.measure.InstantAfter => WindowCovered
+    std.measure.InstantBefore =>
       WindowNotCoveredPipeUnwatchedToDeadline { watched_until: watched_until, deadline: deadline }
-    InstantIncomparable { left: left, right: right } =>
+    std.measure.InstantIncomparable { left: left, right: right } =>
       WindowCoverageUndecidable { watch_domain: left, deadline_domain: right }
   }
 }

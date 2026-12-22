@@ -1,39 +1,17 @@
 module gunbc.fleet.fleet_reach_admission
 
-import std.types { List }
-import product.host_identity { HostIdentity }
-import std.decl_ref { declaration_ref_eq }
-import product.supplier.vast_ai { vast_ai_provider_ref }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv14, operator_host_mtcollins1 }
-import gunbc.fleet.fleet_host_backing { OwnedMachine, ProviderGuest }
-import gunbc.fleet.hetzner_cloud_acquisition { hetzner_guest_bindings }
-import gunbc.fleet.fleet_enrollment {
-  HostEnrollmentIntent,
-  HostKeyLoginAdmitted,
-  HostKeyLoginRefused,
-  AdmittedByFleetRead,
-  AdmittedBeforeReceipts,
-  PreReceiptAdmittedRow,
-  PreReceiptSrv1,
-  PreReceiptSrv2,
-  PreReceiptButch,
-  PreReceiptMtcollins1,
-  PreReceiptHetznerGuests,
-  PreReceiptRentedAllocation,
-}
-import gunbc.runner.runner_broker_progress_watchdog { HostReachAdmission, HostReachAdmitted, HostReachRefused }
 
-fn reach_admission_for_enrollment(intent: HostEnrollmentIntent) -> HostReachAdmission {
+fn reach_admission_for_enrollment(intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> gunbc.runner.runner_broker_progress_watchdog.HostReachAdmission {
   match intent.reach_policy {
-    HostKeyLoginRefused { reason: reason } => HostReachRefused { host: intent.host, reason: reason }
-    HostKeyLoginAdmitted { evidence: evidence } =>
+    gunbc.fleet.fleet_enrollment.HostKeyLoginRefused { reason: reason } => gunbc.runner.runner_broker_progress_watchdog.HostReachRefused { host: intent.host, reason: reason }
+    gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: evidence } =>
       match evidence {
-        AdmittedByFleetRead { receipt: _ } => HostReachAdmitted
-        AdmittedBeforeReceipts { row: row } =>
+        gunbc.fleet.fleet_enrollment.AdmittedByFleetRead { receipt: _ } => gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted
+        gunbc.fleet.fleet_enrollment.AdmittedBeforeReceipts { row: row } =>
           if pre_receipt_row_covers(row: row, intent: intent) {
-            HostReachAdmitted
+            gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted
           } else {
-            HostReachRefused {
+            gunbc.runner.runner_broker_progress_watchdog.HostReachRefused {
               host: intent.host,
               reason: "admitted before receipts, but this row is not one of the six that ruling covers (gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13); a new admission carries its administrator-access read receipt" as NonEmptyStr,
             }
@@ -42,22 +20,22 @@ fn reach_admission_for_enrollment(intent: HostEnrollmentIntent) -> HostReachAdmi
   }
 }
 
-fn pre_receipt_hosts(row: PreReceiptAdmittedRow) -> List<HostIdentity> {
+fn pre_receipt_hosts(row: gunbc.fleet.fleet_enrollment.PreReceiptAdmittedRow) -> std.types.List<product.host_identity.HostIdentity> {
   match row {
-    PreReceiptSrv1 => [operator_host_srv1]
-    PreReceiptSrv2 => [operator_host_srv2]
-    PreReceiptButch => [operator_host_srv14]
-    PreReceiptMtcollins1 => [operator_host_mtcollins1]
-    PreReceiptHetznerGuests => map(hetzner_guest_bindings, g => g.host)
-    PreReceiptRentedAllocation => []
+    gunbc.fleet.fleet_enrollment.PreReceiptSrv1 => [gunbc.fleet.fleet_host_identity.operator_host_srv1]
+    gunbc.fleet.fleet_enrollment.PreReceiptSrv2 => [gunbc.fleet.fleet_host_identity.operator_host_srv2]
+    gunbc.fleet.fleet_enrollment.PreReceiptButch => [gunbc.fleet.fleet_host_identity.operator_host_3598aa]
+    gunbc.fleet.fleet_enrollment.PreReceiptMtcollins1 => [gunbc.fleet.fleet_host_identity.operator_host_mtcollins1]
+    gunbc.fleet.fleet_enrollment.PreReceiptHetznerGuests => map(gunbc.fleet.hetzner_cloud_acquisition.hetzner_guest_bindings, g => g.host)
+    gunbc.fleet.fleet_enrollment.PreReceiptRentedAllocation => []
   }
 }
 
-fn pre_receipt_row_covers(row: PreReceiptAdmittedRow, intent: HostEnrollmentIntent) -> Bool {
-  if row == PreReceiptRentedAllocation {
+fn pre_receipt_row_covers(row: gunbc.fleet.fleet_enrollment.PreReceiptAdmittedRow, intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> Bool {
+  if row == gunbc.fleet.fleet_enrollment.PreReceiptRentedAllocation {
     match intent.backing {
-      ProviderGuest { route: r, entitlement: _, resource: _ } => declaration_ref_eq(a: r.provider, b: vast_ai_provider_ref())
-      OwnedMachine { provisioning: _ } => false
+      gunbc.fleet.fleet_host_backing.ProviderGuest { route: r, entitlement: _, resource: _ } => std.decl_ref.declaration_ref_eq(a: r.provider, b: product.supplier.vast_ai.vast_ai_provider_ref())
+      gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: _ } => false
     }
   } else {
     any(pre_receipt_hosts(row: row), host => host == intent.host)

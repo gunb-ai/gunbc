@@ -1,57 +1,36 @@
 module test.claim.host.host_compile_pool
 
-import gunbc.build_cache.build_cache_instance { CgroupMemoryLimits, ReachRefused }
-import gunbc.fleet.fleet_host_budget { CompilePoolDerived, CompilePoolResolution, CompilePoolUnresolved }
-import gunbc.host.host_compile_pool {
-  CompilePoolObservation,
-  CompilePoolObservationUnavailable,
-  CompilePoolSliceAbsent,
-  CompilePoolSliceObserved,
-  compile_pool_ready_receipt,
-  derive_compile_pool_readiness,
-  receipt_admits_pool,
-}
-import gunbc.host.host_layout {
-  CompilePoolInRunnerSlots,
-  CompilePoolPlacement,
-  CompilePoolSliceDeclared,
-  gunbc_compile_pool_placement,
-  gunbc_managed_compile_pool_slice,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure { byte_size }
-import std.types { Bool, NonEmptyStr, String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn observed_slice(name: String) -> CompilePoolObservation {
-  CompilePoolSliceObserved {
-    slice_unit: name as NonEmptyStr,
-    limits: CgroupMemoryLimits {
-      memory_max: byte_size(4096),
-      memory_high: byte_size(0),
-      memory_current: byte_size(0),
+fn observed_slice(name: String) -> gunbc.host.host_compile_pool.CompilePoolObservation {
+  gunbc.host.host_compile_pool.CompilePoolSliceObserved {
+    slice_unit: name as std.types.NonEmptyStr,
+    limits: gunbc.build_cache.build_cache_instance.CgroupMemoryLimits {
+      memory_max: std.measure.byte_size(4096),
+      memory_high: std.measure.byte_size(0),
+      memory_current: std.measure.byte_size(0),
     },
   }
 }
 
-fn sized() -> CompilePoolResolution {
-  CompilePoolDerived { bytes: byte_size(1024) }
+fn sized() -> gunbc.fleet.fleet_host_budget.CompilePoolResolution {
+  gunbc.fleet.fleet_host_budget.CompilePoolDerived { bytes: std.measure.byte_size(1024) }
 }
 
 fn readiness_for(
-  placement: CompilePoolPlacement,
-  sizing: CompilePoolResolution,
-  observed: CompilePoolObservation,
+  placement: gunbc.host.host_layout.CompilePoolPlacement,
+  sizing: gunbc.fleet.fleet_host_budget.CompilePoolResolution,
+  observed: gunbc.host.host_compile_pool.CompilePoolObservation,
 ) -> Bool {
-  receipt_admits_pool(
-    receipt: compile_pool_ready_receipt(
-      readiness: derive_compile_pool_readiness(
+  gunbc.host.host_compile_pool.receipt_admits_pool(
+    receipt: gunbc.host.host_compile_pool.compile_pool_ready_receipt(
+      readiness: gunbc.host.host_compile_pool.derive_compile_pool_readiness(
         placement: placement,
         sizing: sizing,
         observed: observed,
       ),
-      intended_slice: gunbc_managed_compile_pool_slice,
+      intended_slice: gunbc.host.host_layout.gunbc_managed_compile_pool_slice,
       host: "srv1",
     ),
   )
@@ -59,9 +38,9 @@ fn readiness_for(
 
 test fn witness_the_live_fleet_topology_yields_no_ready_pool() -> Bool {
   readiness_for(
-    placement: gunbc_compile_pool_placement,
+    placement: gunbc.host.host_layout.gunbc_compile_pool_placement,
     sizing: sized(),
-    observed: observed_slice(name: gunbc_managed_compile_pool_slice as String),
+    observed: observed_slice(name: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String),
   ) == false
 }
 
@@ -69,63 +48,63 @@ data live_topology_doc: String = "This reads the REAL gunbc_compile_pool_placeme
 
 test fn witness_a_declared_and_observed_slice_is_ready() -> Bool {
   readiness_for(
-    placement: CompilePoolSliceDeclared { slice_unit: gunbc_managed_compile_pool_slice as String },
+    placement: gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String },
     sizing: sized(),
-    observed: observed_slice(name: gunbc_managed_compile_pool_slice as String),
+    observed: observed_slice(name: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String),
   )
 }
 
 test fn witness_an_absent_slice_on_a_declaring_fleet_is_not_ready() -> Bool {
   readiness_for(
-    placement: CompilePoolSliceDeclared { slice_unit: gunbc_managed_compile_pool_slice as String },
+    placement: gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String },
     sizing: sized(),
-    observed: CompilePoolSliceAbsent { slice_unit: gunbc_managed_compile_pool_slice },
+    observed: gunbc.host.host_compile_pool.CompilePoolSliceAbsent { slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice },
   ) == false
 }
 
 test fn witness_unresolved_sizing_refuses_rather_than_defaulting() -> Bool {
   readiness_for(
-    placement: CompilePoolSliceDeclared { slice_unit: gunbc_managed_compile_pool_slice as String },
-    sizing: CompilePoolUnresolved { reason: "jobserver config citation absent" },
-    observed: observed_slice(name: gunbc_managed_compile_pool_slice as String),
+    placement: gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String },
+    sizing: gunbc.fleet.fleet_host_budget.CompilePoolUnresolved { reason: "jobserver config citation absent" },
+    observed: observed_slice(name: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String),
   ) == false
 }
 
 test fn witness_an_unobservable_pool_is_not_ready() -> Bool {
   readiness_for(
-    placement: CompilePoolSliceDeclared { slice_unit: gunbc_managed_compile_pool_slice as String },
+    placement: gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String },
     sizing: sized(),
-    observed: CompilePoolObservationUnavailable {
-      reason: ReachRefused { detail: "Permission denied (publickey)" as NonEmptyStr },
+    observed: gunbc.host.host_compile_pool.CompilePoolObservationUnavailable {
+      reason: gunbc.build_cache.build_cache_instance.ReachRefused { detail: "Permission denied (publickey)" as std.types.NonEmptyStr },
     },
   ) == false
 }
 
 test fn witness_a_differently_named_slice_is_not_the_intended_pool() -> Bool {
   readiness_for(
-    placement: CompilePoolSliceDeclared { slice_unit: gunbc_managed_compile_pool_slice as String },
+    placement: gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String },
     sizing: sized(),
     observed: observed_slice(name: "some-other.slice"),
   ) == false
 }
 
 test fn witness_undeclared_and_unprovisioned_are_distinguishable_in_the_receipt() -> Bool {
-  let undeclared = compile_pool_ready_receipt(
-    readiness: derive_compile_pool_readiness(
-      placement: CompilePoolInRunnerSlots,
+  let undeclared = gunbc.host.host_compile_pool.compile_pool_ready_receipt(
+    readiness: gunbc.host.host_compile_pool.derive_compile_pool_readiness(
+      placement: gunbc.host.host_layout.CompilePoolInRunnerSlots,
       sizing: sized(),
-      observed: observed_slice(name: gunbc_managed_compile_pool_slice as String),
+      observed: observed_slice(name: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String),
     ),
-    intended_slice: gunbc_managed_compile_pool_slice,
+    intended_slice: gunbc.host.host_layout.gunbc_managed_compile_pool_slice,
       host: "srv1",
   )
-  let unprovisioned = compile_pool_ready_receipt(
-    readiness: derive_compile_pool_readiness(
-      placement: CompilePoolSliceDeclared { slice_unit: gunbc_managed_compile_pool_slice as String },
+  let unprovisioned = gunbc.host.host_compile_pool.compile_pool_ready_receipt(
+    readiness: gunbc.host.host_compile_pool.derive_compile_pool_readiness(
+      placement: gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String },
       sizing: sized(),
-      observed: CompilePoolSliceAbsent { slice_unit: gunbc_managed_compile_pool_slice },
+      observed: gunbc.host.host_compile_pool.CompilePoolSliceAbsent { slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice },
     ),
-    intended_slice: gunbc_managed_compile_pool_slice,
+    intended_slice: gunbc.host.host_layout.gunbc_managed_compile_pool_slice,
       host: "srv1",
   )
   (undeclared.pool_declared == false)
@@ -136,14 +115,14 @@ test fn witness_undeclared_and_unprovisioned_are_distinguishable_in_the_receipt(
 
 test fn witness_a_slice_below_the_derived_size_is_not_ready() -> Bool {
   readiness_for(
-    placement: CompilePoolSliceDeclared { slice_unit: gunbc_managed_compile_pool_slice as String },
+    placement: gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String },
     sizing: sized(),
-    observed: CompilePoolSliceObserved {
-      slice_unit: gunbc_managed_compile_pool_slice,
-      limits: CgroupMemoryLimits {
-        memory_max: byte_size(512),
-        memory_high: byte_size(512),
-        memory_current: byte_size(0),
+    observed: gunbc.host.host_compile_pool.CompilePoolSliceObserved {
+      slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice,
+      limits: gunbc.build_cache.build_cache_instance.CgroupMemoryLimits {
+        memory_max: std.measure.byte_size(512),
+        memory_high: std.measure.byte_size(512),
+        memory_current: std.measure.byte_size(0),
       },
     },
   ) == false

@@ -1,56 +1,18 @@
 module test.claim.source_integration_proof_kernel_model_witness
 
-import std.types { Bool, Int, List }
-import std.claim_evidence { Claim }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.source_integration_landing_spine { LandingGuaranteeProposition }
-import test.claim.source_integration_landing_spine_witness {
-  p0_proposal,
-  p0_ready_evidence,
-  p0_builds_claim,
-}
-import gunbc.source_integration_proof_kernel {
-  KernelFact,
-  KernelGroundedDelta,
-  KernelDirectAuthoredTransformation,
-  KernelInferenceProcedure,
-  KernelInferenceRound,
-  KernelInvariant,
-  KernelFiniteBounds,
-  KernelCandidateGenerationSpec,
-  KernelCandidateGenerationAssessment,
-  KernelProposalBoundExceeded,
-  KernelDeltaOutsideFrame,
-  KernelDeltaUngrounded,
-  KernelInferenceRoundBoundExceeded,
-  KernelCandidateClassBoundExceeded,
-  KernelBoundedCandidateGenerationModeled,
-  KernelAcceptanceAdmission,
-  KernelAcceptanceEstablished,
-  KernelAcceptanceRefused,
-  kernel_transformations,
-  assess_bounded_candidate_generation,
-  assess_bounded_candidate_generation_acceptance,
-  kernel_candidate_generation_admitted,
-  kernel_refusal_occurrences,
-  kernel_required_acceptance_capabilities,
-  kernel_missing_acceptance_capabilities,
-  kernel_closing_frontier_count,
-  kernel_closing_contract_holds,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn p1_transformation() -> KernelDirectAuthoredTransformation {
-  KernelDirectAuthoredTransformation {
-    proposal: p0_proposal(),
-    ready_evidence: p0_ready_evidence(),
-    delta: [KernelGroundedDelta {
+fn p1_transformation() -> gunbc.source_integration_proof_kernel.KernelDirectAuthoredTransformation {
+  gunbc.source_integration_proof_kernel.KernelDirectAuthoredTransformation {
+    proposal: test.claim.source_integration_landing_spine_witness.p0_proposal(),
+    ready_evidence: test.claim.source_integration_landing_spine_witness.p0_ready_evidence(),
+    delta: [gunbc.source_integration_proof_kernel.KernelGroundedDelta {
       key: "worker-declaration-name",
       before: "worker",
       after: "build_worker",
       scope: "source-worker",
-      grounding_claim: p0_builds_claim(),
+      grounding_claim: test.claim.source_integration_landing_spine_witness.p0_builds_claim(),
     }],
   }
 }
@@ -60,8 +22,8 @@ fn p1_bounds(
   facts: Int,
   inference_rounds: Int,
   candidate_classes: Int,
-) -> KernelFiniteBounds {
-  KernelFiniteBounds {
+) -> gunbc.source_integration_proof_kernel.KernelFiniteBounds {
+  gunbc.source_integration_proof_kernel.KernelFiniteBounds {
     proposal_occurrences: proposals,
     facts: facts,
     transports: 2,
@@ -72,30 +34,30 @@ fn p1_bounds(
   }
 }
 
-fn p1_inference_schedule() -> List<KernelInferenceRound> {
-  [KernelInferenceRound {
+fn p1_inference_schedule() -> std.types.List<gunbc.source_integration_proof_kernel.KernelInferenceRound> {
+  [gunbc.source_integration_proof_kernel.KernelInferenceRound {
     ordinal: 1,
     procedures: ["apply-grounded-replacement"],
   }]
 }
 
 fn p1_spec_with(
-  remaining: List<KernelDirectAuthoredTransformation>,
-  first_delta: List<KernelGroundedDelta>,
+  remaining: std.types.List<gunbc.source_integration_proof_kernel.KernelDirectAuthoredTransformation>,
+  first_delta: std.types.List<gunbc.source_integration_proof_kernel.KernelGroundedDelta>,
   proposal_bound: Int,
   fact_bound: Int,
-  inference_schedule: List<KernelInferenceRound>,
+  inference_schedule: std.types.List<gunbc.source_integration_proof_kernel.KernelInferenceRound>,
   inference_round_bound: Int,
   candidate_class_bound: Int,
-) -> KernelCandidateGenerationSpec {
+) -> gunbc.source_integration_proof_kernel.KernelCandidateGenerationSpec {
   let transformation = p1_transformation()
-  KernelCandidateGenerationSpec {
+  gunbc.source_integration_proof_kernel.KernelCandidateGenerationSpec {
     accepted_parent: "accepted-state-41",
-    accepted_facts: [KernelFact {
+    accepted_facts: [gunbc.source_integration_proof_kernel.KernelFact {
       key: "worker-declaration-name",
       value: "worker",
     }],
-    first_transformation: KernelDirectAuthoredTransformation {
+    first_transformation: gunbc.source_integration_proof_kernel.KernelDirectAuthoredTransformation {
       proposal: transformation.proposal,
       ready_evidence: transformation.ready_evidence,
       delta: first_delta,
@@ -105,15 +67,15 @@ fn p1_spec_with(
     commuting_squares: [],
     canonicalizations: [],
     recovery_alternatives: [],
-    procedures: [KernelInferenceProcedure {
+    procedures: [gunbc.source_integration_proof_kernel.KernelInferenceProcedure {
       identity: "apply-grounded-replacement",
       consumes: ["worker-declaration-name"],
       produces: ["worker-declaration-name"],
     }],
     inference_schedule: inference_schedule,
-    invariants: [KernelInvariant {
+    invariants: [gunbc.source_integration_proof_kernel.KernelInvariant {
       identity: "builds-after-rename",
-      claims: [p0_builds_claim()],
+      claims: [test.claim.source_integration_landing_spine_witness.p0_builds_claim()],
       procedure: "apply-grounded-replacement",
     }],
     equivalence: "p1-exact-bounded-fact-equivalence",
@@ -126,7 +88,7 @@ fn p1_spec_with(
   }
 }
 
-fn p1_model_spec() -> KernelCandidateGenerationSpec {
+fn p1_model_spec() -> gunbc.source_integration_proof_kernel.KernelCandidateGenerationSpec {
   p1_spec_with(
     remaining: [],
     first_delta: p1_transformation().delta,
@@ -140,9 +102,9 @@ fn p1_model_spec() -> KernelCandidateGenerationSpec {
 
 test fn witness_candidate_generation_is_admitted_from_finite_generators() -> Bool {
   let spec = p1_model_spec()
-  let assessment = assess_bounded_candidate_generation(spec: spec)
-  kernel_candidate_generation_admitted(assessment: assessment)
-    && count(kernel_transformations(spec: spec)) == 1
+  let assessment = gunbc.source_integration_proof_kernel.assess_bounded_candidate_generation(spec: spec)
+  gunbc.source_integration_proof_kernel.kernel_candidate_generation_admitted(assessment: assessment)
+    && count(gunbc.source_integration_proof_kernel.kernel_transformations(spec: spec)) == 1
     && count(spec.accepted_facts) == 1
     && count(spec.procedures) == 1
     && count(spec.inference_schedule) == 1
@@ -153,7 +115,7 @@ test fn witness_candidate_generation_is_admitted_from_finite_generators() -> Boo
 }
 
 test fn witness_candidate_generation_bound_refusal_is_typed_located_counted() -> Bool {
-  let assessment = assess_bounded_candidate_generation(
+  let assessment = gunbc.source_integration_proof_kernel.assess_bounded_candidate_generation(
     spec: p1_spec_with(
       remaining: [p1_transformation()],
       first_delta: p1_transformation().delta,
@@ -164,36 +126,36 @@ test fn witness_candidate_generation_bound_refusal_is_typed_located_counted() ->
       candidate_class_bound: 16,
     ),
   )
-  !kernel_candidate_generation_admitted(assessment: assessment)
+  !gunbc.source_integration_proof_kernel.kernel_candidate_generation_admitted(assessment: assessment)
     && count(assessment.refusals) == 1
     && assessment.refusals |> any(refusal =>
-      refusal.kind == KernelProposalBoundExceeded
+      refusal.kind == gunbc.source_integration_proof_kernel.KernelProposalBoundExceeded
         && refusal.locus == "bounds.proposal_occurrences"
         && refusal.occurrences == 2
     )
 }
 
 test fn witness_delta_grounding_and_frame_refusals_stay_distinct() -> Bool {
-  let ungrounded_claim = Claim {
+  let ungrounded_claim = std.claim_evidence.Claim {
     id: "not-an-authored-guarantee",
-    subject: p0_proposal().transformation,
-    target: p0_proposal().target,
-    proposition: LandingGuaranteeProposition {
+    subject: test.claim.source_integration_landing_spine_witness.p0_proposal().transformation,
+    target: test.claim.source_integration_landing_spine_witness.p0_proposal().target,
+    proposition: gunbc.source_integration_landing_spine.LandingGuaranteeProposition {
       statement: "this claim is absent from the proposal contract",
     },
     scope: "source-and-public-behavior",
-    bound: p0_proposal().attempt,
+    bound: test.claim.source_integration_landing_spine_witness.p0_proposal().attempt,
   }
-  let assessment = assess_bounded_candidate_generation(
+  let assessment = gunbc.source_integration_proof_kernel.assess_bounded_candidate_generation(
     spec: p1_spec_with(
       remaining: [],
-      first_delta: [KernelGroundedDelta {
+      first_delta: [gunbc.source_integration_proof_kernel.KernelGroundedDelta {
         key: "unrelated-setting",
         before: "off",
         after: "on",
         scope: "outside-authored-frame",
-        grounding_claim: p0_builds_claim(),
-      }, KernelGroundedDelta {
+        grounding_claim: test.claim.source_integration_landing_spine_witness.p0_builds_claim(),
+      }, gunbc.source_integration_proof_kernel.KernelGroundedDelta {
         key: "worker-declaration-name",
         before: "worker",
         after: "build_worker",
@@ -207,21 +169,21 @@ test fn witness_delta_grounding_and_frame_refusals_stay_distinct() -> Bool {
       candidate_class_bound: 16,
     ),
   )
-  !kernel_candidate_generation_admitted(assessment: assessment)
+  !gunbc.source_integration_proof_kernel.kernel_candidate_generation_admitted(assessment: assessment)
     && count(assessment.refusals) == 2
     && assessment.refusals |> any(refusal =>
-      refusal.kind == KernelDeltaOutsideFrame
+      refusal.kind == gunbc.source_integration_proof_kernel.KernelDeltaOutsideFrame
         && refusal.locus == "transformations.delta.scope"
         && refusal.occurrences == 1
     )
     && assessment.refusals |> any(refusal =>
-      refusal.kind == KernelDeltaUngrounded
+      refusal.kind == gunbc.source_integration_proof_kernel.KernelDeltaUngrounded
         && refusal.locus == "transformations.delta.grounding_claim"
         && refusal.occurrences == 1
     )
 }
 
-fn p1_bound_refusal_spec() -> KernelCandidateGenerationSpec {
+fn p1_bound_refusal_spec() -> gunbc.source_integration_proof_kernel.KernelCandidateGenerationSpec {
   p1_spec_with(
     remaining: [p1_transformation()],
     first_delta: p1_transformation().delta,
@@ -233,20 +195,20 @@ fn p1_bound_refusal_spec() -> KernelCandidateGenerationSpec {
   )
 }
 
-fn p1_delta_refusal_spec() -> KernelCandidateGenerationSpec {
-  let ungrounded_claim = Claim {
+fn p1_delta_refusal_spec() -> gunbc.source_integration_proof_kernel.KernelCandidateGenerationSpec {
+  let ungrounded_claim = std.claim_evidence.Claim {
     id: "acceptance-control-ungrounded-claim",
-    subject: p0_proposal().transformation,
-    target: p0_proposal().target,
-    proposition: LandingGuaranteeProposition {
+    subject: test.claim.source_integration_landing_spine_witness.p0_proposal().transformation,
+    target: test.claim.source_integration_landing_spine_witness.p0_proposal().target,
+    proposition: gunbc.source_integration_landing_spine.LandingGuaranteeProposition {
       statement: "acceptance control claim absent from proposal guarantees",
     },
     scope: "source-and-public-behavior",
-    bound: p0_proposal().attempt,
+    bound: test.claim.source_integration_landing_spine_witness.p0_proposal().attempt,
   }
   p1_spec_with(
     remaining: [],
-    first_delta: [KernelGroundedDelta {
+    first_delta: [gunbc.source_integration_proof_kernel.KernelGroundedDelta {
       key: "outside-frame-acceptance-control",
       before: "off",
       after: "on",
@@ -261,7 +223,7 @@ fn p1_delta_refusal_spec() -> KernelCandidateGenerationSpec {
   )
 }
 
-fn p1_inference_round_refusal_spec() -> KernelCandidateGenerationSpec {
+fn p1_inference_round_refusal_spec() -> gunbc.source_integration_proof_kernel.KernelCandidateGenerationSpec {
   p1_spec_with(
     remaining: [],
     first_delta: p1_transformation().delta,
@@ -269,7 +231,7 @@ fn p1_inference_round_refusal_spec() -> KernelCandidateGenerationSpec {
     fact_bound: 4,
     inference_schedule: append(
       p1_inference_schedule(),
-      items: [KernelInferenceRound {
+      items: [gunbc.source_integration_proof_kernel.KernelInferenceRound {
         ordinal: 2,
         procedures: ["apply-grounded-replacement"],
       }],
@@ -279,7 +241,7 @@ fn p1_inference_round_refusal_spec() -> KernelCandidateGenerationSpec {
   )
 }
 
-fn p1_candidate_class_refusal_spec() -> KernelCandidateGenerationSpec {
+fn p1_candidate_class_refusal_spec() -> gunbc.source_integration_proof_kernel.KernelCandidateGenerationSpec {
   p1_spec_with(
     remaining: [],
     first_delta: p1_transformation().delta,
@@ -292,27 +254,27 @@ fn p1_candidate_class_refusal_spec() -> KernelCandidateGenerationSpec {
 }
 
 test fn witness_closure_bounds_change_generation_disposition() -> Bool {
-  let round_refused = assess_bounded_candidate_generation(
+  let round_refused = gunbc.source_integration_proof_kernel.assess_bounded_candidate_generation(
     spec: p1_inference_round_refusal_spec(),
   )
-  let class_refused = assess_bounded_candidate_generation(
+  let class_refused = gunbc.source_integration_proof_kernel.assess_bounded_candidate_generation(
     spec: p1_candidate_class_refusal_spec(),
   )
-  kernel_refusal_occurrences(
+  gunbc.source_integration_proof_kernel.kernel_refusal_occurrences(
     refusals: round_refused.refusals,
-    kind: KernelInferenceRoundBoundExceeded,
+    kind: gunbc.source_integration_proof_kernel.KernelInferenceRoundBoundExceeded,
     locus: "bounds.inference_rounds",
   ) == 2
-    && kernel_refusal_occurrences(
+    && gunbc.source_integration_proof_kernel.kernel_refusal_occurrences(
       refusals: class_refused.refusals,
-      kind: KernelCandidateClassBoundExceeded,
+      kind: gunbc.source_integration_proof_kernel.KernelCandidateClassBoundExceeded,
       locus: "bounds.candidate_classes",
     ) == 4
     && count(class_refused.candidates) == 2
 }
 
-fn p1_first_slice_acceptance_admissions() -> List<KernelAcceptanceAdmission> {
-  [assess_bounded_candidate_generation_acceptance(
+fn p1_first_slice_acceptance_admissions() -> std.types.List<gunbc.source_integration_proof_kernel.KernelAcceptanceAdmission> {
+  [gunbc.source_integration_proof_kernel.assess_bounded_candidate_generation_acceptance(
     admitted_spec: p1_model_spec(),
     proposal_bound_refusal_spec: p1_bound_refusal_spec(),
     grounding_and_frame_refusal_spec: p1_delta_refusal_spec(),
@@ -324,20 +286,20 @@ fn p1_first_slice_acceptance_admissions() -> List<KernelAcceptanceAdmission> {
 test fn witness_closing_frontier_is_derived_and_duplicate_safe() -> Bool {
   let admissions = p1_first_slice_acceptance_admissions()
   let duplicated = append(admissions, items: admissions)
-  count(kernel_required_acceptance_capabilities()) == 17
+  count(gunbc.source_integration_proof_kernel.kernel_required_acceptance_capabilities()) == 17
     && admissions |> any(admission => match admission {
-      KernelAcceptanceEstablished { receipt } =>
-        receipt.capability == KernelBoundedCandidateGenerationModeled
-      KernelAcceptanceRefused { capability: _, failed_scenarios: _ } => false
+      gunbc.source_integration_proof_kernel.KernelAcceptanceEstablished { receipt } =>
+        receipt.capability == gunbc.source_integration_proof_kernel.KernelBoundedCandidateGenerationModeled
+      gunbc.source_integration_proof_kernel.KernelAcceptanceRefused { capability: _, failed_scenarios: _ } => false
     })
-    && kernel_closing_frontier_count(admissions: admissions) == 16
-    && kernel_closing_frontier_count(admissions: duplicated) == 16
-    && count(kernel_missing_acceptance_capabilities(admissions: admissions)) == 16
-    && !kernel_closing_contract_holds(admissions: admissions)
+    && gunbc.source_integration_proof_kernel.kernel_closing_frontier_count(admissions: admissions) == 16
+    && gunbc.source_integration_proof_kernel.kernel_closing_frontier_count(admissions: duplicated) == 16
+    && count(gunbc.source_integration_proof_kernel.kernel_missing_acceptance_capabilities(admissions: admissions)) == 16
+    && !gunbc.source_integration_proof_kernel.kernel_closing_contract_holds(admissions: admissions)
 }
 
 test fn witness_failed_scenario_cannot_mint_acceptance_receipt() -> Bool {
-  let refused = assess_bounded_candidate_generation_acceptance(
+  let refused = gunbc.source_integration_proof_kernel.assess_bounded_candidate_generation_acceptance(
     admitted_spec: p1_bound_refusal_spec(),
     proposal_bound_refusal_spec: p1_bound_refusal_spec(),
     grounding_and_frame_refusal_spec: p1_delta_refusal_spec(),
@@ -345,10 +307,10 @@ test fn witness_failed_scenario_cannot_mint_acceptance_receipt() -> Bool {
     candidate_class_refusal_spec: p1_candidate_class_refusal_spec(),
   )
   match refused {
-    KernelAcceptanceRefused { capability, failed_scenarios } =>
-      capability == KernelBoundedCandidateGenerationModeled
+    gunbc.source_integration_proof_kernel.KernelAcceptanceRefused { capability, failed_scenarios } =>
+      capability == gunbc.source_integration_proof_kernel.KernelBoundedCandidateGenerationModeled
         && count(failed_scenarios) == 1
-        && kernel_closing_frontier_count(admissions: [refused]) == 17
-    KernelAcceptanceEstablished { receipt: _ } => false
+        && gunbc.source_integration_proof_kernel.kernel_closing_frontier_count(admissions: [refused]) == 17
+    gunbc.source_integration_proof_kernel.KernelAcceptanceEstablished { receipt: _ } => false
   }
 }

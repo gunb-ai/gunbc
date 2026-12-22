@@ -1,21 +1,6 @@
 module gunbc.deploy_transition_bootstrap
 
 
-import std.types { String, Bool, List, NonEmptyStr }
-import gunbc.live_deploy.spec {
-  DeploymentNames,
-  deployment_belt_service_unit_name,
-  deployment_belt_exit_path_unit_name,
-  deployment_belt_answer_path_unit_name,
-  deployment_belt_exit_drain_service_unit_name,
-  deployment_belt_discovery_service_unit_name,
-}
-import gunbc.live_deploy.operations {
-  systemctl_mask_now_command,
-  systemctl_unmask_command,
-  systemctl_start_command,
-  systemctl_stop_command,
-}
 
 type ReleaseMarkerAwareness
   = MarkerAware { release_identity: String }
@@ -46,21 +31,21 @@ fn quiescence_regime(awareness: ReleaseMarkerAwareness) -> QuiescenceRegimeDecis
   }
 }
 
-fn bootstrap_quiesced_units(names: DeploymentNames) -> List<NonEmptyStr> {
+fn bootstrap_quiesced_units(names: gunbc.live_deploy.spec.DeploymentNames) -> std.types.List<std.types.NonEmptyStr> {
   [
-    deployment_belt_exit_path_unit_name(names: names),
-    deployment_belt_answer_path_unit_name(names: names),
-    deployment_belt_service_unit_name(names: names),
-    deployment_belt_exit_drain_service_unit_name(names: names),
-    deployment_belt_discovery_service_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_belt_exit_path_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_belt_answer_path_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_belt_service_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_belt_exit_drain_service_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_belt_discovery_service_unit_name(names: names),
     names.unit_name,
   ]
 }
 
-fn bootstrap_quiesce_commands(names: DeploymentNames, privileged: Bool) -> List<String> {
+fn bootstrap_quiesce_commands(names: gunbc.live_deploy.spec.DeploymentNames, privileged: Bool) -> std.types.List<String> {
   map(
     bootstrap_quiesced_units(names: names),
-    u => systemctl_mask_now_command(unit: u, privileged: privileged),
+    u => gunbc.live_deploy.operations.systemctl_mask_now_command(unit: u, privileged: privileged),
   )
 }
 
@@ -77,14 +62,14 @@ fn probe_containment(stopped_ok: Bool, observed: Bool, detail: String) -> ProbeC
   }
 }
 
-fn quiescence_probe_stop_command(unit: NonEmptyStr, privileged: Bool) -> String {
-  systemctl_stop_command(unit: unit, privileged: privileged)
+fn quiescence_probe_stop_command(unit: std.types.NonEmptyStr, privileged: Bool) -> String {
+  gunbc.live_deploy.operations.systemctl_stop_command(unit: unit, privileged: privileged)
 }
 
 type MaskPersistence
-  = MaskPersistentObserved { unit: NonEmptyStr, path: String }
-  | MaskRuntimeOnlyObserved { unit: NonEmptyStr, path: String }
-  | MaskPersistenceUnobserved { unit: NonEmptyStr, cause: String }
+  = MaskPersistentObserved { unit: std.types.NonEmptyStr, path: String }
+  | MaskRuntimeOnlyObserved { unit: std.types.NonEmptyStr, path: String }
+  | MaskPersistenceUnobserved { unit: std.types.NonEmptyStr, cause: String }
 
 fn mask_survives_reboot(p: MaskPersistence) -> Bool {
   match p {
@@ -95,21 +80,21 @@ fn mask_survives_reboot(p: MaskPersistence) -> Bool {
 }
 
 type UnitInactiveStanding
-  = UnitObservedInactive { unit: NonEmptyStr }
-  | UnitObservedActive { unit: NonEmptyStr }
-  | UnitInactivityUnobserved { unit: NonEmptyStr, cause: String }
+  = UnitObservedInactive { unit: std.types.NonEmptyStr }
+  | UnitObservedActive { unit: std.types.NonEmptyStr }
+  | UnitInactivityUnobserved { unit: std.types.NonEmptyStr, cause: String }
 
 type UnitActivationInhibitedStanding
-  = ActivationObservedRefused { unit: NonEmptyStr, detail: String }
-  | ActivationObservedAdmitted { unit: NonEmptyStr, detail: String, containment: ProbeContainment }
-  | ActivationInhibitionUnobserved { unit: NonEmptyStr, cause: String }
+  = ActivationObservedRefused { unit: std.types.NonEmptyStr, detail: String }
+  | ActivationObservedAdmitted { unit: std.types.NonEmptyStr, detail: String, containment: ProbeContainment }
+  | ActivationInhibitionUnobserved { unit: std.types.NonEmptyStr, cause: String }
 
-fn quiescence_probe_start_command(unit: NonEmptyStr, privileged: Bool) -> String {
-  systemctl_start_command(unit: unit, privileged: privileged)
+fn quiescence_probe_start_command(unit: std.types.NonEmptyStr, privileged: Bool) -> String {
+  gunbc.live_deploy.operations.systemctl_start_command(unit: unit, privileged: privileged)
 }
 
 fn unit_inactive_standing(
-  unit: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
   observed: Bool,
   active: Bool,
   cause: String,
@@ -122,7 +107,7 @@ fn unit_inactive_standing(
 }
 
 fn unit_activation_standing(
-  unit: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
   probe_ran: Bool,
   start_succeeded: Bool,
   detail: String,
@@ -155,14 +140,14 @@ fn containment_detail(c: ProbeContainment) -> String {
 }
 
 type ExternalQuiescence sole_constructor {
-  unit: NonEmptyStr
+  unit: std.types.NonEmptyStr
   inactive: UnitInactiveStanding
   activation: UnitActivationInhibitedStanding
   persistence: MaskPersistence
 }
 
 fn observe_unit_quiescence(
-  unit: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
   inactive: UnitInactiveStanding,
   activation: UnitActivationInhibitedStanding,
   persistence: MaskPersistence,
@@ -221,8 +206,8 @@ fn unit_quiescence_admission(q: ExternalQuiescence) -> QuiescenceAdmission {
 }
 
 fn roster_quiescence_admission(
-  names: DeploymentNames,
-  observed: List<ExternalQuiescence>,
+  names: gunbc.live_deploy.spec.DeploymentNames,
+  observed: std.types.List<ExternalQuiescence>,
 ) -> QuiescenceAdmission {
   fold(
     bootstrap_quiesced_units(names: names),
@@ -244,10 +229,10 @@ fn roster_quiescence_admission(
   )
 }
 
-fn bootstrap_restore_commands(names: DeploymentNames, privileged: Bool) -> List<String> {
+fn bootstrap_restore_commands(names: gunbc.live_deploy.spec.DeploymentNames, privileged: Bool) -> std.types.List<String> {
   map(
     bootstrap_quiesced_units(names: names),
-    u => systemctl_unmask_command(unit: u, privileged: privileged),
+    u => gunbc.live_deploy.operations.systemctl_unmask_command(unit: u, privileged: privileged),
   )
 }
 

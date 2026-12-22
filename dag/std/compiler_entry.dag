@@ -1,15 +1,5 @@
 module std.compiler_entry
 
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.measure {
-  Second,
-  Nanosecond,
-  nanosecond,
-  nanosecond_count,
-  millisecond,
-  millisecond_to_nanosecond
-}
-import std.algebra { collection_map_shape }
 
 type NativeClaimTerminal
   = NativeClaimHeld
@@ -27,21 +17,21 @@ type CompilerEntryDriver
   | SourceRootEvalDriver
   | NativeCliDriver
   | NativeClaimDriver
-  | NativeIngressDriver { program: DeclarationRef }
+  | NativeIngressDriver { program: std.decl_ref.DeclarationRef }
 
 type NativeIngressStartup {
-  fold: DeclarationRef
-  bound: Second
+  fold: std.decl_ref.DeclarationRef
+  bound: std.measure.Second
 }
 
 type NativeIngressProgram {
-  binding: DeclarationRef
-  handler: DeclarationRef
+  binding: std.decl_ref.DeclarationRef
+  handler: std.decl_ref.DeclarationRef
   startup: NativeIngressStartup?
 }
 
 type NativeEffectClass
-  = NativeEffectDeclaration { declaration: DeclarationRef }
+  = NativeEffectDeclaration { declaration: std.decl_ref.DeclarationRef }
   | NativeOutgoingHttp
 
 type NativeEffectScope
@@ -55,17 +45,17 @@ type NativeEffectRoute
 
 type NativeEffectDenominator {
   route: NativeEffectRoute
-  ruling: DeclarationRef
+  ruling: std.decl_ref.DeclarationRef
   scope: NativeEffectScope
 }
 
 fn native_effect_declared(module_path: String, decl_name: String) -> NativeEffectClass {
-  NativeEffectDeclaration { declaration: decl_ref(module_path: module_path, decl_name: decl_name) }
+  NativeEffectDeclaration { declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) }
 }
 
 data native_compiler_route_denominator: NativeEffectDenominator = NativeEffectDenominator {
   route: NativeCompilerRoute,
-  ruling: decl_ref(module_path: "gunbc.design_ruling", decl_name: "native_compiler_route_admits_the_declared_cargo_build"),
+  ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "native_compiler_route_admits_the_declared_cargo_build"),
   scope: NativeAdmitOnly { admitted: [
     native_effect_declared(module_path: "extdeps.filesystem.filesystem_io", decl_name: "Filesystem")
   ] }
@@ -73,7 +63,7 @@ data native_compiler_route_denominator: NativeEffectDenominator = NativeEffectDe
 
 data native_ingress_route_denominator: NativeEffectDenominator = NativeEffectDenominator {
   route: NativeIngressRoute,
-  ruling: decl_ref(module_path: "gunbc.plans.demand_engine_program", decl_name: "demand_engine_program_plan"),
+  ruling: std.decl_ref.decl_ref(module_path: "gunbc.plans.demand_engine_program", decl_name: "demand_engine_program_plan"),
   scope: NativeAdmitAllExcept { excluded: [
     native_effect_declared(module_path: "std.resources", decl_name: "Entropy"),
     native_effect_declared(module_path: "std.resources", decl_name: "AuthContext")
@@ -82,7 +72,7 @@ data native_ingress_route_denominator: NativeEffectDenominator = NativeEffectDen
 
 data native_claim_route_denominator: NativeEffectDenominator = NativeEffectDenominator {
   route: NativeClaimRoute,
-  ruling: decl_ref(module_path: "gunbc.design_ruling", decl_name: "native_claim_route_admits_the_docker_cli"),
+  ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "native_claim_route_admits_the_docker_cli"),
   scope: NativeAdmitOnly { admitted: [
     native_effect_declared(module_path: "extdeps.filesystem.filesystem_io", decl_name: "Filesystem"),
     native_effect_declared(module_path: "std.realization_measurement", decl_name: "AllocationCounter"),
@@ -140,7 +130,7 @@ fn native_driver_exclusive_row_name(key: NativeDriverExclusiveRowKey) -> String 
 
 type NativeDriverExclusiveRow {
   key: NativeDriverExclusiveRowKey
-  nanos: Nanosecond
+  nanos: std.measure.Nanosecond
 }
 
 type NativeDriverExclusiveRows {
@@ -148,7 +138,7 @@ type NativeDriverExclusiveRows {
 }
 
 fn native_driver_exclusive_rows(
-  measure: fn(NativeDriverExclusiveRowKey) -> Nanosecond
+  measure: fn(NativeDriverExclusiveRowKey) -> std.measure.Nanosecond
 ) -> NativeDriverExclusiveRows {
   NativeDriverExclusiveRows {
     rows: map(
@@ -160,31 +150,31 @@ fn native_driver_exclusive_rows(
 
 
 type NativeDriverCostAccounting
-  = NativeDriverCostReconciled { residual: Nanosecond, tolerance: Nanosecond }
-  | NativeDriverCostOverAttributed { sum_exclusive: Nanosecond, parent_span: Nanosecond }
-  | NativeDriverCostRemainderExceedsTolerance { residual: Nanosecond, tolerance: Nanosecond }
+  = NativeDriverCostReconciled { residual: std.measure.Nanosecond, tolerance: std.measure.Nanosecond }
+  | NativeDriverCostOverAttributed { sum_exclusive: std.measure.Nanosecond, parent_span: std.measure.Nanosecond }
+  | NativeDriverCostRemainderExceedsTolerance { residual: std.measure.Nanosecond, tolerance: std.measure.Nanosecond }
 
-data native_driver_cost_remainder_tolerance_nanos: Nanosecond = millisecond_to_nanosecond(m: millisecond(count: 50))
+data native_driver_cost_remainder_tolerance_nanos: std.measure.Nanosecond = std.measure.millisecond_to_nanosecond(m: std.measure.millisecond(count: 50))
 
-fn native_driver_exclusive_sum(rows: NativeDriverExclusiveRows) -> Nanosecond {
-  nanosecond(count: fold(rows.rows, init: 0, f: (acc, r) => acc + nanosecond_count(n: r.nanos)))
+fn native_driver_exclusive_sum(rows: NativeDriverExclusiveRows) -> std.measure.Nanosecond {
+  std.measure.nanosecond(count: fold(rows.rows, init: 0, f: (acc, r) => acc + std.measure.nanosecond_count(n: r.nanos)))
 }
 
 
 fn native_driver_cost_account(
-  parent_span: Nanosecond,
+  parent_span: std.measure.Nanosecond,
   exclusive: NativeDriverExclusiveRows,
-  tolerance: Nanosecond
+  tolerance: std.measure.Nanosecond
 ) -> NativeDriverCostAccounting {
   let sum = native_driver_exclusive_sum(rows: exclusive)
-  if nanosecond_count(n: sum) > nanosecond_count(n: parent_span) {
+  if std.measure.nanosecond_count(n: sum) > std.measure.nanosecond_count(n: parent_span) {
     NativeDriverCostOverAttributed {
       sum_exclusive: sum,
       parent_span: parent_span
     }
   } else {
-    let residual = nanosecond(count: nanosecond_count(n: parent_span) - nanosecond_count(n: sum))
-    if nanosecond_count(n: residual) > nanosecond_count(n: tolerance) {
+    let residual = std.measure.nanosecond(count: std.measure.nanosecond_count(n: parent_span) - std.measure.nanosecond_count(n: sum))
+    if std.measure.nanosecond_count(n: residual) > std.measure.nanosecond_count(n: tolerance) {
       NativeDriverCostRemainderExceedsTolerance {
         residual: residual,
         tolerance: tolerance

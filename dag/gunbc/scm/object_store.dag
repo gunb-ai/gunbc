@@ -1,35 +1,7 @@
 module gunbc.scm.object_store
 
-import std.types { List, Bool, Int, String, NonEmptyStr }
-import std.content_hash {
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_tagged_structural,
-  Fnv1a64Structural,
-}
-import v2.std.node {
-  Hash,
-  Node,
-  NodeKind,
-  TypeNode,
-  Connective,
-  Atom,
-  Conj,
-  Edge,
-  EdgeLabel,
-  Authored,
-  Symbol,
-  content_hash,
-  node_synthetic,
-  canonicalize_node_for_content_hash,
-  canonicalize_labeled_for_content_hash,
-  LabeledChildHash,
-  content_hash_of_children,
-  NotADeclaration
-}
-import std.algebra { map_lookup }
 
-type ObjectId = Hash
+type ObjectId = v2.std.node.Hash
 
 type SemanticNodeObjectRef sole_constructor {
   locator: ObjectId
@@ -89,42 +61,42 @@ fn corpus_manifest_target_locator(target: CorpusManifestTarget) -> ObjectId {
 }
 
 type StoredEdge {
-  label: EdgeLabel
+  label: v2.std.node.EdgeLabel
   target: SemanticNodeTarget
 }
 
 type ObjectRecord sole_constructor {
   identity: SemanticNodeObjectRef
-  kind: NodeKind
-  children: List<StoredEdge>
+  kind: v2.std.node.NodeKind
+  children: std.types.List<StoredEdge>
 }
 
 type AuthoredSourceContent
   = AuthoredSourceEmpty
-  | AuthoredSourceText(NonEmptyStr)
+  | AuthoredSourceText(std.types.NonEmptyStr)
 
-data authored_source_text_tag: NonEmptyStr = "gunbc.scm.authored_source.text"
-data authored_source_empty_tag: NonEmptyStr = "gunbc.scm.authored_source.empty"
+data authored_source_text_tag: std.types.NonEmptyStr = "gunbc.scm.authored_source.text"
+data authored_source_empty_tag: std.types.NonEmptyStr = "gunbc.scm.authored_source.empty"
 
 fn authored_source_content(text: String) -> AuthoredSourceContent {
   if text == "" {
     AuthoredSourceEmpty
   } else {
-    AuthoredSourceText(text as NonEmptyStr)
+    AuthoredSourceText(text as std.types.NonEmptyStr)
   }
 }
 
 fn authored_source_identity(content: AuthoredSourceContent) -> ObjectId {
   match content {
     AuthoredSourceEmpty =>
-      content_hash_tagged_structural(
+      std.content_hash.content_hash_tagged_structural(
         tag: authored_source_empty_tag,
-        payload: content_hash_atom(value: authored_source_empty_tag),
+        payload: std.content_hash.content_hash_atom(value: authored_source_empty_tag),
       )
     AuthoredSourceText(text) =>
-      content_hash_tagged_structural(
+      std.content_hash.content_hash_tagged_structural(
         tag: authored_source_text_tag,
-        payload: content_hash_atom(value: text),
+        payload: std.content_hash.content_hash_atom(value: text),
       )
   }
 }
@@ -135,13 +107,13 @@ type AuthoredSourceRecord sole_constructor {
 }
 
 type CorpusManifestEntry {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   source: AuthoredSourceTarget
 }
 
 type CorpusManifestRecord sole_constructor {
   identity: CorpusManifestObjectRef
-  entries: List<CorpusManifestEntry>
+  entries: std.types.List<CorpusManifestEntry>
 }
 
 type ScmObject
@@ -174,22 +146,22 @@ type RosteredObject {
 
 type StoreResidence
   = WholeResidence
-  | PartialResidence { rostered: Map<String, RosteredObject>, shards: List<String>, materialized: Map<String, Bool> }
+  | PartialResidence { rostered: Map<String, RosteredObject>, shards: std.types.List<String>, materialized: Map<String, Bool> }
 
 type ObjectStore sole_constructor {
-  objects: List<ScmObject>
+  objects: std.types.List<ScmObject>
   residence: StoreResidence
 }
 
-fn labeled_child_of_stored(stored: StoredEdge) -> LabeledChildHash {
-  LabeledChildHash { label: stored.label, hash: node_target_locator(target: stored.target) }
+fn labeled_child_of_stored(stored: StoredEdge) -> v2.std.node.LabeledChildHash {
+  v2.std.node.LabeledChildHash { label: stored.label, hash: node_target_locator(target: stored.target) }
 }
 
-fn stored_edge_label_of(e: StoredEdge) -> EdgeLabel {
+fn stored_edge_label_of(e: StoredEdge) -> v2.std.node.EdgeLabel {
   e.label
 }
 
-fn labeled_children_of_stored(children: List<StoredEdge>) -> List<LabeledChildHash> {
+fn labeled_children_of_stored(children: std.types.List<StoredEdge>) -> std.types.List<v2.std.node.LabeledChildHash> {
   map(children, s => labeled_child_of_stored(stored: s))
 }
 
@@ -198,12 +170,12 @@ fn store_object_count(store: ObjectStore) -> Int {
 }
 
 type OrderAcc {
-  emitted: List<ScmObject>
+  emitted: std.types.List<ScmObject>
   held: Map<String, Bool>
 }
 
 fn emitted_holds(acc: OrderAcc, identity: ObjectId) -> Bool {
-  match map_lookup(m: acc.held, key: identity.digest as String) {
+  match std.algebra.map_lookup(m: acc.held, key: identity.digest as String) {
     Present { value: _ } => true
     Absent => false
   }
@@ -246,7 +218,7 @@ fn emit_dependency(index: Map<String, ScmObject>, acc: OrderAcc, identity: Objec
   }
 }
 
-fn store_records_in_dependency_order(store: ObjectStore) -> List<ScmObject> {
+fn store_records_in_dependency_order(store: ObjectStore) -> std.types.List<ScmObject> {
   let index = store_object_index(store: store)
   reverse(
     fold(
@@ -269,11 +241,11 @@ fn scm_object_kind(object: ScmObject) -> ScmObjectKind {
   }
 }
 
-fn rostered_store(rostered: Map<String, RosteredObject>, shards: List<String>) -> ObjectStore {
+fn rostered_store(rostered: Map<String, RosteredObject>, shards: std.types.List<String>) -> ObjectStore {
   ObjectStore { objects: [], residence: PartialResidence { rostered: rostered, shards: shards, materialized: empty_map() } }
 }
 
-fn store_rostered_shards(store: ObjectStore) -> List<String> {
+fn store_rostered_shards(store: ObjectStore) -> std.types.List<String> {
   match store.residence {
     WholeResidence => []
     PartialResidence { rostered: _, shards, materialized: _ } => shards
@@ -287,35 +259,35 @@ fn store_roster_map(store: ObjectStore) -> Map<String, RosteredObject> {
   }
 }
 
-fn store_rostered_rows(store: ObjectStore) -> List<RosteredObject> {
+fn store_rostered_rows(store: ObjectStore) -> std.types.List<RosteredObject> {
   sort_by(map_values(store_roster_map(store: store)), fn(r) { r.identity.digest as String })
 }
 
 fn store_rostered_lookup(store: ObjectStore, identity: ObjectId) -> RosteredObject? {
-  map_lookup(m: store_roster_map(store: store), key: identity.digest as String)
+  std.algebra.map_lookup(m: store_roster_map(store: store), key: identity.digest as String)
 }
 
-fn store_unrostered_objects(store: ObjectStore) -> List<ScmObject> {
+fn store_unrostered_objects(store: ObjectStore) -> std.types.List<ScmObject> {
   match store.residence {
     WholeResidence => store.objects
     PartialResidence { rostered, shards: _, materialized: _ } =>
-      filter(store.objects, o => match map_lookup(m: rostered, key: scm_object_identity(object: o).digest as String) {
+      filter(store.objects, o => match std.algebra.map_lookup(m: rostered, key: scm_object_identity(object: o).digest as String) {
         Present { value: _ } => false
         Absent => true
       })
   }
 }
 
-fn store_shadowing_objects(store: ObjectStore) -> List<ScmObject> {
+fn store_shadowing_objects(store: ObjectStore) -> std.types.List<ScmObject> {
   match store.residence {
     WholeResidence => []
     PartialResidence { rostered, shards: _, materialized } =>
       filter(store.objects, o => {
         let key = scm_object_identity(object: o).digest as String
-        match map_lookup(m: rostered, key: key) {
+        match std.algebra.map_lookup(m: rostered, key: key) {
           Absent => false
           Present { value: _ } =>
-            match map_lookup(m: materialized, key: key) {
+            match std.algebra.map_lookup(m: materialized, key: key) {
               Present { value: _ } => false
               Absent => true
             }
@@ -378,7 +350,7 @@ fn store_object_index(store: ObjectStore) -> Map<String, ScmObject> {
 }
 
 fn find_object_via(index: Map<String, ScmObject>, identity: ObjectId) -> ScmObject? {
-  map_lookup(m: index, key: identity.digest as String)
+  std.algebra.map_lookup(m: index, key: identity.digest as String)
 }
 
 fn authored_source_lookup_of(object: ScmObject?, identity: ObjectId) -> AuthoredSourceLookup {
@@ -425,9 +397,9 @@ type AuthoredSourceLookup
   | AuthoredSourceIsCorpusManifest { identity: ObjectId }
 
 type CorpusEntrySourceRefusal
-  = CorpusEntrySourceMissing { path: NonEmptyStr, source: ObjectId }
-  | CorpusEntrySourceIsSemanticNode { path: NonEmptyStr, source: ObjectId }
-  | CorpusEntrySourceIsCorpusManifest { path: NonEmptyStr, source: ObjectId }
+  = CorpusEntrySourceMissing { path: std.types.NonEmptyStr, source: ObjectId }
+  | CorpusEntrySourceIsSemanticNode { path: std.types.NonEmptyStr, source: ObjectId }
+  | CorpusEntrySourceIsCorpusManifest { path: std.types.NonEmptyStr, source: ObjectId }
 
 type CorpusEntrySourceResolution
   = CorpusEntrySourceResolved(AuthoredSourceRecord)
@@ -481,7 +453,7 @@ fn rostered_entry_source_refusal(
   entry: CorpusManifestEntry,
 ) -> CorpusEntrySourceRefusal? {
   let source = authored_source_target_locator(target: entry.source)
-  match map_lookup(m: rostered, key: source.digest as String) {
+  match std.algebra.map_lookup(m: rostered, key: source.digest as String) {
     Absent => Present { value: CorpusEntrySourceMissing { path: entry.path, source: source } }
     Present { value: held } =>
       match held.kind {
@@ -515,7 +487,7 @@ fn corpus_source_completeness_step(
 
 fn observe_corpus_source_completeness(
   store: ObjectStore,
-  entries: List<CorpusManifestEntry>,
+  entries: std.types.List<CorpusManifestEntry>,
 ) -> CorpusSourceCompleteness {
   let index = store_object_index(store: store)
   match fold(
@@ -601,7 +573,7 @@ type SourceStoreOutcome
 
 type CorpusManifestStoreOutcome
   = CorpusManifestStored { store: ObjectStore, manifest: CorpusManifestObjectRef }
-  | CorpusManifestDuplicatePath { path: NonEmptyStr }
+  | CorpusManifestDuplicatePath { path: std.types.NonEmptyStr }
   | CorpusManifestLocatorCollision {
       identity: ObjectId,
       existing: ScmObject,
@@ -626,7 +598,7 @@ fn insert_admission(store: ObjectStore, object: ScmObject) -> InsertAdmission {
 
 type StoreAdmission {
   seen: Map<String, ScmObject>
-  admitted: List<ScmObject>
+  admitted: std.types.List<ScmObject>
 }
 
 type StoreAdmissionStep
@@ -639,7 +611,7 @@ fn empty_store_admission() -> StoreAdmission {
 
 fn store_admission_admit(admission: StoreAdmission, object: ScmObject) -> StoreAdmissionStep {
   let identity = scm_object_identity(object: object)
-  match map_lookup(m: admission.seen, key: identity.digest as String) {
+  match std.algebra.map_lookup(m: admission.seen, key: identity.digest as String) {
     Present { value: held } =>
       if objects_equal(left: held, right: object) {
         StoreAdmissionAdmitted { admission: admission }
@@ -667,7 +639,7 @@ fn records_equal(left: ObjectRecord, right: ObjectRecord) -> Bool {
 }
 
 type ManifestEntryComparand {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   source: ObjectId
 }
 
@@ -678,7 +650,7 @@ fn manifest_entry_comparand(entry: CorpusManifestEntry) -> ManifestEntryComparan
   }
 }
 
-fn manifest_comparands(entries: List<CorpusManifestEntry>) -> List<ManifestEntryComparand> {
+fn manifest_comparands(entries: std.types.List<CorpusManifestEntry>) -> std.types.List<ManifestEntryComparand> {
   map(entries, e => manifest_entry_comparand(entry: e))
 }
 
@@ -761,17 +733,17 @@ fn store_authored_source(store: ObjectStore, text: String) -> SourceStoreOutcome
 }
 
 type SourceStoreBatch
-  = SourcesBatched { store: ObjectStore, sources: List<AuthoredSourceObjectRef> }
+  = SourcesBatched { store: ObjectStore, sources: std.types.List<AuthoredSourceObjectRef> }
   | SourceBatchCollision { identity: ObjectId }
 
 type SourceStoreBatchAcc {
   seen: Map<String, Bool>
-  new_objects: List<ScmObject>
-  sources: List<AuthoredSourceObjectRef>
+  new_objects: std.types.List<ScmObject>
+  sources: std.types.List<AuthoredSourceObjectRef>
   collision: ObjectId?
 }
 
-fn store_authored_sources_batch(store: ObjectStore, texts: List<String>) -> SourceStoreBatch {
+fn store_authored_sources_batch(store: ObjectStore, texts: std.types.List<String>) -> SourceStoreBatch {
   let acc = fold(
     texts,
     init: SourceStoreBatchAcc { seen: empty_map(), new_objects: [], sources: [], collision: none },
@@ -784,7 +756,7 @@ fn store_authored_sources_batch(store: ObjectStore, texts: List<String>) -> Sour
             locator: authored_source_identity(content: content),
           }
           let key = reference.locator.digest as String
-          match map_lookup(m: acc.seen, key: key) {
+          match std.algebra.map_lookup(m: acc.seen, key: key) {
             Present { value: _ } =>
               SourceStoreBatchAcc {
                 seen: acc.seen,
@@ -845,7 +817,7 @@ fn store_authored_sources_batch(store: ObjectStore, texts: List<String>) -> Sour
 
 fn path_unique_with_path_removed(
   unique: PathUniqueManifestEntries,
-  path: NonEmptyStr,
+  path: std.types.NonEmptyStr,
 ) -> PathUniqueManifestEntries {
   fold(
     map_values(unique.bindings),
@@ -861,7 +833,7 @@ fn path_unique_with_path_removed(
 
 fn manifest_entries_with_path_removed(
   base: CorpusManifestRecord,
-  path: NonEmptyStr,
+  path: std.types.NonEmptyStr,
 ) -> PathUniqueManifestEntries {
   path_unique_with_path_removed(unique: path_unique_of_record(base: base), path: path)
 }
@@ -870,7 +842,7 @@ type StoreAssembly
   = StoreAssembled { store: ObjectStore }
   | StoreAssemblyCollision { identity: ObjectId }
 
-fn store_assemble_decoded(objects: List<ScmObject>) -> StoreAssembly {
+fn store_assemble_decoded(objects: std.types.List<ScmObject>) -> StoreAssembly {
   match fold(
     objects,
     init: StoreAdmissionAdmitted { admission: empty_store_admission() },
@@ -889,24 +861,24 @@ fn store_assemble_decoded(objects: List<ScmObject>) -> StoreAssembly {
   }
 }
 
-data corpus_manifest_tag: NonEmptyStr = "gunbc.scm.corpus_manifest"
-data corpus_manifest_entry_tag: NonEmptyStr = "gunbc.scm.corpus_manifest.entry"
+data corpus_manifest_tag: std.types.NonEmptyStr = "gunbc.scm.corpus_manifest"
+data corpus_manifest_entry_tag: std.types.NonEmptyStr = "gunbc.scm.corpus_manifest.entry"
 
-fn corpus_manifest_entry_identity(entry: CorpusManifestEntry) -> Fnv1a64Structural {
-  content_hash_combine_structural(
-    left: content_hash_atom(value: entry.path),
+fn corpus_manifest_entry_identity(entry: CorpusManifestEntry) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(
+    left: std.content_hash.content_hash_atom(value: entry.path),
     right: entry.source.locator,
   )
 }
 
-fn corpus_manifest_identity(entries: List<CorpusManifestEntry>) -> ObjectId {
-  content_hash_tagged_structural(
+fn corpus_manifest_identity(entries: std.types.List<CorpusManifestEntry>) -> ObjectId {
+  std.content_hash.content_hash_tagged_structural(
     tag: corpus_manifest_tag,
     payload: fold(
       entries,
-      init: content_hash_atom(value: corpus_manifest_tag),
+      init: std.content_hash.content_hash_atom(value: corpus_manifest_tag),
       f: fn(acc, entry) {
-        content_hash_combine_structural(
+        std.content_hash.content_hash_combine_structural(
           left: acc,
           right: corpus_manifest_entry_identity(entry: entry),
         )
@@ -915,13 +887,13 @@ fn corpus_manifest_identity(entries: List<CorpusManifestEntry>) -> ObjectId {
   )
 }
 
-fn canonical_manifest_entries(entries: List<CorpusManifestEntry>) -> List<CorpusManifestEntry> {
+fn canonical_manifest_entries(entries: std.types.List<CorpusManifestEntry>) -> std.types.List<CorpusManifestEntry> {
   sort_by(entries, fn(e) { e.path as String })
 }
 
 type ManifestPathScan {
   previous: String?
-  duplicate: NonEmptyStr?
+  duplicate: std.types.NonEmptyStr?
 }
 
 fn manifest_path_step(acc: ManifestPathScan, entry: CorpusManifestEntry) -> ManifestPathScan {
@@ -944,7 +916,7 @@ fn manifest_path_step(acc: ManifestPathScan, entry: CorpusManifestEntry) -> Mani
   }
 }
 
-fn a_duplicated_manifest_path(entries: List<CorpusManifestEntry>) -> NonEmptyStr? {
+fn a_duplicated_manifest_path(entries: std.types.List<CorpusManifestEntry>) -> std.types.NonEmptyStr? {
   fold(
     entries,
     init: ManifestPathScan { previous: none, duplicate: none },
@@ -953,10 +925,10 @@ fn a_duplicated_manifest_path(entries: List<CorpusManifestEntry>) -> NonEmptyStr
 }
 
 type PathUniqueManifestEntries sole_constructor {
-  bindings: Map<NonEmptyStr, CorpusManifestEntry>
+  bindings: Map<std.types.NonEmptyStr, CorpusManifestEntry>
 }
 
-fn path_unique_entry_list(unique: PathUniqueManifestEntries) -> List<CorpusManifestEntry> {
+fn path_unique_entry_list(unique: PathUniqueManifestEntries) -> std.types.List<CorpusManifestEntry> {
   canonical_manifest_entries(entries: map_values(unique.bindings))
 }
 
@@ -966,7 +938,7 @@ fn empty_path_unique_entries() -> PathUniqueManifestEntries {
 
 fn path_unique_with_path_bound(
   unique: PathUniqueManifestEntries,
-  path: NonEmptyStr,
+  path: std.types.NonEmptyStr,
   source: AuthoredSourceTarget,
 ) -> PathUniqueManifestEntries {
   PathUniqueManifestEntries {
@@ -986,7 +958,7 @@ fn path_unique_of_record(base: CorpusManifestRecord) -> PathUniqueManifestEntrie
 
 fn manifest_entries_with_path_replaced(
   base: CorpusManifestRecord,
-  path: NonEmptyStr,
+  path: std.types.NonEmptyStr,
   source: AuthoredSourceTarget,
 ) -> PathUniqueManifestEntries {
   path_unique_with_path_bound(
@@ -997,7 +969,7 @@ fn manifest_entries_with_path_replaced(
 }
 
 fn manifest_entries_of_single(
-  path: NonEmptyStr,
+  path: std.types.NonEmptyStr,
   source: AuthoredSourceTarget,
 ) -> PathUniqueManifestEntries {
   path_unique_with_path_bound(
@@ -1016,7 +988,7 @@ type UniqueManifestStoreOutcome
     }
 
 type AdmittedManifestEntries sole_constructor {
-  entries: List<CorpusManifestEntry>
+  entries: std.types.List<CorpusManifestEntry>
 }
 
 fn admit_path_unique_entries(unique: PathUniqueManifestEntries) -> AdmittedManifestEntries {
@@ -1025,9 +997,9 @@ fn admit_path_unique_entries(unique: PathUniqueManifestEntries) -> AdmittedManif
 
 type ManifestEntriesAdmission
   = ManifestEntriesAdmitted(AdmittedManifestEntries)
-  | ManifestEntriesDuplicatePath { path: NonEmptyStr }
+  | ManifestEntriesDuplicatePath { path: std.types.NonEmptyStr }
 
-fn admit_manifest_entries(entries: List<CorpusManifestEntry>) -> ManifestEntriesAdmission {
+fn admit_manifest_entries(entries: std.types.List<CorpusManifestEntry>) -> ManifestEntriesAdmission {
   let canonical = canonical_manifest_entries(entries: entries)
   match a_duplicated_manifest_path(entries: canonical) {
     Present { value: path } => ManifestEntriesDuplicatePath { path: path }
@@ -1070,9 +1042,9 @@ fn store_path_unique_manifest(
 
 type CorpusManifestObjectBuild
   = CorpusManifestObjectBuilt { object: ScmObject, reference: CorpusManifestObjectRef }
-  | CorpusManifestObjectDuplicatePath { path: NonEmptyStr }
+  | CorpusManifestObjectDuplicatePath { path: std.types.NonEmptyStr }
 
-fn corpus_manifest_object(entries: List<CorpusManifestEntry>) -> CorpusManifestObjectBuild {
+fn corpus_manifest_object(entries: std.types.List<CorpusManifestEntry>) -> CorpusManifestObjectBuild {
   match admit_manifest_entries(entries: entries) {
     ManifestEntriesDuplicatePath { path: path } =>
       CorpusManifestObjectDuplicatePath { path: path }
@@ -1092,7 +1064,7 @@ fn corpus_manifest_object(entries: List<CorpusManifestEntry>) -> CorpusManifestO
 
 fn store_corpus_manifest(
   store: ObjectStore,
-  entries: List<CorpusManifestEntry>
+  entries: std.types.List<CorpusManifestEntry>
 ) -> CorpusManifestStoreOutcome {
   match corpus_manifest_object(entries: entries) {
     CorpusManifestObjectDuplicatePath { path: path } =>
@@ -1133,12 +1105,12 @@ fn copy_object(from: ObjectStore, to: ObjectStore, identity: ObjectId) -> CopyOu
 
 type StoreEdgeAcc {
   store: ObjectStore
-  edges: List<StoredEdge>
+  edges: std.types.List<StoredEdge>
   collision: StoreOutcome?
 }
 
-fn store_node(store: ObjectStore, n: Node) -> StoreOutcome {
-  let canonical = canonicalize_node_for_content_hash(n: n)
+fn store_node(store: ObjectStore, n: v2.std.node.Node) -> StoreOutcome {
+  let canonical = v2.std.node.canonicalize_node_for_content_hash(n: n)
   let acc = fold(
     canonical.children,
     init: StoreEdgeAcc { store: store, edges: [], collision: none },
@@ -1175,8 +1147,8 @@ fn store_node(store: ObjectStore, n: Node) -> StoreOutcome {
   }
 }
 
-fn derived_node_object(kind: NodeKind, children: List<StoredEdge>) -> ScmObject {
-  let canonical = canonicalize_labeled_for_content_hash(
+fn derived_node_object(kind: v2.std.node.NodeKind, children: std.types.List<StoredEdge>) -> ScmObject {
+  let canonical = v2.std.node.canonicalize_labeled_for_content_hash(
     kind: kind,
     items: children,
     label_of: stored_edge_label_of,
@@ -1184,7 +1156,7 @@ fn derived_node_object(kind: NodeKind, children: List<StoredEdge>) -> ScmObject 
   SemanticNodeObject(
     ObjectRecord {
       identity: SemanticNodeObjectRef {
-        locator: content_hash_of_children(
+        locator: v2.std.node.content_hash_of_children(
           kind: kind,
           children: labeled_children_of_stored(children: canonical),
         ),
@@ -1197,8 +1169,8 @@ fn derived_node_object(kind: NodeKind, children: List<StoredEdge>) -> ScmObject 
 
 fn insert_from_structure(
   store: ObjectStore,
-  kind: NodeKind,
-  children: List<StoredEdge>
+  kind: v2.std.node.NodeKind,
+  children: std.types.List<StoredEdge>
 ) -> StoreOutcome {
   let object = derived_node_object(kind: kind, children: children)
   match object {
@@ -1227,14 +1199,14 @@ fn insert_from_structure(
   }
 }
 
-fn collision_probe_atom(identity: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
+fn collision_probe_atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [])
 }
 
-fn collision_probe_parent(child: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: Authored { name: ^only_child }, target: child, declaration: NotADeclaration }],
+fn collision_probe_parent(child: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^only_child }, target: child, declaration: v2.std.node.NotADeclaration }],
   )
 }
 
@@ -1257,11 +1229,11 @@ fn a_different_record_under_one_locator_refuses() -> Bool {
   let real = store_node(store: empty_store(), n: collision_probe_atom(identity: ^collide_a))
   let node = collision_probe_node(
     outcome: real,
-    fallback: content_hash(n: collision_probe_atom(identity: ^collide_a)),
+    fallback: v2.std.node.content_hash(n: collision_probe_atom(identity: ^collide_a)),
   )
   match insert_derived(
     store: collision_probe_stored(outcome: real),
-    record: ObjectRecord { identity: node, kind: TypeNode { connective: Conj }, children: [] },
+    record: ObjectRecord { identity: node, kind: (v2.std.node.TypeNode { connective: v2.std.node.Conj }), children: [] },
   ) {
     Stored { store: _, node: _ } => false
     LocatorCollision { identity: reported, existing: existing, incoming: incoming } =>
@@ -1284,13 +1256,13 @@ fn a_child_collision_propagates_and_the_parent_is_not_stored() -> Bool {
   let child = store_node(store: empty_store(), n: collision_probe_atom(identity: ^collide_child))
   let child_node = collision_probe_node(
     outcome: child,
-    fallback: content_hash(n: collision_probe_atom(identity: ^collide_child)),
+    fallback: v2.std.node.content_hash(n: collision_probe_atom(identity: ^collide_child)),
   )
   let seeded = insert_derived(
     store: empty_store(),
     record: ObjectRecord {
       identity: child_node,
-      kind: TypeNode { connective: Conj },
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [],
     },
   )
@@ -1318,11 +1290,11 @@ fn a_copy_into_a_colliding_destination_refuses() -> Bool {
   let real = store_node(store: empty_store(), n: collision_probe_atom(identity: ^collide_copy))
   let node = collision_probe_node(
     outcome: real,
-    fallback: content_hash(n: collision_probe_atom(identity: ^collide_copy)),
+    fallback: v2.std.node.content_hash(n: collision_probe_atom(identity: ^collide_copy)),
   )
   let seeded = insert_derived(
     store: empty_store(),
-    record: ObjectRecord { identity: node, kind: TypeNode { connective: Conj }, children: [] },
+    record: ObjectRecord { identity: node, kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [] },
   )
   match copy_object(
     from: collision_probe_stored(outcome: real),
@@ -1386,7 +1358,7 @@ fn a_file_under_a_nodes_locator_refuses() -> Bool {
   let real = store_node(store: empty_store(), n: collision_probe_atom(identity: ^collide_kind))
   let node = collision_probe_node(
     outcome: real,
-    fallback: content_hash(n: collision_probe_atom(identity: ^collide_kind)),
+    fallback: v2.std.node.content_hash(n: collision_probe_atom(identity: ^collide_kind)),
   )
   let content = authored_source_content(text: "not a program\n")
   let impostor = AuthoredSourceObject(
@@ -1411,7 +1383,7 @@ fn the_same_file_stores_cleanly_under_its_own_identity() -> Bool {
 fn every_authored_identity_is_tagged() -> Bool {
   let empty = authored_source_identity(content: AuthoredSourceEmpty)
   let text = authored_source_identity(content: authored_source_content(text: "hello\n"))
-  !object_id_eq(left: empty, right: content_hash_atom(value: authored_source_empty_tag))
-    && !object_id_eq(left: text, right: content_hash_atom(value: authored_source_text_tag))
+  !object_id_eq(left: empty, right: std.content_hash.content_hash_atom(value: authored_source_empty_tag))
+    && !object_id_eq(left: text, right: std.content_hash.content_hash_atom(value: authored_source_text_tag))
     && !object_id_eq(left: empty, right: text)
 }

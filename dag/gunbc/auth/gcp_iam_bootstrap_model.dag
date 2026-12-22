@@ -1,52 +1,29 @@
 module gunbc.auth.gcp_iam_bootstrap_model
 
-import std.types { String, NonEmptyStr, List, Bool }
-import std.list { distinct_by_key }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail }
-import extdeps.cloud.gcp.iam { GcpIamBindingCell, gcp_cell_in, IamCondition, GcpTagCondition, ResourceMatchTag, GcpTagBindingWire, gcp_tag_condition_expression, gcp_service_account_full_resource_name, gcp_service_account_tag_detach_requirement }
-import extdeps.cloud.gcp.iam_deny { GcpDenyRule, GcpDenyPolicyRule }
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_id, fleet_secrets_project_number, federated_service_account_member }
-import gunbc.auth.gcp_iam_converge {
-  IamConvergeRole, ConvergeCreateRole, ConvergeProviderRole, ConvergeAccountPolicyRole, ConvergeSecretPolicyRole,
-  iam_converge_role_id, iam_converge_role_permissions, iam_observe_role_permissions, iam_converge_denied_permissions,
-  iam_observe_secret_role_id,
-  iam_observe_service_account, iam_converge_service_account, iam_converge_service_account_id,
-  gcp_iam_observe_dedicated_federation, gcp_iam_converge_targets, gcp_iam_converge_grant_set_secrets, iam_converge_reach_excludes_its_own_trust, same_key_set, cell_preimage,
-  secret_custody_cells_for,
-}
-import gunbc.auth.dedicated_federation_provision { DedicatedFederation, impersonation_cells, StandingPoolImpersonation, standing_impersonation_cell }
-import gunbc.auth.gcp_secret_access { secret_access_desired_cells }
-import gunbc.fleet.site_router_credential { site_router_admin_password_ref, site_router_tailscale_auth_key_ref }
-import gunbc.fleet.fleet_asset_identity { router_01 }
-import gunbc.auth.gcp_iam_trust_roots { TrustRootCeremony, IamBootstrapApply, ApprovalMacKeyProvision, OrgAdminAppKeyAccessConverge, TrustRootCell, ceremony_trust_root_cells, CeremonyTrustRootSecret, ceremony_trust_root_secrets, ceremony_trust_root_secret }
-import gunbc.auth.gcp_iam_bootstrap_federation {
-  iam_bootstrap_service_account, iam_bootstrap_service_account_id, gcp_iam_bootstrap_wif_pool_id, gcp_iam_bootstrap_wif_provider_id,
-  gcp_iam_bootstrap_wif_pool_display_name, gcp_iam_bootstrap_wif_attribute_mapping, gcp_iam_bootstrap_wif_attribute_condition, gcp_iam_bootstrap_wif_principal_set,
-}
 
-type IamBootstrapRole = BootstrapApplyRole { role: IamConvergeRole } | BootstrapObservePool | BootstrapObserveAccount | BootstrapObserveSecret | BootstrapProbeToken | BootstrapDeltaRole | BootstrapJournalRole | BootstrapObserveBucket
+type IamBootstrapRole = BootstrapApplyRole { role: gunbc.auth.gcp_iam_converge.IamConvergeRole } | BootstrapObservePool | BootstrapObserveAccount | BootstrapObserveSecret | BootstrapProbeToken | BootstrapDeltaRole | BootstrapJournalRole | BootstrapObserveBucket
 
-type IamBootstrapResource = BootstrapProject | BootstrapPool { pool: NonEmptyStr } | BootstrapAccount { account: ServiceAccountEmail } | BootstrapSecret { secret: NonEmptyStr } | BootstrapBucket { bucket: NonEmptyStr }
+type IamBootstrapResource = BootstrapProject | BootstrapPool { pool: std.types.NonEmptyStr } | BootstrapAccount { account: extdeps.cloud.gcp.gcp.ServiceAccountEmail } | BootstrapSecret { secret: std.types.NonEmptyStr } | BootstrapBucket { bucket: std.types.NonEmptyStr }
 
-type IamBootstrapBinding { resource: IamBootstrapResource, cell: GcpIamBindingCell }
+type IamBootstrapBinding { resource: IamBootstrapResource, cell: extdeps.cloud.gcp.iam.GcpIamBindingCell }
 
-data iam_bootstrap_roles: List<IamBootstrapRole> = [
-  BootstrapApplyRole { role: ConvergeCreateRole }, BootstrapApplyRole { role: ConvergeProviderRole },
-  BootstrapApplyRole { role: ConvergeAccountPolicyRole }, BootstrapApplyRole { role: ConvergeSecretPolicyRole },
+data iam_bootstrap_roles: std.types.List<IamBootstrapRole> = [
+  BootstrapApplyRole { role: gunbc.auth.gcp_iam_converge.ConvergeCreateRole }, BootstrapApplyRole { role: gunbc.auth.gcp_iam_converge.ConvergeProviderRole },
+  BootstrapApplyRole { role: gunbc.auth.gcp_iam_converge.ConvergeAccountPolicyRole }, BootstrapApplyRole { role: gunbc.auth.gcp_iam_converge.ConvergeSecretPolicyRole },
   BootstrapObservePool, BootstrapObserveAccount, BootstrapObserveSecret, BootstrapProbeToken, BootstrapDeltaRole,
   BootstrapJournalRole, BootstrapObserveBucket,
 ]
 
-fn iam_bootstrap_project_role_name(role_id: String) -> NonEmptyStr {
-  join(["projects/", fleet_secrets_project_id as String, "/roles/", role_id], "") as NonEmptyStr
+fn iam_bootstrap_project_role_name(role_id: String) -> std.types.NonEmptyStr {
+  join(["projects/", gunbc.auth.github_gcp_federation.fleet_secrets_project_id as String, "/roles/", role_id], "") as std.types.NonEmptyStr
 }
 
-fn iam_bootstrap_role_name(role: IamBootstrapRole) -> NonEmptyStr {
+fn iam_bootstrap_role_name(role: IamBootstrapRole) -> std.types.NonEmptyStr {
   match role {
-    BootstrapApplyRole { role: r } => iam_converge_role_id(r: r) as NonEmptyStr
+    BootstrapApplyRole { role: r } => gunbc.auth.gcp_iam_converge.iam_converge_role_id(r: r) as std.types.NonEmptyStr
     BootstrapObservePool => iam_bootstrap_project_role_name(role_id: "gunbcIamObservePool")
     BootstrapObserveAccount => iam_bootstrap_project_role_name(role_id: "gunbcIamObserveAccount")
-    BootstrapObserveSecret => iam_bootstrap_project_role_name(role_id: iam_observe_secret_role_id as String)
+    BootstrapObserveSecret => iam_bootstrap_project_role_name(role_id: gunbc.auth.gcp_iam_converge.iam_observe_secret_role_id as String)
     BootstrapProbeToken => iam_bootstrap_project_role_name(role_id: "gunbcIamBootstrapProbeToken")
     BootstrapDeltaRole => iam_bootstrap_project_role_name(role_id: "gunbcIamBootstrapDelta")
     BootstrapJournalRole => iam_bootstrap_project_role_name(role_id: "gunbcIamBootstrapJournal")
@@ -54,118 +31,118 @@ fn iam_bootstrap_role_name(role: IamBootstrapRole) -> NonEmptyStr {
   }
 }
 
-fn iam_bootstrap_role_id(role: IamBootstrapRole) -> NonEmptyStr {
+fn iam_bootstrap_role_id(role: IamBootstrapRole) -> std.types.NonEmptyStr {
   let name = iam_bootstrap_role_name(role: role) as String
-  let prefix = join(["projects/", fleet_secrets_project_id as String, "/roles/"], "")
-  substring(s: name, start: string_length(s: prefix), end: string_length(s: name)) as NonEmptyStr
+  let prefix = join(["projects/", gunbc.auth.github_gcp_federation.fleet_secrets_project_id as String, "/roles/"], "")
+  substring(s: name, start: string_length(s: prefix), end: string_length(s: name)) as std.types.NonEmptyStr
 }
 
-fn iam_bootstrap_role_permissions(role: IamBootstrapRole) -> List<String> {
+fn iam_bootstrap_role_permissions(role: IamBootstrapRole) -> std.types.List<String> {
   match role {
-    BootstrapApplyRole { role: r } => iam_converge_role_permissions(r: r)
-    BootstrapObservePool => filter(iam_observe_role_permissions, p => starts_with(s: p, prefix: "iam.workloadIdentity"))
-    BootstrapObserveAccount => filter(iam_observe_role_permissions, p => starts_with(s: p, prefix: "iam.serviceAccounts"))
-    BootstrapObserveSecret => filter(iam_observe_role_permissions, p => starts_with(s: p, prefix: "secretmanager."))
+    BootstrapApplyRole { role: r } => gunbc.auth.gcp_iam_converge.iam_converge_role_permissions(r: r)
+    BootstrapObservePool => filter(gunbc.auth.gcp_iam_converge.iam_observe_role_permissions, p => starts_with(s: p, prefix: "iam.workloadIdentity"))
+    BootstrapObserveAccount => filter(gunbc.auth.gcp_iam_converge.iam_observe_role_permissions, p => starts_with(s: p, prefix: "iam.serviceAccounts"))
+    BootstrapObserveSecret => filter(gunbc.auth.gcp_iam_converge.iam_observe_role_permissions, p => starts_with(s: p, prefix: "secretmanager."))
     BootstrapProbeToken => ["iam.serviceAccounts.getAccessToken"]
     BootstrapDeltaRole => iam_bootstrap_delta_role_permissions
     BootstrapJournalRole => iam_bootstrap_journal_role_permissions
-    BootstrapObserveBucket => filter(iam_observe_role_permissions, p => starts_with(s: p, prefix: "storage.buckets"))
+    BootstrapObserveBucket => filter(gunbc.auth.gcp_iam_converge.iam_observe_role_permissions, p => starts_with(s: p, prefix: "storage.buckets"))
   }
 }
 
-fn iam_bootstrap_role_matches(role: IamBootstrapRole, name: String, permissions: List<String>?, stage: String?, deleted: Bool?) -> Bool {
+fn iam_bootstrap_role_matches(role: IamBootstrapRole, name: String, permissions: std.types.List<String>?, stage: String?, deleted: Bool?) -> Bool {
   name == (iam_bootstrap_role_name(role: role) as String)
     && match deleted { Present { value: d } => !d  Absent => true }
     && match stage { Present { value: s } => s == "GA"  Absent => false }
-    && match permissions { Present { value: ps } => same_key_set(a: ps, b: iam_bootstrap_role_permissions(role: role)) Absent => false }
+    && match permissions { Present { value: ps } => gunbc.auth.gcp_iam_converge.same_key_set(a: ps, b: iam_bootstrap_role_permissions(role: role)) Absent => false }
 }
 
-fn iam_bootstrap_apply_federation() -> DedicatedFederation {
-  let base = gcp_iam_observe_dedicated_federation()
-  DedicatedFederation { label: "gcp iam converge apply bootstrap", pool_id: base.pool_id, pool_display_name: base.pool_display_name,
+fn iam_bootstrap_apply_federation() -> gunbc.auth.dedicated_federation_provision.DedicatedFederation {
+  let base = gunbc.auth.gcp_iam_converge.gcp_iam_observe_dedicated_federation()
+  gunbc.auth.dedicated_federation_provision.DedicatedFederation { label: "gcp iam converge apply bootstrap", pool_id: base.pool_id, pool_display_name: base.pool_display_name,
     provider_id: base.provider_id, attribute_mapping: base.attribute_mapping, attribute_condition: base.attribute_condition,
-    impersonation: base.impersonation, service_account: iam_converge_service_account, service_account_id: iam_converge_service_account_id,
+    impersonation: base.impersonation, service_account: gunbc.auth.gcp_iam_converge.iam_converge_service_account, service_account_id: gunbc.auth.gcp_iam_converge.iam_converge_service_account_id,
     service_account_display_name: "GCP IAM converge apply (WIF-only, approval-gated)",
-    service_account_member: federated_service_account_member(email: iam_converge_service_account), secret_grants: [] }
+    service_account_member: gunbc.auth.github_gcp_federation.federated_service_account_member(email: gunbc.auth.gcp_iam_converge.iam_converge_service_account), secret_grants: [] }
 }
 
-fn iam_bootstrap_delta_federation() -> DedicatedFederation {
-  DedicatedFederation { label: "gcp iam bootstrap delta federation", pool_id: gcp_iam_bootstrap_wif_pool_id, pool_display_name: gcp_iam_bootstrap_wif_pool_display_name,
-    provider_id: gcp_iam_bootstrap_wif_provider_id, attribute_mapping: gcp_iam_bootstrap_wif_attribute_mapping, attribute_condition: gcp_iam_bootstrap_wif_attribute_condition(),
-    impersonation: StandingPoolImpersonation { principal_set: gcp_iam_bootstrap_wif_principal_set() },
-    service_account: iam_bootstrap_service_account, service_account_id: iam_bootstrap_service_account_id,
+fn iam_bootstrap_delta_federation() -> gunbc.auth.dedicated_federation_provision.DedicatedFederation {
+  gunbc.auth.dedicated_federation_provision.DedicatedFederation { label: "gcp iam bootstrap delta federation", pool_id: gunbc.auth.gcp_iam_bootstrap_federation.gcp_iam_bootstrap_wif_pool_id, pool_display_name: gunbc.auth.gcp_iam_bootstrap_federation.gcp_iam_bootstrap_wif_pool_display_name,
+    provider_id: gunbc.auth.gcp_iam_bootstrap_federation.gcp_iam_bootstrap_wif_provider_id, attribute_mapping: gunbc.auth.gcp_iam_bootstrap_federation.gcp_iam_bootstrap_wif_attribute_mapping, attribute_condition: gunbc.auth.gcp_iam_bootstrap_federation.gcp_iam_bootstrap_wif_attribute_condition(),
+    impersonation: gunbc.auth.dedicated_federation_provision.StandingPoolImpersonation { principal_set: gunbc.auth.gcp_iam_bootstrap_federation.gcp_iam_bootstrap_wif_principal_set() },
+    service_account: gunbc.auth.gcp_iam_bootstrap_federation.iam_bootstrap_service_account, service_account_id: gunbc.auth.gcp_iam_bootstrap_federation.iam_bootstrap_service_account_id,
     service_account_display_name: "GCP IAM bootstrap delta (WIF-only, approval-gated, no keys)",
-    service_account_member: federated_service_account_member(email: iam_bootstrap_service_account), secret_grants: [] }
+    service_account_member: gunbc.auth.github_gcp_federation.federated_service_account_member(email: gunbc.auth.gcp_iam_bootstrap_federation.iam_bootstrap_service_account), secret_grants: [] }
 }
 
-type IamBootstrapIdentity { federation: DedicatedFederation, own_trust: Bool }
+type IamBootstrapIdentity { federation: gunbc.auth.dedicated_federation_provision.DedicatedFederation, own_trust: Bool }
 
-fn iam_bootstrap_identity_population() -> List<IamBootstrapIdentity> {
-  iam_bootstrap_identity_population_over(targets: gcp_iam_converge_targets)
+fn iam_bootstrap_identity_population() -> std.types.List<IamBootstrapIdentity> {
+  iam_bootstrap_identity_population_over(targets: gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets)
 }
 
-fn iam_bootstrap_identity_population_over(targets: List<DedicatedFederation>) -> List<IamBootstrapIdentity> {
-  map([gcp_iam_observe_dedicated_federation(), iam_bootstrap_apply_federation(), iam_bootstrap_delta_federation()], f => IamBootstrapIdentity { federation: f, own_trust: true })
+fn iam_bootstrap_identity_population_over(targets: std.types.List<gunbc.auth.dedicated_federation_provision.DedicatedFederation>) -> std.types.List<IamBootstrapIdentity> {
+  map([gunbc.auth.gcp_iam_converge.gcp_iam_observe_dedicated_federation(), iam_bootstrap_apply_federation(), iam_bootstrap_delta_federation()], f => IamBootstrapIdentity { federation: f, own_trust: true })
     + map(targets, f => IamBootstrapIdentity { federation: f, own_trust: false })
 }
 
-fn iam_bootstrap_ceremony_identity_population_over(targets: List<DedicatedFederation>) -> List<IamBootstrapIdentity> {
+fn iam_bootstrap_ceremony_identity_population_over(targets: std.types.List<gunbc.auth.dedicated_federation_provision.DedicatedFederation>) -> std.types.List<IamBootstrapIdentity> {
   filter(iam_bootstrap_identity_population_over(targets: targets), i => i.own_trust)
 }
 
-fn iam_bootstrap_ceremony_identity_population() -> List<IamBootstrapIdentity> {
-  iam_bootstrap_ceremony_identity_population_over(targets: gcp_iam_converge_targets)
+fn iam_bootstrap_ceremony_identity_population() -> std.types.List<IamBootstrapIdentity> {
+  iam_bootstrap_ceremony_identity_population_over(targets: gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets)
 }
 
-fn iam_bootstrap_identity_federations() -> List<DedicatedFederation> {
+fn iam_bootstrap_identity_federations() -> std.types.List<gunbc.auth.dedicated_federation_provision.DedicatedFederation> {
   map(iam_bootstrap_identity_population(), i => i.federation)
 }
 
 fn iam_bootstrap_resource_key(resource: IamBootstrapResource) -> String {
   match resource {
-    BootstrapProject => join(["projects/", fleet_secrets_project_id as String], "")
-    BootstrapPool { pool } => join(["projects/", fleet_secrets_project_number, "/locations/global/workloadIdentityPools/", pool as String], "")
-    BootstrapAccount { account } => join(["projects/", fleet_secrets_project_id as String, "/serviceAccounts/", account as String], "")
-    BootstrapSecret { secret } => join(["projects/", fleet_secrets_project_number, "/secrets/", secret as String], "")
+    BootstrapProject => join(["projects/", gunbc.auth.github_gcp_federation.fleet_secrets_project_id as String], "")
+    BootstrapPool { pool } => join(["projects/", gunbc.auth.github_gcp_federation.fleet_secrets_project_number, "/locations/global/workloadIdentityPools/", pool as String], "")
+    BootstrapAccount { account } => join(["projects/", gunbc.auth.github_gcp_federation.fleet_secrets_project_id as String, "/serviceAccounts/", account as String], "")
+    BootstrapSecret { secret } => join(["projects/", gunbc.auth.github_gcp_federation.fleet_secrets_project_number, "/secrets/", secret as String], "")
     BootstrapBucket { bucket } => join(["projects/_/buckets/", bucket as String], "")
   }
 }
 
-fn iam_bootstrap_binding(resource: IamBootstrapResource, role: IamBootstrapRole, account: ServiceAccountEmail) -> IamBootstrapBinding {
-  IamBootstrapBinding { resource: resource, cell: GcpIamBindingCell { role: iam_bootstrap_role_name(role: role) as String,
-    member: federated_service_account_member(email: account), condition: none } }
+fn iam_bootstrap_binding(resource: IamBootstrapResource, role: IamBootstrapRole, account: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> IamBootstrapBinding {
+  IamBootstrapBinding { resource: resource, cell: extdeps.cloud.gcp.iam.GcpIamBindingCell { role: iam_bootstrap_role_name(role: role) as String,
+    member: gunbc.auth.github_gcp_federation.federated_service_account_member(email: account), condition: none } }
 }
 
-fn iam_bootstrap_capability_bindings() -> List<IamBootstrapBinding> {
-  iam_bootstrap_capability_bindings_over(targets: gcp_iam_converge_targets, grant_set_secrets: gcp_iam_converge_grant_set_secrets())
+fn iam_bootstrap_capability_bindings() -> std.types.List<IamBootstrapBinding> {
+  iam_bootstrap_capability_bindings_over(targets: gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets, grant_set_secrets: gunbc.auth.gcp_iam_converge.gcp_iam_converge_grant_set_secrets())
 }
 
-fn iam_bootstrap_capability_bindings_over(targets: List<DedicatedFederation>, grant_set_secrets: List<NonEmptyStr>) -> List<IamBootstrapBinding> {
+fn iam_bootstrap_capability_bindings_over(targets: std.types.List<gunbc.auth.dedicated_federation_provision.DedicatedFederation>, grant_set_secrets: std.types.List<std.types.NonEmptyStr>) -> std.types.List<IamBootstrapBinding> {
   let apply = [
-      iam_bootstrap_binding(resource: BootstrapProject, role: BootstrapApplyRole { role: ConvergeCreateRole }, account: iam_converge_service_account),
-      iam_bootstrap_binding(resource: BootstrapProject, role: BootstrapDeltaRole, account: iam_bootstrap_service_account),
+      iam_bootstrap_binding(resource: BootstrapProject, role: BootstrapApplyRole { role: gunbc.auth.gcp_iam_converge.ConvergeCreateRole }, account: gunbc.auth.gcp_iam_converge.iam_converge_service_account),
+      iam_bootstrap_binding(resource: BootstrapProject, role: BootstrapDeltaRole, account: gunbc.auth.gcp_iam_bootstrap_federation.iam_bootstrap_service_account),
     ]
     + flat_map(targets, f => [
-      iam_bootstrap_binding(resource: BootstrapPool { pool: f.pool_id }, role: BootstrapApplyRole { role: ConvergeProviderRole }, account: iam_converge_service_account),
-      iam_bootstrap_binding(resource: BootstrapAccount { account: f.service_account }, role: BootstrapApplyRole { role: ConvergeAccountPolicyRole }, account: iam_converge_service_account),
-    ] + map(f.secret_grants, g => iam_bootstrap_binding(resource: BootstrapSecret { secret: g.target.secret }, role: BootstrapApplyRole { role: ConvergeSecretPolicyRole }, account: iam_converge_service_account)))
+      iam_bootstrap_binding(resource: BootstrapPool { pool: f.pool_id }, role: BootstrapApplyRole { role: gunbc.auth.gcp_iam_converge.ConvergeProviderRole }, account: gunbc.auth.gcp_iam_converge.iam_converge_service_account),
+      iam_bootstrap_binding(resource: BootstrapAccount { account: f.service_account }, role: BootstrapApplyRole { role: gunbc.auth.gcp_iam_converge.ConvergeAccountPolicyRole }, account: gunbc.auth.gcp_iam_converge.iam_converge_service_account),
+    ] + map(f.secret_grants, g => iam_bootstrap_binding(resource: BootstrapSecret { secret: g.target.secret }, role: BootstrapApplyRole { role: gunbc.auth.gcp_iam_converge.ConvergeSecretPolicyRole }, account: gunbc.auth.gcp_iam_converge.iam_converge_service_account)))
   let observe = flat_map(map(iam_bootstrap_identity_population_over(targets: targets), i => i.federation), f => [
-    iam_bootstrap_binding(resource: BootstrapPool { pool: f.pool_id }, role: BootstrapObservePool, account: iam_observe_service_account),
-    iam_bootstrap_binding(resource: BootstrapAccount { account: f.service_account }, role: BootstrapObserveAccount, account: iam_observe_service_account),
-  ] + map(f.secret_grants, g => iam_bootstrap_binding(resource: BootstrapSecret { secret: g.target.secret }, role: BootstrapObserveSecret, account: iam_observe_service_account)))
+    iam_bootstrap_binding(resource: BootstrapPool { pool: f.pool_id }, role: BootstrapObservePool, account: gunbc.auth.gcp_iam_converge.iam_observe_service_account),
+    iam_bootstrap_binding(resource: BootstrapAccount { account: f.service_account }, role: BootstrapObserveAccount, account: gunbc.auth.gcp_iam_converge.iam_observe_service_account),
+  ] + map(f.secret_grants, g => iam_bootstrap_binding(resource: BootstrapSecret { secret: g.target.secret }, role: BootstrapObserveSecret, account: gunbc.auth.gcp_iam_converge.iam_observe_service_account)))
   let custody = flat_map(grant_set_secrets, id =>
-    map(secret_custody_cells_for(secret: id), c => IamBootstrapBinding { resource: BootstrapSecret { secret: id }, cell: c.cell }))
-  let submission = flat_map(gcp_iam_observe_dedicated_federation().secret_grants, g => map(
-    secret_access_desired_cells(member: federated_service_account_member(email: iam_observe_service_account), grant: g), c =>
+    map(gunbc.auth.gcp_iam_converge.secret_custody_cells_for(secret: id), c => IamBootstrapBinding { resource: BootstrapSecret { secret: id }, cell: c.cell }))
+  let submission = flat_map(gunbc.auth.gcp_iam_converge.gcp_iam_observe_dedicated_federation().secret_grants, g => map(
+    gunbc.auth.gcp_secret_access.secret_access_desired_cells(member: gunbc.auth.github_gcp_federation.federated_service_account_member(email: gunbc.auth.gcp_iam_converge.iam_observe_service_account), grant: g), c =>
     IamBootstrapBinding { resource: BootstrapSecret { secret: g.target.secret }, cell: c }))
-  distinct_by_key(xs: apply + observe + custody + submission + iam_bootstrap_journal_cells(), key: b => concat(iam_bootstrap_resource_key(resource: b.resource), cell_preimage(c: b.cell)))
+  std.list.distinct_by_key(xs: apply + observe + custody + submission + iam_bootstrap_journal_cells(), key: b => concat(iam_bootstrap_resource_key(resource: b.resource), gunbc.auth.gcp_iam_converge.cell_preimage(c: b.cell)))
 }
 
 type BootstrapCellOwner
-  = RootCeremonyOwned { ceremony: TrustRootCeremony }
+  = RootCeremonyOwned { ceremony: gunbc.auth.gcp_iam_trust_roots.TrustRootCeremony }
   | DeltaOwned
 
-fn own_trust_federations() -> List<DedicatedFederation> {
+fn own_trust_federations() -> std.types.List<gunbc.auth.dedicated_federation_provision.DedicatedFederation> {
   map(filter(iam_bootstrap_identity_population_over(targets: []), i => i.own_trust), i => i.federation)
 }
 
@@ -174,7 +151,7 @@ fn own_trust_resource(resource: IamBootstrapResource) -> Bool {
     BootstrapProject => true
     BootstrapPool { pool } => any(own_trust_federations(), f => (f.pool_id as String) == (pool as String))
     BootstrapAccount { account } => any(own_trust_federations(), f => (f.service_account as String) == (account as String))
-    BootstrapSecret { secret } => ceremony_trust_root_secret(secret: secret)
+    BootstrapSecret { secret } => gunbc.auth.gcp_iam_trust_roots.ceremony_trust_root_secret(secret: secret)
     BootstrapBucket { bucket: _ } => true
   }
 }
@@ -185,15 +162,15 @@ fn resource_secret_name(resource: IamBootstrapResource) -> String {
 
 fn iam_bootstrap_cell_owner(b: IamBootstrapBinding) -> BootstrapCellOwner {
   let secret = resource_secret_name(resource: b.resource)
-  match filter(ceremony_trust_root_cells(), t => secret != "" && (t.secret as String) == secret && gcp_cell_in(c: b.cell, xs: [t.cell])).first() {
+  match filter(gunbc.auth.gcp_iam_trust_roots.ceremony_trust_root_cells(), t => secret != "" && (t.secret as String) == secret && extdeps.cloud.gcp.iam.gcp_cell_in(c: b.cell, xs: [t.cell])).first() {
     Present { value: t } => RootCeremonyOwned { ceremony: t.ceremony }
-    Absent => if own_trust_resource(resource: b.resource) { RootCeremonyOwned { ceremony: IamBootstrapApply } } else { DeltaOwned }
+    Absent => if own_trust_resource(resource: b.resource) { RootCeremonyOwned { ceremony: gunbc.auth.gcp_iam_trust_roots.IamBootstrapApply } } else { DeltaOwned }
   }
 }
 
 fn bootstrap_ceremony_owned(b: IamBootstrapBinding) -> Bool {
   match iam_bootstrap_cell_owner(b: b) {
-    RootCeremonyOwned { ceremony } => match ceremony { IamBootstrapApply => true  ApprovalMacKeyProvision => false  OrgAdminAppKeyAccessConverge => false }
+    RootCeremonyOwned { ceremony } => match ceremony { gunbc.auth.gcp_iam_trust_roots.IamBootstrapApply => true  gunbc.auth.gcp_iam_trust_roots.ApprovalMacKeyProvision => false  gunbc.auth.gcp_iam_trust_roots.OrgAdminAppKeyAccessConverge => false }
     DeltaOwned => false
   }
 }
@@ -202,29 +179,29 @@ fn delta_owned(b: IamBootstrapBinding) -> Bool {
   match iam_bootstrap_cell_owner(b: b) { DeltaOwned => true  RootCeremonyOwned { ceremony: _ } => false }
 }
 
-fn iam_bootstrap_root_ceremony_bindings_over(targets: List<DedicatedFederation>, grant_set_secrets: List<NonEmptyStr>) -> List<IamBootstrapBinding> {
+fn iam_bootstrap_root_ceremony_bindings_over(targets: std.types.List<gunbc.auth.dedicated_federation_provision.DedicatedFederation>, grant_set_secrets: std.types.List<std.types.NonEmptyStr>) -> std.types.List<IamBootstrapBinding> {
   filter(iam_bootstrap_capability_bindings_over(targets: targets, grant_set_secrets: grant_set_secrets), b => bootstrap_ceremony_owned(b: b))
 }
 
-fn iam_bootstrap_delta_bindings_over(targets: List<DedicatedFederation>, grant_set_secrets: List<NonEmptyStr>) -> List<IamBootstrapBinding> {
+fn iam_bootstrap_delta_bindings_over(targets: std.types.List<gunbc.auth.dedicated_federation_provision.DedicatedFederation>, grant_set_secrets: std.types.List<std.types.NonEmptyStr>) -> std.types.List<IamBootstrapBinding> {
   filter(iam_bootstrap_capability_bindings_over(targets: targets, grant_set_secrets: grant_set_secrets), b => delta_owned(b: b))
 }
 
-fn iam_bootstrap_root_ceremony_bindings() -> List<IamBootstrapBinding> {
-  iam_bootstrap_root_ceremony_bindings_over(targets: gcp_iam_converge_targets, grant_set_secrets: gcp_iam_converge_grant_set_secrets())
+fn iam_bootstrap_root_ceremony_bindings() -> std.types.List<IamBootstrapBinding> {
+  iam_bootstrap_root_ceremony_bindings_over(targets: gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets, grant_set_secrets: gunbc.auth.gcp_iam_converge.gcp_iam_converge_grant_set_secrets())
 }
 
-fn iam_bootstrap_delta_bindings() -> List<IamBootstrapBinding> {
-  iam_bootstrap_delta_bindings_over(targets: gcp_iam_converge_targets, grant_set_secrets: gcp_iam_converge_grant_set_secrets())
+fn iam_bootstrap_delta_bindings() -> std.types.List<IamBootstrapBinding> {
+  iam_bootstrap_delta_bindings_over(targets: gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets, grant_set_secrets: gunbc.auth.gcp_iam_converge.gcp_iam_converge_grant_set_secrets())
 }
 
 fn ceremony_cell_phrase(b: IamBootstrapBinding) -> String {
   join([iam_bootstrap_resource_key(resource: b.resource), " ", b.cell.role, " to ", b.cell.member], "")
 }
 
-fn iam_bootstrap_root_secret_cells() -> List<TrustRootCell> {
+fn iam_bootstrap_root_secret_cells() -> std.types.List<gunbc.auth.gcp_iam_trust_roots.TrustRootCell> {
   flat_map(iam_bootstrap_root_ceremony_bindings(), b => match b.resource {
-    BootstrapSecret { secret } => [TrustRootCell { secret: secret, cell: b.cell, ceremony: IamBootstrapApply }]
+    BootstrapSecret { secret } => [gunbc.auth.gcp_iam_trust_roots.TrustRootCell { secret: secret, cell: b.cell, ceremony: gunbc.auth.gcp_iam_trust_roots.IamBootstrapApply }]
     BootstrapBucket { bucket: _ } => []
     BootstrapProject => []
     BootstrapPool { pool: _ } => []
@@ -232,26 +209,26 @@ fn iam_bootstrap_root_secret_cells() -> List<TrustRootCell> {
   })
 }
 
-fn secret_iam_root_cells() -> List<TrustRootCell> {
-  ceremony_trust_root_cells() + iam_bootstrap_root_secret_cells()
+fn secret_iam_root_cells() -> std.types.List<gunbc.auth.gcp_iam_trust_roots.TrustRootCell> {
+  gunbc.auth.gcp_iam_trust_roots.ceremony_trust_root_cells() + iam_bootstrap_root_secret_cells()
 }
 
-data iam_bootstrap_journal_bucket: NonEmptyStr = "gunbai-secrets-bootstrap-journal"
-data iam_bootstrap_journal_bucket_location: NonEmptyStr = "US-CENTRAL1"
+data iam_bootstrap_journal_bucket: std.types.NonEmptyStr = "gunbai-secrets-bootstrap-journal"
+data iam_bootstrap_journal_bucket_location: std.types.NonEmptyStr = "US-CENTRAL1"
 data iam_bootstrap_journal_bucket_uniform_access: Bool = true
-data iam_bootstrap_journal_bucket_public_access_prevention: NonEmptyStr = "enforced"
+data iam_bootstrap_journal_bucket_public_access_prevention: std.types.NonEmptyStr = "enforced"
 
-data iam_bootstrap_journal_role_permissions: List<String> = ["storage.objects.create", "storage.objects.get", "storage.objects.list"]
+data iam_bootstrap_journal_role_permissions: std.types.List<String> = ["storage.objects.create", "storage.objects.get", "storage.objects.list"]
 
-fn iam_bootstrap_journal_cells() -> List<IamBootstrapBinding> {
+fn iam_bootstrap_journal_cells() -> std.types.List<IamBootstrapBinding> {
   [
-    iam_bootstrap_binding(resource: BootstrapBucket { bucket: iam_bootstrap_journal_bucket }, role: BootstrapJournalRole, account: iam_bootstrap_service_account),
-    iam_bootstrap_binding(resource: BootstrapBucket { bucket: iam_bootstrap_journal_bucket }, role: BootstrapObserveBucket, account: iam_observe_service_account),
+    iam_bootstrap_binding(resource: BootstrapBucket { bucket: iam_bootstrap_journal_bucket }, role: BootstrapJournalRole, account: gunbc.auth.gcp_iam_bootstrap_federation.iam_bootstrap_service_account),
+    iam_bootstrap_binding(resource: BootstrapBucket { bucket: iam_bootstrap_journal_bucket }, role: BootstrapObserveBucket, account: gunbc.auth.gcp_iam_converge.iam_observe_service_account),
   ]
 }
 
-fn iam_bootstrap_bound_secrets() -> List<NonEmptyStr> {
-  distinct_by_key(xs: flat_map(iam_bootstrap_root_ceremony_bindings(), b => match b.resource {
+fn iam_bootstrap_bound_secrets() -> std.types.List<std.types.NonEmptyStr> {
+  std.list.distinct_by_key(xs: flat_map(iam_bootstrap_root_ceremony_bindings(), b => match b.resource {
     BootstrapSecret { secret } => [secret]
     BootstrapBucket { bucket: _ } => []
     BootstrapProject => []
@@ -260,33 +237,33 @@ fn iam_bootstrap_bound_secrets() -> List<NonEmptyStr> {
   }), key: s => s as String)
 }
 
-fn iam_bootstrap_trust_bindings() -> List<IamBootstrapBinding> {
+fn iam_bootstrap_trust_bindings() -> std.types.List<IamBootstrapBinding> {
   flat_map(filter(iam_bootstrap_identity_population(), i => i.own_trust), i =>
-    map(impersonation_cells(f: i.federation), c => IamBootstrapBinding { resource: BootstrapAccount { account: i.federation.service_account }, cell: c }))
+    map(gunbc.auth.dedicated_federation_provision.impersonation_cells(f: i.federation), c => IamBootstrapBinding { resource: BootstrapAccount { account: i.federation.service_account }, cell: c }))
     + [iam_bootstrap_delta_observer_trust()]
 }
 
 fn iam_bootstrap_delta_observer_trust() -> IamBootstrapBinding {
-  IamBootstrapBinding { resource: BootstrapAccount { account: iam_observe_service_account },
-    cell: standing_impersonation_cell(principal_set: gcp_iam_bootstrap_wif_principal_set()) }
+  IamBootstrapBinding { resource: BootstrapAccount { account: gunbc.auth.gcp_iam_converge.iam_observe_service_account },
+    cell: gunbc.auth.dedicated_federation_provision.standing_impersonation_cell(principal_set: gunbc.auth.gcp_iam_bootstrap_federation.gcp_iam_bootstrap_wif_principal_set()) }
 }
 
-data iam_bootstrap_deny_policy_id: NonEmptyStr = "gunbc-iam-converge-boundary"
+data iam_bootstrap_deny_policy_id: std.types.NonEmptyStr = "gunbc-iam-converge-boundary"
 
-fn iam_bootstrap_attachment_point() -> NonEmptyStr {
-  concat("cloudresourcemanager.googleapis.com%2Fprojects%2F", fleet_secrets_project_number) as NonEmptyStr
+fn iam_bootstrap_attachment_point() -> std.types.NonEmptyStr {
+  concat("cloudresourcemanager.googleapis.com%2Fprojects%2F", gunbc.auth.github_gcp_federation.fleet_secrets_project_number) as std.types.NonEmptyStr
 }
 
-fn iam_bootstrap_deny_rules() -> List<GcpDenyPolicyRule> {
-  [GcpDenyPolicyRule { deny_rule: Present { value: GcpDenyRule {
-    denied_principals: [concat("principal://iam.googleapis.com/projects/-/serviceAccounts/", iam_converge_service_account as String)],
-    denied_permissions: iam_converge_denied_permissions, exception_principals: none, exception_permissions: none, denial_condition: none,
+fn iam_bootstrap_deny_rules() -> std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule> {
+  [extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: Present { value: extdeps.cloud.gcp.iam_deny.GcpDenyRule {
+    denied_principals: [concat("principal://iam.googleapis.com/projects/-/serviceAccounts/", gunbc.auth.gcp_iam_converge.iam_converge_service_account as String)],
+    denied_permissions: gunbc.auth.gcp_iam_converge.iam_converge_denied_permissions, exception_principals: none, exception_permissions: none, denial_condition: none,
   } } }]
 }
 
-type IamBootstrapDenyPolicy { policy_id: NonEmptyStr, rules: List<GcpDenyPolicyRule> }
+type IamBootstrapDenyPolicy { policy_id: std.types.NonEmptyStr, rules: std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule> }
 
-fn iam_bootstrap_deny_policies() -> List<IamBootstrapDenyPolicy> {
+fn iam_bootstrap_deny_policies() -> std.types.List<IamBootstrapDenyPolicy> {
   [
     IamBootstrapDenyPolicy { policy_id: iam_bootstrap_deny_policy_id, rules: iam_bootstrap_deny_rules() },
     IamBootstrapDenyPolicy { policy_id: iam_bootstrap_delta_deny_policy_id, rules: iam_bootstrap_delta_deny_rules() },
@@ -294,15 +271,15 @@ fn iam_bootstrap_deny_policies() -> List<IamBootstrapDenyPolicy> {
   ]
 }
 
-fn deny_rule_matches(observed: GcpDenyRule, declared: GcpDenyRule) -> Bool {
-  same_key_set(a: observed.denied_principals, b: declared.denied_principals)
-    && same_key_set(a: observed.denied_permissions, b: declared.denied_permissions)
+fn deny_rule_matches(observed: extdeps.cloud.gcp.iam_deny.GcpDenyRule, declared: extdeps.cloud.gcp.iam_deny.GcpDenyRule) -> Bool {
+  gunbc.auth.gcp_iam_converge.same_key_set(a: observed.denied_principals, b: declared.denied_principals)
+    && gunbc.auth.gcp_iam_converge.same_key_set(a: observed.denied_permissions, b: declared.denied_permissions)
     && match observed.exception_principals { Absent => true Present { value: xs } => count(xs) == 0 }
     && match observed.exception_permissions { Absent => true Present { value: xs } => count(xs) == 0 }
     && deny_condition_matches(observed: observed.denial_condition, declared: declared.denial_condition)
 }
 
-fn deny_condition_matches(observed: IamCondition?, declared: IamCondition?) -> Bool {
+fn deny_condition_matches(observed: extdeps.cloud.gcp.iam.IamCondition?, declared: extdeps.cloud.gcp.iam.IamCondition?) -> Bool {
   match declared {
     Absent => match observed { Absent => true  Present { value: _ } => false }
     Present { value: want } => match observed {
@@ -316,7 +293,7 @@ fn deny_condition_matches(observed: IamCondition?, declared: IamCondition?) -> B
   }
 }
 
-fn iam_bootstrap_deny_rules_match(observed: List<GcpDenyPolicyRule>?, declared: List<GcpDenyPolicyRule>) -> Bool {
+fn iam_bootstrap_deny_rules_match(observed: std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule>?, declared: std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule>) -> Bool {
   match observed {
     Absent => false
     Present { value: rows } => count(rows) == count(declared) && all(declared, d => match d.deny_rule {
@@ -326,7 +303,7 @@ fn iam_bootstrap_deny_rules_match(observed: List<GcpDenyPolicyRule>?, declared: 
   }
 }
 
-fn deny_rules_text(rules: List<GcpDenyPolicyRule>?) -> String {
+fn deny_rules_text(rules: std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule>?) -> String {
   match rules {
     Absent => "no rules field"
     Present { value: rows } => join(map(rows, r => match r.deny_rule {
@@ -344,24 +321,24 @@ fn deny_rules_text(rules: List<GcpDenyPolicyRule>?) -> String {
   }
 }
 
-fn iam_bootstrap_deny_matches(rules: List<GcpDenyPolicyRule>?) -> Bool {
+fn iam_bootstrap_deny_matches(rules: std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule>?) -> Bool {
   iam_bootstrap_deny_rules_match(observed: rules, declared: iam_bootstrap_deny_rules())
 }
 
 fn iam_bootstrap_model_admitted() -> Bool {
-  iam_converge_reach_excludes_its_own_trust()
+  gunbc.auth.gcp_iam_converge.iam_converge_reach_excludes_its_own_trust()
     && all(iam_bootstrap_roles, r => count(iam_bootstrap_role_permissions(role: r)) > 0)
     && count(iam_bootstrap_trust_bindings()) == 4
     && iam_bootstrap_delta_role_withholds_its_boundary()
 }
 
-data iam_bootstrap_delta_role_permissions: List<String> = [
+data iam_bootstrap_delta_role_permissions: std.types.List<String> = [
   "secretmanager.secrets.create", "secretmanager.secrets.get", "secretmanager.secrets.getIamPolicy", "secretmanager.secrets.setIamPolicy",
   "iam.serviceAccounts.create", "iam.serviceAccounts.get", "iam.serviceAccounts.getIamPolicy", "iam.serviceAccounts.setIamPolicy",
   "iam.workloadIdentityPools.create", "iam.workloadIdentityPools.get", "iam.workloadIdentityPools.getIamPolicy", "iam.workloadIdentityPools.setIamPolicy",
 ]
 
-data iam_bootstrap_denied_permissions: List<String> = [
+data iam_bootstrap_denied_permissions: std.types.List<String> = [
   "secretmanager.googleapis.com/versions.access",
   "secretmanager.googleapis.com/versions.add",
   "iam.googleapis.com/serviceAccounts.actAs",
@@ -386,9 +363,9 @@ data iam_bootstrap_denied_permissions: List<String> = [
   "storage.googleapis.com/buckets.setIamPolicy",
 ]
 
-data iam_bootstrap_withheld_undeniable_permissions: List<String> = [
+data iam_bootstrap_withheld_undeniable_permissions: std.types.List<String> = [
   "iam.denypolicies.create", "iam.denypolicies.update", "iam.denypolicies.delete",
-  "resourcemanager.tagValueBindings.create", gcp_service_account_tag_detach_requirement.tag_value_permission,
+  "resourcemanager.tagValueBindings.create", extdeps.cloud.gcp.iam.gcp_service_account_tag_detach_requirement.tag_value_permission,
 ]
 
 fn deny_permission_iam_spelling(p: String) -> String {
@@ -400,30 +377,30 @@ fn iam_bootstrap_delta_role_withholds_its_boundary() -> Bool {
   !any(iam_bootstrap_delta_role_permissions + iam_bootstrap_journal_role_permissions, p => any(denied, d => d == p) || any(iam_bootstrap_withheld_undeniable_permissions, w => w == p))
 }
 
-data iam_bootstrap_delta_deny_policy_id: NonEmptyStr = "gunbc-iam-bootstrap-boundary"
+data iam_bootstrap_delta_deny_policy_id: std.types.NonEmptyStr = "gunbc-iam-bootstrap-boundary"
 
 fn iam_bootstrap_delta_principal() -> String {
-  concat("principal://iam.googleapis.com/projects/-/serviceAccounts/", iam_bootstrap_service_account as String)
+  concat("principal://iam.googleapis.com/projects/-/serviceAccounts/", gunbc.auth.gcp_iam_bootstrap_federation.iam_bootstrap_service_account as String)
 }
 
-data iam_bootstrap_trust_root_wall_policy_id: NonEmptyStr = "gunbc-iam-bootstrap-trust-root-wall"
+data iam_bootstrap_trust_root_wall_policy_id: std.types.NonEmptyStr = "gunbc-iam-bootstrap-trust-root-wall"
 
-data iam_bootstrap_trust_root_tag_key_short: NonEmptyStr = "gunbc-trust-root"
-data iam_bootstrap_trust_root_tag_value_short: NonEmptyStr = "root"
+data iam_bootstrap_trust_root_tag_key_short: std.types.NonEmptyStr = "gunbc-trust-root"
+data iam_bootstrap_trust_root_tag_value_short: std.types.NonEmptyStr = "root"
 
-fn iam_bootstrap_trust_root_tag_key_parent() -> NonEmptyStr {
-  concat("projects/", fleet_secrets_project_id as String) as NonEmptyStr
+fn iam_bootstrap_trust_root_tag_key_parent() -> std.types.NonEmptyStr {
+  concat("projects/", gunbc.auth.github_gcp_federation.fleet_secrets_project_id as String) as std.types.NonEmptyStr
 }
 
-fn iam_bootstrap_trust_root_tag_key_namespaced() -> NonEmptyStr {
-  join([fleet_secrets_project_id as String, "/", iam_bootstrap_trust_root_tag_key_short as String], "") as NonEmptyStr
+fn iam_bootstrap_trust_root_tag_key_namespaced() -> std.types.NonEmptyStr {
+  join([gunbc.auth.github_gcp_federation.fleet_secrets_project_id as String, "/", iam_bootstrap_trust_root_tag_key_short as String], "") as std.types.NonEmptyStr
 }
 
-fn iam_bootstrap_trust_root_tag_value_namespaced() -> NonEmptyStr {
-  join([iam_bootstrap_trust_root_tag_key_namespaced() as String, "/", iam_bootstrap_trust_root_tag_value_short as String], "") as NonEmptyStr
+fn iam_bootstrap_trust_root_tag_value_namespaced() -> std.types.NonEmptyStr {
+  join([iam_bootstrap_trust_root_tag_key_namespaced() as String, "/", iam_bootstrap_trust_root_tag_value_short as String], "") as std.types.NonEmptyStr
 }
 
-type TrustRootTagAdmission = TrustRootTagAdmitted { name: NonEmptyStr } | TrustRootTagRefused { reason: String }
+type TrustRootTagAdmission = TrustRootTagAdmitted { name: std.types.NonEmptyStr } | TrustRootTagRefused { reason: String }
 
 fn tag_resource_name_admitted(name: String, collection: String) -> Bool {
   let parts = split(s: name, delimiter: "/")
@@ -435,11 +412,11 @@ fn trust_root_tag_admission(what: String, collection: String, name: String, pare
   let namespaced = match namespaced_name { Present { value: n } => n == want_namespaced  Absent => false }
   if !tag_resource_name_admitted(name: name, collection: collection) { TrustRootTagRefused { reason: concat(what, " reads without an admitted resource name") } }
   else if short_name != want_short || parent != want_parent || !namespaced { TrustRootTagRefused { reason: concat(what, " reads under another parent, short name or namespaced name") } }
-  else { TrustRootTagAdmitted { name: name as NonEmptyStr } }
+  else { TrustRootTagAdmitted { name: name as std.types.NonEmptyStr } }
 }
 
 fn iam_bootstrap_trust_root_tag_key_parent_read() -> String {
-  concat("projects/", fleet_secrets_project_number)
+  concat("projects/", gunbc.auth.github_gcp_federation.fleet_secrets_project_number)
 }
 
 fn trust_root_tag_key_admission(name: String, parent: String, short_name: String, namespaced_name: String?) -> TrustRootTagAdmission {
@@ -452,16 +429,16 @@ fn trust_root_tag_value_admission(key_name: String, name: String, parent: String
     short_name: short_name, want_short: iam_bootstrap_trust_root_tag_value_short as String, namespaced_name: namespaced_name, want_namespaced: iam_bootstrap_trust_root_tag_value_namespaced() as String)
 }
 
-fn iam_bootstrap_trust_root_tag_condition() -> GcpTagCondition {
-  ResourceMatchTag { key_namespaced_name: iam_bootstrap_trust_root_tag_key_namespaced(), value_short_name: iam_bootstrap_trust_root_tag_value_short }
+fn iam_bootstrap_trust_root_tag_condition() -> extdeps.cloud.gcp.iam.GcpTagCondition {
+  extdeps.cloud.gcp.iam.ResourceMatchTag { key_namespaced_name: iam_bootstrap_trust_root_tag_key_namespaced(), value_short_name: iam_bootstrap_trust_root_tag_value_short }
 }
 
-fn iam_bootstrap_trust_root_tagged_accounts() -> List<ServiceAccountEmail> {
+fn iam_bootstrap_trust_root_tagged_accounts() -> std.types.List<extdeps.cloud.gcp.gcp.ServiceAccountEmail> {
   map(own_trust_federations(), f => f.service_account)
 }
 
 
-data iam_bootstrap_trust_root_walled_permissions: List<String> = [
+data iam_bootstrap_trust_root_walled_permissions: std.types.List<String> = [
   "iam.googleapis.com/serviceAccounts.setIamPolicy",
   "iam.googleapis.com/serviceAccounts.update",
   "iam.googleapis.com/serviceAccounts.delete",
@@ -472,57 +449,57 @@ data iam_bootstrap_trust_root_walled_permissions: List<String> = [
 
 type TagBindingReading = TagBindingEstablished | TagBindingAbsent | TagBindingIncomplete
 
-fn trust_root_tag_binding_reading(parents: List<String>, value_name: NonEmptyStr, bindings: List<GcpTagBindingWire>?, next_page_token: String?) -> TagBindingReading {
+fn trust_root_tag_binding_reading(parents: std.types.List<String>, value_name: std.types.NonEmptyStr, bindings: std.types.List<extdeps.cloud.gcp.iam.GcpTagBindingWire>?, next_page_token: String?) -> TagBindingReading {
   let rows = match bindings { Absent => []  Present { value: bs } => bs }
   if any(rows, b => any(parents, p => b.parent == p) && match b.tag_value { Present { value: t } => t == (value_name as String)  Absent => false }) { TagBindingEstablished }
   else { match next_page_token { Present { value: t } => if t != "" { TagBindingIncomplete } else { TagBindingAbsent }  Absent => TagBindingAbsent } }
 }
 
-data iam_bootstrap_tag_detach_permissions: List<String> = [gcp_service_account_tag_detach_requirement.service_account_permission]
-data iam_bootstrap_tag_value_detach_permissions: List<String> = [gcp_service_account_tag_detach_requirement.tag_value_permission]
+data iam_bootstrap_tag_detach_permissions: std.types.List<String> = [extdeps.cloud.gcp.iam.gcp_service_account_tag_detach_requirement.service_account_permission]
+data iam_bootstrap_tag_value_detach_permissions: std.types.List<String> = [extdeps.cloud.gcp.iam.gcp_service_account_tag_detach_requirement.tag_value_permission]
 
 type TagDetachProbeVerdict = TagDetachAbsent | TagDetachUndiscriminating | TagDetachHeld
 
-fn tag_detach_probe_verdict(requested: List<String>, control: List<String>, subject: List<String>) -> TagDetachProbeVerdict {
+fn tag_detach_probe_verdict(requested: std.types.List<String>, control: std.types.List<String>, subject: std.types.List<String>) -> TagDetachProbeVerdict {
   if !all(requested, p => any(control, c => c == p)) { TagDetachUndiscriminating }
   else if any(requested, p => any(subject, s => s == p)) { TagDetachHeld }
   else { TagDetachAbsent }
 }
 
-data iam_bootstrap_probe_accounts: List<ServiceAccountEmail> = [iam_converge_service_account, iam_observe_service_account, iam_bootstrap_service_account]
+data iam_bootstrap_probe_accounts: std.types.List<extdeps.cloud.gcp.gcp.ServiceAccountEmail> = [gunbc.auth.gcp_iam_converge.iam_converge_service_account, gunbc.auth.gcp_iam_converge.iam_observe_service_account, gunbc.auth.gcp_iam_bootstrap_federation.iam_bootstrap_service_account]
 
-fn iam_bootstrap_trust_root_wall_rule() -> GcpDenyPolicyRule {
-  GcpDenyPolicyRule { deny_rule: Present { value: GcpDenyRule { denied_principals: [iam_bootstrap_delta_principal()],
+fn iam_bootstrap_trust_root_wall_rule() -> extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule {
+  extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: Present { value: extdeps.cloud.gcp.iam_deny.GcpDenyRule { denied_principals: [iam_bootstrap_delta_principal()],
     denied_permissions: iam_bootstrap_trust_root_walled_permissions, exception_principals: none, exception_permissions: none,
-    denial_condition: Present { value: IamCondition { title: "gunbc trust-root wall", expression: gcp_tag_condition_expression(c: iam_bootstrap_trust_root_tag_condition()),
+    denial_condition: Present { value: extdeps.cloud.gcp.iam.IamCondition { title: "gunbc trust-root wall", expression: extdeps.cloud.gcp.iam.gcp_tag_condition_expression(c: iam_bootstrap_trust_root_tag_condition()),
       description: Present { value: "iam-bootstrap may not rewrite, alter or remove a gunbc trust-root account" } } } } } }
 }
 
-fn iam_bootstrap_delta_deny_rules() -> List<GcpDenyPolicyRule> {
-  [GcpDenyPolicyRule { deny_rule: Present { value: GcpDenyRule { denied_principals: [iam_bootstrap_delta_principal()],
+fn iam_bootstrap_delta_deny_rules() -> std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule> {
+  [extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: Present { value: extdeps.cloud.gcp.iam_deny.GcpDenyRule { denied_principals: [iam_bootstrap_delta_principal()],
     denied_permissions: iam_bootstrap_denied_permissions, exception_principals: none, exception_permissions: none, denial_condition: none } } }]
 }
 
 type SecretIamOwner
   = BootstrapRostered
-  | CeremonyTrustRoot { reason: NonEmptyStr }
-  | OperatorCredentialOnly { reason: NonEmptyStr }
+  | CeremonyTrustRoot { reason: std.types.NonEmptyStr }
+  | OperatorCredentialOnly { reason: std.types.NonEmptyStr }
 
-type OperatorCredentialOnlySecret { secret: NonEmptyStr, reason: NonEmptyStr }
+type OperatorCredentialOnlySecret { secret: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
-data operator_credential_only_router_reason: NonEmptyStr = "a site router's admin password: placed in host custody on the router's converging host by the operator's own credential, and read there by the fleet automation account, so no service account ever reads the store" as NonEmptyStr
+data operator_credential_only_router_reason: std.types.NonEmptyStr = "a site router's admin password: placed in host custody on the router's converging host by the operator's own credential, and read there by the fleet automation account, so no service account ever reads the store" as std.types.NonEmptyStr
 
-data operator_credential_only_router_tailscale_reason: NonEmptyStr = "a site router's one-off Tailscale auth key: placed in host custody on the router's converging host by the operator's own credential, and read there by the fleet automation account to join the router's Tailscale container, so no service account ever reads the store" as NonEmptyStr
+data operator_credential_only_router_tailscale_reason: std.types.NonEmptyStr = "a site router's one-off Tailscale auth key: placed in host custody on the router's converging host by the operator's own credential, and read there by the fleet automation account to join the router's Tailscale container, so no service account ever reads the store" as std.types.NonEmptyStr
 
-fn operator_credential_only_secrets() -> List<OperatorCredentialOnlySecret> {
+fn operator_credential_only_secrets() -> std.types.List<OperatorCredentialOnlySecret> {
   [
-    OperatorCredentialOnlySecret { secret: site_router_admin_password_ref(router: router_01).secret, reason: operator_credential_only_router_reason },
-    OperatorCredentialOnlySecret { secret: site_router_tailscale_auth_key_ref(router: router_01).secret, reason: operator_credential_only_router_tailscale_reason },
+    OperatorCredentialOnlySecret { secret: gunbc.fleet.site_router_credential.site_router_admin_password_ref(router: gunbc.fleet.fleet_asset_identity.router_01).secret, reason: operator_credential_only_router_reason },
+    OperatorCredentialOnlySecret { secret: gunbc.fleet.site_router_credential.site_router_tailscale_auth_key_ref(router: gunbc.fleet.fleet_asset_identity.router_01).secret, reason: operator_credential_only_router_tailscale_reason },
   ]
 }
 
-fn secret_iam_owner(secret: NonEmptyStr) -> SecretIamOwner? {
-  match filter(ceremony_trust_root_secrets(), t => (t.secret as String) == (secret as String)).first() {
+fn secret_iam_owner(secret: std.types.NonEmptyStr) -> SecretIamOwner? {
+  match filter(gunbc.auth.gcp_iam_trust_roots.ceremony_trust_root_secrets(), t => (t.secret as String) == (secret as String)).first() {
     Present { value: t } => Present { value: CeremonyTrustRoot { reason: t.reason } }
     Absent => match filter(operator_credential_only_secrets(), o => (o.secret as String) == (secret as String)).first() {
       Present { value: o } => Present { value: OperatorCredentialOnly { reason: o.reason } }

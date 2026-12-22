@@ -1,62 +1,23 @@
 module product.compute_board.article
 
-import std.types { String, NonEmptyStr, List, brand }
-import extdeps.external_authority { ExternalAuthority }
-import std.decl_ref { DeclarationRef }
-import extdeps.firmware.openbmc.subject { openbmc_model_scope }
-import extdeps.firmware.tianocore_edk2.subject { tianocore_edk2_model_scope }
-import extdeps.firmware.trusted_firmware_a.subject { trusted_firmware_a_model_scope }
-import product.compute_board.digital_control {
-  DigitalControlIntent,
-  SignalName,
-  board_power_interlock_intent,
-  power_permit_signal,
-  reset_release_signal,
-}
-import product.compute_board.analog {
-  AnalogCircuitIntent,
-  CapacitorInstance,
-  ComponentModelBinding,
-  ElectricalComponentInstance,
-  ElectricalModelCited,
-  IdealLumped,
-  IndependentVoltageSourceInstance,
-  ResistorInstance,
-}
-import product.electrical.connectivity {
-  ComponentInstanceIdentity,
-  ElectricalDesignIdentity,
-  ElectricalNet,
-  ElectricalTerminalRef,
-  NetIdentity,
-  TerminalIdentity,
-  component_identity_eq,
-  component_instance_identity,
-  component_local_label,
-  net_identity,
-  net_identity_eq,
-  net_local_label,
-  terminal_ref,
-}
-import std.measure { Measure }
 
-data board_power_interlock_design: ElectricalDesignIdentity = "compute_board.power_interlock" as ElectricalDesignIdentity
+data board_power_interlock_design: product.electrical.connectivity.ElectricalDesignIdentity = "compute_board.power_interlock" as product.electrical.connectivity.ElectricalDesignIdentity
 
-type BoardFeatureIdentity = NonEmptyStr where brand("BoardFeatureIdentity")
+type BoardFeatureIdentity = std.types.NonEmptyStr where brand("BoardFeatureIdentity")
 
-type ChassisFeatureIdentity = NonEmptyStr where brand("ChassisFeatureIdentity")
+type ChassisFeatureIdentity = std.types.NonEmptyStr where brand("ChassisFeatureIdentity")
 
-type EarthSourceIdentity = NonEmptyStr where brand("EarthSourceIdentity")
+type EarthSourceIdentity = std.types.NonEmptyStr where brand("EarthSourceIdentity")
 
-type ShieldIdentity = NonEmptyStr where brand("ShieldIdentity")
+type ShieldIdentity = std.types.NonEmptyStr where brand("ShieldIdentity")
 
 type ChassisBondStanding
   = ChassisBondProposed
-  | ChassisBondObserved { observer: NonEmptyStr }
+  | ChassisBondObserved { observer: std.types.NonEmptyStr }
 
 type ElectricalBond
-  = PowerReturnConnection { domain: NetIdentity, terminal: ElectricalTerminalRef }
-  | SignalReferenceConnection { signal_class: NetIdentity, terminal: ElectricalTerminalRef }
+  = PowerReturnConnection { domain: product.electrical.connectivity.NetIdentity, terminal: product.electrical.connectivity.ElectricalTerminalRef }
+  | SignalReferenceConnection { signal_class: product.electrical.connectivity.NetIdentity, terminal: product.electrical.connectivity.ElectricalTerminalRef }
   | ChassisBond {
       board_feature: BoardFeatureIdentity,
       chassis_feature: ChassisFeatureIdentity,
@@ -81,17 +42,17 @@ type PlatformFirmwareRole
   | BoardProgrammableLogic
 
 type PlatformRoleUpstream
-  = UpstreamCited { subject: DeclarationRef }
-  | UpstreamNotModelledHere { reason: NonEmptyStr }
+  = UpstreamCited { subject: std.decl_ref.DeclarationRef }
+  | UpstreamNotModelledHere { reason: std.types.NonEmptyStr }
 
 fn platform_firmware_role_upstream(role: PlatformFirmwareRole) -> PlatformRoleUpstream {
   match role {
     TrustedFirmwareSecureBootChain =>
-      UpstreamCited { subject: trusted_firmware_a_model_scope.subject.declaration }
+      UpstreamCited { subject: extdeps.firmware.trusted_firmware_a.subject.trusted_firmware_a_model_scope.subject.declaration }
     HostUefiFirmware =>
-      UpstreamCited { subject: tianocore_edk2_model_scope.subject.declaration }
+      UpstreamCited { subject: extdeps.firmware.tianocore_edk2.subject.tianocore_edk2_model_scope.subject.declaration }
     BaseboardManagementFirmware =>
-      UpstreamCited { subject: openbmc_model_scope.subject.declaration }
+      UpstreamCited { subject: extdeps.firmware.openbmc.subject.openbmc_model_scope.subject.declaration }
     SystemControlProcessorFirmware =>
       UpstreamNotModelledHere { reason: "Ampere system control processor firmware has no cited subject module in this repository yet; extdeps.ampere carries only an SCP diagnostic surface" }
     BoardProgrammableLogic =>
@@ -107,9 +68,9 @@ type HostFirmwareStartPreconditionKind
   | ConsoleAvailable
 
 type PreconditionEstablishment
-  = EstablishedByBoardSignal { signal: SignalName }
+  = EstablishedByBoardSignal { signal: product.compute_board.digital_control.SignalName }
   | EstablishedByPlatformComponent { role: PlatformFirmwareRole }
-  | NotEstablishedByThisArticle { owner: NonEmptyStr }
+  | NotEstablishedByThisArticle { owner: std.types.NonEmptyStr }
 
 type HostFirmwareStartPrecondition {
   kind: HostFirmwareStartPreconditionKind
@@ -118,18 +79,18 @@ type HostFirmwareStartPrecondition {
 
 type DevelopmentImageTrust
   = DevelopmentUnsigned
-  | DevelopmentTestKey { key_identity: NonEmptyStr }
+  | DevelopmentTestKey { key_identity: std.types.NonEmptyStr }
 
 type ProductionSigningStanding
-  = ProductionSigningUnavailable { reason: NonEmptyStr }
-  | ProductionSigningAvailable { authority: NonEmptyStr }
+  = ProductionSigningUnavailable { reason: std.types.NonEmptyStr }
+  | ProductionSigningAvailable { authority: std.types.NonEmptyStr }
 
 type FirmwareWriteProtection
-  = WriteProtectionUnmodelled { reason: NonEmptyStr }
-  | HardwareWriteProtect { control: NonEmptyStr }
+  = WriteProtectionUnmodelled { reason: std.types.NonEmptyStr }
+  | HardwareWriteProtect { control: std.types.NonEmptyStr }
 
 type PlatformFirmwareContract {
-  start_preconditions: List<HostFirmwareStartPrecondition>
+  start_preconditions: std.types.List<HostFirmwareStartPrecondition>
   write_protection: FirmwareWriteProtection
   development_image_trust: DevelopmentImageTrust
   production_signing: ProductionSigningStanding
@@ -141,25 +102,25 @@ type PhysicalRealizationPendingCause
   | RequiresPackageFootprintAuthority
 
 type PhysicalRealizationStanding
-  = PhysicalRealizationPending { causes: List<PhysicalRealizationPendingCause> }
-  | PhysicalRealizationAdmitted { outline: NonEmptyStr }
+  = PhysicalRealizationPending { causes: std.types.List<PhysicalRealizationPendingCause> }
+  | PhysicalRealizationAdmitted { outline: std.types.NonEmptyStr }
 
 type ManufacturingRealizationStanding
-  = ManufacturingProfileUnselected { pending: NonEmptyStr }
-  | ManufacturingProfileSelected { fabricator: NonEmptyStr, authority: ExternalAuthority }
+  = ManufacturingProfileUnselected { pending: std.types.NonEmptyStr }
+  | ManufacturingProfileSelected { fabricator: std.types.NonEmptyStr, authority: extdeps.external_authority.ExternalAuthority }
 
 type BoardArticleIdentity {
-  name: NonEmptyStr
-  revision: NonEmptyStr
+  name: std.types.NonEmptyStr
+  revision: std.types.NonEmptyStr
 }
 
 type BoardPowerInterfaceArticle {
   identity: BoardArticleIdentity
-  analog: AnalogCircuitIntent
-  model_bindings: List<ComponentModelBinding>
-  reference_net: NetIdentity
-  digital_control: DigitalControlIntent
-  bonds: List<ElectricalBond>
+  analog: product.compute_board.analog.AnalogCircuitIntent
+  model_bindings: std.types.List<product.compute_board.analog.ComponentModelBinding>
+  reference_net: product.electrical.connectivity.NetIdentity
+  digital_control: product.compute_board.digital_control.DigitalControlIntent
+  bonds: std.types.List<ElectricalBond>
   platform_firmware: PlatformFirmwareContract
   physical: PhysicalRealizationStanding
   manufacturing: ManufacturingRealizationStanding
@@ -169,11 +130,11 @@ data board_power_interlock_firmware_contract: PlatformFirmwareContract = Platfor
   start_preconditions: [
     HostFirmwareStartPrecondition {
       kind: PowerPermitAsserted,
-      establishment: EstablishedByBoardSignal { signal: power_permit_signal },
+      establishment: EstablishedByBoardSignal { signal: product.compute_board.digital_control.power_permit_signal },
     },
     HostFirmwareStartPrecondition {
       kind: ResetReleased,
-      establishment: EstablishedByBoardSignal { signal: reset_release_signal },
+      establishment: EstablishedByBoardSignal { signal: product.compute_board.digital_control.reset_release_signal },
     },
     HostFirmwareStartPrecondition {
       kind: BootStorageReadable,
@@ -197,14 +158,14 @@ data board_power_interlock_firmware_contract: PlatformFirmwareContract = Platfor
   },
 }
 
-data board_power_interlock_bonds: List<ElectricalBond> = [
+data board_power_interlock_bonds: std.types.List<ElectricalBond> = [
   PowerReturnConnection {
     domain: power_return_net,
-    terminal: terminal_ref(component: logic_supply_source.identity, terminal: logic_supply_source.negative_terminal),
+    terminal: product.electrical.connectivity.terminal_ref(component: logic_supply_source.identity, terminal: logic_supply_source.negative_terminal),
   },
   SignalReferenceConnection {
     signal_class: pg_conditioned_net,
-    terminal: terminal_ref(component: pg_conditioning_capacitor.identity, terminal: pg_conditioning_capacitor.positive_terminal),
+    terminal: product.electrical.connectivity.terminal_ref(component: pg_conditioning_capacitor.identity, terminal: pg_conditioning_capacitor.positive_terminal),
   },
   ChassisBond {
     board_feature: "mounting_hole_1" as BoardFeatureIdentity,
@@ -225,11 +186,11 @@ data board_power_interlock_manufacturing: ManufacturingRealizationStanding = Man
   pending: "no fabricator selected; the artifact set a profile would carry is modelled at extdeps.ipc.dpmx and extdeps.ucamco.gerber, and which semantics survive is decided by the selected fabricator's capability profile",
 }
 
-fn article_digital_control(a: BoardPowerInterfaceArticle) -> DigitalControlIntent {
+fn article_digital_control(a: BoardPowerInterfaceArticle) -> product.compute_board.digital_control.DigitalControlIntent {
   a.digital_control
 }
 
-fn article_analog(a: BoardPowerInterfaceArticle) -> AnalogCircuitIntent {
+fn article_analog(a: BoardPowerInterfaceArticle) -> product.compute_board.analog.AnalogCircuitIntent {
   a.analog
 }
 
@@ -251,90 +212,90 @@ fn article_manufacturing_profile_selected(a: BoardPowerInterfaceArticle) -> Bool
   }
 }
 
-data pg_divider_top: ElectricalComponentInstance = ResistorInstance {
-  identity: component_instance_identity(design: board_power_interlock_design, local_identity: "pg_top"),
+data pg_divider_top: product.compute_board.analog.ElectricalComponentInstance = product.compute_board.analog.ResistorInstance {
+  identity: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "pg_top"),
   part: "power-good divider, upper leg",
-  positive_terminal: "1" as TerminalIdentity,
-  negative_terminal: "2" as TerminalIdentity,
-  resistance: Measure { count: 30 },
+  positive_terminal: "1" as product.electrical.connectivity.TerminalIdentity,
+  negative_terminal: "2" as product.electrical.connectivity.TerminalIdentity,
+  resistance: std.measure.Measure { count: 30 },
 }
 
-data pg_divider_bottom: ElectricalComponentInstance = ResistorInstance {
-  identity: component_instance_identity(design: board_power_interlock_design, local_identity: "pg_bot"),
+data pg_divider_bottom: product.compute_board.analog.ElectricalComponentInstance = product.compute_board.analog.ResistorInstance {
+  identity: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "pg_bot"),
   part: "power-good divider, lower leg",
-  positive_terminal: "1" as TerminalIdentity,
-  negative_terminal: "2" as TerminalIdentity,
-  resistance: Measure { count: 10 },
+  positive_terminal: "1" as product.electrical.connectivity.TerminalIdentity,
+  negative_terminal: "2" as product.electrical.connectivity.TerminalIdentity,
+  resistance: std.measure.Measure { count: 10 },
 }
 
-data pg_conditioning_capacitor: ElectricalComponentInstance = CapacitorInstance {
-  identity: component_instance_identity(design: board_power_interlock_design, local_identity: "pg_filt"),
+data pg_conditioning_capacitor: product.compute_board.analog.ElectricalComponentInstance = product.compute_board.analog.CapacitorInstance {
+  identity: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "pg_filt"),
   part: "power-good conditioning capacitor",
-  positive_terminal: "1" as TerminalIdentity,
-  negative_terminal: "2" as TerminalIdentity,
-  capacitance: Measure { count: 100 },
+  positive_terminal: "1" as product.electrical.connectivity.TerminalIdentity,
+  negative_terminal: "2" as product.electrical.connectivity.TerminalIdentity,
+  capacitance: std.measure.Measure { count: 100 },
 }
 
-data logic_supply_source: ElectricalComponentInstance = IndependentVoltageSourceInstance {
-  identity: component_instance_identity(design: board_power_interlock_design, local_identity: "logic_in"),
+data logic_supply_source: product.compute_board.analog.ElectricalComponentInstance = product.compute_board.analog.IndependentVoltageSourceInstance {
+  identity: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "logic_in"),
   part: "logic supply input",
-  positive_terminal: "1" as TerminalIdentity,
-  negative_terminal: "2" as TerminalIdentity,
-  potential_difference: Measure { count: 12 },
+  positive_terminal: "1" as product.electrical.connectivity.TerminalIdentity,
+  negative_terminal: "2" as product.electrical.connectivity.TerminalIdentity,
+  potential_difference: std.measure.Measure { count: 12 },
 }
 
-data pg_raw_net: NetIdentity = net_identity(design: board_power_interlock_design, local_identity: "pg_raw")
+data pg_raw_net: product.electrical.connectivity.NetIdentity = product.electrical.connectivity.net_identity(design: board_power_interlock_design, local_identity: "pg_raw")
 
-data pg_conditioned_net: NetIdentity = net_identity(design: board_power_interlock_design, local_identity: "pg_cond")
+data pg_conditioned_net: product.electrical.connectivity.NetIdentity = product.electrical.connectivity.net_identity(design: board_power_interlock_design, local_identity: "pg_cond")
 
-data power_return_net: NetIdentity = net_identity(design: board_power_interlock_design, local_identity: "power_return")
+data power_return_net: product.electrical.connectivity.NetIdentity = product.electrical.connectivity.net_identity(design: board_power_interlock_design, local_identity: "power_return")
 
-data power_good_conditioning_intent: AnalogCircuitIntent = AnalogCircuitIntent {
+data power_good_conditioning_intent: product.compute_board.analog.AnalogCircuitIntent = product.compute_board.analog.AnalogCircuitIntent {
   title: "power-good conditioning network",
   components: [logic_supply_source, pg_divider_top, pg_divider_bottom, pg_conditioning_capacitor],
   nets: [
-    ElectricalNet {
+    product.electrical.connectivity.ElectricalNet {
       identity: pg_raw_net,
       members: [
-        terminal_ref(component: component_instance_identity(design: board_power_interlock_design, local_identity: "logic_in"), terminal: "1" as TerminalIdentity),
-        terminal_ref(component: component_instance_identity(design: board_power_interlock_design, local_identity: "pg_top"), terminal: "1" as TerminalIdentity),
+        product.electrical.connectivity.terminal_ref(component: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "logic_in"), terminal: "1" as product.electrical.connectivity.TerminalIdentity),
+        product.electrical.connectivity.terminal_ref(component: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "pg_top"), terminal: "1" as product.electrical.connectivity.TerminalIdentity),
       ],
     },
-    ElectricalNet {
+    product.electrical.connectivity.ElectricalNet {
       identity: pg_conditioned_net,
       members: [
-        terminal_ref(component: component_instance_identity(design: board_power_interlock_design, local_identity: "pg_top"), terminal: "2" as TerminalIdentity),
-        terminal_ref(component: component_instance_identity(design: board_power_interlock_design, local_identity: "pg_bot"), terminal: "1" as TerminalIdentity),
-        terminal_ref(component: component_instance_identity(design: board_power_interlock_design, local_identity: "pg_filt"), terminal: "1" as TerminalIdentity),
+        product.electrical.connectivity.terminal_ref(component: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "pg_top"), terminal: "2" as product.electrical.connectivity.TerminalIdentity),
+        product.electrical.connectivity.terminal_ref(component: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "pg_bot"), terminal: "1" as product.electrical.connectivity.TerminalIdentity),
+        product.electrical.connectivity.terminal_ref(component: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "pg_filt"), terminal: "1" as product.electrical.connectivity.TerminalIdentity),
       ],
     },
-    ElectricalNet {
+    product.electrical.connectivity.ElectricalNet {
       identity: power_return_net,
       members: [
-        terminal_ref(component: component_instance_identity(design: board_power_interlock_design, local_identity: "logic_in"), terminal: "2" as TerminalIdentity),
-        terminal_ref(component: component_instance_identity(design: board_power_interlock_design, local_identity: "pg_bot"), terminal: "2" as TerminalIdentity),
-        terminal_ref(component: component_instance_identity(design: board_power_interlock_design, local_identity: "pg_filt"), terminal: "2" as TerminalIdentity),
+        product.electrical.connectivity.terminal_ref(component: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "logic_in"), terminal: "2" as product.electrical.connectivity.TerminalIdentity),
+        product.electrical.connectivity.terminal_ref(component: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "pg_bot"), terminal: "2" as product.electrical.connectivity.TerminalIdentity),
+        product.electrical.connectivity.terminal_ref(component: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "pg_filt"), terminal: "2" as product.electrical.connectivity.TerminalIdentity),
       ],
     },
   ],
 }
 
-data power_good_model_bindings: List<ComponentModelBinding> = [
-  ComponentModelBinding {
-    component: component_instance_identity(design: board_power_interlock_design, local_identity: "logic_in"),
-    standing: ElectricalModelCited { model_card: "ideal independent source at declared fidelity", fidelity: IdealLumped },
+data power_good_model_bindings: std.types.List<product.compute_board.analog.ComponentModelBinding> = [
+  product.compute_board.analog.ComponentModelBinding {
+    component: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "logic_in"),
+    standing: product.compute_board.analog.ElectricalModelCited { model_card: "ideal independent source at declared fidelity", fidelity: product.compute_board.analog.IdealLumped },
   },
-  ComponentModelBinding {
-    component: component_instance_identity(design: board_power_interlock_design, local_identity: "pg_top"),
-    standing: ElectricalModelCited { model_card: "ideal lumped passive at declared fidelity", fidelity: IdealLumped },
+  product.compute_board.analog.ComponentModelBinding {
+    component: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "pg_top"),
+    standing: product.compute_board.analog.ElectricalModelCited { model_card: "ideal lumped passive at declared fidelity", fidelity: product.compute_board.analog.IdealLumped },
   },
-  ComponentModelBinding {
-    component: component_instance_identity(design: board_power_interlock_design, local_identity: "pg_bot"),
-    standing: ElectricalModelCited { model_card: "ideal lumped passive at declared fidelity", fidelity: IdealLumped },
+  product.compute_board.analog.ComponentModelBinding {
+    component: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "pg_bot"),
+    standing: product.compute_board.analog.ElectricalModelCited { model_card: "ideal lumped passive at declared fidelity", fidelity: product.compute_board.analog.IdealLumped },
   },
-  ComponentModelBinding {
-    component: component_instance_identity(design: board_power_interlock_design, local_identity: "pg_filt"),
-    standing: ElectricalModelCited { model_card: "ideal lumped passive at declared fidelity", fidelity: IdealLumped },
+  product.compute_board.analog.ComponentModelBinding {
+    component: product.electrical.connectivity.component_instance_identity(design: board_power_interlock_design, local_identity: "pg_filt"),
+    standing: product.compute_board.analog.ElectricalModelCited { model_card: "ideal lumped passive at declared fidelity", fidelity: product.compute_board.analog.IdealLumped },
   },
 ]
 
@@ -343,7 +304,7 @@ data power_interlock_article: BoardPowerInterfaceArticle = BoardPowerInterfaceAr
   analog: power_good_conditioning_intent,
   model_bindings: power_good_model_bindings,
   reference_net: power_return_net,
-  digital_control: board_power_interlock_intent,
+  digital_control: product.compute_board.digital_control.board_power_interlock_intent,
   bonds: board_power_interlock_bonds,
   platform_firmware: board_power_interlock_firmware_contract,
   physical: board_power_interlock_physical,

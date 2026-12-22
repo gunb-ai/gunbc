@@ -1,33 +1,30 @@
 module test.claim.host_text_concat_separated_interpreted_control
 
-import std.host_text { concat_separated }
-import std.types { Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn no_fields_give_the_empty_text_holds() -> Bool {
-  concat_separated(fields: [], separator: ",") == ""
+  std.host_text.concat_separated(fields: [], separator: ",") == ""
 }
 
 test fn one_field_carries_no_separator_holds() -> Bool {
-  concat_separated(fields: ["only"], separator: ", ") == "only"
+  std.host_text.concat_separated(fields: ["only"], separator: ", ") == "only"
 }
 
 test fn order_is_kept_holds() -> Bool {
-  concat_separated(fields: ["one", "two", "three"], separator: "-") == "one-two-three"
+  std.host_text.concat_separated(fields: ["one", "two", "three"], separator: "-") == "one-two-three"
 }
 
 test fn an_empty_separator_concatenates_holds() -> Bool {
-  concat_separated(fields: ["ab", "\u{00E9}", "c"], separator: "") == "ab\u{00E9}c"
+  std.host_text.concat_separated(fields: ["ab", "\u{00E9}", "c"], separator: "") == "ab\u{00E9}c"
 }
 
 test fn empty_fields_join_too_holds() -> Bool {
-  concat_separated(fields: ["", "", "x"], separator: "|") == "||x"
+  std.host_text.concat_separated(fields: ["", "", "x"], separator: "|") == "||x"
 }
 
 test fn a_multi_octet_separator_joins_holds() -> Bool {
-  concat_separated(fields: ["a", "b", "c"], separator: "\u{2192}") == "a\u{2192}b\u{2192}c"
+  std.host_text.concat_separated(fields: ["a", "b", "c"], separator: "\u{2192}") == "a\u{2192}b\u{2192}c"
 }
 
 test fn concat_separated_labels_reversed_answer_the_declared_join() -> Bool {

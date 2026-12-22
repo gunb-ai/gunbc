@@ -1,16 +1,9 @@
 module test.claim.emitter_optional_present_branded_scalar_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
+
+fn w_present_branded_scalar_cast_emits_some() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module emitopt_present_branded\n\nimport std.types { NonEmptyStr, String }\n\nfn maybe_nonempty(text: String) -> NonEmptyStr? {\n  Present { value: text as NonEmptyStr }\n}\n"))
 }
 
-fn w_present_branded_scalar_cast_emits_some() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module emitopt_present_branded\n\nimport std.types { NonEmptyStr, String }\n\nfn maybe_nonempty(text: String) -> NonEmptyStr? {\n  Present { value: text as NonEmptyStr }\n}\n"))
-}
-
-test data present_branded_scalar_cast_emits_some_not_optional_string: CompileFixtureRow =
-  row_with_emitted_text(w_present_branded_scalar_cast_emits_some(), "src/emitopt_present_branded.rs", [".clone()"], ["String { value: text"])
+test data present_branded_scalar_cast_emits_some_not_optional_string: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_present_branded_scalar_cast_emits_some(), "src/emitopt_present_branded.rs", [".clone()"], ["String { value: text"])

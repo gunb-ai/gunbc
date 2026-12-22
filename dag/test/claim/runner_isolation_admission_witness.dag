@@ -1,126 +1,97 @@
 module test.claim.runner_isolation_admission_witness
 
-import std.types { NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.fabric.isolation {
-  DedicatedKernel,
-  DefaultDenyEgress,
-  FreshWritableRoot,
-  IsolationProfile,
-  isolation_profile_contains,
-  tenant_workload_isolation_requirement,
-}
-import gunbc.runner.runner_isolation_admission {
-  ArbitraryShellStep,
-  DedicatedKernelSandboxProvider,
-  ForkPullRequest,
-  GeneralCiWorkload,
-  HostControlAgent,
-  NoProviderSatisfies,
-  ProviderSelected,
-  PullRequestControlledWorkflow,
-  QualifiedFixedOperation,
-  SharedKernelSandboxProvider,
-  ThirdPartyAction,
-  UnreviewedBranch,
-  is_schedulable_work,
-  mtcollins_dedicated_kernel_offer,
-  offer_admits,
-  provider_for_work,
-  runner_work_isolation_requirement,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn a_general_ci_workload_requires_a_dedicated_kernel() -> Bool {
-  isolation_profile_contains(
-    profile: runner_work_isolation_requirement(p: GeneralCiWorkload),
-    wanted: DedicatedKernel,
+  product.fabric.isolation.isolation_profile_contains(
+    profile: gunbc.runner.runner_isolation_admission.runner_work_isolation_requirement(p: gunbc.runner.runner_isolation_admission.GeneralCiWorkload),
+    wanted: product.fabric.isolation.DedicatedKernel,
   )
 }
 
 test fn a_fork_pull_request_requires_a_dedicated_kernel() -> Bool {
-  isolation_profile_contains(
-    profile: runner_work_isolation_requirement(p: ForkPullRequest),
-    wanted: DedicatedKernel,
+  product.fabric.isolation.isolation_profile_contains(
+    profile: gunbc.runner.runner_isolation_admission.runner_work_isolation_requirement(p: gunbc.runner.runner_isolation_admission.ForkPullRequest),
+    wanted: product.fabric.isolation.DedicatedKernel,
   )
 }
 
 test fn an_unreviewed_branch_requires_a_dedicated_kernel() -> Bool {
-  isolation_profile_contains(
-    profile: runner_work_isolation_requirement(p: UnreviewedBranch),
-    wanted: DedicatedKernel,
+  product.fabric.isolation.isolation_profile_contains(
+    profile: gunbc.runner.runner_isolation_admission.runner_work_isolation_requirement(p: gunbc.runner.runner_isolation_admission.UnreviewedBranch),
+    wanted: product.fabric.isolation.DedicatedKernel,
   )
 }
 
 test fn a_pr_controlled_workflow_requires_a_dedicated_kernel() -> Bool {
-  isolation_profile_contains(
-    profile: runner_work_isolation_requirement(p: PullRequestControlledWorkflow),
-    wanted: DedicatedKernel,
+  product.fabric.isolation.isolation_profile_contains(
+    profile: gunbc.runner.runner_isolation_admission.runner_work_isolation_requirement(p: gunbc.runner.runner_isolation_admission.PullRequestControlledWorkflow),
+    wanted: product.fabric.isolation.DedicatedKernel,
   )
 }
 
 test fn a_third_party_action_requires_a_dedicated_kernel() -> Bool {
-  isolation_profile_contains(
-    profile: runner_work_isolation_requirement(p: ThirdPartyAction),
-    wanted: DedicatedKernel,
+  product.fabric.isolation.isolation_profile_contains(
+    profile: gunbc.runner.runner_isolation_admission.runner_work_isolation_requirement(p: gunbc.runner.runner_isolation_admission.ThirdPartyAction),
+    wanted: product.fabric.isolation.DedicatedKernel,
   )
 }
 
 test fn an_arbitrary_shell_step_requires_a_dedicated_kernel() -> Bool {
-  isolation_profile_contains(
-    profile: runner_work_isolation_requirement(p: ArbitraryShellStep),
-    wanted: DedicatedKernel,
+  product.fabric.isolation.isolation_profile_contains(
+    profile: gunbc.runner.runner_isolation_admission.runner_work_isolation_requirement(p: gunbc.runner.runner_isolation_admission.ArbitraryShellStep),
+    wanted: product.fabric.isolation.DedicatedKernel,
   )
 }
 
 test fn a_qualified_fixed_operation_may_omit_the_dedicated_kernel() -> Bool {
-  isolation_profile_contains(
-    profile: runner_work_isolation_requirement(p: QualifiedFixedOperation { qualification: "a pinned, reviewed operation with a bounded executable and syscall closure" }),
-    wanted: DedicatedKernel,
+  product.fabric.isolation.isolation_profile_contains(
+    profile: gunbc.runner.runner_isolation_admission.runner_work_isolation_requirement(p: gunbc.runner.runner_isolation_admission.QualifiedFixedOperation { qualification: "a pinned, reviewed operation with a bounded executable and syscall closure" }),
+    wanted: product.fabric.isolation.DedicatedKernel,
   ) == false
 }
 
 test fn untrusted_work_is_refused_while_a_required_guarantee_is_unevidenced() -> Bool {
-  match provider_for_work(p: ForkPullRequest) {
-    NoProviderSatisfies { missing: m } => (m |> count) > 0
+  match gunbc.runner.runner_isolation_admission.provider_for_work(p: gunbc.runner.runner_isolation_admission.ForkPullRequest) {
+    gunbc.runner.runner_isolation_admission.NoProviderSatisfies { missing: m } => (m |> count) > 0
     _ => false
   }
 }
 
 test fn the_offer_admits_a_requirement_it_has_evidenced() -> Bool {
-  offer_admits(
-    offer: mtcollins_dedicated_kernel_offer,
-    required: IsolationProfile { guarantees: [DedicatedKernel, DefaultDenyEgress] },
+  gunbc.runner.runner_isolation_admission.offer_admits(
+    offer: gunbc.runner.runner_isolation_admission.mtcollins_dedicated_kernel_offer,
+    required: product.fabric.isolation.IsolationProfile { guarantees: [product.fabric.isolation.DedicatedKernel, product.fabric.isolation.DefaultDenyEgress] },
   )
 }
 
 test fn the_offer_refuses_work_requiring_a_writable_root() -> Bool {
-  offer_admits(
-    offer: mtcollins_dedicated_kernel_offer,
-    required: IsolationProfile { guarantees: [FreshWritableRoot] },
+  gunbc.runner.runner_isolation_admission.offer_admits(
+    offer: gunbc.runner.runner_isolation_admission.mtcollins_dedicated_kernel_offer,
+    required: product.fabric.isolation.IsolationProfile { guarantees: [product.fabric.isolation.FreshWritableRoot] },
   ) == false
 }
 
 test fn the_offer_does_not_admit_untrusted_work() -> Bool {
-  offer_admits(
-    offer: mtcollins_dedicated_kernel_offer,
-    required: runner_work_isolation_requirement(p: GeneralCiWorkload),
+  gunbc.runner.runner_isolation_admission.offer_admits(
+    offer: gunbc.runner.runner_isolation_admission.mtcollins_dedicated_kernel_offer,
+    required: gunbc.runner.runner_isolation_admission.runner_work_isolation_requirement(p: gunbc.runner.runner_isolation_admission.GeneralCiWorkload),
   ) == false
 }
 
 
 test fn the_generic_tenant_requirement_would_not_have_been_enough() -> Bool {
-  isolation_profile_contains(
-    profile: tenant_workload_isolation_requirement(),
-    wanted: DedicatedKernel,
+  product.fabric.isolation.isolation_profile_contains(
+    profile: product.fabric.isolation.tenant_workload_isolation_requirement(),
+    wanted: product.fabric.isolation.DedicatedKernel,
   ) == false
 }
 
 test fn the_host_control_agent_is_not_schedulable_work() -> Bool {
-  is_schedulable_work(p: HostControlAgent) == false
+  gunbc.runner.runner_isolation_admission.is_schedulable_work(p: gunbc.runner.runner_isolation_admission.HostControlAgent) == false
 }
 
 test fn ordinary_ci_work_is_schedulable() -> Bool {
-  is_schedulable_work(p: GeneralCiWorkload)
+  gunbc.runner.runner_isolation_admission.is_schedulable_work(p: gunbc.runner.runner_isolation_admission.GeneralCiWorkload)
 }

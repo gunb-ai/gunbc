@@ -1,31 +1,5 @@
 module gunbc.target_invocation
 
-import extdeps.bazel.label {
-  Label, PackagePath,
-  LabelParse, LabelParsed, LabelRefused, LabelRefusal,
-  LabelCanonicalityCause, RenderedLabelRefused, RenderedLabelStructureMismatch,
-  parse_label, render_label,
-}
-import gunbc.target_binding {
-  TargetBinding,
-  TargetBindingIndex,
-  TargetBindingIndexBuild, TargetBindingIndexReady, TargetBindingIndexRefused,
-  TargetBindingIndexRefusal,
-  TargetBindingLookup,
-  TargetProducerBound, KnownTargetBindingMissing, TargetUnknown, TargetLookupLabelNotCanonical,
-  build_target_binding_index, target_binding_lookup,
-}
-import std.types { String, Bool, List, NonEmptyStr }
-import std.integer { Int }
-import std.optional { Present, Absent }
-import std.algebra { skip }
-import gunbc.invocation_termination {
-  InvocationTermination,
-  InvocationObservationHeld, InvocationObservationDidNotHold,
-  InvocationSubjectUnreached, InvocationRefused,
-  invocation_exit_status,
-}
-import extdeps.bazel.target_pattern { TargetPattern, SingleTarget, target_pattern_within }
 
 type ClaimSourceRefusalCause
   = ClaimSourceUnparseable { diagnostic: String }
@@ -54,8 +28,8 @@ type ClaimRouteVerdict
   | ClaimDidNotHold
   | ClaimUnobserved
 
-fn claim_route_universe() -> TargetPattern {
-  SubtreeTargets { package: PackagePath { segments: ["test" as NonEmptyStr, "claim" as NonEmptyStr] } }
+fn claim_route_universe() -> extdeps.bazel.target_pattern.TargetPattern {
+  SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["test" as std.types.NonEmptyStr, "claim" as std.types.NonEmptyStr] } }
 }
 
 data claim_route_verdict_word_held: String = "HELD"
@@ -78,7 +52,7 @@ data claim_route_outcome_kind_closure_diagnostics: String = "ClosureDiagnostics"
 data claim_route_outcome_kind_resolve_infrastructure: String = "ResolveInfrastructure"
 data claim_route_outcome_kind_operand_selected_nothing: String = "OperandSelectedNothing"
 
-data claim_route_outcome_kinds: List<String> = [
+data claim_route_outcome_kinds: std.types.List<String> = [
   claim_route_outcome_kind_pass, claim_route_outcome_kind_fail, claim_route_outcome_kind_not_bool,
   claim_route_outcome_kind_runtime_error, claim_route_outcome_kind_budget_interrupted,
   claim_route_outcome_kind_completed_over_budget, claim_route_outcome_kind_host_tool_unresolved,
@@ -97,9 +71,9 @@ fn claim_route_verdict_word(verdict: ClaimRouteVerdict) -> String {
 }
 
 fn claim_route_verdict_of_word(word: String) -> ClaimRouteVerdict? {
-  if word == claim_route_verdict_word_held { Present { value: ClaimHeld } }
-  else if word == claim_route_verdict_word_did_not_hold { Present { value: ClaimDidNotHold } }
-  else if word == claim_route_verdict_word_unobserved { Present { value: ClaimUnobserved } }
+  if word == claim_route_verdict_word_held { std.optional.Present { value: ClaimHeld } }
+  else if word == claim_route_verdict_word_did_not_hold { std.optional.Present { value: ClaimDidNotHold } }
+  else if word == claim_route_verdict_word_unobserved { std.optional.Present { value: ClaimUnobserved } }
   else { none }
 }
 
@@ -111,19 +85,19 @@ type ClaimRouteLocatedLine {
 
 fn claim_route_located_line(line: String) -> ClaimRouteLocatedLine? {
   let tokens = split(s: line, delimiter: " ")
-  let label = match tokens |> first { Present { value: t } => t  Absent => "" }
-  let verdict_word = match tokens |> skip(n: 1) |> first { Present { value: t } => t  Absent => "" }
-  let outcome_word = match tokens |> skip(n: 2) |> first { Present { value: t } => t  Absent => "" }
+  let label = match tokens |> first { std.optional.Present { value: t } => t  std.optional.Absent => "" }
+  let verdict_word = match tokens |> skip(n: 1) |> first { std.optional.Present { value: t } => t  std.optional.Absent => "" }
+  let outcome_word = match tokens |> skip(n: 2) |> first { std.optional.Present { value: t } => t  std.optional.Absent => "" }
   let outcome_parts = split(s: outcome_word, delimiter: "=")
-  let outcome = match outcome_parts |> skip(n: 1) |> first { Present { value: k } => k  Absent => "" }
-  if label == "" || count(outcome_parts) != 2 || (match outcome_parts |> first { Present { value: key } => key != "outcome"  Absent => true }) {
+  let outcome = match outcome_parts |> skip(n: 1) |> first { std.optional.Present { value: k } => k  std.optional.Absent => "" }
+  if label == "" || count(outcome_parts) != 2 || (match outcome_parts |> first { std.optional.Present { value: key } => key != "outcome"  std.optional.Absent => true }) {
     none
   } else if !any(claim_route_outcome_kinds, k => k == outcome) {
     none
   } else {
     match claim_route_verdict_of_word(word: verdict_word) {
-      Absent => none
-      Present { value: verdict } => Present { value: ClaimRouteLocatedLine { label: label, verdict: verdict, outcome: outcome } }
+      std.optional.Absent => none
+      std.optional.Present { value: verdict } => std.optional.Present { value: ClaimRouteLocatedLine { label: label, verdict: verdict, outcome: outcome } }
     }
   }
 }
@@ -149,12 +123,12 @@ fn claim_route_eval_step_standing_word(s: ClaimRouteEvalStepStanding) -> String 
 
 fn claim_route_line_field(token: String?, key: String) -> String? {
   match token {
-    Absent => none
-    Present { value: t } => {
+    std.optional.Absent => none
+    std.optional.Present { value: t } => {
       let parts = split(s: t, delimiter: "=")
       match parts |> first {
-        Present { value: k } => if k == key && count(parts) == 2 { parts |> skip(n: 1) |> first } else { none }
-        Absent => none
+        std.optional.Present { value: k } => if k == key && count(parts) == 2 { parts |> skip(n: 1) |> first } else { none }
+        std.optional.Absent => none
       }
     }
   }
@@ -162,30 +136,30 @@ fn claim_route_line_field(token: String?, key: String) -> String? {
 
 fn claim_route_line_int_field(token: String?, key: String) -> Int? {
   match claim_route_line_field(token: token, key: key) {
-    Present { value: v } => parse_int(s: v)
-    Absent => none
+    std.optional.Present { value: v } => parse_int(s: v)
+    std.optional.Absent => none
   }
 }
 
 fn claim_route_eval_step_standing_of_line(line: String) -> ClaimRouteEvalStepStanding? {
   let back = reverse(split(s: line, delimiter: " "))
   match claim_route_line_field(token: back |> skip(n: 0) |> first, key: claim_route_eval_step_standing_key) {
-    Absent => none
-    Present { value: word } =>
+    std.optional.Absent => none
+    std.optional.Present { value: word } =>
       if word == claim_route_eval_step_standing_word_unjudged {
-        match claim_route_line_int_field(token: back |> skip(n: 1) |> first, key: "cpu_ms") { Present { value: _ } => Present { value: ClaimEvalStepsUnjudged }  Absent => none }
+        match claim_route_line_int_field(token: back |> skip(n: 1) |> first, key: "cpu_ms") { std.optional.Present { value: _ } => std.optional.Present { value: ClaimEvalStepsUnjudged }  std.optional.Absent => none }
       } else if word == claim_route_eval_step_standing_word_admits || word == claim_route_eval_step_standing_word_blocks {
         match claim_route_line_int_field(token: back |> skip(n: 1) |> first, key: claim_route_eval_step_budget_key) {
-          Absent => none
-          Present { value: budget } => match claim_route_line_int_field(token: back |> skip(n: 2) |> first, key: "cpu_ms") {
-            Absent => none
-            Present { value: _ } => match claim_route_line_int_field(token: back |> skip(n: 3) |> first, key: "eval_steps") {
-              Absent => none
-              Present { value: steps } =>
+          std.optional.Absent => none
+          std.optional.Present { value: budget } => match claim_route_line_int_field(token: back |> skip(n: 2) |> first, key: "cpu_ms") {
+            std.optional.Absent => none
+            std.optional.Present { value: _ } => match claim_route_line_int_field(token: back |> skip(n: 3) |> first, key: "eval_steps") {
+              std.optional.Absent => none
+              std.optional.Present { value: steps } =>
                 if word == claim_route_eval_step_standing_word_admits {
-                  Present { value: ClaimEvalStepsAdmitted { eval_steps: steps, budget_steps: budget } }
+                  std.optional.Present { value: ClaimEvalStepsAdmitted { eval_steps: steps, budget_steps: budget } }
                 } else {
-                  Present { value: ClaimEvalStepsBlocked { eval_steps: steps, budget_steps: budget } }
+                  std.optional.Present { value: ClaimEvalStepsBlocked { eval_steps: steps, budget_steps: budget } }
                 }
             }
           }
@@ -206,8 +180,8 @@ type ClaimRouteJudgement
 fn claim_route_judgement(verdict: ClaimRouteVerdict, standing: ClaimRouteEvalStepStanding?) -> ClaimRouteJudgement {
   match verdict {
     ClaimHeld => match standing {
-      Absent => ClaimJudgedHeld
-      Present { value: s } => match s {
+      std.optional.Absent => ClaimJudgedHeld
+      std.optional.Present { value: s } => match s {
         ClaimEvalStepsAdmitted { eval_steps: _, budget_steps: _ } => ClaimJudgedHeld
         ClaimEvalStepsBlocked { eval_steps, budget_steps } => ClaimJudgedHeldOverEvalStepBudget { eval_steps: eval_steps, budget_steps: budget_steps }
         ClaimEvalStepsUnjudged => ClaimJudgedHeldEvalStepsUnjudged
@@ -261,7 +235,7 @@ fn claim_route_counts_step(acc: ClaimRouteCounts, j: ClaimRouteJudgement) -> Cla
   }
 }
 
-fn claim_route_counts(judgements: List<ClaimRouteJudgement>) -> ClaimRouteCounts {
+fn claim_route_counts(judgements: std.types.List<ClaimRouteJudgement>) -> ClaimRouteCounts {
   fold(
     judgements,
     init: ClaimRouteCounts { held: 0, did_not_hold: 0, unobserved: 0, over_eval_step_budget: 0, eval_steps_unjudged: 0 },
@@ -289,16 +263,16 @@ fn claim_route_finding_of_counts(counts: ClaimRouteCounts) -> ClaimRouteFinding 
   }
 }
 
-fn claim_route_finding(judgements: List<ClaimRouteJudgement>) -> ClaimRouteFinding {
+fn claim_route_finding(judgements: std.types.List<ClaimRouteJudgement>) -> ClaimRouteFinding {
   claim_route_finding_of_counts(counts: claim_route_counts(judgements: judgements))
 }
 
-fn claim_route_finding_termination(finding: ClaimRouteFinding) -> InvocationTermination {
+fn claim_route_finding_termination(finding: ClaimRouteFinding) -> gunbc.invocation_termination.InvocationTermination {
   match finding {
-    ClaimRouteEveryClaimHeld => InvocationObservationHeld {}
-    ClaimRouteOverEvalStepBudget => InvocationObservationDidNotHold {}
-    ClaimRouteDidNotHold => InvocationObservationDidNotHold {}
-    ClaimRouteUnobserved => InvocationSubjectUnreached {}
+    ClaimRouteEveryClaimHeld => gunbc.invocation_termination.InvocationObservationHeld {}
+    ClaimRouteOverEvalStepBudget => gunbc.invocation_termination.InvocationObservationDidNotHold {}
+    ClaimRouteDidNotHold => gunbc.invocation_termination.InvocationObservationDidNotHold {}
+    ClaimRouteUnobserved => gunbc.invocation_termination.InvocationSubjectUnreached {}
   }
 }
 
@@ -311,78 +285,78 @@ fn claim_route_finding_word(finding: ClaimRouteFinding) -> String {
   }
 }
 
-fn claim_route_termination(verdicts: List<ClaimRouteVerdict>) -> InvocationTermination {
+fn claim_route_termination(verdicts: std.types.List<ClaimRouteVerdict>) -> gunbc.invocation_termination.InvocationTermination {
   claim_route_finding_termination(finding: claim_route_finding(judgements: map(verdicts, v => claim_route_judgement(verdict: v, standing: none))))
 }
 
-fn claim_route_unmatched_operands(operands: List<TargetPattern>, members: List<Label>) -> List<TargetPattern> {
-  filter(operands, p => !any(members, l => target_pattern_within(inner: SingleTarget { label: l }, outer: p)))
+fn claim_route_unmatched_operands(operands: std.types.List<extdeps.bazel.target_pattern.TargetPattern>, members: std.types.List<extdeps.bazel.label.Label>) -> std.types.List<extdeps.bazel.target_pattern.TargetPattern> {
+  filter(operands, p => !any(members, l => extdeps.bazel.target_pattern.target_pattern_within(inner: extdeps.bazel.target_pattern.SingleTarget { label: l }, outer: p)))
 }
 
 fn claim_route_batch_termination(
-  members: List<ClaimRouteVerdict>,
-  unmatched_operands: List<TargetPattern>
-) -> InvocationTermination {
+  members: std.types.List<ClaimRouteVerdict>,
+  unmatched_operands: std.types.List<extdeps.bazel.target_pattern.TargetPattern>
+) -> gunbc.invocation_termination.InvocationTermination {
   claim_route_termination(verdicts: fold(unmatched_operands, init: members, f: (acc, p) => append(acc, ClaimUnobserved)))
 }
 
 type TargetInvocationRefusal
-  = OperandNotALabel { operand: String, cause: LabelRefusal }
-  | InvocationRegistryRefused { cause: TargetBindingIndexRefusal }
-  | InvocationLabelNotCanonical { target: Label, cause: LabelCanonicalityCause }
-  | TargetIsUnknown { target: Label }
-  | TargetHasNoProducer { target: Label }
+  = OperandNotALabel { operand: String, cause: extdeps.bazel.label.LabelRefusal }
+  | InvocationRegistryRefused { cause: gunbc.target_binding.TargetBindingIndexRefusal }
+  | InvocationLabelNotCanonical { target: extdeps.bazel.label.Label, cause: extdeps.bazel.label.LabelCanonicalityCause }
+  | TargetIsUnknown { target: extdeps.bazel.label.Label }
+  | TargetHasNoProducer { target: extdeps.bazel.label.Label }
 
 type TargetInvocationRoute
-  = TargetInvocationRouted { binding: TargetBinding }
+  = TargetInvocationRouted { binding: gunbc.target_binding.TargetBinding }
   | TargetInvocationRouteRefused { cause: TargetInvocationRefusal }
 
-fn route_target_invocation_in(index: TargetBindingIndex, target: Label) -> TargetInvocationRoute {
-  match target_binding_lookup(index: index, target: target) {
-    TargetProducerBound { binding: b } => TargetInvocationRouted { binding: b }
-    TargetUnknown { target: t } =>
+fn route_target_invocation_in(index: gunbc.target_binding.TargetBindingIndex, target: extdeps.bazel.label.Label) -> TargetInvocationRoute {
+  match gunbc.target_binding.target_binding_lookup(index: index, target: target) {
+    gunbc.target_binding.TargetProducerBound { binding: b } => TargetInvocationRouted { binding: b }
+    gunbc.target_binding.TargetUnknown { target: t } =>
       TargetInvocationRouteRefused { cause: TargetIsUnknown { target: t } }
-    KnownTargetBindingMissing { target: t } =>
+    gunbc.target_binding.KnownTargetBindingMissing { target: t } =>
       TargetInvocationRouteRefused { cause: TargetHasNoProducer { target: t } }
-    TargetLookupLabelNotCanonical { target: t, cause: c } =>
+    gunbc.target_binding.TargetLookupLabelNotCanonical { target: t, cause: c } =>
       TargetInvocationRouteRefused { cause: InvocationLabelNotCanonical { target: t, cause: c } }
   }
 }
 
 fn route_target_invocation(
   operand: String,
-  targets: List<Label>,
-  bindings: List<TargetBinding>
+  targets: std.types.List<extdeps.bazel.label.Label>,
+  bindings: std.types.List<gunbc.target_binding.TargetBinding>
 ) -> TargetInvocationRoute {
-  match parse_label(text: operand) {
-    LabelRefused { cause: c } =>
+  match extdeps.bazel.label.parse_label(text: operand) {
+    extdeps.bazel.label.LabelRefused { cause: c } =>
       TargetInvocationRouteRefused { cause: OperandNotALabel { operand: operand, cause: c } }
-    LabelParsed { label: l } =>
-      match build_target_binding_index(targets: targets, bindings: bindings) {
-        TargetBindingIndexRefused { cause: c } =>
+    extdeps.bazel.label.LabelParsed { label: l } =>
+      match gunbc.target_binding.build_target_binding_index(targets: targets, bindings: bindings) {
+        gunbc.target_binding.TargetBindingIndexRefused { cause: c } =>
           TargetInvocationRouteRefused { cause: InvocationRegistryRefused { cause: c } }
-        TargetBindingIndexReady { index: idx } =>
+        gunbc.target_binding.TargetBindingIndexReady { index: idx } =>
           route_target_invocation_in(index: idx, target: l)
       }
   }
 }
 
 fn claim_route_verdict_exit(v: ClaimRouteVerdict) -> Int {
-  invocation_exit_status(t: claim_route_termination(verdicts: [v]))
+  gunbc.invocation_termination.invocation_exit_status(t: claim_route_termination(verdicts: [v]))
 }
 
 fn claim_route_verdict_of_exit(code: Int) -> ClaimRouteVerdict? {
   filter([ClaimHeld, ClaimDidNotHold, ClaimUnobserved], v => claim_route_verdict_exit(v: v) == code).first()
 }
 
-fn label_canonicality_cause_rendered(c: LabelCanonicalityCause) -> String {
+fn label_canonicality_cause_rendered(c: extdeps.bazel.label.LabelCanonicalityCause) -> String {
   match c {
-    RenderedLabelRefused { cause: _ } =>
+    extdeps.bazel.label.RenderedLabelRefused { cause: _ } =>
       "\n  cause: the label's own rendering does not parse back; fix the label text"
-    RenderedLabelStructureMismatch { reparsed: r } =>
+    extdeps.bazel.label.RenderedLabelStructureMismatch { reparsed: r } =>
       concat(
         "\n  cause: its rendering parses to a different structure: ",
-        concat(render_label(l: r), " -- the package segments were not built by the grammar")
+        concat(extdeps.bazel.label.render_label(l: r), " -- the package segments were not built by the grammar")
       )
   }
 }
@@ -395,12 +369,12 @@ fn invocation_refusal_rendered(cause: TargetInvocationRefusal) -> String {
       "gunbc test: the target registry refused to build"
     InvocationLabelNotCanonical { target: t, cause: c } =>
       concat(
-        concat("gunbc test: label is not canonical: ", render_label(l: t)),
+        concat("gunbc test: label is not canonical: ", extdeps.bazel.label.render_label(l: t)),
         label_canonicality_cause_rendered(c: c)
       )
     TargetIsUnknown { target: t } =>
-      concat("gunbc test: no such target: ", render_label(l: t))
+      concat("gunbc test: no such target: ", extdeps.bazel.label.render_label(l: t))
     TargetHasNoProducer { target: t } =>
-      concat("gunbc test: target has no bound producer: ", render_label(l: t))
+      concat("gunbc test: target has no bound producer: ", extdeps.bazel.label.render_label(l: t))
   }
 }

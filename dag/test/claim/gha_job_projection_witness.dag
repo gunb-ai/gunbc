@@ -1,23 +1,10 @@
 module test.claim.gha_job_projection_witness
 
-import std.types { Bool, Int, String }
-import extdeps.languages.yaml.types { YamlValue, yaml_string, kv }
-import extdeps.languages.yaml.emit { emit_yaml, EmittedYaml, YamlEmitRefused }
-import extdeps.languages.yaml.gha_workflow { job_yaml }
-import extdeps.github.actions {
-  Job, Step, RunStep,
-  RunnerSpec, HostedRunner, UbuntuLatest,
-  WorkflowPermissions, PermRead,
-  ConcurrencySpec, ConcurrencyScalar, ConcurrencyMappingQueueMax, ConcurrencyMappingQueueNotMax,
-  CancelInProgressBool,
-  CancelInProgressWhenQueueMax, QueueMaxCancelInProgressFalse
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn probe_step() -> Step {
-  RunStep {
+fn probe_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
     name: Present { value: "probe" },
     id: none,
     run: "true",
@@ -30,28 +17,28 @@ fn probe_step() -> Step {
   }
 }
 
-fn all_fields_job() -> Job {
-  Job {
+fn all_fields_job() -> extdeps.github.actions.Job {
+  extdeps.github.actions.Job {
     id: "all_fields",
     name: Present { value: "Every Optional Field Populated" },
-    runner: HostedRunner { label: UbuntuLatest },
+    runner: extdeps.github.actions.HostedRunner { label: extdeps.github.actions.UbuntuLatest },
     environment: none,
     steps: [probe_step()],
     needs: ["upstream"],
-    env: Present { value: [kv(key: "PROBE_ENV", value: yaml_string(s: "env-value"))] },
-    outputs: Present { value: [kv(key: "probe_out", value: yaml_string(s: "output-value"))] },
+    env: Present { value: [extdeps.languages.yaml.types.kv(key: "PROBE_ENV", value: extdeps.languages.yaml.types.yaml_string(s: "env-value"))] },
+    outputs: Present { value: [extdeps.languages.yaml.types.kv(key: "probe_out", value: extdeps.languages.yaml.types.yaml_string(s: "output-value"))] },
     if_condition: Present { value: "github.event_name == 'push'" },
     timeout_minutes: Present { value: 7 },
     continue_on_error: Present { value: true },
     concurrency: Present {
-      value: ConcurrencyMappingQueueMax {
+      value: extdeps.github.actions.ConcurrencyMappingQueueMax {
         group: "probe-queue-max-group",
-        cancel_in_progress: Present { value: QueueMaxCancelInProgressFalse }
+        cancel_in_progress: Present { value: extdeps.github.actions.QueueMaxCancelInProgressFalse }
       }
     },
     permissions: Present {
-      value: WorkflowPermissions {
-        contents: Present { value: PermRead },
+      value: extdeps.github.actions.WorkflowPermissions {
+        contents: Present { value: extdeps.github.actions.PermRead },
         pull_requests: none,
         issues: none,
         actions: none,
@@ -62,11 +49,11 @@ fn all_fields_job() -> Job {
   }
 }
 
-fn minimal_job() -> Job {
-  Job {
+fn minimal_job() -> extdeps.github.actions.Job {
+  extdeps.github.actions.Job {
     id: "minimal",
     name: none,
-    runner: HostedRunner { label: UbuntuLatest },
+    runner: extdeps.github.actions.HostedRunner { label: extdeps.github.actions.UbuntuLatest },
     environment: none,
     steps: [probe_step()],
     needs: [],
@@ -81,11 +68,11 @@ fn minimal_job() -> Job {
 }
 
 fn all_fields_yaml() -> String {
-  emitted_yaml_text(v: job_yaml(job: all_fields_job()))
+  emitted_yaml_text(v: extdeps.languages.yaml.gha_workflow.job_yaml(job: all_fields_job()))
 }
 
 fn minimal_yaml() -> String {
-  emitted_yaml_text(v: job_yaml(job: minimal_job()))
+  emitted_yaml_text(v: extdeps.languages.yaml.gha_workflow.job_yaml(job: minimal_job()))
 }
 
 test fn every_populated_job_field_reaches_the_emitted_yaml() -> Bool {
@@ -123,11 +110,11 @@ test fn queue_max_emits_the_queue_key() -> Bool {
     && string_contains(s: y, pattern: "cancel-in-progress: false")
 }
 
-fn queue_not_max_job() -> Job {
-  Job {
+fn queue_not_max_job() -> extdeps.github.actions.Job {
+  extdeps.github.actions.Job {
     id: "queue_not_max",
     name: none,
-    runner: HostedRunner { label: UbuntuLatest },
+    runner: extdeps.github.actions.HostedRunner { label: extdeps.github.actions.UbuntuLatest },
     environment: none,
     steps: [probe_step()],
     needs: [],
@@ -137,9 +124,9 @@ fn queue_not_max_job() -> Job {
     timeout_minutes: none,
     continue_on_error: none,
     concurrency: Present {
-      value: ConcurrencyMappingQueueNotMax {
+      value: extdeps.github.actions.ConcurrencyMappingQueueNotMax {
         group: "probe-queue-max-group",
-        cancel_in_progress: Present { value: CancelInProgressBool { value: false } },
+        cancel_in_progress: Present { value: extdeps.github.actions.CancelInProgressBool { value: false } },
         explicit_single: none
       }
     },
@@ -147,11 +134,11 @@ fn queue_not_max_job() -> Job {
   }
 }
 
-fn queue_max_only_job() -> Job {
-  Job {
+fn queue_max_only_job() -> extdeps.github.actions.Job {
+  extdeps.github.actions.Job {
     id: "queue_max_only",
     name: none,
-    runner: HostedRunner { label: UbuntuLatest },
+    runner: extdeps.github.actions.HostedRunner { label: extdeps.github.actions.UbuntuLatest },
     environment: none,
     steps: [probe_step()],
     needs: [],
@@ -161,9 +148,9 @@ fn queue_max_only_job() -> Job {
     timeout_minutes: none,
     continue_on_error: none,
     concurrency: Present {
-      value: ConcurrencyMappingQueueMax {
+      value: extdeps.github.actions.ConcurrencyMappingQueueMax {
         group: "probe-queue-max-group",
-        cancel_in_progress: Present { value: QueueMaxCancelInProgressFalse }
+        cancel_in_progress: Present { value: extdeps.github.actions.QueueMaxCancelInProgressFalse }
       }
     },
     permissions: none
@@ -171,18 +158,18 @@ fn queue_max_only_job() -> Job {
 }
 
 test fn queue_max_and_queue_not_max_no_longer_serialize_identically() -> Bool {
-  let qmax = emitted_yaml_text(v: job_yaml(job: queue_max_only_job()))
-  let qnot = emitted_yaml_text(v: job_yaml(job: queue_not_max_job()))
+  let qmax = emitted_yaml_text(v: extdeps.languages.yaml.gha_workflow.job_yaml(job: queue_max_only_job()))
+  let qnot = emitted_yaml_text(v: extdeps.languages.yaml.gha_workflow.job_yaml(job: queue_not_max_job()))
   !(qmax == qnot)
     && string_contains(s: qmax, pattern: "queue: max")
     && !string_contains(s: qnot, pattern: "queue: max")
 }
 
 test fn scalar_concurrency_group_still_projects_as_a_bare_string() -> Bool {
-  let j = Job {
+  let j = extdeps.github.actions.Job {
     id: "scalar",
     name: none,
-    runner: HostedRunner { label: UbuntuLatest },
+    runner: extdeps.github.actions.HostedRunner { label: extdeps.github.actions.UbuntuLatest },
     environment: none,
     steps: [probe_step()],
     needs: [],
@@ -191,17 +178,17 @@ test fn scalar_concurrency_group_still_projects_as_a_bare_string() -> Bool {
     if_condition: none,
     timeout_minutes: none,
     continue_on_error: none,
-    concurrency: Present { value: ConcurrencyScalar { group: "scalar-group" } },
+    concurrency: Present { value: extdeps.github.actions.ConcurrencyScalar { group: "scalar-group" } },
     permissions: none
   }
-  let y = emitted_yaml_text(v: job_yaml(job: j))
+  let y = emitted_yaml_text(v: extdeps.languages.yaml.gha_workflow.job_yaml(job: j))
   string_contains(s: y, pattern: "concurrency: scalar-group")
     && !string_contains(s: y, pattern: "queue: max")
 }
 
-fn emitted_yaml_text(v: YamlValue) -> String {
-  match emit_yaml(v: v) {
-    EmittedYaml { text: t } => t
-    YamlEmitRefused { path: _, reason: _ } => ""
+fn emitted_yaml_text(v: extdeps.languages.yaml.types.YamlValue) -> String {
+  match extdeps.languages.yaml.emit.emit_yaml(v: v) {
+    extdeps.languages.yaml.emit.EmittedYaml { text: t } => t
+    extdeps.languages.yaml.emit.YamlEmitRefused { path: _, reason: _ } => ""
   }
 }
