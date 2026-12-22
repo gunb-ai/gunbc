@@ -5766,7 +5766,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
                 message: invocation_refusal_rendered(&refusal),
             }
         }
-        Some((bound, producer)) => run_producer(producer, &bound.target),
+        Some((_, producer)) => run_producer(producer, &key),
     }
 }
 
