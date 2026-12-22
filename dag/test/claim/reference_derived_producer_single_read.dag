@@ -218,44 +218,6 @@ data srd_valid_module: String = "test.fixture.reference_derived_single_read.srd_
 data srd_valid_text: String = "module test.fixture.reference_derived_single_read.srd_valid\n\ndata valid_marker: Bool = true\n"
 data srd_no_header_text: String = "fn orphan() -> Bool {\n  true\n}\n"
 
-fn srd_population_with_second_read() -> List<v2.lens.module_graph.LocatedModuleRoot> {
-  let items = srd_located_roots(paths: [srd_alpha_path, srd_x_path, srd_y_path])
-  match srd_find(xs: items, path: srd_x_path) {
-    Absent => []
-    Present { value: x } => std.algebra.list_snoc_item(xs: items, item: x)
-  }
-}
-
-fn srd_door_refuses_duplicated_read(
-  pop: List<v2.lens.module_graph.LocatedModuleRoot>,
-  importer_path: String
-) -> Bool {
-  match v2.lens.module_graph.reference_derived_edges_for_importer_over_population(
-    population: pop,
-    importer_path: importer_path,
-    pool_roots: srd_pool_roots
-  ) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-    v2.std.diagnostic.Rejected { diagnostics: ds } =>
-      ds.head.reason == ^reference_derived_population_read_duplicated
-  }
-}
-
-test fn the_supplied_fold_refuses_a_restored_second_read() -> Bool {
-  srd_door_refuses_duplicated_read(
-    pop: srd_population_with_second_read(),
-    importer_path: srd_alpha_path
-  )
-}
-
-test fn the_guarded_fold_accepts_one_read_per_module() -> Bool {
-  let targets = srd_targets(
-    pop: srd_located_roots(paths: [srd_alpha_path, srd_x_path, srd_y_path]),
-    importer_path: srd_alpha_path
-  )
-  srd_has(xs: targets, item: srd_x_module)
-}
-
 test fn the_valid_header_with_unparseable_body_is_unresolved_not_unreadable() -> Bool {
   let step = v2.lens.module_graph.closure_step_for_module_text(
     path: srd_broken_path,

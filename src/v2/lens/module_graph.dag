@@ -1153,36 +1153,6 @@ fn reference_derived_importer_not_in_population() -> Outcome<ReferenceDerivedEdg
   )
 }
 
-fn reference_derived_paths_have_duplicate(paths: List<String>) -> Bool {
-  fold_list(
-    xs: paths,
-    empty: false,
-    cons: fn(acc, path) {
-      if acc {
-        true
-      } else {
-        std.algebra.count_equal(xs: paths, item: path, eq: string_eq) > 1
-      }
-    }
-  )
-}
-
-fn reference_derived_population_has_duplicate_read(population: List<LocatedModuleRoot>) -> Bool {
-  reference_derived_paths_have_duplicate(
-    paths: list_map(xs: population, f: fn(item) { item.path })
-  )
-}
-
-fn reference_derived_population_read_duplicated() -> Outcome<ReferenceDerivedEdgeFold> {
-  outcome_rejected(
-    d: Diagnostic {
-      reason: ^reference_derived_population_read_duplicated,
-      at: Textual { file: ^reference_derived_population_read_duplicated, extent: WholeFile },
-      correction: Unavailable { reason: ExternalContractUnknown }
-    }
-  )
-}
-
 fn reference_derived_edges_for_importer_over_population(
   population: List<LocatedModuleRoot>,
   importer_path: String,
@@ -1190,8 +1160,6 @@ fn reference_derived_edges_for_importer_over_population(
 ) -> Outcome<ReferenceDerivedEdgeFold> {
   if !reference_derived_importer_in_population(population: population, importer_path: importer_path) {
     reference_derived_importer_not_in_population()
-  } else if reference_derived_population_has_duplicate_read(population: population) {
-    reference_derived_population_read_duplicated()
   } else {
     emit_reference_edges_for_importer(
       path: importer_path,
@@ -1867,12 +1835,7 @@ fn reference_derived_resolution_facts(
         empty: 0,
         cons: fn(acc, observation) { acc + 1 }
       )
-      let located_paths = fold_list(
-        xs: closure.located,
-        empty: no_module_names,
-        cons: fn(acc, item) { list_snoc_item(xs: acc, item: item.path) }
-      )
-      if declared_count != observation_count || reference_derived_paths_have_duplicate(paths: located_paths) {
+      if declared_count != observation_count {
         outcome_rejected(
           d: Diagnostic {
             reason: ^reference_derived_observation_missing,
