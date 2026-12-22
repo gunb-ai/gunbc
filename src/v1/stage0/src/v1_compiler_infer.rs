@@ -12027,34 +12027,25 @@ pub fn callable_applied_argument_disagrees(
             ) {
                 false
             } else {
-                if callable_applied_position_is_name_shadowed_alias(
-                    left.clone(),
-                    right.clone(),
-                    env.clone(),
-                    source_indices.clone(),
-                ) {
-                    false
+                if ((left.connective.clone() == Connective::Arrow)
+                    && (right.connective.clone() == Connective::Arrow))
+                {
+                    callable_applied_signature_positions_disagree(
+                        left.clone(),
+                        right.clone(),
+                        owner.clone(),
+                        env.clone(),
+                        source_indices.clone(),
+                    )
                 } else {
-                    if ((left.connective.clone() == Connective::Arrow)
-                        && (right.connective.clone() == Connective::Arrow))
-                    {
-                        callable_applied_signature_positions_disagree(
-                            left.clone(),
-                            right.clone(),
-                            owner.clone(),
-                            env.clone(),
-                            source_indices.clone(),
-                        )
-                    } else {
-                        callable_applied_position_disagrees(
-                            left.clone(),
-                            right.clone(),
-                            owner.clone(),
-                            env.clone(),
-                            source_indices.clone(),
-                            false,
-                        )
-                    }
+                    callable_applied_position_disagrees(
+                        left.clone(),
+                        right.clone(),
+                        owner.clone(),
+                        env.clone(),
+                        source_indices.clone(),
+                        false,
+                    )
                 }
             }
         }
@@ -12143,23 +12134,14 @@ pub fn callable_applied_position_pair_disagrees(
             ) {
                 false
             } else {
-                if callable_applied_position_is_name_shadowed_alias(
+                callable_applied_position_disagrees(
                     left.clone(),
                     right.clone(),
+                    owner.clone(),
                     env.clone(),
                     source_indices.clone(),
-                ) {
-                    false
-                } else {
-                    callable_applied_position_disagrees(
-                        left.clone(),
-                        right.clone(),
-                        owner.clone(),
-                        env.clone(),
-                        source_indices.clone(),
-                        true,
-                    )
-                }
+                    true,
+                )
             }
         }
     }
@@ -12196,50 +12178,6 @@ pub fn callable_applied_position_cross_head_disagrees(
             source_indices.clone(),
             Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
         )
-    }
-}
-
-pub fn callable_applied_position_is_name_shadowed_alias(
-    left: Rc<Node>,
-    right: Rc<Node>,
-    env: Rc<TypeEnv>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    {
-        let left_applied = ((left.children.clone().len() as i64) > 0);
-        let right_applied = ((right.children.clone().len() as i64) > 0);
-        if (left_applied.clone() == right_applied.clone()) {
-            false
-        } else {
-            if (crate::v1_std_core::authored_name_at(source_indices.clone(), left.clone())
-                != crate::v1_std_core::authored_name_at(source_indices.clone(), right.clone()))
-            {
-                false
-            } else {
-                {
-                    let applied = if left_applied.clone() {
-                        left.clone()
-                    } else {
-                        right.clone()
-                    };
-                    match applied.declaration.clone() {
-                        std::option::Option::None => false,
-                        Some(applied_ref) => match crate::v1_compiler_infer_env::settled_type(
-                            applied.clone(),
-                            source_indices.clone(),
-                            env,
-                            16,
-                        ) {
-                            std::option::Option::None => false,
-                            Some(settled_applied) => !crate::std_decl_ref::declaration_ref_eq(
-                                settled_applied.head.clone(),
-                                applied_ref.clone(),
-                            ),
-                        },
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -12339,12 +12277,7 @@ pub fn callable_applied_position_disagrees(
                         source_indices.clone(),
                     )
                 } else {
-                    !crate::v1_compiler_infer_types::node_type_compatible(
-                        left.clone(),
-                        right.clone(),
-                        source_indices.clone(),
-                        Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
-                    )
+                    true
                 }
             }
         },
