@@ -1,61 +1,51 @@
 module gunbc.instruments.native_serve_fixture
 
-import std.types { String, Int, Bool, CommitSha, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.compiler_entry { CompilerEntryDriver, NativeIngressDriver, NativeIngressProgram }
-import gunbc.http_ingress { HttpIngressAdmission, http_ingress_binding }
-import extdeps.http.server { ServeWireResponse, ServeRequestHeader, ServeResponseHeaderLocation, serve_response_header_wire }
-import gunbc.native_serve { native_serve_text_plain }
-import extdeps.clock { Clock }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused, RestBodyUndecodable }
-import std.resources { Network }
-import std.algebra { trim }
 
-data native_serve_fixture_program: NativeIngressProgram = NativeIngressProgram {
-  binding: DeclarationRef { module_path: "gunbc.instruments.native_serve_fixture", decl_name: "native_serve_fixture_ingress", field: WholeDeclaration },
-  handler: DeclarationRef { module_path: "gunbc.instruments.native_serve_fixture", decl_name: "native_serve_fixture_handle", field: WholeDeclaration },
+data native_serve_fixture_program: std.compiler_entry.NativeIngressProgram = std.compiler_entry.NativeIngressProgram {
+  binding: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_fixture", decl_name: "native_serve_fixture_ingress", field: std.decl_ref.WholeDeclaration },
+  handler: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_fixture", decl_name: "native_serve_fixture_handle", field: std.decl_ref.WholeDeclaration },
   startup: Absent,
 }
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeIngressDriver {
-  program: DeclarationRef { module_path: "gunbc.instruments.native_serve_fixture", decl_name: "native_serve_fixture_program", field: WholeDeclaration },
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeIngressDriver {
+  program: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_fixture", decl_name: "native_serve_fixture_program", field: std.decl_ref.WholeDeclaration },
 }
 
-fn native_serve_fixture_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> HttpIngressAdmission {
-  http_ingress_binding(
+fn native_serve_fixture_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission {
+  gunbc.http_ingress.http_ingress_binding(
     handler_module: native_serve_fixture_program.handler.module_path as String, handler: handler, listener: listener,
     release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
   )
 }
 
-fn native_serve_fixture_twin_handle(method: String, path: String, body: String, tailscale_identity: String, authorization: String, release_revision: CommitSha) -> ServeWireResponse {
+fn native_serve_fixture_twin_handle(method: String, path: String, body: String, tailscale_identity: String, authorization: String, release_revision: std.types.CommitSha) -> extdeps.http.server.ServeWireResponse {
   fixture_text(status: 418, body: "the twin handler answered; the binary realizes another\n")
 }
 
-fn fixture_text(status: Int, body: String) -> ServeWireResponse {
-  ServeWireResponse { status: status, content_type_label: native_serve_text_plain, body: body, headers: [] }
+fn fixture_text(status: Int, body: String) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse { status: status, content_type_label: gunbc.native_serve.native_serve_text_plain, body: body, headers: [] }
 }
 
 fn fixture_spin(n: Int, acc: Int) -> Int {
   if n == 0 { acc } else { fixture_spin(n: n - 1, acc: (acc * 31 + n) % 1000003) }
 }
 
-fn fixture_header_value(headers: List<ServeRequestHeader>, name: String) -> String {
+fn fixture_header_value(headers: std.types.List<extdeps.http.server.ServeRequestHeader>, name: String) -> String {
   match headers |> filter(h => h.name == name) |> first {
     Present { value: h } => h.value
     Absent => "(absent)"
   }
 }
 
-fn native_serve_fixture_handle(method: String, path: String, request_headers: List<ServeRequestHeader>, body: String, tailscale_identity: String, authorization: String, release_revision: CommitSha) -> ServeWireResponse {
+fn native_serve_fixture_handle(method: String, path: String, request_headers: std.types.List<extdeps.http.server.ServeRequestHeader>, body: String, tailscale_identity: String, authorization: String, release_revision: std.types.CommitSha) -> extdeps.http.server.ServeWireResponse {
   if path == "/hello" && method == "GET" {
     fixture_text(status: 200, body: concat("hello, ", concat(tailscale_identity, "\n")))
   } else if path == "/redirect" && method == "GET" {
-    ServeWireResponse { status: 303, content_type_label: native_serve_text_plain, body: "", headers: [serve_response_header_wire(header: ServeResponseHeaderLocation { location: "/hello" })] }
+    extdeps.http.server.ServeWireResponse { status: 303, content_type_label: gunbc.native_serve.native_serve_text_plain, body: "", headers: [extdeps.http.server.serve_response_header_wire(header: extdeps.http.server.ServeResponseHeaderLocation { location: "/hello" })] }
   } else if path == "/split-header" && method == "GET" {
-    ServeWireResponse { status: 303, content_type_label: native_serve_text_plain, body: "", headers: [serve_response_header_wire(header: ServeResponseHeaderLocation { location: "/hello\r\nX-Injected: 1" })] }
+    extdeps.http.server.ServeWireResponse { status: 303, content_type_label: gunbc.native_serve.native_serve_text_plain, body: "", headers: [extdeps.http.server.serve_response_header_wire(header: extdeps.http.server.ServeResponseHeaderLocation { location: "/hello\r\nX-Injected: 1" })] }
   } else if path == "/split-content-type" && method == "GET" {
-    ServeWireResponse { status: 200, content_type_label: "text/plain\r\nX-Injected: 1", body: "x", headers: [] }
+    extdeps.http.server.ServeWireResponse { status: 200, content_type_label: "text/plain\r\nX-Injected: 1", body: "x", headers: [] }
   } else if path == "/panic" && method == "GET" {
     fixture_text(status: 200, body: concat("quotient ", concat(to_string(value: 1 / (string_length(s: path) - string_length(s: path))), "\n")))
   } else if path == "/spin" && method == "GET" {
@@ -77,27 +67,27 @@ fn native_serve_fixture_handle(method: String, path: String, request_headers: Li
   }
 }
 
-fn fixture_clock_readings() -> ServeWireResponse {
-  let first = Clock.Now()
-  let second = Clock.Now()
+fn fixture_clock_readings() -> extdeps.http.server.ServeWireResponse {
+  let first = extdeps.clock.Clock.Now()
+  let second = extdeps.clock.Clock.Now()
   fixture_text(status: 200, body: concat(first.timestamp as String, concat("\n", concat(second.timestamp as String, "\n"))))
 }
 
-fn fixture_peer_liveness(port_text: String) -> ServeWireResponse {
-  match parse_int(s: trim(s: port_text)) {
+fn fixture_peer_liveness(port_text: String) -> extdeps.http.server.ServeWireResponse {
+  match parse_int(s: std.algebra.trim(s: port_text)) {
     Absent => fixture_text(status: 400, body: "the body is not a port\n")
     Present { value: port } => fixture_text(status: 200, body: concat(fixture_rest_arm(rest: native_serve_fixture.Peer.Liveness(port: port)), "\n"))
   }
 }
 
-fn fixture_rest_arm(rest: RestResult<Bool>) -> String {
+fn fixture_rest_arm(rest: extdeps.transports.rest.RestResult<Bool>) -> String {
   match rest {
-    RestAnswered { answer } => if answer { "answered live" } else { "answered not-live" }
-    RestRefused { refusal } => match refusal {
-      RestStatusRefused { status, body } => concat("refused status ", to_string(value: status))
-      RestTransportRefused { cause } => "refused transport"
-      RestCredentialRefused { refusal: _ } => "refused before send"
-      RestBodyUndecodable { status, cause } => concat("refused body ", to_string(value: status))
+    extdeps.transports.rest.RestAnswered { answer } => if answer { "answered live" } else { "answered not-live" }
+    extdeps.transports.rest.RestRefused { refusal } => match refusal {
+      extdeps.transports.rest.RestStatusRefused { status, body } => concat("refused status ", to_string(value: status))
+      extdeps.transports.rest.RestTransportRefused { cause } => "refused transport"
+      extdeps.transports.rest.RestCredentialRefused { refusal: _ } => "refused before send"
+      extdeps.transports.rest.RestBodyUndecodable { status, cause } => concat("refused body ", to_string(value: status))
     }
   }
 }
@@ -108,7 +98,7 @@ service native_serve_fixture.Peer {
   }
 
   operation Liveness {
-    requires Network
+    requires std.resources.Network
     input {
       port: Int
     }

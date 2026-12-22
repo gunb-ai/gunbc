@@ -1,89 +1,22 @@
 module test.claim.materialization_store_local_wet_witness
 
 
-import std.retention { ReplaceExisting, LeastRecentlyUsed, RefuseNewStore }
-import std.judgment_contract { identity_structural_component, identity_digest_component }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.content_hash { ContentHash, Fnv1a64Structural, content_hash_atom, sha256_hex_digest, as_content_hash_cryptographic, as_content_hash_structural }
-import std.materialization_provider {
-  DeclaredInput, ArtifactRequest, ArtifactManifest,
-  UniverseArtifactRequest, NativeModuleVerdictBundleRequest, NativeModuleVerdictBundleSubject,
-  RealizationServed, RealizationCommitted, RealizationConvergedOnPriorCommit,
-  request_key, request_kind, evaluation_store_address, evaluation_store_admitted_address,
-  evaluation_store_address_preimage, evaluation_store_address_digest, request_judgment_contract,
-  output_module_test_verdicts, output_module_preparation_diagnostics,
-  output_universe_test_identity_population, output_universe_module_import_closures,
-}
-import std.materialization_store_grant { MaterializationStoreRoot, WitnessScratchRoot }
-import std.materialization_object {
-  ArtifactPayload, payload_part,
-  OpenedMaterializationStore,
-  StoreLookup, StoreCommit, StoreCommitSettled, StoreCommitRefused,
-  StoreCommitPrepared, StoreCommitNotPrepared,
-  store_commit_prepare, store_object_name, percent_encode_payload, encode_store_object,
-  result_content_canonical,
-  store_lookup_is_hit, store_lookup_is_miss, store_lookup_payload, store_lookup_refusal_tag,
-  store_commit_refusal_tag, store_commit_fold,
-}
-import extdeps.realization.materialization_store_local {
-  LocalStoreCapability,
-  LocalStoreOpening, LocalStoreOpened, LocalStoreUnavailable,
-  LocalStoreInitialization, LocalStoreInitialized, LocalStoreInitializationRefused,
-  LocalStoreNotInitialized, LocalStoreGrantRefused,
-  LocalStoreBatchLookup, LocalStoreBatchLooked,
-  local_store_initialize, local_store_open, local_store_lookup, local_store_commit,
-  local_store_lookup_batch, store_path, materialization_store_marker_name,
-  LocalStoreCommit, LocalStoreSweep, LocalStoreSwept, LocalStoreSweepUnavailable,
-  LocalStoreIndexRead, LocalStoreIndexAt, LocalStoreIndexUnavailable, local_store_read_index, local_store_index_key,
-  LocalStoreRecency, LocalStoreRecencyRecorded, LocalStoreRecencyNothingToRecord, LocalStoreRecencyLost, LocalStoreRecencyRaced,
-  LocalStoreDeleteAttempt,
-  local_store_record_recency, local_store_is_object_name, local_store_is_store_file_name, local_store_object_bytes, local_store_family_budget,
-  LocalStoreFamilyBudget, local_store_budget_sum,
-  LocalStoreRecencyHoldRefused, LocalStoreRecencyReceipt,
-  local_store_with_family, LocalStoreBracket, LocalStoreBracketRan, LocalStoreBracketRefused, local_store_commit_under_request, local_store_held_session, LocalStoreHoldStale, LocalStoreHoldNamedWindowHeadMoved, LocalStoreHoldWrongFamily,
-  local_store_hold_key, local_store_hold_owner_prefix, local_store_hold_owner_of, local_store_hold_refusal_waits_out,
-  LocalStoreHoldAcquisition, LocalStoreHoldAcquired, LocalStoreHoldRefused, LocalStoreHoldRefusal, LocalStoreFamilyBusy,
-  LocalStoreHolderUnobservable, LocalStoreHoldRecoveryRefused, LocalStoreHoldContended, LocalStoreHoldStoreUnavailable,
-  LocalStoreHoldSlotUndecodable, LocalStoreHoldKeyNotAddressable, LocalStoreHoldSelfUnidentified, LocalStoreHoldWindowTooNarrow, LocalStoreHoldUnsettled,
-  LocalStoreCatalogMismatch, LocalStoreCatalogInadmissible, LocalStoreSweepIncomplete, LocalStoreUnavailableCause,
-  local_store_index_window, local_store_digits_int,
-  LocalStoreRecordDeleteAttempt, LocalStoreRecordGone, LocalStoreRecordFileRefused, LocalStoreRecordPartsRefused, LocalStoreRecordPartsUnlisted, LocalStoreStagedPart, LocalStorePartsLookup, local_store_lookup_parts, local_store_part_name,
-}
-import gunbc.process_hold_identity { self_process_identity, SelfIdentified, SelfUnidentified, process_hold_text }
-import gunbc.build_cache.build_cache_instance { ProcessIdentity }
-import gunbc.durable_exclusive_hold_file_store { file_hold_acquire_windowed, FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost, FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable }
-import std.durable_exclusive_hold {
-  DurableHoldOwnerRef,
-}
-import std.fabric_blob { fabric_blob_reading_path }
-import std.cache_identity { native_module_verdict_bundle_artifact_kind, typed_module_artifact_kind }
-import gunbc.materialization_store_budgets {
-  materialization_store_host_ceiling_bytes, materialization_store_typed_module_budget_policy, materialization_store_durable_family_budgets,
-  materialization_store_compute_work_budget_policy,
-}
-import std.measure { byte_size }
-import std.measure { measure_count }
-import std.render_repeat_string_bootstrap { repeat_string }
-import extdeps.filesystem.filesystem_io { FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemDeleteKindUnrecognized, filesystem_listing_observation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused, filesystem_listing_entry_names }
-import std.integer { int_to_decimal_string }
 
-fn h(v: String) -> Fnv1a64Structural {
-  content_hash_atom(value: v as NonEmptyStr)
+fn h(v: String) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(value: v as std.types.NonEmptyStr)
 }
 
-fn fixture_digest(v: String) -> ContentHash {
-  let seed = content_hash_atom(value: v as NonEmptyStr)
+fn fixture_digest(v: String) -> std.content_hash.ContentHash {
+  let seed = std.content_hash.content_hash_atom(value: v as std.types.NonEmptyStr)
   let quad = join([seed.digest as String, seed.digest as String, seed.digest as String, seed.digest as String], "")
-  match sha256_hex_digest(hex: quad) {
-    Present { value: digest } => as_content_hash_cryptographic(digest: digest)
-    Absent => as_content_hash_structural(structural: seed)
+  match std.content_hash.sha256_hex_digest(hex: quad) {
+    Present { value: digest } => std.content_hash.as_content_hash_cryptographic(digest: digest)
+    Absent => std.content_hash.as_content_hash_structural(structural: seed)
   }
 }
 
-fn bundle_req(module: String) -> ArtifactRequest {
-  NativeModuleVerdictBundleRequest(NativeModuleVerdictBundleSubject {
+fn bundle_req(module: String) -> std.materialization_provider.ArtifactRequest {
+  std.materialization_provider.NativeModuleVerdictBundleRequest(std.materialization_provider.NativeModuleVerdictBundleSubject {
     route_binary_identity: fixture_digest(v: "route-binary-1"),
     module_identity: fixture_digest(v: module),
     canonical_module_import_closure_identity: fixture_digest(v: "closure-1"),
@@ -92,311 +25,311 @@ fn bundle_req(module: String) -> ArtifactRequest {
   })
 }
 
-fn universe_req() -> ArtifactRequest {
-  UniverseArtifactRequest {
+fn universe_req() -> std.materialization_provider.ArtifactRequest {
+  std.materialization_provider.UniverseArtifactRequest {
     tested_tree_identity: fixture_digest(v: "tree-1"),
-    route_binary: DeclaredInput { ref: "route_binary_identity", component: identity_digest_component(hash: fixture_digest(v: "route-binary-1")) }
+    route_binary: std.judgment_contract.DeclaredInput { ref: "route_binary_identity", component: std.judgment_contract.identity_digest_component(hash: fixture_digest(v: "route-binary-1")) }
   }
 }
 
-fn verdicts(text: String) -> List<ArtifactPayload> {
+fn verdicts(text: String) -> std.types.List<std.materialization_object.ArtifactPayload> {
   [
-    ArtifactPayload { id: output_module_test_verdicts, content: text },
-    ArtifactPayload { id: output_module_preparation_diagnostics, content: "" },
+    std.materialization_object.ArtifactPayload { id: std.judgment_contract.output_module_test_verdicts, content: text },
+    std.materialization_object.ArtifactPayload { id: std.judgment_contract.output_module_preparation_diagnostics, content: "" },
   ]
 }
 
-fn universe_payloads() -> List<ArtifactPayload> {
+fn universe_payloads() -> std.types.List<std.materialization_object.ArtifactPayload> {
   [
-    ArtifactPayload { id: output_universe_test_identity_population, content: "v2.test.alpha.t1" },
-    ArtifactPayload { id: output_universe_module_import_closures, content: "v2.test.alpha: v2.std.logic" },
+    std.materialization_object.ArtifactPayload { id: std.judgment_contract.output_universe_test_identity_population, content: "v2.test.alpha.t1" },
+    std.materialization_object.ArtifactPayload { id: std.judgment_contract.output_universe_module_import_closures, content: "v2.test.alpha: v2.std.logic" },
   ]
 }
 
-fn prepared_object(req: ArtifactRequest, payloads: List<ArtifactPayload>) -> String {
-  match store_commit_prepare(req: req, payloads: payloads, blobs: []) {
-    StoreCommitPrepared { key: _, object_name: _, object: o, offered_digest: _, offered_result: _ } => o
-    StoreCommitNotPrepared { commit: _ } => ""
+fn prepared_object(req: std.materialization_provider.ArtifactRequest, payloads: std.types.List<std.materialization_object.ArtifactPayload>) -> String {
+  match std.materialization_object.store_commit_prepare(req: req, payloads: payloads, blobs: []) {
+    std.materialization_object.StoreCommitPrepared { key: _, object_name: _, object: o, offered_digest: _, offered_result: _ } => o
+    std.materialization_object.StoreCommitNotPrepared { commit: _ } => ""
   }
 }
 
-fn evaluation_preimage_wire(req: ArtifactRequest) -> String {
-  match evaluation_store_admitted_address(admission: evaluation_store_address(req: req)) {
+fn evaluation_preimage_wire(req: std.materialization_provider.ArtifactRequest) -> String {
+  match std.materialization_provider.evaluation_store_admitted_address(admission: std.materialization_provider.evaluation_store_address(req: req)) {
     Absent => ""
-    Present { value: a } => percent_encode_payload(s: evaluation_store_address_preimage(address: a) as String)
+    Present { value: a } => std.materialization_object.percent_encode_payload(s: std.materialization_provider.evaluation_store_address_preimage(address: a) as String)
   }
 }
 
-fn object_path(root_path: String, req: ArtifactRequest) -> String {
-  match evaluation_store_admitted_address(admission: evaluation_store_address(req: req)) {
+fn object_path(root_path: String, req: std.materialization_provider.ArtifactRequest) -> String {
+  match std.materialization_provider.evaluation_store_admitted_address(admission: std.materialization_provider.evaluation_store_address(req: req)) {
     Absent => ""
-    Present { value: addr } => store_path(root_path: root_path, name: store_object_name(address: addr))
+    Present { value: addr } => extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: std.materialization_object.store_object_name(address: addr))
   }
 }
 
-fn object_name(req: ArtifactRequest) -> String {
-  match evaluation_store_admitted_address(admission: evaluation_store_address(req: req)) {
+fn object_name(req: std.materialization_provider.ArtifactRequest) -> String {
+  match std.materialization_provider.evaluation_store_admitted_address(admission: std.materialization_provider.evaluation_store_address(req: req)) {
     Absent => ""
-    Present { value: addr } => store_object_name(address: addr)
+    Present { value: addr } => std.materialization_object.store_object_name(address: addr)
   }
 }
 
-fn delete_was_refused_by_the_host(t: LocalStoreDeleteAttempt) -> Bool {
+fn delete_was_refused_by_the_host(t: extdeps.realization.materialization_store_local.LocalStoreDeleteAttempt) -> Bool {
   match t.outcome {
-    FilesystemDeleteRefused { path: _, kind: _, error: _ } => true
-    FilesystemDeleted { path: _ } => false
-    FilesystemDeleteTargetAbsent { path: _ } => false
-    FilesystemDeleteKindUnrecognized { path: _, observed: _, error: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: _, kind: _, error: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemDeleteKindUnrecognized { path: _, observed: _, error: _ } => false
   }
 }
 
-data witness_family_budgets: List<LocalStoreFamilyBudget> = [
-  LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: native_module_verdict_bundle_artifact_kind, budget: byte_size(count: 4096) },
-  LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: typed_module_artifact_kind, budget: byte_size(count: 4096) },
+data witness_family_budgets: std.types.List<extdeps.realization.materialization_store_local.LocalStoreFamilyBudget> = [
+  extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: std.cache_identity.native_module_verdict_bundle_artifact_kind, budget: std.measure.byte_size(count: 4096) },
+  extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: std.cache_identity.typed_module_artifact_kind, budget: std.measure.byte_size(count: 4096) },
 ]
 
-fn record_file_delete_was_refused_by_the_host(t: LocalStoreRecordDeleteAttempt) -> Bool {
+fn record_file_delete_was_refused_by_the_host(t: extdeps.realization.materialization_store_local.LocalStoreRecordDeleteAttempt) -> Bool {
   match t.outcome {
-    LocalStoreRecordFileRefused { attempt: a } => delete_was_refused_by_the_host(t: a)
-    LocalStoreRecordGone => false
-    LocalStoreRecordPartsRefused { parts: _ } => false
-    LocalStoreRecordPartsUnlisted { listing: _ } => false
+    extdeps.realization.materialization_store_local.LocalStoreRecordFileRefused { attempt: a } => delete_was_refused_by_the_host(t: a)
+    extdeps.realization.materialization_store_local.LocalStoreRecordGone => false
+    extdeps.realization.materialization_store_local.LocalStoreRecordPartsRefused { parts: _ } => false
+    extdeps.realization.materialization_store_local.LocalStoreRecordPartsUnlisted { listing: _ } => false
   }
 }
 
-fn first_recency(receipts: List<LocalStoreRecencyReceipt>) -> LocalStoreRecency {
+fn first_recency(receipts: std.types.List<extdeps.realization.materialization_store_local.LocalStoreRecencyReceipt>) -> extdeps.realization.materialization_store_local.LocalStoreRecency {
   match first(receipts) {
     Present { value: r } => r.recency
-    Absent => LocalStoreRecencyRaced { family: native_module_verdict_bundle_artifact_kind }
+    Absent => extdeps.realization.materialization_store_local.LocalStoreRecencyRaced { family: std.cache_identity.native_module_verdict_bundle_artifact_kind }
   }
 }
 
-fn commit_tag(c: StoreCommit) -> String {
-  store_commit_refusal_tag(c: c)
+fn commit_tag(c: std.materialization_object.StoreCommit) -> String {
+  std.materialization_object.store_commit_refusal_tag(c: c)
 }
 
 fn fresh_root_path() -> String {
-  shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
 }
 
-fn opened(root: MaterializationStoreRoot) -> LocalStoreCapability? {
-  match local_store_initialize(root: root, instance_label: "wet-witness", budgets: witness_family_budgets) {
-    LocalStoreInitialized { opening: o } => match o {
-      LocalStoreOpened { capability: c, durability: _ } => Present { value: c }
-      LocalStoreUnavailable { root_path: _, cause: _ } => none
+fn opened(root: std.materialization_store_grant.MaterializationStoreRoot) -> extdeps.realization.materialization_store_local.LocalStoreCapability? {
+  match extdeps.realization.materialization_store_local.local_store_initialize(root: root, instance_label: "wet-witness", budgets: witness_family_budgets) {
+    extdeps.realization.materialization_store_local.LocalStoreInitialized { opening: o } => match o {
+      extdeps.realization.materialization_store_local.LocalStoreOpened { capability: c, durability: _ } => Present { value: c }
+      extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: _ } => none
     }
-    LocalStoreInitializationRefused { root_path: _, cause: _ } => none
+    extdeps.realization.materialization_store_local.LocalStoreInitializationRefused { root_path: _, cause: _ } => none
   }
 }
 
 test fn commit_then_read_back_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let committed = commit_tag(c: local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass\na.t2 fail"), parts: []).commit)
-      let read = local_store_lookup(capability: store, req: bundle_req(module: "a"))
-      let bytes_ok = match store_lookup_payload(l: read, id: output_module_test_verdicts) {
+      let committed = commit_tag(c: extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass\na.t2 fail"), parts: []).commit)
+      let read = extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "a"))
+      let bytes_ok = match std.materialization_object.store_lookup_payload(l: read, id: std.judgment_contract.output_module_test_verdicts) {
         Present { value: v } => v == "a.t1 pass\na.t2 fail"
         Absent => false
       }
-      committed == "committed" && store_lookup_is_hit(l: read) && bytes_ok
+      committed == "committed" && std.materialization_object.store_lookup_is_hit(l: read) && bytes_ok
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn corruption_is_an_integrity_refusal_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let committed = commit_tag(c: local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass"), parts: []).commit)
-      let good = Filesystem.Read(path: object_path(root_path: root_path, req: bundle_req(module: "a")))
-      let corrupt = Filesystem.Write(path: object_path(root_path: root_path, req: bundle_req(module: "a")), content: replace(good.content, "a.t1%20pass", "a.t1%20PASS"))
-      let read = local_store_lookup(capability: store, req: bundle_req(module: "a"))
+      let committed = commit_tag(c: extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass"), parts: []).commit)
+      let good = extdeps.filesystem.filesystem_io.Filesystem.Read(path: object_path(root_path: root_path, req: bundle_req(module: "a")))
+      let corrupt = extdeps.filesystem.filesystem_io.Filesystem.Write(path: object_path(root_path: root_path, req: bundle_req(module: "a")), content: replace(good.content, "a.t1%20pass", "a.t1%20PASS"))
+      let read = extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "a"))
       committed == "committed" && good.success && corrupt.success
-        && store_lookup_refusal_tag(l: read) == "contract_wrong_content"
-        && store_lookup_is_miss(l: read) == false
+        && std.materialization_object.store_lookup_refusal_tag(l: read) == "contract_wrong_content"
+        && std.materialization_object.store_lookup_is_miss(l: read) == false
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn wrong_kind_refuses_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let lookup = bundle_req(module: "a")
   let universe = prepared_object(req: universe_req(), payloads: universe_payloads())
   let forged = replace(universe, evaluation_preimage_wire(req: universe_req()), evaluation_preimage_wire(req: lookup))
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let planted = Filesystem.WriteCreateNew(path: object_path(root_path: root_path, req: lookup), content: forged)
-      let read = local_store_lookup(capability: store, req: lookup)
+      let planted = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: object_path(root_path: root_path, req: lookup), content: forged)
+      let read = extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: lookup)
       planted.success && (forged == universe) == false
-        && store_lookup_refusal_tag(l: read) == "contract_kind_mismatch"
+        && std.materialization_object.store_lookup_refusal_tag(l: read) == "contract_kind_mismatch"
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn incomplete_refuses_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
       let req = bundle_req(module: "a")
-      let verdicts_only = ArtifactPayload { id: output_module_test_verdicts, content: "a.t1 pass" }
-      let incomplete = encode_store_object(
-        manifest: ArtifactManifest {
-          kind: request_kind(req: req),
-          request_key: match evaluation_store_admitted_address(admission: evaluation_store_address(req: req)) {
-            Absent => request_key(req: req)
-            Present { value: a } => evaluation_store_address_digest(address: a)
+      let verdicts_only = std.materialization_object.ArtifactPayload { id: std.judgment_contract.output_module_test_verdicts, content: "a.t1 pass" }
+      let incomplete = std.materialization_object.encode_store_object(
+        manifest: std.materialization_provider.ArtifactManifest {
+          kind: std.materialization_provider.request_kind(req: req),
+          request_key: match std.materialization_provider.evaluation_store_admitted_address(admission: std.materialization_provider.evaluation_store_address(req: req)) {
+            Absent => std.materialization_provider.request_key(req: req)
+            Present { value: a } => std.materialization_provider.evaluation_store_address_digest(address: a)
           },
-          parts: [payload_part(payload: verdicts_only)]
+          parts: [std.materialization_object.payload_part(payload: verdicts_only)]
         },
         payloads: [verdicts_only],
         blobs: [],
-        evaluation_preimage: match evaluation_store_admitted_address(admission: evaluation_store_address(req: req)) {
-          Absent => "unreachable" as NonEmptyStr
-          Present { value: a } => evaluation_store_address_preimage(address: a)
+        evaluation_preimage: match std.materialization_provider.evaluation_store_admitted_address(admission: std.materialization_provider.evaluation_store_address(req: req)) {
+          Absent => "unreachable" as std.types.NonEmptyStr
+          Present { value: a } => std.materialization_provider.evaluation_store_address_preimage(address: a)
         },
-        result_preimage: result_content_canonical(
-          parts: [payload_part(payload: verdicts_only)],
+        result_preimage: std.materialization_object.result_content_canonical(
+          parts: [std.materialization_object.payload_part(payload: verdicts_only)],
           payloads: [verdicts_only]
         )
       )
-      let planted = Filesystem.WriteCreateNew(path: object_path(root_path: root_path, req: req), content: incomplete)
-      let read = local_store_lookup(capability: store, req: req)
-      planted.success && store_lookup_refusal_tag(l: read) == "contract_incomplete"
+      let planted = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: object_path(root_path: root_path, req: req), content: incomplete)
+      let read = extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: req)
+      planted.success && std.materialization_object.store_lookup_refusal_tag(l: read) == "contract_incomplete"
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_second_writer_converges_on_the_committed_artifact_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let first = local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass"), parts: []).commit
-      let second = local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass"), parts: []).commit
+      let first = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass"), parts: []).commit
+      let second = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass"), parts: []).commit
       let same_content = match first {
-        StoreCommitSettled { receipt: r1 } => match second {
-          StoreCommitSettled { receipt: r2 } => r1.content_digest == r2.content_digest && r1.request_key == r2.request_key
-          StoreCommitRefused { key: _, refusal: _ } => false
+        std.materialization_object.StoreCommitSettled { receipt: r1 } => match second {
+          std.materialization_object.StoreCommitSettled { receipt: r2 } => r1.content_digest == r2.content_digest && r1.request_key == r2.request_key
+          std.materialization_object.StoreCommitRefused { key: _, refusal: _ } => false
         }
-        StoreCommitRefused { key: _, refusal: _ } => false
+        std.materialization_object.StoreCommitRefused { key: _, refusal: _ } => false
       }
       commit_tag(c: first) == "committed" && commit_tag(c: second) == "converged_on_prior_commit" && same_content
-        && store_lookup_is_hit(l: local_store_lookup(capability: store, req: bundle_req(module: "a")))
+        && std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "a")))
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_divergent_second_writer_conflicts_and_changes_nothing_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let first = local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass"), parts: []).commit
-      let second = local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 fail"), parts: []).commit
-      let read = local_store_lookup(capability: store, req: bundle_req(module: "a"))
-      let still_first = match store_lookup_payload(l: read, id: output_module_test_verdicts) {
+      let first = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass"), parts: []).commit
+      let second = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 fail"), parts: []).commit
+      let read = extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "a"))
+      let still_first = match std.materialization_object.store_lookup_payload(l: read, id: std.judgment_contract.output_module_test_verdicts) {
         Present { value: v } => v == "a.t1 pass"
         Absent => false
       }
       commit_tag(c: first) == "committed" && commit_tag(c: second) == "result_content_conflict" && still_first
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn an_unavailable_store_refuses_and_leaves_no_shadow_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
-  let open_refused = match local_store_open(root: root, budgets: witness_family_budgets) {
-    LocalStoreUnavailable { root_path: _, cause: c } => match c {
-      LocalStoreNotInitialized { marker_path: _ } => true
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
+  let open_refused = match extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: witness_family_budgets) {
+    extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: c } => match c {
+      extdeps.realization.materialization_store_local.LocalStoreNotInitialized { marker_path: _ } => true
       _ => false
     }
-    LocalStoreOpened { capability: _, durability: _ } => false
+    extdeps.realization.materialization_store_local.LocalStoreOpened { capability: _, durability: _ } => false
   }
-  let ungranted = match local_store_open(root: WitnessScratchRoot { root: "/tmp/not_a_gunbc_store_root" }, budgets: witness_family_budgets) {
-    LocalStoreUnavailable { root_path: _, cause: c } => match c {
-      LocalStoreGrantRefused { verb: _, target: _, frame: _ } => true
+  let ungranted = match extdeps.realization.materialization_store_local.local_store_open(root: (std.materialization_store_grant.WitnessScratchRoot { root: "/tmp/not_a_gunbc_store_root" }), budgets: witness_family_budgets) {
+    extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: c } => match c {
+      extdeps.realization.materialization_store_local.LocalStoreGrantRefused { verb: _, target: _, frame: _ } => true
       _ => false
     }
-    LocalStoreOpened { capability: _, durability: _ } => false
+    extdeps.realization.materialization_store_local.LocalStoreOpened { capability: _, durability: _ } => false
   }
-  let no_marker = shell.Test.IsFile(path: store_path(root_path: root_path, name: materialization_store_marker_name))
-  let no_object = shell.Test.IsFile(path: object_path(root_path: root_path, req: bundle_req(module: "a")))
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let no_marker = extdeps.shell.shell.Test.IsFile(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: extdeps.realization.materialization_store_local.materialization_store_marker_name))
+  let no_object = extdeps.shell.shell.Test.IsFile(path: object_path(root_path: root_path, req: bundle_req(module: "a")))
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   open_refused && ungranted && !no_marker.is_file && !no_object.is_file && removed.success
 }
 
 test fn a_batch_answers_each_request_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let committed = commit_tag(c: local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass"), parts: []).commit)
-      match local_store_lookup_batch(capability: store, reqs: [bundle_req(module: "a"), bundle_req(module: "b")]) {
-        LocalStoreBatchLooked { store: _, lookups: ls } =>
+      let committed = commit_tag(c: extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass"), parts: []).commit)
+      match extdeps.realization.materialization_store_local.local_store_lookup_batch(capability: store, reqs: [bundle_req(module: "a"), bundle_req(module: "b")]) {
+        extdeps.realization.materialization_store_local.LocalStoreBatchLooked { store: _, lookups: ls } =>
           committed == "committed" && (ls |> count()) == 2
-            && match get(xs: ls, index: 0) { Present { value: l } => store_lookup_is_hit(l: l), Absent => false }
-            && match get(xs: ls, index: 1) { Present { value: l } => store_lookup_is_miss(l: l), Absent => false }
+            && match get(xs: ls, index: 0) { Present { value: l } => std.materialization_object.store_lookup_is_hit(l: l), Absent => false }
+            && match get(xs: ls, index: 1) { Present { value: l } => std.materialization_object.store_lookup_is_miss(l: l), Absent => false }
       }
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 
-fn padded_verdicts(module: String) -> List<ArtifactPayload> {
-  verdicts(text: concat(module, repeat_string(s: " pass", n: 200)))
+fn padded_verdicts(module: String) -> std.types.List<std.materialization_object.ArtifactPayload> {
+  verdicts(text: concat(module, std.render_repeat_string_bootstrap.repeat_string(s: " pass", n: 200)))
 }
 
-fn bundle_family_budget_bytes(root: MaterializationStoreRoot) -> Int {
-  match local_store_family_budget(budgets: witness_family_budgets, family: native_module_verdict_bundle_artifact_kind) {
-    Present { value: b } => measure_count(m: b.budget)
+fn bundle_family_budget_bytes(root: std.materialization_store_grant.MaterializationStoreRoot) -> Int {
+  match extdeps.realization.materialization_store_local.local_store_family_budget(budgets: witness_family_budgets, family: std.cache_identity.native_module_verdict_bundle_artifact_kind) {
+    Present { value: b } => std.measure.measure_count(m: b.budget)
     Absent => 0
   }
 }
 
 fn root_object_bytes(root_path: String) -> Int {
-  let listing = Filesystem.List(path: root_path)
-  match filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectoryListed(listed) =>
-      fold(filesystem_listing_entry_names(listing: listed) |> filter(n => local_store_is_store_file_name(name: n)), init: 0, f: (acc, n) =>
-        acc + measure_count(m: local_store_object_bytes(object: Filesystem.Read(path: store_path(root_path: root_path, name: n)).content)))
-    FilesystemDirectoryListingRefused { directory: _, error: _ } => 0 - 1
-    FilesystemDirectorySubjectRefused { directory: _, cause: _ } => 0 - 1
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root_path)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(listed) =>
+      fold(extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: listed) |> filter(n => extdeps.realization.materialization_store_local.local_store_is_store_file_name(name: n)), init: 0, f: (acc, n) =>
+        acc + std.measure.measure_count(m: extdeps.realization.materialization_store_local.local_store_object_bytes(object: extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: n)).content)))
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: _ } => 0 - 1
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: _ } => 0 - 1
   }
 }
 
 fn root_names_with_prefix(root_path: String, prefix: String) -> Int {
-  let listing = Filesystem.List(path: root_path)
-  match filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectoryListed(listed) => filesystem_listing_entry_names(listing: listed) |> filter(n => starts_with(s: n, prefix: prefix)) |> count()
-    FilesystemDirectoryListingRefused { directory: _, error: _ } => 0 - 1
-    FilesystemDirectorySubjectRefused { directory: _, cause: _ } => 0 - 1
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root_path)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(listed) => extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: listed) |> filter(n => starts_with(s: n, prefix: prefix)) |> count()
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: _ } => 0 - 1
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: _ } => 0 - 1
   }
 }
 
@@ -407,14 +340,14 @@ type BoundStep {
 
 test fn the_family_budget_holds_on_disk_across_overrun_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let budget = bundle_family_budget_bytes(root: root)
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
       let before = root_object_bytes(root_path: root_path)
       let steps = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] |> map(i => {
-        let c = local_store_commit(capability: store, req: bundle_req(module: concat("m", int_to_decimal_string(value: i))), payloads: padded_verdicts(module: concat("m", int_to_decimal_string(value: i))), parts: [])
+        let c = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: concat("m", std.integer.int_to_decimal_string(value: i))), payloads: padded_verdicts(module: concat("m", std.integer.int_to_decimal_string(value: i))), parts: [])
         BoundStep { within: commit_tag(c: c.commit) == "committed" && root_object_bytes(root_path: root_path) <= budget, evicted: count(c.evicted) }
       })
       let after = root_object_bytes(root_path: root_path)
@@ -423,30 +356,30 @@ test fn the_family_budget_holds_on_disk_across_overrun_by_real_execution() -> Bo
         && fold(steps, init: 0, f: (acc, st) => acc + st.evicted) > 0
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_retained_family_refuses_capacity_and_survives_reopen_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
-  let budgets = witness_family_budgets |> map(b => LocalStoreFamilyBudget { family: b.family, budget: b.budget, at_capacity: RefuseNewStore })
-  let verdict = match local_store_initialize(root: root, instance_label: "retained-witness", budgets: budgets) {
-    LocalStoreInitialized { opening: LocalStoreOpened { capability: store, durability: _ } } => {
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
+  let budgets = witness_family_budgets |> map(b => extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { family: b.family, budget: b.budget, at_capacity: std.retention.RefuseNewStore })
+  let verdict = match extdeps.realization.materialization_store_local.local_store_initialize(root: root, instance_label: "retained-witness", budgets: budgets) {
+    extdeps.realization.materialization_store_local.LocalStoreInitialized { opening: extdeps.realization.materialization_store_local.LocalStoreOpened { capability: store, durability: _ } } => {
       let first_req = bundle_req(module: "retained-first")
-      let first_write = local_store_commit(capability: store, req: first_req, payloads: padded_verdicts(module: "retained-first"), parts: [])
+      let first_write = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: first_req, payloads: padded_verdicts(module: "retained-first"), parts: [])
       let attempts = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] |> map(i => {
-        let name = concat("retained-", int_to_decimal_string(value: i))
-        let written = local_store_commit(capability: store, req: bundle_req(module: name), payloads: padded_verdicts(module: name), parts: [])
+        let name = concat("retained-", std.integer.int_to_decimal_string(value: i))
+        let written = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: name), payloads: padded_verdicts(module: name), parts: [])
         BoundStep { within: commit_tag(c: written.commit) == "committed" || commit_tag(c: written.commit) == "at_capacity", evicted: count(written.evicted) }
       })
-      let refused = local_store_commit(capability: store, req: bundle_req(module: "retained-overflow"), payloads: padded_verdicts(module: "retained-overflow"), parts: [])
-      let reopened = match local_store_open(root: root, budgets: budgets) {
-        LocalStoreOpened { capability: again, durability: _ } => store_lookup_is_hit(l: local_store_lookup(capability: again, req: first_req))
-        LocalStoreUnavailable { root_path: _, cause: _ } => false
+      let refused = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "retained-overflow"), payloads: padded_verdicts(module: "retained-overflow"), parts: [])
+      let reopened = match extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: budgets) {
+        extdeps.realization.materialization_store_local.LocalStoreOpened { capability: again, durability: _ } => std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: again, req: first_req))
+        extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: _ } => false
       }
-      let wrong_policy_refused = match local_store_open(root: root, budgets: witness_family_budgets) {
-        LocalStoreUnavailable { root_path: _, cause: LocalStoreCatalogMismatch { marker_path: _, offered: _ } } => true
+      let wrong_policy_refused = match extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: witness_family_budgets) {
+        extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: extdeps.realization.materialization_store_local.LocalStoreCatalogMismatch { marker_path: _, offered: _ } } => true
         _ => false
       }
       commit_tag(c: first_write.commit) == "committed"
@@ -457,167 +390,167 @@ test fn a_retained_family_refuses_capacity_and_survives_reopen_by_real_execution
     }
     _ => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn an_artifact_over_its_family_budget_refuses_and_evicts_nothing_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let small = local_store_commit(capability: store, req: bundle_req(module: "kept"), payloads: verdicts(text: "kept pass"), parts: [])
-      let huge = local_store_commit(capability: store, req: bundle_req(module: "huge"), payloads: verdicts(text: repeat_string(s: "x", n: 5000)), parts: [])
+      let small = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "kept"), payloads: verdicts(text: "kept pass"), parts: [])
+      let huge = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "huge"), payloads: verdicts(text: std.render_repeat_string_bootstrap.repeat_string(s: "x", n: 5000)), parts: [])
       commit_tag(c: small.commit) == "committed"
         && commit_tag(c: huge.commit) == "did_not_fit"
         && count(huge.evicted) == 0
-        && store_lookup_is_hit(l: local_store_lookup(capability: store, req: bundle_req(module: "kept")))
-        && store_lookup_is_miss(l: local_store_lookup(capability: store, req: bundle_req(module: "huge")))
+        && std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "kept")))
+        && std.materialization_object.store_lookup_is_miss(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "huge")))
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_family_without_a_declared_budget_refuses_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } =>
-      commit_tag(c: local_store_commit(capability: store, req: universe_req(), payloads: universe_payloads(), parts: []).commit) == "budget_undeclared"
+      commit_tag(c: extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: universe_req(), payloads: universe_payloads(), parts: []).commit) == "budget_undeclared"
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_corrupt_occupancy_index_refuses_and_never_reads_as_empty_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let first = local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a pass"), parts: [])
-      let slot = store_path(root_path: root_path, name: concat(local_store_index_key(family: native_module_verdict_bundle_artifact_kind) as String, ".1"))
-      let planted = Filesystem.Write(path: slot, content: "not an occupancy index")
-      let second = local_store_commit(capability: store, req: bundle_req(module: "b"), payloads: verdicts(text: "b pass"), parts: [])
+      let first = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a pass"), parts: [])
+      let slot = extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: concat(extdeps.realization.materialization_store_local.local_store_index_key(family: std.cache_identity.native_module_verdict_bundle_artifact_kind) as String, ".1"))
+      let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: slot, content: "not an occupancy index")
+      let second = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "b"), payloads: verdicts(text: "b pass"), parts: [])
       commit_tag(c: first.commit) == "committed" && planted.success
         && commit_tag(c: second.commit) == "occupancy_unavailable"
-        && store_lookup_is_miss(l: local_store_lookup(capability: store, req: bundle_req(module: "b")))
+        && std.materialization_object.store_lookup_is_miss(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "b")))
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn an_open_sweeps_an_object_no_index_names_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let kept = local_store_commit(capability: store, req: bundle_req(module: "kept"), payloads: verdicts(text: "kept pass"), parts: [])
+      let kept = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "kept"), payloads: verdicts(text: "kept pass"), parts: [])
       let orphan = object_name(req: bundle_req(module: "orphan"))
-      let planted = Filesystem.WriteCreateNew(path: store_path(root_path: root_path, name: orphan), content: "residue")
-      let swept = match local_store_open(root: root, budgets: witness_family_budgets) {
-        LocalStoreOpened { capability: c, durability: _ } => c.sweep.removed |> any(n => n == orphan)
-        LocalStoreUnavailable { root_path: _, cause: _ } => false
+      let planted = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: orphan), content: "residue")
+      let swept = match extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: witness_family_budgets) {
+        extdeps.realization.materialization_store_local.LocalStoreOpened { capability: c, durability: _ } => c.sweep.removed |> any(n => n == orphan)
+        extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: _ } => false
       }
       commit_tag(c: kept.commit) == "committed" && planted.success && swept
-        && !Filesystem.Read(path: store_path(root_path: root_path, name: orphan)).success
-        && store_lookup_is_hit(l: local_store_lookup(capability: store, req: bundle_req(module: "kept")))
-        && Filesystem.Read(path: store_path(root_path: root_path, name: materialization_store_marker_name)).success
+        && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: orphan)).success
+        && std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "kept")))
+        && extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: extdeps.realization.materialization_store_local.materialization_store_marker_name)).success
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn the_occupancy_index_slot_stays_within_its_window_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
       let all_committed = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-        |> all(i => commit_tag(c: local_store_commit(capability: store, req: bundle_req(module: concat("w", int_to_decimal_string(value: i))), payloads: verdicts(text: "w pass"), parts: []).commit) == "committed")
-      let slot_files = root_names_with_prefix(root_path: root_path, prefix: concat(local_store_index_key(family: native_module_verdict_bundle_artifact_kind) as String, "."))
-      let hold_files = root_names_with_prefix(root_path: root_path, prefix: concat(local_store_hold_key(family: native_module_verdict_bundle_artifact_kind) as String, "."))
+        |> all(i => commit_tag(c: extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: concat("w", std.integer.int_to_decimal_string(value: i))), payloads: verdicts(text: "w pass"), parts: []).commit) == "committed")
+      let slot_files = root_names_with_prefix(root_path: root_path, prefix: concat(extdeps.realization.materialization_store_local.local_store_index_key(family: std.cache_identity.native_module_verdict_bundle_artifact_kind) as String, "."))
+      let hold_files = root_names_with_prefix(root_path: root_path, prefix: concat(extdeps.realization.materialization_store_local.local_store_hold_key(family: std.cache_identity.native_module_verdict_bundle_artifact_kind) as String, "."))
       all_committed && slot_files >= 1 && slot_files <= 3 && hold_files >= 1 && hold_files <= 3
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn recency_is_recorded_once_and_never_fails_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let c = local_store_commit(capability: store, req: bundle_req(module: "r"), payloads: verdicts(text: "r pass"), parts: [])
-      let name = match evaluation_store_admitted_address(admission: evaluation_store_address(req: bundle_req(module: "r"))) {
+      let c = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "r"), payloads: verdicts(text: "r pass"), parts: [])
+      let name = match std.materialization_provider.evaluation_store_admitted_address(admission: std.materialization_provider.evaluation_store_address(req: bundle_req(module: "r"))) {
         Absent => ""
-        Present { value: addr } => store_object_name(address: addr)
+        Present { value: addr } => std.materialization_object.store_object_name(address: addr)
       }
-      let recorded = match first_recency(receipts: local_store_record_recency(capability: store, served: [bundle_req(module: "r")])) {
-        LocalStoreRecencyRecorded { family: _, bumped: b } => b == 1
-        LocalStoreRecencyNothingToRecord { family: _ } => false
-        LocalStoreRecencyLost { family: _, refusal: _ } => false
-        LocalStoreRecencyRaced { family: _ } => false
-        LocalStoreRecencyHoldRefused { family: _, refusal: _ } => false
+      let recorded = match first_recency(receipts: extdeps.realization.materialization_store_local.local_store_record_recency(capability: store, served: [bundle_req(module: "r")])) {
+        extdeps.realization.materialization_store_local.LocalStoreRecencyRecorded { family: _, bumped: b } => b == 1
+        extdeps.realization.materialization_store_local.LocalStoreRecencyNothingToRecord { family: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreRecencyLost { family: _, refusal: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreRecencyRaced { family: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreRecencyHoldRefused { family: _, refusal: _ } => false
       }
-      let nothing = match first_recency(receipts: local_store_record_recency(capability: store, served: [bundle_req(module: "never-committed")])) {
-        LocalStoreRecencyNothingToRecord { family: _ } => true
-        LocalStoreRecencyRecorded { family: _, bumped: _ } => false
-        LocalStoreRecencyLost { family: _, refusal: _ } => false
-        LocalStoreRecencyRaced { family: _ } => false
-        LocalStoreRecencyHoldRefused { family: _, refusal: _ } => false
+      let nothing = match first_recency(receipts: extdeps.realization.materialization_store_local.local_store_record_recency(capability: store, served: [bundle_req(module: "never-committed")])) {
+        extdeps.realization.materialization_store_local.LocalStoreRecencyNothingToRecord { family: _ } => true
+        extdeps.realization.materialization_store_local.LocalStoreRecencyRecorded { family: _, bumped: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreRecencyLost { family: _, refusal: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreRecencyRaced { family: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreRecencyHoldRefused { family: _, refusal: _ } => false
       }
       commit_tag(c: c.commit) == "committed" && recorded && nothing
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn the_host_ceiling_is_the_declared_sum_of_family_budgets() -> Bool {
-  measure_count(m: materialization_store_host_ceiling_bytes) == measure_count(m: local_store_budget_sum(budgets: materialization_store_durable_family_budgets))
-    && measure_count(m: materialization_store_host_ceiling_bytes)
-      == measure_count(m: materialization_store_typed_module_budget_policy) + measure_count(m: materialization_store_compute_work_budget_policy)
+  std.measure.measure_count(m: gunbc.materialization_store_budgets.materialization_store_host_ceiling_bytes) == std.measure.measure_count(m: extdeps.realization.materialization_store_local.local_store_budget_sum(budgets: gunbc.materialization_store_budgets.materialization_store_durable_family_budgets))
+    && std.measure.measure_count(m: gunbc.materialization_store_budgets.materialization_store_host_ceiling_bytes)
+      == std.measure.measure_count(m: gunbc.materialization_store_budgets.materialization_store_typed_module_budget_policy) + std.measure.measure_count(m: gunbc.materialization_store_budgets.materialization_store_compute_work_budget_policy)
 }
 
-fn half_budget_verdicts(module: String) -> List<ArtifactPayload> {
-  verdicts(text: concat(module, repeat_string(s: " pass", n: 150)))
+fn half_budget_verdicts(module: String) -> std.types.List<std.materialization_object.ArtifactPayload> {
+  verdicts(text: concat(module, std.render_repeat_string_bootstrap.repeat_string(s: " pass", n: 150)))
 }
 
-fn root_object_names(root_path: String) -> List<String> {
-  let listing = Filesystem.List(path: root_path)
-  match filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectoryListed(listed) => filesystem_listing_entry_names(listing: listed) |> filter(n => local_store_is_object_name(name: n))
-    FilesystemDirectoryListingRefused { directory: _, error: _ } => ["<unlisted>"]
-    FilesystemDirectorySubjectRefused { directory: _, cause: _ } => ["<unlisted>"]
+fn root_object_names(root_path: String) -> std.types.List<String> {
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root_path)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(listed) => extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: listed) |> filter(n => extdeps.realization.materialization_store_local.local_store_is_object_name(name: n))
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: _ } => ["<unlisted>"]
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: _ } => ["<unlisted>"]
   }
 }
 
-fn hold_refusal_is_busy(r: LocalStoreHoldRefusal?) -> Bool {
+fn hold_refusal_is_busy(r: extdeps.realization.materialization_store_local.LocalStoreHoldRefusal?) -> Bool {
   match r {
     Present { value: x } => match x {
-      LocalStoreFamilyBusy { holder: _, evidence: _ } => true
-      LocalStoreHolderUnobservable { holder: _, cause: _ } => false
-      LocalStoreHoldRecoveryRefused { refusal: _ } => false
-      LocalStoreHoldContended => false
-      LocalStoreHoldStoreUnavailable { cause: _ } => false
-      LocalStoreHoldSlotUndecodable { detail: _ } => false
-      LocalStoreHoldKeyNotAddressable => false
-      LocalStoreHoldSelfUnidentified { cause: _ } => false
-      LocalStoreHoldWindowTooNarrow { k: _ } => false
-      LocalStoreHoldUnsettled { settlement: _ } => false
-      LocalStoreHoldStale { observed: _ } => false
-      LocalStoreHoldNamedWindowHeadMoved { named: _ } => false
-      LocalStoreHoldWrongFamily { held: _, requested: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreFamilyBusy { holder: _, evidence: _ } => true
+      extdeps.realization.materialization_store_local.LocalStoreHolderUnobservable { holder: _, cause: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldRecoveryRefused { refusal: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldContended => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldStoreUnavailable { cause: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldSlotUndecodable { detail: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldKeyNotAddressable => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldSelfUnidentified { cause: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldWindowTooNarrow { k: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldUnsettled { settlement: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldStale { observed: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldNamedWindowHeadMoved { named: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldWrongFamily { held: _, requested: _ } => false
     }
     Absent => false
   }
@@ -625,58 +558,58 @@ fn hold_refusal_is_busy(r: LocalStoreHoldRefusal?) -> Bool {
 
 test fn a_commit_while_the_family_is_held_refuses_and_writes_nothing_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
       let ry = bundle_req(module: "y")
-      match local_store_with_family(capability: store, of: ry, run: h => local_store_commit(capability: store, req: ry, payloads: half_budget_verdicts(module: "y"), parts: [])) {
-        LocalStoreBracketRefused { refusal: _ } => false
-        LocalStoreBracketRan { value: blocked, hold_release: _ } => {
-          let y_absent = !Filesystem.Read(path: object_path(root_path: root_path, req: ry)).success
-          let landed = local_store_commit(capability: store, req: ry, payloads: half_budget_verdicts(module: "y"), parts: [])
+      match extdeps.realization.materialization_store_local.local_store_with_family(capability: store, of: ry, run: h => extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: ry, payloads: half_budget_verdicts(module: "y"), parts: [])) {
+        extdeps.realization.materialization_store_local.LocalStoreBracketRefused { refusal: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreBracketRan { value: blocked, hold_release: _ } => {
+          let y_absent = !extdeps.filesystem.filesystem_io.Filesystem.Read(path: object_path(root_path: root_path, req: ry)).success
+          let landed = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: ry, payloads: half_budget_verdicts(module: "y"), parts: [])
           commit_tag(c: blocked.commit) == "occupancy_unavailable" && hold_refusal_is_busy(r: blocked.hold_refusal)
             && count(blocked.evicted) == 0 && y_absent
             && commit_tag(c: landed.commit) == "committed"
-            && store_lookup_is_hit(l: local_store_lookup(capability: store, req: ry))
+            && std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: ry))
         }
       }
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_hold_refusal_is_waited_out_only_when_another_process_holds() -> Bool {
-  match self_process_identity() {
-    SelfUnidentified { cause: _ } => false
-    SelfIdentified { process: me, pid_namespace: ns } => {
-      let other = ProcessIdentity { boot_id: me.boot_id, pid: me.pid, start_time: concat(me.start_time as String, "0") as NonEmptyStr }
-      local_store_hold_refusal_waits_out(refusal: LocalStoreHoldContended)
-        && local_store_hold_refusal_waits_out(refusal: LocalStoreFamilyBusy { holder: local_store_hold_owner_of(process: other, pid_namespace: ns), evidence: "observed live" as NonEmptyStr })
-        && !local_store_hold_refusal_waits_out(refusal: LocalStoreFamilyBusy { holder: local_store_hold_owner_of(process: me, pid_namespace: ns), evidence: "observed live" as NonEmptyStr })
-        && !local_store_hold_refusal_waits_out(refusal: LocalStoreHolderUnobservable { holder: local_store_hold_owner_of(process: other, pid_namespace: ns), cause: "unobservable" as NonEmptyStr })
-        && !local_store_hold_refusal_waits_out(refusal: LocalStoreHoldKeyNotAddressable)
+  match gunbc.process_hold_identity.self_process_identity() {
+    gunbc.process_hold_identity.SelfUnidentified { cause: _ } => false
+    gunbc.process_hold_identity.SelfIdentified { process: me, pid_namespace: ns } => {
+      let other = gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: me.boot_id, pid: me.pid, start_time: concat(me.start_time as String, "0") as std.types.NonEmptyStr }
+      extdeps.realization.materialization_store_local.local_store_hold_refusal_waits_out(refusal: extdeps.realization.materialization_store_local.LocalStoreHoldContended)
+        && extdeps.realization.materialization_store_local.local_store_hold_refusal_waits_out(refusal: extdeps.realization.materialization_store_local.LocalStoreFamilyBusy { holder: extdeps.realization.materialization_store_local.local_store_hold_owner_of(process: other, pid_namespace: ns), evidence: "observed live" as std.types.NonEmptyStr })
+        && !extdeps.realization.materialization_store_local.local_store_hold_refusal_waits_out(refusal: extdeps.realization.materialization_store_local.LocalStoreFamilyBusy { holder: extdeps.realization.materialization_store_local.local_store_hold_owner_of(process: me, pid_namespace: ns), evidence: "observed live" as std.types.NonEmptyStr })
+        && !extdeps.realization.materialization_store_local.local_store_hold_refusal_waits_out(refusal: extdeps.realization.materialization_store_local.LocalStoreHolderUnobservable { holder: extdeps.realization.materialization_store_local.local_store_hold_owner_of(process: other, pid_namespace: ns), cause: "unobservable" as std.types.NonEmptyStr })
+        && !extdeps.realization.materialization_store_local.local_store_hold_refusal_waits_out(refusal: extdeps.realization.materialization_store_local.LocalStoreHoldKeyNotAddressable)
     }
   }
 }
 
-fn hold_refusal_is_named_window_head_moved(r: LocalStoreHoldRefusal?) -> Bool {
+fn hold_refusal_is_named_window_head_moved(r: extdeps.realization.materialization_store_local.LocalStoreHoldRefusal?) -> Bool {
   match r {
     Present { value: x } => match x {
-      LocalStoreHoldNamedWindowHeadMoved { named: _ } => true
-      LocalStoreHoldStale { observed: _ } => false
-      LocalStoreFamilyBusy { holder: _, evidence: _ } => false
-      LocalStoreHolderUnobservable { holder: _, cause: _ } => false
-      LocalStoreHoldRecoveryRefused { refusal: _ } => false
-      LocalStoreHoldContended => false
-      LocalStoreHoldStoreUnavailable { cause: _ } => false
-      LocalStoreHoldSlotUndecodable { detail: _ } => false
-      LocalStoreHoldKeyNotAddressable => false
-      LocalStoreHoldSelfUnidentified { cause: _ } => false
-      LocalStoreHoldWindowTooNarrow { k: _ } => false
-      LocalStoreHoldUnsettled { settlement: _ } => false
-      LocalStoreHoldWrongFamily { held: _, requested: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldNamedWindowHeadMoved { named: _ } => true
+      extdeps.realization.materialization_store_local.LocalStoreHoldStale { observed: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreFamilyBusy { holder: _, evidence: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHolderUnobservable { holder: _, cause: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldRecoveryRefused { refusal: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldContended => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldStoreUnavailable { cause: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldSlotUndecodable { detail: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldKeyNotAddressable => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldSelfUnidentified { cause: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldWindowTooNarrow { k: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldUnsettled { settlement: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreHoldWrongFamily { held: _, requested: _ } => false
     }
     Absent => false
   }
@@ -684,79 +617,79 @@ fn hold_refusal_is_named_window_head_moved(r: LocalStoreHoldRefusal?) -> Bool {
 
 test fn a_hold_leaked_out_of_its_bracket_is_refused_as_stale_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } =>
-      match local_store_with_family(capability: store, of: bundle_req(module: "s"), run: h => h) {
-        LocalStoreBracketRefused { refusal: _ } => false
-        LocalStoreBracketRan { value: leaked, hold_release: _ } => {
+      match extdeps.realization.materialization_store_local.local_store_with_family(capability: store, of: bundle_req(module: "s"), run: h => h) {
+        extdeps.realization.materialization_store_local.LocalStoreBracketRefused { refusal: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreBracketRan { value: leaked, hold_release: _ } => {
           let rs = bundle_req(module: "s")
-          let c = local_store_commit_under_request(held: leaked, req: rs, payloads: verdicts(text: "s pass"), parts: [])
+          let c = extdeps.realization.materialization_store_local.local_store_commit_under_request(held: leaked, req: rs, payloads: verdicts(text: "s pass"), parts: [])
           commit_tag(c: c.commit) == "occupancy_unavailable" && hold_refusal_is_named_window_head_moved(r: c.hold_refusal)
-            && !Filesystem.Read(path: object_path(root_path: root_path, req: rs)).success
-            && store_lookup_is_miss(l: local_store_lookup(capability: store, req: rs))
+            && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: object_path(root_path: root_path, req: rs)).success
+            && std.materialization_object.store_lookup_is_miss(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: rs))
         }
       }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_hold_left_by_a_dead_writer_is_recovered_by_observation_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } =>
-      match self_process_identity() {
-        SelfUnidentified { cause: _ } => false
-        SelfIdentified { process: me, pid_namespace: ns } =>
-          match local_store_index_window() {
+      match gunbc.process_hold_identity.self_process_identity() {
+        gunbc.process_hold_identity.SelfUnidentified { cause: _ } => false
+        gunbc.process_hold_identity.SelfIdentified { process: me, pid_namespace: ns } =>
+          match extdeps.realization.materialization_store_local.local_store_index_window() {
             Absent => false
             Present { value: window } => {
-              let dead = ProcessIdentity { boot_id: me.boot_id, pid: 4194303, start_time: "1" as NonEmptyStr }
-              let owner = concat(local_store_hold_owner_prefix, process_hold_text(p: dead, pid_namespace: ns)) as DurableHoldOwnerRef
-              let planted = match file_hold_acquire_windowed(root: root_path as NonEmptyStr, slot_key: local_store_hold_key(family: native_module_verdict_bundle_artifact_kind), requested_owner: owner, window: window) {
-                FileHoldAcquired { slot_key: _, owner: _, generation: _ } => true
-                FileHoldOccupied { slot_key: _, holder: _, generation: _ } => false
-                FileHoldAcquireLost { slot_key: _ } => false
-                FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => false
-                FileHoldSlotUndecodable { slot_key: _, generation: _, detail: _ } => false
-                FileHoldKeyNotSlotAddressable { slot_key: _ } => false
+              let dead = gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: me.boot_id, pid: 4194303, start_time: "1" as std.types.NonEmptyStr }
+              let owner = concat(extdeps.realization.materialization_store_local.local_store_hold_owner_prefix, gunbc.process_hold_identity.process_hold_text(p: dead, pid_namespace: ns)) as std.durable_exclusive_hold.DurableHoldOwnerRef
+              let planted = match gunbc.durable_exclusive_hold_file_store.file_hold_acquire_windowed(root: root_path as std.types.NonEmptyStr, slot_key: extdeps.realization.materialization_store_local.local_store_hold_key(family: std.cache_identity.native_module_verdict_bundle_artifact_kind), requested_owner: owner, window: window) {
+                gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _ } => true
+                gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: _, generation: _ } => false
+                gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => false
+                gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => false
+                gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: _ } => false
+                gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } => false
               }
-              let landed = local_store_commit(capability: store, req: bundle_req(module: "z"), payloads: verdicts(text: "z pass"), parts: [])
+              let landed = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "z"), payloads: verdicts(text: "z pass"), parts: [])
               planted && commit_tag(c: landed.commit) == "committed"
-                && store_lookup_is_hit(l: local_store_lookup(capability: store, req: bundle_req(module: "z")))
+                && std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "z")))
             }
           }
       }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_persistently_refused_eviction_delete_stays_charged_and_stops_writes_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let budget = bundle_family_budget_bytes(root: root)
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
       let rx = bundle_req(module: "x")
-      let cx = local_store_commit(capability: store, req: rx, payloads: half_budget_verdicts(module: "x"), parts: [])
+      let cx = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: rx, payloads: half_budget_verdicts(module: "x"), parts: [])
       let x_path = object_path(root_path: root_path, req: rx)
-      let unlinked = Filesystem.Delete(path: x_path).success
-      let blocked = shell.Mkdir.NewOwnerOnly(path: x_path).success
-      let cy = local_store_commit(capability: store, req: bundle_req(module: "y"), payloads: half_budget_verdicts(module: "y"), parts: [])
+      let unlinked = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: x_path).success
+      let blocked = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: x_path).success
+      let cy = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "y"), payloads: half_budget_verdicts(module: "y"), parts: [])
       let y_within = root_object_bytes(root_path: root_path) <= budget
-      let cz_refused = local_store_commit(capability: store, req: bundle_req(module: "z"), payloads: half_budget_verdicts(module: "z"), parts: [])
-      let cleared = shell.Remove.RecursiveForce(path: x_path).success
-      let cz = local_store_commit(capability: store, req: bundle_req(module: "z"), payloads: half_budget_verdicts(module: "z"), parts: [])
+      let cz_refused = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "z"), payloads: half_budget_verdicts(module: "z"), parts: [])
+      let cleared = extdeps.shell.shell.Remove.RecursiveForce(path: x_path).success
+      let cz = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "z"), payloads: half_budget_verdicts(module: "z"), parts: [])
       commit_tag(c: cx.commit) == "committed" && unlinked && blocked
         && commit_tag(c: cy.commit) == "cleanup_outstanding"
         && cy.eviction_delete_refused |> any(t => t.name == object_name(req: rx) && record_file_delete_was_refused_by_the_host(t: t))
-        && store_lookup_is_miss(l: local_store_lookup(capability: store, req: bundle_req(module: "y")))
+        && std.materialization_object.store_lookup_is_miss(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "y")))
         && y_within
         && commit_tag(c: cz_refused.commit) == "cleanup_outstanding"
         && cleared
@@ -765,85 +698,85 @@ test fn a_persistently_refused_eviction_delete_stays_charged_and_stops_writes_by
         && root_object_bytes(root_path: root_path) <= budget
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn only_canonical_object_names_are_indexed_or_swept_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let canonical = object_name(req: bundle_req(module: "c"))
-  let names_judged = local_store_is_object_name(name: canonical)
-    && !local_store_is_object_name(name: concat("../", canonical))
-    && !local_store_is_object_name(name: "notes.materialization.v2")
-    && !local_store_is_object_name(name: concat(canonical, ".bak"))
-    && !local_store_is_object_name(name: concat("x", canonical))
+  let names_judged = extdeps.realization.materialization_store_local.local_store_is_object_name(name: canonical)
+    && !extdeps.realization.materialization_store_local.local_store_is_object_name(name: concat("../", canonical))
+    && !extdeps.realization.materialization_store_local.local_store_is_object_name(name: "notes.materialization.v2")
+    && !extdeps.realization.materialization_store_local.local_store_is_object_name(name: concat(canonical, ".bak"))
+    && !extdeps.realization.materialization_store_local.local_store_is_object_name(name: concat("x", canonical))
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let first = local_store_commit(capability: store, req: bundle_req(module: "c"), payloads: verdicts(text: "c pass"), parts: [])
+      let first = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "c"), payloads: verdicts(text: "c pass"), parts: [])
       let foreign = "notes.materialization.txt"
-      let planted = Filesystem.WriteCreateNew(path: store_path(root_path: root_path, name: foreign), content: "not the store's").success
-      let swept_alone = match local_store_open(root: root, budgets: witness_family_budgets) {
-        LocalStoreOpened { capability: c, durability: _ } => !(c.sweep.removed |> any(n => n == foreign))
-        LocalStoreUnavailable { root_path: _, cause: _ } => false
+      let planted = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: foreign), content: "not the store's").success
+      let swept_alone = match extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: witness_family_budgets) {
+        extdeps.realization.materialization_store_local.LocalStoreOpened { capability: c, durability: _ } => !(c.sweep.removed |> any(n => n == foreign))
+        extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: _ } => false
       }
-      let slot = store_path(root_path: root_path, name: concat(local_store_index_key(family: native_module_verdict_bundle_artifact_kind) as String, ".1"))
-      let traversal_row = Filesystem.Write(path: slot, content: concat("gunbc-store-occupancy v2\nnext 2\n../outside", ".materialization.v2 10 1")).success
-      let refused = match local_store_read_index(binding: store.binding, family: native_module_verdict_bundle_artifact_kind) {
-        LocalStoreIndexUnavailable { refusal: _ } => true
-        LocalStoreIndexAt { index: _, expected: _ } => false
+      let slot = extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: concat(extdeps.realization.materialization_store_local.local_store_index_key(family: std.cache_identity.native_module_verdict_bundle_artifact_kind) as String, ".1"))
+      let traversal_row = extdeps.filesystem.filesystem_io.Filesystem.Write(path: slot, content: concat("gunbc-store-occupancy v2\nnext 2\n../outside", ".materialization.v2 10 1")).success
+      let refused = match extdeps.realization.materialization_store_local.local_store_read_index(binding: store.binding, family: std.cache_identity.native_module_verdict_bundle_artifact_kind) {
+        extdeps.realization.materialization_store_local.LocalStoreIndexUnavailable { refusal: _ } => true
+        extdeps.realization.materialization_store_local.LocalStoreIndexAt { index: _, expected: _ } => false
       }
       commit_tag(c: first.commit) == "committed" && planted && swept_alone
-        && store_lookup_is_hit(l: local_store_lookup(capability: store, req: bundle_req(module: "c")))
-        && Filesystem.Read(path: store_path(root_path: root_path, name: foreign)).success
+        && std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "c")))
+        && extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: foreign)).success
         && traversal_row && refused
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   names_judged && verdict && removed.success
 }
 
 test fn a_retry_of_an_unpublished_request_stays_refused_until_the_doomed_bytes_are_gone_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let budget = bundle_family_budget_bytes(root: root)
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
       let rx = bundle_req(module: "x")
       let ry = bundle_req(module: "y")
-      let cx = local_store_commit(capability: store, req: rx, payloads: half_budget_verdicts(module: "x"), parts: [])
+      let cx = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: rx, payloads: half_budget_verdicts(module: "x"), parts: [])
       let x_path = object_path(root_path: root_path, req: rx)
-      let unlinked = Filesystem.Delete(path: x_path).success
-      let blocked = shell.Mkdir.NewOwnerOnly(path: x_path).success
-      let first = local_store_commit(capability: store, req: ry, payloads: half_budget_verdicts(module: "y"), parts: [])
-      let retry = local_store_commit(capability: store, req: ry, payloads: half_budget_verdicts(module: "y"), parts: [])
-      let y_absent_after_retry = !Filesystem.Read(path: object_path(root_path: root_path, req: ry)).success
+      let unlinked = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: x_path).success
+      let blocked = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: x_path).success
+      let first = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: ry, payloads: half_budget_verdicts(module: "y"), parts: [])
+      let retry = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: ry, payloads: half_budget_verdicts(module: "y"), parts: [])
+      let y_absent_after_retry = !extdeps.filesystem.filesystem_io.Filesystem.Read(path: object_path(root_path: root_path, req: ry)).success
       let within_after_retry = root_object_bytes(root_path: root_path) <= budget
-      let cleared = shell.Remove.RecursiveForce(path: x_path).success
-      let settled = local_store_commit(capability: store, req: ry, payloads: half_budget_verdicts(module: "y"), parts: [])
+      let cleared = extdeps.shell.shell.Remove.RecursiveForce(path: x_path).success
+      let settled = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: ry, payloads: half_budget_verdicts(module: "y"), parts: [])
       commit_tag(c: cx.commit) == "committed" && unlinked && blocked
         && commit_tag(c: first.commit) == "cleanup_outstanding"
         && commit_tag(c: retry.commit) == "cleanup_outstanding"
         && y_absent_after_retry && within_after_retry
         && cleared
         && commit_tag(c: settled.commit) == "committed"
-        && store_lookup_is_hit(l: local_store_lookup(capability: store, req: ry))
+        && std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: ry))
         && root_object_bytes(root_path: root_path) <= budget
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
-fn sized_verdicts(module: String, n: Int) -> List<ArtifactPayload> {
-  verdicts(text: concat(module, repeat_string(s: " pass", n: n)))
+fn sized_verdicts(module: String, n: Int) -> std.types.List<std.materialization_object.ArtifactPayload> {
+  verdicts(text: concat(module, std.render_repeat_string_bootstrap.repeat_string(s: " pass", n: n)))
 }
 
 test fn a_retry_with_a_larger_result_is_charged_at_its_current_size_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let budget = bundle_family_budget_bytes(root: root)
   let verdict = match opened(root: root) {
     Absent => false
@@ -851,274 +784,274 @@ test fn a_retry_with_a_larger_result_is_charged_at_its_current_size_by_real_exec
       let rx = bundle_req(module: "x")
       let rw = bundle_req(module: "w")
       let ry = bundle_req(module: "y")
-      let cx = local_store_commit(capability: store, req: rx, payloads: sized_verdicts(module: "x", n: 30), parts: [])
-      let cw = local_store_commit(capability: store, req: rw, payloads: sized_verdicts(module: "w", n: 20), parts: [])
+      let cx = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: rx, payloads: sized_verdicts(module: "x", n: 30), parts: [])
+      let cw = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: rw, payloads: sized_verdicts(module: "w", n: 20), parts: [])
       let x_path = object_path(root_path: root_path, req: rx)
-      let unlinked = Filesystem.Delete(path: x_path).success
-      let blocked = shell.Mkdir.NewOwnerOnly(path: x_path).success
-      let small = local_store_commit(capability: store, req: ry, payloads: sized_verdicts(module: "y", n: 40), parts: [])
-      let cleared = shell.Remove.RecursiveForce(path: x_path).success
-      let large = local_store_commit(capability: store, req: ry, payloads: sized_verdicts(module: "y", n: 190), parts: [])
+      let unlinked = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: x_path).success
+      let blocked = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: x_path).success
+      let small = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: ry, payloads: sized_verdicts(module: "y", n: 40), parts: [])
+      let cleared = extdeps.shell.shell.Remove.RecursiveForce(path: x_path).success
+      let large = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: ry, payloads: sized_verdicts(module: "y", n: 190), parts: [])
       commit_tag(c: cx.commit) == "committed" && commit_tag(c: cw.commit) == "committed" && unlinked && blocked
         && commit_tag(c: small.commit) == "cleanup_outstanding"
         && cleared
         && commit_tag(c: large.commit) == "committed"
         && large.evicted |> any(n => n == object_name(req: rw))
-        && store_lookup_is_hit(l: local_store_lookup(capability: store, req: ry))
+        && std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: ry))
         && root_object_bytes(root_path: root_path) <= budget
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_fingerprint_named_record_stays_accounted_and_is_retired_by_capacity_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let budget = bundle_family_budget_bytes(root: root)
   let old_name = "0123456789abcdef.materialization.v3"
-  let old_part = concat(old_name, concat(".part.", output_module_test_verdicts as String))
+  let old_part = concat(old_name, concat(".part.", std.judgment_contract.output_module_test_verdicts as String))
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: _ } => {
-      let planted_record = Filesystem.WriteCreateNew(path: store_path(root_path: root_path, name: old_name), content: repeat_string(s: "o", n: 1800)).success
-      let planted_part = Filesystem.WriteCreateNew(path: store_path(root_path: root_path, name: old_part), content: repeat_string(s: "p", n: 200)).success
-      let slot = store_path(root_path: root_path, name: concat(local_store_index_key(family: native_module_verdict_bundle_artifact_kind) as String, ".1"))
-      let planted_row = Filesystem.Write(path: slot, content: join(["gunbc-store-occupancy v2", "next 2", concat(old_name, " 2000 1")], "\n")).success
-      match local_store_open(root: root, budgets: witness_family_budgets) {
-        LocalStoreUnavailable { root_path: _, cause: _ } => false
-        LocalStoreOpened { capability: store, durability: _ } => {
+      let planted_record = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: old_name), content: std.render_repeat_string_bootstrap.repeat_string(s: "o", n: 1800)).success
+      let planted_part = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: old_part), content: std.render_repeat_string_bootstrap.repeat_string(s: "p", n: 200)).success
+      let slot = extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: concat(extdeps.realization.materialization_store_local.local_store_index_key(family: std.cache_identity.native_module_verdict_bundle_artifact_kind) as String, ".1"))
+      let planted_row = extdeps.filesystem.filesystem_io.Filesystem.Write(path: slot, content: join(["gunbc-store-occupancy v2", "next 2", concat(old_name, " 2000 1")], "\n")).success
+      match extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: witness_family_budgets) {
+        extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreOpened { capability: store, durability: _ } => {
           let kept_by_sweep = !(store.sweep.removed |> any(n => n == old_name || n == old_part))
           let row_decodes = index_row_count(store: store) == 1
-          let not_served = store_lookup_is_miss(l: local_store_lookup(capability: store, req: bundle_req(module: "n1")))
-          let first = local_store_commit(capability: store, req: bundle_req(module: "n1"), payloads: verdicts(text: "n1 pass"), parts: [])
-          let beside = Filesystem.Read(path: store_path(root_path: root_path, name: old_name)).success
+          let not_served = std.materialization_object.store_lookup_is_miss(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "n1")))
+          let first = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "n1"), payloads: verdicts(text: "n1 pass"), parts: [])
+          let beside = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: old_name)).success
             && root_object_bytes(root_path: root_path) <= budget
-          let second = local_store_commit(capability: store, req: bundle_req(module: "n2"), payloads: verdicts(text: "n2 pass"), parts: [])
+          let second = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "n2"), payloads: verdicts(text: "n2 pass"), parts: [])
           planted_record && planted_part && planted_row && kept_by_sweep && row_decodes && not_served
             && commit_tag(c: first.commit) == "committed" && count(first.evicted) == 0 && beside
             && commit_tag(c: second.commit) == "committed"
             && second.evicted |> any(n => n == old_name)
-            && !Filesystem.Read(path: store_path(root_path: root_path, name: old_name)).success
-            && !Filesystem.Read(path: store_path(root_path: root_path, name: old_part)).success
-            && store_lookup_is_hit(l: local_store_lookup(capability: store, req: bundle_req(module: "n1")))
-            && store_lookup_is_hit(l: local_store_lookup(capability: store, req: bundle_req(module: "n2")))
+            && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: old_name)).success
+            && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: old_part)).success
+            && std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "n1")))
+            && std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "n2")))
             && root_object_bytes(root_path: root_path) <= budget
         }
       }
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
-fn index_row_count(store: LocalStoreCapability) -> Int {
-  match local_store_read_index(binding: store.binding, family: native_module_verdict_bundle_artifact_kind) {
-    LocalStoreIndexAt { index: i, expected: _ } => count(i.rows)
-    LocalStoreIndexUnavailable { refusal: _ } => 0 - 1
+fn index_row_count(store: extdeps.realization.materialization_store_local.LocalStoreCapability) -> Int {
+  match extdeps.realization.materialization_store_local.local_store_read_index(binding: store.binding, family: std.cache_identity.native_module_verdict_bundle_artifact_kind) {
+    extdeps.realization.materialization_store_local.LocalStoreIndexAt { index: i, expected: _ } => count(i.rows)
+    extdeps.realization.materialization_store_local.LocalStoreIndexUnavailable { refusal: _ } => 0 - 1
   }
 }
 
 test fn an_object_whose_presence_cannot_be_established_refuses_before_any_index_write_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let cx = local_store_commit(capability: store, req: bundle_req(module: "x"), payloads: verdicts(text: "x pass"), parts: [])
+      let cx = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "x"), payloads: verdicts(text: "x pass"), parts: [])
       let before = index_row_count(store: store)
-      let blocked = shell.Mkdir.NewOwnerOnly(path: object_path(root_path: root_path, req: bundle_req(module: "y"))).success
-      let cy = local_store_commit(capability: store, req: bundle_req(module: "y"), payloads: verdicts(text: "y pass"), parts: [])
+      let blocked = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: object_path(root_path: root_path, req: bundle_req(module: "y"))).success
+      let cy = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "y"), payloads: verdicts(text: "y pass"), parts: [])
       commit_tag(c: cx.commit) == "committed" && blocked
         && commit_tag(c: cy.commit) == "occupancy_unavailable"
         && count(cy.evicted) == 0
         && before == 1 && index_row_count(store: store) == before
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
-fn diagnostics_only() -> List<ArtifactPayload> {
-  [ArtifactPayload { id: output_module_preparation_diagnostics, content: "" }]
+fn diagnostics_only() -> std.types.List<std.materialization_object.ArtifactPayload> {
+  [std.materialization_object.ArtifactPayload { id: std.judgment_contract.output_module_preparation_diagnostics, content: "" }]
 }
 
-fn stage(root_path: String, name: String, bytes: String) -> NonEmptyStr {
-  let path = store_path(root_path: root_path, name: name)
-  let w = Filesystem.WriteCreateNew(path: path, content: bytes)
-  path as NonEmptyStr
+fn stage(root_path: String, name: String, bytes: String) -> std.types.NonEmptyStr {
+  let path = extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: name)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: bytes)
+  path as std.types.NonEmptyStr
 }
 
-fn verdict_part(root_path: String, name: String, bytes: String) -> List<LocalStoreStagedPart> {
-  [LocalStoreStagedPart { id: output_module_test_verdicts, staged: stage(root_path: root_path, name: name, bytes: bytes) }]
+fn verdict_part(root_path: String, name: String, bytes: String) -> std.types.List<extdeps.realization.materialization_store_local.LocalStoreStagedPart> {
+  [extdeps.realization.materialization_store_local.LocalStoreStagedPart { id: std.judgment_contract.output_module_test_verdicts, staged: stage(root_path: root_path, name: name, bytes: bytes) }]
 }
 
-fn part_path(root_path: String, req: ArtifactRequest) -> String {
-  concat(object_path(root_path: root_path, req: req), concat(".part.", output_module_test_verdicts as String))
+fn part_path(root_path: String, req: std.materialization_provider.ArtifactRequest) -> String {
+  concat(object_path(root_path: root_path, req: req), concat(".part.", std.judgment_contract.output_module_test_verdicts as String))
 }
 
 test fn a_byte_part_commits_and_is_served_verified_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let c = local_store_commit(capability: store, req: bundle_req(module: "p"), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-p", bytes: "exe-bytes-p"))
-      let served = local_store_lookup_parts(capability: store, req: bundle_req(module: "p"))
+      let c = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "p"), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-p", bytes: "exe-bytes-p"))
+      let served = extdeps.realization.materialization_store_local.local_store_lookup_parts(capability: store, req: bundle_req(module: "p"))
       commit_tag(c: c.commit) == "committed"
-        && store_lookup_is_hit(l: served.lookup)
+        && std.materialization_object.store_lookup_is_hit(l: served.lookup)
         && count(served.parts) == 1
-        && served.parts |> all(r => Filesystem.Read(path: fabric_blob_reading_path(reading: r) as String).content == "exe-bytes-p")
+        && served.parts |> all(r => extdeps.filesystem.filesystem_io.Filesystem.Read(path: std.fabric_blob.fabric_blob_reading_path(reading: r) as String).content == "exe-bytes-p")
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_tampered_byte_part_refuses_the_lookup_and_is_not_a_miss_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let c = local_store_commit(capability: store, req: bundle_req(module: "t"), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-t", bytes: "exe-bytes-t"))
-      let tampered = Filesystem.Write(path: part_path(root_path: root_path, req: bundle_req(module: "t")), content: "exe-bytes-T")
-      let read = local_store_lookup(capability: store, req: bundle_req(module: "t"))
+      let c = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "t"), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-t", bytes: "exe-bytes-t"))
+      let tampered = extdeps.filesystem.filesystem_io.Filesystem.Write(path: part_path(root_path: root_path, req: bundle_req(module: "t")), content: "exe-bytes-T")
+      let read = extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "t"))
       commit_tag(c: c.commit) == "committed" && tampered.success
-        && store_lookup_refusal_tag(l: read) == "malformed" && store_lookup_is_miss(l: read) == false
+        && std.materialization_object.store_lookup_refusal_tag(l: read) == "malformed" && std.materialization_object.store_lookup_is_miss(l: read) == false
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_missing_byte_part_refuses_the_lookup_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let c = local_store_commit(capability: store, req: bundle_req(module: "m"), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-m", bytes: "exe-bytes-m"))
-      let gone = Filesystem.Delete(path: part_path(root_path: root_path, req: bundle_req(module: "m")))
-      let read = local_store_lookup(capability: store, req: bundle_req(module: "m"))
-      commit_tag(c: c.commit) == "committed" && gone.success && store_lookup_refusal_tag(l: read) == "malformed"
+      let c = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "m"), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-m", bytes: "exe-bytes-m"))
+      let gone = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: part_path(root_path: root_path, req: bundle_req(module: "m")))
+      let read = extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "m"))
+      commit_tag(c: c.commit) == "committed" && gone.success && std.materialization_object.store_lookup_refusal_tag(l: read) == "malformed"
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn byte_parts_count_against_the_budget_and_leave_with_their_record_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let budget = bundle_family_budget_bytes(root: root)
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
       let all_committed = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] |> all(i => {
-        let m = concat("bp", int_to_decimal_string(value: i))
-        let c = local_store_commit(capability: store, req: bundle_req(module: m), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: concat("staging-", m), bytes: repeat_string(s: m, n: 300)))
-        let staging_gone = Filesystem.Delete(path: store_path(root_path: root_path, name: concat("staging-", m)))
+        let m = concat("bp", std.integer.int_to_decimal_string(value: i))
+        let c = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: m), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: concat("staging-", m), bytes: std.render_repeat_string_bootstrap.repeat_string(s: m, n: 300)))
+        let staging_gone = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: concat("staging-", m)))
         commit_tag(c: c.commit) == "committed" && staging_gone.success && root_object_bytes(root_path: root_path) <= budget
       })
       all_committed && root_object_bytes(root_path: root_path) > 0
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn an_open_sweeps_an_orphan_part_and_keeps_an_indexed_records_part_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let c = local_store_commit(capability: store, req: bundle_req(module: "k"), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-k", bytes: "exe-bytes-k"))
-      let orphan = concat(object_name(req: bundle_req(module: "orphan")), concat(".part.", output_module_test_verdicts as String))
-      let planted = Filesystem.WriteCreateNew(path: store_path(root_path: root_path, name: orphan), content: "residue")
-      let reopened = local_store_open(root: root, budgets: witness_family_budgets)
+      let c = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "k"), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-k", bytes: "exe-bytes-k"))
+      let orphan = concat(object_name(req: bundle_req(module: "orphan")), concat(".part.", std.judgment_contract.output_module_test_verdicts as String))
+      let planted = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: orphan), content: "residue")
+      let reopened = extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: witness_family_budgets)
       commit_tag(c: c.commit) == "committed" && planted.success
-        && !Filesystem.Read(path: store_path(root_path: root_path, name: orphan)).success
-        && Filesystem.Read(path: part_path(root_path: root_path, req: bundle_req(module: "k"))).success
-        && store_lookup_is_hit(l: local_store_lookup(capability: store, req: bundle_req(module: "k")))
+        && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: orphan)).success
+        && extdeps.filesystem.filesystem_io.Filesystem.Read(path: part_path(root_path: root_path, req: bundle_req(module: "k"))).success
+        && std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "k")))
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn mutating_the_staging_file_after_commit_leaves_the_stored_part_unchanged_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let budget = bundle_family_budget_bytes(root: root)
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let c = local_store_commit(capability: store, req: bundle_req(module: "m"), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-m", bytes: "exe-bytes-m"))
-      let grown = Filesystem.Write(path: store_path(root_path: root_path, name: "staging-m"), content: repeat_string(s: "grown-and-changed ", n: 400)).success
-      let served = local_store_lookup_parts(capability: store, req: bundle_req(module: "m"))
+      let c = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "m"), payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-m", bytes: "exe-bytes-m"))
+      let grown = extdeps.filesystem.filesystem_io.Filesystem.Write(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: "staging-m"), content: std.render_repeat_string_bootstrap.repeat_string(s: "grown-and-changed ", n: 400)).success
+      let served = extdeps.realization.materialization_store_local.local_store_lookup_parts(capability: store, req: bundle_req(module: "m"))
       commit_tag(c: c.commit) == "committed" && grown
-        && store_lookup_is_hit(l: served.lookup)
+        && std.materialization_object.store_lookup_is_hit(l: served.lookup)
         && count(served.parts) == 1
-        && served.parts |> all(r => Filesystem.Read(path: fabric_blob_reading_path(reading: r) as String).content == "exe-bytes-m")
+        && served.parts |> all(r => extdeps.filesystem.filesystem_io.Filesystem.Read(path: std.fabric_blob.fabric_blob_reading_path(reading: r) as String).content == "exe-bytes-m")
         && root_object_bytes(root_path: root_path) <= budget
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
-fn opening_refused_for_catalog(o: LocalStoreOpening) -> Bool {
+fn opening_refused_for_catalog(o: extdeps.realization.materialization_store_local.LocalStoreOpening) -> Bool {
   match o {
-    LocalStoreOpened { capability: _, durability: _ } => false
-    LocalStoreUnavailable { root_path: _, cause: c } => match c {
-      LocalStoreCatalogMismatch { marker_path: _, offered: _ } => true
-      LocalStoreCatalogInadmissible { detail: _ } => true
-      LocalStoreGrantRefused { verb: _, target: _, frame: _ } => false
-      LocalStoreNotInitialized { marker_path: _ } => false
+    extdeps.realization.materialization_store_local.LocalStoreOpened { capability: _, durability: _ } => false
+    extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: c } => match c {
+      extdeps.realization.materialization_store_local.LocalStoreCatalogMismatch { marker_path: _, offered: _ } => true
+      extdeps.realization.materialization_store_local.LocalStoreCatalogInadmissible { detail: _ } => true
+      extdeps.realization.materialization_store_local.LocalStoreGrantRefused { verb: _, target: _, frame: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreNotInitialized { marker_path: _ } => false
       LocalStoreMarkerUnrecognized { marker_path: _ } => false
       LocalStoreMarkerUnavailable { fault: _ } => false
       LocalStoreMarkerMalformed { marker_path: _, detail: _ } => false
-      LocalStoreSweepIncomplete { sweep: _ } => false
+      extdeps.realization.materialization_store_local.LocalStoreSweepIncomplete { sweep: _ } => false
     }
   }
 }
 
 test fn opening_with_a_partial_family_catalog_refuses_and_sweeps_nothing_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let c = local_store_commit(capability: store, req: bundle_req(module: "b"), payloads: verdicts(text: "b pass"), parts: [])
-      let partial = local_store_open(root: root, budgets: witness_family_budgets |> filter(b => b.family != native_module_verdict_bundle_artifact_kind))
-      let empty = local_store_open(root: root, budgets: [])
+      let c = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "b"), payloads: verdicts(text: "b pass"), parts: [])
+      let partial = extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: witness_family_budgets |> filter(b => b.family != std.cache_identity.native_module_verdict_bundle_artifact_kind))
+      let empty = extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: [])
       commit_tag(c: c.commit) == "committed"
         && opening_refused_for_catalog(o: partial) && opening_refused_for_catalog(o: empty)
-        && Filesystem.Read(path: object_path(root_path: root_path, req: bundle_req(module: "b"))).success
-        && store_lookup_is_hit(l: local_store_lookup(capability: store, req: bundle_req(module: "b")))
+        && extdeps.filesystem.filesystem_io.Filesystem.Read(path: object_path(root_path: root_path, req: bundle_req(module: "b"))).success
+        && std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: "b")))
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn an_unreclaimable_index_generation_stops_further_writes_and_bounds_the_slot_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
-  let slot_prefix = concat(local_store_index_key(family: native_module_verdict_bundle_artifact_kind) as String, ".")
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
+  let slot_prefix = concat(extdeps.realization.materialization_store_local.local_store_index_key(family: std.cache_identity.native_module_verdict_bundle_artifact_kind) as String, ".")
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let c1 = local_store_commit(capability: store, req: bundle_req(module: "g1"), payloads: verdicts(text: "g pass"), parts: [])
-      let c2 = local_store_commit(capability: store, req: bundle_req(module: "g2"), payloads: verdicts(text: "g pass"), parts: [])
-      let first_gen = store_path(root_path: root_path, name: concat(slot_prefix, "1"))
-      let unlinked = Filesystem.Delete(path: first_gen).success
-      let blocked = shell.Mkdir.NewOwnerOnly(path: first_gen).success
-      let c3 = local_store_commit(capability: store, req: bundle_req(module: "g3"), payloads: verdicts(text: "g pass"), parts: [])
+      let c1 = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "g1"), payloads: verdicts(text: "g pass"), parts: [])
+      let c2 = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "g2"), payloads: verdicts(text: "g pass"), parts: [])
+      let first_gen = extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: concat(slot_prefix, "1"))
+      let unlinked = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: first_gen).success
+      let blocked = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: first_gen).success
+      let c3 = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "g3"), payloads: verdicts(text: "g pass"), parts: [])
       let after_c3 = root_names_with_prefix(root_path: root_path, prefix: slot_prefix)
-      let later = [4, 5, 6, 7, 8] |> map(i => commit_tag(c: local_store_commit(capability: store, req: bundle_req(module: concat("g", int_to_decimal_string(value: i))), payloads: verdicts(text: "g pass"), parts: []).commit))
+      let later = [4, 5, 6, 7, 8] |> map(i => commit_tag(c: extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: concat("g", std.integer.int_to_decimal_string(value: i))), payloads: verdicts(text: "g pass"), parts: []).commit))
       let population = root_names_with_prefix(root_path: root_path, prefix: slot_prefix)
       commit_tag(c: c1.commit) == "committed" && commit_tag(c: c2.commit) == "committed" && unlinked && blocked
         && commit_tag(c: c3.commit) == "committed"
@@ -1126,100 +1059,100 @@ test fn an_unreclaimable_index_generation_stops_further_writes_and_bounds_the_sl
         && population == after_c3 && population <= 4
     }
   }
-  let _cleared = shell.Remove.RecursiveForce(path: concat(root_path, concat("/", concat(local_store_index_key(family: native_module_verdict_bundle_artifact_kind) as String, ".1"))))
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let _cleared = extdeps.shell.shell.Remove.RecursiveForce(path: concat(root_path, concat("/", concat(extdeps.realization.materialization_store_local.local_store_index_key(family: std.cache_identity.native_module_verdict_bundle_artifact_kind) as String, ".1"))))
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
-fn copy_path_of(root_path: String, req: ArtifactRequest) -> String {
+fn copy_path_of(root_path: String, req: std.materialization_provider.ArtifactRequest) -> String {
   concat(part_path(root_path: root_path, req: req), ".copy")
 }
 
 test fn an_identical_retry_of_a_verified_record_copies_nothing_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let budget = bundle_family_budget_bytes(root: root)
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
       let rp = bundle_req(module: "v")
-      let bytes = repeat_string(s: "v", n: 2600)
-      let first = local_store_commit(capability: store, req: rp, payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-v1", bytes: bytes))
-      let trap = shell.Mkdir.NewOwnerOnly(path: copy_path_of(root_path: root_path, req: rp)).success
-      let again = local_store_commit(capability: store, req: rp, payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-v2", bytes: bytes))
+      let bytes = std.render_repeat_string_bootstrap.repeat_string(s: "v", n: 2600)
+      let first = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: rp, payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-v1", bytes: bytes))
+      let trap = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: copy_path_of(root_path: root_path, req: rp)).success
+      let again = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: rp, payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-v2", bytes: bytes))
       commit_tag(c: first.commit) == "committed" && trap
         && commit_tag(c: again.commit) == "converged_on_prior_commit" && count(again.evicted) == 0
-        && shell.Test.IsDirectory(path: copy_path_of(root_path: root_path, req: rp)).is_directory
+        && extdeps.shell.shell.Test.IsDirectory(path: copy_path_of(root_path: root_path, req: rp)).is_directory
         && root_object_bytes(root_path: root_path) <= budget
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_divergent_retry_conflicts_before_any_copy_and_changes_nothing_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
       let rp = bundle_req(module: "d")
-      let first = local_store_commit(capability: store, req: rp, payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-d1", bytes: "first-bytes"))
+      let first = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: rp, payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-d1", bytes: "first-bytes"))
       let rows_before = index_row_count(store: store)
       let bytes_before = root_object_bytes(root_path: root_path)
-      let second = local_store_commit(capability: store, req: rp, payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-d2", bytes: "other-bytes"))
+      let second = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: rp, payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-d2", bytes: "other-bytes"))
       commit_tag(c: first.commit) == "committed"
         && commit_tag(c: second.commit) == "result_content_conflict"
-        && !Filesystem.Read(path: copy_path_of(root_path: root_path, req: rp)).success
+        && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: copy_path_of(root_path: root_path, req: rp)).success
         && index_row_count(store: store) == rows_before
         && root_object_bytes(root_path: root_path) == bytes_before
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_refused_part_publish_leaves_no_temporary_copy_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
       let rp = bundle_req(module: "r")
-      let blocked = shell.Mkdir.NewOwnerOnly(path: part_path(root_path: root_path, req: rp)).success
-      let c = local_store_commit(capability: store, req: rp, payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-r", bytes: "r-bytes"))
+      let blocked = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: part_path(root_path: root_path, req: rp)).success
+      let c = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: rp, payloads: diagnostics_only(), parts: verdict_part(root_path: root_path, name: "staging-r", bytes: "r-bytes"))
       blocked && commit_tag(c: c.commit) != "committed"
-        && !Filesystem.Read(path: copy_path_of(root_path: root_path, req: rp)).success
-        && !shell.Test.IsFile(path: copy_path_of(root_path: root_path, req: rp)).is_file
+        && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: copy_path_of(root_path: root_path, req: rp)).success
+        && !extdeps.shell.shell.Test.IsFile(path: copy_path_of(root_path: root_path, req: rp)).is_file
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn reopening_with_a_larger_budget_than_the_store_was_created_with_refuses_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let budget = bundle_family_budget_bytes(root: root)
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let c = local_store_commit(capability: store, req: bundle_req(module: "b"), payloads: verdicts(text: "b pass"), parts: [])
-      let larger = witness_family_budgets |> map(b => LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: b.family, budget: byte_size(count: measure_count(m: b.budget) * 4) })
+      let c = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "b"), payloads: verdicts(text: "b pass"), parts: [])
+      let larger = witness_family_budgets |> map(b => extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: b.family, budget: std.measure.byte_size(count: std.measure.measure_count(m: b.budget) * 4) })
       commit_tag(c: c.commit) == "committed"
-        && opening_refused_for_catalog(o: local_store_open(root: root, budgets: larger))
+        && opening_refused_for_catalog(o: extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: larger))
         && root_object_bytes(root_path: root_path) <= budget
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
-fn opening_refused_for_sweep(o: LocalStoreOpening) -> Bool {
+fn opening_refused_for_sweep(o: extdeps.realization.materialization_store_local.LocalStoreOpening) -> Bool {
   match o {
-    LocalStoreOpened { capability: _, durability: _ } => false
-    LocalStoreUnavailable { root_path: _, cause: c } => match c {
-      LocalStoreSweepIncomplete { sweep: _ } => true
+    extdeps.realization.materialization_store_local.LocalStoreOpened { capability: _, durability: _ } => false
+    extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: c } => match c {
+      extdeps.realization.materialization_store_local.LocalStoreSweepIncomplete { sweep: _ } => true
       _ => false
     }
   }
@@ -1227,104 +1160,104 @@ fn opening_refused_for_sweep(o: LocalStoreOpening) -> Bool {
 
 test fn a_refused_orphan_delete_leaves_the_store_unwritable_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let budget = bundle_family_budget_bytes(root: root)
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let kept = local_store_commit(capability: store, req: bundle_req(module: "kept"), payloads: half_budget_verdicts(module: "kept"), parts: [])
-      let orphan_dir = store_path(root_path: root_path, name: object_name(req: bundle_req(module: "orphan")))
+      let kept = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "kept"), payloads: half_budget_verdicts(module: "kept"), parts: [])
+      let orphan_dir = extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: object_name(req: bundle_req(module: "orphan")))
       let orphan_bytes = budget - root_object_bytes(root_path: root_path)
-      let planted = shell.Mkdir.NewOwnerOnly(path: orphan_dir).success
-        && Filesystem.WriteCreateNew(path: concat(orphan_dir, "/residue"), content: repeat_string(s: "x", n: orphan_bytes)).success
-      let reopened = local_store_open(root: root, budgets: witness_family_budgets)
+      let planted = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: orphan_dir).success
+        && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: concat(orphan_dir, "/residue"), content: std.render_repeat_string_bootstrap.repeat_string(s: "x", n: orphan_bytes)).success
+      let reopened = extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: witness_family_budgets)
       let wrote = match reopened {
-        LocalStoreOpened { capability: c, durability: _ } =>
-          commit_tag(c: local_store_commit(capability: c, req: bundle_req(module: "late"), payloads: half_budget_verdicts(module: "late"), parts: []).commit) == "committed"
-        LocalStoreUnavailable { root_path: _, cause: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreOpened { capability: c, durability: _ } =>
+          commit_tag(c: extdeps.realization.materialization_store_local.local_store_commit(capability: c, req: bundle_req(module: "late"), payloads: half_budget_verdicts(module: "late"), parts: []).commit) == "committed"
+        extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: _ } => false
       }
       commit_tag(c: kept.commit) == "committed" && orphan_bytes > 0 && planted
         && opening_refused_for_sweep(o: reopened) && !wrote
         && root_object_bytes(root_path: root_path) + orphan_bytes <= budget
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn an_unavailable_sweep_leaves_the_store_unwritable_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
       let orphan = object_name(req: bundle_req(module: "orphan"))
-      let planted = Filesystem.WriteCreateNew(path: store_path(root_path: root_path, name: orphan), content: "residue").success
-      match local_store_with_family(capability: store, of: bundle_req(module: "o"), run: h => local_store_open(root: root, budgets: witness_family_budgets)) {
-        LocalStoreBracketRefused { refusal: _ } => false
-        LocalStoreBracketRan { value: inside, hold_release: _ } => {
-          let still_there = Filesystem.Read(path: store_path(root_path: root_path, name: orphan)).success
-          let after = local_store_open(root: root, budgets: witness_family_budgets)
+      let planted = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: orphan), content: "residue").success
+      match extdeps.realization.materialization_store_local.local_store_with_family(capability: store, of: bundle_req(module: "o"), run: h => extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: witness_family_budgets)) {
+        extdeps.realization.materialization_store_local.LocalStoreBracketRefused { refusal: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreBracketRan { value: inside, hold_release: _ } => {
+          let still_there = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: orphan)).success
+          let after = extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: witness_family_budgets)
           planted && opening_refused_for_sweep(o: inside) && still_there
             && match after {
-              LocalStoreOpened { capability: c, durability: _ } => c.sweep.removed |> any(n => n == orphan)
-              LocalStoreUnavailable { root_path: _, cause: _ } => false
+              extdeps.realization.materialization_store_local.LocalStoreOpened { capability: c, durability: _ } => c.sweep.removed |> any(n => n == orphan)
+              extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: _ } => false
             }
-            && !Filesystem.Read(path: store_path(root_path: root_path, name: orphan)).success
+            && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.realization.materialization_store_local.store_path(root_path: root_path, name: orphan)).success
         }
       }
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_leftover_copy_that_cannot_be_removed_leaves_the_store_unwritable_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
-  let root = WitnessScratchRoot { root: root_path }
+  let root = std.materialization_store_grant.WitnessScratchRoot { root: root_path }
   let budget = bundle_family_budget_bytes(root: root)
   let verdict = match opened(root: root) {
     Absent => false
     Present { value: store } => {
-      let kept = local_store_commit(capability: store, req: bundle_req(module: "kept"), payloads: half_budget_verdicts(module: "kept"), parts: [])
+      let kept = extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: "kept"), payloads: half_budget_verdicts(module: "kept"), parts: [])
       let copy_dir = copy_path_of(root_path: root_path, req: bundle_req(module: "crashed"))
       let residue = budget - root_object_bytes(root_path: root_path)
-      let planted = shell.Mkdir.NewOwnerOnly(path: copy_dir).success
-        && Filesystem.WriteCreateNew(path: concat(copy_dir, "/residue"), content: repeat_string(s: "x", n: residue)).success
-      let reopened = local_store_open(root: root, budgets: witness_family_budgets)
+      let planted = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: copy_dir).success
+        && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: concat(copy_dir, "/residue"), content: std.render_repeat_string_bootstrap.repeat_string(s: "x", n: residue)).success
+      let reopened = extdeps.realization.materialization_store_local.local_store_open(root: root, budgets: witness_family_budgets)
       let wrote = match reopened {
-        LocalStoreOpened { capability: c, durability: _ } =>
-          commit_tag(c: local_store_commit(capability: c, req: bundle_req(module: "late"), payloads: half_budget_verdicts(module: "late"), parts: []).commit) == "committed"
-        LocalStoreUnavailable { root_path: _, cause: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreOpened { capability: c, durability: _ } =>
+          commit_tag(c: extdeps.realization.materialization_store_local.local_store_commit(capability: c, req: bundle_req(module: "late"), payloads: half_budget_verdicts(module: "late"), parts: []).commit) == "committed"
+        extdeps.realization.materialization_store_local.LocalStoreUnavailable { root_path: _, cause: _ } => false
       }
       commit_tag(c: kept.commit) == "committed" && residue > 0 && planted
         && opening_refused_for_sweep(o: reopened) && !wrote
         && root_object_bytes(root_path: root_path) + residue <= budget
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 fn hold_slot_head_generation(root_path: String) -> Int {
-  let prefix = concat(local_store_hold_key(family: native_module_verdict_bundle_artifact_kind) as String, ".")
-  let listing = Filesystem.List(path: root_path)
-  match filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectoryListed(listed) =>
-      fold(filesystem_listing_entry_names(listing: listed), init: 0, f: (best, n) =>
+  let prefix = concat(extdeps.realization.materialization_store_local.local_store_hold_key(family: std.cache_identity.native_module_verdict_bundle_artifact_kind) as String, ".")
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root_path)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(listed) =>
+      fold(extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: listed), init: 0, f: (best, n) =>
         if !starts_with(s: n, prefix: prefix) { best } else {
-          match local_store_digits_int(s: substring(s: n, start: string_length(s: prefix), end: string_length(s: n))) {
+          match extdeps.realization.materialization_store_local.local_store_digits_int(s: substring(s: n, start: string_length(s: prefix), end: string_length(s: n))) {
             Absent => best
             Present { value: g } => if g > best { g } else { best }
           }
         }
       )
-    FilesystemDirectoryListingRefused { directory: _, error: _ } => 0
-    FilesystemDirectorySubjectRefused { directory: _, cause: _ } => 0
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: _ } => 0
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: _ } => 0
   }
 }
 
-fn session_commit_ok(c: LocalStoreCommit) -> Bool {
+fn session_commit_ok(c: extdeps.realization.materialization_store_local.LocalStoreCommit) -> Bool {
   commit_tag(c: c.commit) == "committed"
 }
 
@@ -1332,19 +1265,19 @@ test fn n_commits_under_one_held_session_acquire_the_hold_once_by_real_execution
   let n = 3
   let session_root_path = fresh_root_path()
   let bracket_root_path = fresh_root_path()
-  let session_root = WitnessScratchRoot { root: session_root_path }
-  let bracket_root = WitnessScratchRoot { root: bracket_root_path }
+  let session_root = std.materialization_store_grant.WitnessScratchRoot { root: session_root_path }
+  let bracket_root = std.materialization_store_grant.WitnessScratchRoot { root: bracket_root_path }
   let session_ok = match opened(root: session_root) {
     Absent => false
     Present { value: store } => {
       let before = hold_slot_head_generation(root_path: session_root_path)
-      match local_store_held_session(capability: store, family: native_module_verdict_bundle_artifact_kind, run: h => {
-        let writes = [1, 2, 3] |> map(i => local_store_commit_under_request(held: h, req: bundle_req(module: concat("s", int_to_decimal_string(value: i))), payloads: verdicts(text: "s pass"), parts: []))
-        let hits = [1, 2, 3] |> map(i => store_lookup_is_hit(l: local_store_lookup(capability: store, req: bundle_req(module: concat("s", int_to_decimal_string(value: i))))))
+      match extdeps.realization.materialization_store_local.local_store_held_session(capability: store, family: std.cache_identity.native_module_verdict_bundle_artifact_kind, run: h => {
+        let writes = [1, 2, 3] |> map(i => extdeps.realization.materialization_store_local.local_store_commit_under_request(held: h, req: bundle_req(module: concat("s", std.integer.int_to_decimal_string(value: i))), payloads: verdicts(text: "s pass"), parts: []))
+        let hits = [1, 2, 3] |> map(i => std.materialization_object.store_lookup_is_hit(l: extdeps.realization.materialization_store_local.local_store_lookup(capability: store, req: bundle_req(module: concat("s", std.integer.int_to_decimal_string(value: i))))))
         writes |> all(c => session_commit_ok(c: c)) && hits |> all(x => x)
       }) {
-        LocalStoreBracketRefused { refusal: _ } => false
-        LocalStoreBracketRan { value: body_ok, hold_release: _ } =>
+        extdeps.realization.materialization_store_local.LocalStoreBracketRefused { refusal: _ } => false
+        extdeps.realization.materialization_store_local.LocalStoreBracketRan { value: body_ok, hold_release: _ } =>
           body_ok && (hold_slot_head_generation(root_path: session_root_path) - before) == 2
       }
     }
@@ -1353,11 +1286,11 @@ test fn n_commits_under_one_held_session_acquire_the_hold_once_by_real_execution
     Absent => false
     Present { value: store } => {
       let before = hold_slot_head_generation(root_path: bracket_root_path)
-      let writes = [1, 2, 3] |> map(i => local_store_commit(capability: store, req: bundle_req(module: concat("b", int_to_decimal_string(value: i))), payloads: verdicts(text: "b pass"), parts: []))
+      let writes = [1, 2, 3] |> map(i => extdeps.realization.materialization_store_local.local_store_commit(capability: store, req: bundle_req(module: concat("b", std.integer.int_to_decimal_string(value: i))), payloads: verdicts(text: "b pass"), parts: []))
       writes |> all(c => session_commit_ok(c: c)) && (hold_slot_head_generation(root_path: bracket_root_path) - before) == (2 * n)
     }
   }
-  let removed_s = shell.Remove.RecursiveForce(path: session_root_path)
-  let removed_b = shell.Remove.RecursiveForce(path: bracket_root_path)
+  let removed_s = extdeps.shell.shell.Remove.RecursiveForce(path: session_root_path)
+  let removed_b = extdeps.shell.shell.Remove.RecursiveForce(path: bracket_root_path)
   session_ok && bracket_ok && removed_s.success && removed_b.success
 }

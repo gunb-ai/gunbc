@@ -1,14 +1,9 @@
 module v2.lens.enforcement.vocab
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-import std.algebra { contains, for_all }
-import v2.std.text { string_eq }
-import std.realization_schedule { ScheduleWitnessEntry }
-import v2.std.qualified_name { QualifiedName }
 
 
 type SubjectRoster {
-  entries: List<QualifiedName>
+  entries: List<v2.std.qualified_name.QualifiedName>
 }
 
 type ScopeRoster {
@@ -28,7 +23,7 @@ type ConsumerRequirement
   | Exact { kind: ConsumerKind }
 
 type ConsumerWitnessBinding
-  = BoundConsumerWitness { witness: ScheduleWitnessEntry }
+  = BoundConsumerWitness { witness: std.realization_schedule.ScheduleWitnessEntry }
   | NoConsumerWitness
 
 type NarrowingReason
@@ -97,7 +92,7 @@ fn consumer_satisfies(actual: ConsumerKind, required: ConsumerRequirement) -> Bo
   match required {
     AnyLiveConsumer => consumer_is_live(k: actual)
     Exact { kind } => consumer_kind_eq(a: actual, b: kind)
-    OneOf { acceptable } => contains(xs: acceptable, item: actual, eq: consumer_kind_eq)
+    OneOf { acceptable } => std.algebra.contains(xs: acceptable, item: actual, eq: consumer_kind_eq)
   }
 }
 
@@ -120,10 +115,10 @@ fn self_application_ok(s: SelfApplicationStatus) -> Bool {
 
 data narrowing_reason_same_variant_disposition: Disposition = Scaffold {
   dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.lens.enforcement.vocab",
     decl_name: "narrowing_reason_same_variant",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
@@ -156,14 +151,14 @@ fn narrowing_reason_same_variant(a: NarrowingReason, b: NarrowingReason) -> Bool
   }
 }
 
-fn qualified_name_eq(a: QualifiedName, b: QualifiedName) -> Bool {
+fn qualified_name_eq(a: v2.std.qualified_name.QualifiedName, b: v2.std.qualified_name.QualifiedName) -> Bool {
   a == b
 }
 
 fn subject_roster_covers(claimed: SubjectRoster, desired: SubjectRoster) -> Bool {
-  for_all(xs: desired.entries, predicate: fn(r) { contains(xs: claimed.entries, item: r, eq: qualified_name_eq) })
+  std.algebra.for_all(xs: desired.entries, predicate: fn(r) { std.algebra.contains(xs: claimed.entries, item: r, eq: qualified_name_eq) })
 }
 
 fn scope_roster_covers(claimed: ScopeRoster, desired: ScopeRoster) -> Bool {
-  for_all(xs: desired.roots, predicate: fn(r) { contains(xs: claimed.roots, item: r, eq: string_eq) })
+  std.algebra.for_all(xs: desired.roots, predicate: fn(r) { std.algebra.contains(xs: claimed.roots, item: r, eq: v2.std.text.string_eq) })
 }

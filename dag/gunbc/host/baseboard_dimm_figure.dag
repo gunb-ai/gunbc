@@ -1,49 +1,37 @@
 module gunbc.host.baseboard_dimm_figure
 
-import std.types { List }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.ampere.mt_collins_getting_started_guide.subject { mt_collins_gsg_authority }
-import std.optional { Present, Absent }
-import extdeps.board_authority { BoardAuthorityRef, BoardAuthorityLookup, board_facts_authority, board_authority_ref_eq }
-import extdeps.ampere.mt_collins_board { mt_collins_board_authority }
-import extdeps.ampere.mt_collins_getting_started_guide.dimm_layout {
-  MtCollinsDimmFigureBank, MtCollinsChassisFigureOrientation, dimm_figure_banks, chassis_figure_orientation,
-}
-import extdeps.ampere.mt_collins_product_brief.memory_population {
-  MtCollinsChannelConnectorPair, MtCollinsDimmPopulationRow, mt_collins_channel_connector_pairs, mt_collins_population_rows,
-}
 
 type BaseboardDimmFigure
-  = MtCollinsGettingStartedGuideFigures { guide: ExternalAuthority }
+  = MtCollinsGettingStartedGuideFigures { guide: extdeps.external_authority.ExternalAuthority }
 
 type BaseboardDimmFigureStanding
-  = BaseboardDimmFigureOf { board: BoardAuthorityRef, figure: BaseboardDimmFigure }
-  | BoardFigureUnmodeled { board: BoardAuthorityLookup }
+  = BaseboardDimmFigureOf { board: extdeps.board_authority.BoardAuthorityRef, figure: BaseboardDimmFigure }
+  | BoardFigureUnmodeled { board: extdeps.board_authority.BoardAuthorityLookup }
 
-fn baseboard_dimm_figure(board: BoardAuthorityLookup) -> BaseboardDimmFigureStanding {
-  match board_facts_authority(lookup: board) {
-    Present { value: a } =>
-      if board_authority_ref_eq(a: a, b: mt_collins_board_authority) {
-        BaseboardDimmFigureOf { board: a, figure: MtCollinsGettingStartedGuideFigures { guide: mt_collins_gsg_authority } }
+fn baseboard_dimm_figure(board: extdeps.board_authority.BoardAuthorityLookup) -> BaseboardDimmFigureStanding {
+  match extdeps.board_authority.board_facts_authority(lookup: board) {
+    std.optional.Present { value: a } =>
+      if extdeps.board_authority.board_authority_ref_eq(a: a, b: extdeps.ampere.mt_collins_board.mt_collins_board_authority) {
+        BaseboardDimmFigureOf { board: a, figure: MtCollinsGettingStartedGuideFigures { guide: extdeps.ampere.mt_collins_getting_started_guide.subject.mt_collins_gsg_authority } }
       } else {
         BoardFigureUnmodeled { board: board }
       }
-    Absent => BoardFigureUnmodeled { board: board }
+    std.optional.Absent => BoardFigureUnmodeled { board: board }
   }
 }
 
-fn figure_banks(figure: BaseboardDimmFigure) -> List<MtCollinsDimmFigureBank> {
-  match figure { MtCollinsGettingStartedGuideFigures { guide: _ } => dimm_figure_banks }
+fn figure_banks(figure: BaseboardDimmFigure) -> std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank> {
+  match figure { MtCollinsGettingStartedGuideFigures { guide: _ } => extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.dimm_figure_banks }
 }
 
-fn figure_channel_pairs(figure: BaseboardDimmFigure) -> List<MtCollinsChannelConnectorPair> {
-  match figure { MtCollinsGettingStartedGuideFigures { guide: _ } => mt_collins_channel_connector_pairs }
+fn figure_channel_pairs(figure: BaseboardDimmFigure) -> std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair> {
+  match figure { MtCollinsGettingStartedGuideFigures { guide: _ } => extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_connector_pairs }
 }
 
-fn figure_population_rows(figure: BaseboardDimmFigure) -> List<MtCollinsDimmPopulationRow> {
-  match figure { MtCollinsGettingStartedGuideFigures { guide: _ } => mt_collins_population_rows }
+fn figure_population_rows(figure: BaseboardDimmFigure) -> std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsDimmPopulationRow> {
+  match figure { MtCollinsGettingStartedGuideFigures { guide: _ } => extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_population_rows }
 }
 
-fn figure_chassis_orientation(figure: BaseboardDimmFigure) -> MtCollinsChassisFigureOrientation {
-  match figure { MtCollinsGettingStartedGuideFigures { guide: _ } => chassis_figure_orientation }
+fn figure_chassis_orientation(figure: BaseboardDimmFigure) -> extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsChassisFigureOrientation {
+  match figure { MtCollinsGettingStartedGuideFigures { guide: _ } => extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.chassis_figure_orientation }
 }

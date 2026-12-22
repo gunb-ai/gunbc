@@ -1,132 +1,72 @@
 module gunbc.machine_intake.megarac_boot_media_attach
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.algebra { FreeSemigroup }
-import std.measure { Second, second, second_count }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import extdeps.bmc.ipmi
-import extdeps.bmc.ipmi { ipmi_cipher_suite_argv, ipmi_retry_bound_retries_word, ipmi_retry_bound_timeout_word }
-import extdeps.tools.gnu_coreutils { coreutils_duration_operand }
-import std.decl_ref { decl_ref }
-import gunbc.host.managed_host_unit_hold { UnitHoldProof }
-import gunbc.host.managed_host_boot { AdmittedBootSubject, boot_subject_host }
-import gunbc.boot_artifact_delivery { BootFromRemovableMedia, BootFromNetworkPxe, BootFromUefiHttp }
-import product.host_identity { host_identity_eq }
-import gunbc.host.megarac_managed_host { AdmittedMegaRacHost, MegaRacHostAdmission, MegaRacHostAdmitted, MegaRacHostRefused, admit_megarac_host_at_current_build, megarac_host_refusal_text, megarac_operation_evidence }
-import gunbc.host.bmc_control_binding { bmc_control_route_endpoint, bmc_control_route_account, bmc_control_route_ipmi_cipher_suite }
-import gunbc.host.megarac_operation_standing { MegaRacVirtualMediaAttach }
-import gunbc.machine_intake.megarac_boot_diagnostic_bundle {
-  MegaRacMediaAttach, MegaRacMediaAttachAttempted, MegaRacStalePowerOffCommandRefused, MegaRacStalePowerOffNotNeeded, MegaRacMediaAttachWithheld, StalePowerOffWithheldCause, LookSessionNotReleased, LookSecretFileLeft, stale_power_off_withheld_cause_text, MegaRacStalePowerOffNotObserved, MegaRacStalePowerOffObserved, media_attach_outcome_reason, session_release_text, MegaRacStalePowerOff, MegaRacMediaAttachNotAttempted,
-}
-import gunbc.host.boot_attempt { MediumPowerOffPurpose, PowerOffToReplaceStale, PowerOffToCycleShare, medium_power_off_purpose_text }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity }
-import extdeps.bmc.ipmi_chassis_control { chassis_power_off_poll_settled, ChassisPowerObservation, ChassisPowerRead, ChassisStatusUndecodable, ChassisUnreadable, IpmiChassisPowerDown, chassis_observation, chassis_observation_text, chassis_observation_is_off, ipmi_chassis_control_verb }
-import gunbc.machine_intake.megarac_media_attach {
-  MegaRacDetachAdmission,
-  MegaRacDetachAdmitted,
-  MegaRacDetachNotAdmitted,
-  MegaRacPresentationEvidence,
-  MegaRacPresentationReady,
-  MegaRacReplacementPolicy,
-  MegaRacConverge,
-  MegaRacObserve,
-  MegaRacAttachRoute,
-  MegaRacReleaseOwn,
-  MegaRacOwnReleasePolicy,
-  MegaRacAttachResult, SecretFileRemoved, megarac_secret_file_left, megarac_secret_file_text,
-  MegaRacSessionRefused,
-  SessionReleaseNotAttempted,
-  SessionReleaseRefused,
-  SessionCloseNeverRan,
-  MegaRacShareBinding,
-  SessionReleased,
-  megarac_attach_remote_image,
-  megarac_presentation_look_allowance,
-  MegaRacPresentationObserved,
-  MegaRacRawRead,
-  ShareBound,
-  ConvergeStalePresented,
-  ConvergeNothingPresented,
-  ConvergeStepDetachStale,
-  ConvergeStepAttachFromListing,
-  ImagesListingLacks,
-  images_listing_reading,
-  ShareCycleThrough,
-  share_cycle_candidate,
-  presented_convergence,
-  presented_media,
-  megarac_convergence_step,
-}
-import std.roster_frontier { FrontierRow, PathSubject }
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
-fn megarac_boot_media_host(proof: UnitHoldProof) -> MegaRacHostAdmission {
-  admit_megarac_host_at_current_build(evidence: megarac_operation_evidence(), host: proof.subject.host, operation: MegaRacVirtualMediaAttach)
+fn megarac_boot_media_host(proof: gunbc.host.managed_host_unit_hold.UnitHoldProof) -> gunbc.host.megarac_managed_host.MegaRacHostAdmission {
+  gunbc.host.megarac_managed_host.admit_megarac_host_at_current_build(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), host: proof.subject.host, operation: gunbc.host.megarac_operation_standing.MegaRacVirtualMediaAttach)
 }
 
 type MegaRacIpmiReadBound {
-  deadline: Second
-  kill_after: Second
+  deadline: std.measure.Second
+  kill_after: std.measure.Second
 }
 
-fn megarac_boot_media_chassis_power(host: AdmittedMegaRacHost, account: NonEmptyStr, password_file: NonEmptyStr, bound: MegaRacIpmiReadBound) -> ChassisPowerObservation
+fn megarac_boot_media_chassis_power(host: gunbc.host.megarac_managed_host.AdmittedMegaRacHost, account: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, bound: MegaRacIpmiReadBound) -> extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_attach_boot_image"),
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_stale_power_off_poll"),
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_power_after_stale_power_off"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_attach_boot_image"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_stale_power_off_poll"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_power_after_stale_power_off"),
   ]
 {
-  let r = diagnostic.ipmi.Tool.ChassisStatus(
-    bmc_host: bmc_control_route_endpoint(route: host.route).host,
+  let r = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisStatus(
+    bmc_host: gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: host.route).host,
     username: account,
     password_file: password_file,
-    deadline: coreutils_duration_operand(d: bound.deadline) as NonEmptyStr,
-    kill_after: coreutils_duration_operand(d: bound.kill_after) as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: bmc_control_route_ipmi_cipher_suite(route: host.route)),
+    deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: bound.deadline) as std.types.NonEmptyStr,
+    kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: bound.kill_after) as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: gunbc.host.bmc_control_binding.bmc_control_route_ipmi_cipher_suite(route: host.route)),
   )
-  chassis_observation(success: r.success, stdout: r.stdout)
+  extdeps.bmc.ipmi_chassis_control.chassis_observation(success: r.success, stdout: r.stdout)
 }
 
-fn megarac_boot_media_cookie_jar(host: AdmittedMegaRacHost, attempt: NonEmptyStr) -> NonEmptyStr {
-  join(["/tmp/gunbc-", host.host.host as String, "-megarac-jar-", attempt as String], "") as NonEmptyStr
+fn megarac_boot_media_cookie_jar(host: gunbc.host.megarac_managed_host.AdmittedMegaRacHost, attempt: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["/tmp/gunbc-", host.host.host as String, "-megarac-jar-", attempt as String], "") as std.types.NonEmptyStr
 }
 
 fn megarac_attach_boot_image(
-  proof: UnitHoldProof,
-  subject: AdmittedBootSubject,
-  share: MegaRacShareBinding,
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>,
+  proof: gunbc.host.managed_host_unit_hold.UnitHoldProof,
+  subject: gunbc.host.managed_host_boot.AdmittedBootSubject,
+  share: gunbc.machine_intake.megarac_media_attach.MegaRacShareBinding,
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
   bound: MegaRacIpmiReadBound,
   password_file: String,
   attempt: String,
-) -> MegaRacMediaAttach
+) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttach
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
   ]
 {
   let image_name = subject.medium.image_name
   match megarac_boot_media_host(proof: proof) {
-    MegaRacHostRefused { cause: c } => MegaRacMediaAttachNotAttempted { reason: concat("media attach: ", megarac_host_refusal_text(cause: c) as String) as NonEmptyStr }
-    MegaRacHostAdmitted { host: host } =>
-      match bmc_control_route_account(route: host.route) {
-        Absent => MegaRacMediaAttachNotAttempted { reason: "media attach: the bound route names no managed account; refusing before any request" }
+    gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: c } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: concat("media attach: ", gunbc.host.megarac_managed_host.megarac_host_refusal_text(cause: c) as String) as std.types.NonEmptyStr }
+    gunbc.host.megarac_managed_host.MegaRacHostAdmitted { host: host } =>
+      match gunbc.host.bmc_control_binding.bmc_control_route_account(route: host.route) {
+        Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: "media attach: the bound route names no managed account; refusing before any request" }
         Present { value: account } =>
-      if match subject.control { BootFromRemovableMedia => false BootFromNetworkPxe => true BootFromUefiHttp => true } {
-        MegaRacMediaAttachNotAttempted { reason: "media attach: the boot subject arms a network boot, which attaches no virtual medium; controller untouched" }
-      } else if !host_identity_eq(a: host.host.host, b: boot_subject_host(subject: subject)) {
-        MegaRacMediaAttachNotAttempted { reason: "media attach: the unit hold and the boot subject name different hosts; controller untouched" }      } else if password_file == "" {
-        MegaRacMediaAttachNotAttempted { reason: "no controller password file supplied; refusing before any request" }
+      if match subject.control { gunbc.boot_artifact_delivery.BootFromRemovableMedia => false gunbc.boot_artifact_delivery.BootFromNetworkPxe => true gunbc.boot_artifact_delivery.BootFromUefiHttp => true } {
+        gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: "media attach: the boot subject arms a network boot, which attaches no virtual medium; controller untouched" }
+      } else if !product.host_identity.host_identity_eq(a: host.host.host, b: gunbc.host.managed_host_boot.boot_subject_host(subject: subject)) {
+        gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: "media attach: the unit hold and the boot subject name different hosts; controller untouched" }      } else if password_file == "" {
+        gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: "no controller password file supplied; refusing before any request" }
       } else if attempt == "" {
-        MegaRacMediaAttachNotAttempted { reason: "no attempt identifier supplied; the cookie jar is attempt-owned and a shared jar is what lets two runs consume one session" }
+        gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: "no attempt identifier supplied; the cookie jar is attempt-owned and a shared jar is what lets two runs consume one session" }
       } else {
-        let before = megarac_boot_media_chassis_power(host: host, account: account, password_file: password_file as NonEmptyStr, bound: bound)
+        let before = megarac_boot_media_chassis_power(host: host, account: account, password_file: password_file as std.types.NonEmptyStr, bound: bound)
         let run = megarac_stale_power_off(
           host: host,
           account: account,
           before: before,
-          password_file: password_file as NonEmptyStr,
-          attempt: attempt as NonEmptyStr,
+          password_file: password_file as std.types.NonEmptyStr,
+          attempt: attempt as std.types.NonEmptyStr,
           image_name: image_name,
           share: share,
           replaceable_seeded_stems: replaceable_seeded_stems,
@@ -134,7 +74,7 @@ fn megarac_attach_boot_image(
         )
         match run {
           StalePowerOffWithheldByLook { cause: c, look: l } =>
-            MegaRacMediaAttachWithheld {
+            gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachWithheld {
               attempt: attempt,
               medium_image_name: subject.medium.image_name,
               medium_image_sha256: subject.medium.digest,
@@ -143,22 +83,22 @@ fn megarac_attach_boot_image(
               look: l,
             }
           StalePowerOffRan { off: off } => {
-            let power = megarac_power_after_stale_power_off(host: host, account: account, before: before, off: off, password_file: password_file as NonEmptyStr, bound: bound)
-            MegaRacMediaAttachAttempted {
+            let power = megarac_power_after_stale_power_off(host: host, account: account, before: before, off: off, password_file: password_file as std.types.NonEmptyStr, bound: bound)
+            gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachAttempted {
               attempt: attempt,
               medium_image_name: subject.medium.image_name,
               medium_image_sha256: subject.medium.digest,
               power: power,
               stale_power_off: off,
-              result: megarac_attach_remote_image(
-                bmc_host: bmc_control_route_endpoint(route: host.route).host,
+              result: gunbc.machine_intake.megarac_media_attach.megarac_attach_remote_image(
+                bmc_host: gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: host.route).host,
                 username: account,
-                password_file: password_file as NonEmptyStr,
-                cookie_jar: megarac_boot_media_cookie_jar(host: host, attempt: attempt as NonEmptyStr),
+                password_file: password_file as std.types.NonEmptyStr,
+                cookie_jar: megarac_boot_media_cookie_jar(host: host, attempt: attempt as std.types.NonEmptyStr),
                 image_name: image_name,
                 firmware: host.firmware,
-                task: MegaRacConverge {
-                  policy: MegaRacReplacementPolicy {
+                task: gunbc.machine_intake.megarac_media_attach.MegaRacConverge {
+                  policy: gunbc.machine_intake.megarac_media_attach.MegaRacReplacementPolicy {
                     replaceable_seeded_stems: replaceable_seeded_stems,
                     detach: megarac_detach_admission_after_power_off(power: power, off: off),
                     share: share,
@@ -173,89 +113,89 @@ fn megarac_attach_boot_image(
   }
 }
 
-fn megarac_detach_admission(power: ChassisPowerObservation) -> MegaRacDetachAdmission {
+fn megarac_detach_admission(power: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmission {
   match power {
-    ChassisPowerRead { power_on: on } =>
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } =>
       if on {
-        MegaRacDetachNotAdmitted { reason: "the host is powered on; stopping the medium would withdraw what it may be running from" }
+        gunbc.machine_intake.megarac_media_attach.MegaRacDetachNotAdmitted { reason: "the host is powered on; stopping the medium would withdraw what it may be running from" }
       } else {
-        MegaRacDetachAdmitted
+        gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted
       }
     other =>
-      MegaRacDetachNotAdmitted { reason: concat("chassis power was not observed off: ", chassis_observation_text(observation: other)) as NonEmptyStr }
+      gunbc.machine_intake.megarac_media_attach.MegaRacDetachNotAdmitted { reason: concat("chassis power was not observed off: ", extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: other)) as std.types.NonEmptyStr }
   }
 }
 
 type StalePowerOffNeed
-  = PowerOffNotNeeded { reason: NonEmptyStr }
-  | PowerOffWithheld { cause: StalePowerOffWithheldCause }
+  = PowerOffNotNeeded { reason: std.types.NonEmptyStr }
+  | PowerOffWithheld { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.StalePowerOffWithheldCause }
   | PowerOffForStale { stale_image: String }
   | PowerOffForShareCycle { cycled: String }
 
 type MegaRacStalePowerOffRun
-  = StalePowerOffRan { off: MegaRacStalePowerOff }
-  | StalePowerOffWithheldByLook { cause: StalePowerOffWithheldCause, look: MegaRacAttachResult }
+  = StalePowerOffRan { off: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOff }
+  | StalePowerOffWithheldByLook { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.StalePowerOffWithheldCause, look: gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult }
 
-fn stale_power_off_look_owed(before: ChassisPowerObservation) -> Bool {
+fn stale_power_off_look_owed(before: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation) -> Bool {
   match before {
-    ChassisPowerRead { power_on: on } => on
-    ChassisStatusUndecodable { cause: _ } => false
-    ChassisUnreadable => false
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } => on
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => false
+    extdeps.bmc.ipmi_chassis_control.ChassisUnreadable => false
   }
 }
 
-fn megarac_stale_power_off_need(look: MegaRacAttachResult, image_name: NonEmptyStr, firmware: BmcFirmwareReleaseIdentity, replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>) -> StalePowerOffNeed {
+fn megarac_stale_power_off_need(look: gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult, image_name: std.types.NonEmptyStr, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>) -> StalePowerOffNeed {
   match look.session_release {
-    SessionReleased => none
-    SessionReleaseNotAttempted => none
-    SessionReleaseRefused { detail: d } => return PowerOffWithheld { cause: LookSessionNotReleased { detail: d } }
-    SessionCloseNeverRan { detail: d } => return PowerOffWithheld { cause: LookSessionNotReleased { detail: d as String } }
+    gunbc.machine_intake.megarac_media_attach.SessionReleased => none
+    gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted => none
+    gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail: d } => return PowerOffWithheld { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.LookSessionNotReleased { detail: d } }
+    gunbc.machine_intake.megarac_media_attach.SessionCloseNeverRan { detail: d } => return PowerOffWithheld { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.LookSessionNotReleased { detail: d as String } }
   }
-  if megarac_secret_file_left(result: look) {
-    return PowerOffWithheld { cause: LookSecretFileLeft }
+  if gunbc.machine_intake.megarac_media_attach.megarac_secret_file_left(result: look) {
+    return PowerOffWithheld { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.LookSecretFileLeft }
   }
   match look.session_release {
-    SessionReleaseNotAttempted => return PowerOffNotNeeded { reason: "the read-only look's session was never opened" }
+    gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted => return PowerOffNotNeeded { reason: "the read-only look's session was never opened" }
     _ => none
   }
   return match look.outcome {
-    MegaRacPresentationObserved { share: ShareBound, readiness: _, cd_error: cd, general: _, configurations: c, listing: l, admitted_route: _ } =>
+    gunbc.machine_intake.megarac_media_attach.MegaRacPresentationObserved { share: gunbc.machine_intake.megarac_media_attach.ShareBound, readiness: _, cd_error: cd, general: _, configurations: c, listing: l, admitted_route: _ } =>
       if c.answered == false {
         PowerOffNotNeeded { reason: "the configurations read did not answer; an unknown medium is never powered off for" }
       } else {
-        let convergence = presented_convergence(
-          presented: presented_media(body: c.body, image_name: image_name, firmware: firmware, replaceable: Present { value: replaceable_seeded_stems }),
+        let convergence = gunbc.machine_intake.megarac_media_attach.presented_convergence(
+          presented: gunbc.machine_intake.megarac_media_attach.presented_media(body: c.body, image_name: image_name, firmware: firmware, replaceable: Present { value: replaceable_seeded_stems }),
           image_name: image_name,
           replaceable_seeded_stems: replaceable_seeded_stems,
         )
         match convergence {
-          ConvergeStalePresented { row: _ } =>
-            match megarac_convergence_step(convergence: convergence, detach: MegaRacDetachAdmitted, configurations: c.body, cd_before: cd) {
-              ConvergeStepDetachStale { row: r } => PowerOffForStale { stale_image: r.image_name }
+          gunbc.machine_intake.megarac_media_attach.ConvergeStalePresented { row: _ } =>
+            match gunbc.machine_intake.megarac_media_attach.megarac_convergence_step(convergence: convergence, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted, configurations: c.body, cd_before: cd) {
+              gunbc.machine_intake.megarac_media_attach.ConvergeStepDetachStale { row: r } => PowerOffForStale { stale_image: r.image_name }
               _ => PowerOffNotNeeded { reason: "a stale census image is presented but the converge would not detach it even if admitted" }
             }
-          ConvergeNothingPresented =>
-            match megarac_convergence_step(convergence: convergence, detach: MegaRacDetachAdmitted, configurations: c.body, cd_before: cd) {
-              ConvergeStepAttachFromListing => share_cycle_power_off_need(listing: l, image_name: image_name, replaceable_seeded_stems: replaceable_seeded_stems)
+          gunbc.machine_intake.megarac_media_attach.ConvergeNothingPresented =>
+            match gunbc.machine_intake.megarac_media_attach.megarac_convergence_step(convergence: convergence, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted, configurations: c.body, cd_before: cd) {
+              gunbc.machine_intake.megarac_media_attach.ConvergeStepAttachFromListing => share_cycle_power_off_need(listing: l, image_name: image_name, replaceable_seeded_stems: replaceable_seeded_stems)
               _ => PowerOffNotNeeded { reason: "nothing is presented but the converge would not attach from the listing even if admitted" }
             }
           _ => PowerOffNotNeeded { reason: "the presentation is not exactly one stale census image of this lane's stem, nor nothing presented" }
         }
       }
-    MegaRacPresentationObserved { share: _, readiness: _, cd_error: _, general: _, configurations: _, listing: _ } =>
+    gunbc.machine_intake.megarac_media_attach.MegaRacPresentationObserved { share: _, readiness: _, cd_error: _, general: _, configurations: _, listing: _ } =>
       PowerOffNotNeeded { reason: "the share binding is not established; the converge refuses before any write" }
     _ => PowerOffNotNeeded { reason: "the read-only look observed no presentation" }
   }
 }
 
-fn share_cycle_power_off_need(listing: MegaRacRawRead, image_name: NonEmptyStr, replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>) -> StalePowerOffNeed {
+fn share_cycle_power_off_need(listing: gunbc.machine_intake.megarac_media_attach.MegaRacRawRead, image_name: std.types.NonEmptyStr, replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>) -> StalePowerOffNeed {
   if listing.answered == false {
     return PowerOffNotNeeded { reason: "nothing is presented and the images read did not answer; an unknown listing is never powered off for" }
   }
-  return match images_listing_reading(body: listing.body, image_name: image_name) {
-    ImagesListingLacks =>
-      match share_cycle_candidate(listing: listing.body, image_name: image_name, replaceable_seeded_stems: replaceable_seeded_stems) {
-        ShareCycleThrough { cycled: c, image_index: _ } => PowerOffForShareCycle { cycled: c as String }
+  return match gunbc.machine_intake.megarac_media_attach.images_listing_reading(body: listing.body, image_name: image_name) {
+    gunbc.machine_intake.megarac_media_attach.ImagesListingLacks =>
+      match gunbc.machine_intake.megarac_media_attach.share_cycle_candidate(listing: listing.body, image_name: image_name, replaceable_seeded_stems: replaceable_seeded_stems) {
+        gunbc.machine_intake.megarac_media_attach.ShareCycleThrough { cycled: c, image_index: _ } => PowerOffForShareCycle { cycled: c as String }
         _ => PowerOffNotNeeded { reason: "the listing lacks the target but offers no image of this lane under one index; the attach refuses without a write" }
       }
     _ => PowerOffNotNeeded { reason: "nothing is presented and the listing does not lack the target; the attach needs no stop" }
@@ -264,85 +204,85 @@ fn share_cycle_power_off_need(listing: MegaRacRawRead, image_name: NonEmptyStr, 
 
 data megarac_stale_power_off_samples: Int = 12
 
-data megarac_stale_power_off_interval: Second = second(count: 5)
+data megarac_stale_power_off_interval: std.measure.Second = std.measure.second(count: 5)
 
-fn megarac_stale_power_off_allowance(bound: MegaRacIpmiReadBound) -> Second {
-  let read = (second_count(s: bound.deadline) + second_count(s: bound.kill_after)) as Int
-  second(count: (second_count(s: megarac_presentation_look_allowance()) as Int)
+fn megarac_stale_power_off_allowance(bound: MegaRacIpmiReadBound) -> std.measure.Second {
+  let read = (std.measure.second_count(s: bound.deadline) + std.measure.second_count(s: bound.kill_after)) as Int
+  std.measure.second(count: (std.measure.second_count(s: gunbc.machine_intake.megarac_media_attach.megarac_presentation_look_allowance()) as Int)
     + 2 * read
-    + megarac_stale_power_off_samples * (read + (second_count(s: megarac_stale_power_off_interval) as Int)))
+    + megarac_stale_power_off_samples * (read + (std.measure.second_count(s: megarac_stale_power_off_interval) as Int)))
 }
 
 fn megarac_stale_power_off(
-  host: AdmittedMegaRacHost,
-  account: NonEmptyStr,
-  before: ChassisPowerObservation,
-  password_file: NonEmptyStr,
-  attempt: NonEmptyStr,
-  image_name: NonEmptyStr,
-  share: MegaRacShareBinding,
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>,
+  host: gunbc.host.megarac_managed_host.AdmittedMegaRacHost,
+  account: std.types.NonEmptyStr,
+  before: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation,
+  password_file: std.types.NonEmptyStr,
+  attempt: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  share: gunbc.machine_intake.megarac_media_attach.MegaRacShareBinding,
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
   bound: MegaRacIpmiReadBound,
 ) -> MegaRacStalePowerOffRun
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_attach_boot_image"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_attach_boot_image"),
   ]
 {
   if stale_power_off_look_owed(before: before) == false {
-    return StalePowerOffRan { off: MegaRacStalePowerOffNotNeeded { reason: concat("chassis power before the session: ", chassis_observation_text(observation: before) as String) as NonEmptyStr } }
+    return StalePowerOffRan { off: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffNotNeeded { reason: concat("chassis power before the session: ", extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: before) as String) as std.types.NonEmptyStr } }
   }
-  let look = megarac_attach_remote_image(
-    bmc_host: bmc_control_route_endpoint(route: host.route).host,
+  let look = gunbc.machine_intake.megarac_media_attach.megarac_attach_remote_image(
+    bmc_host: gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: host.route).host,
     username: account,
     password_file: password_file,
-    cookie_jar: megarac_boot_media_cookie_jar(host: host, attempt: join([attempt as String, "-before-power-off"], "") as NonEmptyStr),
+    cookie_jar: megarac_boot_media_cookie_jar(host: host, attempt: join([attempt as String, "-before-power-off"], "") as std.types.NonEmptyStr),
     image_name: image_name,
     firmware: host.firmware,
-    task: MegaRacObserve { share: share, admitted_route: none },
+    task: gunbc.machine_intake.megarac_media_attach.MegaRacObserve { share: share, admitted_route: none },
   )
   return match megarac_stale_power_off_need(look: look, image_name: image_name, firmware: host.firmware, replaceable_seeded_stems: replaceable_seeded_stems) {
-    PowerOffNotNeeded { reason: r } => StalePowerOffRan { off: MegaRacStalePowerOffNotNeeded { reason: r } }
+    PowerOffNotNeeded { reason: r } => StalePowerOffRan { off: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffNotNeeded { reason: r } }
     PowerOffWithheld { cause: c } => StalePowerOffWithheldByLook { cause: c, look: look }
-    PowerOffForStale { stale_image: stale } => megarac_power_off_for(host: host, account: account, before: before, password_file: password_file, bound: bound, purpose: PowerOffToReplaceStale { stale_image: stale })
-    PowerOffForShareCycle { cycled: c } => megarac_power_off_for(host: host, account: account, before: before, password_file: password_file, bound: bound, purpose: PowerOffToCycleShare { cycled: c })
+    PowerOffForStale { stale_image: stale } => megarac_power_off_for(host: host, account: account, before: before, password_file: password_file, bound: bound, purpose: gunbc.host.boot_attempt.PowerOffToReplaceStale { stale_image: stale })
+    PowerOffForShareCycle { cycled: c } => megarac_power_off_for(host: host, account: account, before: before, password_file: password_file, bound: bound, purpose: gunbc.host.boot_attempt.PowerOffToCycleShare { cycled: c })
   }
 }
 
-fn megarac_power_off_for(host: AdmittedMegaRacHost, account: NonEmptyStr, before: ChassisPowerObservation, password_file: NonEmptyStr, bound: MegaRacIpmiReadBound, purpose: MediumPowerOffPurpose) -> MegaRacStalePowerOffRun
+fn megarac_power_off_for(host: gunbc.host.megarac_managed_host.AdmittedMegaRacHost, account: std.types.NonEmptyStr, before: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation, password_file: std.types.NonEmptyStr, bound: MegaRacIpmiReadBound, purpose: gunbc.host.boot_attempt.MediumPowerOffPurpose) -> MegaRacStalePowerOffRun
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_stale_power_off"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_stale_power_off"),
   ]
 {
-  let control = diagnostic.ipmi.Tool.ChassisPowerControl(
-    bmc_host: bmc_control_route_endpoint(route: host.route).host,
+  let control = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisPowerControl(
+    bmc_host: gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: host.route).host,
     username: account,
     password_file: password_file,
-    action: ipmi_chassis_control_verb(action: IpmiChassisPowerDown),
-    deadline: coreutils_duration_operand(d: bound.deadline) as NonEmptyStr,
-    kill_after: coreutils_duration_operand(d: bound.kill_after) as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()),
-    cipher_suite_argv: ipmi_cipher_suite_argv(suite: bmc_control_route_ipmi_cipher_suite(route: host.route)),
+    action: extdeps.bmc.ipmi_chassis_control.ipmi_chassis_control_verb(action: extdeps.bmc.ipmi_chassis_control.IpmiChassisPowerDown),
+    deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: bound.deadline) as std.types.NonEmptyStr,
+    kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: bound.kill_after) as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()),
+    cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: gunbc.host.bmc_control_binding.bmc_control_route_ipmi_cipher_suite(route: host.route)),
   )
   if control.success == false {
-    return StalePowerOffRan { off: MegaRacStalePowerOffCommandRefused { purpose: purpose, before: before } }
+    return StalePowerOffRan { off: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffCommandRefused { purpose: purpose, before: before } }
   }
   let last = megarac_stale_power_off_poll(host: host, account: account, password_file: password_file, bound: bound, remaining: megarac_stale_power_off_samples)
-  return if chassis_observation_is_off(observation: last) {
-    StalePowerOffRan { off: MegaRacStalePowerOffObserved { purpose: purpose, before: before } }
+  return if extdeps.bmc.ipmi_chassis_control.chassis_observation_is_off(observation: last) {
+    StalePowerOffRan { off: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffObserved { purpose: purpose, before: before } }
   } else {
-    StalePowerOffRan { off: MegaRacStalePowerOffNotObserved { purpose: purpose, before: before, last: last } }
+    StalePowerOffRan { off: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffNotObserved { purpose: purpose, before: before, last: last } }
   }
 }
 
-fn megarac_stale_power_off_poll(host: AdmittedMegaRacHost, account: NonEmptyStr, password_file: NonEmptyStr, bound: MegaRacIpmiReadBound, remaining: Int) -> ChassisPowerObservation
+fn megarac_stale_power_off_poll(host: gunbc.host.megarac_managed_host.AdmittedMegaRacHost, account: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, bound: MegaRacIpmiReadBound, remaining: Int) -> extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_power_off_for"),
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_stale_power_off_poll"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_power_off_for"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_stale_power_off_poll"),
   ]
 {
-  let _paced = sleep_delay_seconds_second_carrier_projection(duration: megarac_stale_power_off_interval)
+  let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: megarac_stale_power_off_interval)
   let sample = megarac_boot_media_chassis_power(host: host, account: account, password_file: password_file, bound: bound)
-  if chassis_power_off_poll_settled(sample: sample, remaining: remaining) {
+  if extdeps.bmc.ipmi_chassis_control.chassis_power_off_poll_settled(sample: sample, remaining: remaining) {
     sample
   } else {
     megarac_stale_power_off_poll(host: host, account: account, password_file: password_file, bound: bound, remaining: remaining - 1)
@@ -350,71 +290,71 @@ fn megarac_stale_power_off_poll(host: AdmittedMegaRacHost, account: NonEmptyStr,
 }
 
 fn megarac_power_after_stale_power_off(
-  host: AdmittedMegaRacHost,
-  account: NonEmptyStr,
-  before: ChassisPowerObservation,
-  off: MegaRacStalePowerOff,
-  password_file: NonEmptyStr,
+  host: gunbc.host.megarac_managed_host.AdmittedMegaRacHost,
+  account: std.types.NonEmptyStr,
+  before: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation,
+  off: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOff,
+  password_file: std.types.NonEmptyStr,
   bound: MegaRacIpmiReadBound,
-) -> ChassisPowerObservation
+) -> extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_attach_boot_image"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_attach_boot_image"),
   ]
 {
   match off {
-    MegaRacStalePowerOffObserved { purpose: _, before: _ } => megarac_boot_media_chassis_power(host: host, account: account, password_file: password_file, bound: bound)
-    MegaRacStalePowerOffNotNeeded { reason: _ } => before
-    MegaRacStalePowerOffCommandRefused { purpose: _, before: _ } => before
-    MegaRacStalePowerOffNotObserved { purpose: _, before: _, last: _ } => before
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffObserved { purpose: _, before: _ } => megarac_boot_media_chassis_power(host: host, account: account, password_file: password_file, bound: bound)
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffNotNeeded { reason: _ } => before
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffCommandRefused { purpose: _, before: _ } => before
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffNotObserved { purpose: _, before: _, last: _ } => before
   }
 }
 
-fn megarac_detach_admission_after_power_off(power: ChassisPowerObservation, off: MegaRacStalePowerOff) -> MegaRacDetachAdmission {
+fn megarac_detach_admission_after_power_off(power: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation, off: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOff) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmission {
   match off {
-    MegaRacStalePowerOffCommandRefused { purpose: p, before: _ } =>
-      MegaRacDetachNotAdmitted { reason: join(["chassis power off ", medium_power_off_purpose_text(purpose: p), " was refused"], "") as NonEmptyStr }
-    MegaRacStalePowerOffNotObserved { purpose: p, before: _, last: l } =>
-      MegaRacDetachNotAdmitted { reason: join(["chassis power off ", medium_power_off_purpose_text(purpose: p), " was never observed off; last read ", chassis_observation_text(observation: l) as String], "") as NonEmptyStr }
-    MegaRacStalePowerOffNotNeeded { reason: _ } => megarac_detach_admission(power: power)
-    MegaRacStalePowerOffObserved { purpose: _, before: _ } => megarac_detach_admission(power: power)
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffCommandRefused { purpose: p, before: _ } =>
+      gunbc.machine_intake.megarac_media_attach.MegaRacDetachNotAdmitted { reason: join(["chassis power off ", gunbc.host.boot_attempt.medium_power_off_purpose_text(purpose: p), " was refused"], "") as std.types.NonEmptyStr }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffNotObserved { purpose: p, before: _, last: l } =>
+      gunbc.machine_intake.megarac_media_attach.MegaRacDetachNotAdmitted { reason: join(["chassis power off ", gunbc.host.boot_attempt.medium_power_off_purpose_text(purpose: p), " was never observed off; last read ", extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: l) as String], "") as std.types.NonEmptyStr }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffNotNeeded { reason: _ } => megarac_detach_admission(power: power)
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffObserved { purpose: _, before: _ } => megarac_detach_admission(power: power)
   }
 }
 
 type MegaRacBootMediaGate
-  = MediaGateReady { evidence: MegaRacPresentationEvidence }
-  | MediaGateWithheld { reason: NonEmptyStr }
+  = MediaGateReady { evidence: gunbc.machine_intake.megarac_media_attach.MegaRacPresentationEvidence }
+  | MediaGateWithheld { reason: std.types.NonEmptyStr }
 
-fn megarac_boot_media_gate(record: MegaRacMediaAttach) -> MegaRacBootMediaGate {
+fn megarac_boot_media_gate(record: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttach) -> MegaRacBootMediaGate {
   match record {
-    MegaRacMediaAttachNotAttempted { reason: r } => MediaGateWithheld { reason: concat("media attach: ", r as String) as NonEmptyStr }
-    MegaRacMediaAttachWithheld { attempt: _, medium_image_name: _, medium_image_sha256: _, power: _, cause: c, look: _ } =>
-      MediaGateWithheld { reason: concat("media attach: withheld before any attach session or media write: ", stale_power_off_withheld_cause_text(cause: c)) as NonEmptyStr }
-    MegaRacMediaAttachAttempted { attempt: _, medium_image_name: _, medium_image_sha256: _, power: _, stale_power_off: _, result: res } =>
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: r } => MediaGateWithheld { reason: concat("media attach: ", r as String) as std.types.NonEmptyStr }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachWithheld { attempt: _, medium_image_name: _, medium_image_sha256: _, power: _, cause: c, look: _ } =>
+      MediaGateWithheld { reason: concat("media attach: withheld before any attach session or media write: ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.stale_power_off_withheld_cause_text(cause: c)) as std.types.NonEmptyStr }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachAttempted { attempt: _, medium_image_name: _, medium_image_sha256: _, power: _, stale_power_off: _, result: res } =>
       match res.outcome {
-        MegaRacPresentationReady { route: _, evidence: e } =>
+        gunbc.machine_intake.megarac_media_attach.MegaRacPresentationReady { route: _, evidence: e } =>
           match res.session_release {
-            SessionReleased =>
-              if megarac_secret_file_left(result: res) {
-                MediaGateWithheld { reason: concat("media attach: the presentation is ready and the session released, but the CSRF header file was ", megarac_secret_file_text(standing: res.secret_file)) as NonEmptyStr }
+            gunbc.machine_intake.megarac_media_attach.SessionReleased =>
+              if gunbc.machine_intake.megarac_media_attach.megarac_secret_file_left(result: res) {
+                MediaGateWithheld { reason: concat("media attach: the presentation is ready and the session released, but the CSRF header file was ", gunbc.machine_intake.megarac_media_attach.megarac_secret_file_text(standing: res.secret_file)) as std.types.NonEmptyStr }
               } else {
                 MediaGateReady { evidence: e }
               }
-            other => MediaGateWithheld { reason: concat("media attach: the presentation is ready but the session was ", session_release_text(standing: other)) as NonEmptyStr }
+            other => MediaGateWithheld { reason: concat("media attach: the presentation is ready but the session was ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.session_release_text(standing: other)) as std.types.NonEmptyStr }
           }
         other =>
-          match media_attach_outcome_reason(outcome: other) {
-            Present { value: why } => MediaGateWithheld { reason: concat("media attach: ", why) as NonEmptyStr }
+          match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: other) {
+            Present { value: why } => MediaGateWithheld { reason: concat("media attach: ", why) as std.types.NonEmptyStr }
             Absent => MediaGateWithheld { reason: "media attach: the outcome carries no ready presentation" }
           }
       }
   }
 }
 
-fn megarac_admitted_route(record: MegaRacMediaAttach) -> MegaRacAttachRoute? {
+fn megarac_admitted_route(record: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttach) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachRoute? {
   match record {
-    MegaRacMediaAttachAttempted { attempt: _, medium_image_name: _, medium_image_sha256: _, power: _, stale_power_off: _, result: res } =>
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachAttempted { attempt: _, medium_image_name: _, medium_image_sha256: _, power: _, stale_power_off: _, result: res } =>
       match res.outcome {
-        MegaRacPresentationReady { route: r, evidence: _ } => Present { value: r }
+        gunbc.machine_intake.megarac_media_attach.MegaRacPresentationReady { route: r, evidence: _ } => Present { value: r }
         _ => none
       }
     _ => none
@@ -422,36 +362,36 @@ fn megarac_admitted_route(record: MegaRacMediaAttach) -> MegaRacAttachRoute? {
 }
 
 fn megarac_observe_boot_presentation(
-  proof: UnitHoldProof,
-  image_name: NonEmptyStr,
-  share: MegaRacShareBinding,
+  proof: gunbc.host.managed_host_unit_hold.UnitHoldProof,
+  image_name: std.types.NonEmptyStr,
+  share: gunbc.machine_intake.megarac_media_attach.MegaRacShareBinding,
   password_file: String,
   attempt: String,
-  look: NonEmptyStr,
-  admitted_route: MegaRacAttachRoute?,
-) -> MegaRacAttachResult
+  look: std.types.NonEmptyStr,
+  admitted_route: gunbc.machine_intake.megarac_media_attach.MegaRacAttachRoute?,
+) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_handoff_when_media_ready"),
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_handoff_when_media_ready"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
   ]
 {
   match megarac_boot_media_host(proof: proof) {
-    MegaRacHostRefused { cause: c } => MegaRacAttachResult { outcome: MegaRacSessionRefused { detail: concat("media observe: ", megarac_host_refusal_text(cause: c) as String) }, session_release: SessionReleaseNotAttempted, baseline: none , secret_file: SecretFileRemoved }
-    MegaRacHostAdmitted { host: host } =>
-      match bmc_control_route_account(route: host.route) {
-        Absent => MegaRacAttachResult { outcome: MegaRacSessionRefused { detail: "the bound route names no managed account; no request made" }, session_release: SessionReleaseNotAttempted, baseline: none , secret_file: SecretFileRemoved }
+    gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: c } => gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { detail: concat("media observe: ", gunbc.host.megarac_managed_host.megarac_host_refusal_text(cause: c) as String) }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
+    gunbc.host.megarac_managed_host.MegaRacHostAdmitted { host: host } =>
+      match gunbc.host.bmc_control_binding.bmc_control_route_account(route: host.route) {
+        Absent => gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { detail: "the bound route names no managed account; no request made" }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
         Present { value: account } =>
       if password_file == "" || attempt == "" {
-        MegaRacAttachResult { outcome: MegaRacSessionRefused { detail: "no password file or attempt identifier; no request made" }, session_release: SessionReleaseNotAttempted, baseline: none , secret_file: SecretFileRemoved }
+        gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { detail: "no password file or attempt identifier; no request made" }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
       } else {
-        megarac_attach_remote_image(
-          bmc_host: bmc_control_route_endpoint(route: host.route).host,
+        gunbc.machine_intake.megarac_media_attach.megarac_attach_remote_image(
+          bmc_host: gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: host.route).host,
           username: account,
-          password_file: password_file as NonEmptyStr,
-          cookie_jar: megarac_boot_media_cookie_jar(host: host, attempt: join([attempt, "-", look as String], "") as NonEmptyStr),
+          password_file: password_file as std.types.NonEmptyStr,
+          cookie_jar: megarac_boot_media_cookie_jar(host: host, attempt: join([attempt, "-", look as String], "") as std.types.NonEmptyStr),
           image_name: image_name,
           firmware: host.firmware,
-          task: MegaRacObserve { share: share, admitted_route: admitted_route },
+          task: gunbc.machine_intake.megarac_media_attach.MegaRacObserve { share: share, admitted_route: admitted_route },
         )
       }
       }
@@ -459,40 +399,40 @@ fn megarac_observe_boot_presentation(
 }
 
 fn megarac_release_boot_session(
-  proof: UnitHoldProof,
-  image_name: NonEmptyStr,
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>,
-  power: ChassisPowerObservation,
+  proof: gunbc.host.managed_host_unit_hold.UnitHoldProof,
+  image_name: std.types.NonEmptyStr,
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
+  power: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation,
   password_file: String,
   attempt: String,
-) -> MegaRacAttachResult
+) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
   ]
 {
   match megarac_boot_media_host(proof: proof) {
-    MegaRacHostRefused { cause: c } => MegaRacAttachResult { outcome: MegaRacSessionRefused { detail: concat("media release: ", megarac_host_refusal_text(cause: c) as String) }, session_release: SessionReleaseNotAttempted, baseline: none , secret_file: SecretFileRemoved }
-    MegaRacHostAdmitted { host: host } =>
-      match bmc_control_route_account(route: host.route) {
-        Absent => MegaRacAttachResult { outcome: MegaRacSessionRefused { detail: "the bound route names no managed account; no request made" }, session_release: SessionReleaseNotAttempted, baseline: none , secret_file: SecretFileRemoved }
+    gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: c } => gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { detail: concat("media release: ", gunbc.host.megarac_managed_host.megarac_host_refusal_text(cause: c) as String) }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
+    gunbc.host.megarac_managed_host.MegaRacHostAdmitted { host: host } =>
+      match gunbc.host.bmc_control_binding.bmc_control_route_account(route: host.route) {
+        Absent => gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { detail: "the bound route names no managed account; no request made" }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
         Present { value: account } =>
       if password_file == "" || attempt == "" {
-        MegaRacAttachResult { outcome: MegaRacSessionRefused { detail: "no password file or attempt identifier; no request made" }, session_release: SessionReleaseNotAttempted, baseline: none , secret_file: SecretFileRemoved }
+        gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { detail: "no password file or attempt identifier; no request made" }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
       } else {
-        megarac_attach_remote_image(
-          bmc_host: bmc_control_route_endpoint(route: host.route).host,
+        gunbc.machine_intake.megarac_media_attach.megarac_attach_remote_image(
+          bmc_host: gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: host.route).host,
           username: account,
-          password_file: password_file as NonEmptyStr,
-          cookie_jar: megarac_boot_media_cookie_jar(host: host, attempt: join([attempt, "-end-release"], "") as NonEmptyStr),
+          password_file: password_file as std.types.NonEmptyStr,
+          cookie_jar: megarac_boot_media_cookie_jar(host: host, attempt: join([attempt, "-end-release"], "") as std.types.NonEmptyStr),
           image_name: image_name,
           firmware: host.firmware,
-          task: MegaRacReleaseOwn { policy: MegaRacOwnReleasePolicy { replaceable_seeded_stems: replaceable_seeded_stems, detach: megarac_detach_admission(power: power) } },
+          task: gunbc.machine_intake.megarac_media_attach.MegaRacReleaseOwn { policy: gunbc.machine_intake.megarac_media_attach.MegaRacOwnReleasePolicy { replaceable_seeded_stems: replaceable_seeded_stems, detach: megarac_detach_admission(power: power) } },
         )
       }
       }
   }
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "megarac_stale_power_off_need" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "megarac_stale_power_off_need" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

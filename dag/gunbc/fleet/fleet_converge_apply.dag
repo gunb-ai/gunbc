@@ -1,57 +1,25 @@
 module gunbc.fleet.fleet_converge_apply
 
-import std.types { String, List, Bool, Int }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_converge {
-  ConvergePolicy,
-  ConvergePolicyDerived,
-  ConvergePolicyUnsound,
-  HostConverge,
-  fleet_converge_policy,
-  find_by_identity,
-}
-import gunbc.host.host_effect {
-  HostEffect,
-  ConvergePlan,
-  NodeControlPlane,
-  HostOs,
-  HostEffectTransport,
-  EmitArtifactThenThinRun,
-  BootstrapFragment,
-  ThinInvocation,
-  host_effect_converge_loop_evidence,
-  HostEffectIntent,
-  HostEffectEvidence,
-}
-import gunbc.host.host_effect_realize { host_effect_apply }
-import gunbc.cli_invoke { gunbc_converge_invocation_words, invocation_words_bare, gunbc_bin_name }
-import gunbc.fleet.fleet_intent { fleet_intent_known_hosts, ComputeHost }
-import std.realization_reconcile {
-  Reconciliation,
-  Converged,
-  NotConverged,
-  reconciliation_converged,
+
+fn fleet_compute_host_for_identity(identity: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_intent.ComputeHost? {
+  gunbc.host.host_converge.find_by_identity(gunbc.fleet.fleet_intent.fleet_intent_known_hosts, identity: identity, key: fn(host) { host.identity })
 }
 
-fn fleet_compute_host_for_identity(identity: HostIdentity) -> ComputeHost? {
-  find_by_identity(fleet_intent_known_hosts, identity: identity, key: fn(host) { host.identity })
-}
-
-fn converge_plan_effect(host_converge: HostConverge) -> HostEffect {
-  ConvergePlan { policy: host_converge }
+fn converge_plan_effect(host_converge: gunbc.host.host_converge.HostConverge) -> gunbc.host.host_effect.HostEffect {
+  gunbc.host.host_effect.ConvergePlan { policy: host_converge }
 }
 
 fn converge_apply_for_host(
-  host_converge: HostConverge,
-  transport: HostEffectTransport,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence>? {
+  host_converge: gunbc.host.host_converge.HostConverge,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence>? {
   match fleet_compute_host_for_identity(identity: host_converge.identity) {
     Present { value: host } =>
       Present {
-        value: host_effect_apply(
-          target: HostOs { node: host },
+        value: gunbc.host.host_effect_realize.host_effect_apply(
+          target: gunbc.host.host_effect.HostOs { node: host },
           effect: converge_plan_effect(host_converge: host_converge),
-          evidence: host_effect_converge_loop_evidence,
+          evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence,
           transport: transport,
         )
       }
@@ -63,11 +31,11 @@ type FleetConvergeApplyResult =
     FleetConvergeApplied { host_count: Int, all_converged: Bool }
   | FleetConvergeApplyRefused { reason: String }
 
-fn converge_apply(policy: ConvergePolicy, transport: HostEffectTransport) -> FleetConvergeApplyResult {
+fn converge_apply(policy: gunbc.host.host_converge.ConvergePolicy, transport: gunbc.host.host_effect.HostEffectTransport) -> FleetConvergeApplyResult {
   match policy {
-    ConvergePolicyUnsound { reason: reason } =>
+    gunbc.host.host_converge.ConvergePolicyUnsound { reason: reason } =>
       FleetConvergeApplyRefused { reason: concat("fleet_converge_apply: policy unsound — ", reason) }
-    ConvergePolicyDerived { hosts: hosts } => {
+    gunbc.host.host_converge.ConvergePolicyDerived { hosts: hosts } => {
       let folded = fold(
         hosts,
         init: FleetConvergeApplied { host_count: 0, all_converged: true },
@@ -79,7 +47,7 @@ fn converge_apply(policy: ConvergePolicy, transport: HostEffectTransport) -> Fle
                 Present { value: r } =>
                   FleetConvergeApplied {
                     host_count: n + 1,
-                    all_converged: ok && reconciliation_converged(r: r),
+                    all_converged: ok && std.realization_reconcile.reconciliation_converged(r: r),
                   }
                 Absent =>
                   FleetConvergeApplyRefused {
@@ -97,15 +65,15 @@ fn converge_apply(policy: ConvergePolicy, transport: HostEffectTransport) -> Fle
   }
 }
 
-fn converge_apply_fleet(transport: HostEffectTransport) -> FleetConvergeApplyResult {
-  converge_apply(policy: fleet_converge_policy(), transport: transport)
+fn converge_apply_fleet(transport: gunbc.host.host_effect.HostEffectTransport) -> FleetConvergeApplyResult {
+  converge_apply(policy: gunbc.host.host_converge.fleet_converge_policy(), transport: transport)
 }
 
-fn fleet_converge_thin_invocation(host: HostIdentity) -> ThinInvocation {
-  ThinInvocation {
+fn fleet_converge_thin_invocation(host: product.host_identity.HostIdentity) -> gunbc.host.host_effect.ThinInvocation {
+  gunbc.host.host_effect.ThinInvocation {
     argv: concat(
-      [gunbc_bin_name],
-      invocation_words_bare(words: gunbc_converge_invocation_words(host: host as String))
+      [gunbc.cli_invoke.gunbc_bin_name],
+      gunbc.cli_invoke.invocation_words_bare(words: gunbc.cli_invoke.gunbc_converge_invocation_words(host: host as String))
     )
   }
 }

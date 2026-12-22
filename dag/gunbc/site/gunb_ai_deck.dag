@@ -1,17 +1,5 @@
 module gunbc.site.gunb_ai_deck
 
-import std.types { String, Int, List, Bool }
-import std.optional { Absent, Present }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.ecmascript.emit {
-  EsExpr, EsString, EsInt, EsNull, EsCall, EsArray, EsPropertyPath, es_text, es_member, es_member_separated,
-  es_property_key, es_separated,
-  es_lbrace, es_rbrace, es_lbracket, es_rbracket, es_lparen, es_rparen
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.site.aligned_columns { aligned_row, spaces, text_width }
-import gunbc.site.markup { page_render_refusal_prefix }
 
 data deck_output_name: String = "cards.js"
 
@@ -26,16 +14,16 @@ type CodePart
   | PartRefAs { id: String, label: String, role: DeckRole }
 
 type CodeLine
-  = SourceLine { n: Int, rows: List<List<CodePart>> }
-  | RemovedLine { n: Int, rows: List<List<CodePart>> }
-  | AddedLine { n: Int, rows: List<List<CodePart>> }
+  = SourceLine { n: Int, rows: std.types.List<std.types.List<CodePart>> }
+  | RemovedLine { n: Int, rows: std.types.List<std.types.List<CodePart>> }
+  | AddedLine { n: Int, rows: std.types.List<std.types.List<CodePart>> }
   | BlankLine { n: Int }
 
 type ValuePiece = PieceText { text: String } | PieceRole { role: DeckRole, text: String }
 
 type ReceiptRow
-  = ReceiptValue { label: String, pieces: List<ValuePiece> }
-  | ReceiptCode { label: String, lines: List<String> }
+  = ReceiptValue { label: String, pieces: std.types.List<ValuePiece> }
+  | ReceiptCode { label: String, lines: std.types.List<String> }
 
 type CellExtra = CellVia { text: String } | CellKindArtifact
 
@@ -43,7 +31,7 @@ type LaneCell = LaneGap | LaneItem { id: String, label: String, role: DeckRole, 
 
 type LaneRow {
   id: String
-  cells: List<LaneCell>
+  cells: std.types.List<LaneCell>
 }
 
 type ArtifactDecl {
@@ -96,56 +84,56 @@ type CardNode {
 type CardShape = LaneTree | CostArea
 
 type DeckContent
-  = ArtifactRows { rows: List<ArtifactDecl> }
-  | LayoutNodeRows { nodes: List<LayoutNode>, artifacts: List<ArtifactSlot> }
-  | LayoutEdgeRows { groups: List<List<EdgeRow>> }
+  = ArtifactRows { rows: std.types.List<ArtifactDecl> }
+  | LayoutNodeRows { nodes: std.types.List<LayoutNode>, artifacts: std.types.List<ArtifactSlot> }
+  | LayoutEdgeRows { groups: std.types.List<std.types.List<EdgeRow>> }
   | CardHeader { id: String, num: String, name: String }
   | CardFile { code_file: String, shape: CardShape? }
-  | CodeRows { lines: List<CodeLine> }
-  | RoleMapRows { rows: List<RoleRow> }
-  | ReceiptRows { rows: List<ReceiptRow> }
-  | LanesBlock { columns: List<String>, rows: List<LaneRow> }
-  | PanelRows { rows: List<PanelRow> }
-  | CardNodeRows { rows: List<CardNode> }
+  | CodeRows { lines: std.types.List<CodeLine> }
+  | RoleMapRows { rows: std.types.List<RoleRow> }
+  | ReceiptRows { rows: std.types.List<ReceiptRow> }
+  | LanesBlock { columns: std.types.List<String>, rows: std.types.List<LaneRow> }
+  | PanelRows { rows: std.types.List<PanelRow> }
+  | CardNodeRows { rows: std.types.List<CardNode> }
   | DeckName { name: String }
 
-data retention_extends: DeclarationRef = DeclarationRef {
+data retention_extends: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.languages.ecmascript.emit",
   decl_name: "EsExpr",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
 type RetainedJs {
-  extends: DeclarationRef
-  lines: List<String>
+  extends: std.decl_ref.DeclarationRef
+  lines: std.types.List<String>
 }
 
 type DeckSegment = SegmentRetained { block: RetainedJs } | SegmentGenerated { content: DeckContent }
 
-fn call_open(callee: String, leading: List<EsExpr>) -> String {
-  join([callee, "(", join(map(leading, x => es_text(e: x)), ", "), ","], "")
+fn call_open(callee: String, leading: std.types.List<extdeps.languages.ecmascript.emit.EsExpr>) -> String {
+  join([callee, "(", join(map(leading, x => extdeps.languages.ecmascript.emit.es_text(e: x)), ", "), ","], "")
 }
 
 data call_array_end: String = "])"
 
-fn str(s: String) -> EsExpr {
-  EsString { value: s }
+fn str(s: String) -> extdeps.languages.ecmascript.emit.EsExpr {
+  extdeps.languages.ecmascript.emit.EsString { value: s }
 }
 
 fn lit(s: String) -> String {
-  es_text(e: str(s: s))
+  extdeps.languages.ecmascript.emit.es_text(e: str(s: s))
 }
 
-fn num(n: Int) -> EsExpr {
-  EsInt { value: n }
+fn num(n: Int) -> extdeps.languages.ecmascript.emit.EsExpr {
+  extdeps.languages.ecmascript.emit.EsInt { value: n }
 }
 
-fn call(callee: String, arguments: List<EsExpr>) -> String {
-  es_text(e: EsCall { callee: callee, arguments: arguments })
+fn call(callee: String, arguments: std.types.List<extdeps.languages.ecmascript.emit.EsExpr>) -> String {
+  extdeps.languages.ecmascript.emit.es_text(e: extdeps.languages.ecmascript.emit.EsCall { callee: callee, arguments: arguments })
 }
 
 fn inline_open() -> String {
-  concat(es_lbrace, " ")
+  concat(extdeps.languages.ecmascript.emit.es_lbrace, " ")
 }
 
 fn role_wire(r: DeckRole) -> String {
@@ -191,42 +179,42 @@ fn wider(acc: Int, w: Int) -> Int {
   if w > acc { w } else { acc }
 }
 
-fn source_width(lines: List<CodeLine>) -> Int {
+fn source_width(lines: std.types.List<CodeLine>) -> Int {
   fold(lines, init: 0, f: (acc, l) => match l {
-    SourceLine { n: _, rows: _ } => wider(acc: acc, w: text_width(s: line_prefix(l: l)))
+    SourceLine { n: _, rows: _ } => wider(acc: acc, w: gunbc.site.aligned_columns.text_width(s: line_prefix(l: l)))
     RemovedLine { n: _, rows: _ } => acc
     AddedLine { n: _, rows: _ } => acc
     BlankLine { n: _ } => acc
   })
 }
 
-fn diff_width(lines: List<CodeLine>) -> Int {
+fn diff_width(lines: std.types.List<CodeLine>) -> Int {
   fold(lines, init: 0, f: (acc, l) => match l {
     SourceLine { n: _, rows: _ } => acc
-    RemovedLine { n: _, rows: _ } => wider(acc: acc, w: text_width(s: line_prefix(l: l)))
-    AddedLine { n: _, rows: _ } => wider(acc: acc, w: text_width(s: line_prefix(l: l)))
+    RemovedLine { n: _, rows: _ } => wider(acc: acc, w: gunbc.site.aligned_columns.text_width(s: line_prefix(l: l)))
+    AddedLine { n: _, rows: _ } => wider(acc: acc, w: gunbc.site.aligned_columns.text_width(s: line_prefix(l: l)))
     BlankLine { n: _ } => acc
   })
 }
 
 fn listing_head(l: CodeLine, width: Int) -> String {
-  join([spaces(n: 8), line_prefix(l: l), spaces(n: width - text_width(s: line_prefix(l: l)) + 1), es_lbracket], "")
+  join([gunbc.site.aligned_columns.spaces(n: 8), line_prefix(l: l), gunbc.site.aligned_columns.spaces(n: width - gunbc.site.aligned_columns.text_width(s: line_prefix(l: l)) + 1), extdeps.languages.ecmascript.emit.es_lbracket], "")
 }
 
-fn listing_rows(head: String, rows: List<List<CodePart>>) -> String {
-  concat(join(map(enumerate(rows), pair => concat(if pair.first == 0 { head } else { spaces(n: text_width(s: head)) }, join(map(pair.second, p => part_wire(p: p)), ", "))), ",\n"), call_array_end)
+fn listing_rows(head: String, rows: std.types.List<std.types.List<CodePart>>) -> String {
+  concat(join(map(enumerate(rows), pair => concat(if pair.first == 0 { head } else { gunbc.site.aligned_columns.spaces(n: gunbc.site.aligned_columns.text_width(s: head)) }, join(map(pair.second, p => part_wire(p: p)), ", "))), ",\n"), call_array_end)
 }
 
-fn listing_line(l: CodeLine, lines: List<CodeLine>) -> String {
+fn listing_line(l: CodeLine, lines: std.types.List<CodeLine>) -> String {
   match l {
     SourceLine { n: _, rows: rs } => listing_rows(head: listing_head(l: l, width: source_width(lines: lines)), rows: rs)
     RemovedLine { n: _, rows: rs } => listing_rows(head: listing_head(l: l, width: diff_width(lines: lines)), rows: rs)
     AddedLine { n: _, rows: rs } => listing_rows(head: listing_head(l: l, width: diff_width(lines: lines)), rows: rs)
-    BlankLine { n: _ } => concat(spaces(n: 8), line_prefix(l: l))
+    BlankLine { n: _ } => concat(gunbc.site.aligned_columns.spaces(n: 8), line_prefix(l: l))
   }
 }
 
-fn pieces_wire(pieces: List<ValuePiece>) -> String {
+fn pieces_wire(pieces: std.types.List<ValuePiece>) -> String {
   join(map(pieces, piece => match piece {
     PieceText { text: t } => t
     PieceRole { role: r, text: t } => join(["\{", role_wire(r: r), ":", t, "}"], "")
@@ -235,128 +223,128 @@ fn pieces_wire(pieces: List<ValuePiece>) -> String {
 
 fn receipt_label_cell(r: ReceiptRow) -> String {
   match r {
-    ReceiptValue { label: l, pieces: _ } => concat(inline_open(), es_member_separated(key: "label", value: str(s: l)))
-    ReceiptCode { label: l, lines: _ } => concat(inline_open(), es_member_separated(key: "label", value: str(s: l)))
+    ReceiptValue { label: l, pieces: _ } => concat(inline_open(), extdeps.languages.ecmascript.emit.es_member_separated(key: "label", value: str(s: l)))
+    ReceiptCode { label: l, lines: _ } => concat(inline_open(), extdeps.languages.ecmascript.emit.es_member_separated(key: "label", value: str(s: l)))
   }
 }
 
 fn receipt_value_cell(r: ReceiptRow) -> String {
   match r {
-    ReceiptValue { label: _, pieces: ps } => join([es_member(key: "value", value: str(s: pieces_wire(pieces: ps))), " ", es_rbrace], "")
-    ReceiptCode { label: _, lines: ls } => join(["code: ", es_lbracket, "\n", join(map(ls, x => concat(spaces(n: 10), lit(s: x))), ",\n"), "\n", spaces(n: 8), es_rbracket, es_rbrace], "")
+    ReceiptValue { label: _, pieces: ps } => join([extdeps.languages.ecmascript.emit.es_member(key: "value", value: str(s: pieces_wire(pieces: ps))), " ", extdeps.languages.ecmascript.emit.es_rbrace], "")
+    ReceiptCode { label: _, lines: ls } => join(["code: ", extdeps.languages.ecmascript.emit.es_lbracket, "\n", join(map(ls, x => concat(gunbc.site.aligned_columns.spaces(n: 10), lit(s: x))), ",\n"), "\n", gunbc.site.aligned_columns.spaces(n: 8), extdeps.languages.ecmascript.emit.es_rbracket, extdeps.languages.ecmascript.emit.es_rbrace], "")
   }
 }
 
-fn receipt_wire(rows: List<ReceiptRow>) -> String {
+fn receipt_wire(rows: std.types.List<ReceiptRow>) -> String {
   let table = map(rows, r => [receipt_label_cell(r: r), receipt_value_cell(r: r)])
-  join(map(table, row => concat(spaces(n: 8), aligned_row(row: row, table: table, gaps: [1]))), ",\n")
+  join(map(table, row => concat(gunbc.site.aligned_columns.spaces(n: 8), gunbc.site.aligned_columns.aligned_row(row: row, table: table, gaps: [1]))), ",\n")
 }
 
-fn artifact_row_cells(a: ArtifactDecl) -> List<String> {
-  [es_property_key(key: a.key), concat(inline_open(), es_member_separated(key: "label", value: str(s: a.label))), es_member(key: "from", value: str(s: a.from)), es_rbrace]
+fn artifact_row_cells(a: ArtifactDecl) -> std.types.List<String> {
+  [extdeps.languages.ecmascript.emit.es_property_key(key: a.key), concat(inline_open(), extdeps.languages.ecmascript.emit.es_member_separated(key: "label", value: str(s: a.label))), extdeps.languages.ecmascript.emit.es_member(key: "from", value: str(s: a.from)), extdeps.languages.ecmascript.emit.es_rbrace]
 }
 
-fn artifact_wire(rows: List<ArtifactDecl>) -> String {
+fn artifact_wire(rows: std.types.List<ArtifactDecl>) -> String {
   let table = map(rows, a => artifact_row_cells(a: a))
-  join(map(table, row => concat(spaces(n: 6), aligned_row(row: row, table: table, gaps: [1, 2, 1]))), ",\n")
+  join(map(table, row => concat(gunbc.site.aligned_columns.spaces(n: 6), gunbc.site.aligned_columns.aligned_row(row: row, table: table, gaps: [1, 2, 1]))), ",\n")
 }
 
-fn role_map_wire(rows: List<RoleRow>) -> String {
-  let table = map(rows, r => [es_property_key(key: r.key), lit(s: role_wire(r: r.role))])
-  join(map(table, row => concat(spaces(n: 10), aligned_row(row: row, table: table, gaps: [1]))), ",\n")
+fn role_map_wire(rows: std.types.List<RoleRow>) -> String {
+  let table = map(rows, r => [extdeps.languages.ecmascript.emit.es_property_key(key: r.key), lit(s: role_wire(r: r.role))])
+  join(map(table, row => concat(gunbc.site.aligned_columns.spaces(n: 10), gunbc.site.aligned_columns.aligned_row(row: row, table: table, gaps: [1]))), ",\n")
 }
 
-fn node_cells(n: LayoutNode) -> List<String> {
-  [es_separated(e: str(s: n.id)), es_separated(e: str(s: n.label)), es_separated(e: num(n: n.x)), concat(es_text(e: num(n: n.y)), es_rparen)]
+fn node_cells(n: LayoutNode) -> std.types.List<String> {
+  [extdeps.languages.ecmascript.emit.es_separated(e: str(s: n.id)), extdeps.languages.ecmascript.emit.es_separated(e: str(s: n.label)), extdeps.languages.ecmascript.emit.es_separated(e: num(n: n.x)), concat(extdeps.languages.ecmascript.emit.es_text(e: num(n: n.y)), extdeps.languages.ecmascript.emit.es_rparen)]
 }
 
-fn slot_cells(a: ArtifactSlot) -> List<String> {
-  [es_separated(e: str(s: a.key)), es_separated(e: EsPropertyPath { segments: ["system", "artifacts", a.key, "label"] }), es_separated(e: num(n: a.x)), concat(es_text(e: num(n: a.y)), es_rparen)]
+fn slot_cells(a: ArtifactSlot) -> std.types.List<String> {
+  [extdeps.languages.ecmascript.emit.es_separated(e: str(s: a.key)), extdeps.languages.ecmascript.emit.es_separated(e: extdeps.languages.ecmascript.emit.EsPropertyPath { segments: ["system", "artifacts", a.key, "label"] }), extdeps.languages.ecmascript.emit.es_separated(e: num(n: a.x)), concat(extdeps.languages.ecmascript.emit.es_text(e: num(n: a.y)), extdeps.languages.ecmascript.emit.es_rparen)]
 }
 
-fn call_rows(callee: String, table: List<List<String>>, gaps: List<Int>, indent: Int) -> List<String> {
-  map(table, row => join([spaces(n: indent), callee, es_lparen, aligned_row(row: row, table: table, gaps: gaps)], ""))
+fn call_rows(callee: String, table: std.types.List<std.types.List<String>>, gaps: std.types.List<Int>, indent: Int) -> std.types.List<String> {
+  map(table, row => join([gunbc.site.aligned_columns.spaces(n: indent), callee, extdeps.languages.ecmascript.emit.es_lparen, gunbc.site.aligned_columns.aligned_row(row: row, table: table, gaps: gaps)], ""))
 }
 
-fn layout_node_wire(nodes: List<LayoutNode>) -> List<String> {
+fn layout_node_wire(nodes: std.types.List<LayoutNode>) -> std.types.List<String> {
   call_rows(callee: "node", table: map(nodes, n => node_cells(n: n)), gaps: [1, 1, 1], indent: 6)
 }
 
-fn layout_slot_wire(slots: List<ArtifactSlot>) -> List<String> {
+fn layout_slot_wire(slots: std.types.List<ArtifactSlot>) -> std.types.List<String> {
   call_rows(callee: "artifact", table: map(slots, a => slot_cells(a: a)), gaps: [1, 1, 1], indent: 6)
 }
 
-fn edge_label_expr(e: EdgeRow) -> EsExpr {
+fn edge_label_expr(e: EdgeRow) -> extdeps.languages.ecmascript.emit.EsExpr {
   match e.label {
-    Present { value: v } => str(s: v)
-    Absent => str(s: "")
+    std.optional.Present { value: v } => str(s: v)
+    std.optional.Absent => str(s: "")
   }
 }
 
-fn edge_cells(e: EdgeRow) -> List<String> {
-  [es_separated(e: str(s: e.from)), es_separated(e: str(s: e.to)), concat(es_text(e: edge_label_expr(e: e)), es_rparen)]
+fn edge_cells(e: EdgeRow) -> std.types.List<String> {
+  [extdeps.languages.ecmascript.emit.es_separated(e: str(s: e.from)), extdeps.languages.ecmascript.emit.es_separated(e: str(s: e.to)), concat(extdeps.languages.ecmascript.emit.es_text(e: edge_label_expr(e: e)), extdeps.languages.ecmascript.emit.es_rparen)]
 }
 
-fn edge_group_wire(group: List<EdgeRow>) -> List<String> {
+fn edge_group_wire(group: std.types.List<EdgeRow>) -> std.types.List<String> {
   call_rows(callee: "edge", table: map(group, e => edge_cells(e: e)), gaps: [1, 1], indent: 6)
 }
 
-fn card_node_cells(n: CardNode) -> List<String> {
-  [es_separated(e: str(s: n.id)), es_separated(e: str(s: n.label)), es_separated(e: num(n: n.x)), es_separated(e: num(n: n.y)), concat(es_text(e: str(s: role_wire(r: n.role))), es_rparen)]
+fn card_node_cells(n: CardNode) -> std.types.List<String> {
+  [extdeps.languages.ecmascript.emit.es_separated(e: str(s: n.id)), extdeps.languages.ecmascript.emit.es_separated(e: str(s: n.label)), extdeps.languages.ecmascript.emit.es_separated(e: num(n: n.x)), extdeps.languages.ecmascript.emit.es_separated(e: num(n: n.y)), concat(extdeps.languages.ecmascript.emit.es_text(e: str(s: role_wire(r: n.role))), extdeps.languages.ecmascript.emit.es_rparen)]
 }
 
-fn card_nodes_wire(rows: List<CardNode>) -> String {
+fn card_nodes_wire(rows: std.types.List<CardNode>) -> String {
   join(call_rows(callee: "node", table: map(rows, n => card_node_cells(n: n)), gaps: [1, 1, 1, 1], indent: 10), ",\n")
 }
 
-fn panel_cells(p: PanelRow) -> List<String> {
-  [concat(inline_open(), es_member_separated(key: "id", value: str(s: p.id))), es_member_separated(key: "label", value: str(s: p.label)), es_member_separated(key: "sublabel", value: str(s: p.sublabel)), es_member_separated(key: "cols", value: num(n: p.cols)), es_member_separated(key: "rows", value: num(n: p.rows)), join([es_member(key: "budgetRows", value: num(n: p.budget_rows)), " ", es_rbrace], "")]
+fn panel_cells(p: PanelRow) -> std.types.List<String> {
+  [concat(inline_open(), extdeps.languages.ecmascript.emit.es_member_separated(key: "id", value: str(s: p.id))), extdeps.languages.ecmascript.emit.es_member_separated(key: "label", value: str(s: p.label)), extdeps.languages.ecmascript.emit.es_member_separated(key: "sublabel", value: str(s: p.sublabel)), extdeps.languages.ecmascript.emit.es_member_separated(key: "cols", value: num(n: p.cols)), extdeps.languages.ecmascript.emit.es_member_separated(key: "rows", value: num(n: p.rows)), join([extdeps.languages.ecmascript.emit.es_member(key: "budgetRows", value: num(n: p.budget_rows)), " ", extdeps.languages.ecmascript.emit.es_rbrace], "")]
 }
 
-fn panels_wire(rows: List<PanelRow>) -> String {
+fn panels_wire(rows: std.types.List<PanelRow>) -> String {
   let table = map(rows, p => panel_cells(p: p))
-  join(map(table, row => concat(spaces(n: 8), aligned_row(row: row, table: table, gaps: [1, 1, 1, 1, 1]))), ",\n")
+  join(map(table, row => concat(gunbc.site.aligned_columns.spaces(n: 8), gunbc.site.aligned_columns.aligned_row(row: row, table: table, gaps: [1, 1, 1, 1, 1]))), ",\n")
 }
 
 fn lane_extra_wire(extra: CellExtra?) -> String {
   match extra {
-    Present { value: CellVia { text: t } } => join([",\n", spaces(n: 16), es_member(key: "via", value: str(s: t)), " ", es_rbrace], "")
-    Present { value: CellKindArtifact } => join([",\n", spaces(n: 16), es_member(key: "kind", value: str(s: "artifact")), " ", es_rbrace], "")
-    Absent => concat(" ", es_rbrace)
+    std.optional.Present { value: CellVia { text: t } } => join([",\n", gunbc.site.aligned_columns.spaces(n: 16), extdeps.languages.ecmascript.emit.es_member(key: "via", value: str(s: t)), " ", extdeps.languages.ecmascript.emit.es_rbrace], "")
+    std.optional.Present { value: CellKindArtifact } => join([",\n", gunbc.site.aligned_columns.spaces(n: 16), extdeps.languages.ecmascript.emit.es_member(key: "kind", value: str(s: "artifact")), " ", extdeps.languages.ecmascript.emit.es_rbrace], "")
+    std.optional.Absent => concat(" ", extdeps.languages.ecmascript.emit.es_rbrace)
   }
 }
 
-fn lane_item_cells(id: String, label: String, role: DeckRole, extra: CellExtra?) -> List<String> {
-  [concat(inline_open(), es_member_separated(key: "id", value: str(s: id))), es_member_separated(key: "label", value: str(s: label)), concat(es_member(key: "role", value: str(s: role_wire(r: role))), lane_extra_wire(extra: extra))]
+fn lane_item_cells(id: String, label: String, role: DeckRole, extra: CellExtra?) -> std.types.List<String> {
+  [concat(inline_open(), extdeps.languages.ecmascript.emit.es_member_separated(key: "id", value: str(s: id))), extdeps.languages.ecmascript.emit.es_member_separated(key: "label", value: str(s: label)), concat(extdeps.languages.ecmascript.emit.es_member(key: "role", value: str(s: role_wire(r: role))), lane_extra_wire(extra: extra))]
 }
 
-fn lane_table(rows: List<LaneRow>) -> List<List<String>> {
+fn lane_table(rows: std.types.List<LaneRow>) -> std.types.List<std.types.List<String>> {
   flat_map(rows, r => flat_map(r.cells, c => match c {
     LaneGap => []
     LaneItem { id: i, label: l, role: ro, extra: e } => [lane_item_cells(id: i, label: l, role: ro, extra: e)]
   }))
 }
 
-fn lane_cell_wire(c: LaneCell, table: List<List<String>>) -> String {
+fn lane_cell_wire(c: LaneCell, table: std.types.List<std.types.List<String>>) -> String {
   match c {
-    LaneGap => concat(spaces(n: 14), es_text(e: EsNull))
-    LaneItem { id: i, label: l, role: r, extra: e } => concat(spaces(n: 14), aligned_row(row: lane_item_cells(id: i, label: l, role: r, extra: e), table: table, gaps: [1, 2]))
+    LaneGap => concat(gunbc.site.aligned_columns.spaces(n: 14), extdeps.languages.ecmascript.emit.es_text(e: extdeps.languages.ecmascript.emit.EsNull))
+    LaneItem { id: i, label: l, role: r, extra: e } => concat(gunbc.site.aligned_columns.spaces(n: 14), gunbc.site.aligned_columns.aligned_row(row: lane_item_cells(id: i, label: l, role: r, extra: e), table: table, gaps: [1, 2]))
   }
 }
 
-fn lane_row_wire(row: LaneRow, table: List<List<String>>) -> String {
-  join([spaces(n: 10), es_lbrace, "\n", spaces(n: 12), es_member_separated(key: "id", value: str(s: row.id)), "\n", spaces(n: 12), "cells: ", es_lbracket, "\n", join(map(row.cells, c => lane_cell_wire(c: c, table: table)), ",\n"), "\n", spaces(n: 12), es_rbracket, "\n", spaces(n: 10), es_rbrace], "")
+fn lane_row_wire(row: LaneRow, table: std.types.List<std.types.List<String>>) -> String {
+  join([gunbc.site.aligned_columns.spaces(n: 10), extdeps.languages.ecmascript.emit.es_lbrace, "\n", gunbc.site.aligned_columns.spaces(n: 12), extdeps.languages.ecmascript.emit.es_member_separated(key: "id", value: str(s: row.id)), "\n", gunbc.site.aligned_columns.spaces(n: 12), "cells: ", extdeps.languages.ecmascript.emit.es_lbracket, "\n", join(map(row.cells, c => lane_cell_wire(c: c, table: table)), ",\n"), "\n", gunbc.site.aligned_columns.spaces(n: 12), extdeps.languages.ecmascript.emit.es_rbracket, "\n", gunbc.site.aligned_columns.spaces(n: 10), extdeps.languages.ecmascript.emit.es_rbrace], "")
 }
 
-fn lanes_wire(columns: List<String>, rows: List<LaneRow>) -> String {
+fn lanes_wire(columns: std.types.List<String>, rows: std.types.List<LaneRow>) -> String {
   let table = lane_table(rows: rows)
-  join([spaces(n: 8), es_member_separated(key: "columns", value: EsArray { elements: map(columns, c => str(s: c)) }), "\n", spaces(n: 8), "rows: ", es_lbracket, "\n", join(map(rows, r => lane_row_wire(row: r, table: table)), ",\n"), "\n", spaces(n: 8), es_rbracket], "")
+  join([gunbc.site.aligned_columns.spaces(n: 8), extdeps.languages.ecmascript.emit.es_member_separated(key: "columns", value: extdeps.languages.ecmascript.emit.EsArray { elements: map(columns, c => str(s: c)) }), "\n", gunbc.site.aligned_columns.spaces(n: 8), "rows: ", extdeps.languages.ecmascript.emit.es_lbracket, "\n", join(map(rows, r => lane_row_wire(row: r, table: table)), ",\n"), "\n", gunbc.site.aligned_columns.spaces(n: 8), extdeps.languages.ecmascript.emit.es_rbracket], "")
 }
 
 fn card_file_wire(code_file: String, shape: CardShape?) -> String {
-  concat(concat(spaces(n: 6), es_member_separated(key: "codeFile", value: str(s: code_file))), match shape {
-    Present { value: s } => join(["\n", spaces(n: 6), es_member_separated(key: "shape", value: str(s: shape_wire(s: s)))], "")
-    Absent => ""
+  concat(concat(gunbc.site.aligned_columns.spaces(n: 6), extdeps.languages.ecmascript.emit.es_member_separated(key: "codeFile", value: str(s: code_file))), match shape {
+    std.optional.Present { value: s } => join(["\n", gunbc.site.aligned_columns.spaces(n: 6), extdeps.languages.ecmascript.emit.es_member_separated(key: "shape", value: str(s: shape_wire(s: s)))], "")
+    std.optional.Absent => ""
   })
 }
 
@@ -365,7 +353,7 @@ fn content_wire(c: DeckContent) -> String {
     ArtifactRows { rows: rs } => artifact_wire(rows: rs)
     LayoutNodeRows { nodes: ns, artifacts: slots } => join(concat(layout_node_wire(nodes: ns), layout_slot_wire(slots: slots)), ",\n")
     LayoutEdgeRows { groups: gs } => join(flat_map(gs, g => edge_group_wire(group: g)), ",\n")
-    CardHeader { id: i, num: n, name: nm } => join([spaces(n: 6), es_member_separated(key: "id", value: str(s: i)), "\n", spaces(n: 6), es_member_separated(key: "num", value: str(s: n)), "\n", spaces(n: 6), es_member_separated(key: "name", value: str(s: nm))], "")
+    CardHeader { id: i, num: n, name: nm } => join([gunbc.site.aligned_columns.spaces(n: 6), extdeps.languages.ecmascript.emit.es_member_separated(key: "id", value: str(s: i)), "\n", gunbc.site.aligned_columns.spaces(n: 6), extdeps.languages.ecmascript.emit.es_member_separated(key: "num", value: str(s: n)), "\n", gunbc.site.aligned_columns.spaces(n: 6), extdeps.languages.ecmascript.emit.es_member_separated(key: "name", value: str(s: nm))], "")
     CardFile { code_file: f, shape: s } => card_file_wire(code_file: f, shape: s)
     CodeRows { lines: ls } => join(map(ls, l => listing_line(l: l, lines: ls)), ",\n")
     RoleMapRows { rows: rs } => role_map_wire(rows: rs)
@@ -373,7 +361,7 @@ fn content_wire(c: DeckContent) -> String {
     LanesBlock { columns: cs, rows: rs } => lanes_wire(columns: cs, rows: rs)
     PanelRows { rows: rs } => panels_wire(rows: rs)
     CardNodeRows { rows: rs } => card_nodes_wire(rows: rs)
-    DeckName { name: n } => concat(spaces(n: 4), es_member_separated(key: "name", value: str(s: n)))
+    DeckName { name: n } => concat(gunbc.site.aligned_columns.spaces(n: 4), extdeps.languages.ecmascript.emit.es_member_separated(key: "name", value: str(s: n)))
   }
 }
 
@@ -392,18 +380,18 @@ type DeckWrite = DeckWritten { path: String } | DeckWriteRefused { reason: Strin
 
 fn deck_write(dir: String) -> DeckWrite {
   let path = join([dir, "/", deck_output_name], "")
-  let wrote = Filesystem.Write(path: path, content: render_deck())
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: render_deck())
   if wrote.success { DeckWritten { path: path } } else { DeckWriteRefused { reason: join(["write failed: ", path], "") } }
 }
 
-fn deck_exit(run: DeckWrite) -> ProcessExit {
+fn deck_exit(run: DeckWrite) -> std.process.ProcessExit {
   match run {
-    DeckWritten { path: _ } => ExitSuccess
-    DeckWriteRefused { reason: r } => exit_failure(reason: join([page_render_refusal_prefix, r], ""))
+    DeckWritten { path: _ } => std.process.ExitSuccess
+    DeckWriteRefused { reason: r } => std.process.exit_failure(reason: join([gunbc.site.markup.page_render_refusal_prefix, r], ""))
   }
 }
 
-fn deck_write_arg(dir: String) -> ProcessExit {
+fn deck_write_arg(dir: String) -> std.process.ProcessExit {
   deck_exit(run: deck_write(dir: dir))
 }
 
@@ -1337,17 +1325,17 @@ data retained_21: RetainedJs = RetainedJs { extends: retention_extends, lines: [
   ""
 ] }
 
-data deck_segments: List<DeckSegment> = [
+data deck_segments: std.types.List<DeckSegment> = [
   SegmentRetained { block: retained_1 },
   SegmentGenerated { content: ArtifactRows { rows: [ArtifactDecl { key: "profile_rs", label: "profile.rs", from: "UsersProfile" }, ArtifactDecl { key: "email_rs", label: "email.ts", from: "UsersEmail" }, ArtifactDecl { key: "token_rs", label: "token.sql", from: "UsersToken" }] } },
   SegmentRetained { block: retained_2 },
   SegmentGenerated { content: LayoutNodeRows { nodes: [LayoutNode { id: "User", label: "User", x: 0, y: 1 }, LayoutNode { id: "UsersProfile", label: "Users.profile", x: 1, y: 0 }, LayoutNode { id: "UsersEmail", label: "Users.email", x: 1, y: 1 }, LayoutNode { id: "UsersToken", label: "Users.token", x: 1, y: 2 }], artifacts: [ArtifactSlot { key: "profile_rs", x: 2, y: 0 }, ArtifactSlot { key: "email_rs", x: 2, y: 1 }, ArtifactSlot { key: "token_rs", x: 2, y: 2 }] } },
   SegmentRetained { block: retained_3 },
-  SegmentGenerated { content: LayoutEdgeRows { groups: [[EdgeRow { from: "User", to: "UsersProfile", label: Present { value: "profile" } }, EdgeRow { from: "User", to: "UsersEmail", label: Present { value: "email" } }, EdgeRow { from: "User", to: "UsersToken", label: Present { value: "token" } }], [EdgeRow { from: "UsersProfile", to: "profile_rs", label: Absent }, EdgeRow { from: "UsersEmail", to: "email_rs", label: Absent }, EdgeRow { from: "UsersToken", to: "token_rs", label: Absent }]] } },
+  SegmentGenerated { content: LayoutEdgeRows { groups: [[EdgeRow { from: "User", to: "UsersProfile", label: std.optional.Present { value: "profile" } }, EdgeRow { from: "User", to: "UsersEmail", label: std.optional.Present { value: "email" } }, EdgeRow { from: "User", to: "UsersToken", label: std.optional.Present { value: "token" } }], [EdgeRow { from: "UsersProfile", to: "profile_rs", label: std.optional.Absent }, EdgeRow { from: "UsersEmail", to: "email_rs", label: std.optional.Absent }, EdgeRow { from: "UsersToken", to: "token_rs", label: std.optional.Absent }]] } },
   SegmentRetained { block: retained_4 },
   SegmentGenerated { content: CardHeader { id: "card-01", num: "01", name: "one description · three operations · three artifacts" } },
   SegmentRetained { block: retained_5 },
-  SegmentGenerated { content: CardFile { code_file: "examples/users.dag", shape: Absent } },
+  SegmentGenerated { content: CardFile { code_file: "examples/users.dag", shape: std.optional.Absent } },
   SegmentRetained { block: retained_6 },
   SegmentGenerated { content: CodeRows { lines: [
   SourceLine { n: 1, rows: [[PartKeyword { text: "type" }, PartText { text: " " }, PartRefAs { id: "User", label: "User", role: RoleStable }, PartText { text: " \{" }]] },
@@ -1391,7 +1379,7 @@ data deck_segments: List<DeckSegment> = [
   SegmentRetained { block: retained_9 },
   SegmentGenerated { content: CardHeader { id: "card-02", num: "02", name: "edit Timestamp · one branch re-derived, two unrelated" } },
   SegmentRetained { block: retained_10 },
-  SegmentGenerated { content: CardFile { code_file: "examples/users.dag", shape: Present { value: LaneTree } } },
+  SegmentGenerated { content: CardFile { code_file: "examples/users.dag", shape: std.optional.Present { value: LaneTree } } },
   SegmentRetained { block: retained_11 },
   SegmentGenerated { content: CodeRows { lines: [
   RemovedLine { n: 1, rows: [[PartKeyword { text: "type" }, PartText { text: " " }, PartRefAs { id: "Timestamp", label: "Timestamp", role: RoleFocus }, PartText { text: " = UnixMillis" }]] },
@@ -1428,7 +1416,7 @@ data deck_segments: List<DeckSegment> = [
   SourceLine { n: 31, rows: [[PartText { text: "}" }]] }
 ] } },
   SegmentRetained { block: retained_12 },
-  SegmentGenerated { content: LanesBlock { columns: ["fact", "field", "operation", "artifact"], rows: [LaneRow { id: "profile", cells: [LaneItem { id: "Timestamp", label: "Timestamp", role: RoleFocus, extra: Absent }, LaneItem { id: "user_created_at", label: "User.created_at", role: RoleDerived, extra: Present { value: CellVia { text: "format_joined(...)" } } }, LaneItem { id: "UsersProfile", label: "Users.profile", role: RoleTransitive, extra: Absent }, LaneItem { id: "profile_rs", label: "profile.rs", role: RoleArtifact, extra: Present { value: CellKindArtifact } }] }, LaneRow { id: "email", cells: [LaneGap, LaneItem { id: "user_email", label: "User.email", role: RoleContext, extra: Absent }, LaneItem { id: "UsersEmail", label: "Users.email", role: RoleContext, extra: Absent }, LaneItem { id: "email_rs", label: "email.ts", role: RoleContext, extra: Present { value: CellKindArtifact } }] }, LaneRow { id: "token", cells: [LaneGap, LaneItem { id: "user_id", label: "User.id", role: RoleContext, extra: Absent }, LaneItem { id: "UsersToken", label: "Users.token", role: RoleContext, extra: Absent }, LaneItem { id: "token_rs", label: "token.sql", role: RoleContext, extra: Present { value: CellKindArtifact } }] }] } },
+  SegmentGenerated { content: LanesBlock { columns: ["fact", "field", "operation", "artifact"], rows: [LaneRow { id: "profile", cells: [LaneItem { id: "Timestamp", label: "Timestamp", role: RoleFocus, extra: std.optional.Absent }, LaneItem { id: "user_created_at", label: "User.created_at", role: RoleDerived, extra: std.optional.Present { value: CellVia { text: "format_joined(...)" } } }, LaneItem { id: "UsersProfile", label: "Users.profile", role: RoleTransitive, extra: std.optional.Absent }, LaneItem { id: "profile_rs", label: "profile.rs", role: RoleArtifact, extra: std.optional.Present { value: CellKindArtifact } }] }, LaneRow { id: "email", cells: [LaneGap, LaneItem { id: "user_email", label: "User.email", role: RoleContext, extra: std.optional.Absent }, LaneItem { id: "UsersEmail", label: "Users.email", role: RoleContext, extra: std.optional.Absent }, LaneItem { id: "email_rs", label: "email.ts", role: RoleContext, extra: std.optional.Present { value: CellKindArtifact } }] }, LaneRow { id: "token", cells: [LaneGap, LaneItem { id: "user_id", label: "User.id", role: RoleContext, extra: std.optional.Absent }, LaneItem { id: "UsersToken", label: "Users.token", role: RoleContext, extra: std.optional.Absent }, LaneItem { id: "token_rs", label: "token.sql", role: RoleContext, extra: std.optional.Present { value: CellKindArtifact } }] }] } },
   SegmentRetained { block: retained_13 },
   SegmentGenerated { content: ReceiptRows { rows: [
   ReceiptValue { label: "changed", pieces: [PieceRole { role: RoleFocus, text: "Timestamp representation" }] },
@@ -1441,7 +1429,7 @@ data deck_segments: List<DeckSegment> = [
   SegmentRetained { block: retained_14 },
   SegmentGenerated { content: CardHeader { id: "card-03", num: "03", name: "complexity budget · O(n) declared, O(n²) observed" } },
   SegmentRetained { block: retained_15 },
-  SegmentGenerated { content: CardFile { code_file: "examples/users.dag", shape: Present { value: CostArea } } },
+  SegmentGenerated { content: CardFile { code_file: "examples/users.dag", shape: std.optional.Present { value: CostArea } } },
   SegmentRetained { block: retained_16 },
   SegmentGenerated { content: CodeRows { lines: [
   SourceLine { n: 1, rows: [[PartKeyword { text: "fn" }, PartText { text: " " }, PartRefAs { id: "unique_users", label: "unique_users", role: RoleFocus }], [PartText { text: "(users: List<" }, PartRefAs { id: "User", label: "User", role: RoleContext }, PartText { text: ">) -> List<User> \{" }]] },

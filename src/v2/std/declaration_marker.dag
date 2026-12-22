@@ -1,33 +1,28 @@
 module v2.std.declaration_marker
 
-import std.types { List, Map }
-import std.algebra { contains, length, empty_map, map_insert, map_lookup }
-import std.optional { Absent, Present }
-import v2.std.node { Symbol }
-import v2.std.qualified_name { QualifiedName, qualified_name_snoc }
 
 type TestMarkedDeclaration {
-  name: Symbol
+  name: v2.std.node.Symbol
 }
 
 type TestMarkerChannel {
-  marked: List<TestMarkedDeclaration>
+  marked: std.types.List<TestMarkedDeclaration>
 }
 
 fn test_marker_channel_empty() -> TestMarkerChannel {
   TestMarkerChannel { marked: [] }
 }
 
-fn test_marker_channel_marks(channel: TestMarkerChannel, name: Symbol) -> Bool {
-  contains(xs: channel.marked, item: TestMarkedDeclaration { name: name }, eq: fn(a, b) { a.name == b.name })
+fn test_marker_channel_marks(channel: TestMarkerChannel, name: v2.std.node.Symbol) -> Bool {
+  std.algebra.contains(xs: channel.marked, item: TestMarkedDeclaration { name: name }, eq: fn(a, b) { a.name == b.name })
 }
 
 fn test_marker_channel_count(channel: TestMarkerChannel) -> Int {
-  length(xs: channel.marked)
+  std.algebra.length(xs: channel.marked)
 }
 
 type TestCodeIndex {
-  marked_paths: Map<QualifiedName, Bool>
+  marked_paths: std.types.Map<v2.std.qualified_name.QualifiedName, Bool>
 }
 
 type TestCodeReach
@@ -35,24 +30,24 @@ type TestCodeReach
   | ReachesTestMarkedDeclaration
 
 fn test_code_index_empty() -> TestCodeIndex {
-  TestCodeIndex { marked_paths: empty_map() }
+  TestCodeIndex { marked_paths: std.algebra.empty_map() }
 }
 
 fn test_code_index_add_module(
   index: TestCodeIndex,
-  module_qn: QualifiedName,
+  module_qn: v2.std.qualified_name.QualifiedName,
   channel: TestMarkerChannel
 ) -> TestCodeIndex {
   TestCodeIndex {
     marked_paths: fold(channel.marked, init: index.marked_paths, f: fn(acc, row) {
-      map_insert(m: acc, key: qualified_name_snoc(qn: module_qn, segment: row.name), value: true)
+      std.algebra.map_insert(m: acc, key: v2.std.qualified_name.qualified_name_snoc(qn: module_qn, segment: row.name), value: true)
     })
   }
 }
 
-fn test_code_reach(index: TestCodeIndex, path: QualifiedName) -> TestCodeReach {
-  match map_lookup(m: index.marked_paths, key: path) {
-    Present { value: _ } => ReachesTestMarkedDeclaration
-    Absent => ReachesNoTestCode
+fn test_code_reach(index: TestCodeIndex, path: v2.std.qualified_name.QualifiedName) -> TestCodeReach {
+  match std.algebra.map_lookup(m: index.marked_paths, key: path) {
+    std.optional.Present { value: _ } => ReachesTestMarkedDeclaration
+    std.optional.Absent => ReachesNoTestCode
   }
 }

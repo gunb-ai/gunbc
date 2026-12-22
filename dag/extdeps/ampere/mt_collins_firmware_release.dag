@@ -1,127 +1,115 @@
 module extdeps.ampere.mt_collins_firmware_release
 
-import extdeps.ampere.mt_collins_board { mt_collins_board_authority }
-import std.types { Int, NonEmptyStr, List }
-import std.measure { ByteSize, byte_size, Second, second }
-import extdeps.crypto.hash { sha256_digest }
-import std.optional { Present }
-import extdeps.firmware.types {
-  FirmwareReleaseRow, FirmwareTarget, FirmwareSemanticVersion,
-  BmcController, HostBios, ScpFirmware, MainboardCpld,
-  PicmgHpmImage, NoFirmwarePrerequisite, firmware_semantic_version,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data mt_collins_firmware_delivery_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "connect.amperecomputing.com" }
+data mt_collins_firmware_delivery_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "connect.amperecomputing.com" }
 }
 
-data mt_collins_bmc_0_45_3_hpm: FirmwareReleaseRow = FirmwareReleaseRow {
-  board: mt_collins_board_authority,
-  target: BmcController,
-  version: firmware_semantic_version(major: 0, minor: 45, patch: 3),
+data mt_collins_bmc_0_45_3_hpm: extdeps.firmware.types.FirmwareReleaseRow = extdeps.firmware.types.FirmwareReleaseRow {
+  board: extdeps.ampere.mt_collins_board.mt_collins_board_authority,
+  target: extdeps.firmware.types.BmcController,
+  version: extdeps.firmware.types.firmware_semantic_version(major: 0, minor: 45, patch: 3),
   released_on: 1703635200000,
-  image_kind: PicmgHpmImage,
+  image_kind: extdeps.firmware.types.PicmgHpmImage,
   image_uri: mt_collins_firmware_delivery_authority.uri,
-  image_bytes: byte_size(count: 67109015),
-  image_digest: Present { value: sha256_digest(hex: "8efa56a952e4c92c740f1ab22fe964c08bedd094cb82506d6b41a5856a7458c3") },
+  image_bytes: std.measure.byte_size(count: 67109015),
+  image_digest: std.optional.Present { value: extdeps.crypto.hash.sha256_digest(hex: "8efa56a952e4c92c740f1ab22fe964c08bedd094cb82506d6b41a5856a7458c3") },
   release_notes: "MtCollinsBmc0_45_3.hpm, BMC_Release_Note.txt 12/27/2023: Basic Auth on every system interface (CVE-2023-34329, CVE-2023-34330), requiring a BIOS that supports it; Yafuflash unsupported from 0.45.2.",
-  prerequisite: NoFirmwarePrerequisite,
+  prerequisite: extdeps.firmware.types.NoFirmwarePrerequisite,
   authority: mt_collins_firmware_delivery_authority,
 }
 
-data mt_collins_bios_0acod014_hpm: FirmwareReleaseRow = FirmwareReleaseRow {
-  board: mt_collins_board_authority,
-  target: HostBios,
-  version: firmware_semantic_version(major: 0, minor: 14, patch: 0),
+data mt_collins_bios_0acod014_hpm: extdeps.firmware.types.FirmwareReleaseRow = extdeps.firmware.types.FirmwareReleaseRow {
+  board: extdeps.ampere.mt_collins_board.mt_collins_board_authority,
+  target: extdeps.firmware.types.HostBios,
+  version: extdeps.firmware.types.firmware_semantic_version(major: 0, minor: 14, patch: 0),
   released_on: 1702339200000,
-  image_kind: PicmgHpmImage,
+  image_kind: extdeps.firmware.types.PicmgHpmImage,
   image_uri: mt_collins_firmware_delivery_authority.uri,
-  image_bytes: byte_size(count: 14419791),
-  image_digest: Present { value: sha256_digest(hex: "e250802973e2301a8773de8f59163ac5aa36b17ff37f8b19cddcd88f27eecb2e") },
+  image_bytes: std.measure.byte_size(count: 14419791),
+  image_digest: std.optional.Present { value: extdeps.crypto.hash.sha256_digest(hex: "e250802973e2301a8773de8f59163ac5aa36b17ff37f8b19cddcd88f27eecb2e") },
   release_notes: "collins_aptiov_atf_signed_2.10c_0ACOD014.hpm, Mt.Collins-BIOS-0ACOD014-ReleaseNote.txt 2023/12/12: SRP 2.10c; BMC Redfish Basic Auth mode. Note 1: BIOS reference code and SCP versions must match. Note 4: reflash SCP and BIOS when changing CPU.",
-  prerequisite: NoFirmwarePrerequisite,
+  prerequisite: extdeps.firmware.types.NoFirmwarePrerequisite,
   authority: mt_collins_firmware_delivery_authority,
 }
 
-data mt_collins_scp_2_10_hpm: FirmwareReleaseRow = FirmwareReleaseRow {
-  board: mt_collins_board_authority,
-  target: ScpFirmware,
-  version: firmware_semantic_version(major: 2, minor: 10, patch: 0),
+data mt_collins_scp_2_10_hpm: extdeps.firmware.types.FirmwareReleaseRow = extdeps.firmware.types.FirmwareReleaseRow {
+  board: extdeps.ampere.mt_collins_board.mt_collins_board_authority,
+  target: extdeps.firmware.types.ScpFirmware,
+  version: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 10, patch: 0),
   released_on: 1674691200000,
-  image_kind: PicmgHpmImage,
+  image_kind: extdeps.firmware.types.PicmgHpmImage,
   image_uri: mt_collins_firmware_delivery_authority.uri,
-  image_bytes: byte_size(count: 261221),
-  image_digest: Present { value: sha256_digest(hex: "75b59a873fe4941d1289791fa799d4b83cdf97f18493ed4024534bcfd0a3d56d") },
+  image_bytes: std.measure.byte_size(count: 261221),
+  image_digest: std.optional.Present { value: extdeps.crypto.hash.sha256_digest(hex: "75b59a873fe4941d1289791fa799d4b83cdf97f18493ed4024534bcfd0a3d56d") },
   release_notes: "altra_scp_signed_2.10.20230126.hpm, shipped in the r2.10c BIOS bundle beside 0ACOD014.",
-  prerequisite: NoFirmwarePrerequisite,
+  prerequisite: extdeps.firmware.types.NoFirmwarePrerequisite,
   authority: mt_collins_firmware_delivery_authority,
 }
 
-data mt_collins_mb_cpld_v06_hpm: FirmwareReleaseRow = FirmwareReleaseRow {
-  board: mt_collins_board_authority,
-  target: MainboardCpld,
-  version: firmware_semantic_version(major: 6, minor: 0, patch: 0),
+data mt_collins_mb_cpld_v06_hpm: extdeps.firmware.types.FirmwareReleaseRow = extdeps.firmware.types.FirmwareReleaseRow {
+  board: extdeps.ampere.mt_collins_board.mt_collins_board_authority,
+  target: extdeps.firmware.types.MainboardCpld,
+  version: extdeps.firmware.types.firmware_semantic_version(major: 6, minor: 0, patch: 0),
   released_on: 1654560000000,
-  image_kind: PicmgHpmImage,
+  image_kind: extdeps.firmware.types.PicmgHpmImage,
   image_uri: mt_collins_firmware_delivery_authority.uri,
-  image_bytes: byte_size(count: 1477347),
-  image_digest: Present { value: sha256_digest(hex: "86fea80cab30dc43907966e8762a979bdfa4aa74cd0e88bcb86d9631cc89371e") },
+  image_bytes: std.measure.byte_size(count: 1477347),
+  image_digest: std.optional.Present { value: extdeps.crypto.hash.sha256_digest(hex: "86fea80cab30dc43907966e8762a979bdfa4aa74cd0e88bcb86d9631cc89371e") },
   release_notes: "Mt.Collins_MB_CPLD_v06_20220607.hpm, MB_CPLD_Release Notes_20220607.txt: Mt.Collins MB CPLD (U3), LCMXO3LF-4300C-5BG400C, revision V06, PVT.",
-  prerequisite: NoFirmwarePrerequisite,
+  prerequisite: extdeps.firmware.types.NoFirmwarePrerequisite,
   authority: mt_collins_firmware_delivery_authority,
 }
 
-data mt_collins_vendor_upgrade_order: List<FirmwareTarget> = [BmcController, HostBios, ScpFirmware, MainboardCpld]
+data mt_collins_vendor_upgrade_order: std.types.List<extdeps.firmware.types.FirmwareTarget> = [extdeps.firmware.types.BmcController, extdeps.firmware.types.HostBios, extdeps.firmware.types.ScpFirmware, extdeps.firmware.types.MainboardCpld]
 
 type MtCollinsHpmStepProcedure {
-  firmware_release: FirmwareReleaseRow
-  upload_block: ByteSize
+  firmware_release: extdeps.firmware.types.FirmwareReleaseRow
+  upload_block: std.measure.ByteSize
 }
 
-data mt_collins_minimum_ac_off: Second = second(count: 10)
+data mt_collins_minimum_ac_off: std.measure.Second = std.measure.second(count: 10)
 
-data mt_collins_hpm_procedures: List<MtCollinsHpmStepProcedure> = [
-  MtCollinsHpmStepProcedure { firmware_release: mt_collins_bmc_0_45_3_hpm, upload_block: byte_size(count: 30000) },
-  MtCollinsHpmStepProcedure { firmware_release: mt_collins_bios_0acod014_hpm, upload_block: byte_size(count: 8196) },
-  MtCollinsHpmStepProcedure { firmware_release: mt_collins_scp_2_10_hpm, upload_block: byte_size(count: 8196) },
+data mt_collins_hpm_procedures: std.types.List<MtCollinsHpmStepProcedure> = [
+  MtCollinsHpmStepProcedure { firmware_release: mt_collins_bmc_0_45_3_hpm, upload_block: std.measure.byte_size(count: 30000) },
+  MtCollinsHpmStepProcedure { firmware_release: mt_collins_bios_0acod014_hpm, upload_block: std.measure.byte_size(count: 8196) },
+  MtCollinsHpmStepProcedure { firmware_release: mt_collins_scp_2_10_hpm, upload_block: std.measure.byte_size(count: 8196) },
 ]
 
 type BiosScpPair {
-  bios: FirmwareSemanticVersion
-  scp: FirmwareSemanticVersion
+  bios: extdeps.firmware.types.FirmwareSemanticVersion
+  scp: extdeps.firmware.types.FirmwareSemanticVersion
 }
 
-data mt_collins_bios_scp_pairs: List<BiosScpPair> = [
+data mt_collins_bios_scp_pairs: std.types.List<BiosScpPair> = [
   BiosScpPair {
-    bios: firmware_semantic_version(major: 0, minor: 14, patch: 0),
-    scp: firmware_semantic_version(major: 2, minor: 10, patch: 0),
+    bios: extdeps.firmware.types.firmware_semantic_version(major: 0, minor: 14, patch: 0),
+    scp: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 10, patch: 0),
   },
 ]
 
 type InteropRequirement {
-  when_target: FirmwareTarget
-  at_least: FirmwareSemanticVersion
-  requires_target: FirmwareTarget
-  requires_one_of: List<FirmwareReleaseRow>
-  consequence: NonEmptyStr
+  when_target: extdeps.firmware.types.FirmwareTarget
+  at_least: extdeps.firmware.types.FirmwareSemanticVersion
+  requires_target: extdeps.firmware.types.FirmwareTarget
+  requires_one_of: std.types.List<extdeps.firmware.types.FirmwareReleaseRow>
+  consequence: std.types.NonEmptyStr
 }
 
-data mt_collins_interop_requirements: List<InteropRequirement> = [
+data mt_collins_interop_requirements: std.types.List<InteropRequirement> = [
   InteropRequirement {
-    when_target: BmcController,
-    at_least: firmware_semantic_version(major: 0, minor: 45, patch: 3),
-    requires_target: HostBios,
+    when_target: extdeps.firmware.types.BmcController,
+    at_least: extdeps.firmware.types.firmware_semantic_version(major: 0, minor: 45, patch: 3),
+    requires_target: extdeps.firmware.types.HostBios,
     requires_one_of: [mt_collins_bios_0acod014_hpm],
     consequence: "Redfish over the BMC-BIOS HTTP-over-USB host interface does not function; WebUI and Redfish lose host inventory.",
   },
 ]
 
 type BiosSiliconSupportStatement {
-  bios_family: NonEmptyStr
-  from_build: NonEmptyStr
-  stated_production_lines: List<NonEmptyStr>
+  bios_family: std.types.NonEmptyStr
+  from_build: std.types.NonEmptyStr
+  stated_production_lines: std.types.List<std.types.NonEmptyStr>
   engineering_samples_stated: Bool
 }
 

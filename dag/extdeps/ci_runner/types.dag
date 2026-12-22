@@ -1,39 +1,20 @@
 module extdeps.ci_runner.types
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration, declaration_ref_eq }
-import extdeps.toolchain.types { Aarch64, Architecture }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import std.measure {
-  ByteSize,
-  CreditsPerMinute,
-  Gibibyte,
-  Gigabyte,
-  HardwareThreadCount,
-  MoneyOnce,
-  MoneyPerMinute,
-  byte_size,
-  gibibyte_count,
-  gigabyte_count,
-}
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Continuous_integration"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ci_runner.types",
       decl_name: "RunnerShapeRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -42,38 +23,38 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 type CpuEntitlement
   = DedicatedPhysicalCore
-  | SmtSharedVcpu { threads_per_core: Nat }
+  | SmtSharedVcpu { threads_per_core: std.nat.Nat }
   | EntitlementUnstated
 
 type QuotedByteMagnitude
-  = QuotedDecimalGigabytes { value: Gigabyte }
-  | QuotedBinaryGibibytes { value: Gibibyte }
-  | QuotedWithoutBasis { numeral: Nat, unit_label: NonEmptyStr }
+  = QuotedDecimalGigabytes { value: std.measure.Gigabyte }
+  | QuotedBinaryGibibytes { value: std.measure.Gibibyte }
+  | QuotedWithoutBasis { numeral: std.nat.Nat, unit_label: std.types.NonEmptyStr }
 
 type QuotedByteResolution
-  = ResolvedBytes { bytes: ByteSize }
-  | QuotedBasisUnresolved { numeral: Nat, unit_label: NonEmptyStr }
+  = ResolvedBytes { bytes: std.measure.ByteSize }
+  | QuotedBasisUnresolved { numeral: std.nat.Nat, unit_label: std.types.NonEmptyStr }
 
 fn quoted_magnitude_bytes(quoted: QuotedByteMagnitude) -> QuotedByteResolution {
   match quoted {
     QuotedDecimalGigabytes { value } =>
-      ResolvedBytes { bytes: byte_size(count: gigabyte_count(g: value) * 1000000000) }
+      ResolvedBytes { bytes: std.measure.byte_size(count: std.measure.gigabyte_count(g: value) * 1000000000) }
     QuotedBinaryGibibytes { value } =>
-      ResolvedBytes { bytes: byte_size(count: gibibyte_count(g: value) * 1073741824) }
+      ResolvedBytes { bytes: std.measure.byte_size(count: std.measure.gibibyte_count(g: value) * 1073741824) }
     QuotedWithoutBasis { numeral, unit_label } =>
       QuotedBasisUnresolved { numeral: numeral, unit_label: unit_label }
   }
 }
 
-fn quoted_numeral(quoted: QuotedByteMagnitude) -> Nat {
+fn quoted_numeral(quoted: QuotedByteMagnitude) -> std.nat.Nat {
   match quoted {
-    QuotedDecimalGigabytes { value } => gigabyte_count(g: value)
-    QuotedBinaryGibibytes { value } => gibibyte_count(g: value)
+    QuotedDecimalGigabytes { value } => std.measure.gigabyte_count(g: value)
+    QuotedBinaryGibibytes { value } => std.measure.gibibyte_count(g: value)
     QuotedWithoutBasis { numeral, unit_label } => numeral
   }
 }
 
-fn quoted_unit_label(quoted: QuotedByteMagnitude) -> NonEmptyStr {
+fn quoted_unit_label(quoted: QuotedByteMagnitude) -> std.types.NonEmptyStr {
   match quoted {
     QuotedDecimalGigabytes { value } => "GB"
     QuotedBinaryGibibytes { value } => "GiB"
@@ -82,33 +63,33 @@ fn quoted_unit_label(quoted: QuotedByteMagnitude) -> NonEmptyStr {
 }
 
 type RunnerShapeRow {
-  provider: DeclarationRef
-  label: NonEmptyStr
-  architecture: Architecture
+  provider: std.decl_ref.DeclarationRef
+  label: std.types.NonEmptyStr
+  architecture: extdeps.toolchain.types.Architecture
   entitlement: CpuEntitlement
-  vcpus: HardwareThreadCount
+  vcpus: std.measure.HardwareThreadCount
   memory: QuotedByteMagnitude
 }
 
 type RunnerCatalogAvailability
-  = RunnerShapesCited { rows: List<RunnerShapeRow> }
-  | RunnerShapesUnavailable { cause: NonEmptyStr }
+  = RunnerShapesCited { rows: std.types.List<RunnerShapeRow> }
+  | RunnerShapesUnavailable { cause: std.types.NonEmptyStr }
 
-fn runner_shape_rows(availability: RunnerCatalogAvailability) -> List<RunnerShapeRow> {
+fn runner_shape_rows(availability: RunnerCatalogAvailability) -> std.types.List<RunnerShapeRow> {
   match availability {
     RunnerShapesCited { rows } => rows
     RunnerShapesUnavailable { cause } => []
   }
 }
 
-fn shape_is_architecture(row: RunnerShapeRow, architecture: Architecture) -> Bool {
+fn shape_is_architecture(row: RunnerShapeRow, architecture: extdeps.toolchain.types.Architecture) -> Bool {
   row.architecture == architecture
 }
 
 type RunnerLabelRow {
-  provider: DeclarationRef
-  label: NonEmptyStr
-  architecture: Architecture
+  provider: std.decl_ref.DeclarationRef
+  label: std.types.NonEmptyStr
+  architecture: extdeps.toolchain.types.Architecture
 }
 
 fn label_row_of_shape(row: RunnerShapeRow) -> RunnerLabelRow {
@@ -116,53 +97,53 @@ fn label_row_of_shape(row: RunnerShapeRow) -> RunnerLabelRow {
 }
 
 type CatalogSnapshot {
-  fetched_at: Rfc3339Timestamp
-  declared_scope: NonEmptyStr
+  fetched_at: extdeps.time.rfc3339.Rfc3339Timestamp
+  declared_scope: std.types.NonEmptyStr
 }
 
 type RunnerLabelCatalog {
-  catalog: DeclarationRef
-  provider: DeclarationRef
-  selection_surface: DeclarationRef
+  catalog: std.decl_ref.DeclarationRef
+  provider: std.decl_ref.DeclarationRef
+  selection_surface: std.decl_ref.DeclarationRef
   snapshot: CatalogSnapshot
-  rows: List<RunnerLabelRow>
+  rows: std.types.List<RunnerLabelRow>
 }
 
-fn catalog_is_on_surface(catalog: RunnerLabelCatalog, surface: DeclarationRef) -> Bool {
-  declaration_ref_eq(a: catalog.selection_surface, b: surface)
+fn catalog_is_on_surface(catalog: RunnerLabelCatalog, surface: std.decl_ref.DeclarationRef) -> Bool {
+  std.decl_ref.declaration_ref_eq(a: catalog.selection_surface, b: surface)
 }
 
 type ArmSiliconStanding
-  = ArmSiliconCitedSku { cpu: DeclarationRef, cited_surface: NonEmptyStr }
-  | ArmSiliconCitedWords { quoted_family: NonEmptyStr, cited_surface: NonEmptyStr }
+  = ArmSiliconCitedSku { cpu: std.decl_ref.DeclarationRef, cited_surface: std.types.NonEmptyStr }
+  | ArmSiliconCitedWords { quoted_family: std.types.NonEmptyStr, cited_surface: std.types.NonEmptyStr }
   | ArmSiliconUnread
 
 type ArmCapacityChannel
   = SellerOwnMetalStated
-  | ResoldNamedCloud { vendor_words: NonEmptyStr }
-  | CustomerAccountNamedCloud { vendor_words: NonEmptyStr }
-  | CloudOperatorIsTheSeller { vendor_words: NonEmptyStr }
+  | ResoldNamedCloud { vendor_words: std.types.NonEmptyStr }
+  | CustomerAccountNamedCloud { vendor_words: std.types.NonEmptyStr }
+  | CloudOperatorIsTheSeller { vendor_words: std.types.NonEmptyStr }
   | SoftwareOnCustomerHosts
   | CapacityChannelUnread
 
 type ArmListPriceStanding
-  = ArmUsdPerMinute { per_minute: MoneyPerMinute, priced_label: NonEmptyStr }
-  | ArmUsdPerVcpuMinute { per_vcpu_minute: MoneyPerMinute }
+  = ArmUsdPerMinute { per_minute: std.measure.MoneyPerMinute, priced_label: std.types.NonEmptyStr }
+  | ArmUsdPerVcpuMinute { per_vcpu_minute: std.measure.MoneyPerMinute }
   | ArmCreditsPerMinute {
-      per_minute: CreditsPerMinute,
-      priced_label: NonEmptyStr,
+      per_minute: std.measure.CreditsPerMinute,
+      priced_label: std.types.NonEmptyStr,
     }
-  | ArmUsdPerJob { per_job: MoneyOnce }
+  | ArmUsdPerJob { per_job: std.measure.MoneyOnce }
   | ArmListPriceUnread
-  | ArmSellerNotOffering { cause: NonEmptyStr }
+  | ArmSellerNotOffering { cause: std.types.NonEmptyStr }
 
 type SellerOfferStanding
-  = CurrentlyAcceptingCustomers { status_surface: NonEmptyStr }
-  | SellerNotAcceptingCustomers { cause: NonEmptyStr }
+  = CurrentlyAcceptingCustomers { status_surface: std.types.NonEmptyStr }
+  | SellerNotAcceptingCustomers { cause: std.types.NonEmptyStr }
   | OfferStandingUnread
 
 type SellerArmLinuxOffer {
-  provider: DeclarationRef
+  provider: std.decl_ref.DeclarationRef
   snapshot: CatalogSnapshot
   shapes: RunnerCatalogAvailability
   silicon: ArmSiliconStanding
@@ -171,18 +152,18 @@ type SellerArmLinuxOffer {
   standing: SellerOfferStanding
 }
 
-fn aarch64_shape_rows(availability: RunnerCatalogAvailability) -> List<RunnerShapeRow> {
-  filter(runner_shape_rows(availability: availability), r => shape_is_architecture(row: r, architecture: Aarch64))
+fn aarch64_shape_rows(availability: RunnerCatalogAvailability) -> std.types.List<RunnerShapeRow> {
+  filter(runner_shape_rows(availability: availability), r => shape_is_architecture(row: r, architecture: extdeps.toolchain.types.Aarch64))
 }
 
-fn aarch64_row_label_is_cited(row: RunnerShapeRow, cited_labels: List<NonEmptyStr>) -> Bool {
+fn aarch64_row_label_is_cited(row: RunnerShapeRow, cited_labels: std.types.List<std.types.NonEmptyStr>) -> Bool {
   any(cited_labels, label => row.label == label)
 }
 
 fn aarch64_rows_missing_cited_label(
   availability: RunnerCatalogAvailability,
-  cited_labels: List<NonEmptyStr>,
-) -> List<RunnerShapeRow> {
+  cited_labels: std.types.List<std.types.NonEmptyStr>,
+) -> std.types.List<RunnerShapeRow> {
   filter(
     aarch64_shape_rows(availability: availability),
     r => !aarch64_row_label_is_cited(row: r, cited_labels: cited_labels),
@@ -190,9 +171,9 @@ fn aarch64_rows_missing_cited_label(
 }
 
 fn label_catalog_of_shapes(
-  catalog: DeclarationRef,
-  provider: DeclarationRef,
-  selection_surface: DeclarationRef,
+  catalog: std.decl_ref.DeclarationRef,
+  provider: std.decl_ref.DeclarationRef,
+  selection_surface: std.decl_ref.DeclarationRef,
   snapshot: CatalogSnapshot,
   availability: RunnerCatalogAvailability,
 ) -> RunnerLabelCatalog {

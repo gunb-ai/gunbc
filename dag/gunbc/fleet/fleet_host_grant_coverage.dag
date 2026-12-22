@@ -1,156 +1,126 @@
 module gunbc.fleet.fleet_host_grant_coverage
 
-import std.types { String, List, Bool, Int, NonEmptyStr }
-import std.algebra { trim, length }
-import std.optional { Present, Absent }
-import gunbc.executor_privileged_operation {
-  ExecutorPrivilegedOperation,
-  RunsAsRoot,
-  RunsAsAccount,
-  executor_privileged_operation_argv,
-  executor_privileged_operation_principal,
-  executor_privileged_operation_sudoers_command,
-  executor_privileged_operation_sudoers_line,
-  OwnedDirectoryPlanRefusal,
-}
-import gunbc.runner.runner_host_grants {
-  runner_host_wide_refused_operations,
-  runner_host_provisioning_plan_refusals,
-  runner_host_sudoers_install_path,
-}
-import gunbc.runner.runner_host_deploy { RunnerHostSpec, runner_host_spec_rows }
-import extdeps.sudo.nopasswd_decision {
-  SudoDecisionQuery,
-  SudoDecision,
-  SudoDecisionAdmits,
-  SudoDecisionNeedsPassword,
-  SudoDecisionDenied,
-  SudoVersionRead,
-  SudoVersionObserved,
-  SudoVersionUnobserved,
-  SudoDecisionUnobserved,
-}
 
 type HostGrantPrincipalRead
-  = HostGrantPrincipalObserved { login: NonEmptyStr }
-  | HostGrantPrincipalUnobserved { cause: NonEmptyStr }
+  = HostGrantPrincipalObserved { login: std.types.NonEmptyStr }
+  | HostGrantPrincipalUnobserved { cause: std.types.NonEmptyStr }
 
 type HostGrantDecisionRead {
-  query: SudoDecisionQuery
-  decision: SudoDecision
+  query: extdeps.sudo.nopasswd_decision.SudoDecisionQuery
+  decision: extdeps.sudo.nopasswd_decision.SudoDecision
 }
 
 type InstalledSudoersRead
   = InstalledSudoersText { text: String }
-  | InstalledSudoersUnreadable { cause: NonEmptyStr }
+  | InstalledSudoersUnreadable { cause: std.types.NonEmptyStr }
 
 type HostGrantObservation {
   principal: HostGrantPrincipalRead
-  sudo_version: SudoVersionRead
-  decisions: List<HostGrantDecisionRead>
+  sudo_version: extdeps.sudo.nopasswd_decision.SudoVersionRead
+  decisions: std.types.List<HostGrantDecisionRead>
   installed: InstalledSudoersRead
 }
 
 type GrantPrincipal
   = GrantRunByInvoker
-  | GrantRunByLeaseOwner { owner: NonEmptyStr }
+  | GrantRunByLeaseOwner { owner: std.types.NonEmptyStr }
 
 type GrantCoveredSource
   = GrantCoveredByRenderedSudoers
   | GrantCoveredOutsideTheModel
-  | GrantCoveredSourceUnobserved { cause: NonEmptyStr }
+  | GrantCoveredSourceUnobserved { cause: std.types.NonEmptyStr }
 
 type GrantBlockReason
   = GrantMissing
   | GrantNeedsPassword
-  | GrantUnobserved { cause: NonEmptyStr }
-  | GrantProvisioningTargetRefused { cause: NonEmptyStr }
+  | GrantUnobserved { cause: std.types.NonEmptyStr }
+  | GrantProvisioningTargetRefused { cause: std.types.NonEmptyStr }
 
 type HostGrantStanding
   = GrantCovered { source: GrantCoveredSource }
   | GrantBlocking { reason: GrantBlockReason }
 
 type HostGrantRow {
-  rule: NonEmptyStr
+  rule: std.types.NonEmptyStr
   principal: GrantPrincipal
   standing: HostGrantStanding
 }
 
 data host_grant_observation_unobserved_no_transaction: HostGrantObservation = HostGrantObservation {
-  principal: HostGrantPrincipalUnobserved { cause: "no principal was observed for this host's sudo grants" as NonEmptyStr },
-  sudo_version: SudoVersionUnobserved { cause: "no sudo version was read for this host" as NonEmptyStr },
+  principal: HostGrantPrincipalUnobserved { cause: "no principal was observed for this host's sudo grants" as std.types.NonEmptyStr },
+  sudo_version: extdeps.sudo.nopasswd_decision.SudoVersionUnobserved { cause: "no sudo version was read for this host" as std.types.NonEmptyStr },
   decisions: [],
-  installed: InstalledSudoersUnreadable { cause: "no installed sudoers read was taken for this host" as NonEmptyStr },
+  installed: InstalledSudoersUnreadable { cause: "no installed sudoers read was taken for this host" as std.types.NonEmptyStr },
 }
 
 type GrantedOperation {
-  op: ExecutorPrivilegedOperation
+  op: gunbc.executor_privileged_operation.ExecutorPrivilegedOperation
   principal: GrantPrincipal
 }
 
-fn host_grant_run_as(op: ExecutorPrivilegedOperation) -> NonEmptyStr {
-  match executor_privileged_operation_principal(op: op) {
-    RunsAsRoot => "root" as NonEmptyStr
-    RunsAsAccount { login: l } => l
+fn host_grant_run_as(op: gunbc.executor_privileged_operation.ExecutorPrivilegedOperation) -> std.types.NonEmptyStr {
+  match gunbc.executor_privileged_operation.executor_privileged_operation_principal(op: op) {
+    gunbc.executor_privileged_operation.RunsAsRoot => "root" as std.types.NonEmptyStr
+    gunbc.executor_privileged_operation.RunsAsAccount { login: l } => l
   }
 }
 
-fn host_grant_query(op: ExecutorPrivilegedOperation) -> SudoDecisionQuery {
-  SudoDecisionQuery { runas: host_grant_run_as(op: op), argv: executor_privileged_operation_argv(op: op) }
+fn host_grant_query(op: gunbc.executor_privileged_operation.ExecutorPrivilegedOperation) -> extdeps.sudo.nopasswd_decision.SudoDecisionQuery {
+  extdeps.sudo.nopasswd_decision.SudoDecisionQuery { runas: host_grant_run_as(op: op), argv: gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op) }
 }
 
-fn host_grant_query_key(query: SudoDecisionQuery) -> String {
+fn host_grant_query_key(query: extdeps.sudo.nopasswd_decision.SudoDecisionQuery) -> String {
   join(concat([query.runas as String], map(query.argv, w => w as String)), " ")
 }
 
-fn grant_spec_for_handle(raw: NonEmptyStr) -> RunnerHostSpec? {
-  let matches = filter(runner_host_spec_rows(), row => (row.host as String) == (raw as String))
+fn grant_spec_for_handle(raw: std.types.NonEmptyStr) -> gunbc.runner.runner_host_deploy.RunnerHostSpec? {
+  let matches = filter(gunbc.runner.runner_host_deploy.runner_host_spec_rows(), row => (row.host as String) == (raw as String))
   if count(matches) == 1 { matches.first() } else { none }
 }
 
-fn host_granted_operations(host: NonEmptyStr, lease_owner: NonEmptyStr, invoker_ops: List<ExecutorPrivilegedOperation>) -> List<GrantedOperation> {
+fn host_granted_operations(host: std.types.NonEmptyStr, lease_owner: std.types.NonEmptyStr, invoker_ops: std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation>) -> std.types.List<GrantedOperation> {
   concat(
     match grant_spec_for_handle(raw: host) {
-      Absent => []
-      Present { value: spec } =>
-        map(runner_host_wide_refused_operations(spec: spec), op => GrantedOperation { op: op, principal: GrantRunByLeaseOwner { owner: lease_owner } })
+      std.optional.Absent => []
+      std.optional.Present { value: spec } =>
+        map(gunbc.runner.runner_host_grants.runner_host_wide_refused_operations(spec: spec), op => GrantedOperation { op: op, principal: GrantRunByLeaseOwner { owner: lease_owner } })
     },
     map(invoker_ops, op => GrantedOperation { op: op, principal: GrantRunByInvoker }),
   )
 }
 
-fn host_grant_queries(host: NonEmptyStr, lease_owner: NonEmptyStr, invoker_ops: List<ExecutorPrivilegedOperation>) -> List<SudoDecisionQuery> {
+fn host_grant_queries(host: std.types.NonEmptyStr, lease_owner: std.types.NonEmptyStr, invoker_ops: std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation>) -> std.types.List<extdeps.sudo.nopasswd_decision.SudoDecisionQuery> {
   map(host_granted_operations(host: host, lease_owner: lease_owner, invoker_ops: invoker_ops), g => host_grant_query(op: g.op))
 }
 
-fn host_grant_principal_block(observation: HostGrantObservation, principal: GrantPrincipal) -> NonEmptyStr? {
+fn host_grant_principal_block(observation: HostGrantObservation, principal: GrantPrincipal) -> std.types.NonEmptyStr? {
   match observation.principal {
-    HostGrantPrincipalUnobserved { cause: why } => Present { value: why }
+    HostGrantPrincipalUnobserved { cause: why } => std.optional.Present { value: why }
     HostGrantPrincipalObserved { login: observed } =>
       match principal {
-        GrantRunByInvoker => Absent
+        GrantRunByInvoker => std.optional.Absent
         GrantRunByLeaseOwner { owner: owner } =>
           if (observed as String) == (owner as String) {
-            Absent
+            std.optional.Absent
           } else {
-            Present { value: join(["grants were observed as ", observed as String, " but apply runs this sudo as the lease owner ", owner as String, ", whose grants this invoker cannot read"], "") as NonEmptyStr }
+            std.optional.Present { value: join(["grants were observed as ", observed as String, " but apply runs this sudo as the lease owner ", owner as String, ", whose grants this invoker cannot read"], "") as std.types.NonEmptyStr }
           }
       }
   }
 }
 
-fn host_grant_decision_for(observation: HostGrantObservation, query: SudoDecisionQuery) -> SudoDecision {
+fn host_grant_decision_for(observation: HostGrantObservation, query: extdeps.sudo.nopasswd_decision.SudoDecisionQuery) -> extdeps.sudo.nopasswd_decision.SudoDecision {
   match filter(observation.decisions, d => host_grant_query_key(query: d.query) == host_grant_query_key(query: query)).first() {
-    Present { value: d } => d.decision
-    Absent => SudoDecisionUnobserved { cause: "no sudo decision was asked for this rule" as NonEmptyStr }
+    std.optional.Present { value: d } => d.decision
+    std.optional.Absent => extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: "no sudo decision was asked for this rule" as std.types.NonEmptyStr }
   }
 }
 
-fn host_grant_source(observation: HostGrantObservation, rendered_line: NonEmptyStr) -> GrantCoveredSource {
+fn host_grant_source(observation: HostGrantObservation, rendered_line: std.types.NonEmptyStr) -> GrantCoveredSource {
   match observation.installed {
     InstalledSudoersUnreadable { cause: why } => GrantCoveredSourceUnobserved { cause: why }
     InstalledSudoersText { text: installed } =>
-      if any(xs: split(s: installed, delimiter: "\n"), predicate: l => trim(s: l) == (rendered_line as String)) {
+      if any(xs: split(s: installed, delimiter: "\n"), predicate: l => std.algebra.trim(s: l) == (rendered_line as String)) {
         GrantCoveredByRenderedSudoers
       } else {
         GrantCoveredOutsideTheModel
@@ -158,35 +128,35 @@ fn host_grant_source(observation: HostGrantObservation, rendered_line: NonEmptyS
   }
 }
 
-fn host_grant_standing(observation: HostGrantObservation, g: GrantedOperation, rendered_line: NonEmptyStr) -> HostGrantStanding {
+fn host_grant_standing(observation: HostGrantObservation, g: GrantedOperation, rendered_line: std.types.NonEmptyStr) -> HostGrantStanding {
   match host_grant_principal_block(observation: observation, principal: g.principal) {
-    Present { value: why } => GrantBlocking { reason: GrantUnobserved { cause: why } }
-    Absent =>
+    std.optional.Present { value: why } => GrantBlocking { reason: GrantUnobserved { cause: why } }
+    std.optional.Absent =>
       match host_grant_decision_for(observation: observation, query: host_grant_query(op: g.op)) {
-        SudoDecisionAdmits => GrantCovered { source: host_grant_source(observation: observation, rendered_line: rendered_line) }
-        SudoDecisionNeedsPassword => GrantBlocking { reason: GrantNeedsPassword }
-        SudoDecisionDenied { reason: _ } => GrantBlocking { reason: GrantMissing }
-        SudoDecisionUnobserved { cause: why } => GrantBlocking { reason: GrantUnobserved { cause: why } }
+        extdeps.sudo.nopasswd_decision.SudoDecisionAdmits => GrantCovered { source: host_grant_source(observation: observation, rendered_line: rendered_line) }
+        extdeps.sudo.nopasswd_decision.SudoDecisionNeedsPassword => GrantBlocking { reason: GrantNeedsPassword }
+        extdeps.sudo.nopasswd_decision.SudoDecisionDenied { reason: _ } => GrantBlocking { reason: GrantMissing }
+        extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: why } => GrantBlocking { reason: GrantUnobserved { cause: why } }
       }
   }
 }
 
-fn host_grant_row(observation: HostGrantObservation, grantee: NonEmptyStr, g: GrantedOperation) -> HostGrantRow {
+fn host_grant_row(observation: HostGrantObservation, grantee: std.types.NonEmptyStr, g: GrantedOperation) -> HostGrantRow {
   HostGrantRow {
-    rule: executor_privileged_operation_sudoers_command(op: g.op),
+    rule: gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_command(op: g.op),
     principal: g.principal,
     standing: host_grant_standing(
       observation: observation,
       g: g,
-      rendered_line: executor_privileged_operation_sudoers_line(grantee: grantee, op: g.op),
+      rendered_line: gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_line(grantee: grantee, op: g.op),
     ),
   }
 }
 
-fn host_grant_rows(host: NonEmptyStr, observation: HostGrantObservation, lease_owner: NonEmptyStr, invoker_ops: List<ExecutorPrivilegedOperation>) -> List<HostGrantRow> {
+fn host_grant_rows(host: std.types.NonEmptyStr, observation: HostGrantObservation, lease_owner: std.types.NonEmptyStr, invoker_ops: std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation>) -> std.types.List<HostGrantRow> {
   let grantee = match grant_spec_for_handle(raw: host) {
-    Absent => lease_owner
-    Present { value: spec } => spec.job_user
+    std.optional.Absent => lease_owner
+    std.optional.Present { value: spec } => spec.job_user
   }
   concat(
     map(host_granted_operations(host: host, lease_owner: lease_owner, invoker_ops: invoker_ops), g => host_grant_row(observation: observation, grantee: grantee, g: g)),
@@ -194,15 +164,15 @@ fn host_grant_rows(host: NonEmptyStr, observation: HostGrantObservation, lease_o
   )
 }
 
-fn host_grant_provisioning_target_rows(host: NonEmptyStr, lease_owner: NonEmptyStr) -> List<HostGrantRow> {
+fn host_grant_provisioning_target_rows(host: std.types.NonEmptyStr, lease_owner: std.types.NonEmptyStr) -> std.types.List<HostGrantRow> {
   match grant_spec_for_handle(raw: host) {
-    Absent => []
-    Present { value: spec } =>
-      host_grant_provisioning_target_rows_of(refusals: runner_host_provisioning_plan_refusals(spec: spec), lease_owner: lease_owner)
+    std.optional.Absent => []
+    std.optional.Present { value: spec } =>
+      host_grant_provisioning_target_rows_of(refusals: gunbc.runner.runner_host_grants.runner_host_provisioning_plan_refusals(spec: spec), lease_owner: lease_owner)
   }
 }
 
-fn host_grant_provisioning_target_rows_of(refusals: List<OwnedDirectoryPlanRefusal>, lease_owner: NonEmptyStr) -> List<HostGrantRow> {
+fn host_grant_provisioning_target_rows_of(refusals: std.types.List<gunbc.executor_privileged_operation.OwnedDirectoryPlanRefusal>, lease_owner: std.types.NonEmptyStr) -> std.types.List<HostGrantRow> {
   map(refusals, r => HostGrantRow {
     rule: r.path,
     principal: GrantRunByLeaseOwner { owner: lease_owner },
@@ -229,21 +199,21 @@ fn host_grant_principal_tag(principal: GrantPrincipal) -> String {
   }
 }
 
-fn host_grant_baseline_rows(observation: HostGrantObservation, rows: List<HostGrantRow>) -> List<String> {
+fn host_grant_baseline_rows(observation: HostGrantObservation, rows: std.types.List<HostGrantRow>) -> std.types.List<String> {
   concat(
     [match observation.principal {
       HostGrantPrincipalObserved { login: l } => concat("host-grant-observed-as:", l as String)
       HostGrantPrincipalUnobserved { cause: _ } => "host-grant-observed-as:unobserved"
     },
     match observation.sudo_version {
-      SudoVersionObserved { banner: b } => concat("host-grant-sudo-version:", b as String)
-      SudoVersionUnobserved { cause: _ } => "host-grant-sudo-version:unobserved"
+      extdeps.sudo.nopasswd_decision.SudoVersionObserved { banner: b } => concat("host-grant-sudo-version:", b as String)
+      extdeps.sudo.nopasswd_decision.SudoVersionUnobserved { cause: _ } => "host-grant-sudo-version:unobserved"
     }],
     map(rows, r => join(["host-grant:", host_grant_principal_tag(principal: r.principal), ":", r.rule as String, "=", host_grant_standing_tag(standing: r.standing)], "")),
   )
 }
 
-fn host_grant_blocking_text(rule: NonEmptyStr, principal: GrantPrincipal, reason: GrantBlockReason) -> String {
+fn host_grant_blocking_text(rule: std.types.NonEmptyStr, principal: GrantPrincipal, reason: GrantBlockReason) -> String {
   match reason {
     GrantMissing => join(["missing sudoers rule (as ", host_grant_principal_tag(principal: principal), "): ", rule as String], "")
     GrantNeedsPassword => join(["sudoers rule requires a password (as ", host_grant_principal_tag(principal: principal), "): ", rule as String], "")
@@ -252,31 +222,31 @@ fn host_grant_blocking_text(rule: NonEmptyStr, principal: GrantPrincipal, reason
   }
 }
 
-fn host_grant_blocking_texts(rows: List<HostGrantRow>) -> List<String> {
+fn host_grant_blocking_texts(rows: std.types.List<HostGrantRow>) -> std.types.List<String> {
   flat_map(rows, r => match r.standing {
     GrantBlocking { reason: reason } => [host_grant_blocking_text(rule: r.rule, principal: r.principal, reason: reason)]
     GrantCovered { source: _ } => []
   })
 }
 
-fn host_grant_awaiting_capability(rows: List<HostGrantRow>) -> String? {
+fn host_grant_awaiting_capability(rows: std.types.List<HostGrantRow>) -> String? {
   let texts = host_grant_blocking_texts(rows: rows)
-  if length(xs: texts) == 0 {
-    Absent
+  if std.algebra.length(xs: texts) == 0 {
+    std.optional.Absent
   } else {
-    Present { value: concat("host-wide-sudo-grants: ", join(texts, "; ")) }
+    std.optional.Present { value: concat("host-wide-sudo-grants: ", join(texts, "; ")) }
   }
 }
 
-fn host_grant_rules_line(label: String, rules: List<String>) -> String {
-  if length(xs: rules) == 0 {
+fn host_grant_rules_line(label: String, rules: std.types.List<String>) -> String {
+  if std.algebra.length(xs: rules) == 0 {
     join(["# host-grants ", label, ": none"], "")
   } else {
-    join(["# host-grants ", label, " (", to_string(length(xs: rules)), "): ", join(rules, "; ")], "")
+    join(["# host-grants ", label, " (", to_string(std.algebra.length(xs: rules)), "): ", join(rules, "; ")], "")
   }
 }
 
-fn host_grant_plan_lines(rows: List<HostGrantRow>) -> List<String> {
+fn host_grant_plan_lines(rows: std.types.List<HostGrantRow>) -> std.types.List<String> {
   [
     host_grant_rules_line(label: "covered-outside-the-model", rules: flat_map(rows, r => match r.standing {
       GrantCovered { source: GrantCoveredOutsideTheModel } => [r.rule as String]

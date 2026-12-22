@@ -1,27 +1,21 @@
 module extdeps.bmc.pid_control_program
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decimal { ExactDecimal, exact_decimal_equal }
-import std.measure {Measure, Milli, One, Temperature, TemperatureDifference, Time, Quantity, Scale}
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Https, Uri }
 
-data phosphor_pid_control_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data phosphor_pid_control_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "github.com/openbmc/phosphor-pid-control/blob/master/README.md",
   },
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = phosphor_pid_control_external_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = phosphor_pid_control_external_authority_anchor
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.firmware.openbmc.subject",
       decl_name: "openbmc_stack",
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     },
   },
   first_citation: phosphor_pid_control_external_authority_anchor,
@@ -29,33 +23,33 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type ZoneDemandValue {
-  magnitude: ExactDecimal
+  magnitude: std.decimal.ExactDecimal
 }
 
-fn decimal_celsius(value: ExactDecimal) -> Measure<Temperature, One, ExactDecimal> {
-  Measure { count: value }
+fn decimal_celsius(value: std.decimal.ExactDecimal) -> std.measure.Measure<std.measure.Temperature, std.measure.One, std.decimal.ExactDecimal> {
+  std.measure.Measure { count: value }
 }
 
-fn decimal_celsius_delta(value: ExactDecimal) -> Measure<TemperatureDifference, One, ExactDecimal> {
-  Measure { count: value }
+fn decimal_celsius_delta(value: std.decimal.ExactDecimal) -> std.measure.Measure<std.measure.TemperatureDifference, std.measure.One, std.decimal.ExactDecimal> {
+  std.measure.Measure { count: value }
 }
 
-fn zone_demand_value(value: ExactDecimal) -> ZoneDemandValue {
+fn zone_demand_value(value: std.decimal.ExactDecimal) -> ZoneDemandValue {
   ZoneDemandValue { magnitude: value }
 }
 
-fn decimal_seconds(value: ExactDecimal) -> Measure<Time, One, ExactDecimal> {
-  Measure { count: value }
+fn decimal_seconds(value: std.decimal.ExactDecimal) -> std.measure.Measure<std.measure.Time, std.measure.One, std.decimal.ExactDecimal> {
+  std.measure.Measure { count: value }
 }
 
-fn decimal_milliseconds(value: ExactDecimal) -> Measure<Time, Milli, ExactDecimal> {
-  Measure { count: value }
+fn decimal_milliseconds(value: std.decimal.ExactDecimal) -> std.measure.Measure<std.measure.Time, std.measure.Milli, std.decimal.ExactDecimal> {
+  std.measure.Measure { count: value }
 }
 
 type ProgramSensorRole = FanTachometerSensor | TemperatureSensor
 
 type ProgramSensorActuation
-  = SensorDrivesOutput { write_path: NonEmptyStr }
+  = SensorDrivesOutput { write_path: std.types.NonEmptyStr }
   | SensorReadOnly
 
 type DbusBoundsDisposition
@@ -64,17 +58,17 @@ type DbusBoundsDisposition
   | DbusBoundsUnstated
 
 type SensorReadingBounds
-  = SensorBoundsDeclared { minimum: ExactDecimal, maximum: ExactDecimal }
+  = SensorBoundsDeclared { minimum: std.decimal.ExactDecimal, maximum: std.decimal.ExactDecimal }
   | SensorBoundsUnstated
 
 type SensorTimeout
-  = SensorTimeoutDeclared { seconds: Measure<Time, One, ExactDecimal> }
+  = SensorTimeoutDeclared { seconds: std.measure.Measure<std.measure.Time, std.measure.One, std.decimal.ExactDecimal> }
   | SensorTimeoutUnstated
 
 type ProgramSensor {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   role: ProgramSensorRole
-  read_path: NonEmptyStr
+  read_path: std.types.NonEmptyStr
   actuation: ProgramSensorActuation
   bounds: SensorReadingBounds
   dbus_bounds: DbusBoundsDisposition
@@ -83,16 +77,16 @@ type ProgramSensor {
 
 type DemandCurvePoint {
   index: Int
-  reading: Measure<Temperature, One, ExactDecimal>
+  reading: std.measure.Measure<std.measure.Temperature, std.measure.One, std.decimal.ExactDecimal>
   output: ZoneDemandValue
 }
 
 data phosphor_stepwise_max_points: Int = 20
 
-data phosphor_stepwise_max_points_standing: CitedFigureStanding = CitedToAuthority {
-  authority: ExternalAuthority {
-    uri: Uri {
-      scheme: Https,
+data phosphor_stepwise_max_points_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
+  authority: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https,
       locator: "github.com/openbmc/phosphor-pid-control/blob/60fafd1c568efc578d4592e0f272ca3a4f1c9033/pid/ec/stepwise.hpp",
     },
   },
@@ -103,25 +97,25 @@ fn stepwise_point_count_fits_upstream(count: Int) -> Bool {
 }
 
 type ThermalDemandController {
-  name: NonEmptyStr
-  inputs: List<NonEmptyStr>
-  setpoint: Measure<Temperature, One, ExactDecimal>
+  name: std.types.NonEmptyStr
+  inputs: std.types.List<std.types.NonEmptyStr>
+  setpoint: std.measure.Measure<std.measure.Temperature, std.measure.One, std.decimal.ExactDecimal>
   failsafe_output: ZoneDemandValue
-  sample_period: Measure<Time, One, ExactDecimal>
-  positive_hysteresis: Measure<TemperatureDifference, One, ExactDecimal>
-  negative_hysteresis: Measure<TemperatureDifference, One, ExactDecimal>
+  sample_period: std.measure.Measure<std.measure.Time, std.measure.One, std.decimal.ExactDecimal>
+  positive_hysteresis: std.measure.Measure<std.measure.TemperatureDifference, std.measure.One, std.decimal.ExactDecimal>
+  negative_hysteresis: std.measure.Measure<std.measure.TemperatureDifference, std.measure.One, std.decimal.ExactDecimal>
   is_ceiling: Bool
-  curve: List<DemandCurvePoint>
+  curve: std.types.List<DemandCurvePoint>
 }
 
 type PidGains {
-  proportional: ExactDecimal
-  integral: ExactDecimal
-  derivative: ExactDecimal
+  proportional: std.decimal.ExactDecimal
+  integral: std.decimal.ExactDecimal
+  derivative: std.decimal.ExactDecimal
 }
 
 type FeedForward {
-  gain: ExactDecimal
+  gain: std.decimal.ExactDecimal
   offset: ZoneDemandValue
 }
 
@@ -131,20 +125,20 @@ type OutputBounds {
 }
 
 type IntegralBounds {
-  minimum: ExactDecimal
-  maximum: ExactDecimal
+  minimum: std.decimal.ExactDecimal
+  maximum: std.decimal.ExactDecimal
 }
 
 type SlewLimits {
-  negative_coefficient: ExactDecimal
-  positive_coefficient: ExactDecimal
+  negative_coefficient: std.decimal.ExactDecimal
+  positive_coefficient: std.decimal.ExactDecimal
 }
 
 type ActuatorController {
-  name: NonEmptyStr
-  inputs: List<NonEmptyStr>
-  configured_setpoint_unused_by_runtime: ExactDecimal
-  sample_period: Measure<Time, One, ExactDecimal>
+  name: std.types.NonEmptyStr
+  inputs: std.types.List<std.types.NonEmptyStr>
+  configured_setpoint_unused_by_runtime: std.decimal.ExactDecimal
+  sample_period: std.measure.Measure<std.measure.Time, std.measure.One, std.decimal.ExactDecimal>
   gains: PidGains
   feed_forward: FeedForward
   integral_limits: IntegralBounds
@@ -156,27 +150,27 @@ type ProgramZone {
   id: Int
   minimum_thermal_output: ZoneDemandValue
   failsafe_output: ZoneDemandValue
-  cycle_interval: Measure<Time, Milli, ExactDecimal>
-  update_thermals_interval: Measure<Time, Milli, ExactDecimal>
-  thermal_demand_controllers: List<ThermalDemandController>
-  actuator_controllers: List<ActuatorController>
+  cycle_interval: std.measure.Measure<std.measure.Time, std.measure.Milli, std.decimal.ExactDecimal>
+  update_thermals_interval: std.measure.Measure<std.measure.Time, std.measure.Milli, std.decimal.ExactDecimal>
+  thermal_demand_controllers: std.types.List<ThermalDemandController>
+  actuator_controllers: std.types.List<ActuatorController>
 }
 
 type BmcFanControlProgram {
-  sensors: List<ProgramSensor>
-  zones: List<ProgramZone>
+  sensors: std.types.List<ProgramSensor>
+  zones: std.types.List<ProgramZone>
 }
 
-fn program_sensor_named(program: BmcFanControlProgram, name: NonEmptyStr) -> List<ProgramSensor> {
+fn program_sensor_named(program: BmcFanControlProgram, name: std.types.NonEmptyStr) -> std.types.List<ProgramSensor> {
   filter(program.sensors, sensor => sensor.name == name)
 }
 
-fn decimal_measures_agree<Q: Quantity, S: Scale>(a: Measure<Q, S, ExactDecimal>, b: Measure<Q, S, ExactDecimal>) -> Bool {
-  exact_decimal_equal(a: a.count, b: b.count)
+fn decimal_measures_agree<Q: Quantity, S: Scale>(a: std.measure.Measure<Q, S, std.decimal.ExactDecimal>, b: std.measure.Measure<Q, S, std.decimal.ExactDecimal>) -> Bool {
+  std.decimal.exact_decimal_equal(a: a.count, b: b.count)
 }
 
 fn curve_points_agree(a: DemandCurvePoint, b: DemandCurvePoint) -> Bool {
   a.index == b.index
     && decimal_measures_agree(a: a.reading, b: b.reading)
-    && exact_decimal_equal(a: a.output.magnitude, b: b.output.magnitude)
+    && std.decimal.exact_decimal_equal(a: a.output.magnitude, b: b.output.magnitude)
 }

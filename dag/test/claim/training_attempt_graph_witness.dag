@@ -1,71 +1,37 @@
 module test.claim.training_attempt_graph_witness
 
-import product.training.attempt_graph {
-  TrainingRunAttemptGraph, AttemptGraphAdmission,
-  AttemptGraphAdmitted, AttemptGraphRefused,
-  AttemptGraphRefusal, AttemptWorkOutsideSubject, AttemptRootsInAnotherDemand,
-  AttemptPredecessorAbsent, DuplicateAttemptIdentity, AttemptLineageUnrooted,
-  admit_attempt_graph, graph_admits_attempt,
-}
-import product.training.readback { TrainingRunSubject, subject_of_desired }
-import product.training.resolution {
-  AxisResolution, AxisResolved, ResolvedAxis,
-  TrainingResolution, TrainingResolved, TrainingResolutionRefused,
-  TrainingResolutionObservations,
-  DropoutPermille, DropoutPermilleAdmitted, DropoutPermilleOutOfRange, dropout_permille,
-  Bf16, NoPacking, MaskPromptTokens,
-  TrainingRunDesired, TrainingRunDesiredAdmitted, TrainingRunDesiredRefused,
-  resolve_training, training_work_for, admit_training_run_desired,
-}
-import product.fabric.execution {
-  Attempt, ExecutionAttemptLineage,
-  InitialAttempt, InfrastructureRetry, CapabilityEscalation, RequestedReexecution,
-}
-import product.fabric.work { ExecutionRequirements, Shape, HardRequirements, CustomerExecutableCapacity , WarmResidencyRequired }
-import product.fabric.isolation { shared_kernel_sandbox_profile }
-import product.fabric.envelope { ResourceEnvelope }
-import product.fabric.demand { Demand, AdmissionTerms, BuyTerms, SatisfactionRequirement, admission_terms, debt_payoff_objective }
-import product.fabric.identity {
-  FabricIdentity, ExecutionAttemptKey, DemandKey, WorkKey, fabric_identity_eq,
-}
-import std.content_hash { ContentHash, content_hash_of_value }
-import extdeps.currency.currency { Usd }
-import std.measure { money_amount_micro, hardware_thread_count }
-import std.nat { Nat }
-import std.types { NonEmptyStr, Bool, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn h(s: NonEmptyStr) -> ContentHash {
-  content_hash_of_value(value: s)
+fn h(s: std.types.NonEmptyStr) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: s)
 }
 
-fn ax<T>(v: T) -> AxisResolution<T> {
-  AxisResolved { resolved: ResolvedAxis { value: v, receipt: "obs-graph" } }
+fn ax<T>(v: T) -> product.training.resolution.AxisResolution<T> {
+  product.training.resolution.AxisResolved { resolved: product.training.resolution.ResolvedAxis { value: v, receipt: "obs-graph" } }
 }
 
-fn dp(n: Nat) -> DropoutPermille? {
-  match dropout_permille(permille: n) {
-    DropoutPermilleAdmitted { value: v } => Present { value: v }
-    DropoutPermilleOutOfRange { offered: _ } => none
+fn dp(n: std.nat.Nat) -> product.training.resolution.DropoutPermille? {
+  match product.training.resolution.dropout_permille(permille: n) {
+    product.training.resolution.DropoutPermilleAdmitted { value: v } => Present { value: v }
+    product.training.resolution.DropoutPermilleOutOfRange { offered: _ } => none
   }
 }
 
-data fixture_requirements: ExecutionRequirements = ExecutionRequirements {
-  capacity_class: CustomerExecutableCapacity,
-  shape: Shape {
-    hard: HardRequirements { threads: hardware_thread_count(count: 8) },
-    envelope: ResourceEnvelope { cpu: none, gpu: none, memory: none, storage: none, network: none },
+data fixture_requirements: product.fabric.work.ExecutionRequirements = product.fabric.work.ExecutionRequirements {
+  capacity_class: product.fabric.work.CustomerExecutableCapacity,
+  shape: product.fabric.work.Shape {
+    hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 8) },
+    envelope: product.fabric.envelope.ResourceEnvelope { cpu: none, gpu: none, memory: none, storage: none, network: none },
   },
   capabilities: "linux-arm64",
   trust_domain: "fleet-owned",
-  isolation: shared_kernel_sandbox_profile(),
-  revocation: WarmResidencyRequired,
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+  revocation: product.fabric.work.WarmResidencyRequired,
 }
 
-fn fixture_observations(d: DropoutPermille) -> TrainingResolutionObservations {
-  TrainingResolutionObservations {
+fn fixture_observations(d: product.training.resolution.DropoutPermille) -> product.training.resolution.TrainingResolutionObservations {
+  product.training.resolution.TrainingResolutionObservations {
     base_artifact: ax(v: h(s: "base-A")),
     dataset_manifest: ax(v: h(s: "dataset-1")),
     tokenizer: ax(v: h(s: "tok-1")),
@@ -79,12 +45,12 @@ fn fixture_observations(d: DropoutPermille) -> TrainingResolutionObservations {
     scaling: ax(v: 32),
     dropout_permille: ax(v: d),
     sequence_length: ax(v: 4096),
-    packing: ax(v: NoPacking),
-    loss_mask: ax(v: MaskPromptTokens),
+    packing: ax(v: product.training.resolution.NoPacking),
+    loss_mask: ax(v: product.training.resolution.MaskPromptTokens),
     mixture: ax(v: h(s: "mix-1")),
     micro_batch: ax(v: 2),
     gradient_accumulation: ax(v: 8),
-    numeric_format: ax(v: Bf16),
+    numeric_format: ax(v: product.training.resolution.Bf16),
     seed: ax(v: 7),
     data_order_seed: ax(v: 99),
     checkpoint_format: ax(v: h(s: "ckpt-v1")),
@@ -92,23 +58,23 @@ fn fixture_observations(d: DropoutPermille) -> TrainingResolutionObservations {
   }
 }
 
-fn demand_for(work_key: NonEmptyStr) -> Demand<NonEmptyStr> {
-  Demand {
-    id: FabricIdentity { principal: "brian", key: "demand-1" },
-    work: FabricIdentity { principal: "gunbai", key: work_key },
+fn demand_for(work_key: std.types.NonEmptyStr) -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
+  product.fabric.demand.Demand {
+    id: product.fabric.identity.FabricIdentity { principal: "brian", key: "demand-1" },
+    work: product.fabric.identity.FabricIdentity { principal: "gunbai", key: work_key },
     origin: "gunbc.observation.training-graph",
     submitted_at: "2026-08-28T00:00:00Z",
-    admission: admission_terms(
-      buy: BuyTerms {
+    admission: product.fabric.demand.admission_terms(
+      buy: product.fabric.demand.BuyTerms {
         budget_account: "training",
-        currency: Usd,
-        reservation_price: money_amount_micro(count: 1),
-        maximum_buy_order: money_amount_micro(count: 1000),
+        currency: extdeps.currency.currency.Usd,
+        reservation_price: std.measure.money_amount_micro(count: 1),
+        maximum_buy_order: std.measure.money_amount_micro(count: 1000),
       },
       deadline: none,
-      objective: debt_payoff_objective,
+      objective: product.fabric.demand.debt_payoff_objective,
     ),
-    satisfaction: SatisfactionRequirement {
+    satisfaction: product.fabric.demand.SatisfactionRequirement {
       terminal_receipt_may_satisfy: true,
       new_attempt_required: false,
       step_reuse_permitted: true,
@@ -116,48 +82,48 @@ fn demand_for(work_key: NonEmptyStr) -> Demand<NonEmptyStr> {
   }
 }
 
-fn subject_fixture() -> TrainingRunSubject<NonEmptyStr>? {
+fn subject_fixture() -> product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>? {
   match dp(n: 50) {
     none => none
     Present { value: d } =>
-      match resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
-        TrainingResolutionRefused { axis: _, cause: _ } => none
-        TrainingResolved { resolved: r } => {
-          let k = training_work_for(principal: "gunbai" as NonEmptyStr, resolved: r).id.key
-          match admit_training_run_desired(demand: demand_for(work_key: k as NonEmptyStr), resolved: r) {
-            TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
-            TrainingRunDesiredAdmitted { desired: dd } => Present { value: subject_of_desired(desired: dd) }
+      match product.training.resolution.resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
+        product.training.resolution.TrainingResolutionRefused { axis: _, cause: _ } => none
+        product.training.resolution.TrainingResolved { resolved: r } => {
+          let k = product.training.resolution.training_work_for(principal: "gunbai" as std.types.NonEmptyStr, resolved: r).id.key
+          match product.training.resolution.admit_training_run_desired(demand: demand_for(work_key: k as std.types.NonEmptyStr), resolved: r) {
+            product.training.resolution.TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
+            product.training.resolution.TrainingRunDesiredAdmitted { desired: dd } => Present { value: product.training.readback.subject_of_desired(desired: dd) }
           }
         }
       }
   }
 }
 
-fn attempt_id(k: NonEmptyStr) -> FabricIdentity<NonEmptyStr, ExecutionAttemptKey> {
-  FabricIdentity { principal: "gunbai", key: k }
+fn attempt_id(k: std.types.NonEmptyStr) -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey> {
+  product.fabric.identity.FabricIdentity { principal: "gunbai", key: k }
 }
 
 fn attempt_of(
-  s: TrainingRunSubject<NonEmptyStr>,
-  k: NonEmptyStr,
-  lineage: ExecutionAttemptLineage<NonEmptyStr>,
-) -> Attempt<NonEmptyStr> {
-  Attempt { id: attempt_id(k: k), work: s.work, lineage: lineage, created_at: "2026-08-28T01:00:00Z" }
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+  k: std.types.NonEmptyStr,
+  lineage: product.fabric.execution.ExecutionAttemptLineage<std.types.NonEmptyStr>,
+) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
+  product.fabric.execution.Attempt { id: attempt_id(k: k), work: s.work, lineage: lineage, created_at: "2026-08-28T01:00:00Z" }
 }
 
-fn initial(s: TrainingRunSubject<NonEmptyStr>, k: NonEmptyStr) -> Attempt<NonEmptyStr> {
-  attempt_of(s: s, k: k, lineage: InitialAttempt { initiating_demand: s.demand })
+fn initial(s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>, k: std.types.NonEmptyStr) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
+  attempt_of(s: s, k: k, lineage: product.fabric.execution.InitialAttempt { initiating_demand: s.demand })
 }
 
 fn retry_of(
-  s: TrainingRunSubject<NonEmptyStr>,
-  k: NonEmptyStr,
-  prior: NonEmptyStr,
-) -> Attempt<NonEmptyStr> {
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+  k: std.types.NonEmptyStr,
+  prior: std.types.NonEmptyStr,
+) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
   attempt_of(
     s: s,
     k: k,
-    lineage: InfrastructureRetry {
+    lineage: product.fabric.execution.InfrastructureRetry {
       prior_attempt: attempt_id(k: prior),
       cause_receipt: "gunbc.observation.loss",
     },
@@ -165,40 +131,40 @@ fn retry_of(
 }
 
 fn escalation_of(
-  s: TrainingRunSubject<NonEmptyStr>,
-  k: NonEmptyStr,
-  prior: NonEmptyStr,
-) -> Attempt<NonEmptyStr> {
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+  k: std.types.NonEmptyStr,
+  prior: std.types.NonEmptyStr,
+) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
   attempt_of(
     s: s,
     k: k,
-    lineage: CapabilityEscalation {
+    lineage: product.fabric.execution.CapabilityEscalation {
       prior_attempt: attempt_id(k: prior),
       cause_receipt: "gunbc.observation.exceeded",
     },
   )
 }
 
-fn refusal_name(r: AttemptGraphRefusal<NonEmptyStr>) -> NonEmptyStr {
+fn refusal_name(r: product.training.attempt_graph.AttemptGraphRefusal<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match r {
-    AttemptWorkOutsideSubject { attempt: _, declared_work: _ } => "foreign-work"
-    AttemptRootsInAnotherDemand { attempt: _, declared_demand: _ } => "foreign-demand"
-    AttemptPredecessorAbsent { attempt: _, predecessor: _ } => "absent-predecessor"
-    DuplicateAttemptIdentity { attempt: _ } => "duplicate-identity"
-    AttemptLineageUnrooted { attempt: _ } => "unrooted"
+    product.training.attempt_graph.AttemptWorkOutsideSubject { attempt: _, declared_work: _ } => "foreign-work"
+    product.training.attempt_graph.AttemptRootsInAnotherDemand { attempt: _, declared_demand: _ } => "foreign-demand"
+    product.training.attempt_graph.AttemptPredecessorAbsent { attempt: _, predecessor: _ } => "absent-predecessor"
+    product.training.attempt_graph.DuplicateAttemptIdentity { attempt: _ } => "duplicate-identity"
+    product.training.attempt_graph.AttemptLineageUnrooted { attempt: _ } => "unrooted"
   }
 }
 
-fn refusal_names(a: AttemptGraphAdmission<NonEmptyStr>) -> List<NonEmptyStr> {
+fn refusal_names(a: product.training.attempt_graph.AttemptGraphAdmission<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   match a {
-    AttemptGraphAdmitted { graph: _ } => []
-    AttemptGraphRefused { first: f, more: m } =>
+    product.training.attempt_graph.AttemptGraphAdmitted { graph: _ } => []
+    product.training.attempt_graph.AttemptGraphRefused { first: f, more: m } =>
       [[refusal_name(r: f)], m.map(r => refusal_name(r: r))].flat_map(x => x)
   }
 }
 
-fn admit(s: TrainingRunSubject<NonEmptyStr>, xs: List<Attempt<NonEmptyStr>>) -> AttemptGraphAdmission<NonEmptyStr> {
-  admit_attempt_graph(subject: s, attempts: xs)
+fn admit(s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>, xs: std.types.List<product.fabric.execution.Attempt<std.types.NonEmptyStr>>) -> product.training.attempt_graph.AttemptGraphAdmission<std.types.NonEmptyStr> {
+  product.training.attempt_graph.admit_attempt_graph(subject: s, attempts: xs)
 }
 
 test fn an_ordinary_escalation_chain_is_admitted() -> Bool {
@@ -209,10 +175,10 @@ test fn an_ordinary_escalation_chain_is_admitted() -> Bool {
         s: s,
         xs: [initial(s: s, k: "e1"), retry_of(s: s, k: "e2", prior: "e1"), escalation_of(s: s, k: "e3", prior: "e2")],
       ) {
-        AttemptGraphAdmitted { graph: g } =>
-          graph_admits_attempt(graph: g, attempt: attempt_id(k: "e3"))
-            && graph_admits_attempt(graph: g, attempt: attempt_id(k: "e1"))
-        AttemptGraphRefused { first: _, more: _ } => false
+        product.training.attempt_graph.AttemptGraphAdmitted { graph: g } =>
+          product.training.attempt_graph.graph_admits_attempt(graph: g, attempt: attempt_id(k: "e3"))
+            && product.training.attempt_graph.graph_admits_attempt(graph: g, attempt: attempt_id(k: "e1"))
+        product.training.attempt_graph.AttemptGraphRefused { first: _, more: _ } => false
       }
   }
 }
@@ -236,8 +202,8 @@ test fn a_chain_rooted_in_another_demand_is_refused() -> Bool {
       let foreign_root = attempt_of(
         s: s,
         k: "e1",
-        lineage: InitialAttempt {
-          initiating_demand: FabricIdentity { principal: "brian", key: "demand-OTHER" },
+        lineage: product.fabric.execution.InitialAttempt {
+          initiating_demand: product.fabric.identity.FabricIdentity { principal: "brian", key: "demand-OTHER" },
         },
       )
       let names = refusal_names(a: admit(s: s, xs: [foreign_root, retry_of(s: s, k: "e2", prior: "e1")]))
@@ -250,10 +216,10 @@ test fn an_attempt_under_another_work_is_refused() -> Bool {
   match subject_fixture() {
     none => false
     Present { value: s } => {
-      let foreign = Attempt {
+      let foreign = product.fabric.execution.Attempt {
         id: attempt_id(k: "e2"),
-        work: FabricIdentity { principal: "gunbai", key: "work-OTHER" },
-        lineage: InfrastructureRetry {
+        work: product.fabric.identity.FabricIdentity { principal: "gunbai", key: "work-OTHER" },
+        lineage: product.fabric.execution.InfrastructureRetry {
           prior_attempt: attempt_id(k: "e1"),
           cause_receipt: "gunbc.observation.loss",
         },
@@ -287,10 +253,10 @@ test fn independent_graph_defects_are_all_reported() -> Bool {
   match subject_fixture() {
     none => false
     Present { value: s } => {
-      let foreign_work = Attempt {
+      let foreign_work = product.fabric.execution.Attempt {
         id: attempt_id(k: "e2"),
-        work: FabricIdentity { principal: "gunbai", key: "work-OTHER" },
-        lineage: InitialAttempt { initiating_demand: s.demand },
+        work: product.fabric.identity.FabricIdentity { principal: "gunbai", key: "work-OTHER" },
+        lineage: product.fabric.execution.InitialAttempt { initiating_demand: s.demand },
         created_at: "2026-08-28T01:00:00Z",
       }
       let names = refusal_names(
@@ -308,12 +274,12 @@ test fn an_attempt_key_under_another_principal_is_not_a_member() -> Bool {
     none => false
     Present { value: s } =>
       match admit(s: s, xs: [initial(s: s, k: "e1")]) {
-        AttemptGraphRefused { first: _, more: _ } => false
-        AttemptGraphAdmitted { graph: g } =>
-          graph_admits_attempt(graph: g, attempt: attempt_id(k: "e1"))
-            && !graph_admits_attempt(
+        product.training.attempt_graph.AttemptGraphRefused { first: _, more: _ } => false
+        product.training.attempt_graph.AttemptGraphAdmitted { graph: g } =>
+          product.training.attempt_graph.graph_admits_attempt(graph: g, attempt: attempt_id(k: "e1"))
+            && !product.training.attempt_graph.graph_admits_attempt(
                  graph: g,
-                 attempt: FabricIdentity { principal: "someone-else", key: "e1" },
+                 attempt: product.fabric.identity.FabricIdentity { principal: "someone-else", key: "e1" },
                )
       }
   }
@@ -325,10 +291,10 @@ test fn a_requested_reexecution_roots_directly_in_the_demand() -> Bool {
     Present { value: s } =>
       match admit(
         s: s,
-        xs: [attempt_of(s: s, k: "e1", lineage: RequestedReexecution { initiating_demand: s.demand })],
+        xs: [attempt_of(s: s, k: "e1", lineage: (product.fabric.execution.RequestedReexecution { initiating_demand: s.demand }))],
       ) {
-        AttemptGraphAdmitted { graph: _ } => true
-        AttemptGraphRefused { first: _, more: _ } => false
+        product.training.attempt_graph.AttemptGraphAdmitted { graph: _ } => true
+        product.training.attempt_graph.AttemptGraphRefused { first: _, more: _ } => false
       }
   }
 }

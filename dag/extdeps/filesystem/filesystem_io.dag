@@ -1,27 +1,18 @@
 module extdeps.filesystem.filesystem_io
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.types { Bool, Bytes, FilePath, Int, List, String, NonEmptyStr }
-import std.algebra { collection_join_shape }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.tools.ls {
-  LsEntryQueryPresent, LsEntryQueryMissing, LsEntryQueryRefused, LsEntryQueryUnreadable,
-  ls_entry_query_reading_of_output,
-}
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/functions/write.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.filesystem.filesystem_io",
       decl_name: "Filesystem",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -50,7 +41,7 @@ type FilesystemStdinStage
   | StdinLimitExceeded
   | StdinStageFailed { error: String }
 
-fn filesystem_stage_stdin(path: FilePath, limit: Int, deadline_epoch_s: Int) -> FilesystemStdinStage {
+fn filesystem_stage_stdin(path: std.types.FilePath, limit: Int, deadline_epoch_s: Int) -> FilesystemStdinStage {
   let stage = Filesystem.StageStdin(path: path, limit: limit, deadline_epoch_s: deadline_epoch_s)
   if stage.success { StdinStaged { byte_count: stage.byte_count } }
   else if stage.error_kind == "timed_out" { StdinDeadlineExceeded }
@@ -334,7 +325,7 @@ fn admit_filesystem_entry_name(name: String) -> FilesystemEntryNameAdmission {
 }
 
 type FilesystemDirectoryPathAdmission
-  = FilesystemDirectoryPathAdmitted { path: FilePath }
+  = FilesystemDirectoryPathAdmitted { path: std.types.FilePath }
   | FilesystemDirectoryPathRefused { directory: String, cause: String }
 
 fn admit_filesystem_directory_path(directory: String) -> FilesystemDirectoryPathAdmission {
@@ -347,31 +338,31 @@ fn admit_filesystem_directory_path(directory: String) -> FilesystemDirectoryPath
       ], ""),
     }
   } else {
-    FilesystemDirectoryPathAdmitted { path: directory as FilePath }
+    FilesystemDirectoryPathAdmitted { path: directory as std.types.FilePath }
   }
 }
 
 type FilesystemDirectoryListing sole_constructor {
-  directory: FilePath
+  directory: std.types.FilePath
   entries: String
 }
 
-fn filesystem_listing_entry_names(listing: FilesystemDirectoryListing) -> List<String> {
+fn filesystem_listing_entry_names(listing: FilesystemDirectoryListing) -> std.types.List<String> {
   listing.entries.split(delimiter: "\n").filter(n => n != "")
 }
 
 type FilesystemEstablishedAbsence sole_constructor {
-  directory: FilePath
+  directory: std.types.FilePath
   name: String
 }
 
 type FilesystemListingObservation
   = FilesystemDirectoryListed(FilesystemDirectoryListing)
-  | FilesystemDirectoryListingRefused { directory: FilePath, error: String }
+  | FilesystemDirectoryListingRefused { directory: std.types.FilePath, error: String }
   | FilesystemDirectorySubjectRefused { directory: String, cause: String }
 
 type FilesystemListingAbsence
-  = FilesystemDirectoryListingAbsent { directory: FilePath }
+  = FilesystemDirectoryListingAbsent { directory: std.types.FilePath }
   | FilesystemDirectoryListingUnreadable { directory: String, error: String, error_kind: String }
 
 fn filesystem_listing_absence(
@@ -411,7 +402,7 @@ fn filesystem_listing_observation(
 
 type FilesystemEntryPresence
   = FilesystemEntryAbsent(FilesystemEstablishedAbsence)
-  | FilesystemEntryListed { directory: FilePath, name: String }
+  | FilesystemEntryListed { directory: std.types.FilePath, name: String }
   | FilesystemEntryPresenceIndeterminate { cause: String }
   | FilesystemEntrySubjectRefused { directory: String, name: String, cause: String }
 
@@ -451,11 +442,11 @@ type FilesystemEntryLookup
   | FilesystemEntryUnobservable { path: String, cause: String }
 
 fn filesystem_entry_lookup_reading_of_exit(path: String, exit_code: Int, stdout: String, stderr: String) -> FilesystemEntryLookup {
-  match ls_entry_query_reading_of_output(path: path, exit_code: exit_code, stdout: stdout, stderr: stderr) {
-    LsEntryQueryPresent { path: p, entry: _ } => FilesystemEntryPresentByLookup { path: p }
-    LsEntryQueryMissing { path: p, diagnostic: d } => FilesystemEntryAbsentByLookup { path: p, cause: d }
-    LsEntryQueryRefused { path: p, diagnostic: d } => FilesystemEntryUnobservable { path: p, cause: d }
-    LsEntryQueryUnreadable { path: p, cause: c } => FilesystemEntryUnobservable { path: p, cause: c }
+  match extdeps.tools.ls.ls_entry_query_reading_of_output(path: path, exit_code: exit_code, stdout: stdout, stderr: stderr) {
+    extdeps.tools.ls.LsEntryQueryPresent { path: p, entry: _ } => FilesystemEntryPresentByLookup { path: p }
+    extdeps.tools.ls.LsEntryQueryMissing { path: p, diagnostic: d } => FilesystemEntryAbsentByLookup { path: p, cause: d }
+    extdeps.tools.ls.LsEntryQueryRefused { path: p, diagnostic: d } => FilesystemEntryUnobservable { path: p, cause: d }
+    extdeps.tools.ls.LsEntryQueryUnreadable { path: p, cause: c } => FilesystemEntryUnobservable { path: p, cause: c }
   }
 }
 
@@ -542,12 +533,12 @@ fn filesystem_established_absence_detail(absence: FilesystemEstablishedAbsence) 
   join(["no ", absence.name, " is listed in ", absence.directory as String], "")
 }
 
-fn filesystem_established_absence_path(absence: FilesystemEstablishedAbsence) -> FilePath {
+fn filesystem_established_absence_path(absence: FilesystemEstablishedAbsence) -> std.types.FilePath {
   let directory = absence.directory as String
   if ends_with(s: directory, suffix: "/") {
-    join([directory, absence.name], "") as FilePath
+    join([directory, absence.name], "") as std.types.FilePath
   } else {
-    join([directory, "/", absence.name], "") as FilePath
+    join([directory, "/", absence.name], "") as std.types.FilePath
   }
 }
 
@@ -555,21 +546,21 @@ fn filesystem_established_absence_path(absence: FilesystemEstablishedAbsence) ->
 service Filesystem {
   operation AcquireProcessStage {
     requires none
-    input { pool: NonEmptyStr }
+    input { pool: std.types.NonEmptyStr }
     output { success: Bool from "success", directory: String from "content", error: String from "error" }
     transport file { path: "{pool}", verb: "acquire_stage" }
   }
 
   operation ReleaseProcessStage {
     requires none
-    input { directory: FilePath }
+    input { directory: std.types.FilePath }
     output { success: Bool from "success", error: String from "error" }
     transport file { path: "{directory}", verb: "release_stage" }
   }
 
   operation StageStdin {
     requires none
-    input { path: FilePath, limit: Int, deadline_epoch_s: Int }
+    input { path: std.types.FilePath, limit: Int, deadline_epoch_s: Int }
     output {
       success: Bool from "success"
       byte_count: Int from "byte_count"

@@ -1,61 +1,58 @@
 module gunbc.planning.result
 
-import std.types { String, Int, Bool, List, Map, Set, NonEmptyStr }
-import std.algebra { empty_map, map_lookup, map_insert, string_contains }
-import gunbc.planning.piece { Piece, PieceId, ResultId, MintedIdentity, Check, Plan, piece_name_limit }
 
 type Result {
-  id: ResultId
-  identity: MintedIdentity
+  id: gunbc.planning.piece.ResultId
+  identity: gunbc.planning.piece.MintedIdentity
   name: String
-  checks: List<Check>
+  checks: std.types.List<gunbc.planning.piece.Check>
 }
 
 type ResultRefusal
-  = ResultNameMissing { result: ResultId }
-  | ResultNameTooLong { result: ResultId, length: Int }
-  | ResultHasNoChecks { result: ResultId }
-  | ResultDeclaredTwice { result: ResultId }
-  | ResultIdentityIsAPieceIdentity { result: ResultId, identity: MintedIdentity }
-  | ResultHasNoDeliverer { result: ResultId }
-  | DeliversUnknownResult { piece: PieceId, result: ResultId }
+  = ResultNameMissing { result: gunbc.planning.piece.ResultId }
+  | ResultNameTooLong { result: gunbc.planning.piece.ResultId, length: Int }
+  | ResultHasNoChecks { result: gunbc.planning.piece.ResultId }
+  | ResultDeclaredTwice { result: gunbc.planning.piece.ResultId }
+  | ResultIdentityIsAPieceIdentity { result: gunbc.planning.piece.ResultId, identity: gunbc.planning.piece.MintedIdentity }
+  | ResultHasNoDeliverer { result: gunbc.planning.piece.ResultId }
+  | DeliversUnknownResult { piece: gunbc.planning.piece.PieceId, result: gunbc.planning.piece.ResultId }
 
-fn result_index(results: List<Result>) -> Map<String, Result> {
-  fold(results, init: empty_map(), f: (acc, r) => map_insert(m: acc, key: r.id as String, value: r))
+fn result_index(results: std.types.List<Result>) -> std.types.Map<String, Result> {
+  fold(results, init: std.algebra.empty_map(), f: (acc, r) => std.algebra.map_insert(m: acc, key: r.id as String, value: r))
 }
 
-fn delivered_checks(index: Map<String, Result>, p: Piece) -> List<Check> {
-  fold(p.delivers, init: [], f: (acc, id) => match map_lookup(m: index, key: id as String) {
+fn delivered_checks(index: std.types.Map<String, Result>, p: gunbc.planning.piece.Piece) -> std.types.List<gunbc.planning.piece.Check> {
+  fold(p.delivers, init: [], f: (acc, id) => match std.algebra.map_lookup(m: index, key: id as String) {
     Present { value: r } => concat(acc, r.checks)
     Absent => acc
   })
 }
 
-fn with_delivered_checks(index: Map<String, Result>, p: Piece) -> Piece {
+fn with_delivered_checks(index: std.types.Map<String, Result>, p: gunbc.planning.piece.Piece) -> gunbc.planning.piece.Piece {
   if count(p.delivers) == 0 { p } else {
-    Piece { id: p.id, identity: p.identity, owner: p.owner, name: p.name, produces: p.produces, delivers: p.delivers, needs: p.needs, checks: concat(p.checks, delivered_checks(index: index, p: p)) }
+    gunbc.planning.piece.Piece { id: p.id, identity: p.identity, owner: p.owner, name: p.name, produces: p.produces, delivers: p.delivers, needs: p.needs, checks: concat(p.checks, delivered_checks(index: index, p: p)) }
   }
 }
 
-fn plan_with_results(pieces: List<Piece>, results: List<Result>) -> Plan {
+fn plan_with_results(pieces: std.types.List<gunbc.planning.piece.Piece>, results: std.types.List<Result>) -> gunbc.planning.piece.Plan {
   let index = result_index(results: results)
-  Plan { pieces: map(pieces, p => with_delivered_checks(index: index, p: p)) }
+  gunbc.planning.piece.Plan { pieces: map(pieces, p => with_delivered_checks(index: index, p: p)) }
 }
 
-fn deliverers(plan: Plan, result: ResultId) -> List<Piece> {
+fn deliverers(plan: gunbc.planning.piece.Plan, result: gunbc.planning.piece.ResultId) -> std.types.List<gunbc.planning.piece.Piece> {
   filter(plan.pieces, p => any(p.delivers, id => (id as String) == (result as String)))
 }
 
 type ResultShapeScan {
-  seen: Set<String>
-  refusals: List<ResultRefusal>
+  seen: std.types.Set<String>
+  refusals: std.types.List<ResultRefusal>
 }
 
-fn result_shape_refusals(results: List<Result>) -> List<ResultRefusal> {
+fn result_shape_refusals(results: std.types.List<Result>) -> std.types.List<ResultRefusal> {
   let start = ResultShapeScan { seen: empty_set(), refusals: [] }
   let scan = fold(results, init: start, f: (acc, r) => {
     let named = if r.name == "" { [ResultNameMissing { result: r.id }] }
-      else if string_length(s: r.name) > piece_name_limit { [ResultNameTooLong { result: r.id, length: string_length(s: r.name) }] }
+      else if string_length(s: r.name) > gunbc.planning.piece.piece_name_limit { [ResultNameTooLong { result: r.id, length: string_length(s: r.name) }] }
       else { [] }
     let checked = if count(r.checks) == 0 { [ResultHasNoChecks { result: r.id }] } else { [] }
     let twice = if set_contains(acc.seen, r.id as String) { [ResultDeclaredTwice { result: r.id }] } else { [] }
@@ -64,11 +61,11 @@ fn result_shape_refusals(results: List<Result>) -> List<ResultRefusal> {
   scan.refusals
 }
 
-fn result_join_refusals(plan: Plan, results: List<Result>) -> List<ResultRefusal> {
+fn result_join_refusals(plan: gunbc.planning.piece.Plan, results: std.types.List<Result>) -> std.types.List<ResultRefusal> {
   let index = result_index(results: results)
-  let piece_identities: Set<String> = fold(plan.pieces, init: empty_set(), f: (acc, p) => set_insert(acc, p.identity as String))
-  let delivered: Set<String> = fold(plan.pieces, init: empty_set(), f: (acc, p) => fold(p.delivers, init: acc, f: (inner, id) => set_insert(inner, id as String)))
-  let unknown = fold(plan.pieces, init: [], f: (acc, p) => fold(p.delivers, init: acc, f: (inner, id) => match map_lookup(m: index, key: id as String) {
+  let piece_identities: std.types.Set<String> = fold(plan.pieces, init: empty_set(), f: (acc, p) => set_insert(acc, p.identity as String))
+  let delivered: std.types.Set<String> = fold(plan.pieces, init: empty_set(), f: (acc, p) => fold(p.delivers, init: acc, f: (inner, id) => set_insert(inner, id as String)))
+  let unknown = fold(plan.pieces, init: [], f: (acc, p) => fold(p.delivers, init: acc, f: (inner, id) => match std.algebra.map_lookup(m: index, key: id as String) {
     Present { value: _ } => inner
     Absent => concat(inner, [DeliversUnknownResult { piece: p.id, result: id }])
   }))
@@ -80,8 +77,8 @@ fn result_join_refusals(plan: Plan, results: List<Result>) -> List<ResultRefusal
   concat(unknown, orphaned)
 }
 
-fn result_refusals(plan: Plan, results: List<Result>) -> List<ResultRefusal> {
+fn result_refusals(plan: gunbc.planning.piece.Plan, results: std.types.List<Result>) -> std.types.List<ResultRefusal> {
   concat(result_shape_refusals(results: results), result_join_refusals(plan: plan, results: results))
 }
 
-fn results_are_admitted(plan: Plan, results: List<Result>) -> Bool { count(result_refusals(plan: plan, results: results)) == 0 }
+fn results_are_admitted(plan: gunbc.planning.piece.Plan, results: std.types.List<Result>) -> Bool { count(result_refusals(plan: plan, results: results)) == 0 }

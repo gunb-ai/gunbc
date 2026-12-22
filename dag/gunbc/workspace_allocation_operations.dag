@@ -1,24 +1,18 @@
 module gunbc.workspace_allocation_operations
 
-import gunbc.fleet.fleet_converge_state_path { fleet_converge_state_root }
-import std.types { String, NonEmptyStr, List }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
-import gunbc.runner.runner_microvm_slot_unit { microvm_slot_unit_instance_name, workspace_launch_credential_source_path }
-import gunbc.executor_privileged_operation { ExecutorPrivilegedOperation, EnsureOwnedDirectory, InstallFile, SystemdStartUnit }
-import gunbc.managed_directory { declared_directory_mode, DirectoryOwnerOnly }
 
-fn workspace_launch_staging_path(slot: RunnerSlotIdentity) -> NonEmptyStr {
-  join([fleet_converge_state_root as String, "/workspace-launch-", runner_slot_storage_key(slot: slot) as String, ".json"], "") as NonEmptyStr
+fn workspace_launch_staging_path(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.NonEmptyStr {
+  join([gunbc.fleet.fleet_converge_state_path.fleet_converge_state_root as String, "/workspace-launch-", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as String, ".json"], "") as std.types.NonEmptyStr
 }
 
-fn workspace_launch_operations(slot: RunnerSlotIdentity) -> List<ExecutorPrivilegedOperation> {
+fn workspace_launch_operations(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   [
-    EnsureOwnedDirectory { path: "/etc/credstore" as NonEmptyStr, owner: "root" as NonEmptyStr, group: "root" as NonEmptyStr, mode: declared_directory_mode(m: DirectoryOwnerOnly) },
-    InstallFile {
+    gunbc.executor_privileged_operation.EnsureOwnedDirectory { path: "/etc/credstore" as std.types.NonEmptyStr, owner: "root" as std.types.NonEmptyStr, group: "root" as std.types.NonEmptyStr, mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerOnly) },
+    gunbc.executor_privileged_operation.InstallFile {
       source: workspace_launch_staging_path(slot: slot),
-      destination: workspace_launch_credential_source_path(instance: runner_slot_storage_key(slot: slot) as String) as NonEmptyStr,
-      owner: "root" as NonEmptyStr, group: "root" as NonEmptyStr, mode: "0400" as NonEmptyStr,
+      destination: gunbc.runner.runner_microvm_slot_unit.workspace_launch_credential_source_path(instance: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as String) as std.types.NonEmptyStr,
+      owner: "root" as std.types.NonEmptyStr, group: "root" as std.types.NonEmptyStr, mode: "0400" as std.types.NonEmptyStr,
     },
-    SystemdStartUnit { unit: microvm_slot_unit_instance_name(slot_instance: runner_slot_storage_key(slot: slot) as String) },
+    gunbc.executor_privileged_operation.SystemdStartUnit { unit: gunbc.runner.runner_microvm_slot_unit_identity.microvm_slot_unit_instance_name(slot_instance: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as String) },
   ]
 }

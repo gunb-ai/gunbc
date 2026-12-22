@@ -1,97 +1,71 @@
 module v2.test.claim.complexity_contract_subject_partition_witness
 
-import v2.lens.enforcement.complexity_contract_subject {
-  AsymptoticCostProjection,
-  BoundedSummation,
-  ComplexityClassComparison,
-  ComplexityDerivedKernelClaim,
-  ComplexityContractSubject,
-  ComplexityOptimalityClaim,
-  CompleteRewriteDiscovery,
-  DerivedClaim,
-  DerivedKernel,
-  GlobalOptimality,
-  OptimalityClaim,
-  OptimalityResidue,
-  UnrestrictedSemanticComplexityEquivalence,
-  complexity_contract_subjects_partition_legacy_mixed_row,
-  complexity_derived_kernel_boundary_is_wall_after_grounding,
-  complexity_mixed_row_claim_belongs_to_subject,
-  complexity_optimality_boundary_is_outside_modeled_guarantee,
-  complexity_scope_roster_has_no_duplicates
-}
-import v2.lens.enforcement.contract {
-  lens_contract_complexity_derived_kernel,
-  lens_contract_complexity_optimality
-}
-import v2.lens.common.construction_justification { WallAfterGrounding, OutsideModeledGuarantee }
-import std.disposition { SingleAuthority }
 
 test fn complexity_contract_subjects_partition_legacy_mixed_row_holds() -> Bool {
-  complexity_contract_subjects_partition_legacy_mixed_row()
-    && complexity_derived_kernel_boundary_is_wall_after_grounding()
-    && complexity_optimality_boundary_is_outside_modeled_guarantee()
-    && match lens_contract_complexity_derived_kernel.boundary.class {
-      WallAfterGrounding { dissolves_to: SingleAuthority } => true
+  v2.lens.enforcement.complexity_contract_subject.complexity_contract_subjects_partition_legacy_mixed_row()
+    && v2.lens.enforcement.complexity_contract_subject.complexity_derived_kernel_boundary_is_wall_after_grounding()
+    && v2.lens.enforcement.complexity_contract_subject.complexity_optimality_boundary_is_outside_modeled_guarantee()
+    && match v2.lens.enforcement.contract.lens_contract_complexity_derived_kernel.boundary.class {
+      v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority } => true
       _ => false
     }
-    && match lens_contract_complexity_optimality.boundary.class {
-      OutsideModeledGuarantee { boundary: _ } => true
+    && match v2.lens.enforcement.contract.lens_contract_complexity_optimality.boundary.class {
+      v2.lens.common.construction_justification.OutsideModeledGuarantee { boundary: _ } => true
       _ => false
     }
 }
 
 test fn derived_claim_rejects_optimality_subject_red() -> Bool {
-  !complexity_mixed_row_claim_belongs_to_subject(
-    claim: DerivedClaim { claim: AsymptoticCostProjection },
-    subject: OptimalityResidue
+  !v2.lens.enforcement.complexity_contract_subject.complexity_mixed_row_claim_belongs_to_subject(
+    claim: v2.lens.enforcement.complexity_contract_subject.DerivedClaim { claim: v2.lens.enforcement.complexity_contract_subject.AsymptoticCostProjection },
+    subject: v2.lens.enforcement.complexity_contract_subject.OptimalityResidue
   )
-    && complexity_mixed_row_claim_belongs_to_subject(
-      claim: DerivedClaim { claim: AsymptoticCostProjection },
-      subject: DerivedKernel
+    && v2.lens.enforcement.complexity_contract_subject.complexity_mixed_row_claim_belongs_to_subject(
+      claim: v2.lens.enforcement.complexity_contract_subject.DerivedClaim { claim: v2.lens.enforcement.complexity_contract_subject.AsymptoticCostProjection },
+      subject: v2.lens.enforcement.complexity_contract_subject.DerivedKernel
     )
 }
 
 test fn optimality_claim_rejects_derived_kernel_subject_red() -> Bool {
-  !complexity_mixed_row_claim_belongs_to_subject(
-    claim: OptimalityClaim { claim: GlobalOptimality },
-    subject: DerivedKernel
+  !v2.lens.enforcement.complexity_contract_subject.complexity_mixed_row_claim_belongs_to_subject(
+    claim: v2.lens.enforcement.complexity_contract_subject.OptimalityClaim { claim: v2.lens.enforcement.complexity_contract_subject.GlobalOptimality },
+    subject: v2.lens.enforcement.complexity_contract_subject.DerivedKernel
   )
-    && complexity_mixed_row_claim_belongs_to_subject(
-      claim: OptimalityClaim { claim: GlobalOptimality },
-      subject: OptimalityResidue
+    && v2.lens.enforcement.complexity_contract_subject.complexity_mixed_row_claim_belongs_to_subject(
+      claim: v2.lens.enforcement.complexity_contract_subject.OptimalityClaim { claim: v2.lens.enforcement.complexity_contract_subject.GlobalOptimality },
+      subject: v2.lens.enforcement.complexity_contract_subject.OptimalityResidue
     )
 }
 
 test fn complexity_scope_roster_duplicate_planted_red() -> Bool {
-  !complexity_scope_roster_has_no_duplicates(
-  claim: BoundedSummation,
-  planted_duplicate: BoundedSummation
+  !v2.lens.enforcement.complexity_contract_subject.complexity_scope_roster_has_no_duplicates(
+  claim: v2.lens.enforcement.complexity_contract_subject.BoundedSummation,
+  planted_duplicate: v2.lens.enforcement.complexity_contract_subject.BoundedSummation
   )
 }
 
 test fn complexity_derived_kernel_claim_derived_eq_red_distinct_variants_unequal() -> Bool {
-  (AsymptoticCostProjection == AsymptoticCostProjection)
-    && (AsymptoticCostProjection != ComplexityClassComparison)
-    && (AsymptoticCostProjection != BoundedSummation)
-    && (ComplexityClassComparison != BoundedSummation)
+  (v2.lens.enforcement.complexity_contract_subject.AsymptoticCostProjection == v2.lens.enforcement.complexity_contract_subject.AsymptoticCostProjection)
+    && (v2.lens.enforcement.complexity_contract_subject.AsymptoticCostProjection != v2.lens.enforcement.complexity_contract_subject.ComplexityClassComparison)
+    && (v2.lens.enforcement.complexity_contract_subject.AsymptoticCostProjection != v2.lens.enforcement.complexity_contract_subject.BoundedSummation)
+    && (v2.lens.enforcement.complexity_contract_subject.ComplexityClassComparison != v2.lens.enforcement.complexity_contract_subject.BoundedSummation)
 }
 
 test fn complexity_derived_kernel_claim_derived_eq_positive_control_equal_values_equal() -> Bool {
-  (BoundedSummation == BoundedSummation)
-    && (ComplexityClassComparison == ComplexityClassComparison)
-    && (AsymptoticCostProjection == AsymptoticCostProjection)
+  (v2.lens.enforcement.complexity_contract_subject.BoundedSummation == v2.lens.enforcement.complexity_contract_subject.BoundedSummation)
+    && (v2.lens.enforcement.complexity_contract_subject.ComplexityClassComparison == v2.lens.enforcement.complexity_contract_subject.ComplexityClassComparison)
+    && (v2.lens.enforcement.complexity_contract_subject.AsymptoticCostProjection == v2.lens.enforcement.complexity_contract_subject.AsymptoticCostProjection)
 }
 
 test fn complexity_optimality_claim_derived_eq_red_distinct_variants_unequal() -> Bool {
-  (GlobalOptimality == GlobalOptimality)
-    && (GlobalOptimality != CompleteRewriteDiscovery)
-    && (GlobalOptimality != UnrestrictedSemanticComplexityEquivalence)
-    && (CompleteRewriteDiscovery != UnrestrictedSemanticComplexityEquivalence)
+  (v2.lens.enforcement.complexity_contract_subject.GlobalOptimality == v2.lens.enforcement.complexity_contract_subject.GlobalOptimality)
+    && (v2.lens.enforcement.complexity_contract_subject.GlobalOptimality != v2.lens.enforcement.complexity_contract_subject.CompleteRewriteDiscovery)
+    && (v2.lens.enforcement.complexity_contract_subject.GlobalOptimality != v2.lens.enforcement.complexity_contract_subject.UnrestrictedSemanticComplexityEquivalence)
+    && (v2.lens.enforcement.complexity_contract_subject.CompleteRewriteDiscovery != v2.lens.enforcement.complexity_contract_subject.UnrestrictedSemanticComplexityEquivalence)
 }
 
 test fn complexity_optimality_claim_derived_eq_positive_control_equal_values_equal() -> Bool {
-  (CompleteRewriteDiscovery == CompleteRewriteDiscovery)
-    && (UnrestrictedSemanticComplexityEquivalence == UnrestrictedSemanticComplexityEquivalence)
-    && (GlobalOptimality == GlobalOptimality)
+  (v2.lens.enforcement.complexity_contract_subject.CompleteRewriteDiscovery == v2.lens.enforcement.complexity_contract_subject.CompleteRewriteDiscovery)
+    && (v2.lens.enforcement.complexity_contract_subject.UnrestrictedSemanticComplexityEquivalence == v2.lens.enforcement.complexity_contract_subject.UnrestrictedSemanticComplexityEquivalence)
+    && (v2.lens.enforcement.complexity_contract_subject.GlobalOptimality == v2.lens.enforcement.complexity_contract_subject.GlobalOptimality)
 }

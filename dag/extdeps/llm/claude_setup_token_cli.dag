@@ -1,66 +1,48 @@
 module extdeps.llm.claude_setup_token_cli
 
-import std.algebra { trim }
 
-import std.types {
-  String,
-  NonEmptyStr,
-  Int,
-  Bool,
-  List,
-  RenderedTerminalText,
-}
-import std.measure {
-  CharacterCount,
-  character_count,
-  measure_le,
-}
-import std.optional { Present, Absent }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.llm.cli { claude_cli_external_authority_anchor }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = claude_cli_external_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.llm.cli.claude_cli_external_authority_anchor
 
-data claude_setup_token_command: NonEmptyStr = "setup-token" as NonEmptyStr
+data claude_setup_token_command: std.types.NonEmptyStr = "setup-token" as std.types.NonEmptyStr
 
-data claude_code_oauth_token_env_var: NonEmptyStr = "CLAUDE_CODE_OAUTH_TOKEN" as NonEmptyStr
+data claude_code_oauth_token_env_var: std.types.NonEmptyStr = "CLAUDE_CODE_OAUTH_TOKEN" as std.types.NonEmptyStr
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.llm.claude_setup_token_cli",
       decl_name: "claude_setup_token_command",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data claude_config_dir_env_var: NonEmptyStr = "CLAUDE_CONFIG_DIR" as NonEmptyStr
+data claude_config_dir_env_var: std.types.NonEmptyStr = "CLAUDE_CONFIG_DIR" as std.types.NonEmptyStr
 
-fn shape_claude_setup_token_argv(executable: NonEmptyStr) -> List<String> {
+fn shape_claude_setup_token_argv(executable: std.types.NonEmptyStr) -> std.types.List<String> {
   [executable as String, claude_setup_token_command as String]
 }
 
 type ClaudeSetupTokenFormatMeasured {
-  token_prefix: NonEmptyStr
-  min_length: CharacterCount
-  max_length: CharacterCount
+  token_prefix: std.types.NonEmptyStr
+  min_length: std.measure.CharacterCount
+  max_length: std.measure.CharacterCount
 }
 
 type ClaudeSetupTokenFormatObservation
-  = SetupTokenFormatUnobserved { reason: NonEmptyStr }
+  = SetupTokenFormatUnobserved { reason: std.types.NonEmptyStr }
   | SetupTokenFormatMeasured { format: ClaudeSetupTokenFormatMeasured }
 
 type ClaudeSetupTokenBrowserChallenge {
-  verification_uri: NonEmptyStr
-  user_code: NonEmptyStr
+  verification_uri: std.types.NonEmptyStr
+  user_code: std.types.NonEmptyStr
 }
 
 type ClaudeSetupTokenChallengeParse
   = SetupTokenChallengeParsed { challenge: ClaudeSetupTokenBrowserChallenge }
-  | SetupTokenChallengeParseRefused { reason: NonEmptyStr }
+  | SetupTokenChallengeParseRefused { reason: std.types.NonEmptyStr }
 
 data setup_token_challenge_url_marker: String = "https://"
 
@@ -71,7 +53,7 @@ type SetupTokenCodeScan
   | SetupTokenCodeScanAfterMarker
   | SetupTokenCodeScanFound { code: String }
 
-fn setup_token_code_scan(lines: List<String>) -> SetupTokenCodeScan {
+fn setup_token_code_scan(lines: std.types.List<String>) -> SetupTokenCodeScan {
   fold(lines, init: SetupTokenCodeScanSeeking, f: fn(acc, line) {
     match acc {
       SetupTokenCodeScanSeeking =>
@@ -93,14 +75,14 @@ fn setup_token_code_scan(lines: List<String>) -> SetupTokenCodeScan {
 
 fn first_https_url_token(line: String) -> String? {
   let tokens = split(s: line, delimiter: " ")
-  fold(tokens, init: Absent, f: fn(acc, token) {
+  fold(tokens, init: std.optional.Absent, f: fn(acc, token) {
     match acc {
-      Present { value: _ } => acc
-      Absent => {
-        let trimmed = trim(token)
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => {
+        let trimmed = std.algebra.trim(token)
         match starts_with(s: trimmed, prefix: setup_token_challenge_url_marker) {
-          true => Present { value: trimmed }
-          false => Absent
+          true => std.optional.Present { value: trimmed }
+          false => std.optional.Absent
         }
       }
     }
@@ -108,33 +90,33 @@ fn first_https_url_token(line: String) -> String? {
 }
 
 fn parse_setup_token_challenge_from_terminal(
-  pane: RenderedTerminalText,
+  pane: std.types.RenderedTerminalText,
 ) -> ClaudeSetupTokenChallengeParse {
-  let lines = split(s: pane as String, delimiter: "\n") |> map(l => trim(l))
+  let lines = split(s: pane as String, delimiter: "\n") |> map(l => std.algebra.trim(l))
   let url_hit = lines
     |> filter(l => string_contains(s: l, pattern: setup_token_challenge_url_marker))
     |> first
   match url_hit {
-    Absent => SetupTokenChallengeParseRefused {
-      reason: "no verification uri in setup-token terminal output" as NonEmptyStr,
+    std.optional.Absent => SetupTokenChallengeParseRefused {
+      reason: "no verification uri in setup-token terminal output" as std.types.NonEmptyStr,
     }
-    Present { value: url_line } =>
+    std.optional.Present { value: url_line } =>
       match first_https_url_token(line: url_line) {
-        Absent => SetupTokenChallengeParseRefused {
-          reason: "verification uri line contains no extractable https url token" as NonEmptyStr,
+        std.optional.Absent => SetupTokenChallengeParseRefused {
+          reason: "verification uri line contains no extractable https url token" as std.types.NonEmptyStr,
         }
-        Present { value: url } =>
+        std.optional.Present { value: url } =>
           match setup_token_code_scan(lines: lines) {
             SetupTokenCodeScanSeeking => SetupTokenChallengeParseRefused {
-              reason: "verification uri present but user code marker missing" as NonEmptyStr,
+              reason: "verification uri present but user code marker missing" as std.types.NonEmptyStr,
             }
             SetupTokenCodeScanAfterMarker => SetupTokenChallengeParseRefused {
-              reason: "user code marker present but code line not yet rendered" as NonEmptyStr,
+              reason: "user code marker present but code line not yet rendered" as std.types.NonEmptyStr,
             }
             SetupTokenCodeScanFound { code } => SetupTokenChallengeParsed {
               challenge: ClaudeSetupTokenBrowserChallenge {
-                verification_uri: url as NonEmptyStr,
-                user_code: code as NonEmptyStr,
+                verification_uri: url as std.types.NonEmptyStr,
+                user_code: code as std.types.NonEmptyStr,
               },
             }
           }
@@ -142,8 +124,8 @@ fn parse_setup_token_challenge_from_terminal(
   }
 }
 
-fn line_is_setup_token_candidate(line: String, prefix: NonEmptyStr) -> Bool {
-  let trimmed = trim(line)
+fn line_is_setup_token_candidate(line: String, prefix: std.types.NonEmptyStr) -> Bool {
+  let trimmed = std.algebra.trim(line)
   if trimmed == "" {
     false
   } else {
@@ -152,10 +134,10 @@ fn line_is_setup_token_candidate(line: String, prefix: NonEmptyStr) -> Bool {
 }
 
 fn count_setup_token_candidates(
-  pane: RenderedTerminalText,
-  prefix: NonEmptyStr,
+  pane: std.types.RenderedTerminalText,
+  prefix: std.types.NonEmptyStr,
 ) -> Int {
-  let lines = split(s: pane as String, delimiter: "\n") |> map(l => trim(l))
+  let lines = split(s: pane as String, delimiter: "\n") |> map(l => std.algebra.trim(l))
   fold(lines, init: 0, f: fn(count, line) {
     if line_is_setup_token_candidate(line: line, prefix: prefix) {
       count + 1
@@ -166,17 +148,17 @@ fn count_setup_token_candidates(
 }
 
 fn extract_setup_token_candidate(
-  pane: RenderedTerminalText,
-  prefix: NonEmptyStr,
+  pane: std.types.RenderedTerminalText,
+  prefix: std.types.NonEmptyStr,
 ) -> String? {
-  let lines = split(s: pane as String, delimiter: "\n") |> map(l => trim(l))
-  fold(lines, init: Absent, f: fn(found, line) {
+  let lines = split(s: pane as String, delimiter: "\n") |> map(l => std.algebra.trim(l))
+  fold(lines, init: std.optional.Absent, f: fn(found, line) {
     match found {
-      Present { value: _ } => found
-      Absent =>
+      std.optional.Present { value: _ } => found
+      std.optional.Absent =>
         match line_is_setup_token_candidate(line: line, prefix: prefix) {
-          true => Present { value: line }
-          false => Absent
+          true => std.optional.Present { value: line }
+          false => std.optional.Absent
         }
     }
   })
@@ -184,9 +166,9 @@ fn extract_setup_token_candidate(
 
 fn setup_token_candidate_length_ok(
   token: String,
-  min_length: CharacterCount,
-  max_length: CharacterCount,
+  min_length: std.measure.CharacterCount,
+  max_length: std.measure.CharacterCount,
 ) -> Bool {
-  let observed = character_count(count: string_length(s: token))
-  measure_le(a: min_length, b: observed) && measure_le(a: observed, b: max_length)
+  let observed = std.measure.character_count(count: string_length(s: token))
+  std.measure.measure_le(a: min_length, b: observed) && std.measure.measure_le(a: observed, b: max_length)
 }

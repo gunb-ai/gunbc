@@ -1,26 +1,7 @@
 module test.claim.scm.scm_ancestry_witness
 
-import std.types { Bool, List }
-import std.minted_identity { MintedId }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.scm.ancestry {
-  CommitAncestry,
-  RootCommit,
-  DescendsFrom,
-  RepositoryCommitRef,
-  repository_commit_ref_eq,
-  AncestryStep,
-  RepositoryHistory,
-  history_step_at,
-  AncestryWalk,
-  AncestryTraced,
-  AncestryBrokenAt,
-  AncestryStartNotInHistory,
-  AncestryRevisitsACommit,
-  ancestry_walk,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type AncestryWitnessName
   = AncestryWitnessC0
@@ -32,8 +13,8 @@ type AncestryWitnessName
   | AncestryWitnessR1
   | AncestryWitnessR2
 
-fn ancestry_witness_ref(name: AncestryWitnessName) -> RepositoryCommitRef {
-  RepositoryCommitRef { identity: MintedId {
+fn ancestry_witness_ref(name: AncestryWitnessName) -> gunbc.scm.ancestry.RepositoryCommitRef {
+  gunbc.scm.ancestry.RepositoryCommitRef { identity: std.minted_identity.MintedId {
     ordinal: match name {
       AncestryWitnessC0 => 0
       AncestryWitnessC1 => 1
@@ -50,109 +31,109 @@ fn ancestry_witness_ref(name: AncestryWitnessName) -> RepositoryCommitRef {
 
 
 fn ancestry_witness_traces_through(
-  candidate: RepositoryCommitRef,
-  descendant: RepositoryCommitRef,
-  history: RepositoryHistory,
+  candidate: gunbc.scm.ancestry.RepositoryCommitRef,
+  descendant: gunbc.scm.ancestry.RepositoryCommitRef,
+  history: gunbc.scm.ancestry.RepositoryHistory,
 ) -> Bool {
-  match ancestry_walk(
+  match gunbc.scm.ancestry.ancestry_walk(
     start: descendant,
     history: history,
   ) {
-    AncestryTraced { chain: chain } =>
+    gunbc.scm.ancestry.AncestryTraced { chain: chain } =>
       fold(chain, init: false, f: fn(seen, c) {
-        if seen { true } else { repository_commit_ref_eq(left: c, right: candidate) }
+        if seen { true } else { gunbc.scm.ancestry.repository_commit_ref_eq(left: c, right: candidate) }
       })
-    AncestryBrokenAt { commit: _, missing_parent: _ } => false
-    AncestryStartNotInHistory { start: _ } => false
-    AncestryRevisitsACommit { detected_from: _ } => false
+    gunbc.scm.ancestry.AncestryBrokenAt { commit: _, missing_parent: _ } => false
+    gunbc.scm.ancestry.AncestryStartNotInHistory { start: _ } => false
+    gunbc.scm.ancestry.AncestryRevisitsACommit { detected_from: _ } => false
   }
 }
 
-fn ancestry_witness_reads_as_root(ancestry: CommitAncestry) -> Bool {
+fn ancestry_witness_reads_as_root(ancestry: gunbc.scm.ancestry.CommitAncestry) -> Bool {
   match ancestry {
-    RootCommit => true
-    DescendsFrom { parent: _ } => false
+    gunbc.scm.ancestry.RootCommit => true
+    gunbc.scm.ancestry.DescendsFrom { parent: _ } => false
   }
 }
 
-fn ancestry_witness_linear() -> RepositoryHistory {
-  RepositoryHistory { steps: [
-    AncestryStep { at: ancestry_witness_ref(name: AncestryWitnessC0), ancestry: RootCommit },
-    AncestryStep {
+fn ancestry_witness_linear() -> gunbc.scm.ancestry.RepositoryHistory {
+  gunbc.scm.ancestry.RepositoryHistory { steps: [
+    gunbc.scm.ancestry.AncestryStep { at: ancestry_witness_ref(name: AncestryWitnessC0), ancestry: gunbc.scm.ancestry.RootCommit },
+    gunbc.scm.ancestry.AncestryStep {
       at: ancestry_witness_ref(name: AncestryWitnessC1),
-      ancestry: DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessC0) },
+      ancestry: gunbc.scm.ancestry.DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessC0) },
     },
-    AncestryStep {
+    gunbc.scm.ancestry.AncestryStep {
       at: ancestry_witness_ref(name: AncestryWitnessC2),
-      ancestry: DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessC1) },
+      ancestry: gunbc.scm.ancestry.DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessC1) },
     },
   ] }
 }
 
 
 test fn the_root_commit_is_structurally_a_root_not_a_missing_parent() -> Bool {
-  ancestry_witness_reads_as_root(ancestry: RootCommit)
-    && !ancestry_witness_reads_as_root(ancestry: DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessC0) })
+  ancestry_witness_reads_as_root(ancestry: gunbc.scm.ancestry.RootCommit)
+    && !ancestry_witness_reads_as_root(ancestry: gunbc.scm.ancestry.DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessC0) })
 }
 
 test fn a_linear_history_traces_from_the_start_back_to_the_root() -> Bool {
-  match ancestry_walk(
+  match gunbc.scm.ancestry.ancestry_walk(
     start: ancestry_witness_ref(name: AncestryWitnessC2),
     history: ancestry_witness_linear(),
   ) {
-    AncestryTraced { chain: chain } =>
+    gunbc.scm.ancestry.AncestryTraced { chain: chain } =>
       chain == [
         ancestry_witness_ref(name: AncestryWitnessC2),
         ancestry_witness_ref(name: AncestryWitnessC1),
         ancestry_witness_ref(name: AncestryWitnessC0),
       ]
-    AncestryBrokenAt { commit: _, missing_parent: _ } => false
-    AncestryStartNotInHistory { start: _ } => false
-    AncestryRevisitsACommit { detected_from: _ } => false
+    gunbc.scm.ancestry.AncestryBrokenAt { commit: _, missing_parent: _ } => false
+    gunbc.scm.ancestry.AncestryStartNotInHistory { start: _ } => false
+    gunbc.scm.ancestry.AncestryRevisitsACommit { detected_from: _ } => false
   }
 }
 
 test fn a_parent_outside_the_history_is_broken_not_traced() -> Bool {
-  let history = RepositoryHistory { steps: [
-    AncestryStep {
+  let history = gunbc.scm.ancestry.RepositoryHistory { steps: [
+    gunbc.scm.ancestry.AncestryStep {
       at: ancestry_witness_ref(name: AncestryWitnessC1),
-      ancestry: DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessC0) },
+      ancestry: gunbc.scm.ancestry.DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessC0) },
     },
   ] }
-  match ancestry_walk(start: ancestry_witness_ref(name: AncestryWitnessC1), history: history) {
-    AncestryBrokenAt { commit: c, missing_parent: p } =>
-      repository_commit_ref_eq(left: c, right: ancestry_witness_ref(name: AncestryWitnessC1))
-        && repository_commit_ref_eq(left: p, right: ancestry_witness_ref(name: AncestryWitnessC0))
-    AncestryTraced { chain: _ } => false
-    AncestryStartNotInHistory { start: _ } => false
-    AncestryRevisitsACommit { detected_from: _ } => false
+  match gunbc.scm.ancestry.ancestry_walk(start: ancestry_witness_ref(name: AncestryWitnessC1), history: history) {
+    gunbc.scm.ancestry.AncestryBrokenAt { commit: c, missing_parent: p } =>
+      gunbc.scm.ancestry.repository_commit_ref_eq(left: c, right: ancestry_witness_ref(name: AncestryWitnessC1))
+        && gunbc.scm.ancestry.repository_commit_ref_eq(left: p, right: ancestry_witness_ref(name: AncestryWitnessC0))
+    gunbc.scm.ancestry.AncestryTraced { chain: _ } => false
+    gunbc.scm.ancestry.AncestryStartNotInHistory { start: _ } => false
+    gunbc.scm.ancestry.AncestryRevisitsACommit { detected_from: _ } => false
   }
 }
 
 test fn a_cyclic_parent_chain_is_refused_rather_than_traced() -> Bool {
-  let history = RepositoryHistory { steps: [
-    AncestryStep {
+  let history = gunbc.scm.ancestry.RepositoryHistory { steps: [
+    gunbc.scm.ancestry.AncestryStep {
       at: ancestry_witness_ref(name: AncestryWitnessC0),
-      ancestry: DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessC1) },
+      ancestry: gunbc.scm.ancestry.DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessC1) },
     },
-    AncestryStep {
+    gunbc.scm.ancestry.AncestryStep {
       at: ancestry_witness_ref(name: AncestryWitnessC1),
-      ancestry: DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessC0) },
+      ancestry: gunbc.scm.ancestry.DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessC0) },
     },
   ] }
-  match ancestry_walk(start: ancestry_witness_ref(name: AncestryWitnessC0), history: history) {
-    AncestryRevisitsACommit { detected_from: d } =>
-      repository_commit_ref_eq(left: d, right: ancestry_witness_ref(name: AncestryWitnessC0))
-    AncestryTraced { chain: _ } => false
-    AncestryStartNotInHistory { start: _ } => false
-    AncestryBrokenAt { commit: _, missing_parent: _ } => false
+  match gunbc.scm.ancestry.ancestry_walk(start: ancestry_witness_ref(name: AncestryWitnessC0), history: history) {
+    gunbc.scm.ancestry.AncestryRevisitsACommit { detected_from: d } =>
+      gunbc.scm.ancestry.repository_commit_ref_eq(left: d, right: ancestry_witness_ref(name: AncestryWitnessC0))
+    gunbc.scm.ancestry.AncestryTraced { chain: _ } => false
+    gunbc.scm.ancestry.AncestryStartNotInHistory { start: _ } => false
+    gunbc.scm.ancestry.AncestryBrokenAt { commit: _, missing_parent: _ } => false
   }
 }
 
-fn ancestry_witness_two_roots() -> RepositoryHistory {
-  RepositoryHistory { steps: [
-    AncestryStep { at: ancestry_witness_ref(name: AncestryWitnessC0), ancestry: RootCommit },
-    AncestryStep { at: ancestry_witness_ref(name: AncestryWitnessC1), ancestry: RootCommit },
+fn ancestry_witness_two_roots() -> gunbc.scm.ancestry.RepositoryHistory {
+  gunbc.scm.ancestry.RepositoryHistory { steps: [
+    gunbc.scm.ancestry.AncestryStep { at: ancestry_witness_ref(name: AncestryWitnessC0), ancestry: gunbc.scm.ancestry.RootCommit },
+    gunbc.scm.ancestry.AncestryStep { at: ancestry_witness_ref(name: AncestryWitnessC1), ancestry: gunbc.scm.ancestry.RootCommit },
   ] }
 }
 
@@ -166,14 +147,14 @@ test fn adjacent_position_does_not_make_one_commit_an_ancestor_of_another() -> B
 }
 
 test fn the_two_root_fixture_still_traces_a_root_to_itself() -> Bool {
-  match ancestry_walk(
+  match gunbc.scm.ancestry.ancestry_walk(
     start: ancestry_witness_ref(name: AncestryWitnessC1),
     history: ancestry_witness_two_roots(),
   ) {
-    AncestryTraced { chain: chain } => length(chain) == 1
-    AncestryBrokenAt { commit: _, missing_parent: _ } => false
-    AncestryStartNotInHistory { start: _ } => false
-    AncestryRevisitsACommit { detected_from: _ } => false
+    gunbc.scm.ancestry.AncestryTraced { chain: chain } => length(chain) == 1
+    gunbc.scm.ancestry.AncestryBrokenAt { commit: _, missing_parent: _ } => false
+    gunbc.scm.ancestry.AncestryStartNotInHistory { start: _ } => false
+    gunbc.scm.ancestry.AncestryRevisitsACommit { detected_from: _ } => false
   }
 }
 
@@ -194,42 +175,42 @@ test fn ancestry_has_a_direction_and_a_descendant_is_not_an_ancestor() -> Bool {
 }
 
 test fn a_start_outside_the_history_is_the_callers_fact_not_a_broken_chain() -> Bool {
-  let history = RepositoryHistory { steps: [
-    AncestryStep { at: ancestry_witness_ref(name: AncestryWitnessC1), ancestry: RootCommit },
+  let history = gunbc.scm.ancestry.RepositoryHistory { steps: [
+    gunbc.scm.ancestry.AncestryStep { at: ancestry_witness_ref(name: AncestryWitnessC1), ancestry: gunbc.scm.ancestry.RootCommit },
   ] }
-  match ancestry_walk(start: ancestry_witness_ref(name: AncestryWitnessC9), history: history) {
-    AncestryStartNotInHistory { start: s } =>
-      repository_commit_ref_eq(left: s, right: ancestry_witness_ref(name: AncestryWitnessC9))
-    AncestryTraced { chain: _ } => false
-    AncestryBrokenAt { commit: _, missing_parent: _ } => false
-    AncestryRevisitsACommit { detected_from: _ } => false
+  match gunbc.scm.ancestry.ancestry_walk(start: ancestry_witness_ref(name: AncestryWitnessC9), history: history) {
+    gunbc.scm.ancestry.AncestryStartNotInHistory { start: s } =>
+      gunbc.scm.ancestry.repository_commit_ref_eq(left: s, right: ancestry_witness_ref(name: AncestryWitnessC9))
+    gunbc.scm.ancestry.AncestryTraced { chain: _ } => false
+    gunbc.scm.ancestry.AncestryBrokenAt { commit: _, missing_parent: _ } => false
+    gunbc.scm.ancestry.AncestryRevisitsACommit { detected_from: _ } => false
   }
 }
 
-fn ancestry_witness_revert() -> RepositoryHistory {
-  RepositoryHistory { steps: [
-    AncestryStep { at: ancestry_witness_ref(name: AncestryWitnessR0), ancestry: RootCommit },
-    AncestryStep {
+fn ancestry_witness_revert() -> gunbc.scm.ancestry.RepositoryHistory {
+  gunbc.scm.ancestry.RepositoryHistory { steps: [
+    gunbc.scm.ancestry.AncestryStep { at: ancestry_witness_ref(name: AncestryWitnessR0), ancestry: gunbc.scm.ancestry.RootCommit },
+    gunbc.scm.ancestry.AncestryStep {
       at: ancestry_witness_ref(name: AncestryWitnessR1),
-      ancestry: DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessR0) },
+      ancestry: gunbc.scm.ancestry.DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessR0) },
     },
-    AncestryStep {
+    gunbc.scm.ancestry.AncestryStep {
       at: ancestry_witness_ref(name: AncestryWitnessR2),
-      ancestry: DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessR1) },
+      ancestry: gunbc.scm.ancestry.DescendsFrom { parent: ancestry_witness_ref(name: AncestryWitnessR1) },
     },
   ] }
 }
 
 
 test fn a_revert_to_an_earlier_program_still_traces_every_record() -> Bool {
-  match ancestry_walk(
+  match gunbc.scm.ancestry.ancestry_walk(
     start: ancestry_witness_ref(name: AncestryWitnessR2),
     history: ancestry_witness_revert(),
   ) {
-    AncestryTraced { chain: chain } => length(chain) == 3
-    AncestryBrokenAt { commit: _, missing_parent: _ } => false
-    AncestryStartNotInHistory { start: _ } => false
-    AncestryRevisitsACommit { detected_from: _ } => false
+    gunbc.scm.ancestry.AncestryTraced { chain: chain } => length(chain) == 3
+    gunbc.scm.ancestry.AncestryBrokenAt { commit: _, missing_parent: _ } => false
+    gunbc.scm.ancestry.AncestryStartNotInHistory { start: _ } => false
+    gunbc.scm.ancestry.AncestryRevisitsACommit { detected_from: _ } => false
   }
 }
 
@@ -238,32 +219,32 @@ test fn the_reverted_to_record_is_an_ancestor_and_not_the_revert_itself() -> Boo
     candidate: ancestry_witness_ref(name: AncestryWitnessR0),
     descendant: ancestry_witness_ref(name: AncestryWitnessR2),
     history: ancestry_witness_revert(),
-  ) && !repository_commit_ref_eq(
+  ) && !gunbc.scm.ancestry.repository_commit_ref_eq(
     left: ancestry_witness_ref(name: AncestryWitnessR0),
     right: ancestry_witness_ref(name: AncestryWitnessR2),
   )
 }
 
 test fn an_empty_history_is_not_a_cycle() -> Bool {
-  match ancestry_walk(
+  match gunbc.scm.ancestry.ancestry_walk(
     start: ancestry_witness_ref(name: AncestryWitnessC0),
-    history: RepositoryHistory { steps: [] },
+    history: (gunbc.scm.ancestry.RepositoryHistory { steps: [] }),
   ) {
-    AncestryStartNotInHistory { start: s } =>
-      repository_commit_ref_eq(left: s, right: ancestry_witness_ref(name: AncestryWitnessC0))
-    AncestryRevisitsACommit { detected_from: _ } => false
-    AncestryTraced { chain: _ } => false
-    AncestryBrokenAt { commit: _, missing_parent: _ } => false
+    gunbc.scm.ancestry.AncestryStartNotInHistory { start: s } =>
+      gunbc.scm.ancestry.repository_commit_ref_eq(left: s, right: ancestry_witness_ref(name: AncestryWitnessC0))
+    gunbc.scm.ancestry.AncestryRevisitsACommit { detected_from: _ } => false
+    gunbc.scm.ancestry.AncestryTraced { chain: _ } => false
+    gunbc.scm.ancestry.AncestryBrokenAt { commit: _, missing_parent: _ } => false
   }
 }
 
 test fn a_row_that_is_present_is_found_by_the_same_lookup_the_walk_uses() -> Bool {
-  match history_step_at(
+  match gunbc.scm.ancestry.history_step_at(
     history: ancestry_witness_linear(),
     at: ancestry_witness_ref(name: AncestryWitnessC1),
   ) {
     Present { value: step } =>
-      repository_commit_ref_eq(left: step.at, right: ancestry_witness_ref(name: AncestryWitnessC1))
+      gunbc.scm.ancestry.repository_commit_ref_eq(left: step.at, right: ancestry_witness_ref(name: AncestryWitnessC1))
     Absent => false
   }
 }

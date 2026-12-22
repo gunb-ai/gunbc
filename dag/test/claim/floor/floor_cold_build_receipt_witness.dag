@@ -1,126 +1,110 @@
 module test.claim.floor.floor_cold_build_receipt_witness
 
-import extdeps.github.workflow_runs { GitHubWorkflowRunId }
-import std.types { Bool, String, Int, List }
-import std.decl_ref { DeclarationRef }
-import std.measure { byte_size, byte_size_count, second, second_count, minute, minute_to_second, gibibyte, gibibyte_to_byte_size, mebibyte, mebibyte_to_byte_size }
-import extdeps.toolchain.types { Aarch64, X86_64 }
-import gunbc.floor.floor_cold_build_receipt {
-  ColdBuildSubject, ColdBuildReceipt, ColdBuildVerdict,
-  ColdBuildWithinShape, ColdBuildSubjectNotCold, ColdBuildWallExceedsTimeout,
-  ColdBuildPeakExceedsCell, ColdBuildWorkspaceExceedsGrant,
-  cold_build_receipt_verdict, gunbc_floor_cold_build_subject, gunbc_floor_cold_build_verdict,
-  gunbc_floor_cold_build_receipt_standing, ColdBuildReceiptPending, ColdBuildReceiptTaken,
-  cold_wall_prediction_ceiling, subject_is_cold,
-}
-import gunbc.floor.floor_demand { gunbc_floor_job_wall_receipt_2026_09_19 }
-import gunbc.witness.witness_floor_workflow { witness_floor_lane_timeout }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
 
-fn cold_subject() -> ColdBuildSubject {
-  ColdBuildSubject { architecture: Aarch64, cargo_home_wiped: true, sccache_reachable: false }
+fn cold_subject() -> gunbc.floor.floor_cold_build_receipt.ColdBuildSubject {
+  gunbc.floor.floor_cold_build_receipt.ColdBuildSubject { architecture: extdeps.toolchain.types.Aarch64, cargo_home_wiped: true, sccache_reachable: false }
 }
 
-fn receipt(subject: ColdBuildSubject, wall: Int, peak: Int, used: Int) -> ColdBuildReceipt {
-  ColdBuildReceipt {
+fn receipt(subject: gunbc.floor.floor_cold_build_receipt.ColdBuildSubject, wall: Int, peak: Int, used: Int) -> gunbc.floor.floor_cold_build_receipt.ColdBuildReceipt {
+  gunbc.floor.floor_cold_build_receipt.ColdBuildReceipt {
     subject: subject,
-    run_id: GitHubWorkflowRunId { value: 33668368846 },
-    whole_job_wall: second(count: wall),
-    build_step_wall: second(count: 600),
-    cell_memory_peak: byte_size(peak),
-    workspace_bytes_used: byte_size(used),
+    run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 33668368846 },
+    whole_job_wall: std.measure.second(count: wall),
+    build_step_wall: std.measure.second(count: 600),
+    cell_memory_peak: std.measure.byte_size(peak),
+    workspace_bytes_used: std.measure.byte_size(used),
   }
 }
 
-fn verdict_of(r: ColdBuildReceipt) -> ColdBuildVerdict {
-  cold_build_receipt_verdict(
+fn verdict_of(r: gunbc.floor.floor_cold_build_receipt.ColdBuildReceipt) -> gunbc.floor.floor_cold_build_receipt.ColdBuildVerdict {
+  gunbc.floor.floor_cold_build_receipt.cold_build_receipt_verdict(
     receipt: r,
-    timeout: minute(count: 120),
-    cell: gibibyte_to_byte_size(gibibyte(count: 8)),
-    workspace: mebibyte(count: 4096),
+    timeout: std.measure.minute(count: 120),
+    cell: std.measure.gibibyte_to_byte_size(std.measure.gibibyte(count: 8)),
+    workspace: std.measure.mebibyte(count: 4096),
   )
 }
 
 fn gib(n: Int) -> Int {
-  byte_size_count(b: gibibyte_to_byte_size(gibibyte(count: n)))
+  std.measure.byte_size_count(b: std.measure.gibibyte_to_byte_size(std.measure.gibibyte(count: n)))
 }
 
 test fn a_cold_receipt_under_every_line_is_within_shape() -> Bool {
   match verdict_of(r: receipt(subject: cold_subject(), wall: 7199, peak: gib(n: 7), used: gib(n: 3))) {
-    ColdBuildWithinShape => true
+    gunbc.floor.floor_cold_build_receipt.ColdBuildWithinShape => true
     _ => false
   }
 }
 
 test fn readings_exactly_on_their_lines_are_within_shape() -> Bool {
   match verdict_of(r: receipt(subject: cold_subject(), wall: 7200, peak: gib(n: 8), used: gib(n: 4))) {
-    ColdBuildWithinShape => true
+    gunbc.floor.floor_cold_build_receipt.ColdBuildWithinShape => true
     _ => false
   }
 }
 
 test fn a_wall_past_the_timeout_refuses_naming_both_durations() -> Bool {
   match verdict_of(r: receipt(subject: cold_subject(), wall: 7201, peak: gib(n: 7), used: gib(n: 3))) {
-    ColdBuildWallExceedsTimeout { wall: w, timeout: t } => second_count(w) == 7201 && second_count(t) == 7200
+    gunbc.floor.floor_cold_build_receipt.ColdBuildWallExceedsTimeout { wall: w, timeout: t } => std.measure.second_count(w) == 7201 && std.measure.second_count(t) == 7200
     _ => false
   }
 }
 
 test fn a_peak_past_the_cell_refuses_naming_both_sizes() -> Bool {
   match verdict_of(r: receipt(subject: cold_subject(), wall: 7199, peak: gib(n: 8) + 1, used: gib(n: 3))) {
-    ColdBuildPeakExceedsCell { peak: p, cell: c } => byte_size_count(b: p) == gib(n: 8) + 1 && byte_size_count(b: c) == gib(n: 8)
+    gunbc.floor.floor_cold_build_receipt.ColdBuildPeakExceedsCell { peak: p, cell: c } => std.measure.byte_size_count(b: p) == gib(n: 8) + 1 && std.measure.byte_size_count(b: c) == gib(n: 8)
     _ => false
   }
 }
 
 test fn a_workspace_past_the_grant_refuses_naming_both_sizes() -> Bool {
   match verdict_of(r: receipt(subject: cold_subject(), wall: 7199, peak: gib(n: 7), used: gib(n: 4) + 1)) {
-    ColdBuildWorkspaceExceedsGrant { used: u, grant: g } => byte_size_count(b: u) == gib(n: 4) + 1 && byte_size_count(b: g) == gib(n: 4)
+    gunbc.floor.floor_cold_build_receipt.ColdBuildWorkspaceExceedsGrant { used: u, grant: g } => std.measure.byte_size_count(b: u) == gib(n: 4) + 1 && std.measure.byte_size_count(b: g) == gib(n: 4)
     _ => false
   }
 }
 
 test fn a_warm_or_foreign_subject_is_refused_before_its_readings_are_read() -> Bool {
   let warm = match verdict_of(r: receipt(
-    subject: ColdBuildSubject { architecture: Aarch64, cargo_home_wiped: true, sccache_reachable: true },
+    subject: (gunbc.floor.floor_cold_build_receipt.ColdBuildSubject { architecture: extdeps.toolchain.types.Aarch64, cargo_home_wiped: true, sccache_reachable: true }),
     wall: 10, peak: 10, used: 10,
   )) {
-    ColdBuildSubjectNotCold { subject: s } => s.sccache_reachable
+    gunbc.floor.floor_cold_build_receipt.ColdBuildSubjectNotCold { subject: s } => s.sccache_reachable
     _ => false
   }
   let unwiped = match verdict_of(r: receipt(
-    subject: ColdBuildSubject { architecture: Aarch64, cargo_home_wiped: false, sccache_reachable: false },
+    subject: (gunbc.floor.floor_cold_build_receipt.ColdBuildSubject { architecture: extdeps.toolchain.types.Aarch64, cargo_home_wiped: false, sccache_reachable: false }),
     wall: 10, peak: 10, used: 10,
   )) {
-    ColdBuildSubjectNotCold { subject: s } => !s.cargo_home_wiped
+    gunbc.floor.floor_cold_build_receipt.ColdBuildSubjectNotCold { subject: s } => !s.cargo_home_wiped
     _ => false
   }
   let foreign = match verdict_of(r: receipt(
-    subject: ColdBuildSubject { architecture: X86_64, cargo_home_wiped: true, sccache_reachable: false },
+    subject: (gunbc.floor.floor_cold_build_receipt.ColdBuildSubject { architecture: extdeps.toolchain.types.X86_64, cargo_home_wiped: true, sccache_reachable: false }),
     wall: 10, peak: 10, used: 10,
   )) {
-    ColdBuildSubjectNotCold { subject: _ } => true
+    gunbc.floor.floor_cold_build_receipt.ColdBuildSubjectNotCold { subject: _ } => true
     _ => false
   }
   warm && unwiped && foreign
 }
 
-fn names_declaration(refs: List<DeclarationRef>, module_path: String, decl_name: String) -> Bool {
+fn names_declaration(refs: std.types.List<std.decl_ref.DeclarationRef>, module_path: String, decl_name: String) -> Bool {
   any(refs, r => (r.module_path as String) == module_path && (r.decl_name as String) == decl_name)
 }
 
 test fn the_production_standing_is_pending_with_a_cold_plan_against_the_warm_baseline() -> Bool {
-  match gunbc_floor_cold_build_receipt_standing() {
-    ColdBuildReceiptTaken { receipt: _, verdict: _ } => false
-    ColdBuildReceiptPending { plan: p } =>
-      subject_is_cold(subject: p.subject)
-        && subject_is_cold(subject: gunbc_floor_cold_build_subject())
-        && p.warm_baseline.run_id == gunbc_floor_job_wall_receipt_2026_09_19.run_id
-        && !subject_is_cold(subject: ColdBuildSubject { architecture: p.cold_proxy_build_step.measured_on, cargo_home_wiped: true, sccache_reachable: false })
-        && second_count(p.cold_proxy_build_step.build_step_wall) > second_count(p.warm_baseline.build_step_wall)
-        && second_count(cold_wall_prediction_ceiling(warm: p.warm_baseline))
-          > second_count(p.warm_baseline.whole_job_wall)
-        && second_count(cold_wall_prediction_ceiling(warm: p.warm_baseline)) < second_count(minute_to_second(m: witness_floor_lane_timeout))
+  match gunbc.floor.floor_cold_build_receipt.gunbc_floor_cold_build_receipt_standing() {
+    gunbc.floor.floor_cold_build_receipt.ColdBuildReceiptTaken { receipt: _, verdict: _ } => false
+    gunbc.floor.floor_cold_build_receipt.ColdBuildReceiptPending { plan: p } =>
+      gunbc.floor.floor_cold_build_receipt.subject_is_cold(subject: p.subject)
+        && gunbc.floor.floor_cold_build_receipt.subject_is_cold(subject: gunbc.floor.floor_cold_build_receipt.gunbc_floor_cold_build_subject())
+        && p.warm_baseline.run_id == gunbc.floor.floor_demand.gunbc_floor_job_wall_receipt_2026_09_19.run_id
+        && !gunbc.floor.floor_cold_build_receipt.subject_is_cold(subject: gunbc.floor.floor_cold_build_receipt.ColdBuildSubject { architecture: p.cold_proxy_build_step.measured_on, cargo_home_wiped: true, sccache_reachable: false })
+        && std.measure.second_count(p.cold_proxy_build_step.build_step_wall) > std.measure.second_count(p.warm_baseline.build_step_wall)
+        && std.measure.second_count(gunbc.floor.floor_cold_build_receipt.cold_wall_prediction_ceiling(warm: p.warm_baseline))
+          > std.measure.second_count(p.warm_baseline.whole_job_wall)
+        && std.measure.second_count(gunbc.floor.floor_cold_build_receipt.cold_wall_prediction_ceiling(warm: p.warm_baseline)) < std.measure.second_count(std.measure.minute_to_second(m: gunbc.witness.witness_floor_workflow.witness_floor_lane_timeout))
         && names_declaration(refs: p.instruments, module_path: "extdeps.github.workflow_runs", decl_name: "WorkflowJobRun")
         && names_declaration(refs: p.instruments, module_path: "extdeps.linux.cgroup_v2_memory", decl_name: "CgroupMemoryInterfaceFile")
         && names_declaration(refs: p.instruments, module_path: "extdeps.tools.stat", decl_name: "stat_allocated_blocks_command")
@@ -130,13 +114,13 @@ test fn the_production_standing_is_pending_with_a_cold_plan_against_the_warm_bas
 }
 
 test fn the_production_verdict_judges_against_the_fleet_rows() -> Bool {
-  let cell = byte_size_count(b: gunbc_runner_slot_desired().memory_max)
-  let fits = match gunbc_floor_cold_build_verdict(receipt: receipt(subject: cold_subject(), wall: 3600, peak: cell, used: gib(n: 2))) {
-    ColdBuildWithinShape => true
+  let cell = std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)
+  let fits = match gunbc.floor.floor_cold_build_receipt.gunbc_floor_cold_build_verdict(receipt: receipt(subject: cold_subject(), wall: 3600, peak: cell, used: gib(n: 2))) {
+    gunbc.floor.floor_cold_build_receipt.ColdBuildWithinShape => true
     _ => false
   }
-  let over = match gunbc_floor_cold_build_verdict(receipt: receipt(subject: cold_subject(), wall: 3600, peak: cell + 1, used: gib(n: 2))) {
-    ColdBuildPeakExceedsCell { peak: _, cell: c } => byte_size_count(b: c) == cell
+  let over = match gunbc.floor.floor_cold_build_receipt.gunbc_floor_cold_build_verdict(receipt: receipt(subject: cold_subject(), wall: 3600, peak: cell + 1, used: gib(n: 2))) {
+    gunbc.floor.floor_cold_build_receipt.ColdBuildPeakExceedsCell { peak: _, cell: c } => std.measure.byte_size_count(b: c) == cell
     _ => false
   }
   fits && over

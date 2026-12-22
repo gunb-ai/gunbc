@@ -1,14 +1,7 @@
 module test.claim.census_identity_callable_not_a_type_witness
 
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest,
-  inline_fixture_module_at, manifest_fixture,
-  row_count, selector_all_blocking, cmp_eq, cmp_at_least, measure_occurrences,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data decoy_identity_callable: String = "module kmfx.ident_decoy\n\ntype ProcessExit = ExitSuccess | ExitFailure { reason: String }\n\ntype ProbeBox = { n: Int }\n\nfn census_exit(reason: String) -> ProcessExit {\n  ExitFailure { reason: reason }\n}\n"
 
@@ -16,21 +9,21 @@ data probe_identity_and_ctor: String = "module kmfx.ident_probe\n\nimport kmfx.i
 
 data probe_missing_callee: String = "module kmfx.ident_probe\n\nfn broken() -> Int { definitely_not_a_callee(1) }\n"
 
-fn run_with_decoy(probe: String) -> RunnerFixtureManifest {
-  manifest_fixture(modules: [
-    inline_fixture_module_at(path: "kmfx_ident_decoy.dag", content: decoy_identity_callable),
-    inline_fixture_module_at(path: "kmfx_ident_probe.dag", content: probe)],
+fn run_with_decoy(probe: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "kmfx_ident_decoy.dag", content: decoy_identity_callable),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "kmfx_ident_probe.dag", content: probe)],
     entry: "kmfx_ident_probe.dag")
 }
 
-test data a_census_identity_exit_call_inhabits_process_exit: CompileFixtureRow =
-  row_count(
+test data a_census_identity_exit_call_inhabits_process_exit: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: run_with_decoy(probe: probe_identity_and_ctor),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data a_missing_census_identity_callee_still_refuses: CompileFixtureRow =
-  row_count(
+test data a_missing_census_identity_callee_still_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: run_with_decoy(probe: probe_missing_callee),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())

@@ -1,19 +1,15 @@
 module gunbc.recurring_failure_mode.a_host_plan_halts_on_an_item_that_can_only_refuse
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data a_host_plan_halts_on_an_item_that_can_only_refuse: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_host_plan_halts_on_an_item_that_can_only_refuse" as NonEmptyStr,
+data a_host_plan_halts_on_an_item_that_can_only_refuse: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_host_plan_halts_on_an_item_that_can_only_refuse" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundBelowTheLadder,
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: MechanicallyPreventable,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "a host pass that distinguishes 'not yet settled' from 'cannot settle without a decision this pass is not allowed to make': the second is not a wait, it is a refusal, and a plan that waits on it waits forever. On the runner side the discrimination is the restart-loop admission -- gunbc.runner.runner_host_file_converge::runner_slot_restart_loop_standing answering no MainPID, an empty unit cgroup and no registration from ONE observation, admitting one systemctl stop for a KEPT slot whose install directory the listing proved absent, reading it back stopped, and only then handing the slot to the existing first-install route -- SUFFICIENT FOR the settle witness to red the merge path if a kept slot's tree leg goes back to refusing instead of settling, and NOT YET SUFFICIENT for the general case, which needs every host pass to carry per-item refusals beside per-item pending writes instead of halting at the first of either.",
     },
   },

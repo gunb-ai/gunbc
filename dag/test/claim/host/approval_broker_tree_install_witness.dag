@@ -1,86 +1,7 @@
 module test.claim.host.approval_broker_tree_install_witness
 
-import std.content_hash { content_hash_atom }
-import gunbc.cli_run_workspace_root_scaffold {
-  release_locus_tree_receipt_revision_key, release_locus_tree_receipt_digest_key,
-  release_locus_tree_receipt_metadata_key,
-}
-import gunbc.live_deploy.release_locus {
-  ReleaseReceiptMinted, ReleaseReceiptMintRefused, release_locus_tree_receipt_mint,
-}
-import std.types { CommitSha, NonEmptyStr }
-import gunbc.host.host_effect_realize {
-  TreeFileHash,
-  one_transport_route,
-  tree_file_hashes_of_stdout,
-  tree_entries_agree,
-  tree_hash_lines,
-  tree_ancestor_directories,
-  tree_binary_agreement,
-  Sha256Side, SourceSide, InstalledSide, Sha256Agreement, Sha256Agrees, Sha256Differs, Sha256SideUnobserved,
-  Sha256Observation, Sha256Observed, Sha256Unobserved,
-  Sha256UnobservedCause, Sha256TransportRefused, Sha256RunFailed, Sha256LineUnparsed,
-  sha256_observation_of_outcome, sha256_observations_agreement,
-  RunArgvTransportOutcome, RunArgvTransportObserved, RunArgvTransportRefused, ShellExecObserved,
-  approval_broker_tree_install,
-  ApprovalBrokerTreeInstallVerdict,
-  TreeInstallRefused,
-  TreeInstallConverged,
-  TreeInstallStep,
-  TreeStepSourceObserve,
-  TreeStepRevision,
-  observe_tree_hashes,
-  TreeObservation,
-  TreeObserved,
-  TreeObservationFailed,
-}
-import gunbc.live_deploy.release_locus { RevisionNotInstalled, RevisionBoundAtEmission, approval_broker_release_locus_executables, release_locus_record, release_locus_tree_subdirs }
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name, approval_device_crypto_serve_release_bin_name }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { list_map }
-import gunbc.host.host_effect_realize {
-  TreeMetadataEntry,
-  tree_metadata_entry_of_line,
-  tree_metadata_entries_of_stdout,
-  tree_metadata_entry_line,
-  tree_metadata_lines,
-  tree_installed_expectation,
-  tree_metadata_disagreement,
-  tree_directory_targets,
-  tree_symlink_entries,
-  tree_install_step_name,
-  TreeStepInstallLink,
-  TreeStepMetadataReadback,
-  TreeRegular,
-  TreeDirectory,
-  TreeLink,
-}
-import extdeps.tools.gnu_coreutils { cp_copy_as_link_argv }
-import extdeps.tools.chown { chown_no_dereference_argv, ChownOwnerNames }
-import extdeps.posix.identity { PosixOwnerNames }
-import extdeps.access.posix { FileMode, PermissionBits, file_mode_of_octal_text, file_mode_octal }
-import extdeps.tools.findutils { find_tree_entry_metadata_command }
-import extdeps.tools.findutils { find_direct_children_metadata_command, find_direct_children_count_command, find_tree_entry_count_command, find_self_metadata_command, find_self_metadata_printf, find_tree_entry_metadata_printf }
-import gunbc.host.host_effect_realize {
-  tree_locus_children_expectation_owned,
-  tree_walk_root_expectation_owned,
-  tree_spine_expectation_owned,
-  tree_walk_parents,
-  tree_self_metadata_entry_of_stdout,
-  tree_metadata_entries_of_stdout_checked,
-  tree_metadata_line_is_starting_point,
-  observe_direct_children_one,
-  tree_locus_agreement,
-  tree_locus_children_partition,
-  TreeLocusChildrenPartition,
-  tree_installed_expectation_owned,
-  tree_realm_readback_owner,
-  approval_broker_sibling_writer_footprint,
-  microvm_controller_sibling_writer_footprint,
-  TreeEntryKind,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data hex_a: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 data hex_b: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -92,195 +13,195 @@ data installed_same_stdout: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 
 data installed_one_differs_stdout: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  /opt/r/dag/y.dag\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  /opt/r/dag/gunbc/x.dag\n"
 
-fn source_entries() -> List<TreeFileHash> {
-  tree_file_hashes_of_stdout(stdout: source_stdout, root: "/src/dag", sub: "dag")
+fn source_entries() -> List<gunbc.host.host_effect_realize.TreeFileHash> {
+  gunbc.host.host_effect_realize.tree_file_hashes_of_stdout(stdout: source_stdout, root: "/src/dag", sub: "dag")
 }
 
 test fn parse_rebases_absolute_paths_onto_the_subdirectory() -> Bool {
   let es = source_entries()
-  count(es) == 2 && tree_hash_lines(entries: es) == join([hex_a, "  dag/gunbc/x.dag\n", hex_b, "  dag/y.dag\n"], "")
+  count(es) == 2 && gunbc.host.host_effect_realize.tree_hash_lines(entries: es) == join([hex_a, "  dag/gunbc/x.dag\n", hex_b, "  dag/y.dag\n"], "")
 }
 
 test fn same_content_in_a_different_order_agrees() -> Bool {
-  tree_entries_agree(
+  gunbc.host.host_effect_realize.tree_entries_agree(
     source: source_entries(),
-    installed: tree_file_hashes_of_stdout(stdout: installed_same_stdout, root: "/opt/r/dag", sub: "dag"),
+    installed: gunbc.host.host_effect_realize.tree_file_hashes_of_stdout(stdout: installed_same_stdout, root: "/opt/r/dag", sub: "dag"),
   )
 }
 
 test fn one_installed_file_differing_does_not_agree() -> Bool {
-  !tree_entries_agree(
+  !gunbc.host.host_effect_realize.tree_entries_agree(
     source: source_entries(),
-    installed: tree_file_hashes_of_stdout(stdout: installed_one_differs_stdout, root: "/opt/r/dag", sub: "dag"),
+    installed: gunbc.host.host_effect_realize.tree_file_hashes_of_stdout(stdout: installed_one_differs_stdout, root: "/opt/r/dag", sub: "dag"),
   )
 }
 
 test fn a_missing_installed_file_does_not_agree() -> Bool {
-  !tree_entries_agree(
+  !gunbc.host.host_effect_realize.tree_entries_agree(
     source: source_entries(),
-    installed: tree_file_hashes_of_stdout(stdout: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  /opt/r/dag/y.dag\n", root: "/opt/r/dag", sub: "dag"),
+    installed: gunbc.host.host_effect_realize.tree_file_hashes_of_stdout(stdout: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  /opt/r/dag/y.dag\n", root: "/opt/r/dag", sub: "dag"),
   )
 }
 
 test fn directories_are_ancestors_parents_first() -> Bool {
-  tree_ancestor_directories(files: source_entries()) == ["dag", "dag/gunbc"]
+  gunbc.host.host_effect_realize.tree_ancestor_directories(files: source_entries()) == ["dag", "dag/gunbc"]
 }
 
-fn refused_at(v: ApprovalBrokerTreeInstallVerdict, at: TreeInstallStep) -> Bool {
+fn refused_at(v: gunbc.host.host_effect_realize.ApprovalBrokerTreeInstallVerdict, at: gunbc.host.host_effect_realize.TreeInstallStep) -> Bool {
   match v {
-    TreeInstallRefused { step: s, reason: _ } => s == at
-    TreeInstallConverged { installed_digest: _, files_installed: _ } => false
+    gunbc.host.host_effect_realize.TreeInstallRefused { step: s, reason: _ } => s == at
+    gunbc.host.host_effect_realize.TreeInstallConverged { installed_digest: _, files_installed: _ } => false
   }
 }
 
 test fn the_real_route_refuses_at_source_observe_for_a_missing_source_root() -> Bool {
-  refused_at(v: approval_broker_tree_install(
-    owner: "gunbc" as NonEmptyStr,
-    locus: release_locus_record(base_root: "/nonexistent-w6-base", revision: RevisionBoundAtEmission { revision: "0123456789abcdef0123456789abcdef01234567" }),
+  refused_at(v: gunbc.host.host_effect_realize.approval_broker_tree_install(
+    owner: "gunbc" as std.types.NonEmptyStr,
+    locus: gunbc.live_deploy.release_locus.release_locus_record(base_root: "/nonexistent-w6-base", revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: "0123456789abcdef0123456789abcdef01234567" }),
     source_root: "/nonexistent-w6-source",
-    executables: approval_broker_release_locus_executables,
-    permitted_extras: approval_broker_sibling_writer_footprint(),
-    transport: one_transport_route(transport: LocalShell),
-  ), at: TreeStepSourceObserve)
+    executables: gunbc.live_deploy.release_locus.approval_broker_release_locus_executables,
+    permitted_extras: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint(),
+    transport: gunbc.host.host_effect_realize.one_transport_route(transport: LocalShell),
+  ), at: gunbc.host.host_effect_realize.TreeStepSourceObserve)
 }
 
 test fn the_real_route_observes_the_present_source_root_at_the_source_observe_interface() -> Bool {
-  match observe_tree_hashes(
+  match gunbc.host.host_effect_realize.observe_tree_hashes(
     root: ".",
-    subs: release_locus_tree_subdirs,
-    transport: one_transport_route(transport: LocalShell),
+    subs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs,
+    transport: gunbc.host.host_effect_realize.one_transport_route(transport: LocalShell),
   ) {
-    TreeObserved { entries: es } => count(es) > 0
-    TreeObservationFailed { reason: _ } => false
+    gunbc.host.host_effect_realize.TreeObserved { entries: es } => count(es) > 0
+    gunbc.host.host_effect_realize.TreeObservationFailed { reason: _ } => false
   }
 }
 
 test fn an_unbound_revision_refuses_before_any_observation() -> Bool {
-  refused_at(v: approval_broker_tree_install(
-    owner: "gunbc" as NonEmptyStr,
-    locus: release_locus_record(base_root: "/nonexistent-w6-base", revision: RevisionNotInstalled),
+  refused_at(v: gunbc.host.host_effect_realize.approval_broker_tree_install(
+    owner: "gunbc" as std.types.NonEmptyStr,
+    locus: gunbc.live_deploy.release_locus.release_locus_record(base_root: "/nonexistent-w6-base", revision: gunbc.live_deploy.release_locus.RevisionNotInstalled),
     source_root: "/nonexistent-w6-source",
-    executables: approval_broker_release_locus_executables,
-    permitted_extras: approval_broker_sibling_writer_footprint(),
-    transport: one_transport_route(transport: LocalShell),
-  ), at: TreeStepRevision)
+    executables: gunbc.live_deploy.release_locus.approval_broker_release_locus_executables,
+    permitted_extras: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint(),
+    transport: gunbc.host.host_effect_realize.one_transport_route(transport: LocalShell),
+  ), at: gunbc.host.host_effect_realize.TreeStepRevision)
 }
 
 test fn a_binary_with_no_readable_hash_does_not_agree() -> Bool {
-  match tree_binary_agreement(source_path: "/nonexistent-w6-source/a", installed_path: "/nonexistent-w6-base/a", transport: one_transport_route(transport: LocalShell)) {
-    Sha256SideUnobserved { side: SourceSide, cause: _ } => true
-    Sha256SideUnobserved { side: InstalledSide, cause: _ } => false
-    Sha256Agrees => false
-    Sha256Differs => false
+  match gunbc.host.host_effect_realize.tree_binary_agreement(source_path: "/nonexistent-w6-source/a", installed_path: "/nonexistent-w6-base/a", transport: gunbc.host.host_effect_realize.one_transport_route(transport: LocalShell)) {
+    gunbc.host.host_effect_realize.Sha256SideUnobserved { side: gunbc.host.host_effect_realize.SourceSide, cause: _ } => true
+    gunbc.host.host_effect_realize.Sha256SideUnobserved { side: gunbc.host.host_effect_realize.InstalledSide, cause: _ } => false
+    gunbc.host.host_effect_realize.Sha256Agrees => false
+    gunbc.host.host_effect_realize.Sha256Differs => false
   }
 }
 
-fn observed_out(stdout: String, success: Bool, stderr: String) -> RunArgvTransportOutcome {
-  RunArgvTransportObserved { observed: ShellExecObserved { exit_code: if success { 0 } else { 1 }, success: success, stdout: stdout, stderr: stderr } }
+fn observed_out(stdout: String, success: Bool, stderr: String) -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
+  gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: gunbc.host.host_effect_realize.ShellExecObserved { exit_code: if success { 0 } else { 1 }, success: success, stdout: stdout, stderr: stderr } }
 }
 
-fn obs_of(stdout: String) -> Sha256Observation {
-  sha256_observation_of_outcome(outcome: observed_out(stdout: stdout, success: true, stderr: ""))
+fn obs_of(stdout: String) -> gunbc.host.host_effect_realize.Sha256Observation {
+  gunbc.host.host_effect_realize.sha256_observation_of_outcome(outcome: observed_out(stdout: stdout, success: true, stderr: ""))
 }
 
-fn is_refused(o: Sha256Observation, want: String) -> Bool {
+fn is_refused(o: gunbc.host.host_effect_realize.Sha256Observation, want: String) -> Bool {
   match o {
-    Sha256Unobserved { cause: Sha256TransportRefused { reason: r } } => r == want
-    Sha256Unobserved { cause: Sha256RunFailed { stderr: _ } } => false
-    Sha256Unobserved { cause: Sha256LineUnparsed { stdout: _ } } => false
-    Sha256Observed { digest: _ } => false
+    gunbc.host.host_effect_realize.Sha256Unobserved { cause: gunbc.host.host_effect_realize.Sha256TransportRefused { reason: r } } => r == want
+    gunbc.host.host_effect_realize.Sha256Unobserved { cause: gunbc.host.host_effect_realize.Sha256RunFailed { stderr: _ } } => false
+    gunbc.host.host_effect_realize.Sha256Unobserved { cause: gunbc.host.host_effect_realize.Sha256LineUnparsed { stdout: _ } } => false
+    gunbc.host.host_effect_realize.Sha256Observed { digest: _ } => false
   }
 }
 
-fn is_failed(o: Sha256Observation, want: String) -> Bool {
+fn is_failed(o: gunbc.host.host_effect_realize.Sha256Observation, want: String) -> Bool {
   match o {
-    Sha256Unobserved { cause: Sha256RunFailed { stderr: e } } => e == want
-    Sha256Unobserved { cause: Sha256TransportRefused { reason: _ } } => false
-    Sha256Unobserved { cause: Sha256LineUnparsed { stdout: _ } } => false
-    Sha256Observed { digest: _ } => false
+    gunbc.host.host_effect_realize.Sha256Unobserved { cause: gunbc.host.host_effect_realize.Sha256RunFailed { stderr: e } } => e == want
+    gunbc.host.host_effect_realize.Sha256Unobserved { cause: gunbc.host.host_effect_realize.Sha256TransportRefused { reason: _ } } => false
+    gunbc.host.host_effect_realize.Sha256Unobserved { cause: gunbc.host.host_effect_realize.Sha256LineUnparsed { stdout: _ } } => false
+    gunbc.host.host_effect_realize.Sha256Observed { digest: _ } => false
   }
 }
 
-fn is_unparsed(o: Sha256Observation, want: String) -> Bool {
+fn is_unparsed(o: gunbc.host.host_effect_realize.Sha256Observation, want: String) -> Bool {
   match o {
-    Sha256Unobserved { cause: Sha256LineUnparsed { stdout: t } } => t == want
-    Sha256Unobserved { cause: Sha256TransportRefused { reason: _ } } => false
-    Sha256Unobserved { cause: Sha256RunFailed { stderr: _ } } => false
-    Sha256Observed { digest: _ } => false
+    gunbc.host.host_effect_realize.Sha256Unobserved { cause: gunbc.host.host_effect_realize.Sha256LineUnparsed { stdout: t } } => t == want
+    gunbc.host.host_effect_realize.Sha256Unobserved { cause: gunbc.host.host_effect_realize.Sha256TransportRefused { reason: _ } } => false
+    gunbc.host.host_effect_realize.Sha256Unobserved { cause: gunbc.host.host_effect_realize.Sha256RunFailed { stderr: _ } } => false
+    gunbc.host.host_effect_realize.Sha256Observed { digest: _ } => false
   }
 }
 
 test fn each_unobserved_cause_is_distinct() -> Bool {
-  is_refused(o: sha256_observation_of_outcome(outcome: RunArgvTransportRefused { reason: "no session" }), want: "no session")
-    && is_failed(o: sha256_observation_of_outcome(outcome: observed_out(stdout: "", success: false, stderr: "boom")), want: "boom")
+  is_refused(o: gunbc.host.host_effect_realize.sha256_observation_of_outcome(outcome: gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: "no session" }), want: "no session")
+    && is_failed(o: gunbc.host.host_effect_realize.sha256_observation_of_outcome(outcome: observed_out(stdout: "", success: false, stderr: "boom")), want: "boom")
     && is_unparsed(o: obs_of(stdout: "garbage"), want: "garbage")
 }
 
 test fn two_equal_observations_agree_and_two_different_differ() -> Bool {
   let a = obs_of(stdout: hex_a)
-  let same = sha256_observations_agreement(source: a, installed: obs_of(stdout: hex_a))
-  let diff = sha256_observations_agreement(source: a, installed: obs_of(stdout: hex_b))
+  let same = gunbc.host.host_effect_realize.sha256_observations_agreement(source: a, installed: obs_of(stdout: hex_a))
+  let diff = gunbc.host.host_effect_realize.sha256_observations_agreement(source: a, installed: obs_of(stdout: hex_b))
   (match same {
-    Sha256Agrees => true
-    Sha256Differs => false
-    Sha256SideUnobserved { side: _, cause: _ } => false
+    gunbc.host.host_effect_realize.Sha256Agrees => true
+    gunbc.host.host_effect_realize.Sha256Differs => false
+    gunbc.host.host_effect_realize.Sha256SideUnobserved { side: _, cause: _ } => false
   }) && (match diff {
-    Sha256Differs => true
-    Sha256Agrees => false
-    Sha256SideUnobserved { side: _, cause: _ } => false
+    gunbc.host.host_effect_realize.Sha256Differs => true
+    gunbc.host.host_effect_realize.Sha256Agrees => false
+    gunbc.host.host_effect_realize.Sha256SideUnobserved { side: _, cause: _ } => false
   })
 }
 
 test fn an_unobserved_side_disagrees_with_its_cause_preserved() -> Bool {
-  let bad = sha256_observation_of_outcome(outcome: observed_out(stdout: "", success: false, stderr: "boom"))
-  match sha256_observations_agreement(source: obs_of(stdout: hex_a), installed: bad) {
-    Sha256SideUnobserved { side: InstalledSide, cause: Sha256RunFailed { stderr: e } } => e == "boom"
-    Sha256SideUnobserved { side: SourceSide, cause: _ } => false
-    Sha256SideUnobserved { side: InstalledSide, cause: Sha256TransportRefused { reason: _ } } => false
-    Sha256SideUnobserved { side: InstalledSide, cause: Sha256LineUnparsed { stdout: _ } } => false
-    Sha256Agrees => false
-    Sha256Differs => false
+  let bad = gunbc.host.host_effect_realize.sha256_observation_of_outcome(outcome: observed_out(stdout: "", success: false, stderr: "boom"))
+  match gunbc.host.host_effect_realize.sha256_observations_agreement(source: obs_of(stdout: hex_a), installed: bad) {
+    gunbc.host.host_effect_realize.Sha256SideUnobserved { side: gunbc.host.host_effect_realize.InstalledSide, cause: gunbc.host.host_effect_realize.Sha256RunFailed { stderr: e } } => e == "boom"
+    gunbc.host.host_effect_realize.Sha256SideUnobserved { side: gunbc.host.host_effect_realize.SourceSide, cause: _ } => false
+    gunbc.host.host_effect_realize.Sha256SideUnobserved { side: gunbc.host.host_effect_realize.InstalledSide, cause: gunbc.host.host_effect_realize.Sha256TransportRefused { reason: _ } } => false
+    gunbc.host.host_effect_realize.Sha256SideUnobserved { side: gunbc.host.host_effect_realize.InstalledSide, cause: gunbc.host.host_effect_realize.Sha256LineUnparsed { stdout: _ } } => false
+    gunbc.host.host_effect_realize.Sha256Agrees => false
+    gunbc.host.host_effect_realize.Sha256Differs => false
   }
 }
 
 
 
 
-data deploy_owner: NonEmptyStr = "gunbc"
+data deploy_owner: std.types.NonEmptyStr = "gunbc"
 
 data metadata_stdout: String = "gunbc/x.dag|f|644|gunbc|gunbc||123\nlink|l|777|gunbc|gunbc|/usr/bin/python3|16\ndir|d|755|gunbc|gunbc||4096\n|d|700|root|root||4096\n"
 
-fn metadata_entries() -> List<TreeMetadataEntry> {
-  tree_metadata_entries_of_stdout(stdout: metadata_stdout, sub: "dag", starting_point_expected: true)
+fn metadata_entries() -> List<gunbc.host.host_effect_realize.TreeMetadataEntry> {
+  gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout(stdout: metadata_stdout, sub: "dag", starting_point_expected: true)
 }
 
-fn expectation_of(sources: List<TreeMetadataEntry>) -> List<TreeMetadataEntry> {
-  match tree_installed_expectation(entries: sources, owner: deploy_owner) {
+fn expectation_of(sources: List<gunbc.host.host_effect_realize.TreeMetadataEntry>) -> List<gunbc.host.host_effect_realize.TreeMetadataEntry> {
+  match gunbc.host.host_effect_realize.tree_installed_expectation(entries: sources, owner: deploy_owner) {
     Present { value: xs } => xs
-    Absent => [TreeMetadataEntry { path: "EXPECTATION-UNREADABLE", kind: TreeRegular, mode: fm("000"), owner: PosixOwnerNames { user: "x" as NonEmptyStr, group: "x" as NonEmptyStr } }]
+    Absent => [gunbc.host.host_effect_realize.TreeMetadataEntry { path: "EXPECTATION-UNREADABLE", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("000"), owner: extdeps.posix.identity.PosixOwnerNames { user: "x" as std.types.NonEmptyStr, group: "x" as std.types.NonEmptyStr } }]
   }
 }
 
-fn fm(text: String) -> FileMode {
-  match file_mode_of_octal_text(text: text) {
+fn fm(text: String) -> extdeps.access.posix.FileMode {
+  match extdeps.access.posix.file_mode_of_octal_text(text: text) {
     Present { value: m } => m
-    Absent => FileMode { owner: PermissionBits { read: false, write: false, execute: false }, group: PermissionBits { read: false, write: false, execute: false }, other: PermissionBits { read: false, write: false, execute: false }, setuid: false, setgid: false, sticky: false }
+    Absent => extdeps.access.posix.FileMode { owner: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false }, group: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false }, other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false }, setuid: false, setgid: false, sticky: false }
   }
 }
 
 test fn metadata_parse_keeps_kinds_targets_and_rebases_onto_the_subdirectory() -> Bool {
   let es = metadata_entries()
-  count(list_map(xs: es, f: e => tree_metadata_entry_line(entry: e))) == 3
-    && tree_metadata_entry_line(entry: es_head(es)) == "dag/gunbc/x.dag|f|0644|gunbc|gunbc"
-    && tree_metadata_entry_line(entry: es_skip_none_head(es)) == "dag/link|l|0777|gunbc|gunbc|/usr/bin/python3"
+  count(std.algebra.list_map(xs: es, f: e => gunbc.host.host_effect_realize.tree_metadata_entry_line(entry: e))) == 3
+    && gunbc.host.host_effect_realize.tree_metadata_entry_line(entry: es_head(es)) == "dag/gunbc/x.dag|f|0644|gunbc|gunbc"
+    && gunbc.host.host_effect_realize.tree_metadata_entry_line(entry: es_skip_none_head(es)) == "dag/link|l|0777|gunbc|gunbc|/usr/bin/python3"
 }
 
-fn es_head(es: List<TreeMetadataEntry>) -> TreeMetadataEntry {
-  fold(es, init: TreeMetadataEntry { path: "", kind: TreeRegular, mode: fm(""), owner: PosixOwnerNames { user: "x" as NonEmptyStr, group: "x" as NonEmptyStr } }, f: (acc, e) => if acc.path == "" { e } else { acc })
+fn es_head(es: List<gunbc.host.host_effect_realize.TreeMetadataEntry>) -> gunbc.host.host_effect_realize.TreeMetadataEntry {
+  fold(es, init: gunbc.host.host_effect_realize.TreeMetadataEntry { path: "", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm(""), owner: extdeps.posix.identity.PosixOwnerNames { user: "x" as std.types.NonEmptyStr, group: "x" as std.types.NonEmptyStr } }, f: (acc, e) => if acc.path == "" { e } else { acc })
 }
 
-fn es_skip_none_head(es: List<TreeMetadataEntry>) -> TreeMetadataEntry {
-  fold(es, init: TreeMetadataEntry { path: "", kind: TreeRegular, mode: fm(""), owner: PosixOwnerNames { user: "x" as NonEmptyStr, group: "x" as NonEmptyStr } }, f: (acc, e) => match e.kind { TreeLink { link_target: _l } => e _ => acc })
+fn es_skip_none_head(es: List<gunbc.host.host_effect_realize.TreeMetadataEntry>) -> gunbc.host.host_effect_realize.TreeMetadataEntry {
+  fold(es, init: gunbc.host.host_effect_realize.TreeMetadataEntry { path: "", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm(""), owner: extdeps.posix.identity.PosixOwnerNames { user: "x" as std.types.NonEmptyStr, group: "x" as std.types.NonEmptyStr } }, f: (acc, e) => match e.kind { gunbc.host.host_effect_realize.TreeLink { link_target: _l } => e _ => acc })
 }
 
 test fn the_metadata_grammar_refuses_what_it_cannot_name() -> Bool {
@@ -293,7 +214,7 @@ test fn the_metadata_grammar_refuses_what_it_cannot_name() -> Bool {
 }
 
 fn tree_metadata_parse_refused(line: String) -> Bool {
-  match tree_metadata_entry_of_line(line: line, sub: "/x", starting_point_expected: false) {
+  match gunbc.host.host_effect_realize.tree_metadata_entry_of_line(line: line, sub: "/x", starting_point_expected: false) {
     Absent => true
     Present { value: _entry } => false
   }
@@ -301,42 +222,42 @@ fn tree_metadata_parse_refused(line: String) -> Bool {
 
 test fn the_expectation_fixes_kind_target_shared_mode_and_deploy_owner() -> Bool {
   let sources = [
-    TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: TreeRegular, mode: fm("600"), owner: PosixOwnerNames { user: "briansrls" as NonEmptyStr, group: "staff" as NonEmptyStr } },
-    TreeMetadataEntry { path: "dag/link", kind: TreeLink { link_target: "../bin/gunbc" as NonEmptyStr }, mode: fm("700"), owner: PosixOwnerNames { user: "briansrls" as NonEmptyStr, group: "staff" as NonEmptyStr } },
-    TreeMetadataEntry { path: "dag/lib", kind: TreeDirectory, mode: fm("600"), owner: PosixOwnerNames { user: "briansrls" as NonEmptyStr, group: "staff" as NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("600"), owner: extdeps.posix.identity.PosixOwnerNames { user: "briansrls" as std.types.NonEmptyStr, group: "staff" as std.types.NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/link", kind: gunbc.host.host_effect_realize.TreeLink { link_target: "../bin/gunbc" as std.types.NonEmptyStr }, mode: fm("700"), owner: extdeps.posix.identity.PosixOwnerNames { user: "briansrls" as std.types.NonEmptyStr, group: "staff" as std.types.NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/lib", kind: gunbc.host.host_effect_realize.TreeDirectory, mode: fm("600"), owner: extdeps.posix.identity.PosixOwnerNames { user: "briansrls" as std.types.NonEmptyStr, group: "staff" as std.types.NonEmptyStr } },
   ]
   let expected = expectation_of(sources: sources)
-  tree_metadata_lines(entries: expected) == join(["dag/gunbc/x.dag|f|0644|gunbc|gunbc", "\n", "dag/lib|d|0755|gunbc|gunbc", "\n", "dag/link|l|0777|gunbc|gunbc|../bin/gunbc", "\n"], "")
+  gunbc.host.host_effect_realize.tree_metadata_lines(entries: expected) == join(["dag/gunbc/x.dag|f|0644|gunbc|gunbc", "\n", "dag/lib|d|0755|gunbc|gunbc", "\n", "dag/link|l|0777|gunbc|gunbc|../bin/gunbc", "\n"], "")
 }
 
 test fn metadata_lines_are_sorted_and_stable_across_emissions() -> Bool {
   let src = [
-    TreeMetadataEntry { path: "dag/z", kind: TreeRegular, mode: fm("644"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } },
-    TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: TreeRegular, mode: fm("644"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } },
-    TreeMetadataEntry { path: "dag/link", kind: TreeLink { link_target: "../bin/gunbc" as NonEmptyStr }, mode: fm("777"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/z", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("644"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("644"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/link", kind: gunbc.host.host_effect_realize.TreeLink { link_target: "../bin/gunbc" as std.types.NonEmptyStr }, mode: fm("777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } },
   ]
-  tree_metadata_lines(entries: src) == tree_metadata_lines(entries: concat(left: src_skip(src: src, unwanted: "dag/link"), right: [src_head(src: src, wanted: "dag/link")]))
-    && tree_metadata_lines(entries: src) == tree_metadata_lines(entries: src)
-    && tree_metadata_lines(entries: []) == ""
+  gunbc.host.host_effect_realize.tree_metadata_lines(entries: src) == gunbc.host.host_effect_realize.tree_metadata_lines(entries: concat(left: src_skip(src: src, unwanted: "dag/link"), right: [src_head(src: src, wanted: "dag/link")]))
+    && gunbc.host.host_effect_realize.tree_metadata_lines(entries: src) == gunbc.host.host_effect_realize.tree_metadata_lines(entries: src)
+    && gunbc.host.host_effect_realize.tree_metadata_lines(entries: []) == ""
 }
 
-fn src_head(src: List<TreeMetadataEntry>, wanted: String) -> TreeMetadataEntry {
-  fold(src, init: TreeMetadataEntry { path: "", kind: TreeRegular, mode: fm(""), owner: PosixOwnerNames { user: "x" as NonEmptyStr, group: "x" as NonEmptyStr } }, f: (acc, e) => if e.path == wanted { e } else { acc })
+fn src_head(src: List<gunbc.host.host_effect_realize.TreeMetadataEntry>, wanted: String) -> gunbc.host.host_effect_realize.TreeMetadataEntry {
+  fold(src, init: gunbc.host.host_effect_realize.TreeMetadataEntry { path: "", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm(""), owner: extdeps.posix.identity.PosixOwnerNames { user: "x" as std.types.NonEmptyStr, group: "x" as std.types.NonEmptyStr } }, f: (acc, e) => if e.path == wanted { e } else { acc })
 }
 
-fn src_skip(src: List<TreeMetadataEntry>, unwanted: String) -> List<TreeMetadataEntry> {
+fn src_skip(src: List<gunbc.host.host_effect_realize.TreeMetadataEntry>, unwanted: String) -> List<gunbc.host.host_effect_realize.TreeMetadataEntry> {
   fold(src, init: [], f: (acc, e) => if e.path == unwanted { acc } else { acc.append(e) })
 }
 
-fn disagreement_names(expected: List<TreeMetadataEntry>, observed: List<TreeMetadataEntry>, needle: String) -> Bool {
-  match tree_metadata_disagreement(expected: expected, observed: observed) {
+fn disagreement_names(expected: List<gunbc.host.host_effect_realize.TreeMetadataEntry>, observed: List<gunbc.host.host_effect_realize.TreeMetadataEntry>, needle: String) -> Bool {
+  match gunbc.host.host_effect_realize.tree_metadata_disagreement(expected: expected, observed: observed) {
     Absent => false
     Present { value: d } => string_contains(s: d, pattern: needle)
   }
 }
 
-fn disagreement_absent(expected: List<TreeMetadataEntry>, observed: List<TreeMetadataEntry>) -> Bool {
-  match tree_metadata_disagreement(expected: expected, observed: observed) {
+fn disagreement_absent(expected: List<gunbc.host.host_effect_realize.TreeMetadataEntry>, observed: List<gunbc.host.host_effect_realize.TreeMetadataEntry>) -> Bool {
+  match gunbc.host.host_effect_realize.tree_metadata_disagreement(expected: expected, observed: observed) {
     Absent => true
     Present { value: _d } => false
   }
@@ -344,14 +265,14 @@ fn disagreement_absent(expected: List<TreeMetadataEntry>, observed: List<TreeMet
 
 test fn a_vanishing_or_materialized_symlink_is_red() -> Bool {
   let src = [
-    TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: TreeRegular, mode: fm("644"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } },
-    TreeMetadataEntry { path: "dag/link", kind: TreeLink { link_target: "../bin/gunbc" as NonEmptyStr }, mode: fm("777"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("644"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/link", kind: gunbc.host.host_effect_realize.TreeLink { link_target: "../bin/gunbc" as std.types.NonEmptyStr }, mode: fm("777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } },
   ]
   let expected = expectation_of(sources: src)
   let vanished = src_skip(src: src, unwanted: "dag/link")
   let materialized = concat(
     left: src_skip(src: src, unwanted: "dag/link"),
-    right: [TreeMetadataEntry { path: "dag/link", kind: TreeRegular, mode: fm("777"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } }]
+    right: [gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/link", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } }]
   )
   disagreement_names(expected: expected, observed: vanished, needle: "dag/link")
     && !disagreement_absent(expected: expected, observed: materialized)
@@ -360,21 +281,21 @@ test fn a_vanishing_or_materialized_symlink_is_red() -> Bool {
 
 test fn a_repointed_remodeled_or_reowned_entry_is_red() -> Bool {
   let src = [
-    TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: TreeRegular, mode: fm("644"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } },
-    TreeMetadataEntry { path: "dag/link", kind: TreeLink { link_target: "../bin/gunbc" as NonEmptyStr }, mode: fm("777"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("644"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/link", kind: gunbc.host.host_effect_realize.TreeLink { link_target: "../bin/gunbc" as std.types.NonEmptyStr }, mode: fm("777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } },
   ]
   let expected = expectation_of(sources: src)
   let repointed = concat(
     left: src_skip(src: src, unwanted: "dag/link"),
-    right: [TreeMetadataEntry { path: "dag/link", kind: TreeLink { link_target: "/tmp/evil" as NonEmptyStr }, mode: fm("777"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } }]
+    right: [gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/link", kind: gunbc.host.host_effect_realize.TreeLink { link_target: "/tmp/evil" as std.types.NonEmptyStr }, mode: fm("777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } }]
   )
   let remodeled = concat(
     left: src_skip(src: src, unwanted: "dag/gunbc/x.dag"),
-    right: [TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: TreeRegular, mode: fm("777"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } }]
+    right: [gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } }]
   )
   let reowned = concat(
     left: src_skip(src: src, unwanted: "dag/gunbc/x.dag"),
-    right: [TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: TreeRegular, mode: fm("644"), owner: PosixOwnerNames { user: "root" as NonEmptyStr, group: "root" as NonEmptyStr } }]
+    right: [gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("644"), owner: extdeps.posix.identity.PosixOwnerNames { user: "root" as std.types.NonEmptyStr, group: "root" as std.types.NonEmptyStr } }]
   )
   disagreement_names(expected: expected, observed: repointed, needle: "dag/link")
     && disagreement_names(expected: expected, observed: remodeled, needle: "dag/gunbc/x.dag")
@@ -382,85 +303,85 @@ test fn a_repointed_remodeled_or_reowned_entry_is_red() -> Bool {
 }
 
 test fn directory_targets_include_link_and_directory_parents_once_sorted() -> Bool {
-  let files = [TreeFileHash { path: "gunbc/x.dag", hex: "aa" }]
+  let files = [gunbc.host.host_effect_realize.TreeFileHash { path: "gunbc/x.dag", hex: "aa" }]
   let entries = [
-    TreeMetadataEntry { path: "gunbc/x.dag", kind: TreeRegular, mode: fm("644"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } },
-    TreeMetadataEntry { path: "gunbc/bin/gunbc", kind: TreeLink { link_target: "../bin/gunbc" as NonEmptyStr }, mode: fm("777"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } },
-    TreeMetadataEntry { path: "gunbc/lib", kind: TreeDirectory, mode: fm("755"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "gunbc/x.dag", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("644"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "gunbc/bin/gunbc", kind: gunbc.host.host_effect_realize.TreeLink { link_target: "../bin/gunbc" as std.types.NonEmptyStr }, mode: fm("777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "gunbc/lib", kind: gunbc.host.host_effect_realize.TreeDirectory, mode: fm("755"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } },
   ]
-  tree_directory_targets(files: files, metadata: entries) == ["gunbc", "gunbc/bin", "gunbc/lib"]
-    && count(tree_symlink_entries(entries: entries)) == 1
-    && tree_metadata_lines(entries: tree_symlink_entries(entries: entries)) == "gunbc/bin/gunbc|l|0777|gunbc|gunbc|../bin/gunbc\n"
+  gunbc.host.host_effect_realize.tree_directory_targets(files: files, metadata: entries) == ["gunbc", "gunbc/bin", "gunbc/lib"]
+    && count(gunbc.host.host_effect_realize.tree_symlink_entries(entries: entries)) == 1
+    && gunbc.host.host_effect_realize.tree_metadata_lines(entries: gunbc.host.host_effect_realize.tree_symlink_entries(entries: entries)) == "gunbc/bin/gunbc|l|0777|gunbc|gunbc|../bin/gunbc\n"
 }
 
 test fn the_link_rows_spell_cp_no_dereference_then_chown_no_dereference() -> Bool {
-  let cp = cp_copy_as_link_argv(source: "/repos/acts/gunbc/bin/gunbc", destination: "/target/gunbc/bin/gunbc")
-  let co = chown_no_dereference_argv(owner: ChownOwnerNames { names: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } }, path: "/target/gunbc/bin/gunbc")
+  let cp = extdeps.tools.gnu_coreutils.cp_copy_as_link_argv(source: "/repos/acts/gunbc/bin/gunbc", destination: "/target/gunbc/bin/gunbc")
+  let co = extdeps.tools.chown.chown_no_dereference_argv(owner: extdeps.tools.chown.ChownOwnerNames { names: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } }, path: "/target/gunbc/bin/gunbc")
   cp == ["cp", "-P", "/repos/acts/gunbc/bin/gunbc", "/target/gunbc/bin/gunbc"]
     && co == ["/usr/bin/chown", "--no-dereference", "gunbc:gunbc", "/target/gunbc/bin/gunbc"]
 }
 
 test fn the_entry_metadata_command_carries_the_target_and_size_fields() -> Bool {
-  let cmd = find_tree_entry_metadata_command(root: "/src/dag")
+  let cmd = extdeps.tools.findutils.find_tree_entry_metadata_command(root: "/src/dag")
   (cmd.program.invocation as String) == "find" && cmd.arguments == ["/src/dag", "-xdev", "-printf", "%P|%y|%m|%u|%g|%l|%s\\n"]
 }
 
 data fixture_receipt_revision_40: String = "3f2a1b0000000000000000000000000000000000"
 
 test fn the_receipt_body_certifies_revision_installed_and_metadata_in_one_text() -> Bool {
-  match release_locus_tree_receipt_mint(revision_hex: fixture_receipt_revision_40, installed_digest: hex_a, metadata_digest: hex_b) {
-    ReleaseReceiptMinted { body } => body == join([
-      release_locus_tree_receipt_revision_key, "=", fixture_receipt_revision_40, "\n",
-      release_locus_tree_receipt_digest_key, "=", hex_a, "\n",
-      release_locus_tree_receipt_metadata_key, "=", hex_b, "\n",
+  match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: fixture_receipt_revision_40, installed_digest: hex_a, metadata_digest: hex_b) {
+    gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body } => body == join([
+      gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_revision_key, "=", fixture_receipt_revision_40, "\n",
+      gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_digest_key, "=", hex_a, "\n",
+      gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_metadata_key, "=", hex_b, "\n",
     ], "")
-    ReleaseReceiptMintRefused { cause: _ } => false
+    gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => false
   }
 }
 
 test fn the_two_new_steps_have_names() -> Bool {
-  tree_install_step_name(step: TreeStepInstallLink) == "install-link"
-    && tree_install_step_name(step: TreeStepMetadataReadback) == "metadata-readback"
+  gunbc.host.host_effect_realize.tree_install_step_name(step: gunbc.host.host_effect_realize.TreeStepInstallLink) == "install-link"
+    && gunbc.host.host_effect_realize.tree_install_step_name(step: gunbc.host.host_effect_realize.TreeStepMetadataReadback) == "metadata-readback"
 }
 
 
-data bug6_files_first: List<TreeFileHash> = [
-  TreeFileHash { path: "dag/gunbc/x.dag", hex: hex_a },
-  TreeFileHash { path: "bin/gunbc", hex: hex_b },
-  TreeFileHash { path: "src/v2/std/bool.dag", hex: hex_c },
+data bug6_files_first: List<gunbc.host.host_effect_realize.TreeFileHash> = [
+  gunbc.host.host_effect_realize.TreeFileHash { path: "dag/gunbc/x.dag", hex: hex_a },
+  gunbc.host.host_effect_realize.TreeFileHash { path: "bin/gunbc", hex: hex_b },
+  gunbc.host.host_effect_realize.TreeFileHash { path: "src/v2/std/bool.dag", hex: hex_c },
 ]
-data bug6_files_second: List<TreeFileHash> = [
-  TreeFileHash { path: "src/v2/std/bool.dag", hex: hex_c },
-  TreeFileHash { path: "bin/gunbc", hex: hex_b },
-  TreeFileHash { path: "dag/gunbc/x.dag", hex: hex_a },
+data bug6_files_second: List<gunbc.host.host_effect_realize.TreeFileHash> = [
+  gunbc.host.host_effect_realize.TreeFileHash { path: "src/v2/std/bool.dag", hex: hex_c },
+  gunbc.host.host_effect_realize.TreeFileHash { path: "bin/gunbc", hex: hex_b },
+  gunbc.host.host_effect_realize.TreeFileHash { path: "dag/gunbc/x.dag", hex: hex_a },
 ]
 fn quad_join(d: String, k: Int) -> String {
   let rest = if k == 0 { "" } else { join([d, quad_join(d: d, k: k - 1)], "") }
   rest
 }
 
-fn digest_of_text_64(text: String) -> String { quad_join(d: content_hash_atom(value: text as NonEmptyStr).digest, k: 4) }
+fn digest_of_text_64(text: String) -> String { quad_join(d: std.content_hash.content_hash_atom(value: text as std.types.NonEmptyStr).digest, k: 4) }
 
 test fn two_installs_of_one_tree_reproduce_one_receipt_digest() -> Bool {
-  let a = TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: TreeRegular, mode: fm("755"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } }
-  let b = TreeMetadataEntry { path: "bin/gunbc", kind: TreeRegular, mode: fm("755"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } }
-  let c = TreeMetadataEntry { path: "src/v2/std/bool.dag", kind: TreeRegular, mode: fm("755"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } }
-  let installed_first = tree_hash_lines(entries: bug6_files_first)
-  let installed_second = tree_hash_lines(entries: bug6_files_second)
-  let metadata_first = tree_metadata_lines(entries: [a, b, c])
-  let metadata_second = tree_metadata_lines(entries: [c, b, a])
+  let a = gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("755"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } }
+  let b = gunbc.host.host_effect_realize.TreeMetadataEntry { path: "bin/gunbc", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("755"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } }
+  let c = gunbc.host.host_effect_realize.TreeMetadataEntry { path: "src/v2/std/bool.dag", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("755"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } }
+  let installed_first = gunbc.host.host_effect_realize.tree_hash_lines(entries: bug6_files_first)
+  let installed_second = gunbc.host.host_effect_realize.tree_hash_lines(entries: bug6_files_second)
+  let metadata_first = gunbc.host.host_effect_realize.tree_metadata_lines(entries: [a, b, c])
+  let metadata_second = gunbc.host.host_effect_realize.tree_metadata_lines(entries: [c, b, a])
   let installed_digest_first = digest_of_text_64(text: installed_first)
   let installed_digest_second = digest_of_text_64(text: installed_second)
   let metadata_digest_first = digest_of_text_64(text: metadata_first)
   let metadata_digest_second = digest_of_text_64(text: metadata_second)
   let revision_hex = "6f3cc6b38c200000000000000000000000000000"
-  let receipt_first = match release_locus_tree_receipt_mint(revision_hex: revision_hex, installed_digest: installed_digest_first, metadata_digest: metadata_digest_first) {
-    ReleaseReceiptMinted { body } => body
-    ReleaseReceiptMintRefused { cause: _ } => ""
+  let receipt_first = match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: revision_hex, installed_digest: installed_digest_first, metadata_digest: metadata_digest_first) {
+    gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body } => body
+    gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => ""
   }
-  let receipt_second = match release_locus_tree_receipt_mint(revision_hex: revision_hex, installed_digest: installed_digest_second, metadata_digest: metadata_digest_second) {
-    ReleaseReceiptMinted { body } => body
-    ReleaseReceiptMintRefused { cause: _ } => ""
+  let receipt_second = match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: revision_hex, installed_digest: installed_digest_second, metadata_digest: metadata_digest_second) {
+    gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body } => body
+    gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => ""
   }
   installed_first == installed_second
     && metadata_first == metadata_second
@@ -475,82 +396,82 @@ test fn two_installs_of_one_tree_reproduce_one_receipt_digest() -> Bool {
 }
 
 
-fn gnbc() -> PosixOwnerNames {
-  PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr }
+fn gnbc() -> extdeps.posix.identity.PosixOwnerNames {
+  extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr }
 }
 
-fn is_dir(kind: TreeEntryKind) -> Bool {
-  match kind { TreeDirectory {} => true _ => false }
+fn is_dir(kind: gunbc.host.host_effect_realize.TreeEntryKind) -> Bool {
+  match kind { gunbc.host.host_effect_realize.TreeDirectory {} => true _ => false }
 }
 
-fn is_regular(kind: TreeEntryKind) -> Bool {
-  match kind { TreeRegular {} => true _ => false }
+fn is_regular(kind: gunbc.host.host_effect_realize.TreeEntryKind) -> Bool {
+  match kind { gunbc.host.host_effect_realize.TreeRegular {} => true _ => false }
 }
 
 test fn locus_children_expectation_names_executables_at_exe_mode() -> Bool {
   let subs = ["dag", "src/v2"]
   let execs = ["gunbc", "gunbc-helper"]
-  match tree_locus_children_expectation_owned(subdirs: subs, executables: execs, owner: gnbc()) {
+  match gunbc.host.host_effect_realize.tree_locus_children_expectation_owned(subdirs: subs, executables: execs, owner: gnbc()) {
     Absent => false
     Present { value: entries } =>
       count(entries) == 4
       && any(entries, e => e.path == "dag" && is_dir(e.kind))
       && any(entries, e => e.path == "src" && is_dir(e.kind))
-      && any(entries, e => e.path == "gunbc" && is_regular(e.kind) && file_mode_octal(mode: e.mode) == "0755")
-      && any(entries, e => e.path == "gunbc-helper" && is_regular(e.kind) && file_mode_octal(mode: e.mode) == "0755")
+      && any(entries, e => e.path == "gunbc" && is_regular(e.kind) && extdeps.access.posix.file_mode_octal(mode: e.mode) == "0755")
+      && any(entries, e => e.path == "gunbc-helper" && is_regular(e.kind) && extdeps.access.posix.file_mode_octal(mode: e.mode) == "0755")
   }
 }
 
 
 
-fn root_owner() -> PosixOwnerNames {
-  PosixOwnerNames { user: "root" as NonEmptyStr, group: "root" as NonEmptyStr }
+fn root_owner() -> extdeps.posix.identity.PosixOwnerNames {
+  extdeps.posix.identity.PosixOwnerNames { user: "root" as std.types.NonEmptyStr, group: "root" as std.types.NonEmptyStr }
 }
 
-fn rentry(path: String, kind: TreeEntryKind, mode: String, owner: PosixOwnerNames) -> TreeMetadataEntry {
-  TreeMetadataEntry { path: path, kind: kind, mode: fm(mode), owner: owner }
+fn rentry(path: String, kind: gunbc.host.host_effect_realize.TreeEntryKind, mode: String, owner: extdeps.posix.identity.PosixOwnerNames) -> gunbc.host.host_effect_realize.TreeMetadataEntry {
+  gunbc.host.host_effect_realize.TreeMetadataEntry { path: path, kind: kind, mode: fm(mode), owner: owner }
 }
 
 data ctl_spine: List<String> = ["/opt/gunbc", "/opt/gunbc/releases"]
 data ctl_locus: String = "/opt/gunbc/releases/abc123"
-data broker_execs: List<String> = approval_broker_release_locus_executables
+data broker_execs: List<String> = gunbc.live_deploy.release_locus.approval_broker_release_locus_executables
 
-fn broker_complete_children(owner: PosixOwnerNames) -> List<TreeMetadataEntry> {
+fn broker_complete_children(owner: extdeps.posix.identity.PosixOwnerNames) -> List<gunbc.host.host_effect_realize.TreeMetadataEntry> {
   [
-    rentry("dag", TreeDirectory, "755", owner),
-    rentry("src", TreeDirectory, "755", owner),
-    rentry("src/v2", TreeDirectory, "755", owner),
-    rentry("gunbc", TreeRegular, "755", owner),
-    rentry("approval_device_crypto_serve", TreeRegular, "755", owner),
-    rentry(".gunbc-tree-receipt", TreeRegular, "644", owner),
-    rentry("device-crypto-deployed-digest.env", TreeRegular, "644", owner),
+    rentry("dag", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("src", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("src/v2", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("gunbc", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+    rentry("approval_device_crypto_serve", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+    rentry(".gunbc-tree-receipt", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
+    rentry("device-crypto-deployed-digest.env", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
   ]
 }
 
-fn broker_complete_spine(owner: PosixOwnerNames) -> List<TreeMetadataEntry> {
+fn broker_complete_spine(owner: extdeps.posix.identity.PosixOwnerNames) -> List<gunbc.host.host_effect_realize.TreeMetadataEntry> {
   [
-    rentry("/opt/gunbc", TreeDirectory, "755", owner),
-    rentry("/opt/gunbc/releases", TreeDirectory, "755", owner),
-    rentry("/opt/gunbc/releases/abc123", TreeDirectory, "755", owner),
+    rentry("/opt/gunbc", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("/opt/gunbc/releases", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("/opt/gunbc/releases/abc123", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
   ]
 }
 
 fn broker_agree(
-  children_observed: List<TreeMetadataEntry>,
-  spine_observed: List<TreeMetadataEntry>,
-  owner: PosixOwnerNames,
+  children_observed: List<gunbc.host.host_effect_realize.TreeMetadataEntry>,
+  spine_observed: List<gunbc.host.host_effect_realize.TreeMetadataEntry>,
+  owner: extdeps.posix.identity.PosixOwnerNames,
   permitted: List<String>,
 ) -> Optional<String> {
-  match tree_locus_children_expectation_owned(subdirs: release_locus_tree_subdirs, executables: broker_execs, owner: owner) {
+  match gunbc.host.host_effect_realize.tree_locus_children_expectation_owned(subdirs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, executables: broker_execs, owner: owner) {
     Absent => Present { value: "expectation-unbuildable" }
     Present { value: locus_expected } =>
-      match tree_walk_root_expectation_owned(subdirs: release_locus_tree_subdirs, owner: owner) {
+      match gunbc.host.host_effect_realize.tree_walk_root_expectation_owned(subdirs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, owner: owner) {
         Absent => Present { value: "walkroot-unbuildable" }
         Present { value: wr_expected } =>
-          match tree_spine_expectation_owned(spine: ctl_spine, locus: ctl_locus, owner: owner) {
+          match gunbc.host.host_effect_realize.tree_spine_expectation_owned(spine: ctl_spine, locus: ctl_locus, owner: owner) {
             Absent => Present { value: "spine-unbuildable" }
             Present { value: spine_expected } =>
-              tree_locus_agreement(
+              gunbc.host.host_effect_realize.tree_locus_agreement(
                 source_expected: [], source_observed: [],
                 locus_children_expected: locus_expected,
                 locus_children_observed: children_observed,
@@ -569,7 +490,7 @@ test fn broker_complete_fixture_agrees() -> Bool {
     children_observed: broker_complete_children(owner: gnbc()),
     spine_observed: broker_complete_spine(owner: gnbc()),
     owner: gnbc(),
-    permitted: approval_broker_sibling_writer_footprint(),
+    permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint(),
   ) {
     Present { value: _ } => false
     Absent => true
@@ -578,19 +499,19 @@ test fn broker_complete_fixture_agrees() -> Bool {
 
 test fn executable_at_wrong_mode_disagrees() -> Bool {
   let owner = gnbc()
-  match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+  match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
     Present { value: _ } => false
     Absent =>
       let perturbed = [
-        rentry("dag", TreeDirectory, "755", owner),
-        rentry("src", TreeDirectory, "755", owner),
-        rentry("src/v2", TreeDirectory, "755", owner),
-        rentry("gunbc", TreeRegular, "644", owner),
-        rentry("approval_device_crypto_serve", TreeRegular, "755", owner),
-        rentry(".gunbc-tree-receipt", TreeRegular, "644", owner),
-        rentry("device-crypto-deployed-digest.env", TreeRegular, "644", owner),
+        rentry("dag", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+        rentry("src", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+        rentry("src/v2", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+        rentry("gunbc", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
+        rentry("approval_device_crypto_serve", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+        rentry(".gunbc-tree-receipt", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
+        rentry("device-crypto-deployed-digest.env", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
       ]
-      match broker_agree(children_observed: perturbed, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+      match broker_agree(children_observed: perturbed, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
         Absent => false
         Present { value: why } => string_contains(s: why, pattern: "gunbc|f|0755")
       }
@@ -599,19 +520,19 @@ test fn executable_at_wrong_mode_disagrees() -> Bool {
 
 test fn executable_at_wrong_owner_disagrees() -> Bool {
   let owner = gnbc()
-  match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+  match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
     Present { value: _ } => false
     Absent =>
       let perturbed = [
-        rentry("dag", TreeDirectory, "755", owner),
-        rentry("src", TreeDirectory, "755", owner),
-        rentry("src/v2", TreeDirectory, "755", owner),
-        rentry("gunbc", TreeRegular, "755", root_owner()),
-        rentry("approval_device_crypto_serve", TreeRegular, "755", owner),
-        rentry(".gunbc-tree-receipt", TreeRegular, "644", owner),
-        rentry("device-crypto-deployed-digest.env", TreeRegular, "644", owner),
+        rentry("dag", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+        rentry("src", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+        rentry("src/v2", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+        rentry("gunbc", gunbc.host.host_effect_realize.TreeRegular, "755", root_owner()),
+        rentry("approval_device_crypto_serve", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+        rentry(".gunbc-tree-receipt", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
+        rentry("device-crypto-deployed-digest.env", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
       ]
-      match broker_agree(children_observed: perturbed, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+      match broker_agree(children_observed: perturbed, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
         Absent => false
         Present { value: why } => string_contains(s: why, pattern: "gunbc|f|0755")
       }
@@ -620,19 +541,19 @@ test fn executable_at_wrong_owner_disagrees() -> Bool {
 
 test fn subtree_root_wrong_mode_disagrees() -> Bool {
   let owner = gnbc()
-  match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+  match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
     Present { value: _ } => false
     Absent =>
       let perturbed = [
-        rentry("dag", TreeDirectory, "777", owner),
-        rentry("src", TreeDirectory, "755", owner),
-        rentry("src/v2", TreeDirectory, "755", owner),
-        rentry("gunbc", TreeRegular, "755", owner),
-        rentry("approval_device_crypto_serve", TreeRegular, "755", owner),
-        rentry(".gunbc-tree-receipt", TreeRegular, "644", owner),
-        rentry("device-crypto-deployed-digest.env", TreeRegular, "644", owner),
+        rentry("dag", gunbc.host.host_effect_realize.TreeDirectory, "777", owner),
+        rentry("src", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+        rentry("src/v2", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+        rentry("gunbc", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+        rentry("approval_device_crypto_serve", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+        rentry(".gunbc-tree-receipt", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
+        rentry("device-crypto-deployed-digest.env", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
       ]
-      match broker_agree(children_observed: perturbed, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+      match broker_agree(children_observed: perturbed, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
         Absent => false
         Present { value: why } => string_contains(s: why, pattern: "dag|d|0755")
       }
@@ -641,15 +562,15 @@ test fn subtree_root_wrong_mode_disagrees() -> Bool {
 
 test fn spine_wrong_mode_disagrees() -> Bool {
   let owner = gnbc()
-  match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+  match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
     Present { value: _ } => false
     Absent =>
       let perturbed_spine = [
-        rentry("/opt/gunbc", TreeDirectory, "777", owner),
-        rentry("/opt/gunbc/releases", TreeDirectory, "755", owner),
-        rentry("/opt/gunbc/releases/abc123", TreeDirectory, "755", owner),
+        rentry("/opt/gunbc", gunbc.host.host_effect_realize.TreeDirectory, "777", owner),
+        rentry("/opt/gunbc/releases", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+        rentry("/opt/gunbc/releases/abc123", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
       ]
-      match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: perturbed_spine, owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+      match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: perturbed_spine, owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
         Absent => false
         Present { value: why } => string_contains(s: why, pattern: "/opt/gunbc|d|0755")
       }
@@ -658,8 +579,8 @@ test fn spine_wrong_mode_disagrees() -> Bool {
 
 test fn unexpected_file_at_locus_root_is_refused() -> Bool {
   let owner = gnbc()
-  let with_rogue = concat(broker_complete_children(owner: owner), [rentry("rogue", TreeRegular, "755", root_owner())])
-  match broker_agree(children_observed: with_rogue, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+  let with_rogue = concat(broker_complete_children(owner: owner), [rentry("rogue", gunbc.host.host_effect_realize.TreeRegular, "755", root_owner())])
+  match broker_agree(children_observed: with_rogue, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
     Absent => false
     Present { value: why } => string_contains(s: why, pattern: "unexpected entry rogue")
   }
@@ -667,8 +588,8 @@ test fn unexpected_file_at_locus_root_is_refused() -> Bool {
 
 test fn stray_file_under_walk_parent_is_refused() -> Bool {
   let owner = gnbc()
-  let with_stray = concat(broker_complete_children(owner: owner), [rentry("src/extra", TreeRegular, "644", owner)])
-  match broker_agree(children_observed: with_stray, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+  let with_stray = concat(broker_complete_children(owner: owner), [rentry("src/extra", gunbc.host.host_effect_realize.TreeRegular, "644", owner)])
+  match broker_agree(children_observed: with_stray, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
     Absent => false
     Present { value: why } => string_contains(s: why, pattern: "unexpected entry src/extra")
   }
@@ -677,14 +598,14 @@ test fn stray_file_under_walk_parent_is_refused() -> Bool {
 test fn receipt_absent_still_agrees_and_present_tolerated() -> Bool {
   let owner = gnbc()
   let without_receipt = [
-    rentry("dag", TreeDirectory, "755", owner),
-    rentry("src", TreeDirectory, "755", owner),
-    rentry("src/v2", TreeDirectory, "755", owner),
-    rentry("gunbc", TreeRegular, "755", owner),
-    rentry("approval_device_crypto_serve", TreeRegular, "755", owner),
-    rentry("device-crypto-deployed-digest.env", TreeRegular, "644", owner),
+    rentry("dag", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("src", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("src/v2", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("gunbc", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+    rentry("approval_device_crypto_serve", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+    rentry("device-crypto-deployed-digest.env", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
   ]
-  match broker_agree(children_observed: without_receipt, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+  match broker_agree(children_observed: without_receipt, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
     Present { value: _ } => false
     Absent => true
   }
@@ -692,7 +613,7 @@ test fn receipt_absent_still_agrees_and_present_tolerated() -> Bool {
 
 test fn sibling_footprint_authorizes_its_own_locus_only() -> Bool {
   let owner = gnbc()
-  match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+  match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
     Present { value: _ } => false
     Absent =>
       match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: []) {
@@ -705,35 +626,35 @@ test fn sibling_footprint_authorizes_its_own_locus_only() -> Bool {
 test fn microvm_footprint_tolerates_its_members() -> Bool {
   let owner = root_owner()
   let observed = [
-    rentry("dag", TreeDirectory, "755", owner),
-    rentry("src", TreeDirectory, "755", owner),
-    rentry("src/v2", TreeDirectory, "755", owner),
-    rentry("gunbc", TreeRegular, "755", owner),
-    rentry(".gunbc-tree-receipt", TreeRegular, "644", owner),
-    rentry(".gunbc-vmm-receipt", TreeRegular, "644", owner),
-    rentry("images", TreeDirectory, "755", owner),
-    rentry("firecracker", TreeRegular, "755", owner),
-    rentry("jailer", TreeRegular, "755", owner),
-    rentry("workspace-commissioning-helper", TreeRegular, "755", owner),
-    rentry("workspace-commissioning-executor.sh", TreeRegular, "755", owner),
+    rentry("dag", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("src", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("src/v2", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("gunbc", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+    rentry(".gunbc-tree-receipt", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
+    rentry(".gunbc-vmm-receipt", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
+    rentry("images", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("firecracker", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+    rentry("jailer", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+    rentry("workspace-commissioning-helper", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+    rentry("workspace-commissioning-executor.sh", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
   ]
-  match tree_locus_children_expectation_owned(subdirs: release_locus_tree_subdirs, executables: [gunbc_release_bin_name], owner: owner) {
+  match gunbc.host.host_effect_realize.tree_locus_children_expectation_owned(subdirs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, executables: [gunbc.ci.ci_release_bins.gunbc_release_bin_name], owner: owner) {
     Absent => false
     Present { value: locus_expected } =>
-      match tree_walk_root_expectation_owned(subdirs: release_locus_tree_subdirs, owner: owner) {
+      match gunbc.host.host_effect_realize.tree_walk_root_expectation_owned(subdirs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, owner: owner) {
         Absent => false
         Present { value: wr_expected } =>
-          match tree_spine_expectation_owned(spine: ctl_spine, locus: ctl_locus, owner: owner) {
+          match gunbc.host.host_effect_realize.tree_spine_expectation_owned(spine: ctl_spine, locus: ctl_locus, owner: owner) {
             Absent => false
             Present { value: spine_expected } =>
-              match tree_locus_agreement(
+              match gunbc.host.host_effect_realize.tree_locus_agreement(
                 source_expected: [], source_observed: [],
                 locus_children_expected: locus_expected,
                 locus_children_observed: observed,
                 walk_root_expected: wr_expected,
                 spine_expected: spine_expected,
                 spine_observed: broker_complete_spine(owner: owner),
-                permitted_extras: microvm_controller_sibling_writer_footprint(),
+                permitted_extras: gunbc.host.host_effect_realize.microvm_controller_sibling_writer_footprint(),
               ) {
                 Present { value: _ } => false
                 Absent => true
@@ -746,22 +667,22 @@ test fn microvm_footprint_tolerates_its_members() -> Bool {
 test fn microvm_members_refused_where_not_declared() -> Bool {
   let owner = root_owner()
   let observed = [
-    rentry("dag", TreeDirectory, "755", owner),
-    rentry("src", TreeDirectory, "755", owner),
-    rentry("src/v2", TreeDirectory, "755", owner),
-    rentry("gunbc", TreeRegular, "755", owner),
-    rentry("firecracker", TreeRegular, "755", owner),
+    rentry("dag", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("src", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("src/v2", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("gunbc", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+    rentry("firecracker", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
   ]
-  match tree_locus_children_expectation_owned(subdirs: release_locus_tree_subdirs, executables: [gunbc_release_bin_name], owner: owner) {
+  match gunbc.host.host_effect_realize.tree_locus_children_expectation_owned(subdirs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, executables: [gunbc.ci.ci_release_bins.gunbc_release_bin_name], owner: owner) {
     Absent => false
     Present { value: locus_expected } =>
-      match tree_walk_root_expectation_owned(subdirs: release_locus_tree_subdirs, owner: owner) {
+      match gunbc.host.host_effect_realize.tree_walk_root_expectation_owned(subdirs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, owner: owner) {
         Absent => false
         Present { value: wr_expected } =>
-          match tree_spine_expectation_owned(spine: ctl_spine, locus: ctl_locus, owner: owner) {
+          match gunbc.host.host_effect_realize.tree_spine_expectation_owned(spine: ctl_spine, locus: ctl_locus, owner: owner) {
             Absent => false
             Present { value: spine_expected } =>
-              match tree_locus_agreement(
+              match gunbc.host.host_effect_realize.tree_locus_agreement(
                 source_expected: [], source_observed: [],
                 locus_children_expected: locus_expected,
                 locus_children_observed: observed,
@@ -781,14 +702,14 @@ test fn microvm_members_refused_where_not_declared() -> Bool {
 test fn roster_executable_absent_is_refused() -> Bool {
   let owner = gnbc()
   let without_serve = [
-    rentry("dag", TreeDirectory, "755", owner),
-    rentry("src", TreeDirectory, "755", owner),
-    rentry("src/v2", TreeDirectory, "755", owner),
-    rentry("gunbc", TreeRegular, "755", owner),
-    rentry(".gunbc-tree-receipt", TreeRegular, "644", owner),
-    rentry("device-crypto-deployed-digest.env", TreeRegular, "644", owner),
+    rentry("dag", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("src", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("src/v2", gunbc.host.host_effect_realize.TreeDirectory, "755", owner),
+    rentry("gunbc", gunbc.host.host_effect_realize.TreeRegular, "755", owner),
+    rentry(".gunbc-tree-receipt", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
+    rentry("device-crypto-deployed-digest.env", gunbc.host.host_effect_realize.TreeRegular, "644", owner),
   ]
-  match broker_agree(children_observed: without_serve, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
+  match broker_agree(children_observed: without_serve, spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint()) {
     Absent => false
     Present { value: why } => string_contains(s: why, pattern: "approval_device_crypto_serve")
   }
@@ -796,31 +717,31 @@ test fn roster_executable_absent_is_refused() -> Bool {
 
 test fn roster_has_two_executables() -> Bool {
   count(broker_execs) == 2
-    && any(broker_execs, e => e == gunbc_release_bin_name)
-    && any(broker_execs, e => e == approval_device_crypto_serve_release_bin_name)
+    && any(broker_execs, e => e == gunbc.ci.ci_release_bins.gunbc_release_bin_name)
+    && any(broker_execs, e => e == gunbc.ci.ci_release_bins.approval_device_crypto_serve_release_bin_name)
 }
 
 test fn captured_find_wire_output_flows_through_the_authority() -> Bool {
   let owner = gnbc()
   let wire = "dag|d|755|gunbc|gunbc||4096\nsrc|d|755|gunbc|gunbc||4096\nsrc/v2|d|755|gunbc|gunbc||4096\ngunbc|f|755|gunbc|gunbc||2048\napproval_device_crypto_serve|f|755|gunbc|gunbc||2048\n.gunbc-tree-receipt|f|644|gunbc|gunbc||256\ndevice-crypto-deployed-digest.env|f|644|gunbc|gunbc||64\n"
-  let parsed = tree_metadata_entries_of_stdout(stdout: wire, sub: "", starting_point_expected: false)
-  match tree_locus_children_expectation_owned(subdirs: release_locus_tree_subdirs, executables: broker_execs, owner: owner) {
+  let parsed = gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout(stdout: wire, sub: "", starting_point_expected: false)
+  match gunbc.host.host_effect_realize.tree_locus_children_expectation_owned(subdirs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, executables: broker_execs, owner: owner) {
     Absent => false
     Present { value: locus_expected } =>
-      match tree_walk_root_expectation_owned(subdirs: release_locus_tree_subdirs, owner: owner) {
+      match gunbc.host.host_effect_realize.tree_walk_root_expectation_owned(subdirs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, owner: owner) {
         Absent => false
         Present { value: wr_expected } =>
-          match tree_spine_expectation_owned(spine: ctl_spine, locus: ctl_locus, owner: owner) {
+          match gunbc.host.host_effect_realize.tree_spine_expectation_owned(spine: ctl_spine, locus: ctl_locus, owner: owner) {
             Absent => false
             Present { value: spine_expected } =>
-              match tree_locus_agreement(
+              match gunbc.host.host_effect_realize.tree_locus_agreement(
                 source_expected: [], source_observed: [],
                 locus_children_expected: locus_expected,
                 locus_children_observed: parsed,
                 walk_root_expected: wr_expected,
                 spine_expected: spine_expected,
                 spine_observed: broker_complete_spine(owner: owner),
-                permitted_extras: approval_broker_sibling_writer_footprint(),
+                permitted_extras: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint(),
               ) {
                 Present { value: _ } => false
                 Absent => true
@@ -832,19 +753,19 @@ test fn captured_find_wire_output_flows_through_the_authority() -> Bool {
 
 test fn partition_classifies_expected_permitted_and_unexpected() -> Bool {
   let owner = gnbc()
-  match tree_locus_children_expectation_owned(subdirs: release_locus_tree_subdirs, executables: broker_execs, owner: owner) {
+  match gunbc.host.host_effect_realize.tree_locus_children_expectation_owned(subdirs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, executables: broker_execs, owner: owner) {
     Absent => false
     Present { value: locus_expected } =>
-      match tree_walk_root_expectation_owned(subdirs: release_locus_tree_subdirs, owner: owner) {
+      match gunbc.host.host_effect_realize.tree_walk_root_expectation_owned(subdirs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, owner: owner) {
         Absent => false
         Present { value: wr_expected } =>
-          match tree_locus_children_partition(
+          match gunbc.host.host_effect_realize.tree_locus_children_partition(
             locus_children_expected: locus_expected,
             walk_root_expected: wr_expected,
-            permitted_extras: approval_broker_sibling_writer_footprint(),
-            observed: concat(broker_complete_children(owner: owner), [rentry("rogue", TreeRegular, "755", owner)]),
+            permitted_extras: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint(),
+            observed: concat(broker_complete_children(owner: owner), [rentry("rogue", gunbc.host.host_effect_realize.TreeRegular, "755", owner)]),
           ) {
-            TreeLocusChildrenPartition { kept: kept, refusal: refusal } =>
+            gunbc.host.host_effect_realize.TreeLocusChildrenPartition { kept: kept, refusal: refusal } =>
               (match refusal { Present { value: _ } => true Absent => false }) && count(kept) == 5
           }
       }
@@ -852,23 +773,23 @@ test fn partition_classifies_expected_permitted_and_unexpected() -> Bool {
 }
 
 test fn walk_parents_of_the_installed_subs_is_src() -> Bool {
-  tree_walk_parents(subs: release_locus_tree_subdirs) == ["src"]
+  gunbc.host.host_effect_realize.tree_walk_parents(subs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs) == ["src"]
 }
 
 test fn self_metadata_parses_directory_and_rejects_mismatch() -> Bool {
-  match tree_self_metadata_entry_of_stdout(stdout: "/opt/gunbc|d|755|gunbc|gunbc||4096\n", path: "/opt/gunbc") {
+  match gunbc.host.host_effect_realize.tree_self_metadata_entry_of_stdout(stdout: "/opt/gunbc|d|755|gunbc|gunbc||4096\n", path: "/opt/gunbc") {
     Absent => false
-    Present { value: e } => e.path == "/opt/gunbc" && is_dir(e.kind) && file_mode_octal(mode: e.mode) == "0755"
+    Present { value: e } => e.path == "/opt/gunbc" && is_dir(e.kind) && extdeps.access.posix.file_mode_octal(mode: e.mode) == "0755"
   }
-    && match tree_self_metadata_entry_of_stdout(stdout: "/other|d|755|gunbc|gunbc||4096\n", path: "/opt/gunbc") { Absent => true _ => false }
-    && match tree_self_metadata_entry_of_stdout(stdout: "", path: "/x") { Absent => true _ => false }
+    && match gunbc.host.host_effect_realize.tree_self_metadata_entry_of_stdout(stdout: "/other|d|755|gunbc|gunbc||4096\n", path: "/opt/gunbc") { Absent => true _ => false }
+    && match gunbc.host.host_effect_realize.tree_self_metadata_entry_of_stdout(stdout: "", path: "/x") { Absent => true _ => false }
 }
 
 test fn direct_children_and_self_find_builders_are_readonly_find_argv() -> Bool {
-  let dc = find_direct_children_metadata_command(root: "/locus")
-  let dcn = find_direct_children_count_command(root: "/locus")
-  let tc = find_tree_entry_count_command(root: "/locus")
-  let sf = find_self_metadata_command(path: "/locus")
+  let dc = extdeps.tools.findutils.find_direct_children_metadata_command(root: "/locus")
+  let dcn = extdeps.tools.findutils.find_direct_children_count_command(root: "/locus")
+  let tc = extdeps.tools.findutils.find_tree_entry_count_command(root: "/locus")
+  let sf = extdeps.tools.findutils.find_self_metadata_command(path: "/locus")
   (dc.program.invocation as String) == "find"
     && dc.arguments == ["/locus", "-mindepth", "1", "-maxdepth", "1", "-xdev", "-printf", "%P|%y|%m|%u|%g|%l|%s\\n"]
     && dcn.program.invocation as String == "find"
@@ -877,17 +798,17 @@ test fn direct_children_and_self_find_builders_are_readonly_find_argv() -> Bool 
     && tc.arguments == ["/locus", "-xdev", "-printf", "."]
     && (sf.program.invocation as String) == "find"
     && sf.arguments == ["/locus", "-maxdepth", "0", "-xdev", "-printf", "%p|%y|%m|%u|%g|%l|%s\\n"]
-    && find_tree_entry_metadata_printf() == "%P|%y|%m|%u|%g|%l|%s\\n"
-    && find_self_metadata_printf == "%p|%y|%m|%u|%g|%l|%s\\n"
+    && extdeps.tools.findutils.find_tree_entry_metadata_printf() == "%P|%y|%m|%u|%g|%l|%s\\n"
+    && extdeps.tools.findutils.find_self_metadata_printf == "%p|%y|%m|%u|%g|%l|%s\\n"
 }
 
 test fn self_printer_carries_queried_path_and_rebases_on_percent_p() -> Bool {
-  find_self_metadata_printf == "%p|%y|%m|%u|%g|%l|%s\\n"
-    && match tree_self_metadata_entry_of_stdout(stdout: "/locus/sub|f|755|root|root||12\n", path: "/locus/sub") {
-      Present { value: e } => e.path == "/locus/sub" && file_mode_octal(mode: e.mode) == "0755"
+  extdeps.tools.findutils.find_self_metadata_printf == "%p|%y|%m|%u|%g|%l|%s\\n"
+    && match gunbc.host.host_effect_realize.tree_self_metadata_entry_of_stdout(stdout: "/locus/sub|f|755|root|root||12\n", path: "/locus/sub") {
+      Present { value: e } => e.path == "/locus/sub" && extdeps.access.posix.file_mode_octal(mode: e.mode) == "0755"
       Absent => false
     }
-    && match tree_self_metadata_entry_of_stdout(stdout: "|f|755|root|root||12\n", path: "/locus/sub") { Absent => true _ => false }
+    && match gunbc.host.host_effect_realize.tree_self_metadata_entry_of_stdout(stdout: "|f|755|root|root||12\n", path: "/locus/sub") { Absent => true _ => false }
 }
 
 
@@ -922,15 +843,15 @@ data srv1_microvm_locus_self: String = "/opt/gunbc/microvm-controller/releases/e
 data srv1_helper_base_self: String = "/opt/gunbc/approval-broker-helpers|d|755|root|root||4096"
 data srv1_helper_locus_self: String = "/opt/gunbc/approval-broker-helpers/66474e06a94499cd062e10290826cccb5a18b70a|d|755|root|root||4096"
 
-fn srv1_root_owner() -> PosixOwnerNames {
-  PosixOwnerNames { user: "root" as NonEmptyStr, group: "root" as NonEmptyStr }
+fn srv1_root_owner() -> extdeps.posix.identity.PosixOwnerNames {
+  extdeps.posix.identity.PosixOwnerNames { user: "root" as std.types.NonEmptyStr, group: "root" as std.types.NonEmptyStr }
 }
-fn srv1_briansrls_owner() -> PosixOwnerNames {
-  PosixOwnerNames { user: "briansrls" as NonEmptyStr, group: "briansrls" as NonEmptyStr }
+fn srv1_briansrls_owner() -> extdeps.posix.identity.PosixOwnerNames {
+  extdeps.posix.identity.PosixOwnerNames { user: "briansrls" as std.types.NonEmptyStr, group: "briansrls" as std.types.NonEmptyStr }
 }
 
-fn srv1_self(path: String, row: String) -> Optional<TreeMetadataEntry> {
-  tree_self_metadata_entry_of_stdout(stdout: join([row, "\n"], ""), path: path)
+fn srv1_self(path: String, row: String) -> Optional<gunbc.host.host_effect_realize.TreeMetadataEntry> {
+  gunbc.host.host_effect_realize.tree_self_metadata_entry_of_stdout(stdout: join([row, "\n"], ""), path: path)
 }
 
 fn srv1_agree(
@@ -940,27 +861,27 @@ fn srv1_agree(
   parent_children_dots: String,
   spine: List<String>,
   locus: String,
-  spine_observed: List<TreeMetadataEntry>,
+  spine_observed: List<gunbc.host.host_effect_realize.TreeMetadataEntry>,
   executables: List<String>,
-  owner: PosixOwnerNames,
+  owner: extdeps.posix.identity.PosixOwnerNames,
   permitted: List<String>,
 ) -> Optional<String> {
-  match tree_metadata_entries_of_stdout_checked(root: locus, stdout: children, dot_stdout: children_dots, sub: "", starting_point_expected: false) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: locus, stdout: children, dot_stdout: children_dots, sub: "", starting_point_expected: false) {
     TreeMetadataObservationFailed { reason: r } => Present { value: r }
     TreeMetadataObserved { entries: locus_es } =>
-      match tree_metadata_entries_of_stdout_checked(root: join([locus, "/src"], ""), stdout: parent_children, dot_stdout: parent_children_dots, sub: "src", starting_point_expected: false) {
+      match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([locus, "/src"], ""), stdout: parent_children, dot_stdout: parent_children_dots, sub: "src", starting_point_expected: false) {
         TreeMetadataObservationFailed { reason: r2 } => Present { value: r2 }
         TreeMetadataObserved { entries: parent_es } =>
-          match tree_locus_children_expectation_owned(subdirs: release_locus_tree_subdirs, executables: executables, owner: owner) {
+          match gunbc.host.host_effect_realize.tree_locus_children_expectation_owned(subdirs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, executables: executables, owner: owner) {
             Absent => Present { value: "locus-children-expectation-unbuildable" }
             Present { value: locus_children_expected } =>
-              match tree_walk_root_expectation_owned(subdirs: release_locus_tree_subdirs, owner: owner) {
+              match gunbc.host.host_effect_realize.tree_walk_root_expectation_owned(subdirs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, owner: owner) {
                 Absent => Present { value: "walk-root-expectation-unbuildable" }
                 Present { value: walk_root_expected } =>
-                  match tree_spine_expectation_owned(spine: spine, locus: locus, owner: owner) {
+                  match gunbc.host.host_effect_realize.tree_spine_expectation_owned(spine: spine, locus: locus, owner: owner) {
                     Absent => Present { value: "spine-expectation-unbuildable" }
                     Present { value: spine_expected } =>
-                      tree_locus_agreement(
+                      gunbc.host.host_effect_realize.tree_locus_agreement(
                         source_expected: [],
                         source_observed: [],
                         locus_children_expected: locus_children_expected,
@@ -992,7 +913,7 @@ test fn srv1_broker_locus_agrees() -> Bool {
                 children: srv1_broker_children, children_dots: srv1_broker_children_dots,
                 parent_children: srv1_broker_src_children, parent_children_dots: srv1_broker_src_children_dots,
                 spine: [srv1_broker_base, srv1_broker_releases], locus: srv1_broker_locus, spine_observed: [a, b, c],
-                executables: approval_broker_release_locus_executables, owner: owner, permitted: approval_broker_sibling_writer_footprint(),
+                executables: gunbc.live_deploy.release_locus.approval_broker_release_locus_executables, owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint(),
               ) { Present { value: _ } => false Absent => true }
           }
       }
@@ -1014,7 +935,7 @@ test fn srv1_microvm_locus_agrees() -> Bool {
                 children: srv1_microvm_children, children_dots: srv1_microvm_children_dots,
                 parent_children: srv1_microvm_src_children, parent_children_dots: srv1_microvm_src_children_dots,
                 spine: [srv1_microvm_base, srv1_microvm_releases], locus: srv1_microvm_locus, spine_observed: [a, b, c],
-                executables: [gunbc_release_bin_name], owner: owner, permitted: microvm_controller_sibling_writer_footprint(),
+                executables: [gunbc.ci.ci_release_bins.gunbc_release_bin_name], owner: owner, permitted: gunbc.host.host_effect_realize.microvm_controller_sibling_writer_footprint(),
               ) { Present { value: _ } => false Absent => true }
           }
       }
@@ -1033,7 +954,7 @@ test fn srv1_helper_locus_agrees() -> Bool {
             children: srv1_helper_children, children_dots: srv1_helper_children_dots,
             parent_children: srv1_helper_src_children, parent_children_dots: srv1_helper_src_children_dots,
             spine: [srv1_helper_base], locus: srv1_helper_locus, spine_observed: [a, c],
-            executables: [gunbc_release_bin_name], owner: owner, permitted: [],
+            executables: [gunbc.ci.ci_release_bins.gunbc_release_bin_name], owner: owner, permitted: [],
           ) { Present { value: _ } => false Absent => true }
       }
   }
@@ -1054,7 +975,7 @@ test fn srv1_broker_extra_under_src_refuses_by_name() -> Bool {
                 children: srv1_broker_children, children_dots: srv1_broker_children_dots,
                 parent_children: join([srv1_broker_src_children, "stray|f|644|briansrls|briansrls||12\n"], ""), parent_children_dots: "..",
                 spine: [srv1_broker_base, srv1_broker_releases], locus: srv1_broker_locus, spine_observed: [a, b, c],
-                executables: approval_broker_release_locus_executables, owner: owner, permitted: approval_broker_sibling_writer_footprint(),
+                executables: gunbc.live_deploy.release_locus.approval_broker_release_locus_executables, owner: owner, permitted: gunbc.host.host_effect_realize.approval_broker_sibling_writer_footprint(),
               ) {
                 Absent => false
                 Present { value: why } => string_contains(s: why, pattern: "unexpected entry src/stray")
@@ -1065,7 +986,7 @@ test fn srv1_broker_extra_under_src_refuses_by_name() -> Bool {
 }
 
 test fn pipe_named_root_child_refuses_the_observation() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(
     root: srv1_broker_locus,
     stdout: join([srv1_broker_children, "|rogue|f|755|root|root||4096\n"], ""),
     dot_stdout: ".......",
@@ -1078,7 +999,7 @@ test fn pipe_named_root_child_refuses_the_observation() -> Bool {
 }
 
 test fn pipe_named_walk_parent_child_refuses_the_observation() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(
     root: join([srv1_broker_locus, "/src"], ""),
     stdout: join([srv1_broker_src_children, "|extra|f|644|briansrls|briansrls||12\n"], ""),
     dot_stdout: "..",
@@ -1091,11 +1012,11 @@ test fn pipe_named_walk_parent_child_refuses_the_observation() -> Bool {
 }
 
 test fn clean_srv1_listings_pass_the_validated_collector() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: srv1_broker_children, dot_stdout: srv1_broker_children_dots, sub: "", starting_point_expected: false) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: srv1_broker_children, dot_stdout: srv1_broker_children_dots, sub: "", starting_point_expected: false) {
     TreeMetadataObservationFailed { reason: _ } => false
     TreeMetadataObserved { entries: broker } =>
       count(broker) == 6
-        && match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/src"], ""), stdout: srv1_broker_src_children, dot_stdout: srv1_broker_src_children_dots, sub: "src", starting_point_expected: false) {
+        && match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/src"], ""), stdout: srv1_broker_src_children, dot_stdout: srv1_broker_src_children_dots, sub: "src", starting_point_expected: false) {
           TreeMetadataObservationFailed { reason: _ } => false
           TreeMetadataObserved { entries: src } => count(src) == 1 && any(src, e => e.path == "src/v2")
         }
@@ -1104,7 +1025,7 @@ test fn clean_srv1_listings_pass_the_validated_collector() -> Bool {
 
 test fn starting_point_empty_percent_p_row_is_skipped_by_rule() -> Bool {
   let with_start = join(["|d|755|root|root||4096\n", srv1_broker_children], "")
-  let parsed = tree_metadata_entries_of_stdout(stdout: with_start, sub: "", starting_point_expected: true)
+  let parsed = gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout(stdout: with_start, sub: "", starting_point_expected: true)
   count(parsed) == 6
     && !any(parsed, e => e.path == "")
     && any(parsed, e => e.path == "dag")
@@ -1113,22 +1034,22 @@ test fn starting_point_empty_percent_p_row_is_skipped_by_rule() -> Bool {
     && any(parsed, e => e.path == "approval_device_crypto_serve")
     && any(parsed, e => e.path == "device-crypto-deployed-digest.env")
     && any(parsed, e => e.path == ".gunbc-tree-receipt")
-    && tree_metadata_line_is_starting_point(line: "|d|755|root|root||4096")
-    && !tree_metadata_line_is_starting_point(line: "|rogue|f|755|root|root||4096")
+    && gunbc.host.host_effect_realize.tree_metadata_line_is_starting_point(line: "|d|755|root|root||4096")
+    && !gunbc.host.host_effect_realize.tree_metadata_line_is_starting_point(line: "|rogue|f|755|root|root||4096")
 }
 
 test fn walk_parents_are_the_parent_of_multicomponent_subs_only() -> Bool {
-  tree_walk_parents(subs: ["src/v2"]) == ["src"]
-    && tree_walk_parents(subs: ["dag"]) == []
-    && tree_walk_parents(subs: release_locus_tree_subdirs) == ["src"]
-    && !any(tree_walk_parents(subs: release_locus_tree_subdirs), p => p == "dag" || p == "src/v2" || p == "v2")
-    && tree_walk_parents(subs: ["src/v2", "src/v2"]) == ["src"]
+  gunbc.host.host_effect_realize.tree_walk_parents(subs: ["src/v2"]) == ["src"]
+    && gunbc.host.host_effect_realize.tree_walk_parents(subs: ["dag"]) == []
+    && gunbc.host.host_effect_realize.tree_walk_parents(subs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs) == ["src"]
+    && !any(gunbc.host.host_effect_realize.tree_walk_parents(subs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs), p => p == "dag" || p == "src/v2" || p == "v2")
+    && gunbc.host.host_effect_realize.tree_walk_parents(subs: ["src/v2", "src/v2"]) == ["src"]
 }
 
 
 data fr_root_nl_file: String = "\n|f|644|node|node||1\n.gunbc-tree-receipt|f|644|node|node||1\ndag|d|755|node|node||4096\ngunbc|f|755|node|node||1\nsrc|d|755|node|node||4096\n"
 test fn newline_named_file_at_root_refuses() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_nl_file, dot_stdout: ".....", sub: "", starting_point_expected: false) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_nl_file, dot_stdout: ".....", sub: "", starting_point_expected: false) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: r } => string_contains(s: r, pattern: "empty line fragment") && string_contains(s: r, pattern: "|f|644|node|node||1")
   }
@@ -1136,7 +1057,7 @@ test fn newline_named_file_at_root_refuses() -> Bool {
 
 data fr_root_nl_dir: String = "\n|d|755|node|node||4096\n.gunbc-tree-receipt|f|644|node|node||1\ndag|d|755|node|node||4096\ngunbc|f|755|node|node||1\nsrc|d|755|node|node||4096\n"
 test fn newline_named_directory_at_root_refuses() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_nl_dir, dot_stdout: ".....", sub: "", starting_point_expected: false) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_nl_dir, dot_stdout: ".....", sub: "", starting_point_expected: false) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: r } => string_contains(s: r, pattern: "empty line fragment") && string_contains(s: r, pattern: "|d|755|node|node||4096")
   }
@@ -1144,7 +1065,7 @@ test fn newline_named_directory_at_root_refuses() -> Bool {
 
 data fr_src_nl_file: String = "v2|d|755|node|node||4096\n\n|f|644|node|node||1\n"
 test fn newline_named_file_under_src_refuses() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/src"], ""), stdout: fr_src_nl_file, dot_stdout: "..", sub: "src", starting_point_expected: false) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/src"], ""), stdout: fr_src_nl_file, dot_stdout: "..", sub: "src", starting_point_expected: false) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: r } => string_contains(s: r, pattern: "empty line fragment") && string_contains(s: r, pattern: "|f|644|node|node||1")
   }
@@ -1152,7 +1073,7 @@ test fn newline_named_file_under_src_refuses() -> Bool {
 
 data fr_src_nl_dir: String = "v2|d|755|node|node||4096\n\n|d|755|node|node||4096\n"
 test fn newline_named_directory_under_src_refuses() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/src"], ""), stdout: fr_src_nl_dir, dot_stdout: "..", sub: "src", starting_point_expected: false) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/src"], ""), stdout: fr_src_nl_dir, dot_stdout: "..", sub: "src", starting_point_expected: false) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: r } => string_contains(s: r, pattern: "empty line fragment") && string_contains(s: r, pattern: "|d|755|node|node||4096")
   }
@@ -1160,7 +1081,7 @@ test fn newline_named_directory_under_src_refuses() -> Bool {
 
 data fr_root_crafted: String = "x|f|755|u|g||0\nfoo|f|644|node|node||1\n.gunbc-tree-receipt|f|644|node|node||1\ndag|d|755|node|node||4096\ngunbc|f|755|node|node||1\nsrc|d|755|node|node||4096\n"
 test fn crafted_pipe_and_newline_name_refuses_by_framing() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_crafted, dot_stdout: ".....", sub: "", starting_point_expected: false) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_crafted, dot_stdout: ".....", sub: "", starting_point_expected: false) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: r } => string_contains(s: r, pattern: "newline-delimited records") && string_contains(s: r, pattern: "forges extra records") && string_contains(s: r, pattern: "x|f|755|u|g||0")
   }
@@ -1169,7 +1090,7 @@ test fn crafted_pipe_and_newline_name_refuses_by_framing() -> Bool {
 
 data fr_root_nl_receipt: String = "\n.gunbc-tree-receipt|f|644|node|node||223\ndag|d|755|node|node||4096\nsrc|d|755|node|node||4096\n"
 test fn newline_named_receipt_masquerade_refuses() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_nl_receipt, dot_stdout: "...", sub: "", starting_point_expected: false) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_nl_receipt, dot_stdout: "...", sub: "", starting_point_expected: false) {
     TreeMetadataObserved { entries: e } => false
     TreeMetadataObservationFailed { reason: r } => string_contains(s: r, pattern: "empty line fragment") && string_contains(s: r, pattern: ".gunbc-tree-receipt|f|644|node|node||223")
   }
@@ -1177,7 +1098,7 @@ test fn newline_named_receipt_masquerade_refuses() -> Bool {
 
 data fr_dag_nl_dir: String = "|d|755|node|node||4096\na|f|755|node|node||1\n\n|d|755|node|node||4096\n"
 test fn full_walk_newline_named_directory_refuses() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: fr_dag_nl_dir, dot_stdout: "...", sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: fr_dag_nl_dir, dot_stdout: "...", sub: "dag", starting_point_expected: true) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: r } => string_contains(s: r, pattern: "empty line fragment") && string_contains(s: r, pattern: "|d|755|node|node||4096")
   }
@@ -1185,7 +1106,7 @@ test fn full_walk_newline_named_directory_refuses() -> Bool {
 
 data fr_dag_clean: String = "|d|755|node|node||4096\na|f|755|node|node||1\n"
 test fn clean_full_walk_with_starting_point_observes() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: fr_dag_clean, dot_stdout: "..", sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: fr_dag_clean, dot_stdout: "..", sub: "dag", starting_point_expected: true) {
     TreeMetadataObservationFailed { reason: _ } => false
     TreeMetadataObserved { entries: e } => count(e) == 1 && any(e, x => x.path == "dag/a")
   }
@@ -1197,24 +1118,24 @@ data dag_walk_record_dots: String = "........."
 data dag_walk_records_trailing_lf: String = join([dag_walk_records_no_trailing_lf, "\n"], "")
 
 test fn dag_walk_listing_without_final_lf_is_admitted() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_records_no_trailing_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_records_no_trailing_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObservationFailed { reason: _ } => false
     TreeMetadataObserved { entries: e } => count(e) == 8 && any(e, x => x.path == "dag/product") && any(e, x => x.path == "dag/product/fabric/flex_vast_shadow.dag")
   }
 }
 
 test fn dag_walk_listing_with_final_lf_is_admitted() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_records_trailing_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_records_trailing_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObservationFailed { reason: _ } => false
     TreeMetadataObserved { entries: e } => count(e) == 8 && any(e, x => x.path == "dag/product") && any(e, x => x.path == "dag/product/fabric/flex_vast_shadow.dag")
   }
 }
 
 test fn dag_walk_both_conventions_agree_on_the_entries() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_records_no_trailing_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_records_no_trailing_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObservationFailed { reason: _ } => false
     TreeMetadataObserved { entries: a } =>
-      match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_records_trailing_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
+      match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_records_trailing_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
         TreeMetadataObservationFailed { reason: _ } => false
         TreeMetadataObserved { entries: b } => count(a) == 8 && count(a) == count(b) && all(b, x => any(a, y => y.path == x.path))
       }
@@ -1226,27 +1147,27 @@ data dag_walk_last_name_ends_in_lf: String = join([dag_walk_records_no_trailing_
 data dag_walk_last_name_ends_in_lf_trimmed: String = join([dag_walk_records_no_trailing_lf, "\nproduct/fabric/evil\n|f|644|ghrunner|ghrunner||42"], "")
 data dag_walk_last_name_ends_in_lf_trimmed_dots: String = ".........."
 test fn dag_walk_last_record_name_ending_in_lf_trimmed_refuses() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_last_name_ends_in_lf_trimmed, dot_stdout: dag_walk_last_name_ends_in_lf_trimmed_dots, sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_last_name_ends_in_lf_trimmed, dot_stdout: dag_walk_last_name_ends_in_lf_trimmed_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: _ } => true
   }
 }
 
 test fn dag_walk_last_record_name_ending_in_lf_trimmed_refuses_on_the_dot_control() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_last_name_ends_in_lf_trimmed, dot_stdout: dag_walk_last_name_ends_in_lf_trimmed_dots, sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_last_name_ends_in_lf_trimmed, dot_stdout: dag_walk_last_name_ends_in_lf_trimmed_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: r } => string_contains(s: r, pattern: "newline-delimited records") && string_contains(s: r, pattern: "forges extra records")
   }
 }
 test fn dag_walk_last_record_name_ending_in_lf_refuses() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_last_name_ends_in_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_last_name_ends_in_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: _ } => true
   }
 }
 
 test fn dag_walk_last_record_name_ending_in_lf_refuses_on_the_empty_fragment_control() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_last_name_ends_in_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_last_name_ends_in_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: r } => string_contains(s: r, pattern: "empty line fragment")
   }
@@ -1255,14 +1176,14 @@ test fn dag_walk_last_record_name_ending_in_lf_refuses_on_the_empty_fragment_con
 data dag_walk_second_empty_rel_row: String = join([dag_walk_records_no_trailing_lf, "\n|d|755|ghrunner|ghrunner||4096"], "")
 data dag_walk_second_empty_rel_row_dots: String = ".........."
 test fn dag_walk_second_empty_relative_path_row_refuses() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_second_empty_rel_row, dot_stdout: dag_walk_second_empty_rel_row_dots, sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_second_empty_rel_row, dot_stdout: dag_walk_second_empty_rel_row_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: _ } => true
   }
 }
 
 test fn dag_walk_second_empty_relative_path_row_refuses_on_the_starting_point_control() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_second_empty_rel_row, dot_stdout: dag_walk_second_empty_rel_row_dots, sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_second_empty_rel_row, dot_stdout: dag_walk_second_empty_rel_row_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: r } => string_contains(s: r, pattern: "empty-relative-path")
   }
@@ -1271,14 +1192,14 @@ test fn dag_walk_second_empty_relative_path_row_refuses_on_the_starting_point_co
 data dag_walk_crafted_pipe_and_newline_name: String = join([dag_walk_records_no_trailing_lf, "\nproduct/fabric/evil|f|644|ghrunner|ghrunner||42\n.gunbc-tree-receipt|f|644|ghrunner|ghrunner||142"], "")
 data dag_walk_crafted_dots: String = ".........."
 test fn dag_walk_crafted_pipe_and_newline_name_refuses() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_crafted_pipe_and_newline_name, dot_stdout: dag_walk_crafted_dots, sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_crafted_pipe_and_newline_name, dot_stdout: dag_walk_crafted_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: _ } => true
   }
 }
 
 test fn dag_walk_crafted_pipe_and_newline_name_refuses_on_the_dot_control() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_crafted_pipe_and_newline_name, dot_stdout: dag_walk_crafted_dots, sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_crafted_pipe_and_newline_name, dot_stdout: dag_walk_crafted_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: r } => string_contains(s: r, pattern: "newline-delimited records") && string_contains(s: r, pattern: "forges extra records")
   }
@@ -1286,7 +1207,7 @@ test fn dag_walk_crafted_pipe_and_newline_name_refuses_on_the_dot_control() -> B
 
 data dag_walk_leading_newline_named_child: String = join([dag_walk_records_no_trailing_lf, "\n\n.gunbc-tree-receipt|f|644|ghrunner|ghrunner||142"], "")
 test fn dag_walk_leading_newline_named_child_refuses() -> Bool {
-  match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_leading_newline_named_child, dot_stdout: dag_walk_crafted_dots, sub: "dag", starting_point_expected: true) {
+  match gunbc.host.host_effect_realize.tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_leading_newline_named_child, dot_stdout: dag_walk_crafted_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObserved { entries: _ } => false
     TreeMetadataObservationFailed { reason: r } => string_contains(s: r, pattern: "empty line fragment")
   }

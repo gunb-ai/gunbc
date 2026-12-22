@@ -1,20 +1,8 @@
 module v2.workflow.floor_purpose_standing
 
-import std.decl_ref { DeclarationRef }
-import std.witness_purpose {
-  WitnessPurpose,
-  BehavioralDiscriminator,
-  BoundaryCrossing,
-  PopulationTotality,
-  ExternalFidelity,
-  ResourceContract,
-  DiscriminatedOutcome,
-  RefusalRequired,
-  AcceptanceRequired,
-}
 
 type WitnessPurposeStanding
-  = PurposeDeclared { purpose: WitnessPurpose }
+  = PurposeDeclared { purpose: std.witness_purpose.WitnessPurpose }
   | PurposeUndeclared
 
 type WitnessChangeStanding
@@ -22,21 +10,21 @@ type WitnessChangeStanding
   | WitnessUnchanged
 
 type NonExecutionConsequence
-  = SilencedWall { refuser: DeclarationRef }
+  = SilencedWall { refuser: std.decl_ref.DeclarationRef }
   | OpenQuestion
   | ConsequenceUndeclared
 
-fn purpose_non_execution_consequence(purpose: WitnessPurpose) -> NonExecutionConsequence {
+fn purpose_non_execution_consequence(purpose: std.witness_purpose.WitnessPurpose) -> NonExecutionConsequence {
   match purpose {
-    BehavioralDiscriminator { discriminates: d } =>
+    std.witness_purpose.BehavioralDiscriminator { discriminates: d } =>
       match d {
-        RefusalRequired { refuser: r } => SilencedWall { refuser: r }
-        AcceptanceRequired { acceptor: _ } => OpenQuestion {}
+        std.witness_purpose.RefusalRequired { refuser: r } => SilencedWall { refuser: r }
+        std.witness_purpose.AcceptanceRequired { acceptor: _ } => OpenQuestion {}
       }
-    BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => OpenQuestion {}
-    PopulationTotality { population: _ } => OpenQuestion {}
-    ExternalFidelity { effect: _ } => OpenQuestion {}
-    ResourceContract { bound: _ } => OpenQuestion {}
+    std.witness_purpose.BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => OpenQuestion {}
+    std.witness_purpose.PopulationTotality { population: _ } => OpenQuestion {}
+    std.witness_purpose.ExternalFidelity { effect: _ } => OpenQuestion {}
+    std.witness_purpose.ResourceContract { bound: _ } => OpenQuestion {}
   }
 }
 

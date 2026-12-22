@@ -1,49 +1,41 @@
 module extdeps.tools.gh
 
-import std.types { String, List }
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.package_managers.apt { apt_bin_dir, package_gh }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cli.github.com/manual/"
   }
 }
 
-fn gh_program() -> ProgramIdentity = cataloged_program(invocation: "gh")
+fn gh_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "gh")
 
-fn gh_run_download_argv(run_id: String, repo: String, artifact: String, dir: String) -> List<String> {
+fn gh_run_download_argv(run_id: String, repo: String, artifact: String, dir: String) -> std.types.List<String> {
   [gh_program().invocation as String, "run", "download", run_id, "--repo", repo, "--name", artifact, "--dir", dir]
 }
 
-fn gh_run_download_command(run_id: String, repo: String, artifact: String, dir: String) -> ArgvCommand {
-  argv_command(program: gh_program(), arguments: gh_run_download_argv(run_id: run_id, repo: repo, artifact: artifact, dir: dir).skip(n: 1))
+fn gh_run_download_command(run_id: String, repo: String, artifact: String, dir: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: gh_program(), arguments: gh_run_download_argv(run_id: run_id, repo: repo, artifact: artifact, dir: dir).skip(n: 1))
 }
 
-fn gh_main_head_argv(api_path: String) -> List<String> {
+fn gh_main_head_argv(api_path: String) -> std.types.List<String> {
   [gh_program().invocation as String, "api", api_path, "--jq", ".sha"]
 }
 
-fn gh_main_head_command(api_path: String) -> ArgvCommand {
-  argv_command(program: gh_program(), arguments: gh_main_head_argv(api_path: api_path).skip(n: 1))
+fn gh_main_head_command(api_path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: gh_program(), arguments: gh_main_head_argv(api_path: api_path).skip(n: 1))
 }
 
-fn gh_commit_ancestry_argv(api_path: String) -> List<String> {
+fn gh_commit_ancestry_argv(api_path: String) -> std.types.List<String> {
   [gh_program().invocation as String, "api", api_path, "--jq", ".[].sha"]
 }
 
-fn gh_commit_ancestry_command(api_path: String) -> ArgvCommand {
-  argv_command(program: gh_program(), arguments: gh_commit_ancestry_argv(api_path: api_path).skip(n: 1))
+fn gh_commit_ancestry_command(api_path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: gh_program(), arguments: gh_commit_ancestry_argv(api_path: api_path).skip(n: 1))
 }
 
-fn gh_branch_artifact_runs_argv(api_path: String, branch: String) -> List<String> {
+fn gh_branch_artifact_runs_argv(api_path: String, branch: String) -> std.types.List<String> {
   [
     gh_program().invocation as String,
     "api", "--paginate", api_path, "--jq",
@@ -54,11 +46,11 @@ fn gh_branch_artifact_runs_argv(api_path: String, branch: String) -> List<String
   ]
 }
 
-fn gh_branch_artifact_runs_command(api_path: String, branch: String) -> ArgvCommand {
-  argv_command(program: gh_program(), arguments: gh_branch_artifact_runs_argv(api_path: api_path, branch: branch).skip(n: 1))
+fn gh_branch_artifact_runs_command(api_path: String, branch: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: gh_program(), arguments: gh_branch_artifact_runs_argv(api_path: api_path, branch: branch).skip(n: 1))
 }
 
-fn gh_run_job_conclusion_argv(api_path: String, job: String) -> List<String> {
+fn gh_run_job_conclusion_argv(api_path: String, job: String) -> std.types.List<String> {
   [
     gh_program().invocation as String,
     "api", api_path, "--jq",
@@ -66,22 +58,22 @@ fn gh_run_job_conclusion_argv(api_path: String, job: String) -> List<String> {
   ]
 }
 
-fn gh_run_job_conclusion_command(api_path: String, job: String) -> ArgvCommand {
-  argv_command(program: gh_program(), arguments: gh_run_job_conclusion_argv(api_path: api_path, job: job).skip(n: 1))
+fn gh_run_job_conclusion_command(api_path: String, job: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: gh_program(), arguments: gh_run_job_conclusion_argv(api_path: api_path, job: job).skip(n: 1))
 }
 
-data gh_cli_tool: CliTool = CliTool {
+data gh_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: gh_program(),
   min_version: none,
-  installable_via: [SourceApt { package: package_gh, bin_dir: apt_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_gh, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.gh",
       decl_name: "gh_cli_tool",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.tools.gh.extdeps_external_authority_anchor,

@@ -1,26 +1,19 @@
 module gunbc.serving.srv4_daily_engine_front
 
-import std.types { NonEmptyStr }
-import std.optional { Optional }
-import std.content_hash { Sha256Digest }
-import extdeps.external_authority { TranscribedUncited }
-import gunbc.serving.serving_observability {
-  Unread, EngineFrontInputs, EngineFrontDivergence, engine_front_rendered_sha,
+
+data srv4_daily_engine_front_inputs: gunbc.serving.serving_observability.EngineFrontInputs = gunbc.serving.serving_observability.EngineFrontInputs {
+  bind_address: gunbc.serving.serving_observability.Unread { obligation: "read the listen address from /opt/gunbc-serving/srv4-daily/nginx.conf on srv4 (the TLS front's bind address)" },
+  listen_port: gunbc.serving.serving_observability.Unread { obligation: "read the TLS listen port from srv4's nginx.conf server block (expected 443; unverified)" },
+  tls_cert: gunbc.serving.serving_observability.Unread { obligation: "read the ssl_certificate path from srv4's nginx.conf (the front's own cert, distinct from the engine's serve-dir identity)" },
+  tls_key: gunbc.serving.serving_observability.Unread { obligation: "read the ssl_certificate_key path from srv4's nginx.conf" },
+  engine_host: gunbc.serving.serving_observability.Unread { obligation: "read the proxy_pass upstream host the front uses for the LOCAL engine (loopback for a same-host front); the router's upstream host in gunbc.serving.router_dev_policy is tailnet-served and is NOT the front's loopback target" },
+  engine_port: gunbc.serving.serving_observability.Unread { obligation: "read the local engine host port the front proxies to (srv4's daily engine Docker-published host port); srv1's are 18000/18001 (gunbc.serving.srv1_serving_replica_layout) but srv4's is not modeled" },
 }
 
-data srv4_daily_engine_front_inputs: EngineFrontInputs = EngineFrontInputs {
-  bind_address: Unread { obligation: "read the listen address from /opt/gunbc-serving/srv4-daily/nginx.conf on srv4 (the TLS front's bind address)" },
-  listen_port: Unread { obligation: "read the TLS listen port from srv4's nginx.conf server block (expected 443; unverified)" },
-  tls_cert: Unread { obligation: "read the ssl_certificate path from srv4's nginx.conf (the front's own cert, distinct from the engine's serve-dir identity)" },
-  tls_key: Unread { obligation: "read the ssl_certificate_key path from srv4's nginx.conf" },
-  engine_host: Unread { obligation: "read the proxy_pass upstream host the front uses for the LOCAL engine (loopback for a same-host front); the router's upstream host in gunbc.serving.router_dev_policy is tailnet-served and is NOT the front's loopback target" },
-  engine_port: Unread { obligation: "read the local engine host port the front proxies to (srv4's daily engine Docker-published host port); srv1's are 18000/18001 (gunbc.serving.srv1_serving_replica_layout) but srv4's is not modeled" },
-}
-
-data srv4_engine_front_divergence: EngineFrontDivergence = EngineFrontDivergence {
+data srv4_engine_front_divergence: gunbc.serving.serving_observability.EngineFrontDivergence = gunbc.serving.serving_observability.EngineFrontDivergence {
   host_file_path: "/opt/gunbc-serving/srv4-daily/nginx.conf",
-  host_forwarded: TranscribedUncited { read_obligation: "re-read /opt/gunbc-serving/srv4-daily/nginx.conf on srv4 and confirm the exact forwarded location set; the 2026-11-24 pass recorded 'forwards /v1/ only, location / returns 404' but captured no digest" },
-  host_file_sha: Unread { obligation: "run sha256sum over ssh on /opt/gunbc-serving/srv4-daily/nginx.conf, recording read time and the reading instrument; Part A recorded no digest for this file (calm-hawk-262, 2026-11-25), so a host-fact read is owed" },
-  rendered_sha: engine_front_rendered_sha(inputs: srv4_daily_engine_front_inputs),
+  host_forwarded: extdeps.external_authority.TranscribedUncited { read_obligation: "re-read /opt/gunbc-serving/srv4-daily/nginx.conf on srv4 and confirm the exact forwarded location set; the 2026-11-24 pass recorded 'forwards /v1/ only, location / returns 404' but captured no digest" },
+  host_file_sha: gunbc.serving.serving_observability.Unread { obligation: "run sha256sum over ssh on /opt/gunbc-serving/srv4-daily/nginx.conf, recording read time and the reading instrument; Part A recorded no digest for this file (calm-hawk-262, 2026-11-25), so a host-fact read is owed" },
+  rendered_sha: gunbc.serving.serving_observability.engine_front_rendered_sha(inputs: srv4_daily_engine_front_inputs),
   reason: "the roster-derived render (engine_front_proxy_config) forwards /metrics to BOTH of its readers -- the progress stall reader and the availability probe; the hand-managed srv4 front omits it (return 404), which is the fleet's blind spot on srv4 and blocks both readers. Both shas are pending: the host digest was never captured, and the model render is refused until srv4's front parameters are read. Neither is asserted as a value it does not have.",
 }

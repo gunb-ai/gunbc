@@ -1,100 +1,48 @@
 module test.claim.fabric_m0_commit_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.content_hash { Sha256Digest, Sha256DigestHex }
-import std.scoped_authorization { AttemptIdentity }
-import std.measure { hardware_thread_count }
-import product.fabric.identity { WorkKey }
-import product.fabric.envelope { unstated_envelope }
-import product.fabric.isolation { shared_kernel_sandbox_profile }
-import product.fabric.work { MaterializedProgram,
-  WorkContract, WorkStep, ReceiptSatisfiable, ExecutionRequirements,
-  Shape, HardRequirements, ControlPlaneCapacity, derive_work_key,
-  OutputObligation, OutputArtifactObligation, TerminalResultObligation,
-  DeclaredOutputObligations,
-  resolve_output_obligations, ObligationsJudgedAtJobStart,
-  OutputObligationsResolution,
- WarmResidencyRequired,
-}
-import std.durable_compare_and_set { CasStoreRefused, CasSlotObservationRefused, CasUnreadableReadRefused, CasPreconditionFailed, ExpectSlotAbsent, CasReadableAbsent }
-import gunbc.fabric.fabric_m0_completion {
-  ObservationSubject,
-  ObligationSubject,
-  CommitManifestSubject,
-  ComputationSucceeded,
-  CommittedOutput,
-  ManifestMember,
-  ReadbackConfirmed,
-  OriginObservation,
-  JobPublication,
-  PublishSuccess,
-  PublishFinalizationFailed,
-  PublishPendingReconciliation,
-}
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.fabric.fabric_m0_origin_readback {
-  OriginReading,
-  OriginReadingOutcome,
-  OriginReadingTaken,
-  OriginReadingUnavailable,
-  origin_reading_digest,
-  read_origin_staged_file,
-}
-import gunbc.fabric.fabric_m0_commit {
-  CommitTransportOutcome,
-  StoreAnswered,
-  StoreDidNotAnswer,
-  ManifestReadbackObservation,
-  ManifestRead,
-  cache_manifest_read,
-  ManifestNotFound,
-  ManifestReadUnavailable,
-  publish_after_commit,
-  CommitNamespace,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data fixture_staged_manifest: std.types.NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/staged_manifest.txt"
+
+fn read_outcome() -> gunbc.fabric.fabric_m0_origin_readback.OriginReadingOutcome {
+  gunbc.fabric.fabric_m0_origin_readback.read_origin_staged_file(staged_path: fixture_staged_manifest)
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-data fixture_staged_manifest: NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/staged_manifest.txt"
-
-fn read_outcome() -> OriginReadingOutcome {
-  read_origin_staged_file(staged_path: fixture_staged_manifest)
+fn digest_a(r: gunbc.fabric.fabric_m0_origin_readback.OriginReading) -> std.content_hash.Sha256Digest {
+  gunbc.fabric.fabric_m0_origin_readback.origin_reading_digest(reading: r)
 }
 
-fn digest_a(r: OriginReading) -> Sha256Digest {
-  origin_reading_digest(reading: r)
+fn the_attempt() -> std.scoped_authorization.AttemptIdentity {
+  "attempt-1" as std.scoped_authorization.AttemptIdentity
 }
 
-fn the_attempt() -> AttemptIdentity {
-  "attempt-1" as AttemptIdentity
-}
-
-fn members(r: OriginReading) -> List<ManifestMember> {
+fn members(r: gunbc.fabric.fabric_m0_origin_readback.OriginReading) -> std.types.List<gunbc.fabric.fabric_m0_completion.ManifestMember> {
   [
-    ManifestMember { obligation: build_output(), content: digest_a(r: r) },
-    ManifestMember { obligation: execution_receipt(), content: digest_a(r: r) },
+    gunbc.fabric.fabric_m0_completion.ManifestMember { obligation: build_output(), content: digest_a(r: r) },
+    gunbc.fabric.fabric_m0_completion.ManifestMember { obligation: execution_receipt(), content: digest_a(r: r) },
   ]
 }
 
-fn committed_both(r: OriginReading) -> List<CommittedOutput> {
+fn committed_both(r: gunbc.fabric.fabric_m0_origin_readback.OriginReading) -> std.types.List<gunbc.fabric.fabric_m0_completion.CommittedOutput> {
   [
-    CommittedOutput { obligation: build_output(), attempt: the_attempt(), recorded_digest: digest_a(r: r) },
-    CommittedOutput { obligation: execution_receipt(), attempt: the_attempt(), recorded_digest: digest_a(r: r) },
+    gunbc.fabric.fabric_m0_completion.CommittedOutput { obligation: build_output(), attempt: the_attempt(), recorded_digest: digest_a(r: r) },
+    gunbc.fabric.fabric_m0_completion.CommittedOutput { obligation: execution_receipt(), attempt: the_attempt(), recorded_digest: digest_a(r: r) },
   ]
 }
 
-fn object_reads(r: OriginReading) -> List<OriginObservation> {
+fn object_reads(r: gunbc.fabric.fabric_m0_origin_readback.OriginReading) -> std.types.List<gunbc.fabric.fabric_m0_completion.OriginObservation> {
   [
-    OriginObservation { subject: ObligationSubject { obligation: build_output() }, readback: ReadbackConfirmed { reading: r } },
-    OriginObservation { subject: ObligationSubject { obligation: execution_receipt() }, readback: ReadbackConfirmed { reading: r } },
+    gunbc.fabric.fabric_m0_completion.OriginObservation { subject: gunbc.fabric.fabric_m0_completion.ObligationSubject { obligation: build_output() }, readback: gunbc.fabric.fabric_m0_completion.ReadbackConfirmed { reading: r } },
+    gunbc.fabric.fabric_m0_completion.OriginObservation { subject: gunbc.fabric.fabric_m0_completion.ObligationSubject { obligation: execution_receipt() }, readback: gunbc.fabric.fabric_m0_completion.ReadbackConfirmed { reading: r } },
   ]
 }
 
-fn commit(r: OriginReading, recorded_manifest: Sha256Digest, transport: CommitTransportOutcome, observed: ManifestReadbackObservation) -> JobPublication {
-  publish_after_commit(
+fn commit(r: gunbc.fabric.fabric_m0_origin_readback.OriginReading, recorded_manifest: std.content_hash.Sha256Digest, transport: gunbc.fabric.fabric_m0_commit.CommitTransportOutcome, observed: gunbc.fabric.fabric_m0_commit.ManifestReadbackObservation) -> gunbc.fabric.fabric_m0_completion.JobPublication {
+  gunbc.fabric.fabric_m0_commit.publish_after_commit(
     namespace: the_namespace(),
     attempt: the_attempt(),
-    computation: ComputationSucceeded,
+    computation: gunbc.fabric.fabric_m0_completion.ComputationSucceeded,
     resolution: the_resolution(),
     judged_work: the_work(),
     committed: committed_both(r: r),
@@ -106,70 +54,70 @@ fn commit(r: OriginReading, recorded_manifest: Sha256Digest, transport: CommitTr
   )
 }
 
-fn build_output() -> OutputObligation {
-  OutputObligation { id: "build-output", kind: OutputArtifactObligation {} }
+fn build_output() -> product.fabric.work.OutputObligation {
+  product.fabric.work.OutputObligation { id: "build-output", kind: product.fabric.work.OutputArtifactObligation {} }
 }
 
-fn execution_receipt() -> OutputObligation {
-  OutputObligation { id: "execution-receipt", kind: TerminalResultObligation {} }
+fn execution_receipt() -> product.fabric.work.OutputObligation {
+  product.fabric.work.OutputObligation { id: "execution-receipt", kind: product.fabric.work.TerminalResultObligation {} }
 }
 
-fn fixture_requirements() -> ExecutionRequirements {
-  ExecutionRequirements {
-    capacity_class: ControlPlaneCapacity,
-    shape: Shape {
-      hard: HardRequirements { threads: hardware_thread_count(8) },
-      envelope: unstated_envelope(),
+fn fixture_requirements() -> product.fabric.work.ExecutionRequirements {
+  product.fabric.work.ExecutionRequirements {
+    capacity_class: product.fabric.work.ControlPlaneCapacity,
+    shape: product.fabric.work.Shape {
+      hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(8) },
+      envelope: product.fabric.envelope.unstated_envelope(),
     },
     capabilities: "linux-arm64",
     trust_domain: "fleet-owned",
-    isolation: shared_kernel_sandbox_profile(),
-    revocation: WarmResidencyRequired,
+    isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+    revocation: product.fabric.work.WarmResidencyRequired,
   }
 }
 
-fn the_contract() -> WorkContract {
-  WorkContract {
-    execution: MaterializedProgram { program: "gunbc.fabric-m0.program:1", source: "source:1", runtime_closure: "runtime:1" },
-    steps: [WorkStep { step_id: "fabric-m0", resumability: ReceiptSatisfiable }],
+fn the_contract() -> product.fabric.work.WorkContract {
+  product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram { program: "gunbc.fabric-m0.program:1", source: "source:1", runtime_closure: "runtime:1" },
+    steps: [product.fabric.work.WorkStep { step_id: "fabric-m0", resumability: product.fabric.work.ReceiptSatisfiable }],
     inputs: "inputs:1",
     effect_contract: "effects:1",
     output_contract: "outputs:1",
-    output_obligations: DeclaredOutputObligations { required: [build_output(), execution_receipt()] },
+    output_obligations: product.fabric.work.DeclaredOutputObligations { required: [build_output(), execution_receipt()] },
   }
 }
 
-fn the_work() -> WorkKey {
-  derive_work_key(contract: the_contract(), requirements: fixture_requirements())
+fn the_work() -> product.fabric.identity.WorkKey {
+  product.fabric.work.derive_work_key(contract: the_contract(), requirements: fixture_requirements())
 }
 
-fn the_resolution() -> OutputObligationsResolution {
-  resolve_output_obligations(
+fn the_resolution() -> product.fabric.work.OutputObligationsResolution {
+  product.fabric.work.resolve_output_obligations(
     contract: the_contract(),
     requirements: fixture_requirements(),
     work_key: the_work(),
-    judgment: ObligationsJudgedAtJobStart,
+    judgment: product.fabric.work.ObligationsJudgedAtJobStart,
   )
 }
 
-fn the_namespace() -> CommitNamespace {
-  "fabric-m0/v1/commit" as CommitNamespace
+fn the_namespace() -> gunbc.fabric.fabric_m0_commit.CommitNamespace {
+  "fabric-m0/v1/commit" as gunbc.fabric.fabric_m0_commit.CommitNamespace
 }
 
-fn our_slot() -> NonEmptyStr {
+fn our_slot() -> std.types.NonEmptyStr {
   "fabric-m0/v1/commit/attempt-1"
 }
 
-fn store_refused() -> CommitTransportOutcome {
-  StoreAnswered { slot: our_slot(), outcome: CasStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableReadRefused { detail: "read refused" } } } }
+fn store_refused() -> gunbc.fabric.fabric_m0_commit.CommitTransportOutcome {
+  gunbc.fabric.fabric_m0_commit.StoreAnswered { slot: our_slot(), outcome: std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "read refused" } } } }
 }
 
 test fn an_answered_commit_confirmed_by_readback_publishes_success() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
-      match commit(r: r, recorded_manifest: digest_a(r: r), transport: store_refused(), observed: ManifestRead { reading: r }) {
-        PublishSuccess { attempt: _, manifest_digest: _ } => true
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
+      match commit(r: r, recorded_manifest: digest_a(r: r), transport: store_refused(), observed: (gunbc.fabric.fabric_m0_commit.ManifestRead { reading: r })) {
+        gunbc.fabric.fabric_m0_completion.PublishSuccess { attempt: _, manifest_digest: _ } => true
         other => false
       }
   }
@@ -177,15 +125,15 @@ test fn an_answered_commit_confirmed_by_readback_publishes_success() -> Bool {
 
 test fn an_unanswered_write_with_no_object_yet_is_pending() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
       match commit(
         r: r,
         recorded_manifest: digest_a(r: r),
-        transport: StoreDidNotAnswer { slot: our_slot(), cause: "commit acknowledgement lost" },
-        observed: ManifestNotFound,
+        transport: (gunbc.fabric.fabric_m0_commit.StoreDidNotAnswer { slot: our_slot(), cause: "commit acknowledgement lost" }),
+        observed: gunbc.fabric.fabric_m0_commit.ManifestNotFound,
       ) {
-        PublishPendingReconciliation { attempt: _, subject: _, cause: _, unresolved: _ } => true
+        gunbc.fabric.fabric_m0_completion.PublishPendingReconciliation { attempt: _, subject: _, cause: _, unresolved: _ } => true
         other => false
       }
   }
@@ -193,15 +141,15 @@ test fn an_unanswered_write_with_no_object_yet_is_pending() -> Bool {
 
 test fn an_unanswered_write_reconciles_when_the_object_is_read_back() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
       match commit(
         r: r,
         recorded_manifest: digest_a(r: r),
-        transport: StoreDidNotAnswer { slot: our_slot(), cause: "commit acknowledgement lost" },
-        observed: ManifestRead { reading: r },
+        transport: (gunbc.fabric.fabric_m0_commit.StoreDidNotAnswer { slot: our_slot(), cause: "commit acknowledgement lost" }),
+        observed: (gunbc.fabric.fabric_m0_commit.ManifestRead { reading: r }),
       ) {
-        PublishSuccess { attempt: _, manifest_digest: _ } => true
+        gunbc.fabric.fabric_m0_completion.PublishSuccess { attempt: _, manifest_digest: _ } => true
         other => false
       }
   }
@@ -209,10 +157,10 @@ test fn an_unanswered_write_reconciles_when_the_object_is_read_back() -> Bool {
 
 test fn an_unavailable_readback_is_pending_not_absent() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
-      match commit(r: r, recorded_manifest: digest_a(r: r), transport: store_refused(), observed: ManifestReadUnavailable { cause: "origin unreachable" }) {
-        PublishPendingReconciliation { attempt: _, subject: _, cause: _, unresolved: _ } => true
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
+      match commit(r: r, recorded_manifest: digest_a(r: r), transport: store_refused(), observed: (gunbc.fabric.fabric_m0_commit.ManifestReadUnavailable { cause: "origin unreachable" })) {
+        gunbc.fabric.fabric_m0_completion.PublishPendingReconciliation { attempt: _, subject: _, cause: _, unresolved: _ } => true
         other => false
       }
   }
@@ -220,10 +168,10 @@ test fn an_unavailable_readback_is_pending_not_absent() -> Bool {
 
 test fn an_answered_commit_with_no_object_prevents_success() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
-      match commit(r: r, recorded_manifest: digest_a(r: r), transport: store_refused(), observed: ManifestNotFound) {
-        PublishFinalizationFailed { attempt: _, subject: _, cause: _, unresolved: _ } => true
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
+      match commit(r: r, recorded_manifest: digest_a(r: r), transport: store_refused(), observed: gunbc.fabric.fabric_m0_commit.ManifestNotFound) {
+        gunbc.fabric.fabric_m0_completion.PublishFinalizationFailed { attempt: _, subject: _, cause: _, unresolved: _ } => true
         other => false
       }
   }
@@ -231,15 +179,15 @@ test fn an_answered_commit_with_no_object_prevents_success() -> Bool {
 
 test fn an_unanswered_write_with_an_unavailable_read_is_pending() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
       match commit(
         r: r,
         recorded_manifest: digest_a(r: r),
-        transport: StoreDidNotAnswer { slot: our_slot(), cause: "commit acknowledgement lost" },
-        observed: ManifestReadUnavailable { cause: "origin unreachable" },
+        transport: (gunbc.fabric.fabric_m0_commit.StoreDidNotAnswer { slot: our_slot(), cause: "commit acknowledgement lost" }),
+        observed: (gunbc.fabric.fabric_m0_commit.ManifestReadUnavailable { cause: "origin unreachable" }),
       ) {
-        PublishPendingReconciliation { attempt: _, subject: _, cause: _, unresolved: _ } => true
+        gunbc.fabric.fabric_m0_completion.PublishPendingReconciliation { attempt: _, subject: _, cause: _, unresolved: _ } => true
         other => false
       }
   }
@@ -247,18 +195,18 @@ test fn an_unanswered_write_with_an_unavailable_read_is_pending() -> Bool {
 
 test fn an_answer_about_a_foreign_slot_cannot_publish_success() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
       match commit(
         r: r,
         recorded_manifest: digest_a(r: r),
-        transport: StoreAnswered {
+        transport: (gunbc.fabric.fabric_m0_commit.StoreAnswered {
           slot: "fabric-m0/v1/commit/attempt-9",
-          outcome: CasStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableReadRefused { detail: "read refused" } } },
-        },
-        observed: ManifestRead { reading: r },
+          outcome: (std.durable_compare_and_set.CasStoreRefused { cause: (std.durable_compare_and_set.CasSlotObservationRefused { cause: (std.durable_compare_and_set.CasUnreadableReadRefused { detail: "read refused" }) }) }),
+        }),
+        observed: (gunbc.fabric.fabric_m0_commit.ManifestRead { reading: r }),
       ) {
-        PublishPendingReconciliation { attempt: _, subject: _, cause: _, unresolved: _ } => true
+        gunbc.fabric.fabric_m0_completion.PublishPendingReconciliation { attempt: _, subject: _, cause: _, unresolved: _ } => true
         other => false
       }
   }
@@ -266,37 +214,37 @@ test fn an_answer_about_a_foreign_slot_cannot_publish_success() -> Bool {
 
 test fn a_foreign_slot_answer_is_not_reported_as_absence() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
       match commit(
         r: r,
         recorded_manifest: digest_a(r: r),
-        transport: StoreDidNotAnswer { slot: "fabric-m0/v1/commit/attempt-9", cause: "commit acknowledgement lost" },
-        observed: ManifestNotFound,
+        transport: (gunbc.fabric.fabric_m0_commit.StoreDidNotAnswer { slot: "fabric-m0/v1/commit/attempt-9", cause: "commit acknowledgement lost" }),
+        observed: gunbc.fabric.fabric_m0_commit.ManifestNotFound,
       ) {
-        PublishFinalizationFailed { attempt: _, subject: _, cause: _, unresolved: _ } => false
+        gunbc.fabric.fabric_m0_completion.PublishFinalizationFailed { attempt: _, subject: _, cause: _, unresolved: _ } => false
         other => true
       }
   }
 }
 
-fn digest_b() -> Sha256Digest {
-  Sha256Digest { hex: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as Sha256DigestHex }
+fn digest_b() -> std.content_hash.Sha256Digest {
+  std.content_hash.Sha256Digest { hex: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as std.content_hash.Sha256DigestHex }
 }
 
-fn precondition_failed() -> CommitTransportOutcome {
-  StoreAnswered {
+fn precondition_failed() -> gunbc.fabric.fabric_m0_commit.CommitTransportOutcome {
+  gunbc.fabric.fabric_m0_commit.StoreAnswered {
     slot: our_slot(),
-    outcome: CasPreconditionFailed { expected: ExpectSlotAbsent, observed: CasReadableAbsent },
+    outcome: std.durable_compare_and_set.CasPreconditionFailed { expected: std.durable_compare_and_set.ExpectSlotAbsent, observed: std.durable_compare_and_set.CasReadableAbsent },
   }
 }
 
 test fn a_precondition_failure_reconciles_when_our_manifest_is_read_back() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
-      match commit(r: r, recorded_manifest: digest_a(r: r), transport: precondition_failed(), observed: ManifestRead { reading: r }) {
-        PublishSuccess { attempt: _, manifest_digest: _ } => true
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
+      match commit(r: r, recorded_manifest: digest_a(r: r), transport: precondition_failed(), observed: (gunbc.fabric.fabric_m0_commit.ManifestRead { reading: r })) {
+        gunbc.fabric.fabric_m0_completion.PublishSuccess { attempt: _, manifest_digest: _ } => true
         other => false
       }
   }
@@ -304,10 +252,10 @@ test fn a_precondition_failure_reconciles_when_our_manifest_is_read_back() -> Bo
 
 test fn a_precondition_failure_with_a_conflicting_manifest_prevents_success() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
-      match commit(r: r, recorded_manifest: digest_b(), transport: precondition_failed(), observed: ManifestRead { reading: r }) {
-        PublishFinalizationFailed { attempt: _, subject: _, cause: _, unresolved: _ } => true
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
+      match commit(r: r, recorded_manifest: digest_b(), transport: precondition_failed(), observed: (gunbc.fabric.fabric_m0_commit.ManifestRead { reading: r })) {
+        gunbc.fabric.fabric_m0_completion.PublishFinalizationFailed { attempt: _, subject: _, cause: _, unresolved: _ } => true
         other => false
       }
   }
@@ -315,10 +263,10 @@ test fn a_precondition_failure_with_a_conflicting_manifest_prevents_success() ->
 
 test fn a_precondition_failure_with_no_object_is_absence() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
-      match commit(r: r, recorded_manifest: digest_a(r: r), transport: precondition_failed(), observed: ManifestNotFound) {
-        PublishFinalizationFailed { attempt: _, subject: _, cause: _, unresolved: _ } => true
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
+      match commit(r: r, recorded_manifest: digest_a(r: r), transport: precondition_failed(), observed: gunbc.fabric.fabric_m0_commit.ManifestNotFound) {
+        gunbc.fabric.fabric_m0_completion.PublishFinalizationFailed { attempt: _, subject: _, cause: _, unresolved: _ } => true
         other => false
       }
   }
@@ -326,15 +274,15 @@ test fn a_precondition_failure_with_no_object_is_absence() -> Bool {
 
 test fn a_manifest_read_from_the_local_cache_cannot_publish_success() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
       match commit(
         r: r,
         recorded_manifest: digest_a(r: r),
         transport: store_refused(),
-        observed: cache_manifest_read(provider: "srv1-nvme"),
+        observed: gunbc.fabric.fabric_m0_commit.cache_manifest_read(provider: "srv1-nvme"),
       ) {
-        PublishPendingReconciliation { attempt: _, subject: _, cause: _, unresolved: _ } => true
+        gunbc.fabric.fabric_m0_completion.PublishPendingReconciliation { attempt: _, subject: _, cause: _, unresolved: _ } => true
         other => false
       }
   }
@@ -342,15 +290,15 @@ test fn a_manifest_read_from_the_local_cache_cannot_publish_success() -> Bool {
 
 test fn the_same_manifest_read_from_the_origin_publishes_success() -> Bool {
   match read_outcome() {
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
-    OriginReadingTaken { reading: r } =>
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
       match commit(
         r: r,
         recorded_manifest: digest_a(r: r),
         transport: store_refused(),
-        observed: ManifestRead { reading: r },
+        observed: (gunbc.fabric.fabric_m0_commit.ManifestRead { reading: r }),
       ) {
-        PublishSuccess { attempt: _, manifest_digest: _ } => true
+        gunbc.fabric.fabric_m0_completion.PublishSuccess { attempt: _, manifest_digest: _ } => true
         other => false
       }
   }

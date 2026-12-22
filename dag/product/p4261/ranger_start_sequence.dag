@@ -1,9 +1,5 @@
 module product.p4261.ranger_start_sequence
 
-import std.types { List, NonEmptyStr, String }
-import std.nat { Nat }
-import extdeps.nvidia.ranger_tray { RangerPowerState, StandbyHostOff, JustAfterPowerOn, RunningIdle, RunningAtOwnerLimits, ranger_watts_at_most, ranger_power_board_feed_volts }
-import extdeps.nvidia.gracebmc_ranger { Script, ScriptAction, RangerSignal, script_run_power, script_standby, script_sets, signal_name, same_signal }
 
 type RangerState
   = RangerBoardAbsentOrReset
@@ -19,7 +15,7 @@ type RangerState
 
 type StartStanding
   = OnRangerLadder { state: RangerState }
-  | ManualHotSwapForcedWithModulePartialPower { seen: NonEmptyStr }
+  | ManualHotSwapForcedWithModulePartialPower { seen: std.types.NonEmptyStr }
 
 data lot_e1_218_standing: StartStanding = ManualHotSwapForcedWithModulePartialPower { seen: "S/N 1583323120218, Q300's node pulled low by hand and the 48 V stage up: on 2026-11-15 a 699-2G530-0215-DV5 C1 module (S/N 1582823830042) run without its cooler, then powered down; on 2026-11-16 a 699-2G530-0215-DV9 D1 module (S/N 1583023920032) with its heatsink and a box fan. Each drew a steady 0.33 A at 48 V (about 16 W) with no console output; the carrier's own draw with the override held and no module was never read" }
 
@@ -30,20 +26,20 @@ fn is_on_ladder(s: StartStanding) -> Bool {
   }
 }
 
-data lot_e1_218_forced_watts: Nat = 16
+data lot_e1_218_forced_watts: std.nat.Nat = 16
 
-fn below_ranger_standby(watts: Nat) -> Bool {
-  watts < ranger_watts_at_most(state: StandbyHostOff)
+fn below_ranger_standby(watts: std.nat.Nat) -> Bool {
+  watts < extdeps.nvidia.ranger_tray.ranger_watts_at_most(state: extdeps.nvidia.ranger_tray.StandbyHostOff)
 }
 
-fn estimated_milliamps(state: RangerPowerState) -> Nat {
-  (ranger_watts_at_most(state: state) * 1000) / ranger_power_board_feed_volts
+fn estimated_milliamps(state: extdeps.nvidia.ranger_tray.RangerPowerState) -> std.nat.Nat {
+  (extdeps.nvidia.ranger_tray.ranger_watts_at_most(state: state) * 1000) / extdeps.nvidia.ranger_tray.ranger_power_board_feed_volts
 }
 
-fn lines_first_set_at_run_power() -> List<RangerSignal> {
-  filter(script_sets(s: script_run_power), x => !any(script_sets(s: script_standby), y => same_signal(a: x, b: y)))
+fn lines_first_set_at_run_power() -> std.types.List<extdeps.nvidia.gracebmc_ranger.RangerSignal> {
+  filter(extdeps.nvidia.gracebmc_ranger.script_sets(s: extdeps.nvidia.gracebmc_ranger.script_run_power), x => !any(extdeps.nvidia.gracebmc_ranger.script_sets(s: extdeps.nvidia.gracebmc_ranger.script_standby), y => extdeps.nvidia.gracebmc_ranger.same_signal(a: x, b: y)))
 }
 
-fn line_names(xs: List<RangerSignal>) -> List<String> {
-  map(xs, x => signal_name(s: x))
+fn line_names(xs: std.types.List<extdeps.nvidia.gracebmc_ranger.RangerSignal>) -> std.types.List<String> {
+  map(xs, x => extdeps.nvidia.gracebmc_ranger.signal_name(s: x))
 }

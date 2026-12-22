@@ -1,21 +1,15 @@
 module product.printed_chassis.printed_screw_fit
-import std.types {Int,String}
-import std.measure {Micrometer,micrometer,micrometer_count}
-import std.euclidean_geometry {Axis3Y}
-import product.printed_chassis.assembly_geometry {AssemblyPart,Metal,Cassette,LayOnXZ,round,part}
-import extdeps.iso.iso_2306 {iso_2306_m3_coarse}
-import extdeps.iso.iso_7045 {iso_7045_m3}
 
-fn um(m:Micrometer) -> Int {micrometer_count(m: m) as Int}
-fn m3_pilot_diameter() -> Int {um(m: iso_2306_m3_coarse.diameter)}
+fn um(m:std.measure.Micrometer) -> Int {std.measure.micrometer_count(m: m) as Int}
+fn m3_pilot_diameter() -> Int {um(m: extdeps.iso.iso_2306.iso_2306_m3_coarse.diameter)}
 
-data m3_major_diameter:Micrometer = micrometer(count: 3000)
+data m3_major_diameter:std.measure.Micrometer = std.measure.micrometer(count: 3000)
 
-fn m3_screw_part(id:String,x:Int,z:Int,head_y:Int,dir:Int,through:Int,engage:Int,note:String) -> AssemblyPart {
- let k=um(m: iso_7045_m3.head_height_max)
- part(id:id,name:join(["M3 x ",to_string((through+engage)/1000)," pan-head screw"],""),kind:Metal,scope:Cassette,
-  adds:[round(diameter:um(m: iso_7045_m3.head_diameter_max),length:k,axis:Axis3Y,x:0,y:head_y-dir*k/2,z:0),
-   round(diameter:um(m: m3_major_diameter),length:through,axis:Axis3Y,x:0,y:head_y+dir*through/2,z:0),
-   round(diameter:m3_pilot_diameter(),length:engage,axis:Axis3Y,x:0,y:head_y+dir*(through+engage/2),z:0)],
-  cuts:[],x:x,y:0,z:z,ex:0,ey:0-dir*30000,ez:0,plane:LayOnXZ,notes:note)
+fn m3_screw_part(id:String,x:Int,z:Int,head_y:Int,dir:Int,through:Int,engage:Int,note:String) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ let k=um(m: extdeps.iso.iso_7045.iso_7045_m3.head_height_max)
+ product.printed_chassis.assembly_geometry.part(id:id,name:join(["M3 x ",to_string((through+engage)/1000)," pan-head screw"],""),kind:product.printed_chassis.assembly_geometry.Metal,scope:product.printed_chassis.assembly_geometry.Cassette,
+  adds:[product.printed_chassis.assembly_geometry.round(diameter:um(m: extdeps.iso.iso_7045.iso_7045_m3.head_diameter_max),length:k,axis:std.euclidean_geometry.Axis3Y,x:0,y:head_y-dir*k/2,z:0),
+   product.printed_chassis.assembly_geometry.round(diameter:um(m: m3_major_diameter),length:through,axis:std.euclidean_geometry.Axis3Y,x:0,y:head_y+dir*through/2,z:0),
+   product.printed_chassis.assembly_geometry.round(diameter:m3_pilot_diameter(),length:engage,axis:std.euclidean_geometry.Axis3Y,x:0,y:head_y+dir*(through+engage/2),z:0)],
+  cuts:[],x:x,y:0,z:z,ex:0,ey:0-dir*30000,ez:0,plane:product.printed_chassis.assembly_geometry.LayOnXZ,notes:note)
 }

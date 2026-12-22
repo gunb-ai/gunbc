@@ -1,60 +1,23 @@
 module gunbc.fleet.srv1_root_mutation_approval_run
 
-import std.optional { Absent, Present }
-import std.types { Bool, Int, NonEmptyStr, String, List, Timestamp }
-import std.algebra { list_map }
-import std.measure { Second, second, second_count, Minute, minute }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.integer { int_to_decimal_string, nat_to_int }
-import std.content_hash { ContentHash, content_hash_of_value }
-import std.effect_grant { Write, Execute, filesystem_position }
-import std.filesystem_path_grant { absolute_path_position }
-import std.filesystem { path_parent_directory }
-import extdeps.shadow.account_deletion { userdel_binary_path, groupdel_binary_path }
-import extdeps.sudo.visudo { visudo_binary_path }
-import extdeps.systemd.unit_file { systemd_system_unit_directory }
-import gunbc.runner.runner_microvm_slot_unit { microvm_controller_root }
-import gunbc.runner.runner_revision_job_unit { revision_job_state_root }
-import gunbc.workspace_commissioning_dispatch_operations { workspace_dispatch_grant_path }
-import std.scoped_authorization {
-  AttemptIdentity, AuthorizationScope, AuthorizationRequest, AuthorizedAction, OperatorGrant,
-  authorize, AuthorizationPermitted, AuthorizationRefused, authorization_refusal_reason,
-  first_uncovered_scope, authorization_scope_wire,
-}
 
-import extdeps.github.actions_environment { github_run_id_variable_name, github_run_attempt_variable_name, github_sha_variable_name, github_job_variable_name, github_runner_temp_variable_name }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.github.expressions { ExpressionTemplate, LiteralText, Interpolation, runner_temp, serialize_template }
-import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, actions_variable_trimmed, fleet_converge_expected_host_env_name }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.fleet.srv1_root_mutation_mode { Srv1RootMutationMode, srv1_root_mutation_mode_authority, srv1_root_mutation_mode_of_wire, ModeRead, ModeWireUnreadable }
-import gunbc.auth.approval_gate {
-  ApprovalGate, GateAdmitted, GateRefused, approval_refusal_text,
-  approval_standing_read, StandingReadAt, StandingClockUnreadable, approval_gate_from_poll,
-  approval_instant_now, approval_expires_at, approval_poll_ticks, approval_gate_from_outcome,
-  approval_request_window, approval_poll_tick_budget, approval_poll_step_timeout_minutes,
-  approval_poll_overrun_ticks, approval_poll_no_post_decision_work
-  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused, approval_submit_timeout,
-}
-import gunbc.auth.approval_request_client { stored_request_from_authorization }
-import gunbc.auth.approval_keyring_pins { approval_submission_mac_key_path_env }
 
 data srv1_root_mutation_approval_receipt_file_name: String = "srv1-root-mutation-approval-receipt.txt"
-data srv1_root_mutation_approval_receipt_template: ExpressionTemplate = {
+data srv1_root_mutation_approval_receipt_template: extdeps.github.expressions.ExpressionTemplate = {
   segments: [
-    Interpolation { expression: runner_temp() },
-    LiteralText { text: concat("/", srv1_root_mutation_approval_receipt_file_name) },
+    extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.runner_temp() },
+    extdeps.github.expressions.LiteralText { text: concat("/", srv1_root_mutation_approval_receipt_file_name) },
   ]
 }
 
-data srv1_root_mutation_approval_artifact_glob: String = serialize_template(template: srv1_root_mutation_approval_receipt_template)
+data srv1_root_mutation_approval_artifact_glob: String = extdeps.github.expressions.serialize_template(template: srv1_root_mutation_approval_receipt_template)
 
 fn srv1_root_mutation_approval_receipt_path(runner_temp_dir: String) -> String? {
-  fold(srv1_root_mutation_approval_receipt_template.segments, init: Present { value: "" }, f: (acc, seg) => match acc {
-    Absent => Absent
-    Present { value: sofar } => match seg {
-      LiteralText { text: t } => Present { value: concat(sofar, t) }
-      Interpolation { expression: e } => if e == runner_temp() { Present { value: concat(sofar, runner_temp_dir) } } else { Absent }
+  fold(srv1_root_mutation_approval_receipt_template.segments, init: std.optional.Present { value: "" }, f: (acc, seg) => match acc {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: sofar } => match seg {
+      extdeps.github.expressions.LiteralText { text: t } => std.optional.Present { value: concat(sofar, t) }
+      extdeps.github.expressions.Interpolation { expression: e } => if e == extdeps.github.expressions.runner_temp() { std.optional.Present { value: concat(sofar, runner_temp_dir) } } else { std.optional.Absent }
     }
   })
 }
@@ -65,96 +28,96 @@ data srv1_root_mutation_select_value_env_prefix: String = "GUNBC_SRV1_ROOT_MUTAT
 data srv1_root_mutation_select_bound: Int = 8
 
 fn srv1_root_mutation_select_name_env(index: Int) -> String {
-  concat(srv1_root_mutation_select_name_env_prefix, int_to_decimal_string(value: index))
+  concat(srv1_root_mutation_select_name_env_prefix, std.integer.int_to_decimal_string(value: index))
 }
 
 fn srv1_root_mutation_select_value_env(index: Int) -> String {
-  concat(srv1_root_mutation_select_value_env_prefix, int_to_decimal_string(value: index))
+  concat(srv1_root_mutation_select_value_env_prefix, std.integer.int_to_decimal_string(value: index))
 }
 
-data srv1_root_mutation_poll_cadence: Second = second(count: 15)
-data srv1_root_mutation_prelude_allowance: Second = second(count: 300)
-data srv1_root_mutation_step_margin: Second = second(count: 180)
+data srv1_root_mutation_poll_cadence: std.measure.Second = std.measure.second(count: 15)
+data srv1_root_mutation_prelude_allowance: std.measure.Second = std.measure.second(count: 300)
+data srv1_root_mutation_step_margin: std.measure.Second = std.measure.second(count: 180)
 
-fn srv1_root_mutation_approval_window() -> Second {
-  approval_request_window
+fn srv1_root_mutation_approval_window() -> std.measure.Second {
+  gunbc.auth.approval_gate.approval_request_window
 }
 
 fn srv1_root_mutation_poll_tick_budget() -> Int {
-  approval_poll_tick_budget(
+  gunbc.auth.approval_gate.approval_poll_tick_budget(
     window: srv1_root_mutation_approval_window(),
     cadence: srv1_root_mutation_poll_cadence,
-    overrun_ticks: approval_poll_overrun_ticks
+    overrun_ticks: gunbc.auth.approval_gate.approval_poll_overrun_ticks
   )
 }
 
-fn srv1_root_mutation_approval_step_timeout_minutes() -> Minute {
-  approval_poll_step_timeout_minutes(
+fn srv1_root_mutation_approval_step_timeout_minutes() -> std.measure.Minute {
+  gunbc.auth.approval_gate.approval_poll_step_timeout_minutes(
     window: srv1_root_mutation_approval_window(),
     cadence: srv1_root_mutation_poll_cadence,
-    overrun_ticks: approval_poll_overrun_ticks,
+    overrun_ticks: gunbc.auth.approval_gate.approval_poll_overrun_ticks,
     pre_decision_allowance: srv1_root_mutation_prelude_allowance,
-    post_decision_allowance: approval_poll_no_post_decision_work,
+    post_decision_allowance: gunbc.auth.approval_gate.approval_poll_no_post_decision_work,
     step_margin: srv1_root_mutation_step_margin
   )
 }
 
-data srv1_root_install_action: AuthorizedAction = "install" as AuthorizedAction
-data srv1_root_package_action: AuthorizedAction = "install-package" as AuthorizedAction
-data srv1_root_policy_check_action: AuthorizedAction = "check" as AuthorizedAction
-data srv1_root_daemon_reload_action: AuthorizedAction = "daemon-reload" as AuthorizedAction
-data srv1_root_removal_action: AuthorizedAction = "remove" as AuthorizedAction
-data srv1_root_service_stop_action: AuthorizedAction = "stop" as AuthorizedAction
-data srv1_root_service_disable_action: AuthorizedAction = "disable" as AuthorizedAction
-data srv1_root_account_remove_action: AuthorizedAction = "remove-account" as AuthorizedAction
-data srv1_root_group_remove_action: AuthorizedAction = "remove-group" as AuthorizedAction
-data srv1_root_serve_route_off_action: AuthorizedAction = "serve-route-off" as AuthorizedAction
+data srv1_root_install_action: std.scoped_authorization.AuthorizedAction = "install" as std.scoped_authorization.AuthorizedAction
+data srv1_root_package_action: std.scoped_authorization.AuthorizedAction = "install-package" as std.scoped_authorization.AuthorizedAction
+data srv1_root_policy_check_action: std.scoped_authorization.AuthorizedAction = "check" as std.scoped_authorization.AuthorizedAction
+data srv1_root_daemon_reload_action: std.scoped_authorization.AuthorizedAction = "daemon-reload" as std.scoped_authorization.AuthorizedAction
+data srv1_root_removal_action: std.scoped_authorization.AuthorizedAction = "remove" as std.scoped_authorization.AuthorizedAction
+data srv1_root_service_stop_action: std.scoped_authorization.AuthorizedAction = "stop" as std.scoped_authorization.AuthorizedAction
+data srv1_root_service_disable_action: std.scoped_authorization.AuthorizedAction = "disable" as std.scoped_authorization.AuthorizedAction
+data srv1_root_account_remove_action: std.scoped_authorization.AuthorizedAction = "remove-account" as std.scoped_authorization.AuthorizedAction
+data srv1_root_group_remove_action: std.scoped_authorization.AuthorizedAction = "remove-group" as std.scoped_authorization.AuthorizedAction
+data srv1_root_serve_route_off_action: std.scoped_authorization.AuthorizedAction = "serve-route-off" as std.scoped_authorization.AuthorizedAction
 
-fn srv1_root_write_scope(path: List<String>) -> AuthorizationScope {
-  AuthorizationScope { verb: Write, resource: filesystem_position(path: path), action: srv1_root_install_action }
+fn srv1_root_write_scope(path: std.types.List<String>) -> std.scoped_authorization.AuthorizationScope {
+  std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Write, resource: std.effect_grant.filesystem_position(path: path), action: srv1_root_install_action }
 }
 
-fn srv1_root_write_scope_at(path: String) -> AuthorizationScope {
-  AuthorizationScope { verb: Write, resource: absolute_path_position(path: path), action: srv1_root_install_action }
+fn srv1_root_write_scope_at(path: String) -> std.scoped_authorization.AuthorizationScope {
+  std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Write, resource: std.filesystem_path_grant.absolute_path_position(path: path), action: srv1_root_install_action }
 }
 
-data srv1_root_apt_get_scope: AuthorizationScope = AuthorizationScope {
-  verb: Execute, resource: filesystem_position(path: ["usr", "bin", "apt-get"]), action: srv1_root_package_action,
+data srv1_root_apt_get_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Execute, resource: std.effect_grant.filesystem_position(path: ["usr", "bin", "apt-get"]), action: srv1_root_package_action,
 }
 
-data srv1_root_visudo_check_scope: AuthorizationScope = AuthorizationScope {
-  verb: Execute, resource: absolute_path_position(path: visudo_binary_path as String), action: srv1_root_policy_check_action,
+data srv1_root_visudo_check_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Execute, resource: std.filesystem_path_grant.absolute_path_position(path: extdeps.sudo.visudo.visudo_binary_path as String), action: srv1_root_policy_check_action,
 }
 
-data srv1_root_daemon_reload_scope: AuthorizationScope = AuthorizationScope {
-  verb: Execute, resource: filesystem_position(path: ["usr", "bin", "systemctl"]), action: srv1_root_daemon_reload_action,
+data srv1_root_daemon_reload_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Execute, resource: std.effect_grant.filesystem_position(path: ["usr", "bin", "systemctl"]), action: srv1_root_daemon_reload_action,
 }
 
-fn srv1_root_removal_scope_at(path: String) -> AuthorizationScope {
-  AuthorizationScope { verb: Write, resource: absolute_path_position(path: path), action: srv1_root_removal_action }
+fn srv1_root_removal_scope_at(path: String) -> std.scoped_authorization.AuthorizationScope {
+  std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Write, resource: std.filesystem_path_grant.absolute_path_position(path: path), action: srv1_root_removal_action }
 }
 
-data srv1_root_service_stop_scope: AuthorizationScope = AuthorizationScope {
-  verb: Execute, resource: filesystem_position(path: ["usr", "bin", "systemctl"]), action: srv1_root_service_stop_action,
+data srv1_root_service_stop_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Execute, resource: std.effect_grant.filesystem_position(path: ["usr", "bin", "systemctl"]), action: srv1_root_service_stop_action,
 }
 
-data srv1_root_service_disable_scope: AuthorizationScope = AuthorizationScope {
-  verb: Execute, resource: filesystem_position(path: ["usr", "bin", "systemctl"]), action: srv1_root_service_disable_action,
+data srv1_root_service_disable_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Execute, resource: std.effect_grant.filesystem_position(path: ["usr", "bin", "systemctl"]), action: srv1_root_service_disable_action,
 }
 
-data srv1_root_account_removal_scope: AuthorizationScope = AuthorizationScope {
-  verb: Execute, resource: absolute_path_position(path: userdel_binary_path as String), action: srv1_root_account_remove_action,
+data srv1_root_account_removal_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Execute, resource: std.filesystem_path_grant.absolute_path_position(path: extdeps.shadow.account_deletion.userdel_binary_path as String), action: srv1_root_account_remove_action,
 }
 
-data srv1_root_serve_route_removal_scope: AuthorizationScope = AuthorizationScope {
-  verb: Execute, resource: filesystem_position(path: ["usr", "bin", "tailscale"]), action: srv1_root_serve_route_off_action,
+data srv1_root_serve_route_removal_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Execute, resource: std.effect_grant.filesystem_position(path: ["usr", "bin", "tailscale"]), action: srv1_root_serve_route_off_action,
 }
 
-data srv1_root_group_removal_scope: AuthorizationScope = AuthorizationScope {
-  verb: Execute, resource: absolute_path_position(path: groupdel_binary_path as String), action: srv1_root_group_remove_action,
+data srv1_root_group_removal_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Execute, resource: std.filesystem_path_grant.absolute_path_position(path: extdeps.shadow.account_deletion.groupdel_binary_path as String), action: srv1_root_group_remove_action,
 }
 
-data approval_ntfy_retire_root_scopes: List<AuthorizationScope> = [
+data approval_ntfy_retire_root_scopes: std.types.List<std.scoped_authorization.AuthorizationScope> = [
   srv1_root_service_stop_scope, srv1_root_service_disable_scope, srv1_root_daemon_reload_scope,
   srv1_root_removal_scope_at(path: "/etc/systemd/system/gunbc-ntfy.service"),
   srv1_root_removal_scope_at(path: "/etc/gunbc-ntfy"),
@@ -163,17 +126,17 @@ data approval_ntfy_retire_root_scopes: List<AuthorizationScope> = [
   srv1_root_account_removal_scope, srv1_root_group_removal_scope, srv1_root_serve_route_removal_scope,
 ]
 
-data srv1_root_mutation_approved_scopes: List<AuthorizationScope> = concat([
+data srv1_root_mutation_approved_scopes: std.types.List<std.scoped_authorization.AuthorizationScope> = concat([
   srv1_root_write_scope(path: ["etc"]), srv1_root_write_scope(path: ["usr", "local"]),
   srv1_root_write_scope(path: ["opt", "gunbc"]), srv1_root_write_scope(path: ["var", "lib", "gunbc"]),
   srv1_root_apt_get_scope, srv1_root_visudo_check_scope, srv1_root_daemon_reload_scope,
 ], approval_ntfy_retire_root_scopes)
 
-data microvm_controller_install_root_scopes: List<AuthorizationScope> = [
-  srv1_root_write_scope_at(path: systemd_system_unit_directory as String),
-  srv1_root_write_scope_at(path: path_parent_directory(path: workspace_dispatch_grant_path)),
-  srv1_root_write_scope_at(path: microvm_controller_root),
-  srv1_root_write_scope_at(path: revision_job_state_root),
+data microvm_controller_install_root_scopes: std.types.List<std.scoped_authorization.AuthorizationScope> = [
+  srv1_root_write_scope_at(path: extdeps.systemd.unit_file.systemd_system_unit_directory as String),
+  srv1_root_write_scope_at(path: std.filesystem.path_parent_directory(path: gunbc.workspace_commissioning_dispatch_operations.workspace_dispatch_grant_path)),
+  srv1_root_write_scope_at(path: gunbc.runner.runner_microvm_slot_unit.microvm_controller_root),
+  srv1_root_write_scope_at(path: gunbc.runner.runner_revision_job_unit.revision_job_state_root),
   srv1_root_visudo_check_scope,
   srv1_root_daemon_reload_scope,
 ]
@@ -182,90 +145,90 @@ data srv1_root_mutation_mode_env: String = "GUNBC_SRV1_ROOT_MUTATION_MODE"
 
 
 type Srv1RootMutationSelect {
-  input: NonEmptyStr
+  input: std.types.NonEmptyStr
   value: String
 }
 
 type Srv1RootMutationApproval {
-  job: NonEmptyStr
-  execution_revision: NonEmptyStr
-  selects: List<Srv1RootMutationSelect>
+  job: std.types.NonEmptyStr
+  execution_revision: std.types.NonEmptyStr
+  selects: std.types.List<Srv1RootMutationSelect>
 }
 
 fn srv1_root_mutation_intent_text(a: Srv1RootMutationApproval) -> String {
   join(concat(
     ["srv1 root mutation job=", a.job as String, " execution_revision=", a.execution_revision as String],
-    list_map(a.selects, sel => join([" ", sel.input as String, "=", sel.value], "")),
+    std.algebra.list_map(a.selects, sel => join([" ", sel.input as String, "=", sel.value], "")),
   ), "")
 }
 
-fn srv1_root_mutation_escalation_id(job: NonEmptyStr, run_id: NonEmptyStr, run_attempt: NonEmptyStr) -> NonEmptyStr {
-  join(["srv1-root-mutation-", job as String, "-", run_id as String, "-", run_attempt as String], "") as NonEmptyStr
+fn srv1_root_mutation_escalation_id(job: std.types.NonEmptyStr, run_id: std.types.NonEmptyStr, run_attempt: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["srv1-root-mutation-", job as String, "-", run_id as String, "-", run_attempt as String], "") as std.types.NonEmptyStr
 }
 
 fn srv1_root_mutation_request(
-  job: NonEmptyStr,
-  escalation_id: NonEmptyStr,
-  execution_revision: NonEmptyStr,
-  selects: List<Srv1RootMutationSelect>,
-  mode: Srv1RootMutationMode,
-) -> AuthorizationRequest<Srv1RootMutationApproval> {
+  job: std.types.NonEmptyStr,
+  escalation_id: std.types.NonEmptyStr,
+  execution_revision: std.types.NonEmptyStr,
+  selects: std.types.List<Srv1RootMutationSelect>,
+  mode: gunbc.fleet.srv1_root_mutation_mode.Srv1RootMutationMode,
+) -> std.scoped_authorization.AuthorizationRequest<Srv1RootMutationApproval> {
   let subject = Srv1RootMutationApproval { job: job, execution_revision: execution_revision, selects: selects }
-  let authority = srv1_root_mutation_mode_authority(mode: mode)
-  AuthorizationRequest {
+  let authority = gunbc.fleet.srv1_root_mutation_mode.srv1_root_mutation_mode_authority(mode: mode)
+  std.scoped_authorization.AuthorizationRequest {
     escalation_id: escalation_id,
     scopes: srv1_root_mutation_approved_scopes,
     subject: subject,
-    purpose: join([authority.purpose_note as String, " ", srv1_root_mutation_intent_text(a: subject)], "") as NonEmptyStr,
-    attempt: escalation_id as AttemptIdentity,
-    intent_hash: content_hash_of_value(value: srv1_root_mutation_intent_text(a: subject) as NonEmptyStr),
+    purpose: join([authority.purpose_note as String, " ", srv1_root_mutation_intent_text(a: subject)], "") as std.types.NonEmptyStr,
+    attempt: escalation_id as std.scoped_authorization.AttemptIdentity,
+    intent_hash: std.content_hash.content_hash_of_value(value: srv1_root_mutation_intent_text(a: subject) as std.types.NonEmptyStr),
     destructive: authority.destructive,
   }
 }
 
 fn srv1_root_mutation_after_gate(
-  gate: ApprovalGate<Srv1RootMutationApproval>,
-  request: AuthorizationRequest<Srv1RootMutationApproval>,
+  gate: gunbc.auth.approval_gate.ApprovalGate<Srv1RootMutationApproval>,
+  request: std.scoped_authorization.AuthorizationRequest<Srv1RootMutationApproval>,
   receipt_path: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match gate {
-    GateRefused { cause: c } =>
-      exit_failure(reason: concat("srv1 root mutation: not approved; no root step runs: ", approval_refusal_text(cause: c)))
-    GateAdmitted { authorization: auth } => match approval_instant_now() {
-      Absent => exit_failure(reason: "srv1 root mutation: clock unreadable after admission; no root step runs")
-      Present { value: at } => match authorize(authorization: auth, request: request, observed_at: at) {
-        AuthorizationRefused { cause: c } =>
-          exit_failure(reason: concat("srv1 root mutation: not approved; no root step runs: ", authorization_refusal_reason(cause: c)))
-        AuthorizationPermitted { grant: g } => {
-          let kept = Filesystem.Write(path: receipt_path, content: join([
+    gunbc.auth.approval_gate.GateRefused { cause: c } =>
+      std.process.exit_failure(reason: concat("srv1 root mutation: not approved; no root step runs: ", gunbc.auth.approval_gate.approval_refusal_text(cause: c)))
+    gunbc.auth.approval_gate.GateAdmitted { authorization: auth } => match gunbc.auth.approval_gate.approval_instant_now() {
+      std.optional.Absent => std.process.exit_failure(reason: "srv1 root mutation: clock unreadable after admission; no root step runs")
+      std.optional.Present { value: at } => match std.scoped_authorization.authorize(authorization: auth, request: request, observed_at: at) {
+        std.scoped_authorization.AuthorizationRefused { cause: c } =>
+          std.process.exit_failure(reason: concat("srv1 root mutation: not approved; no root step runs: ", std.scoped_authorization.authorization_refusal_reason(cause: c)))
+        std.scoped_authorization.AuthorizationPermitted { grant: g } => {
+          let kept = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: join([
             "srv1-root-mutation=approved job=", g.subject.job as String,
             " execution_revision=", g.subject.execution_revision as String,
             " escalation_id=", g.escalation_id as String,
             " decided_by=", g.granted_by as String, "\n",
           ], ""))
-          if kept.success { ExitSuccess } else { exit_failure(reason: concat("srv1 root mutation: approved, but the receipt write refused, so the job does not proceed: ", kept.error)) }
+          if kept.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("srv1 root mutation: approved, but the receipt write refused, so the job does not proceed: ", kept.error)) }
         }
       }
     }
   }
 }
 
-fn srv1_root_mutation_file_and_wait(request: AuthorizationRequest<Srv1RootMutationApproval>, receipt_path: String) -> ProcessExit
+fn srv1_root_mutation_file_and_wait(request: std.scoped_authorization.AuthorizationRequest<Srv1RootMutationApproval>, receipt_path: String) -> std.process.ProcessExit
   uses net: std.resources.Network
 {
-  match approval_instant_now() {
-    Absent => exit_failure(reason: "srv1 root mutation: clock unreadable; cannot mint an approval window; nothing filed")
-    Present { value: issued } => {
-      let expires = approval_expires_at(issued: issued, window: srv1_root_mutation_approval_window())
-      match approval_file_stored_request(
-        stored: stored_request_from_authorization(request: request, issued_at: issued, expires_at: expires),
+  match gunbc.auth.approval_gate.approval_instant_now() {
+    std.optional.Absent => std.process.exit_failure(reason: "srv1 root mutation: clock unreadable; cannot mint an approval window; nothing filed")
+    std.optional.Present { value: issued } => {
+      let expires = gunbc.auth.approval_gate.approval_expires_at(issued: issued, window: srv1_root_mutation_approval_window())
+      match gunbc.auth.approval_gate.approval_file_stored_request(
+        stored: gunbc.auth.approval_request_client.stored_request_from_authorization(request: request, issued_at: issued, expires_at: expires),
         body_file_name: srv1_root_mutation_submit_body_file_name,
-        submit_timeout: approval_submit_timeout,
+        submit_timeout: gunbc.auth.approval_gate.approval_submit_timeout,
       ) {
-        ApprovalFilingRefused { reason: r } => exit_failure(reason: concat("srv1 root mutation: not filed; no root step runs: ", r))
-        ApprovalFiled => srv1_root_mutation_after_gate(
-          gate: approval_gate_from_outcome(
-            outcome: approval_poll_ticks(
+        gunbc.auth.approval_gate.ApprovalFilingRefused { reason: r } => std.process.exit_failure(reason: concat("srv1 root mutation: not filed; no root step runs: ", r))
+        gunbc.auth.approval_gate.ApprovalFiled => srv1_root_mutation_after_gate(
+          gate: gunbc.auth.approval_gate.approval_gate_from_outcome(
+            outcome: gunbc.auth.approval_gate.approval_poll_ticks(
               remaining: srv1_root_mutation_poll_tick_budget(),
               cadence: srv1_root_mutation_poll_cadence,
               escalation_id: request.escalation_id,
@@ -282,57 +245,57 @@ fn srv1_root_mutation_file_and_wait(request: AuthorizationRequest<Srv1RootMutati
 }
 
 fn run_variable(name: String) -> String {
-  match actions_variable_read(name: name) {
-    ActionsVariablePresent { value: v } => v
-    ActionsVariableAbsent { variable: _, detail: _ } => ""
+  match gunbc.actions_run_binding.actions_variable_read(name: name) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: v } => v
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: _ } => ""
   }
 }
 
 type Srv1RootMutationSelectRead
-  = SelectsRead { selects: List<Srv1RootMutationSelect> }
+  = SelectsRead { selects: std.types.List<Srv1RootMutationSelect> }
   | SelectsRefused { reason: String }
 
-fn srv1_root_mutation_selects_from(index: Int, acc: List<Srv1RootMutationSelect>) -> Srv1RootMutationSelectRead {
-  match actions_variable_read(name: srv1_root_mutation_select_name_env(index: index)) {
-    ActionsVariableAbsent { variable: _, detail: _ } => SelectsRead { selects: acc }
-    ActionsVariablePresent { value: name } =>
+fn srv1_root_mutation_selects_from(index: Int, acc: std.types.List<Srv1RootMutationSelect>) -> Srv1RootMutationSelectRead {
+  match gunbc.actions_run_binding.actions_variable_read(name: srv1_root_mutation_select_name_env(index: index)) {
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: _ } => SelectsRead { selects: acc }
+    gunbc.actions_run_binding.ActionsVariablePresent { value: name } =>
       if index >= srv1_root_mutation_select_bound {
-        SelectsRefused { reason: join(["more than ", int_to_decimal_string(value: srv1_root_mutation_select_bound), " selected inputs; the selection is not truncated"], "") }
+        SelectsRefused { reason: join(["more than ", std.integer.int_to_decimal_string(value: srv1_root_mutation_select_bound), " selected inputs; the selection is not truncated"], "") }
       } else {
         srv1_root_mutation_selects_from(
           index: index + 1,
-          acc: concat(acc, [Srv1RootMutationSelect { input: name as NonEmptyStr, value: run_variable(name: srv1_root_mutation_select_value_env(index: index)) }]),
+          acc: concat(acc, [Srv1RootMutationSelect { input: name as std.types.NonEmptyStr, value: run_variable(name: srv1_root_mutation_select_value_env(index: index)) }]),
         )
       }
   }
 }
 
 type Srv1RootMutationRequestRead
-  = Srv1RootMutationRequestBuilt { request: AuthorizationRequest<Srv1RootMutationApproval> }
+  = Srv1RootMutationRequestBuilt { request: std.scoped_authorization.AuthorizationRequest<Srv1RootMutationApproval> }
   | Srv1RootMutationRequestRefused { reason: String }
 
 fn srv1_root_mutation_request_from_run() -> Srv1RootMutationRequestRead {
-  let job = run_variable(name: github_job_variable_name)
-  let run_id = run_variable(name: github_run_id_variable_name)
-  let run_attempt = run_variable(name: github_run_attempt_variable_name)
-  let sha = run_variable(name: github_sha_variable_name)
+  let job = run_variable(name: extdeps.github.actions_environment.github_job_variable_name)
+  let run_id = run_variable(name: extdeps.github.actions_environment.github_run_id_variable_name)
+  let run_attempt = run_variable(name: extdeps.github.actions_environment.github_run_attempt_variable_name)
+  let sha = run_variable(name: extdeps.github.actions_environment.github_sha_variable_name)
   let mode = run_variable(name: srv1_root_mutation_mode_env)
   if job == "" || run_id == "" || run_attempt == "" || sha == "" {
     Srv1RootMutationRequestRefused { reason: "GITHUB_JOB, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT or GITHUB_SHA is unset; the escalation id and the approved intent bind them" }
   } else if mode == "" {
     Srv1RootMutationRequestRefused { reason: concat(srv1_root_mutation_mode_env, " is unset, so this run's mode is unknown and its effect on the host is undeclared; nothing is filed") }
   } else {
-    match srv1_root_mutation_mode_of_wire(wire: mode) {
-      ModeWireUnreadable { wire: w } => Srv1RootMutationRequestRefused { reason: join(
+    match gunbc.fleet.srv1_root_mutation_mode.srv1_root_mutation_mode_of_wire(wire: mode) {
+      gunbc.fleet.srv1_root_mutation_mode.ModeWireUnreadable { wire: w } => Srv1RootMutationRequestRefused { reason: join(
         ["mode '", w, "' is not one of the srv1 root-mutation modes (gunbc.fleet.srv1_root_mutation_mode srv1_root_mutation_modes): its effect on the host is unclassified, so this job may not file an approval under another mode's description"],
         "",
       ) }
-      ModeRead { mode: mode } => match srv1_root_mutation_selects_from(index: 0, acc: []) {
+      gunbc.fleet.srv1_root_mutation_mode.ModeRead { mode: mode } => match srv1_root_mutation_selects_from(index: 0, acc: []) {
         SelectsRefused { reason: r } => Srv1RootMutationRequestRefused { reason: concat("selection unreadable: ", r) }
         SelectsRead { selects: selects } => Srv1RootMutationRequestBuilt { request: srv1_root_mutation_request(
-          job: job as NonEmptyStr,
-          escalation_id: srv1_root_mutation_escalation_id(job: job as NonEmptyStr, run_id: run_id as NonEmptyStr, run_attempt: run_attempt as NonEmptyStr),
-          execution_revision: sha as NonEmptyStr,
+          job: job as std.types.NonEmptyStr,
+          escalation_id: srv1_root_mutation_escalation_id(job: job as std.types.NonEmptyStr, run_id: run_id as std.types.NonEmptyStr, run_attempt: run_attempt as std.types.NonEmptyStr),
+          execution_revision: sha as std.types.NonEmptyStr,
           selects: selects,
           mode: mode,
         ) }
@@ -341,75 +304,75 @@ fn srv1_root_mutation_request_from_run() -> Srv1RootMutationRequestRead {
   }
 }
 
-fn srv1_root_mutation_approval_on_srv1() -> ProcessExit
+fn srv1_root_mutation_approval_on_srv1() -> std.process.ProcessExit
   uses net: std.resources.Network
 {
-  let runner_temp = run_variable(name: github_runner_temp_variable_name)
+  let runner_temp = run_variable(name: extdeps.github.actions_environment.github_runner_temp_variable_name)
   if runner_temp == "" {
-    return exit_failure(reason: "srv1 root mutation: RUNNER_TEMP is unset, so the receipt has no place outside the deployed checkout; nothing filed")
+    return std.process.exit_failure(reason: "srv1 root mutation: RUNNER_TEMP is unset, so the receipt has no place outside the deployed checkout; nothing filed")
   }
   let receipt_path = match srv1_root_mutation_approval_receipt_path(runner_temp_dir: runner_temp) {
-    Present { value: rp } => rp
-    Absent => ""
+    std.optional.Present { value: rp } => rp
+    std.optional.Absent => ""
   }
   if receipt_path == "" {
-    return exit_failure(reason: "srv1 root mutation: the receipt template names an expression with no realization on the runner; nothing filed")
+    return std.process.exit_failure(reason: "srv1 root mutation: the receipt template names an expression with no realization on the runner; nothing filed")
   }
-  if actions_variable_trimmed(name: approval_submission_mac_key_path_env) == "" {
-    return exit_failure(reason: concat("srv1 root mutation: ", concat(approval_submission_mac_key_path_env as String, " is unset, so no approval can be filed; no root step runs")))
+  if gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env) == "" {
+    return std.process.exit_failure(reason: concat("srv1 root mutation: ", concat(gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env as String, " is unset, so no approval can be filed; no root step runs")))
   }
   match srv1_root_mutation_request_from_run() {
-    Srv1RootMutationRequestRefused { reason: r } => exit_failure(reason: join(["srv1 root mutation: ", r, "; nothing filed"], ""))
+    Srv1RootMutationRequestRefused { reason: r } => std.process.exit_failure(reason: join(["srv1 root mutation: ", r, "; nothing filed"], ""))
     Srv1RootMutationRequestBuilt { request: request } => srv1_root_mutation_file_and_wait(request: request, receipt_path: receipt_path)
   }
 }
 
 type Srv1InheritedGrant
-  = Srv1InheritedGrantAdmitted { grant: OperatorGrant<Srv1RootMutationApproval> }
+  = Srv1InheritedGrantAdmitted { grant: std.scoped_authorization.OperatorGrant<Srv1RootMutationApproval> }
   | Srv1InheritedGrantRefused { reason: String }
 
 fn srv1_root_mutation_inheritance(
-  gate: ApprovalGate<Srv1RootMutationApproval>,
-  request: AuthorizationRequest<Srv1RootMutationApproval>,
-  required: List<AuthorizationScope>,
-  observed_at: Timestamp,
+  gate: gunbc.auth.approval_gate.ApprovalGate<Srv1RootMutationApproval>,
+  request: std.scoped_authorization.AuthorizationRequest<Srv1RootMutationApproval>,
+  required: std.types.List<std.scoped_authorization.AuthorizationScope>,
+  observed_at: std.types.Timestamp,
 ) -> Srv1InheritedGrant {
   match gate {
-    GateRefused { cause: c } => Srv1InheritedGrantRefused { reason: concat("the job's approval does not admit: ", approval_refusal_text(cause: c)) }
-    GateAdmitted { authorization: auth } => match authorize(authorization: auth, request: request, observed_at: observed_at) {
-      AuthorizationRefused { cause: c } => Srv1InheritedGrantRefused { reason: concat("the job's approval is not authorized now: ", authorization_refusal_reason(cause: c)) }
-      AuthorizationPermitted { grant: g } =>
+    gunbc.auth.approval_gate.GateRefused { cause: c } => Srv1InheritedGrantRefused { reason: concat("the job's approval does not admit: ", gunbc.auth.approval_gate.approval_refusal_text(cause: c)) }
+    gunbc.auth.approval_gate.GateAdmitted { authorization: auth } => match std.scoped_authorization.authorize(authorization: auth, request: request, observed_at: observed_at) {
+      std.scoped_authorization.AuthorizationRefused { cause: c } => Srv1InheritedGrantRefused { reason: concat("the job's approval is not authorized now: ", std.scoped_authorization.authorization_refusal_reason(cause: c)) }
+      std.scoped_authorization.AuthorizationPermitted { grant: g } =>
         if count(required) == 0 {
           Srv1InheritedGrantRefused { reason: "the inheriting write states no scope, so no approval can cover it" }
         } else {
-          match first_uncovered_scope(granted: g.scopes, required: required) {
-            Present { value: u } => Srv1InheritedGrantRefused { reason: join([
+          match std.scoped_authorization.first_uncovered_scope(granted: g.scopes, required: required) {
+            std.optional.Present { value: u } => Srv1InheritedGrantRefused { reason: join([
               "the job's approval does not cover the scope ",
-              match authorization_scope_wire(scope: u) {
-                Present { value: w } => w as String
-                Absent => "(unrenderable scope)"
+              match std.scoped_authorization.authorization_scope_wire(scope: u) {
+                std.optional.Present { value: w } => w as String
+                std.optional.Absent => "(unrenderable scope)"
               },
               "; an insufficient approval is a fresh request, never a widening",
             ], "") }
-            Absent => Srv1InheritedGrantAdmitted { grant: g }
+            std.optional.Absent => Srv1InheritedGrantAdmitted { grant: g }
           }
         }
     }
   }
 }
 
-fn srv1_root_mutation_inherited_grant(required: List<AuthorizationScope>) -> Srv1InheritedGrant
+fn srv1_root_mutation_inherited_grant(required: std.types.List<std.scoped_authorization.AuthorizationScope>) -> Srv1InheritedGrant
   uses net: std.resources.Network
 {
   match srv1_root_mutation_request_from_run() {
     Srv1RootMutationRequestRefused { reason: r } => Srv1InheritedGrantRefused { reason: r }
-    Srv1RootMutationRequestBuilt { request: request } => match approval_instant_now() {
-      Absent => Srv1InheritedGrantRefused { reason: "clock unreadable; refusing to judge the approval against a fabricated instant" }
-      Present { value: now } => match approval_standing_read(escalation_id: request.escalation_id, expires_at: now) {
-        StandingClockUnreadable => Srv1InheritedGrantRefused { reason: "clock unreadable; refusing to judge the approval against a fabricated instant" }
-        StandingReadAt { standing: standing, observed_at: at } =>
+    Srv1RootMutationRequestBuilt { request: request } => match gunbc.auth.approval_gate.approval_instant_now() {
+      std.optional.Absent => Srv1InheritedGrantRefused { reason: "clock unreadable; refusing to judge the approval against a fabricated instant" }
+      std.optional.Present { value: now } => match gunbc.auth.approval_gate.approval_standing_read(escalation_id: request.escalation_id, expires_at: now) {
+        gunbc.auth.approval_gate.StandingClockUnreadable => Srv1InheritedGrantRefused { reason: "clock unreadable; refusing to judge the approval against a fabricated instant" }
+        gunbc.auth.approval_gate.StandingReadAt { standing: standing, observed_at: at } =>
           srv1_root_mutation_inheritance(
-            gate: approval_gate_from_poll(poll: standing, request: request, observed_at: at),
+            gate: gunbc.auth.approval_gate.approval_gate_from_poll(poll: standing, request: request, observed_at: at),
             request: request,
             required: required,
             observed_at: at,
@@ -419,17 +382,17 @@ fn srv1_root_mutation_inherited_grant(required: List<AuthorizationScope>) -> Srv
   }
 }
 
-fn srv1_root_mutation_approval_wet() -> ProcessExit
+fn srv1_root_mutation_approval_wet() -> std.process.ProcessExit
   uses net: std.resources.Network
 {
-  match actions_variable_read(name: fleet_converge_expected_host_env_name) {
-    ActionsVariableAbsent { variable: v, detail: d } =>
-      exit_failure(reason: join(["srv1 root mutation: ", v, " ", d, "; approval filing is loopback on srv1 only"], ""))
-    ActionsVariablePresent { value: host } =>
-      if host == (operator_host_srv1 as String) {
+  match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } =>
+      std.process.exit_failure(reason: join(["srv1 root mutation: ", v, " ", d, "; approval filing is loopback on srv1 only"], ""))
+    gunbc.actions_run_binding.ActionsVariablePresent { value: host } =>
+      if host == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String) {
         srv1_root_mutation_approval_on_srv1()
       } else {
-        exit_failure(reason: join(["srv1 root mutation refuses host '", host, "': POST/GET /approvals is loopback on ", operator_host_srv1 as String], ""))
+        std.process.exit_failure(reason: join(["srv1 root mutation refuses host '", host, "': POST/GET /approvals is loopback on ", gunbc.fleet.fleet_host_identity.operator_host_srv1 as String], ""))
       }
   }
 }

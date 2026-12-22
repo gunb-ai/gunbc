@@ -1,19 +1,7 @@
 module test.claim.census_rendered_pair_witness
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.optional { Present, Absent }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  CompileDiagnosticCensusRow,
-  Uniform,
-  Varied,
-  census_blocking_rows_of_class_at_subject,
-  census_rows_of_class,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data applied_generics_row_a_source: String = "module probe_inhabit_applied_arg\nimport std.types { String }\ntype KindA { ka: String }\ntype KindB { kb: String }\ntype Wrapper<K> { v: String }\nfn mk_b() -> Wrapper<KindB> { Wrapper { v: \"z\" } }\nfn takes_a(x: Wrapper<KindA>) -> String { x.v }\nfn probe() -> String { takes_a(x: mk_b()) }\n"
 
@@ -21,66 +9,66 @@ data pairless_parse_error_source: String = "module rfp_parse_error\nservice Fs \
 
 data two_distinct_applied_generics_source: String = "module probe_rendered_pair_varied\nimport std.types { String }\ntype KindA { ka: String }\ntype KindB { kb: String }\ntype KindC { kc: String }\ntype Wrapper<K> { v: String }\nfn mk_b() -> Wrapper<KindB> { Wrapper { v: \"b\" } }\nfn mk_c() -> Wrapper<KindC> { Wrapper { v: \"c\" } }\nfn takes_a(x: Wrapper<KindA>) -> String { x.v }\nfn use_b() -> String { takes_a(x: mk_b()) }\nfn use_c() -> String { takes_a(x: mk_c()) }\n"
 
-fn absent_pair_sentinel_row() -> CompileDiagnosticCensusRow {
-  CompileDiagnosticCensusRow {
-    diagnostic_class: "AbsentSentinel" as NonEmptyStr,
+fn absent_pair_sentinel_row() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
+  gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
+    diagnostic_class: "AbsentSentinel" as std.types.NonEmptyStr,
     subject_name: "<no row at the key>",
     blocking: true,
     count: 0,
-    rendered_pair: Absent {},
+    rendered_pair: std.optional.Absent {},
   }
 }
 
-fn first_row_or_sentinel(rows: List<CompileDiagnosticCensusRow>) -> CompileDiagnosticCensusRow {
+fn first_row_or_sentinel(rows: std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
   match rows |> first {
-    Present { value: row } => row
-    Absent => absent_pair_sentinel_row()
+    std.optional.Present { value: row } => row
+    std.optional.Absent => absent_pair_sentinel_row()
   }
 }
 
-fn rows_at(source: String, wanted_class: String, wanted_subject: String) -> List<CompileDiagnosticCensusRow> {
+fn rows_at(source: String, wanted_class: String, wanted_subject: String) -> std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
   match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: wanted_class, wanted_subject: wanted_subject)
-    CensusNotRunnable { cause: _ } => []
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
+      gunbc.compile_diagnostic_census.census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: wanted_class, wanted_subject: wanted_subject)
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => []
   }
 }
 
-fn census_parse_error_rows(source: String) -> List<CompileDiagnosticCensusRow> {
+fn census_parse_error_rows(source: String) -> std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
   match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_rows_of_class(rows: rows, wanted: "ParseError")
-    CensusNotRunnable { cause: _ } => []
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_rows_of_class(rows: rows, wanted: "ParseError")
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => []
   }
 }
 
-fn rendered_pair_is_uniform(row: CompileDiagnosticCensusRow, wanted_expected: String, wanted_got: String) -> Bool {
+fn rendered_pair_is_uniform(row: gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow, wanted_expected: String, wanted_got: String) -> Bool {
   match row.rendered_pair {
-    Present { value: p } => match p {
-      Uniform { expected: expected, got: got } => expected == wanted_expected && got == wanted_got && expected != got
-      Varied { distinct_pair_count: _ } => false
+    std.optional.Present { value: p } => match p {
+      gunbc.compile_diagnostic_census.Uniform { expected: expected, got: got } => expected == wanted_expected && got == wanted_got && expected != got
+      gunbc.compile_diagnostic_census.Varied { distinct_pair_count: _ } => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn rendered_pair_is_absent(row: CompileDiagnosticCensusRow) -> Bool {
+fn rendered_pair_is_absent(row: gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow) -> Bool {
   match row.rendered_pair {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn rendered_pair_is_varied_with(row: CompileDiagnosticCensusRow, wanted_count: Int) -> Bool {
+fn rendered_pair_is_varied_with(row: gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow, wanted_count: Int) -> Bool {
   match row.rendered_pair {
-    Present { value: p } => match p {
-      Uniform { expected: _, got: _ } => false
-      Varied { distinct_pair_count: n } => n == wanted_count
+    std.optional.Present { value: p } => match p {
+      gunbc.compile_diagnostic_census.Uniform { expected: _, got: _ } => false
+      gunbc.compile_diagnostic_census.Varied { distinct_pair_count: n } => n == wanted_count
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn all_rendered_pairs_absent(rows: List<CompileDiagnosticCensusRow>) -> Bool {
+fn all_rendered_pairs_absent(rows: std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>) -> Bool {
   (rows |> filter(row => rendered_pair_is_absent(row)) |> count) == (rows |> count)
 }
 

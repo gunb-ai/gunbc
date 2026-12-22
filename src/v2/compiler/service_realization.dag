@@ -1,93 +1,22 @@
 module v2.compiler.service_realization
 
-import std.fidelity { TransportClass, LocalDirect, ShellLocal, FileBoundary, RestNetwork, InterfaceStub, Unknown }
-import std.integer { int_to_decimal_string }
-import extdeps.ietf.http_semantics { HttpStatusClass, Informational, Successful, Redirection, ClientError, ServerError, http_status_class_digit }
-import extdeps.transports.shell_declared { ShellArgvContract, ShellExitCode, ShellExitNonzero, ShellExitPattern, ShellStringTemplateContract, ShellFileStdinContract, shell_binding_field_contract, shell_binding_field_of_key, shell_exit_nonzero_spelling, shell_output_channel_of_key }
-import extdeps.transports.rest_declared { RestOtherContract, RestResponseStatus, RestStatusClass, RestStatusCode, RestStringTemplateContract, rest_binding_field_contract, rest_binding_field_of_key }
-import extdeps.transports.file_declared { FileOtherContract, FileStringTemplateContract, file_binding_field_contract, file_binding_field_of_key, file_output_channel_of_key }
-import extdeps.uri_path {
-  LiteralToken,
-  MalformedPathTemplate,
-  ParamToken,
-  ParsedPathTemplate,
-  UrlPathToken,
-  parse_path_template,
-  parse_query_template
-}
-import v2.extdeps.languages.dag { dag_int_literal_magnitude_int_from_node, dag_string_literal_value_optional }
-import std.types { http_status_of }
-import std.operation_argv { ArgvRefusalGrain, OperationGrain, ServiceGrain, argv_refusal_cause_grain, ArgvEmpty, ArgvExpressionUnsupported, ArgvRefusalCause, ArgvTemplate, BindingMalformed, ExecutablePositionNotLiteral, OperationInputName, UndeclaredInputBound }
-import std.template { Template, TemplateHolePart, TemplateLiteralPart, TemplatePart, template_holes }
-import v2.std.list_introduction { list_introduction_elements_optional }
-import v2.std.node_query { binder_node_parts }
-import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_to_dotted_string }
-import v2.compiler.fold_lowering { collection_concat_shape_declaration_path }
-import std.algebra { Cons, Empty, list_append, list_snoc_item, non_empty, collection_concat_shape, collection_count_shape }
-import v2.std.service_realization_labels {
-  realization_root_label,
-  realization_config_label,
-  realization_transport_label,
-  realization_transport_kind_label,
-  realization_status_arms_label,
-  realization_mock_arms_label,
-  realization_projection_label,
-  realization_arm_pattern_label,
-  realization_arm_payload_label,
-  realization_arm_doc_label,
-  realization_status_code_label
-}
-import std.types { List }
-import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, Rejected, Unavailable, node_locus }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import v2.std.node {
-  Ambiguous,
-  NotFound,
-  Arrow,
-  Atom,
-  Bind,
-  Branch,
-  ComputationNode,
-  Conj,
-  Connective,
-  Disj,
-  Edge,
-  Found,
-  Instantiation,
-  Authored,
-  Loop,
-  Match,
-  StructuralLabel,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  Value,
-  all_names_distinct,
-  content_hash,
-  named_edge_target_lookup,
-  symbol_intern_lexeme,
-  symbol_lexeme
-}
 
 
-fn transport_class_keyword(class: TransportClass) -> Optional<Symbol> {
+fn transport_class_keyword(class: std.fidelity.TransportClass) -> std.optional.Optional<v2.std.node.Symbol> {
   match class {
-    ShellLocal => optional_present(value: symbol_intern_lexeme(lexeme: "shell"))
-    RestNetwork => optional_present(value: symbol_intern_lexeme(lexeme: "rest"))
-    FileBoundary => optional_present(value: symbol_intern_lexeme(lexeme: "file"))
-    LocalDirect => optional_present(value: symbol_intern_lexeme(lexeme: "local"))
-    InterfaceStub => optional_absent()
-    Unknown => optional_absent()
+    std.fidelity.ShellLocal => std.optional.optional_present(value: v2.std.node.symbol_intern_lexeme(lexeme: "shell"))
+    std.fidelity.RestNetwork => std.optional.optional_present(value: v2.std.node.symbol_intern_lexeme(lexeme: "rest"))
+    std.fidelity.FileBoundary => std.optional.optional_present(value: v2.std.node.symbol_intern_lexeme(lexeme: "file"))
+    std.fidelity.LocalDirect => std.optional.optional_present(value: v2.std.node.symbol_intern_lexeme(lexeme: "local"))
+    std.fidelity.InterfaceStub => std.optional.optional_absent()
+    std.fidelity.Unknown => std.optional.optional_absent()
   }
 }
 
-fn transport_class_keyword_is(class: TransportClass, label: Symbol) -> Bool {
+fn transport_class_keyword_is(class: std.fidelity.TransportClass, label: v2.std.node.Symbol) -> Bool {
   match transport_class_keyword(class: class) {
-    Present { value: k } => k == label
-    Absent => false
+    std.optional.Present { value: k } => k == label
+    std.optional.Absent => false
   }
 }
 
@@ -96,352 +25,352 @@ type DeclaredTransport
   | DeclaredRest
   | DeclaredFile
 
-fn declared_transport_of_keyword(label: Symbol) -> Optional<DeclaredTransport> {
-  if transport_class_keyword_is(class: ShellLocal, label: label) { optional_present(value: DeclaredShell) }
-  else if transport_class_keyword_is(class: RestNetwork, label: label) { optional_present(value: DeclaredRest) }
-  else if transport_class_keyword_is(class: FileBoundary, label: label) { optional_present(value: DeclaredFile) }
-  else { optional_absent() }
+fn declared_transport_of_keyword(label: v2.std.node.Symbol) -> std.optional.Optional<DeclaredTransport> {
+  if transport_class_keyword_is(class: std.fidelity.ShellLocal, label: label) { std.optional.optional_present(value: DeclaredShell) }
+  else if transport_class_keyword_is(class: std.fidelity.RestNetwork, label: label) { std.optional.optional_present(value: DeclaredRest) }
+  else if transport_class_keyword_is(class: std.fidelity.FileBoundary, label: label) { std.optional.optional_present(value: DeclaredFile) }
+  else { std.optional.optional_absent() }
 }
 
 fn declared_transport_admits_wire_key(kind: DeclaredTransport, key: String) -> Bool {
   match kind {
-    DeclaredShell => match shell_output_channel_of_key(key: key) { Present { value: _ } => true  Absent => false }
+    DeclaredShell => match extdeps.transports.shell_declared.shell_output_channel_of_key(key: key) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
     DeclaredRest => true
-    DeclaredFile => match file_output_channel_of_key(key: key) { Present { value: _ } => true  Absent => false }
+    DeclaredFile => match extdeps.transports.file_declared.file_output_channel_of_key(key: key) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
   }
 }
 
-fn status_class_label_of_digit(digit: Int) -> Symbol {
-  symbol_intern_lexeme(lexeme: concat(int_to_decimal_string(value: digit), "xx"))
+fn status_class_label_of_digit(digit: Int) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: concat(std.integer.int_to_decimal_string(value: digit), "xx"))
 }
 
-fn http_status_class_label(class: HttpStatusClass) -> Symbol {
-  status_class_label_of_digit(digit: http_status_class_digit(class: class))
+fn http_status_class_label(class: extdeps.ietf.http_semantics.HttpStatusClass) -> v2.std.node.Symbol {
+  status_class_label_of_digit(digit: extdeps.ietf.http_semantics.http_status_class_digit(class: class))
 }
 
-fn http_status_class_of_label(label: Symbol) -> Optional<HttpStatusClass> {
-  if label == http_status_class_label(class: Informational) { optional_present(value: Informational) }
-  else if label == http_status_class_label(class: Successful) { optional_present(value: Successful) }
-  else if label == http_status_class_label(class: Redirection) { optional_present(value: Redirection) }
-  else if label == http_status_class_label(class: ClientError) { optional_present(value: ClientError) }
-  else if label == http_status_class_label(class: ServerError) { optional_present(value: ServerError) }
-  else { optional_absent() }
+fn http_status_class_of_label(label: v2.std.node.Symbol) -> std.optional.Optional<extdeps.ietf.http_semantics.HttpStatusClass> {
+  if label == http_status_class_label(class: extdeps.ietf.http_semantics.Informational) { std.optional.optional_present(value: extdeps.ietf.http_semantics.Informational) }
+  else if label == http_status_class_label(class: extdeps.ietf.http_semantics.Successful) { std.optional.optional_present(value: extdeps.ietf.http_semantics.Successful) }
+  else if label == http_status_class_label(class: extdeps.ietf.http_semantics.Redirection) { std.optional.optional_present(value: extdeps.ietf.http_semantics.Redirection) }
+  else if label == http_status_class_label(class: extdeps.ietf.http_semantics.ClientError) { std.optional.optional_present(value: extdeps.ietf.http_semantics.ClientError) }
+  else if label == http_status_class_label(class: extdeps.ietf.http_semantics.ServerError) { std.optional.optional_present(value: extdeps.ietf.http_semantics.ServerError) }
+  else { std.optional.optional_absent() }
 }
 
 type RealizationNodeShape
-  = ShapeAtom { identity: Symbol }
+  = ShapeAtom { identity: v2.std.node.Symbol }
   | ShapeConj
   | ShapeArrow
   | ShapeOther
 
-fn realization_node_shape(n: Node) -> RealizationNodeShape {
+fn realization_node_shape(n: v2.std.node.Node) -> RealizationNodeShape {
   match n.kind {
-    TypeNode { connective: c } => realization_connective_shape(c: c)
-    ComputationNode { behavior: _ } => ShapeOther
+    v2.std.node.TypeNode { connective: c } => realization_connective_shape(c: c)
+    v2.std.node.ComputationNode { behavior: _ } => ShapeOther
   }
 }
 
-fn realization_connective_shape(c: Connective) -> RealizationNodeShape {
+fn realization_connective_shape(c: v2.std.node.Connective) -> RealizationNodeShape {
   match c {
-    Atom { identity: id } => ShapeAtom { identity: id }
-    Conj => ShapeConj
-    Arrow => ShapeArrow
-    Disj => ShapeOther
-    Instantiation => ShapeOther
+    v2.std.node.Atom { identity: id } => ShapeAtom { identity: id }
+    v2.std.node.Conj => ShapeConj
+    v2.std.node.Arrow => ShapeArrow
+    v2.std.node.Disj => ShapeOther
+    v2.std.node.Instantiation => ShapeOther
   }
 }
 
 type DecodedStatusPattern
-  = DecodedShellExit { pattern: ShellExitPattern }
-  | DecodedRestStatus { status: RestResponseStatus }
+  = DecodedShellExit { pattern: extdeps.transports.shell_declared.ShellExitPattern }
+  | DecodedRestStatus { status: extdeps.transports.rest_declared.RestResponseStatus }
 
-fn decoded_status_pattern(kind: DeclaredTransport, pat: Node) -> Optional<DecodedStatusPattern> {
+fn decoded_status_pattern(kind: DeclaredTransport, pat: v2.std.node.Node) -> std.optional.Optional<DecodedStatusPattern> {
   match kind {
     DeclaredShell =>
       match shell_exit_pattern_of(pat: pat) {
-        Present { value: p } => optional_present(value: DecodedShellExit { pattern: p })
-        Absent => optional_absent()
+        std.optional.Present { value: p } => std.optional.optional_present(value: DecodedShellExit { pattern: p })
+        std.optional.Absent => std.optional.optional_absent()
       }
     DeclaredRest =>
       match rest_response_status_of(pat: pat) {
-        Present { value: st } => optional_present(value: DecodedRestStatus { status: st })
-        Absent => optional_absent()
+        std.optional.Present { value: st } => std.optional.optional_present(value: DecodedRestStatus { status: st })
+        std.optional.Absent => std.optional.optional_absent()
       }
-    DeclaredFile => optional_absent()
+    DeclaredFile => std.optional.optional_absent()
   }
 }
 
-fn shell_exit_pattern_of(pat: Node) -> Optional<ShellExitPattern> {
+fn shell_exit_pattern_of(pat: v2.std.node.Node) -> std.optional.Optional<extdeps.transports.shell_declared.ShellExitPattern> {
   match realization_node_shape(n: pat) {
     ShapeAtom { identity: id } =>
-      if (count(pat.children) == 0) && (id == symbol_intern_lexeme(lexeme: shell_exit_nonzero_spelling)) { optional_present(value: ShellExitNonzero) }
-      else { optional_absent() }
+      if (count(pat.children) == 0) && (id == v2.std.node.symbol_intern_lexeme(lexeme: extdeps.transports.shell_declared.shell_exit_nonzero_spelling)) { std.optional.optional_present(value: extdeps.transports.shell_declared.ShellExitNonzero) }
+      else { std.optional.optional_absent() }
     ShapeConj =>
       match status_code_int_optional(pat: pat) {
-        Present { value: n } => optional_present(value: ShellExitCode { code: n })
-        Absent => optional_absent()
+        std.optional.Present { value: n } => std.optional.optional_present(value: extdeps.transports.shell_declared.ShellExitCode { code: n })
+        std.optional.Absent => std.optional.optional_absent()
       }
-    ShapeArrow => optional_absent()
-    ShapeOther => optional_absent()
+    ShapeArrow => std.optional.optional_absent()
+    ShapeOther => std.optional.optional_absent()
   }
 }
 
-fn rest_response_status_of(pat: Node) -> Optional<RestResponseStatus> {
+fn rest_response_status_of(pat: v2.std.node.Node) -> std.optional.Optional<extdeps.transports.rest_declared.RestResponseStatus> {
   match realization_node_shape(n: pat) {
     ShapeAtom { identity: id } =>
       if count(pat.children) == 0 {
         match http_status_class_of_label(label: id) {
-          Present { value: class } => optional_present(value: RestStatusClass { class: class })
-          Absent => optional_absent()
+          std.optional.Present { value: class } => std.optional.optional_present(value: extdeps.transports.rest_declared.RestStatusClass { class: class })
+          std.optional.Absent => std.optional.optional_absent()
         }
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
     ShapeConj =>
       match status_code_int_optional(pat: pat) {
-        Present { value: n } =>
-          match http_status_of(n: n) {
-            Present { value: status } => optional_present(value: RestStatusCode { status: status })
-            Absent => optional_absent()
+        std.optional.Present { value: n } =>
+          match std.types.http_status_of(n: n) {
+            std.optional.Present { value: status } => std.optional.optional_present(value: extdeps.transports.rest_declared.RestStatusCode { status: status })
+            std.optional.Absent => std.optional.optional_absent()
           }
-        Absent => optional_absent()
+        std.optional.Absent => std.optional.optional_absent()
       }
-    ShapeArrow => optional_absent()
-    ShapeOther => optional_absent()
+    ShapeArrow => std.optional.optional_absent()
+    ShapeOther => std.optional.optional_absent()
   }
 }
 
-fn status_code_int_optional(pat: Node) -> Optional<Int> {
+fn status_code_int_optional(pat: v2.std.node.Node) -> std.optional.Optional<Int> {
   if count(pat.children) != 1 {
-    optional_absent()
+    std.optional.optional_absent()
   } else {
-    match named_edge_target_lookup(children: pat.children, name: realization_status_code_label()) {
-      Found { target: code } =>
-        match dag_int_literal_magnitude_int_from_node(node: code) {
-          Accepted { value: n, diagnostics: _ } => optional_present(value: n)
-          Rejected { diagnostics: _ } => optional_absent()
+    match v2.std.node.named_edge_target_lookup(children: pat.children, name: v2.std.service_realization_labels.realization_status_code_label()) {
+      v2.std.node.Found { target: code } =>
+        match v2.extdeps.languages.dag.dag_int_literal_magnitude_int_from_node(node: code) {
+          v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => std.optional.optional_present(value: n)
+          v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
         }
-      Ambiguous => optional_absent()
-      NotFound => optional_absent()
+      v2.std.node.Ambiguous => std.optional.optional_absent()
+      v2.std.node.NotFound => std.optional.optional_absent()
     }
   }
 }
 
 type UnrealizableOperation {
-  name: Symbol
+  name: v2.std.node.Symbol
   refusal: RealizationRefusal
 }
 
-fn unrealizable_operation_list_empty() -> List<UnrealizableOperation> {
-  Empty
+fn unrealizable_operation_list_empty() -> std.types.List<UnrealizableOperation> {
+  std.algebra.Empty
 }
 
 type RealizationRefusal {
-  reason: Symbol
-  at: Node
-  argv: Optional<ArgvRefusalCause>
+  reason: v2.std.node.Symbol
+  at: v2.std.node.Node
+  argv: std.optional.Optional<std.operation_argv.ArgvRefusalCause>
 }
 
-fn realization_refusal(reason: Symbol, at: Node) -> Optional<RealizationRefusal> {
-  optional_present(value: RealizationRefusal { reason: reason, at: at, argv: optional_absent() })
+fn realization_refusal(reason: v2.std.node.Symbol, at: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
+  std.optional.optional_present(value: RealizationRefusal { reason: reason, at: at, argv: std.optional.optional_absent() })
 }
 
-fn realization_refusal_diagnostic(r: RealizationRefusal) -> Diagnostic {
-  Diagnostic { reason: r.reason, at: node_locus(node: r.at), correction: Unavailable { reason: ExternalContractUnknown } }
+fn realization_refusal_diagnostic(r: RealizationRefusal) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic { reason: r.reason, at: v2.std.diagnostic.node_locus(node: r.at), correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown } }
 }
 
-fn realization_first_refusal(acc: Optional<RealizationRefusal>, next: fn() -> Optional<RealizationRefusal>) -> Optional<RealizationRefusal> {
+fn realization_first_refusal(acc: std.optional.Optional<RealizationRefusal>, next: fn() -> std.optional.Optional<RealizationRefusal>) -> std.optional.Optional<RealizationRefusal> {
   match acc {
-    Present { value: _ } => acc
-    Absent => next()
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => next()
   }
 }
 
-fn named_label(e: Edge) -> Optional<Symbol> {
+fn named_label(e: v2.std.node.Edge) -> std.optional.Optional<v2.std.node.Symbol> {
   match e.label {
-    Authored { name: n } => optional_present(value: n)
-    StructuralLabel { label: _ } => optional_absent()
-    Positional => optional_absent()
+    v2.std.node.Authored { name: n } => std.optional.optional_present(value: n)
+    v2.std.node.StructuralLabel { label: _ } => std.optional.optional_absent()
+    v2.std.node.Positional => std.optional.optional_absent()
   }
 }
 
-fn operation_output_names(op: Node) -> List<Symbol> {
+fn operation_output_names(op: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   let walk = fold(op.children, init: positional_walk_initial(), f: fn(acc, e) { positional_walk_step(acc: acc, e: e) })
   match walk.second {
-    Present { value: codomain } => fold(codomain.children, init: symbol_list_empty(), f: fn(acc, e) { edge_name_step(acc: acc, e: e) })
-    Absent => symbol_list_empty()
+    std.optional.Present { value: codomain } => fold(codomain.children, init: symbol_list_empty(), f: fn(acc, e) { edge_name_step(acc: acc, e: e) })
+    std.optional.Absent => symbol_list_empty()
   }
 }
 
-fn operation_input_names(op: Node) -> List<Symbol> {
+fn operation_input_names(op: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   let walk = fold(op.children, init: positional_walk_initial(), f: fn(acc, e) { positional_walk_step(acc: acc, e: e) })
   match walk.first {
-    Present { value: domain } => operation_input_names_of_domain(domain: domain)
-    Absent => symbol_list_empty()
+    std.optional.Present { value: domain } => operation_input_names_of_domain(domain: domain)
+    std.optional.Absent => symbol_list_empty()
   }
 }
 
-fn operation_input_names_of_domain(domain: Node) -> List<Symbol> {
+fn operation_input_names_of_domain(domain: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   let binders = fold(domain.children, init: symbol_list_empty(), f: fn(acc, e) { edge_name_step(acc: acc, e: e) })
   match binders {
-    Cons { head: n, tail: rest } =>
+    std.algebra.Cons { head: n, tail: rest } =>
       match rest {
-        Empty =>
+        std.algebra.Empty =>
           if n == ^operation_input {
-            match named_edge_target_lookup(children: domain.children, name: ^operation_input) {
-              Found { target: binder } =>
-                match binder_node_parts(n: binder) {
-                  Present { value: parts } => fold(parts.type_node.children, init: symbol_list_empty(), f: fn(acc, e) { edge_name_step(acc: acc, e: e) })
-                  Absent => binders
+            match v2.std.node.named_edge_target_lookup(children: domain.children, name: ^operation_input) {
+              v2.std.node.Found { target: binder } =>
+                match v2.std.node_query.binder_node_parts(n: binder) {
+                  std.optional.Present { value: parts } => fold(parts.type_node.children, init: symbol_list_empty(), f: fn(acc, e) { edge_name_step(acc: acc, e: e) })
+                  std.optional.Absent => binders
                 }
-              Ambiguous => binders
-              NotFound => binders
+              v2.std.node.Ambiguous => binders
+              v2.std.node.NotFound => binders
             }
           } else {
             binders
           }
-        Cons { head: _, tail: _ } => binders
+        std.algebra.Cons { head: _, tail: _ } => binders
       }
-    Empty => binders
+    std.algebra.Empty => binders
   }
 }
 
 type PositionalWalk {
   seen: Int
-  first: Optional<Node>
-  second: Optional<Node>
+  first: std.optional.Optional<v2.std.node.Node>
+  second: std.optional.Optional<v2.std.node.Node>
 }
 
 fn positional_walk_initial() -> PositionalWalk {
-  PositionalWalk { seen: 0, first: optional_absent(), second: optional_absent() }
+  PositionalWalk { seen: 0, first: std.optional.optional_absent(), second: std.optional.optional_absent() }
 }
 
-fn positional_walk_step(acc: PositionalWalk, e: Edge) -> PositionalWalk {
+fn positional_walk_step(acc: PositionalWalk, e: v2.std.node.Edge) -> PositionalWalk {
   match e.label {
-    Positional =>
-      if acc.seen == 0 { PositionalWalk { seen: 1, first: optional_present(value: e.target), second: acc.second } }
-      else if acc.seen == 1 { PositionalWalk { seen: 2, first: acc.first, second: optional_present(value: e.target) } }
+    v2.std.node.Positional =>
+      if acc.seen == 0 { PositionalWalk { seen: 1, first: std.optional.optional_present(value: e.target), second: acc.second } }
+      else if acc.seen == 1 { PositionalWalk { seen: 2, first: acc.first, second: std.optional.optional_present(value: e.target) } }
       else { PositionalWalk { seen: acc.seen + 1, first: acc.first, second: acc.second } }
-    Authored { name: _ } => acc
-    StructuralLabel { label: _ } => acc
+    v2.std.node.Authored { name: _ } => acc
+    v2.std.node.StructuralLabel { label: _ } => acc
   }
 }
 
-fn symbol_list_empty() -> List<Symbol> {
-  Empty
+fn symbol_list_empty() -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.Empty
 }
 
-fn edge_name_step(acc: List<Symbol>, e: Edge) -> List<Symbol> {
+fn edge_name_step(acc: std.types.List<v2.std.node.Symbol>, e: v2.std.node.Edge) -> std.types.List<v2.std.node.Symbol> {
   match e.label {
-    Authored { name: n } => list_snoc_item(xs: acc, item: n)
-    StructuralLabel { label: _ } => acc
-    Positional => acc
+    v2.std.node.Authored { name: n } => std.algebra.list_snoc_item(xs: acc, item: n)
+    v2.std.node.StructuralLabel { label: _ } => acc
+    v2.std.node.Positional => acc
   }
 }
 
-fn symbol_in(xs: List<Symbol>, s: Symbol) -> Bool {
+fn symbol_in(xs: std.types.List<v2.std.node.Symbol>, s: v2.std.node.Symbol) -> Bool {
   fold(xs, init: false, f: fn(acc, x) { acc || (x == s) })
 }
 
-fn service_realization_refusal(interface: Node, realization: Node) -> Optional<RealizationRefusal> {
+fn service_realization_refusal(interface: v2.std.node.Node, realization: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
   realization_judgment_strict(j: service_realization_judgment(interface: interface, realization: realization))
 }
 
 type RealizationJudgment {
-  fatal: Optional<RealizationRefusal>
-  unrealizable: List<UnrealizableOperation>
+  fatal: std.optional.Optional<RealizationRefusal>
+  unrealizable: std.types.List<UnrealizableOperation>
 }
 
-fn service_realization_judgment(interface: Node, realization: Node) -> RealizationJudgment {
-  if !all_names_distinct(children: realization.children) {
+fn service_realization_judgment(interface: v2.std.node.Node, realization: v2.std.node.Node) -> RealizationJudgment {
+  if !v2.std.node.all_names_distinct(children: realization.children) {
     RealizationJudgment { fatal: realization_refusal(reason: ^service_realization_entry_repeated, at: realization), unrealizable: unrealizable_operation_list_empty() }
   } else {
-    fold(realization.children, init: RealizationJudgment { fatal: optional_absent(), unrealizable: unrealizable_operation_list_empty() }, f: fn(acc, e) {
+    fold(realization.children, init: RealizationJudgment { fatal: std.optional.optional_absent(), unrealizable: unrealizable_operation_list_empty() }, f: fn(acc, e) {
       match realization_leaf_member_refusal(interface: interface, member: e) {
-        Absent => acc
-        Present { value: r } => realization_judgment_with(acc: acc, member: e, r: r)
+        std.optional.Absent => acc
+        std.optional.Present { value: r } => realization_judgment_with(acc: acc, member: e, r: r)
       }
     })
   }
 }
 
-fn realization_judgment_with(acc: RealizationJudgment, member: Edge, r: RealizationRefusal) -> RealizationJudgment {
+fn realization_judgment_with(acc: RealizationJudgment, member: v2.std.node.Edge, r: RealizationRefusal) -> RealizationJudgment {
   match realization_refusal_grain(r: r) {
-    OperationGrain =>
+    std.operation_argv.OperationGrain =>
       match named_label(e: member) {
-        Present { value: n } => RealizationJudgment { fatal: acc.fatal, unrealizable: list_snoc_item(xs: acc.unrealizable, item: UnrealizableOperation { name: n, refusal: r }) }
-        Absent => realization_judgment_fatal(acc: acc, r: r)
+        std.optional.Present { value: n } => RealizationJudgment { fatal: acc.fatal, unrealizable: std.algebra.list_snoc_item(xs: acc.unrealizable, item: UnrealizableOperation { name: n, refusal: r }) }
+        std.optional.Absent => realization_judgment_fatal(acc: acc, r: r)
       }
-    ServiceGrain => realization_judgment_fatal(acc: acc, r: r)
+    std.operation_argv.ServiceGrain => realization_judgment_fatal(acc: acc, r: r)
   }
 }
 
 fn realization_judgment_fatal(acc: RealizationJudgment, r: RealizationRefusal) -> RealizationJudgment {
-  RealizationJudgment { fatal: realization_first_refusal(acc: acc.fatal, next: fn() { optional_present(value: r) }), unrealizable: acc.unrealizable }
+  RealizationJudgment { fatal: realization_first_refusal(acc: acc.fatal, next: fn() { std.optional.optional_present(value: r) }), unrealizable: acc.unrealizable }
 }
 
-fn realization_judgment_strict(j: RealizationJudgment) -> Optional<RealizationRefusal> {
+fn realization_judgment_strict(j: RealizationJudgment) -> std.optional.Optional<RealizationRefusal> {
   match j.fatal {
-    Present { value: _ } => j.fatal
-    Absent =>
+    std.optional.Present { value: _ } => j.fatal
+    std.optional.Absent =>
       match j.unrealizable {
-        Empty => optional_absent()
-        Cons { head: u, tail: _ } => optional_present(value: u.refusal)
+        std.algebra.Empty => std.optional.optional_absent()
+        std.algebra.Cons { head: u, tail: _ } => std.optional.optional_present(value: u.refusal)
       }
   }
 }
 
-fn realization_refusal_grain(r: RealizationRefusal) -> ArgvRefusalGrain {
+fn realization_refusal_grain(r: RealizationRefusal) -> std.operation_argv.ArgvRefusalGrain {
   match r.argv {
-    Present { value: cause } => argv_refusal_cause_grain(cause: cause)
-    Absent => ServiceGrain
+    std.optional.Present { value: cause } => std.operation_argv.argv_refusal_cause_grain(cause: cause)
+    std.optional.Absent => std.operation_argv.ServiceGrain
   }
 }
 
-fn realization_most_severe(acc: Optional<RealizationRefusal>, next: fn() -> Optional<RealizationRefusal>) -> Optional<RealizationRefusal> {
+fn realization_most_severe(acc: std.optional.Optional<RealizationRefusal>, next: fn() -> std.optional.Optional<RealizationRefusal>) -> std.optional.Optional<RealizationRefusal> {
   match acc {
-    Absent => next()
-    Present { value: held } =>
+    std.optional.Absent => next()
+    std.optional.Present { value: held } =>
       match realization_refusal_grain(r: held) {
-        ServiceGrain => acc
-        OperationGrain =>
+        std.operation_argv.ServiceGrain => acc
+        std.operation_argv.OperationGrain =>
           match next() {
-            Present { value: later } =>
+            std.optional.Present { value: later } =>
               match realization_refusal_grain(r: later) {
-                ServiceGrain => optional_present(value: later)
-                OperationGrain => acc
+                std.operation_argv.ServiceGrain => std.optional.optional_present(value: later)
+                std.operation_argv.OperationGrain => acc
               }
-            Absent => acc
+            std.optional.Absent => acc
           }
       }
   }
 }
 
-fn realization_leaf_member_refusal(interface: Node, member: Edge) -> Optional<RealizationRefusal> {
+fn realization_leaf_member_refusal(interface: v2.std.node.Node, member: v2.std.node.Edge) -> std.optional.Optional<RealizationRefusal> {
   match member.label {
-    Positional => realization_refusal(reason: ^service_realization_member_unknown, at: member.target)
-    StructuralLabel { label: _ } => realization_refusal(reason: ^service_realization_member_unknown, at: member.target)
-    Authored { name: n } =>
-      if n == realization_config_label() {
+    v2.std.node.Positional => realization_refusal(reason: ^service_realization_member_unknown, at: member.target)
+    v2.std.node.StructuralLabel { label: _ } => realization_refusal(reason: ^service_realization_member_unknown, at: member.target)
+    v2.std.node.Authored { name: n } =>
+      if n == v2.std.service_realization_labels.realization_config_label() {
         realization_config_refusal(config: member.target)
       } else {
-        match named_edge_target_lookup(children: interface.children, name: n) {
-          Found { target: op } => realization_entry_refusal(op: op, entry: member.target)
-          Ambiguous => realization_refusal(reason: ^service_realization_entry_without_operation, at: member.target)
-          NotFound => realization_refusal(reason: ^service_realization_entry_without_operation, at: member.target)
+        match v2.std.node.named_edge_target_lookup(children: interface.children, name: n) {
+          v2.std.node.Found { target: op } => realization_entry_refusal(op: op, entry: member.target)
+          v2.std.node.Ambiguous => realization_refusal(reason: ^service_realization_entry_without_operation, at: member.target)
+          v2.std.node.NotFound => realization_refusal(reason: ^service_realization_entry_without_operation, at: member.target)
         }
       }
   }
 }
 
-fn realization_config_refusal(config: Node) -> Optional<RealizationRefusal> {
+fn realization_config_refusal(config: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
   realization_require_conj(n: config, reason: ^service_realization_config_malformed, proceed: fn() {
-    if (count(config.children) > 0) && all_names_distinct(children: config.children) { optional_absent() }
+    if (count(config.children) > 0) && v2.std.node.all_names_distinct(children: config.children) { std.optional.optional_absent() }
     else { realization_refusal(reason: ^service_realization_config_malformed, at: config) }
   })
 }
 
-fn realization_require_conj(n: Node, reason: Symbol, proceed: fn() -> Optional<RealizationRefusal>) -> Optional<RealizationRefusal> {
+fn realization_require_conj(n: v2.std.node.Node, reason: v2.std.node.Symbol, proceed: fn() -> std.optional.Optional<RealizationRefusal>) -> std.optional.Optional<RealizationRefusal> {
   match realization_node_shape(n: n) {
     ShapeConj => proceed()
     ShapeAtom { identity: _ } => realization_refusal(reason: reason, at: n)
@@ -450,7 +379,7 @@ fn realization_require_conj(n: Node, reason: Symbol, proceed: fn() -> Optional<R
   }
 }
 
-fn realization_entry_refusal(op: Node, entry: Node) -> Optional<RealizationRefusal> {
+fn realization_entry_refusal(op: v2.std.node.Node, entry: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
   match realization_node_shape(n: op) {
     ShapeArrow => realization_require_conj(n: entry, reason: ^service_realization_entry_malformed, proceed: fn() { realization_entry_members_refusal(op: op, entry: entry) })
     ShapeAtom { identity: _ } => realization_refusal(reason: ^service_realization_entry_without_operation, at: entry)
@@ -459,48 +388,48 @@ fn realization_entry_refusal(op: Node, entry: Node) -> Optional<RealizationRefus
   }
 }
 
-fn realization_entry_members_refusal(op: Node, entry: Node) -> Optional<RealizationRefusal> {
-  if !all_names_distinct(children: entry.children) {
+fn realization_entry_members_refusal(op: v2.std.node.Node, entry: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
+  if !v2.std.node.all_names_distinct(children: entry.children) {
     realization_refusal(reason: ^service_realization_entry_member_repeated, at: entry)
   } else {
-    match named_edge_target_lookup(children: entry.children, name: realization_transport_label()) {
-      Found { target: transport } => realization_entry_with_transport_refusal(op: op, entry: entry, transport: transport)
-      Ambiguous => realization_refusal(reason: ^service_realization_entry_without_transport, at: entry)
-      NotFound => realization_refusal(reason: ^service_realization_entry_without_transport, at: entry)
+    match v2.std.node.named_edge_target_lookup(children: entry.children, name: v2.std.service_realization_labels.realization_transport_label()) {
+      v2.std.node.Found { target: transport } => realization_entry_with_transport_refusal(op: op, entry: entry, transport: transport)
+      v2.std.node.Ambiguous => realization_refusal(reason: ^service_realization_entry_without_transport, at: entry)
+      v2.std.node.NotFound => realization_refusal(reason: ^service_realization_entry_without_transport, at: entry)
     }
   }
 }
 
-fn realization_entry_with_transport_refusal(op: Node, entry: Node, transport: Node) -> Optional<RealizationRefusal> {
+fn realization_entry_with_transport_refusal(op: v2.std.node.Node, entry: v2.std.node.Node, transport: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
   realization_require_conj(n: transport, reason: ^service_realization_transport_malformed, proceed: fn() { realization_transport_block_refusal(op: op, entry: entry, transport: transport) })
 }
 
-fn realization_transport_block_refusal(op: Node, entry: Node, transport: Node) -> Optional<RealizationRefusal> {
-  match named_edge_target_lookup(children: transport.children, name: realization_transport_kind_label()) {
-    Found { target: k } =>
+fn realization_transport_block_refusal(op: v2.std.node.Node, entry: v2.std.node.Node, transport: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
+  match v2.std.node.named_edge_target_lookup(children: transport.children, name: v2.std.service_realization_labels.realization_transport_kind_label()) {
+    v2.std.node.Found { target: k } =>
       match realization_transport_kind(k: k) {
-        Present { value: kind } =>
+        std.optional.Present { value: kind } =>
           fold(entry.children, init: realization_transport_refusal(kind: kind, op: op, transport: transport), f: fn(acc, e) {
             realization_most_severe(acc: acc, next: fn() { realization_entry_member_refusal(kind: kind, op: op, member: e) })
           })
-        Absent => realization_transport_kind_refusal(k: k)
+        std.optional.Absent => realization_transport_kind_refusal(k: k)
       }
-    Ambiguous => realization_refusal(reason: ^service_realization_transport_unmodeled, at: transport)
-    NotFound => realization_refusal(reason: ^service_realization_transport_unmodeled, at: transport)
+    v2.std.node.Ambiguous => realization_refusal(reason: ^service_realization_transport_unmodeled, at: transport)
+    v2.std.node.NotFound => realization_refusal(reason: ^service_realization_transport_unmodeled, at: transport)
   }
 }
 
-fn realization_transport_kind(k: Node) -> Optional<DeclaredTransport> {
+fn realization_transport_kind(k: v2.std.node.Node) -> std.optional.Optional<DeclaredTransport> {
   match realization_node_shape(n: k) {
     ShapeAtom { identity: id } =>
-      if count(k.children) == 0 { declared_transport_of_keyword(label: id) } else { optional_absent() }
-    ShapeConj => optional_absent()
-    ShapeArrow => optional_absent()
-    ShapeOther => optional_absent()
+      if count(k.children) == 0 { declared_transport_of_keyword(label: id) } else { std.optional.optional_absent() }
+    ShapeConj => std.optional.optional_absent()
+    ShapeArrow => std.optional.optional_absent()
+    ShapeOther => std.optional.optional_absent()
   }
 }
 
-fn realization_transport_kind_refusal(k: Node) -> Optional<RealizationRefusal> {
+fn realization_transport_kind_refusal(k: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
   match realization_node_shape(n: k) {
     ShapeAtom { identity: _ } =>
       if count(k.children) == 0 { realization_refusal(reason: ^service_realization_transport_unmodeled, at: k) }
@@ -511,155 +440,155 @@ fn realization_transport_kind_refusal(k: Node) -> Optional<RealizationRefusal> {
   }
 }
 
-fn realization_transport_refusal(kind: DeclaredTransport, op: Node, transport: Node) -> Optional<RealizationRefusal> {
-  if !all_names_distinct(children: transport.children) {
+fn realization_transport_refusal(kind: DeclaredTransport, op: v2.std.node.Node, transport: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
+  if !v2.std.node.all_names_distinct(children: transport.children) {
     realization_refusal(reason: ^service_realization_binding_field_repeated, at: transport)
   } else {
-    fold(transport.children, init: optional_absent(), f: fn(acc, e) {
+    fold(transport.children, init: std.optional.optional_absent(), f: fn(acc, e) {
       realization_most_severe(acc: acc, next: fn() { realization_binding_field_refusal(kind: kind, op: op, field: e) })
     })
   }
 }
 
-fn realization_binding_field_refusal(kind: DeclaredTransport, op: Node, field: Edge) -> Optional<RealizationRefusal> {
+fn realization_binding_field_refusal(kind: DeclaredTransport, op: v2.std.node.Node, field: v2.std.node.Edge) -> std.optional.Optional<RealizationRefusal> {
   match named_label(e: field) {
-    Present { value: n } =>
-      if n == realization_transport_kind_label() { optional_absent() }
-      else { realization_declared_field_refusal(kind: kind, op: op, key: symbol_lexeme(sym: n), value: field.target) }
-    Absent => realization_refusal(reason: ^service_realization_binding_field_unknown, at: field.target)
+    std.optional.Present { value: n } =>
+      if n == v2.std.service_realization_labels.realization_transport_kind_label() { std.optional.optional_absent() }
+      else { realization_declared_field_refusal(kind: kind, op: op, key: v2.std.node.symbol_lexeme(sym: n), value: field.target) }
+    std.optional.Absent => realization_refusal(reason: ^service_realization_binding_field_unknown, at: field.target)
   }
 }
 
-fn realization_declared_field_refusal(kind: DeclaredTransport, op: Node, key: String, value: Node) -> Optional<RealizationRefusal> {
+fn realization_declared_field_refusal(kind: DeclaredTransport, op: v2.std.node.Node, key: String, value: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
   match kind {
     DeclaredShell =>
-      match shell_binding_field_of_key(key: key) {
-        Present { value: field } =>
-          match shell_binding_field_contract(field: field) {
-            ShellArgvContract => shell_argv_refusal(op: op, argv: value)
-            ShellStringTemplateContract => transport_string_field_refusal(op: op, value: value)
-            ShellFileStdinContract => realization_refusal(reason: ^service_realization_transport_unmodeled, at: value)
+      match extdeps.transports.shell_declared.shell_binding_field_of_key(key: key) {
+        std.optional.Present { value: field } =>
+          match extdeps.transports.shell_declared.shell_binding_field_contract(field: field) {
+            extdeps.transports.shell_declared.ShellArgvContract => shell_argv_refusal(op: op, argv: value)
+            extdeps.transports.shell_declared.ShellStringTemplateContract => transport_string_field_refusal(op: op, value: value)
+            extdeps.transports.shell_declared.ShellFileStdinContract => realization_refusal(reason: ^service_realization_transport_unmodeled, at: value)
           }
-        Absent => realization_refusal(reason: ^service_realization_binding_field_unknown, at: value)
+        std.optional.Absent => realization_refusal(reason: ^service_realization_binding_field_unknown, at: value)
       }
     DeclaredRest =>
-      match rest_binding_field_of_key(key: key) {
-        Present { value: field } =>
-          match rest_binding_field_contract(field: field) {
-            RestStringTemplateContract => rest_path_field_refusal(op: op, value: value)
-            RestOtherContract => optional_absent()
+      match extdeps.transports.rest_declared.rest_binding_field_of_key(key: key) {
+        std.optional.Present { value: field } =>
+          match extdeps.transports.rest_declared.rest_binding_field_contract(field: field) {
+            extdeps.transports.rest_declared.RestStringTemplateContract => rest_path_field_refusal(op: op, value: value)
+            extdeps.transports.rest_declared.RestOtherContract => std.optional.optional_absent()
           }
-        Absent => realization_refusal(reason: ^service_realization_binding_field_unknown, at: value)
+        std.optional.Absent => realization_refusal(reason: ^service_realization_binding_field_unknown, at: value)
       }
     DeclaredFile =>
-      match file_binding_field_of_key(key: key) {
-        Present { value: field } =>
-          match file_binding_field_contract(field: field) {
-            FileStringTemplateContract => transport_string_field_refusal(op: op, value: value)
-            FileOtherContract => optional_absent()
+      match extdeps.transports.file_declared.file_binding_field_of_key(key: key) {
+        std.optional.Present { value: field } =>
+          match extdeps.transports.file_declared.file_binding_field_contract(field: field) {
+            extdeps.transports.file_declared.FileStringTemplateContract => transport_string_field_refusal(op: op, value: value)
+            extdeps.transports.file_declared.FileOtherContract => std.optional.optional_absent()
           }
-        Absent => realization_refusal(reason: ^service_realization_binding_field_unknown, at: value)
+        std.optional.Absent => realization_refusal(reason: ^service_realization_binding_field_unknown, at: value)
       }
   }
 }
 
-fn shell_argv_refusal(op: Node, argv: Node) -> Optional<RealizationRefusal> {
+fn shell_argv_refusal(op: v2.std.node.Node, argv: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
   match shell_argv_cause(inputs: operation_input_names(op: op), argv: argv) {
-    Present { value: cause } =>
-      optional_present(value: RealizationRefusal { reason: ^service_realization_argv_refused, at: argv, argv: optional_present(value: cause) })
-    Absent => optional_absent()
+    std.optional.Present { value: cause } =>
+      std.optional.optional_present(value: RealizationRefusal { reason: ^service_realization_argv_refused, at: argv, argv: std.optional.optional_present(value: cause) })
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn transport_string_field_refusal(op: Node, value: Node) -> Optional<RealizationRefusal> {
-  match list_introduction_elements_optional(node: value) {
-    Present { value: elements } =>
-      fold(elements, init: optional_absent(), f: fn(acc, el) {
+fn transport_string_field_refusal(op: v2.std.node.Node, value: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
+  match v2.std.list_introduction.list_introduction_elements_optional(node: value) {
+    std.optional.Present { value: elements } =>
+      fold(elements, init: std.optional.optional_absent(), f: fn(acc, el) {
         realization_first_refusal(acc: acc, next: fn() { transport_template_element_refusal(op: op, el: el) })
       })
-    Absent => transport_template_element_refusal(op: op, el: value)
+    std.optional.Absent => transport_template_element_refusal(op: op, el: value)
   }
 }
 
-fn rest_path_field_refusal(op: Node, value: Node) -> Optional<RealizationRefusal> {
-  match list_introduction_elements_optional(node: value) {
-    Present { value: elements } =>
-      fold(elements, init: optional_absent(), f: fn(acc, el) {
+fn rest_path_field_refusal(op: v2.std.node.Node, value: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
+  match v2.std.list_introduction.list_introduction_elements_optional(node: value) {
+    std.optional.Present { value: elements } =>
+      fold(elements, init: std.optional.optional_absent(), f: fn(acc, el) {
         realization_first_refusal(acc: acc, next: fn() { rest_path_element_refusal(op: op, el: el) })
       })
-    Absent => rest_path_element_refusal(op: op, el: value)
+    std.optional.Absent => rest_path_element_refusal(op: op, el: value)
   }
 }
 
-fn rest_path_element_refusal(op: Node, el: Node) -> Optional<RealizationRefusal> {
-  match dag_string_literal_value_optional(node: el) {
-    Present { value: text } =>
+fn rest_path_element_refusal(op: v2.std.node.Node, el: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
+  match v2.extdeps.languages.dag.dag_string_literal_value_optional(node: el) {
+    std.optional.Present { value: text } =>
       match rest_path_template_cause(inputs: operation_input_names(op: op), text: text) {
-        Present { value: cause } =>
-          optional_present(value: RealizationRefusal { reason: ^service_realization_argv_refused, at: el, argv: optional_present(value: cause) })
-        Absent => optional_absent()
+        std.optional.Present { value: cause } =>
+          std.optional.optional_present(value: RealizationRefusal { reason: ^service_realization_argv_refused, at: el, argv: std.optional.optional_present(value: cause) })
+        std.optional.Absent => std.optional.optional_absent()
       }
-    Absent => transport_template_element_refusal(op: op, el: el)
+    std.optional.Absent => transport_template_element_refusal(op: op, el: el)
   }
 }
 
-fn rest_path_template_cause(inputs: List<Symbol>, text: String) -> Optional<ArgvRefusalCause> {
-  match parse_path_template(raw: text) {
-    MalformedPathTemplate { raw: _, segment: _, reason: r } =>
-      optional_present(value: BindingMalformed { detail: r })
-    ParsedPathTemplate { template: t } =>
+fn rest_path_template_cause(inputs: std.types.List<v2.std.node.Symbol>, text: String) -> std.optional.Optional<std.operation_argv.ArgvRefusalCause> {
+  match extdeps.uri_path.parse_path_template(raw: text) {
+    extdeps.uri_path.MalformedPathTemplate { raw: _, segment: _, reason: r } =>
+      std.optional.optional_present(value: std.operation_argv.BindingMalformed { detail: r })
+    extdeps.uri_path.ParsedPathTemplate { template: t } =>
       match rest_path_tokens_cause(inputs: inputs, tokens: t.tokens) {
-        Present { value: cause } => optional_present(value: cause)
-        Absent =>
-          match parse_query_template(raw: text) {
-            MalformedPathTemplate { raw: _, segment: _, reason: r } =>
-              optional_present(value: BindingMalformed { detail: r })
-            ParsedPathTemplate { template: q } =>
+        std.optional.Present { value: cause } => std.optional.optional_present(value: cause)
+        std.optional.Absent =>
+          match extdeps.uri_path.parse_query_template(raw: text) {
+            extdeps.uri_path.MalformedPathTemplate { raw: _, segment: _, reason: r } =>
+              std.optional.optional_present(value: std.operation_argv.BindingMalformed { detail: r })
+            extdeps.uri_path.ParsedPathTemplate { template: q } =>
               rest_path_tokens_cause(inputs: inputs, tokens: q.tokens)
           }
       }
   }
 }
 
-fn rest_path_tokens_cause(inputs: List<Symbol>, tokens: List<UrlPathToken>) -> Optional<ArgvRefusalCause> {
+fn rest_path_tokens_cause(inputs: std.types.List<v2.std.node.Symbol>, tokens: std.types.List<extdeps.uri_path.UrlPathToken>) -> std.optional.Optional<std.operation_argv.ArgvRefusalCause> {
   match tokens {
-    Empty => optional_absent()
-    Cons { head: tok, tail: rest } =>
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: tok, tail: rest } =>
       match tok {
-        LiteralToken { text: _ } => rest_path_tokens_cause(inputs: inputs, tokens: rest)
-        ParamToken { name: n } =>
+        extdeps.uri_path.LiteralToken { text: _ } => rest_path_tokens_cause(inputs: inputs, tokens: rest)
+        extdeps.uri_path.ParamToken { name: n } =>
           rest_path_param_cause(inputs: inputs, name: n, rest: rest)
       }
   }
 }
 
-fn rest_path_param_cause(inputs: List<Symbol>, name: String, rest: List<UrlPathToken>) -> Optional<ArgvRefusalCause> {
-  if symbol_in(xs: inputs, s: symbol_intern_lexeme(lexeme: name)) {
+fn rest_path_param_cause(inputs: std.types.List<v2.std.node.Symbol>, name: String, rest: std.types.List<extdeps.uri_path.UrlPathToken>) -> std.optional.Optional<std.operation_argv.ArgvRefusalCause> {
+  if symbol_in(xs: inputs, s: v2.std.node.symbol_intern_lexeme(lexeme: name)) {
     rest_path_tokens_cause(inputs: inputs, tokens: rest)
   } else {
-    optional_present(value: UndeclaredInputBound { name: name as OperationInputName })
+    std.optional.optional_present(value: std.operation_argv.UndeclaredInputBound { name: name as std.operation_argv.OperationInputName })
   }
 }
 
-fn transport_template_element_refusal(op: Node, el: Node) -> Optional<RealizationRefusal> {
+fn transport_template_element_refusal(op: v2.std.node.Node, el: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
   match argv_template_of_node(el: el) {
-    Present { value: t } =>
+    std.optional.Present { value: t } =>
       match argv_template_holes_cause(inputs: operation_input_names(op: op), t: t) {
-        Present { value: cause } =>
-          optional_present(value: RealizationRefusal { reason: ^service_realization_argv_refused, at: el, argv: optional_present(value: cause) })
-        Absent => optional_absent()
+        std.optional.Present { value: cause } =>
+          std.optional.optional_present(value: RealizationRefusal { reason: ^service_realization_argv_refused, at: el, argv: std.optional.optional_present(value: cause) })
+        std.optional.Absent => std.optional.optional_absent()
       }
-    Absent =>
-      optional_present(value: RealizationRefusal { reason: ^service_realization_argv_refused, at: el, argv: argv_expression_unsupported() })
+    std.optional.Absent =>
+      std.optional.optional_present(value: RealizationRefusal { reason: ^service_realization_argv_refused, at: el, argv: argv_expression_unsupported() })
   }
 }
 
-fn shell_argv_cause(inputs: List<Symbol>, argv: Node) -> Optional<ArgvRefusalCause> {
-  match list_introduction_elements_optional(node: argv) {
-    Absent => optional_present(value: BindingMalformed { detail: "argv is not a list literal" })
-    Present { value: elements } =>
+fn shell_argv_cause(inputs: std.types.List<v2.std.node.Symbol>, argv: v2.std.node.Node) -> std.optional.Optional<std.operation_argv.ArgvRefusalCause> {
+  match v2.std.list_introduction.list_introduction_elements_optional(node: argv) {
+    std.optional.Absent => std.optional.optional_present(value: std.operation_argv.BindingMalformed { detail: "argv is not a list literal" })
+    std.optional.Present { value: elements } =>
       if count(elements) == 0 {
-        optional_present(value: ArgvEmpty)
+        std.optional.optional_present(value: std.operation_argv.ArgvEmpty)
       } else {
         let walked = fold(elements, init: argv_walk_initial(), f: fn(acc, el) { argv_walk_step(inputs: inputs, acc: acc, el: el) })
         walked.cause
@@ -669,170 +598,170 @@ fn shell_argv_cause(inputs: List<Symbol>, argv: Node) -> Optional<ArgvRefusalCau
 
 type ArgvWalk {
   index: Int
-  cause: Optional<ArgvRefusalCause>
+  cause: std.optional.Optional<std.operation_argv.ArgvRefusalCause>
 }
 
 fn argv_walk_initial() -> ArgvWalk {
-  ArgvWalk { index: 0, cause: optional_absent() }
+  ArgvWalk { index: 0, cause: std.optional.optional_absent() }
 }
 
-fn argv_walk_step(inputs: List<Symbol>, acc: ArgvWalk, el: Node) -> ArgvWalk {
+fn argv_walk_step(inputs: std.types.List<v2.std.node.Symbol>, acc: ArgvWalk, el: v2.std.node.Node) -> ArgvWalk {
   match acc.cause {
-    Present { value: _ } => acc
-    Absent => ArgvWalk { index: acc.index + 1, cause: argv_element_cause(inputs: inputs, index: acc.index, el: el) }
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => ArgvWalk { index: acc.index + 1, cause: argv_element_cause(inputs: inputs, index: acc.index, el: el) }
   }
 }
 
-fn argv_element_cause(inputs: List<Symbol>, index: Int, el: Node) -> Optional<ArgvRefusalCause> {
+fn argv_element_cause(inputs: std.types.List<v2.std.node.Symbol>, index: Int, el: v2.std.node.Node) -> std.optional.Optional<std.operation_argv.ArgvRefusalCause> {
   match argv_template_of_node(el: el) {
-    Present { value: t } =>
-      if (index == 0) && non_empty(xs: template_holes(t: t)) {
-        optional_present(value: ExecutablePositionNotLiteral { detail: "argv[0] is not a string literal" })
+    std.optional.Present { value: t } =>
+      if (index == 0) && std.algebra.non_empty(xs: std.template.template_holes(t: t)) {
+        std.optional.optional_present(value: std.operation_argv.ExecutablePositionNotLiteral { detail: "argv[0] is not a string literal" })
       } else {
         argv_template_holes_cause(inputs: inputs, t: t)
       }
-    Absent =>
+    std.optional.Absent =>
       if index == 0 {
-        optional_present(value: ExecutablePositionNotLiteral { detail: "argv[0] is not a string literal" })
+        std.optional.optional_present(value: std.operation_argv.ExecutablePositionNotLiteral { detail: "argv[0] is not a string literal" })
       } else {
         argv_expression_unsupported()
       }
   }
 }
 
-fn argv_template_of_node(el: Node) -> Optional<ArgvTemplate> {
-  match dag_string_literal_value_optional(node: el) {
-    Present { value: text } => optional_present(value: Template { parts: [TemplateLiteralPart { text: text }] })
-    Absent =>
+fn argv_template_of_node(el: v2.std.node.Node) -> std.optional.Optional<std.operation_argv.ArgvTemplate> {
+  match v2.extdeps.languages.dag.dag_string_literal_value_optional(node: el) {
+    std.optional.Present { value: text } => std.optional.optional_present(value: std.template.Template { parts: [std.template.TemplateLiteralPart { text: text }] })
+    std.optional.Absent =>
       match argv_concat_operands_optional(n: el) {
-        Present { value: pair } =>
+        std.optional.Present { value: pair } =>
           match argv_template_of_node(el: pair.left) {
-            Absent => optional_absent()
-            Present { value: left } =>
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: left } =>
               match argv_template_of_node(el: pair.right) {
-                Absent => optional_absent()
-                Present { value: right } =>
-                  optional_present(value: Template { parts: list_append(left: left.parts, right: right.parts) })
+                std.optional.Absent => std.optional.optional_absent()
+                std.optional.Present { value: right } =>
+                  std.optional.optional_present(value: std.template.Template { parts: std.algebra.list_append(left: left.parts, right: right.parts) })
               }
           }
-        Absent => argv_atom_template_optional(el: el)
+        std.optional.Absent => argv_atom_template_optional(el: el)
       }
   }
 }
 
 type ArgvConcatPair {
-  left: Node
-  right: Node
+  left: v2.std.node.Node
+  right: v2.std.node.Node
 }
 
-fn argv_concat_operands_optional(n: Node) -> Optional<ArgvConcatPair> {
+fn argv_concat_operands_optional(n: v2.std.node.Node) -> std.optional.Optional<ArgvConcatPair> {
   match n.kind {
-    TypeNode { connective: _ } => optional_absent()
-    ComputationNode { behavior: b } =>
+    v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: b } =>
       match b {
-        Transform => argv_transform_concat_operands_optional(n: n)
-        Value => optional_absent()
-        Branch => optional_absent()
-        Loop => optional_absent()
-        Bind => optional_absent()
-        Match => optional_absent()
+        v2.std.node.Transform => argv_transform_concat_operands_optional(n: n)
+        v2.std.node.Value => std.optional.optional_absent()
+        v2.std.node.Branch => std.optional.optional_absent()
+        v2.std.node.Loop => std.optional.optional_absent()
+        v2.std.node.Bind => std.optional.optional_absent()
+        v2.std.node.Match => std.optional.optional_absent()
       }
   }
 }
 
-fn argv_transform_concat_operands_optional(n: Node) -> Optional<ArgvConcatPair> {
-  let pos = fold(n.children, init: Empty, f: fn(acc, e) {
+fn argv_transform_concat_operands_optional(n: v2.std.node.Node) -> std.optional.Optional<ArgvConcatPair> {
+  let pos = fold(n.children, init: std.algebra.Empty, f: fn(acc, e) {
     match e.label {
-      Positional => list_snoc_item(xs: acc, item: e.target)
-      Authored { name: _ } => acc
-      StructuralLabel { label: _ } => acc
+      v2.std.node.Positional => std.algebra.list_snoc_item(xs: acc, item: e.target)
+      v2.std.node.Authored { name: _ } => acc
+      v2.std.node.StructuralLabel { label: _ } => acc
     }
   })
   match pos {
-    Cons { head: op, tail: after_op } =>
+    std.algebra.Cons { head: op, tail: after_op } =>
       match after_op {
-        Cons { head: left, tail: after_left } =>
+        std.algebra.Cons { head: left, tail: after_left } =>
           match after_left {
-            Cons { head: right, tail: rest } =>
+            std.algebra.Cons { head: right, tail: rest } =>
               match rest {
-                Empty =>
+                std.algebra.Empty =>
                   if argv_is_concat_operator(op: op) {
-                    optional_present(value: ArgvConcatPair { left: left, right: right })
+                    std.optional.optional_present(value: ArgvConcatPair { left: left, right: right })
                   } else {
-                    optional_absent()
+                    std.optional.optional_absent()
                   }
-                Cons { head: _, tail: _ } => optional_absent()
+                std.algebra.Cons { head: _, tail: _ } => std.optional.optional_absent()
               }
-            Empty => optional_absent()
+            std.algebra.Empty => std.optional.optional_absent()
           }
-        Empty => optional_absent()
+        std.algebra.Empty => std.optional.optional_absent()
       }
-    Empty => optional_absent()
+    std.algebra.Empty => std.optional.optional_absent()
   }
 }
 
-fn argv_is_concat_operator(op: Node) -> Bool {
-  match declaration_reference_path_optional(node: op) {
-    Present { value: qn } =>
-      qualified_name_to_dotted_string(qn: qn) == qualified_name_to_dotted_string(qn: collection_concat_shape_declaration_path())
-    Absent => false
+fn argv_is_concat_operator(op: v2.std.node.Node) -> Bool {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: op) {
+    std.optional.Present { value: qn } =>
+      v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn) == v2.std.qualified_name.qualified_name_to_dotted_string(qn: v2.compiler.fold_lowering.collection_concat_shape_declaration_path())
+    std.optional.Absent => false
   }
 }
 
-fn argv_atom_template_optional(el: Node) -> Optional<ArgvTemplate> {
+fn argv_atom_template_optional(el: v2.std.node.Node) -> std.optional.Optional<std.operation_argv.ArgvTemplate> {
   match realization_node_shape(n: el) {
     ShapeAtom { identity: id } =>
       if count(el.children) != 0 {
-        optional_absent()
+        std.optional.optional_absent()
       } else {
-        optional_present(value: Template { parts: [TemplateHolePart { hole: symbol_lexeme(sym: id) as OperationInputName }] })
+        std.optional.optional_present(value: std.template.Template { parts: [std.template.TemplateHolePart { hole: v2.std.node.symbol_lexeme(sym: id) as std.operation_argv.OperationInputName }] })
       }
-    ShapeConj => optional_absent()
-    ShapeArrow => optional_absent()
-    ShapeOther => optional_absent()
+    ShapeConj => std.optional.optional_absent()
+    ShapeArrow => std.optional.optional_absent()
+    ShapeOther => std.optional.optional_absent()
   }
 }
 
-fn argv_template_holes_cause(inputs: List<Symbol>, t: ArgvTemplate) -> Optional<ArgvRefusalCause> {
-  fold(template_holes(t: t), init: optional_absent(), f: fn(acc, hole) {
+fn argv_template_holes_cause(inputs: std.types.List<v2.std.node.Symbol>, t: std.operation_argv.ArgvTemplate) -> std.optional.Optional<std.operation_argv.ArgvRefusalCause> {
+  fold(std.template.template_holes(t: t), init: std.optional.optional_absent(), f: fn(acc, hole) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
-        if symbol_in(xs: inputs, s: symbol_intern_lexeme(lexeme: hole as String)) {
-          optional_absent()
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        if symbol_in(xs: inputs, s: v2.std.node.symbol_intern_lexeme(lexeme: hole as String)) {
+          std.optional.optional_absent()
         } else {
-          optional_present(value: UndeclaredInputBound { name: hole as String })
+          std.optional.optional_present(value: std.operation_argv.UndeclaredInputBound { name: hole as String })
         }
     }
   })
 }
 
-fn argv_expression_unsupported() -> Optional<ArgvRefusalCause> {
-  optional_present(value: ArgvExpressionUnsupported { detail: "argv element is not a string literal or a declared input" })
+fn argv_expression_unsupported() -> std.optional.Optional<std.operation_argv.ArgvRefusalCause> {
+  std.optional.optional_present(value: std.operation_argv.ArgvExpressionUnsupported { detail: "argv element is not a string literal or a declared input" })
 }
 
-fn realization_entry_member_refusal(kind: DeclaredTransport, op: Node, member: Edge) -> Optional<RealizationRefusal> {
+fn realization_entry_member_refusal(kind: DeclaredTransport, op: v2.std.node.Node, member: v2.std.node.Edge) -> std.optional.Optional<RealizationRefusal> {
   match named_label(e: member) {
-    Present { value: n } =>
-      if n == realization_transport_label() { optional_absent() }
-      else if (n == realization_status_arms_label()) || (n == realization_mock_arms_label()) { realization_arms_refusal(kind: kind, arms: member.target) }
-      else if n == realization_projection_label() { realization_projection_refusal(kind: kind, op: op, rows: member.target) }
+    std.optional.Present { value: n } =>
+      if n == v2.std.service_realization_labels.realization_transport_label() { std.optional.optional_absent() }
+      else if (n == v2.std.service_realization_labels.realization_status_arms_label()) || (n == v2.std.service_realization_labels.realization_mock_arms_label()) { realization_arms_refusal(kind: kind, arms: member.target) }
+      else if n == v2.std.service_realization_labels.realization_projection_label() { realization_projection_refusal(kind: kind, op: op, rows: member.target) }
       else { realization_refusal(reason: ^service_realization_member_unknown, at: member.target) }
-    Absent => realization_refusal(reason: ^service_realization_member_unknown, at: member.target)
+    std.optional.Absent => realization_refusal(reason: ^service_realization_member_unknown, at: member.target)
   }
 }
 
-fn realization_arms_refusal(kind: DeclaredTransport, arms: Node) -> Optional<RealizationRefusal> {
-  match list_introduction_elements_optional(node: arms) {
-    Absent => realization_refusal(reason: ^service_realization_arm_malformed, at: arms)
-    Present { value: elements } =>
+fn realization_arms_refusal(kind: DeclaredTransport, arms: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
+  match v2.std.list_introduction.list_introduction_elements_optional(node: arms) {
+    std.optional.Absent => realization_refusal(reason: ^service_realization_arm_malformed, at: arms)
+    std.optional.Present { value: elements } =>
       if count(elements) == 0 {
         realization_refusal(reason: ^service_realization_arms_empty, at: arms)
       } else {
         let walked = fold(elements, init: realization_arms_walk_initial(), f: fn(acc, arm) {
           match acc.refusal {
-            Present { value: _ } => acc
-            Absent => realization_arm_step(kind: kind, acc: acc, arm: arm)
+            std.optional.Present { value: _ } => acc
+            std.optional.Absent => realization_arm_step(kind: kind, acc: acc, arm: arm)
           }
         })
         walked.refusal
@@ -841,15 +770,15 @@ fn realization_arms_refusal(kind: DeclaredTransport, arms: Node) -> Optional<Rea
 }
 
 type RealizationArmsWalk {
-  seen: List<Node>
-  refusal: Optional<RealizationRefusal>
+  seen: std.types.List<v2.std.node.Node>
+  refusal: std.optional.Optional<RealizationRefusal>
 }
 
 fn realization_arms_walk_initial() -> RealizationArmsWalk {
-  RealizationArmsWalk { seen: Empty, refusal: optional_absent() }
+  RealizationArmsWalk { seen: std.algebra.Empty, refusal: std.optional.optional_absent() }
 }
 
-fn realization_arm_step(kind: DeclaredTransport, acc: RealizationArmsWalk, arm: Node) -> RealizationArmsWalk {
+fn realization_arm_step(kind: DeclaredTransport, acc: RealizationArmsWalk, arm: v2.std.node.Node) -> RealizationArmsWalk {
   match realization_node_shape(n: arm) {
     ShapeConj => realization_conj_arm_step(kind: kind, acc: acc, arm: arm)
     ShapeAtom { identity: _ } => realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
@@ -858,34 +787,34 @@ fn realization_arm_step(kind: DeclaredTransport, acc: RealizationArmsWalk, arm: 
   }
 }
 
-fn realization_arms_walk_refused(acc: RealizationArmsWalk, reason: Symbol, at: Node) -> RealizationArmsWalk {
+fn realization_arms_walk_refused(acc: RealizationArmsWalk, reason: v2.std.node.Symbol, at: v2.std.node.Node) -> RealizationArmsWalk {
   RealizationArmsWalk { seen: acc.seen, refusal: realization_refusal(reason: reason, at: at) }
 }
 
-fn realization_conj_arm_step(kind: DeclaredTransport, acc: RealizationArmsWalk, arm: Node) -> RealizationArmsWalk {
-  match named_edge_target_lookup(children: arm.children, name: realization_arm_pattern_label()) {
-    Found { target: pat } =>
+fn realization_conj_arm_step(kind: DeclaredTransport, acc: RealizationArmsWalk, arm: v2.std.node.Node) -> RealizationArmsWalk {
+  match v2.std.node.named_edge_target_lookup(children: arm.children, name: v2.std.service_realization_labels.realization_arm_pattern_label()) {
+    v2.std.node.Found { target: pat } =>
       match decoded_status_pattern(kind: kind, pat: pat) {
-        Absent => realization_arms_walk_refused(acc: acc, reason: ^service_realization_status_pattern_not_of_transport, at: pat)
-        Present { value: _ } => realization_decoded_arm_step(acc: acc, arm: arm, pat: pat)
+        std.optional.Absent => realization_arms_walk_refused(acc: acc, reason: ^service_realization_status_pattern_not_of_transport, at: pat)
+        std.optional.Present { value: _ } => realization_decoded_arm_step(acc: acc, arm: arm, pat: pat)
       }
-    Ambiguous => realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
-    NotFound => realization_patternless_arm_step(kind: kind, acc: acc, arm: arm)
+    v2.std.node.Ambiguous => realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
+    v2.std.node.NotFound => realization_patternless_arm_step(kind: kind, acc: acc, arm: arm)
   }
 }
 
-fn realization_patternless_arm_step(kind: DeclaredTransport, acc: RealizationArmsWalk, arm: Node) -> RealizationArmsWalk {
+fn realization_patternless_arm_step(kind: DeclaredTransport, acc: RealizationArmsWalk, arm: v2.std.node.Node) -> RealizationArmsWalk {
   match kind {
     DeclaredFile =>
       if count(acc.seen) > 0 {
         realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
       } else {
-        match named_edge_target_lookup(children: arm.children, name: realization_arm_payload_label()) {
-          Found { target: _ } =>
-            if realization_arm_member_count_conforms(arm: arm, keyed: false) { RealizationArmsWalk { seen: list_snoc_item(xs: acc.seen, item: arm), refusal: optional_absent() } }
+        match v2.std.node.named_edge_target_lookup(children: arm.children, name: v2.std.service_realization_labels.realization_arm_payload_label()) {
+          v2.std.node.Found { target: _ } =>
+            if realization_arm_member_count_conforms(arm: arm, keyed: false) { RealizationArmsWalk { seen: std.algebra.list_snoc_item(xs: acc.seen, item: arm), refusal: std.optional.optional_absent() } }
             else { realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm) }
-          Ambiguous => realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
-          NotFound => realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
+          v2.std.node.Ambiguous => realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
+          v2.std.node.NotFound => realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
         }
       }
     DeclaredShell => realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
@@ -893,59 +822,59 @@ fn realization_patternless_arm_step(kind: DeclaredTransport, acc: RealizationArm
   }
 }
 
-fn realization_decoded_arm_step(acc: RealizationArmsWalk, arm: Node, pat: Node) -> RealizationArmsWalk {
-  if fold(acc.seen, init: false, f: fn(found, p) { found || (content_hash(n: p) == content_hash(n: pat)) }) {
+fn realization_decoded_arm_step(acc: RealizationArmsWalk, arm: v2.std.node.Node, pat: v2.std.node.Node) -> RealizationArmsWalk {
+  if fold(acc.seen, init: false, f: fn(found, p) { found || (v2.std.node.content_hash(n: p) == v2.std.node.content_hash(n: pat)) }) {
     realization_arms_walk_refused(acc: acc, reason: ^service_realization_status_pattern_repeated, at: pat)
   } else {
-    match named_edge_target_lookup(children: arm.children, name: realization_arm_payload_label()) {
-      Found { target: _ } =>
-        if realization_arm_member_count_conforms(arm: arm, keyed: true) { RealizationArmsWalk { seen: list_snoc_item(xs: acc.seen, item: pat), refusal: optional_absent() } }
+    match v2.std.node.named_edge_target_lookup(children: arm.children, name: v2.std.service_realization_labels.realization_arm_payload_label()) {
+      v2.std.node.Found { target: _ } =>
+        if realization_arm_member_count_conforms(arm: arm, keyed: true) { RealizationArmsWalk { seen: std.algebra.list_snoc_item(xs: acc.seen, item: pat), refusal: std.optional.optional_absent() } }
         else { realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm) }
-      Ambiguous => realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
-      NotFound => realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
+      v2.std.node.Ambiguous => realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
+      v2.std.node.NotFound => realization_arms_walk_refused(acc: acc, reason: ^service_realization_arm_malformed, at: arm)
     }
   }
 }
 
-fn realization_arm_member_count_conforms(arm: Node, keyed: Bool) -> Bool {
+fn realization_arm_member_count_conforms(arm: v2.std.node.Node, keyed: Bool) -> Bool {
   let base = if keyed { 2 } else { 1 }
-  match named_edge_target_lookup(children: arm.children, name: realization_arm_doc_label()) {
-    Found { target: doc } =>
-      match dag_string_literal_value_optional(node: doc) {
-        Present { value: _ } => count(arm.children) == base + 1
-        Absent => false
+  match v2.std.node.named_edge_target_lookup(children: arm.children, name: v2.std.service_realization_labels.realization_arm_doc_label()) {
+    v2.std.node.Found { target: doc } =>
+      match v2.extdeps.languages.dag.dag_string_literal_value_optional(node: doc) {
+        std.optional.Present { value: _ } => count(arm.children) == base + 1
+        std.optional.Absent => false
       }
-    Ambiguous => false
-    NotFound => count(arm.children) == base
+    v2.std.node.Ambiguous => false
+    v2.std.node.NotFound => count(arm.children) == base
   }
 }
 
-fn realization_projection_refusal(kind: DeclaredTransport, op: Node, rows: Node) -> Optional<RealizationRefusal> {
+fn realization_projection_refusal(kind: DeclaredTransport, op: v2.std.node.Node, rows: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
   realization_require_conj(n: rows, reason: ^service_realization_projection_malformed, proceed: fn() { realization_projection_rows_refusal(kind: kind, op: op, rows: rows) })
 }
 
-fn realization_projection_rows_refusal(kind: DeclaredTransport, op: Node, rows: Node) -> Optional<RealizationRefusal> {
+fn realization_projection_rows_refusal(kind: DeclaredTransport, op: v2.std.node.Node, rows: v2.std.node.Node) -> std.optional.Optional<RealizationRefusal> {
   if count(rows.children) == 0 {
     realization_refusal(reason: ^service_realization_projection_empty, at: rows)
-  } else if !all_names_distinct(children: rows.children) {
+  } else if !v2.std.node.all_names_distinct(children: rows.children) {
     realization_refusal(reason: ^service_realization_projection_field_repeated, at: rows)
   } else {
     let outputs = operation_output_names(op: op)
-    fold(rows.children, init: optional_absent(), f: fn(acc, e) {
+    fold(rows.children, init: std.optional.optional_absent(), f: fn(acc, e) {
       realization_first_refusal(acc: acc, next: fn() {
         match named_label(e: e) {
-          Present { value: field } =>
+          std.optional.Present { value: field } =>
             if !symbol_in(xs: outputs, s: field) {
               realization_refusal(reason: ^service_realization_projection_field_not_an_output, at: e.target)
             } else {
-              match dag_string_literal_value_optional(node: e.target) {
-                Present { value: key } =>
-                  if declared_transport_admits_wire_key(kind: kind, key: key) { optional_absent() }
+              match v2.extdeps.languages.dag.dag_string_literal_value_optional(node: e.target) {
+                std.optional.Present { value: key } =>
+                  if declared_transport_admits_wire_key(kind: kind, key: key) { std.optional.optional_absent() }
                   else { realization_refusal(reason: ^service_realization_wire_key_not_of_transport, at: e.target) }
-                Absent => realization_refusal(reason: ^service_realization_wire_key_not_a_string, at: e.target)
+                std.optional.Absent => realization_refusal(reason: ^service_realization_wire_key_not_a_string, at: e.target)
               }
             }
-          Absent => realization_refusal(reason: ^service_realization_projection_field_not_an_output, at: e.target)
+          std.optional.Absent => realization_refusal(reason: ^service_realization_projection_field_not_an_output, at: e.target)
         }
       })
     })
