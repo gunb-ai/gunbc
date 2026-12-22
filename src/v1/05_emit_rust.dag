@@ -94,7 +94,7 @@ import extdeps.languages.rust.emit {
   rust_trait_derive_attr_from_traits,
   rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration,
   rust_host_seam_bridge_by_declaration,
-  rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
+  rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
   rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason,
   rust_host_seam_call_ambiguity_refusal_reason_for_emission,
   NativeEmitterBodyKind,
@@ -9327,7 +9327,7 @@ fn rust_declared_parameter_signature(params: List<Node>, source_indices: Map<Str
     |> join(separator: ",")
 }
 
-fn rust_body_is_bare_self_call(
+fn rust_body_is_self_call_forwarding_declared_arguments(
   name: String,
   params: List<Node>,
   body: Node,
@@ -9348,7 +9348,9 @@ fn rust_body_kind(
   body: Node,
   source_indices: Map<String, NewlineIndex>
 ) -> NativeEmitterBodyKind {
-  if rust_body_is_bare_self_call(name: name, params: params, body: body, source_indices: source_indices) {
+  if rust_body_is_self_call_forwarding_declared_arguments(
+    name: name, params: params, body: body, source_indices: source_indices
+  ) {
     BareSelfCall
   } else if rust_body_is_declared_unreachable_marker(body: body, source_indices: source_indices) {
     DeclaredUnreachableMarker
@@ -9356,46 +9358,17 @@ fn rust_body_kind(
     CarriesProgram
   }
 }
-
-fn rust_host_seam_is_declared_self_call(declaration: DeclarationRef, params: List<Node>, body: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  match rust_host_seam_bridge_selection(declaration: declaration) {
-    SeamRealized { bridge: _ } =>
-      rust_body_is_bare_self_call(name: declaration.decl_name, params: params, body: body, source_indices: source_indices)
-    NotAHostSeam { declaration: _ } => false
-    AmbiguousHostSeam { declaration: _, row_count: _, host_row_count: _ } => false
-    HostSeamRealizationAbsent { declaration: _, primitive: _ } => false
+fn rust_body_is_bare_self_call(name: String, body: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  match body.expr_data {
+    ExprCall { call_semantics: _, descent_evidence: _ } =>
+      qualified_last_segment(name: expr_call_func_at(texpr: body, source_indices: source_indices)) == name
+    _ => false
   }
 }
 
-fn rust_host_seam_is_realized(
-  module_path: String,
-  name: String,
-  params: List<Node>,
-  body: Node,
-  source_indices: Map<String, NewlineIndex>
-) -> Bool {
-  rust_host_seam_is_declared_self_call(
-    declaration: decl_ref(module_path: module_path, decl_name: name),
-    params: params,
-    body: body,
-    source_indices: source_indices
-  )
-}
-
-fn rust_host_seam_is_unrealized(
-  module_path: String,
-  name: String,
-  params: List<Node>,
-  body: Node,
-  source_indices: Map<String, NewlineIndex>
-) -> Bool {
-  match rust_host_seam_bridge_selection(declaration: decl_ref(module_path: module_path, decl_name: name)) {
-    SeamRealized { bridge: _ } => false
-    NotAHostSeam { declaration: _ } => false
-    AmbiguousHostSeam { declaration: _, row_count: _, host_row_count: _ } => false
-    HostSeamRealizationAbsent { declaration: _, primitive: _ } =>
-      rust_body_is_bare_self_call(name: name, params: params, body: body, source_indices: source_indices)
-  }
+fn rust_host_seam_is_realized(module_path: String, name: String, body: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  rust_body_is_bare_self_call(name: name, body: body, source_indices: source_indices)
+    && rust_seam_bridge_exists_for_declaration(module_path: module_path, name: name)
 }
 
 fn rust_seam_bridge_exists_for_declaration(module_path: String, name: String) -> Bool {
@@ -9632,27 +9605,18 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
   let ret_str = emit_inferred(inferred: inferred, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)
   let body_scope = build_params_scope(scope: scope, params: value_params)
   let depth = 0
-  let realized_seam = rust_host_seam_is_realized(module_path: scope.module_name, name: name, params: params, body: body, source_indices: si)
+  let realized_seam = rust_host_seam_is_realized(module_path: scope.module_name, name: name, body: body, source_indices: si)
   let plain_tco = !realized_seam && is_tco_eligible(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
   let use_trmc = !realized_seam && !plain_tco && is_trmc_eligible(body: body, fn_name: name, emit_info: emit_info, si: si)
   let use_tco = plain_tco || use_trmc
   let needs_stacker = !realized_seam && is_self_recursive(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si) && use_tco == false
   let seam_definition_refusal_reason = rust_host_seam_definition_refusal_reason(
     declaration: decl_ref(module_path: scope.module_name, decl_name: name))
-  if seam_definition_refusal_reason != "" && rust_body_is_bare_self_call(name: name, params: params, body: body, source_indices: si) {
+  if seam_definition_refusal_reason != "" && rust_body_is_bare_self_call(name: name, body: body, source_indices: si) {
     let kw = rust_items().func_keyword
     return concat(rust_visibility_prefix(), kw, " ", emit_ident(name: name, target: Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
       make_indent(level: 1),
       rust_host_seam_definition_refusal(reason: seam_definition_refusal_reason), "\n}")
-  }
-  if rust_host_seam_is_unrealized(module_path: scope.module_name, name: name, params: params, body: body, source_indices: si) {
-    let kw = rust_items().func_keyword
-    return concat(rust_visibility_prefix(), kw, " ", emit_ident(name: name, target: Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
-      make_indent(level: 1),
-      "panic!(\"unrealized host seam '", name, "' in ", scope.module_name,
-      ": this declaration's whole body is a self-call, so it has no behaviour on this target. ",
-      "It compiles as a refusal rather than as recursion. Give it a row in ",
-      "std.primitive_projection projecting it, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers.\")\n}")
   }
   if realized_seam && (value_params |> count) == 0 {
     let kw = rust_items().func_keyword
@@ -17918,6 +17882,10 @@ fn cli_dispatch_host_boundary_template(method: String) -> String? {
     Present { value: "stage0_command" }
   } else if method == "run_verb" {
     Present { value: "run_verb" }
+  } else if method == "compiler_identity_verb" {
+    Present { value: "identity_verb" }
+  } else if method == "build_slice_identity_verb" {
+    Present { value: "identity_verb" }
   } else {
     none
   }
@@ -17928,6 +17896,8 @@ fn emit_host_boundary_function(sub: CliSubcommandRow, method: String, template: 
     emit_stage0_host_boundary_function(sub: sub, method: method)
   } else if template == "run_verb" {
     emit_run_verb_host_boundary_function(sub: sub, method: method)
+  } else if template == "identity_verb" {
+    emit_identity_verb_host_boundary_function(sub: sub, method: method)
   } else {
     concat("compile_error!(\"REFUSED: host boundary template has no renderer: ", concat(template, "\");\n"))
   }
@@ -17983,6 +17953,96 @@ fn emit_run_verb_host_boundary_function(sub: CliSubcommandRow, method: String) -
     "}\n")
 }
 
+fn identity_verb_derivation_path(method: String) -> String? {
+  if method == "compiler_identity_verb" {
+    Present { value: "v1_compiler::cli_run::compiler_identity_for_subject" }
+  } else if method == "build_slice_identity_verb" {
+    Present { value: "v1_compiler::cli_run::target_invocation_host::build_slice_identity_report" }
+  } else {
+    none
+  }
+}
+
+fn identity_verb_print_form(method: String) -> String? {
+  if method == "compiler_identity_verb" {
+    Present { value: "println!" }
+  } else if method == "build_slice_identity_verb" {
+    Present { value: "print!" }
+  } else {
+    none
+  }
+}
+
+fn identity_verb_path_operand(method: String, field: String) -> String? {
+  let key = concat(method, ".", field)
+  if key == "compiler_identity_verb.subject_root" {
+    Present { value: key }
+  } else if key == "build_slice_identity_verb.checkout" {
+    Present { value: key }
+  } else {
+    none
+  }
+}
+
+fn identity_verb_host_body_argument_slots(method: String) -> List<String> {
+  if method == "compiler_identity_verb" {
+    ["subject_root", "toolchain"]
+  } else if method == "build_slice_identity_verb" {
+    ["checkout"]
+  } else {
+    []
+  }
+}
+
+fn identity_verb_host_body_slot_argument(sub: CliSubcommandRow, method: String, slot: String) -> String {
+  let ty = cli_dispatch_field_type(sub: sub, field: slot)
+  let bound = (modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
+  if !bound {
+    concat("        compile_error!(\"REFUSED: identity verb host body slot names a field the row does not bind: ", concat(slot, "\"),\n"))
+  } else if ty != "String" {
+    concat("        compile_error!(\"REFUSED: identity verb host body has no argument form for field type ", concat(ty, "\"),\n"))
+  } else {
+    match identity_verb_path_operand(method: method, field: slot) {
+      Present { value: _ } => concat("        std::path::Path::new(&", concat(slot, "),\n"))
+      Absent => concat("        &", concat(slot, ",\n"))
+    }
+  }
+}
+
+fn emit_identity_verb_host_boundary_function(sub: CliSubcommandRow, method: String) -> String {
+  let fields = modeled_subcommand_bound_fields(sub: sub)
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let call_args = identity_verb_host_body_argument_slots(method: method) |> map(slot => identity_verb_host_body_slot_argument(sub: sub, method: method, slot: slot)) |> join(separator: "")
+  match identity_verb_derivation_path(method: method) {
+    Present { value: derivation } => match identity_verb_print_form(method: method) {
+      Present { value: print_form } => concat(
+        "pub fn ", method, "_host_body(\n",
+        "    _host: &RetainedCliHost,\n",
+        param_fields,
+        ") -> ! {\n",
+        "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n",
+        "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n",
+        "    // host-side is what the body REACHES: the one derivation it calls, the print that\n",
+        "    // reports it, and the two exit codes that carry it to the process.\n",
+        "    match ", derivation, "(\n",
+        call_args,
+        "    ) {\n",
+        "        Ok(value) => {\n",
+        "            ", print_form, "(\"\{value}\");\n",
+        "            std::process::exit(0);\n",
+        "        }\n",
+        "        Err(cause) => {\n",
+        "            eprintln!(\"REFUSED: \{cause}\");\n",
+        "            std::process::exit(2);\n",
+        "        }\n",
+        "    }\n",
+        "}\n")
+      Absent => concat("compile_error!(\"REFUSED: identity verb host body has no print form for method ", concat(method, "\");\n"), "\n")
+    }
+    Absent => concat("compile_error!(\"REFUSED: identity verb host body has no derivation for method ", concat(method, "\");\n"), "\n")
+  }
+}
+
 fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
   gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
     Present { value: method } => match cli_dispatch_host_boundary_template(method: method) {
@@ -18024,7 +18084,9 @@ fn emit_candidate_invoke_bound_host_method(sub: CliSubcommandRow, method: String
     "            },\n",
     "        );\n",
     "        Verdict {\n",
-    "            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),\n",
+    "            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n",
+    "                outcome.termination,\n",
+    "            ) as i32,\n",
     "            message: Some(outcome.message),\n",
     "        }\n",
     "        .apply()\n",

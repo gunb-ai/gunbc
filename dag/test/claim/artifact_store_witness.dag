@@ -1,5 +1,18 @@
 module test.claim.artifact_store_witness
 
+import std.retention {
+  CapacityUnbounded,
+  CapacityBounded,
+  ByteCapacity,
+  EntryCountCapacity,
+  ExactLimit,
+  EffectiveLimitUnobserved,
+  ReplaceExisting,
+  RefuseNewStore,
+  LeastRecentlyUsed,
+  Retention,
+  ReleasedAfterInterval
+}
 import std.types { List }
 import std.content_hash {
   ContentHash,
@@ -13,12 +26,6 @@ import std.content_hash {
   sha256_hex_digest,
 }
 import std.measure { ByteSize, byte_size, measure_count, second }
-import std.cache_interface {
-  CapacityUnbounded, CapacityBounded,
-  ByteCapacity, EntryCountCapacity, ExactLimit, EffectiveLimitUnobserved,
-  ReplaceExisting, RefuseNewStore, LeastRecentlyUsed,
-  ProviderRetention, ReleasedAfterInterval,
-}
 import std.materialization_ladder {
   CacheProvider, CoversAllComputations, ReferenceTier, ArtifactTier, ContentKeyed,
   provider_row, scope_released_retention, persistent_retention,
@@ -71,7 +78,7 @@ data timed_release_provider: CacheProvider = provider_row(
   scope: [],
   coverage: CoversAllComputations,
   tier: ArtifactTier { keying: ContentKeyed },
-  retention: ProviderRetention {
+  retention: Retention {
     release_policy: ReleasedAfterInterval { after_write: second(count: 604800) },
     capacity: CapacityBounded { limit: ByteCapacity { limit: ExactLimit { value: byte_size(count: 100) } }, at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed } },
   }
