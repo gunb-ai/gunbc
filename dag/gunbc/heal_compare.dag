@@ -157,7 +157,34 @@ fn heal_partition(emitted_dir: String) -> HealPartition {
   }
 }
 
-fn heal_emitted_not_committed(basename: String, partition: HealPartition) -> HealFinding {
+data heal_seed_seam_path: String = "src/v1/seed_host_policy.dag"
+
+data heal_seed_first_mirror_route: String = "the seed seam imports the module this mirror emits, so it is a seed-side host-shell module and no module-bearing partition row can claim it: install its first mirror as its own commit, byte for byte from the round's emitted bytes, then let heal write lib.rs and emitted_population.rs. Following the partition-row advice here would make a module-bearing package claim the module, which removes it from the host shell and breaks the host-shell code that names it. See dag/gunbc/recurring_failure_mode/adding_a_seed_module_refuses_convergence_on_an_unowned_lib_rs.dag."
+
+data heal_partition_row_advice: String = "it is not the mirror of any module the change's partition declares and no seed seam imports the module it emits; add the module's row in v2.workflow.rust_crate_partition if it is meant to be one"
+
+fn heal_word_of_module_path(word: String) -> String {
+  join(filter(split(s: word, delimiter: "{"), piece => piece != ""), "")
+}
+
+fn heal_seam_imported_module(line: String) -> String {
+  let words = filter(split(s: trim(s: line), delimiter: " "), w => w != "" && w != "import")
+  join(filter(map(words, w => heal_word_of_module_path(word: w)), w => count(split(s: w, delimiter: ".")) > 1), "")
+}
+
+fn heal_seed_seam_text() -> String {
+  match heal_read(path: heal_seed_seam_path) {
+    HealReadBytes { content: c } => c
+    HealReadAbsent { cause: _ } => ""
+  }
+}
+
+fn heal_seed_seam_admits_mirror(basename: String, seam: String) -> Bool {
+  let imports = filter(heal_lines(text: seam), l => starts_with(s: l, prefix: "import"))
+  count(filter(imports, l => concat(rust_module_emit_filename(module_name: heal_seam_imported_module(line: l)), ".rs") == basename)) > 0
+}
+
+fn heal_emitted_not_committed(basename: String, partition: HealPartition, seam: String) -> HealFinding {
   match partition {
     HealPartitionUnavailable { reason: r } =>
       EmittedNotCommitted { basename: basename, why: concat("the declared partition could not be read: ", r) }
@@ -166,7 +193,11 @@ fn heal_emitted_not_committed(basename: String, partition: HealPartition) -> Hea
       if count(projecting) == 1 {
         MirrorAdmitted { basename: basename, module: join(projecting, "") }
       } else if count(projecting) == 0 {
-        EmittedNotCommitted { basename: basename, why: "it is not the mirror of any module the change's partition declares; add the module's row in v2.workflow.rust_crate_partition if it is meant to be one" }
+        if heal_seed_seam_admits_mirror(basename: basename, seam: seam) {
+          EmittedNotCommitted { basename: basename, why: heal_seed_first_mirror_route }
+        } else {
+          EmittedNotCommitted { basename: basename, why: heal_partition_row_advice }
+        }
       } else {
         EmittedNotCommitted { basename: basename, why: concat("it is the mirror of more than one declared module: ", join(projecting, ", ")) }
       }
@@ -177,11 +208,12 @@ fn heal_emitted_not_committed(basename: String, partition: HealPartition) -> Hea
 fn heal_population_findings(committed: List<String>, emitted: List<String>, partition: HealPartition) -> List<HealFinding> {
   let retained = seed_retention_frontier_top_level_src_basenames()
   let new_names = filter(emitted, n => !heal_list_has(xs: committed, x: n))
+  let seam = heal_seed_seam_text()
   let from_new = map(new_names, n => {
     match heal_hand_home_of(basename: n) {
       HealHomeFound { home: h } => EmittedShadowsHandMaintained { basename: n, home: h }
       HealHomeUnknown { cause: c } => HandMaintainedUnverifiable { basename: n, cause: concat("hand-maintained source could not be scanned for a collision: ", c) }
-      HealHomeNone => heal_emitted_not_committed(basename: n, partition: partition)
+      HealHomeNone => heal_emitted_not_committed(basename: n, partition: partition, seam: seam)
     }
   })
   let gone = map(filter(committed, n => !heal_list_has(xs: emitted, x: n) && !heal_list_has(xs: retained, x: n)), n => CommittedNotEmitted { basename: n })

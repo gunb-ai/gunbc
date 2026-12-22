@@ -1,12 +1,13 @@
 module test.claim.heal_check_witness
 
+import std.algebra { string_contains }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, List, String, Int }
 import std.optional { Optional, Present, Absent }
 import extdeps.exec.command { ArgvCommand, argv_words }
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_into_command }
 import gunbc.heal_check {
-  HealFinding, HandMaintainedUnverifiable, DivergenceDeclarationUnproduced, MirrorDrifted, MirrorAdmitted, ArtifactDrifted, CommittedNotEmitted, PartitionCrateDrifted, PartitionBoundaryUnverifiable,
+  HealFinding, EmittedNotCommitted, HandMaintainedUnverifiable, DivergenceDeclarationUnproduced, MirrorDrifted, MirrorAdmitted, ArtifactDrifted, CommittedNotEmitted, PartitionCrateDrifted, PartitionBoundaryUnverifiable,
   HealRun, HealRan, HealNotSpawned,
   heal_recheck_command,
 }
@@ -16,6 +17,8 @@ import gunbc.heal_compare {
   HealRepairAction, WriteSeedBuildArtifacts, InstallMirror, WritePartitionCrates, RebuildCompiler, RecheckInFreshProcess,
   HealRepairStep, RepairAtFixedPoint, RepairNeedsAuthor, RepairOutOfGenerations, RepairApply,
   heal_hand_read_failure,
+  HealPartition, HealPartitionModules, heal_emitted_not_committed, heal_seam_imported_module,
+  heal_seed_first_mirror_route, heal_partition_row_advice,
   heal_repair_step, heal_repair_actions, heal_destination_verdict, heal_partition_boundary_report,
   heal_partition_boundary_findings_of, heal_repair_max_generations,
 }
@@ -127,4 +130,57 @@ test fn an_unreadable_emitted_hand_file_cannot_be_skipped() -> Bool {
     && any(seen, f => match f { HandMaintainedUnverifiable { basename: b, cause: c } => b == name && c == "read refused"  _ => false })
     && count(ordinary) == 0
     && any(declared, f => match f { DivergenceDeclarationUnproduced { basename: b } => b == name  _ => false })
+}
+
+
+data seam_admitting_the_host_shell_module: String = "module v1.compiler.seed_host_policy\n\nimport gunbc.native_claim_program { native_claim_requires_cache_namespace }\n"
+
+data seam_admitting_only_test_admission: String = "module v1.compiler.seed_host_policy\n\nimport gunbc.test_admission { admit_test_execution_mode }\n"
+
+fn refusal_of(finding: HealFinding) -> String {
+  match finding {
+    EmittedNotCommitted { basename: _, why: w } => w
+    _ => "not-a-refusal"
+  }
+}
+
+fn unprojected_partition() -> HealPartition {
+  HealPartitionModules { modules: ["v2.workflow.rust_crate_partition"] }
+}
+
+test fn the_seam_parser_reads_the_module_an_import_line_names() -> Bool {
+  heal_seam_imported_module(line: "import gunbc.native_claim_program { native_claim_requires_cache_namespace }")
+    == "gunbc.native_claim_program"
+    && heal_seam_imported_module(line: "import std.types { String }") == "std.types"
+}
+
+test fn a_mirror_the_seed_seam_admits_refuses_with_the_first_mirror_route() -> Bool {
+  refusal_of(finding: heal_emitted_not_committed(
+    basename: "gunbc_native_claim_program.rs",
+    partition: unprojected_partition(),
+    seam: seam_admitting_the_host_shell_module,
+  )) == heal_seed_first_mirror_route
+}
+
+test fn a_mirror_no_seed_seam_admits_refuses_with_the_partition_row_advice() -> Bool {
+  refusal_of(finding: heal_emitted_not_committed(
+    basename: "gunbc_native_claim_program.rs",
+    partition: unprojected_partition(),
+    seam: seam_admitting_only_test_admission,
+  )) == heal_partition_row_advice
+}
+
+test fn the_first_mirror_route_never_tells_an_author_to_add_a_partition_row() -> Bool {
+  !string_contains(s: heal_seed_first_mirror_route, pattern: "add the module's row in v2.workflow.rust_crate_partition")
+    && string_contains(s: heal_seed_first_mirror_route, pattern: "adding_a_seed_module_refuses_convergence_on_an_unowned_lib_rs")
+    && string_contains(s: heal_partition_row_advice, pattern: "v2.workflow.rust_crate_partition")
+}
+
+test fn neither_polarity_of_the_refusal_admits_the_mirror() -> Bool {
+  refusal_of(finding: heal_emitted_not_committed(
+    basename: "gunbc_native_claim_program.rs", partition: unprojected_partition(), seam: seam_admitting_the_host_shell_module,
+  )) != "not-a-refusal"
+    && refusal_of(finding: heal_emitted_not_committed(
+      basename: "gunbc_native_claim_program.rs", partition: unprojected_partition(), seam: seam_admitting_only_test_admission,
+    )) != "not-a-refusal"
 }
