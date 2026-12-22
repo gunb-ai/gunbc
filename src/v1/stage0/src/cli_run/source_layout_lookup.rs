@@ -58,12 +58,6 @@ pub(crate) fn module_storage_relative(module: &str) -> Result<String, String> {
     }
 }
 
-/// THE ONE definition of a well-formed module name: a nonempty dotted sequence of identifier
-/// segments. `module_storage_relative` applies it before the storage rules (a name also needs a
-/// file of its own, so at least two segments), and the custom-root census applies it alone when it
-/// mints a map key -- a custom root is addressed by name, not by layout path, so a single-segment
-/// name is admissible there and not as a stored file. Both callers reach the rule through this one
-/// body; the identifier test below is its only character rule.
 pub(crate) fn module_name_is_wellformed(module: &str) -> bool {
     !module.is_empty()
         && module

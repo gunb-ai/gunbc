@@ -162,13 +162,24 @@ pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
 }
 
 fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
+    read_set_record_chain_from(kind, path, consumed, None);
+}
+
+/// As `read_set_record_chain`, but a containment fact whose observation was already settled by the
+/// admission that asked for it is recorded with THAT observation, never re-derived.
+fn read_set_record_chain_from(
+    kind: &str,
+    path: &str,
+    consumed: Option<&str>,
+    decided: Option<&str>,
+) {
     let out = std::env::var("GUNBC_READ_SET_OUT")
         .ok()
         .filter(|o| !o.is_empty());
     if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
-    read_set_record_to(out.clone(), kind, path, consumed);
+    read_set_record_to(out.clone(), kind, path, consumed, decided);
     let root = workspace_root();
     let original = root.join(path);
     if original
@@ -202,6 +213,7 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
                 "file",
                 &super::module_index_path_key(&current),
                 None,
+                None,
             );
             if !links.insert(current.clone())
                 && original.canonicalize().is_err_and(|e| {
@@ -220,12 +232,24 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
         }
     }
     if !links.is_empty() {
-        read_set_record_to(out, kind, &super::module_index_path_key(&current), consumed);
+        read_set_record_to(
+            out,
+            kind,
+            &super::module_index_path_key(&current),
+            consumed,
+            decided,
+        );
     }
 }
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
-fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
+fn read_set_record_to(
+    out: Option<String>,
+    kind: &str,
+    path: &str,
+    consumed: Option<&str>,
+    decided: Option<&str>,
+) {
     let held = read_fact_frame_open() || read_set_collecting();
     let observation = match kind {
         "dir" if held => Some(super::resolved_program_store::observe_directory(
@@ -237,10 +261,10 @@ fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Opt
             path,
             consumed,
         )),
-        "contain" if held => Some(super::resolved_program_store::containment_observation(
-            &workspace_root(),
-            path,
-        )),
+        "contain" if held => Some(match decided {
+            Some(observed) => observed.to_string(),
+            None => super::resolved_program_store::containment_observation(&workspace_root(), path),
+        }),
         _ => None,
     };
     read_set_record_acquired(out, kind, path, observation.as_deref());
@@ -1058,7 +1082,11 @@ impl DemandAcquisition {
                 }
             }
         }
-        for (module, source) in &self.custom {
+        for (module, source) in self
+            .custom
+            .iter()
+            .filter(|(_, source)| under_source_roots(&self.source_roots, &source_absolute(source)))
+        {
             admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
         }
         let selected = candidates
@@ -1066,6 +1094,15 @@ impl DemandAcquisition {
             .filter(|(module, _)| module_selected(module))
             .collect();
         Ok(selected)
+    }
+}
+
+fn source_absolute(source: &v1_compiler_compile::SourceFile) -> std::path::PathBuf {
+    let path = Path::new(&source.path);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        workspace_root().join(path)
     }
 }
 
@@ -1133,6 +1170,9 @@ fn layout_modules_beneath(
         super::collect_dag_files_result(&dir, &mut files)?;
         for acquired in files {
             let path = acquired.path();
+            if !under_source_roots(source_roots, path) {
+                continue;
+            }
             let rel = super::module_index_path_key(path);
             let content = acquired
                 .read()
@@ -1332,11 +1372,6 @@ fn custom_root_census_walk(
             if !acquired.is_derived() {
                 read_set_record_consumed(&rel, &content);
             }
-            // A custom-root file is reached by name (`read_layout_module` and `keyed_module_sources`
-            // both `get` the census with the caller's name), so the census may only key a file whose
-            // header IS a name: `extract_module_path` returns the header line's whole remainder, and a
-            // header that is not a name would be filed under a key no reader can ask for -- invisible
-            // rather than refused. The name rule is the layout's own, not a second predicate.
             let Some(name) = extract_module_path(&content).filter(|declared| {
                 super::source_layout_lookup::module_name_is_wellformed(declared)
             }) else {
@@ -1352,12 +1387,13 @@ fn custom_root_census_walk(
             };
             let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
+                if !spelling_admissible(source_roots, &existing.path)
+                    && spelling_admissible(source_roots, &src.path)
+                {
+                    by_module.insert(name, Rc::clone(&src));
+                    continue;
+                }
                 if same_custom_census_identity(&existing.path, &src.path) {
-                    if !spelling_admissible(source_roots, &existing.path)
-                        && spelling_admissible(source_roots, &src.path)
-                    {
-                        by_module.insert(name, Rc::clone(&src));
-                    }
                     continue;
                 }
                 match duplicates {
@@ -1566,6 +1602,14 @@ pub(super) fn read_derived_roster_module_under(
     })))
 }
 
+/// WHERE A SOURCE LIVES, ANSWERED ONCE: the located directory is resolved, the containment fact is
+/// recorded from that same resolution, and the answer is whether a selected root holds it. Keyed
+/// lookup (`read_layout_module`, `read_governed_layout_module`), subtree discovery
+/// (`layout_modules_beneath`), selection (`DemandAcquisition::select`) and the custom census's
+/// choice among candidates (`custom_root_census_walk`, through `spelling_admissible`) all reach the
+/// rule through this one body, so the decision, the record and the walk cannot answer with three
+/// different locations -- and a warm answer cannot carry a containment fact the cold admission did
+/// not compare.
 pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     let ws = workspace_root();
     let located = workspace_anchored(&ws, abs);
@@ -1578,7 +1622,8 @@ pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
         .unwrap_or(&located)
         .to_string_lossy()
         .into_owned();
-    read_set_record("contain", &rel);
+    let observation = located_dir.to_string_lossy().into_owned();
+    read_set_record_chain_from("contain", &rel, None, Some(&observation));
     held
 }
 
@@ -1650,13 +1695,19 @@ mod tests {
         let out = dir.join("read-set.txt");
         let _ = std::fs::remove_file(&out);
         let dest = Some(out.to_string_lossy().into_owned());
-        super::read_set_record_to(None, "file", "dag/never/recorded.dag", None);
-        super::read_set_record_to(Some(String::new()), "file", "dag/never/recorded.dag", None);
+        super::read_set_record_to(None, "file", "dag/never/recorded.dag", None, None);
+        super::read_set_record_to(
+            Some(String::new()),
+            "file",
+            "dag/never/recorded.dag",
+            None,
+            None,
+        );
         assert!(!out.exists(), "no destination must write nothing");
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
-        super::read_set_record_to(dest.clone(), "probe", "dag/b.dag", None);
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
-        super::read_set_record_to(dest, "dir", "dag/gunbc/rung_drop", None);
+        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None, None);
+        super::read_set_record_to(dest.clone(), "probe", "dag/b.dag", None, None);
+        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None, None);
+        super::read_set_record_to(dest, "dir", "dag/gunbc/rung_drop", None, None);
         let text = std::fs::read_to_string(&out).expect("receipt written");
         assert_eq!(
             text,
@@ -2402,11 +2453,11 @@ mod tests {
     #[test]
     fn a_custom_corpus_and_its_alias_admit_their_roster_in_either_root_order() {
         let corpus = RosterCorpus::create("rosteralias");
-        let alias = corpus.dir.join("alias");
-        std::os::unix::fs::symlink(&corpus.dir, &alias)
-            .expect("the alias stands for the custom corpus");
+        let alias = FixtureLink {
+            link: fixture_sibling_link(&corpus.dir, "alias"),
+        };
         let cust = corpus.root();
-        let alias_root = alias.to_string_lossy().into_owned();
+        let alias_root = alias.link.to_string_lossy().into_owned();
         for roots in [
             vec![cust.clone(), alias_root.clone()],
             vec![alias_root.clone(), cust.clone()],
@@ -2565,13 +2616,51 @@ mod tests {
     }
 
     fn fixture_dir_under(root: &Path) -> PathBuf {
-        let dir = root.join("target").join(format!(
-            "gunbc-demand-acquire-{}-{}",
-            std::process::id(),
-            FIXTURE.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&dir).expect("fixture dir");
-        dir
+        let parent = root.join("target");
+        fs::create_dir_all(&parent).expect("fixture parent");
+        for _ in 0..64 {
+            let dir = parent.join(format!(
+                "gunbc-demand-acquire-{}-{}",
+                std::process::id(),
+                FIXTURE.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&dir) {
+                Ok(()) => return dir,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("fixture dir {}: {e}", dir.display()),
+            }
+        }
+        panic!("no unclaimed fixture directory under {}", parent.display());
+    }
+
+    fn fixture_sibling_link(target: &Path, tag: &str) -> PathBuf {
+        let parent = target.parent().expect("a fixture parent");
+        let base = target
+            .file_name()
+            .expect("a fixture name")
+            .to_string_lossy();
+        for _ in 0..64 {
+            let link = parent.join(format!(
+                "{base}-{tag}-{}",
+                FIXTURE.fetch_add(1, Ordering::Relaxed)
+            ));
+            match std::os::unix::fs::symlink(target, &link) {
+                Ok(()) => return link,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("fixture alias {}: {e}", link.display()),
+            }
+        }
+        panic!("no unclaimed fixture alias beside {}", parent.display());
+    }
+
+    struct FixtureLink {
+        link: PathBuf,
+    }
+
+    impl Drop for FixtureLink {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.link);
+        }
     }
 
     #[test]
@@ -4087,11 +4176,11 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         for kind in ["file", "probe", "dir"] {
-            super::read_set_record_to(Some(out.clone()), kind, &file_rel, None);
+            super::read_set_record_to(Some(out.clone()), kind, &file_rel, None, None);
         }
-        super::read_set_record_to(Some(out.clone()), "dir", &dir_rel, None);
+        super::read_set_record_to(Some(out.clone()), "dir", &dir_rel, None, None);
         let ((), frame) = super::with_read_facts(|| {
-            super::read_set_record_to(Some(out.clone()), "contain", &file_rel, None)
+            super::read_set_record_to(Some(out.clone()), "contain", &file_rel, None, None)
         });
 
         let text = fs::read_to_string(&out).expect("the receipt the run wrote");
@@ -4125,6 +4214,199 @@ mod tests {
             frame.facts
         );
         let _ = fs::remove_dir_all(&base);
+    }
+
+    /// The keyed lookup and the discovery walk answer the same question about the same module: a
+    /// directory link out of a custom root carries its sources out of the root for both of them.
+    #[test]
+    fn a_module_carried_out_of_a_custom_root_by_a_directory_link_is_neither_keyed_nor_selected() {
+        let corpus = fixture_dir();
+        let escaped = fixture_dir();
+        let module = format!("test.pfdirlink_{}.entry", std::process::id());
+        fs::write(
+            escaped.join(format!("{module}.dag")),
+            format!("module {module}\n\nfn which() -> Int {{ 1 }}\n"),
+        )
+        .expect("a source outside the custom root");
+        fs::create_dir_all(corpus.join("test")).expect("the tree above the link");
+        std::os::unix::fs::symlink(&escaped, corpus.join("test").join("claim"))
+            .expect("the subdirectory is a link out of the root");
+        let custom = corpus.to_string_lossy().into_owned();
+        let census =
+            super::custom_root_module_census_under(&[custom.clone()], CustomRootDuplicate::Refuse)
+                .expect("the census over a root with a linked subdirectory");
+        assert!(
+            census.contains_key(&module),
+            "the walk reaches the source through the linked directory, so the admission is what decides it"
+        );
+        let keyed = super::read_layout_module(
+            &[custom.clone()],
+            &census,
+            &module,
+            CustomRootDuplicate::Refuse,
+        )
+        .expect("the keyed lookup over a linked directory is not an error");
+        assert!(
+            keyed.is_none(),
+            "the keyed lookup must refuse a module whose directory resolves outside the root that names it"
+        );
+        let selected = super::DemandAcquisition::for_entry(&[custom], CustomRootDuplicate::Refuse)
+            .expect("an entry acquisition over the custom root")
+            .select(&[], &|candidate: &str| candidate == module)
+            .expect("discovery over the same root");
+        assert!(
+            selected.iter().all(|(name, _)| name != &module),
+            "discovery must refuse what the keyed lookup refused, got {:?}",
+            selected
+                .iter()
+                .map(|(name, source)| (name.clone(), source.path.clone()))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// A root that only reaches a module through a link out of it does not own it: the admissible
+    /// candidate is chosen before the duplicate policy discards a declaration.
+    #[test]
+    fn the_census_admits_a_module_from_the_root_that_holds_it_before_the_duplicate_policy_runs() {
+        let first = fixture_dir();
+        let second = fixture_dir();
+        let escaped = fixture_dir();
+        let module = format!("test.pfcand_{}.entry", std::process::id());
+        fs::write(
+            escaped.join(format!("{module}.dag")),
+            format!("module {module}\n\nfn far() -> Int {{ 1 }}\n"),
+        )
+        .expect("the first root reaches the source only through a link");
+        fs::create_dir_all(first.join("test")).expect("the tree above the link");
+        std::os::unix::fs::symlink(&escaped, first.join("test").join("claim"))
+            .expect("the link out of the first root");
+        fs::write(
+            second.join("p.dag"),
+            format!("module {module}\n\nfn near() -> Int {{ 2 }}\n"),
+        )
+        .expect("the second root holds a distinct source for the same module");
+        let roots = [
+            first.to_string_lossy().into_owned(),
+            second.to_string_lossy().into_owned(),
+        ];
+        let census =
+            super::custom_root_module_census_under(&roots, CustomRootDuplicate::FirstRootWins)
+                .expect("the census over both custom roots");
+        let keyed =
+            super::read_layout_module(&roots, &census, &module, CustomRootDuplicate::FirstRootWins)
+                .expect("the keyed lookup over both roots is not an error");
+        let source = keyed.expect(
+            "a module the first root only reaches through a link out of it must be admitted from the \
+             root that holds it",
+        );
+        assert!(
+            source.path.ends_with("p.dag"),
+            "the module is accounted at the second root's own file, got {}",
+            source.path
+        );
+    }
+
+    /// The admission's containment observation is one fact: a directory that moves after the decision
+    /// is still replayed with the observation the decision made, never with a fresh resolve.
+    #[test]
+    fn a_retargeted_directory_cannot_be_admitted_under_one_identity_and_recorded_under_another() {
+        let ws = fixture_dir();
+        let pkg = ws.join("dag").join("pkg");
+        fs::create_dir_all(&pkg).expect("the directory the source sits in");
+        fs::write(pkg.join("x.dag"), "module tc.retarget.entry\n")
+            .expect("a source inside the root");
+        let moved = ws.join("moved").join("pkg");
+        fs::create_dir_all(&moved).expect("the directory it moves to");
+        fs::write(moved.join("x.dag"), "module tc.retarget.entry\n")
+            .expect("the source outside the root");
+        let root = ws.join("dag").to_string_lossy().into_owned();
+        let candidate = pkg.join("x.dag");
+        let (admitted, cold) =
+            super::with_read_facts(|| super::under_source_roots(&[root.clone()], &candidate));
+        assert!(
+            admitted,
+            "the directory lies inside the root, so the admission holds it"
+        );
+        let rel = cold
+            .facts
+            .iter()
+            .find(|(kind, path)| kind == "contain" && path.ends_with("pkg/x.dag"))
+            .map(|(_, path)| path.clone())
+            .expect("the containment decision is recorded beside the read");
+        let decided = cold
+            .observed("contain", &rel)
+            .expect("the admission records the observation it decided from")
+            .to_string();
+        let observed = super::super::resolved_program_store::observe_read_set(
+            &repo_root(),
+            &cold,
+            &Default::default(),
+        )
+        .expect("the cold resolve observes what it read");
+
+        fs::remove_dir_all(&pkg).expect("the directory is removed");
+        std::os::unix::fs::symlink(&moved, &pkg)
+            .expect("the directory is retargeted out of the root");
+
+        let replayed = super::super::resolved_program_store::acquired_reads(observed);
+        assert_eq!(
+            replayed.observed("contain", &rel),
+            Some(decided.as_str()),
+            "the warm answer replays the containment observation the decision made, so it cannot be \
+             published against the identity the decision never compared"
+        );
+        assert!(
+            !super::with_read_facts(|| super::under_source_roots(&[root], &candidate)).0,
+            "a fresh acquisition over the retargeted directory refuses it"
+        );
+        let refused = super::super::resolved_program_store::observe_read_set(
+            &repo_root(),
+            &replayed,
+            &Default::default(),
+        );
+        match refused {
+            Err(cause) => assert!(
+                cause.contains(&rel),
+                "the moved directory is refused by name, got {cause}"
+            ),
+            Ok(_) => panic!(
+                "a program keyed by the identity the decision compared is never validated \
+             against the tree the directory moved to"
+            ),
+        }
+    }
+
+    /// The recorder writes what the admission compared: the containment observation of a read is the
+    /// located directory identity that decision used, so no second resolve can drift into the record.
+    #[test]
+    fn the_recorded_containment_observation_is_the_one_the_admission_compared() {
+        let corpus = fixture_dir();
+        let module = format!("test.pfidentity_{}.entry", std::process::id());
+        fs::write(
+            corpus.join(format!("{module}.dag")),
+            format!("module {module}\n\nfn which() -> Int {{ 1 }}\n"),
+        )
+        .expect("a source inside the root");
+        let custom = corpus.to_string_lossy().into_owned();
+        let candidate = corpus.join(format!("{module}.dag"));
+        let compared = super::located_directory_identity(&candidate)
+            .to_string_lossy()
+            .into_owned();
+        let (admitted, reads) =
+            super::with_read_facts(|| super::under_source_roots(&[custom], &candidate));
+        assert!(admitted, "the source sits inside the only root");
+        let rel = reads
+            .facts
+            .iter()
+            .find(|(kind, path)| kind == "contain" && path.ends_with(&format!("{module}.dag")))
+            .map(|(_, path)| path.clone())
+            .expect("the containment decision is recorded beside the read");
+        assert_eq!(
+            reads.observed("contain", &rel),
+            Some(compared.as_str()),
+            "the observation the recorder writes is the identity the admission compared, not a \
+             second resolve of the same path"
+        );
     }
 }
 

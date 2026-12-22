@@ -703,7 +703,7 @@ pub(super) fn observe_read_set(
 pub(super) fn acquired_reads(facts: Vec<ObservedFact>) -> super::demand_acquire::AcquiredReads {
     let mut held = super::demand_acquire::AcquiredReads::default();
     for fact in facts {
-        if fact.kind == "dir" || fact.kind == "file" {
+        if matches!(fact.kind.as_str(), "dir" | "file" | "contain") {
             held.observed
                 .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
         }
@@ -1882,6 +1882,55 @@ mod key_algebra_tests {
             manifest_holds(&ws.0, &parsed).expect("the observation can be made"),
             "the warm load re-observes the same directory the cold acquisition recorded"
         );
+    }
+
+    /// A warm answer is replayed from what the cold answer recorded: every fact it validated, the
+    /// containment observation included, comes back through the same validation.
+    #[test]
+    fn warm_replay_preserves_containment_observations() {
+        let ws = Scratch::new("containment-survives-the-replay");
+        ws.write("dag/probe/serve.dag", "module probe.serve\n");
+        let containment = containment_observation(&ws.0, "dag/probe");
+        let recorded = super::super::demand_acquire::AcquiredReads {
+            facts: read_set(&[
+                ("file", "dag/probe/serve.dag"),
+                ("dir", "dag/probe"),
+                ("contain", "dag/probe"),
+            ]),
+            observed: [
+                (
+                    ("file".to_string(), "dag/probe/serve.dag".to_string()),
+                    file_observation(&ws.0, "dag/probe/serve.dag", None),
+                ),
+                (
+                    ("dir".to_string(), "dag/probe".to_string()),
+                    observe_directory(&ws.0, "dag/probe"),
+                ),
+                (
+                    ("contain".to_string(), "dag/probe".to_string()),
+                    containment.clone(),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        let observed = observe_read_set(&ws.0, &recorded, &HashMap::new())
+            .expect("the cold resolve observes every fact it read");
+        let replayed = acquired_reads(observed);
+        assert!(
+            replayed
+                .facts
+                .contains(&("contain".to_string(), "dag/probe".to_string())),
+            "the replay carries the containment fact the cold answer recorded; it holds {:?}",
+            replayed.facts
+        );
+        assert_eq!(
+            replayed.observed("contain", "dag/probe"),
+            Some(containment.as_str()),
+            "the replay carries the containment observation the cold answer decided from"
+        );
+        observe_read_set(&ws.0, &replayed, &HashMap::new())
+            .expect("the replayed read set still validates, containment included");
     }
 }
 
