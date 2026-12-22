@@ -597,7 +597,7 @@ fn deploy_apply_tree_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, plan: gun
           std.optional.Absent => ApplyPlanRefused { step: "convergence-readback", reason: "live-deploy apply refused: the convergence readback arguments (receipt path and plan candidate) were not admitted", }
           std.optional.Present { value: readback } =>
             ApplyPlanReady { legs: [
-              host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostDirectoryHolds { path: fleet_ci_deployment_tree_root as String }, leg: apply_root_leg(step: "tree-root", argv: extdeps.tools.gnu_coreutils.coreutils_install_directory_argv(mode: gunbc.live_deploy.emit.install_d_shared_mode, path: fleet_ci_deployment_tree_root as String))),
+              host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostDirectoryHolds { path: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root as String }, leg: apply_root_leg(step: "tree-root", argv: extdeps.tools.gnu_coreutils.coreutils_install_directory_argv(mode: gunbc.live_deploy.emit.install_d_shared_mode, path: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root as String))),
               apply_owned_directory_leg(spec: spec, step: "tree-repo-root", path: spec.service.repo_root),
               apply_staged_leg(step: "tree-sync-env", dest: spec.names.tree_sync_env_path as String, payload: join(["GUNBC_TREE_SRC=", source_root, "\n"], "")),
               apply_staged_leg(step: "instance-slice", dest: gunbc.live_deploy.spec.deployment_slice_unit_path(names: spec.names) as String, payload: std.layout.render(doc: gunbc.live_deploy.emit.emit_slice_unit_doc(spec: spec), proto: gunbc.live_deploy.emit.live_deploy_protocol)),

@@ -19,8 +19,8 @@ type PosixSudoGrant {
 
 fn ci_runner_sudo_binary_sudoers_argument_shape(b: CiRunnerSudoBinary) -> String {
   match b {
-    SudoLn => concat(" ", fleet_string_join(parts: fleet_lease_ln_shape_words(base_root: fleet_ci_deployment_tree_root), sep: " "))
-    SudoMkdir => concat(" ", fleet_string_join(parts: fleet_lease_mkdir_shape_words(base_root: fleet_ci_deployment_tree_root), sep: " "))
+    SudoLn => concat(" ", fleet_string_join(parts: fleet_lease_ln_shape_words(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root), sep: " "))
+    SudoMkdir => concat(" ", fleet_string_join(parts: fleet_lease_mkdir_shape_words(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root), sep: " "))
     _ => ""
   }
 }
@@ -247,19 +247,19 @@ data fleet_install_binary_path: std.types.NonEmptyStr = "/usr/bin/install"
 data fleet_ln_binary_path: std.types.NonEmptyStr = "/usr/bin/ln"
 
 fn fleet_sudoers_regex_lock_name_class() -> String {
-  deployment_execution_lease_sudoers_token_class()
+  gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_sudoers_token_class()
 }
 
 fn fleet_lease_path_name_infix_regex() -> String {
-  deployment_execution_lease_regex_escape_dots(deployment_execution_lease_path_name_infix as String)
+  gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_regex_escape_dots(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String)
 }
 
 fn fleet_lease_lock_suffix_regex() -> String {
-  deployment_execution_lease_regex_escape_dots(deployment_execution_lease_lock_suffix as String)
+  gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_regex_escape_dots(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String)
 }
 
 fn fleet_lease_stage_infix_regex() -> String {
-  deployment_execution_lease_regex_escape_dots(deployment_execution_lease_stage_infix as String)
+  gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_regex_escape_dots(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String)
 }
 
 fn fleet_sudoers_regex_token(pattern: String) -> String {
@@ -320,15 +320,15 @@ data fleet_lease_grant_probe_operand: std.types.NonEmptyStr = "grant-shape-probe
 
 fn fleet_lease_probe_lock_operand(base_root: std.types.NonEmptyStr) -> String {
   concat(
-    concat(base_root as String, deployment_execution_lease_path_name_infix as String),
-    concat(fleet_lease_grant_probe_operand as String, deployment_execution_lease_lock_suffix as String),
+    concat(base_root as String, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String),
+    concat(fleet_lease_grant_probe_operand as String, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String),
   )
 }
 
 fn fleet_lease_probe_stage_dir_operand(base_root: std.types.NonEmptyStr) -> String {
   concat(
     fleet_lease_probe_lock_operand(base_root: base_root),
-    concat(deployment_execution_lease_stage_infix as String, fleet_lease_grant_probe_operand as String),
+    concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, fleet_lease_grant_probe_operand as String),
   )
 }
 
@@ -336,14 +336,14 @@ fn fleet_lease_ln_grant_probe_list_argv() -> String {
   concat(
     "-T -- ",
     concat(
-      concat(fleet_lease_probe_stage_dir_operand(base_root: fleet_ci_deployment_tree_root), "/row"),
-      concat(" ", fleet_lease_probe_lock_operand(base_root: fleet_ci_deployment_tree_root)),
+      concat(fleet_lease_probe_stage_dir_operand(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root), "/row"),
+      concat(" ", fleet_lease_probe_lock_operand(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root)),
     ),
   )
 }
 
 fn fleet_lease_mkdir_grant_probe_list_argv() -> String {
-  concat("-- ", fleet_lease_probe_stage_dir_operand(base_root: fleet_ci_deployment_tree_root))
+  concat("-- ", fleet_lease_probe_stage_dir_operand(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root))
 }
 
 data fleet_mkdir_binary_path: std.types.NonEmptyStr = "/usr/bin/mkdir"

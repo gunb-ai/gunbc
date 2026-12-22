@@ -2000,7 +2000,7 @@ fn w_lease_adopt_setup(claim: String) -> Bool {
 }
 
 fn w_lease_adopt_lock(claim: String) -> std.types.NonEmptyStr {
-  concat(concat(w_lease_tmp(), deployment_execution_lease_path_name_infix as String), concat("adopt-", concat(claim, deployment_execution_lease_lock_suffix as String))) as std.types.NonEmptyStr
+  concat(concat(w_lease_tmp(), gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String), concat("adopt-", concat(claim, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String))) as std.types.NonEmptyStr
 }
 
 fn w_lease_adopt_owners() -> std.types.List<std.types.NonEmptyStr> {
@@ -2479,8 +2479,8 @@ test fn witness_lease_adoption_stand_in_refuses_every_unrostered_word() -> Bool 
   } else {
     let dir = w_lease_adopt_dir(claim: "stub-controls")
     let marker = concat(dir, "/marker")
-    let dst = concat(concat(w_lease_tmp(), deployment_execution_lease_path_name_infix as String), "stub.lock")
-    let src_ok = concat(concat(dst, deployment_execution_lease_stage_infix as String), "9/row")
+    let dst = concat(concat(w_lease_tmp(), gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String), "stub.lock")
+    let src_ok = concat(concat(dst, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String), "9/row")
     if !w_exec_ok(w_argv(
       program: w_uncataloged(name: "sh"),
       arguments: ["-c", "rm -f \"$4\"; umask 077; printf '%s\\n' keep > \"$1\" && mkdir -p \"$(dirname \"$3\")\" && printf '%s\\n' row > \"$3\" && printf '%s\\n' src > \"$2\"", "sh", marker, concat(dir, "/src"), src_ok, dst],
@@ -2546,8 +2546,8 @@ test fn witness_lease_adoption_rendered_sudoers_lines_are_constrained() -> Bool 
     mkdir_line == "/usr/bin/mkdir ^-- /opt/gunbc/\\.gunbc-deployment-execution\\.[0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-]*\\.lock\\.stage\\.[0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-]*$" &&
     std.algebra.string_contains(s: ln_line, pattern: "^-T") &&
     std.algebra.string_contains(s: mkdir_line, pattern: "^--") &&
-    std.algebra.string_contains(s: ln_line, pattern: fleet_ci_deployment_tree_root as String) &&
-    std.algebra.string_contains(s: mkdir_line, pattern: fleet_ci_deployment_tree_root as String)
+    std.algebra.string_contains(s: ln_line, pattern: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root as String) &&
+    std.algebra.string_contains(s: mkdir_line, pattern: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root as String)
 }
 
 test fn witness_lease_adoption_stand_in_roster_is_the_declared_grants() -> Bool {
@@ -3043,12 +3043,12 @@ test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
 
 data w_sudo_supported_banner: std.types.NonEmptyStr = "Sudo version 1.9.16p2"
 
-fn w_sudo_ask_args(probe: SudoNopasswdGrantListProbeShape) -> std.types.List<String> {
-  map(xs: sudo_nopasswd_grant_list_argv(probe: probe).skip(n: 1), f: w => w as String)
+fn w_sudo_ask_args(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> std.types.List<String> {
+  map(xs: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_argv(probe: probe).skip(n: 1), f: w => w as String)
 }
 
-fn w_sudo_query_argv(probe: SudoNopasswdGrantListProbeShape) -> std.types.List<String> {
-  map(xs: sudo_nopasswd_grant_list_query_argv(probe: probe), f: w => w as String)
+fn w_sudo_query_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> std.types.List<String> {
+  map(xs: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_query_argv(probe: probe), f: w => w as String)
 }
 
 fn w_sudo_decision(query: SudoDecisionQuery, outcome: ProcessRunOutcome) -> SudoDecision {
@@ -3063,7 +3063,7 @@ fn w_sudo_ran(exit_code: Int, stdout: String, stderr: String) -> ProcessRunOutco
   ProcessRan { observation: process_observation(exit_code: exit_code, stdout: stdout, stderr: stderr) }
 }
 
-fn w_grant_prod_reconcile(claim: String, probe: SudoNopasswdGrantListProbeShape) -> Bool {
+fn w_grant_prod_reconcile(claim: String, probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> Bool {
   let program = w_uncataloged(w_lease_adopt_stub_path(claim: claim))
   let version = deployment_execution_lease_grant_list_version(program: program)
   match deployment_execution_lease_grant_list_admits(
@@ -3077,7 +3077,7 @@ fn w_grant_prod_reconcile(claim: String, probe: SudoNopasswdGrantListProbeShape)
   }
 }
 
-fn w_grant_prod_not_admits(claim: String, probe: SudoNopasswdGrantListProbeShape) -> Bool {
+fn w_grant_prod_not_admits(claim: String, probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> Bool {
   let program = w_uncataloged(w_lease_adopt_stub_path(claim: claim))
   let version = deployment_execution_lease_grant_list_version(program: program)
   match deployment_execution_lease_grant_list_admits(
@@ -3091,15 +3091,15 @@ fn w_grant_prod_not_admits(claim: String, probe: SudoNopasswdGrantListProbeShape
   }
 }
 
-fn w_lease_adopt_ln_probe() -> SudoNopasswdGrantListProbeShape {
-  SudoNopasswdGrantListProbeShape {
+fn w_lease_adopt_ln_probe() -> extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
+  extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
     command_path: "/usr/bin/ln" as std.types.NonEmptyStr,
     list_argv: fleet_lease_ln_grant_probe_list_argv(),
   }
 }
 
-fn w_lease_adopt_mkdir_probe() -> SudoNopasswdGrantListProbeShape {
-  SudoNopasswdGrantListProbeShape {
+fn w_lease_adopt_mkdir_probe() -> extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
+  extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
     command_path: "/usr/bin/mkdir" as std.types.NonEmptyStr,
     list_argv: fleet_lease_mkdir_grant_probe_list_argv(),
   }
@@ -3194,7 +3194,7 @@ test fn witness_sudo_rendered_rule_refuses_traversal_and_guard_refuses() -> Bool
     false
   } else {
     let traversal_lock = "/opt/gunbc/.gunbc-deployment-execution.grant-shape-probe/.g/../../evil.lock"
-    let traversal_stage = concat(traversal_lock, concat(deployment_execution_lease_stage_infix as String, "x/../y"))
+    let traversal_stage = concat(traversal_lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "x/../y"))
     let rule_refuses = w_lease_adopt_stub_exit(
       claim: claim,
       args: ["-n", "-ll", "/usr/bin/mkdir", "--", traversal_stage],
@@ -3209,7 +3209,7 @@ test fn witness_sudo_rendered_rule_refuses_traversal_and_guard_refuses() -> Bool
     let listed = w_lease_adopt_stub_stdout(claim: claim)
     let prod_not_admits = w_grant_prod_not_admits(
       claim: claim,
-      probe: SudoNopasswdGrantListProbeShape {
+      probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
         command_path: "/usr/bin/mkdir" as std.types.NonEmptyStr,
         list_argv: concat("-- ", traversal_stage),
       },
@@ -3223,8 +3223,8 @@ test fn witness_sudo_rendered_rule_refuses_traversal_and_guard_refuses() -> Bool
 }
 
 test fn witness_operand_guard_refuses_dotdot_dash_prefix_and_accepts_canonical() -> Bool {
-  let lock = fleet_lease_probe_lock_operand(base_root: fleet_ci_deployment_tree_root)
-  let stage_dir = fleet_lease_probe_stage_dir_operand(base_root: fleet_ci_deployment_tree_root)
+  let lock = fleet_lease_probe_lock_operand(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root)
+  let stage_dir = fleet_lease_probe_stage_dir_operand(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root)
   let stage_file = concat(stage_dir, "/row")
   let row_src = w_lease_adopt_row_src(token: "guard-canonical")
   let canonical_ok = match deployment_execution_lease_publish_operand_guard(
@@ -3288,26 +3288,26 @@ fn w_class_guard_admits(stage_dir: String, stage_file: String, lock_path: String
 
 fn w_class_name_agrees(base: std.types.NonEmptyStr, mkdir_word: String, name: String) -> Bool {
   let lock = concat(
-    concat(base as String, deployment_execution_lease_path_name_infix as String),
-    concat(name, deployment_execution_lease_lock_suffix as String),
+    concat(base as String, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String),
+    concat(name, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String),
   )
-  let stage_dir = concat(lock, concat(deployment_execution_lease_stage_infix as String, "grant-shape-probe"))
+  let stage_dir = concat(lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "grant-shape-probe"))
   w_class_guard_admits(stage_dir: stage_dir, stage_file: concat(stage_dir, "/row"), lock_path: lock)
     == w_class_render_admits(path: stage_dir, pattern_word: mkdir_word)
 }
 
 fn w_class_stage_token_agrees(base: std.types.NonEmptyStr, mkdir_word: String, token: String) -> Bool {
   let lock = concat(
-    concat(base as String, deployment_execution_lease_path_name_infix as String),
-    concat("grant-shape-probe", deployment_execution_lease_lock_suffix as String),
+    concat(base as String, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String),
+    concat("grant-shape-probe", gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String),
   )
-  let stage_dir = concat(lock, concat(deployment_execution_lease_stage_infix as String, token))
+  let stage_dir = concat(lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, token))
   w_class_guard_admits(stage_dir: stage_dir, stage_file: concat(stage_dir, "/row"), lock_path: lock)
     == w_class_render_admits(path: stage_dir, pattern_word: mkdir_word)
 }
 
 test fn witness_operand_guard_and_sudoers_render_accept_and_refuse_identically() -> Bool {
-  let base = fleet_ci_deployment_tree_root
+  let base = gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root
   let mkdir_word = fleet_sudoers_regex_token(
     concat(fleet_lease_mkdir_args_prefix as String, fleet_lease_stage_dir_regex(base_root: base)),
   )
@@ -3341,20 +3341,20 @@ fn w_whole_listing_never_admits(stdout: String) -> Bool {
 
 test fn witness_lease_adoption_operand_guard_refuses_tokens_the_render_refuses() -> Bool {
   let base = "/opt/gunbc"
-  let empty_name_lock = concat(concat(base, deployment_execution_lease_path_name_infix as String), concat(deployment_execution_lease_lock_suffix as String, ""))
+  let empty_name_lock = concat(concat(base, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String), concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String, ""))
   let empty_name_guard = match deployment_execution_lease_publish_operand_guard(
-    stage_dir: concat(empty_name_lock, concat(deployment_execution_lease_stage_infix as String, "8242")),
-    stage_file: concat(concat(empty_name_lock, concat(deployment_execution_lease_stage_infix as String, "8242")), "/row"),
+    stage_dir: concat(empty_name_lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "8242")),
+    stage_file: concat(concat(empty_name_lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "8242")), "/row"),
     row_src: w_lease_adopt_row_src(token: "empty-name"),
     lock_path: empty_name_lock,
   ) {
     std.optional.Present { value: _ } => true
     std.optional.Absent => false
   }
-  let dot_name_lock = concat(concat(base, deployment_execution_lease_path_name_infix as String), concat(".", concat(deployment_execution_lease_lock_suffix as String, "")))
+  let dot_name_lock = concat(concat(base, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String), concat(".", concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String, "")))
   let dot_name_guard = match deployment_execution_lease_publish_operand_guard(
-    stage_dir: concat(dot_name_lock, concat(deployment_execution_lease_stage_infix as String, "8242")),
-    stage_file: concat(concat(dot_name_lock, concat(deployment_execution_lease_stage_infix as String, "8242")), "/row"),
+    stage_dir: concat(dot_name_lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "8242")),
+    stage_file: concat(concat(dot_name_lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "8242")), "/row"),
     row_src: w_lease_adopt_row_src(token: "dot-name"),
     lock_path: dot_name_lock,
   ) {
@@ -3362,8 +3362,8 @@ test fn witness_lease_adoption_operand_guard_refuses_tokens_the_render_refuses()
     std.optional.Absent => false
   }
   let dash_token_guard = match deployment_execution_lease_publish_operand_guard(
-    stage_dir: concat(fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), concat(deployment_execution_lease_stage_infix as String, "-x")),
-    stage_file: concat(concat(fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), concat(deployment_execution_lease_stage_infix as String, "-x")), "/row"),
+    stage_dir: concat(fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "-x")),
+    stage_file: concat(concat(fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "-x")), "/row"),
     row_src: w_lease_adopt_row_src(token: "dash-token"),
     lock_path: fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr),
   ) {
@@ -3371,8 +3371,8 @@ test fn witness_lease_adoption_operand_guard_refuses_tokens_the_render_refuses()
     std.optional.Absent => false
   }
   let empty_token_guard = match deployment_execution_lease_publish_operand_guard(
-    stage_dir: concat(fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), deployment_execution_lease_stage_infix as String),
-    stage_file: concat(concat(fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), deployment_execution_lease_stage_infix as String), "/row"),
+    stage_dir: concat(fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String),
+    stage_file: concat(concat(fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String), "/row"),
     row_src: w_lease_adopt_row_src(token: "empty-token"),
     lock_path: fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr),
   ) {
@@ -3440,8 +3440,8 @@ test fn witness_lease_adoption_stub_roots_are_not_admit_all_wrong_shaped_stage_i
   } else if !w_lease_adopt_sudo_stub(claim: "rootshape", pol: concat(w_lease_adopt_sudoers_policy(), concat("~", w_lease_adopt_rooted_rules(w_lease_tmp() as std.types.NonEmptyStr)))) {
     false
   } else {
-    let ok_stage = concat(w_lease_adopt_lock(claim: "rootshape") as String, concat(deployment_execution_lease_stage_infix as String, "7781"))
-    let bad_stage = concat(concat(w_lease_tmp() as String, "/.gunbc-wrong-lock-prefix"), concat(deployment_execution_lease_lock_suffix as String, concat(deployment_execution_lease_stage_infix as String, "7781")))
+    let ok_stage = concat(w_lease_adopt_lock(claim: "rootshape") as String, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "7781"))
+    let bad_stage = concat(concat(w_lease_tmp() as String, "/.gunbc-wrong-lock-prefix"), concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "7781")))
     let admitted = w_lease_adopt_stub_exit(claim: "rootshape", args: ["-n", "mkdir", "--", ok_stage], wanted: 0)
     let refused = w_lease_adopt_stub_exit(claim: "rootshape", args: ["-n", "mkdir", "--", bad_stage], wanted: 8)
     let recorded = w_exec_text(w_argv(

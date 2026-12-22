@@ -10,13 +10,13 @@ fn deployment_execution_lease_path(
   join(
     [
       base_root,
-      deployment_execution_lease_path_name_infix as String,
+      gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String,
       host_identity,
       ".",
       deployment_name,
       ".",
       instance_id,
-      deployment_execution_lease_lock_suffix as String,
+      gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String,
     ],
     "",
   ) as std.types.NonEmptyStr
@@ -287,11 +287,11 @@ fn deployment_execution_lease_value_walk(cs: std.types.List<std.types.Char>) -> 
 }
 
 fn deployment_execution_lease_legal_char(cp: Int) -> Bool {
-  deployment_execution_lease_char_in(cp: cp, set: deployment_execution_lease_token_tail_chars_s()) || cp == 47
+  deployment_execution_lease_char_in(cp: cp, set: gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_token_tail_chars_s()) || cp == 47
 }
 
 fn deployment_execution_lease_token_head_char(cp: Int) -> Bool {
-  deployment_execution_lease_char_in(cp: cp, set: deployment_execution_lease_token_head_chars_s())
+  deployment_execution_lease_char_in(cp: cp, set: gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_token_head_chars_s())
 }
 
 fn deployment_execution_lease_char_in(cp: Int, set: String) -> Bool {
@@ -317,7 +317,7 @@ fn deployment_execution_lease_token_first_char_ok(segment: String) -> Bool {
 }
 
 fn deployment_execution_lease_token_grammar_ok(element: String) -> Bool {
-  let name_delim = replace(s: deployment_execution_lease_path_name_infix as String, from: "/", to: "")
+  let name_delim = replace(s: gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String, from: "/", to: "")
   let name_parts = split(s: element, delimiter: name_delim)
   if length(xs: name_parts) != 2 {
     true
@@ -343,10 +343,10 @@ fn deployment_execution_lease_token_grammar_ok(element: String) -> Bool {
 }
 
 fn deployment_execution_lease_family_tail_ok(rest_value: String) -> Bool {
-  let lock_suffix = deployment_execution_lease_lock_suffix as String
+  let lock_suffix = gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String
   let lock_stage_delim = concat(
-    deployment_execution_lease_lock_suffix as String,
-    deployment_execution_lease_stage_infix as String,
+    gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String,
+    gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String,
   )
   if ends_with(s: rest_value, suffix: lock_suffix) && rest_value != lock_suffix {
     deployment_execution_lease_token_first_char_ok(segment: rest_value)
@@ -447,7 +447,7 @@ data deployment_execution_lease_lock_file_mode: extdeps.access.posix.FileMode = 
 }
 
 fn deployment_execution_lease_stage_path(lock_path: std.types.NonEmptyStr, token: std.types.NonEmptyStr) -> String {
-  concat(concat(lock_path as String, deployment_execution_lease_stage_infix as String), token as String)
+  concat(concat(lock_path as String, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String), token as String)
 }
 
 type DeploymentExecutionInstallAuthority
@@ -478,7 +478,7 @@ fn deployment_execution_lease_elevated_argv(program: extdeps.exec.program.Progra
 }
 
 fn deployment_execution_lease_elevated_stage_dir(lock_path: std.types.NonEmptyStr, token: std.types.NonEmptyStr) -> String {
-  concat(concat(lock_path as String, deployment_execution_lease_stage_infix as String), token as String)
+  concat(concat(lock_path as String, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String), token as String)
 }
 
 data deployment_execution_lease_row_src_prefix: std.types.NonEmptyStr = "/tmp/gunbc-deployment-execution-lease-row."
@@ -552,7 +552,7 @@ fn deployment_execution_lease_grant_list_admits(
   command_path: std.types.NonEmptyStr,
   list_argv: String,
 ) -> std.optional.Optional<std.types.NonEmptyStr> {
-  let probe = SudoNopasswdGrantListProbeShape { command_path: command_path, list_argv: list_argv }
+  let probe = extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape { command_path: command_path, list_argv: list_argv }
   let ask = run_shell_command_observe_outcome(
     command: extdeps.exec.command.argv_command(
       program: program,
@@ -565,8 +565,8 @@ fn deployment_execution_lease_grant_list_admits(
   )
   match sudo_decision_from_run(
     query: SudoDecisionQuery {
-      runas: sudo_nopasswd_grant_list_runas,
-      argv: sudo_nopasswd_grant_list_query_argv(probe: probe),
+      runas: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_runas,
+      argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_query_argv(probe: probe),
     },
     version: version,
     outcome: ask,

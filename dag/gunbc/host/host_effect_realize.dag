@@ -3407,7 +3407,7 @@ fn realize_sudo_nopasswd_execute_probe_on_host(
 }
 
 fn sudo_nopasswd_grant_list_query(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> SudoDecisionQuery {
-  SudoDecisionQuery { runas: sudo_nopasswd_grant_list_runas, argv: sudo_nopasswd_grant_list_query_argv(probe: probe) }
+  SudoDecisionQuery { runas: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_runas, argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_query_argv(probe: probe) }
 }
 
 fn sudo_grant_list_version_from_outcome(outcome: ProcessRunOutcome) -> SudoVersionRead {
@@ -3535,14 +3535,14 @@ fn realize_sudo_nopasswd_grant_list_probe_on_host(
     gunbc.host.host_effect.SshShell { ssh_host: h } =>
       reconcile_sudo_nopasswd_grant_list_outcome(
         probe: probe,
-        version_outcome: sudo_grant_list_ssh_outcome_to_run(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: h, argv: sudo_version_argv())),
+        version_outcome: sudo_grant_list_ssh_outcome_to_run(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: h, argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_version_argv())),
         outcome: gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: h, argv: argv),
         intent: intent,
       )
     gunbc.host.host_effect.FleetSsh { target: t, context: c, kind: kind} =>
       reconcile_sudo_nopasswd_grant_list_outcome(
         probe: probe,
-        version_outcome: sudo_grant_list_ssh_outcome_to_run(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(target: t, context: c, kind: kind, argv: sudo_version_argv())),
+        version_outcome: sudo_grant_list_ssh_outcome_to_run(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(target: t, context: c, kind: kind, argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_version_argv())),
         outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(target: t, context: c, kind: kind, argv: argv),
         intent: intent,
       )
