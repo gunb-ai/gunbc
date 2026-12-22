@@ -8662,13 +8662,15 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let call_args = texpr.children
 
       let call_target = call_target_for_direct_call(scope: scope, func_name: func_name)
-      if has(needle: ".", in: func_name) && match call_target { CallableUnresolved { name: _ } => true
-        _ => false } && match symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: func_name) {
-        Present { value: _ } => false
-        Absent => true
-      } {
+      let qualified_refusal_for_dotted = if has(needle: ".", in: func_name) && match call_target { CallableUnresolved { name: _ } => true
+        _ => false } {
         unresolved_qualified_reference(path: func_name, span: span, scope: scope)
-      } else match call_target {
+      } else {
+        none
+      }
+      match qualified_refusal_for_dotted {
+      Present { value: qualified_refusal } => qualified_refusal
+      Absent => match call_target {
       CallableAmbiguous { candidates: ambiguous_fn_candidates } =>
         ambiguous_reference_refusal(name: func_name, candidates: callable_candidate_labels(candidates: ambiguous_fn_candidates), span: span, scope: scope)
       LocallyBoundBindingMissing { name: missing_local } =>
@@ -9256,6 +9258,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           }
         }
         }
+      }
       }
       }
       }
