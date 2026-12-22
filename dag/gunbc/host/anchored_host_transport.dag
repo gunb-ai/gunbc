@@ -403,7 +403,7 @@ fn anchored_host_transport_live_per_boot(host: product.host_identity.HostIdentit
             }
             std.optional.Present { value: _ } => match gunbc.fleet.fleet_ssh_locus.prepare_ssh_agent_context(attempt_raw: attempt_raw, key: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key, fingerprint: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key_fingerprint as std.types.NonEmptyStr, rows: [pin.anchor]) {
               gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => AnchoredBindingRefused { cause: c }
-              gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => match gunbc.fleet.fleet_ssh_locus.fleet_locus_ssh_target(host: host) {
+              gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => match gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: host) {
                 gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: _ } => AnchoredBindingRefused { cause: join(["the fleet endpoint ", e, " for ", host as String, " is not an SSH target"], "") }
                 gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
                   match gunbc.command_runner.run_shell_command_capture(command: anchored_host_key_scan_command(row: row), transport: extdeps.exec.command.LocalExec) {

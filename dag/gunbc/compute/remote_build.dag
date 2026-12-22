@@ -15,7 +15,7 @@ type RemoteBuildSourceRef sole_constructor { id: std.types.NonEmptyStr }
 data remote_build_source_ref_namespace: std.types.NonEmptyStr = "refs/remote-build/"
 
 fn remote_build_source_ref(id: String) -> RemoteBuildSourceRef? {
-  if id.length() > 0 && gunbc.typed_argv_exec.typed_argv_portable_argv_token(token: id) && !id.contains("/") && id != "." && id != ".." {
+  if id.length() > 0 && gunbc.typed_argv_token.typed_argv_portable_argv_token(token: id) && !id.contains("/") && id != "." && id != ".." {
     std.optional.Present { value: RemoteBuildSourceRef { id: id as std.types.NonEmptyStr } }
   } else {
     none
@@ -158,7 +158,7 @@ fn remote_build_word_at(words: std.types.List<String>, i: Int) -> String {
 }
 
 fn remote_build_first_unportable_word(words: std.types.List<String>) -> String? {
-  words |> filter(w => !gunbc.typed_argv_exec.typed_argv_portable_argv_token(token: w)) |> first
+  words |> filter(w => !gunbc.typed_argv_token.typed_argv_portable_argv_token(token: w)) |> first
 }
 
 fn remote_build_decode_request(text: String) -> RemoteBuildRequestDecode {
