@@ -1629,7 +1629,7 @@ mod tests {
             .expect_err("a chain that re-enters a config file it already read must refuse the key");
         assert!(
             cause.contains("CargoConfigIncludeRepeatUnsupported")
-                && cause.contains("one include chain"),
+                && cause.contains("occurrence's include graph"),
             "the refusal must name the chain repeat: {cause}"
         );
         let _ = std::fs::remove_dir_all(&build);
@@ -1660,6 +1660,46 @@ mod tests {
         assert_eq!(
             shadowed.digest, alone.digest,
             "a file cargo never opens must not move the key"
+        );
+        let _ = std::fs::remove_dir_all(&build);
+    }
+
+    // ROUND-8 CONTROL (side-chat P1, key level): the whole-graph repeat refusal must reach the
+    // product key, not just the probe - the manager's sibling counterexample (root includes
+    // a.toml, b.toml, optional last.toml symlinked to a.toml) mints pre-change at key level too.
+    #[test]
+    fn a_sibling_graph_repeat_refuses_the_key() {
+        let workspace = write_subject_tree(
+            "r8sib-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let build = build_at("r8sib-build");
+        std::fs::create_dir_all(build.join(".cargo")).unwrap();
+        std::fs::write(
+            build.join(".cargo/config.toml"),
+            "include = [\"a.toml\", \"b.toml\", { path = \"last.toml\", optional = true }]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            build.join(".cargo/a.toml"),
+            "[profile.release]\nopt-level = 0\n",
+        )
+        .unwrap();
+        std::fs::write(
+            build.join(".cargo/b.toml"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .unwrap();
+        let _ = derive_key(&[], "dag/e", &workspace, &build)
+            .expect("the optional include absent mints at key level");
+        std::os::unix::fs::symlink(build.join(".cargo/a.toml"), build.join(".cargo/last.toml"))
+            .expect("sibling link back to a.toml");
+        let cause = derive_key(&[], "dag/e", &workspace, &build)
+            .expect_err("a sibling reappearing through the optional include must refuse the key");
+        assert!(
+            cause.contains("CargoConfigIncludeRepeatUnsupported")
+                && cause.contains("occurrence's include graph"),
+            "the refusal must name the whole-graph repeat: {cause}"
         );
         let _ = std::fs::remove_dir_all(&build);
     }
