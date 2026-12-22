@@ -123,17 +123,18 @@ fn publication_answer_path_for(instance_root: String, key: String) -> String {
   ], "")
 }
 
-data publication_request_schema: NonEmptyStr = "roadmap-publication-request/v3"
+data publication_request_schema: NonEmptyStr = "roadmap-publication-request/v4"
 
-fn publication_request_json(subject: RoadmapPublicationSubject) -> String {
+fn publication_request_json(subject: RoadmapPublicationSubject, item_name: NonEmptyStr) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "schema", value: json_string(s: publication_request_schema as String)),
     json_kv(key: "subject", value: publication_subject_json(subject: subject)),
+    json_kv(key: "item_name", value: json_string(s: item_name as String)),
   ]))
 }
 
 type PublicationRequestDecode
-  = RequestDecoded { subject: RoadmapPublicationSubject }
+  = RequestDecoded { subject: RoadmapPublicationSubject, item_name: NonEmptyStr }
   | RequestUndecodable { reason: String }
 
 fn publication_request_decode_document(doc: JsonValue) -> PublicationRequestDecode {
@@ -152,7 +153,16 @@ fn publication_request_decode_document(doc: JsonValue) -> PublicationRequestDeco
           JsonMemberFound { value: subject_doc } =>
             match publication_subject_decode(doc: subject_doc) {
               SubjectUndecodable { reason: r } => RequestUndecodable { reason: r }
-              SubjectDecoded { subject } => RequestDecoded { subject: subject }
+              SubjectDecoded { subject } =>
+                match publication_receipt_member(doc: doc, key: "item_name") {
+                  ReceiptMemberUnreadable { reason: r } => RequestUndecodable { reason: join(["publication request item_name: ", r], "") }
+                  ReceiptMemberRead { value: name } =>
+                    if trim(name) == "" {
+                      RequestUndecodable { reason: "publication request item_name is empty" }
+                    } else {
+                      RequestDecoded { subject: subject, item_name: name as NonEmptyStr }
+                    }
+                }
             }
           JsonMemberAbsent =>
             RequestUndecodable {
@@ -283,13 +293,14 @@ fn publication_request_enqueue(
   instance_root: String,
   key: String,
   subject: RoadmapPublicationSubject,
+  item_name: NonEmptyStr,
 ) -> PublicationRequestEnqueue {
   match publication_request_path_for(instance_root: instance_root, key: key) {
     Absent => RequestNotEnqueued { detail: "the publication spool declares no pending directory" }
     Present { value: path } =>
       let write = Filesystem.WriteCreateNew(
         path: path,
-        content: publication_request_json(subject: subject),
+        content: publication_request_json(subject: subject, item_name: item_name),
       )
       publication_request_from_create(
         created: filesystem_create_new(path: write.path, success: write.success, error: write.error, error_kind: write.error_kind),
@@ -305,6 +316,7 @@ type PublicationAnswerStanding
 fn publication_answer_standing(
   instance_root: String,
   subject: RoadmapPublicationSubject,
+  item_name: NonEmptyStr,
 ) -> PublicationAnswerStanding {
   let key = publication_spool_key(subject: subject)
   let found = publication_answer_read(
@@ -316,6 +328,7 @@ fn publication_answer_standing(
     instance_root: instance_root,
     key: key,
     subject: subject,
+    item_name: item_name,
   )
   match asked {
     RequestNotEnqueued { detail } => AnswerSpoolRefused { reason: detail }
@@ -430,13 +443,13 @@ fn publication_helper_run_standing(
   )
 }
 
-fn publication_helper_publish_title(subject: RoadmapPublicationSubject) -> NonEmptyStr {
-  join(["dispatch: ", subject.node_id, " a", subject.attempt_key], "") as NonEmptyStr
+fn publication_helper_publish_title(subject: RoadmapPublicationSubject, item_name: NonEmptyStr) -> NonEmptyStr {
+  join(["dispatch: ", item_name as String, " a", subject.attempt_key], "") as NonEmptyStr
 }
 
-fn publication_helper_publish_body(subject: RoadmapPublicationSubject) -> String {
+fn publication_helper_publish_body(subject: RoadmapPublicationSubject, item_name: NonEmptyStr) -> String {
   join([
-    "Opened by the gunbc roadmap belt for node ", subject.node_id, ", attempt ", subject.attempt_key,
+    "Opened by the gunbc roadmap belt for item ", item_name as String, " (", subject.node_id as String, "), attempt ", subject.attempt_key,
     ", after verification passed for head ", subject.expected_head as String, ".",
   ], "")
 }
@@ -444,6 +457,7 @@ fn publication_helper_publish_body(subject: RoadmapPublicationSubject) -> String
 fn publication_helper_publish_if_unpublished(
   credential: PublicationCredentialSource,
   subject: RoadmapPublicationSubject,
+  item_name: NonEmptyStr,
   mirror: FilePath,
   observed: PublicationOutcome,
 ) -> PublicationOutcome {
@@ -472,8 +486,8 @@ fn publication_helper_publish_if_unpublished(
           base: subject.expected_base,
           owner: subject.repository.owner,
           repo_name: subject.repository.name,
-          title: publication_helper_publish_title(subject: subject),
-          body: publication_helper_publish_body(subject: subject),
+          title: publication_helper_publish_title(subject: subject, item_name: item_name),
+          body: publication_helper_publish_body(subject: subject, item_name: item_name),
           token: token,
         ) {
           PushRefused { exit_code, stderr } =>
@@ -490,7 +504,7 @@ fn publication_helper_publish_if_unpublished(
 }
 
 type RequestAdmission
-  = RequestAdmitted { subject: RoadmapPublicationSubject }
+  = RequestAdmitted { subject: RoadmapPublicationSubject, item_name: NonEmptyStr }
   | RequestUndecodableDocument { reason: String }
   | RequestOutsideCapability { detail: String }
   | RequestMisaddressed { detail: String }
@@ -498,7 +512,7 @@ type RequestAdmission
 fn publication_request_admission(entry: String, request_text: String) -> RequestAdmission {
   match publication_request_decode(request: request_text) {
     RequestUndecodable { reason } => RequestUndecodableDocument { reason: reason }
-    RequestDecoded { subject } =>
+    RequestDecoded { subject, item_name } =>
       match publication_helper_capability_admits(subject: subject) {
         SubjectOutsideCapability { detail } => RequestOutsideCapability { detail: detail }
         SubjectWithinCapability =>
@@ -511,7 +525,7 @@ fn publication_request_admission(entry: String, request_text: String) -> Request
               ], ""),
             }
           } else {
-            RequestAdmitted { subject: subject }
+            RequestAdmitted { subject: subject, item_name: item_name }
           }
       }
   }
@@ -598,6 +612,7 @@ fn publication_helper_answer_admitted(
   credential: PublicationCredentialSource,
   entry: String,
   subject: RoadmapPublicationSubject,
+  item_name: NonEmptyStr,
 ) -> PublicationHelperOutcome {
   publication_helper_record_subject_outcome(
     instance_root: instance_root,
@@ -606,6 +621,7 @@ fn publication_helper_answer_admitted(
     outcome: publication_helper_publish_if_unpublished(
       credential: credential,
       subject: subject,
+      item_name: item_name,
       mirror: publication_bare_mirror_path(instance_root: instance_root),
       observed: observe_publication_for_subject(
         credential: credential,
@@ -617,11 +633,11 @@ fn publication_helper_answer_admitted(
 
 type PublicationHelperPrepared
   = PreparedOutcome { outcome: PublicationHelperOutcome }
-  | PreparedAdmitted { entry: String, subject: RoadmapPublicationSubject }
+  | PreparedAdmitted { entry: String, subject: RoadmapPublicationSubject, item_name: NonEmptyStr }
 
 fn any_prepared_admitted(prepared: List<PublicationHelperPrepared>) -> Bool {
   any(prepared, p => match p {
-    PreparedAdmitted { entry: _, subject: _ } => true
+    PreparedAdmitted { entry: _, subject: _, item_name: _ } => true
     PreparedOutcome { outcome: _ } => false
   })
 }
@@ -629,7 +645,7 @@ fn any_prepared_admitted(prepared: List<PublicationHelperPrepared>) -> Bool {
 fn publication_helper_outcome_without_mint(prepared: PublicationHelperPrepared) -> PublicationHelperOutcome {
   match prepared {
     PreparedOutcome { outcome } => outcome
-    PreparedAdmitted { entry: _, subject: _ } =>
+    PreparedAdmitted { entry: _, subject: _, item_name: _ } =>
       HelperSpoolRefused { detail: "an admitted request reached the no-mint arm, which is a helper defect" }
   }
 }
@@ -700,11 +716,12 @@ fn publication_helper_record_start(
   instance_root: String,
   order: OperatorOrderRow,
   subject: RoadmapPublicationSubject,
+  item_name: NonEmptyStr,
 ) -> PublicationHoldCause? {
   let path = publication_started_path_for(instance_root: instance_root, order_id: order.order_id)
   let write = Filesystem.WriteCreateNew(
     path: path,
-    content: publication_request_json(subject: subject),
+    content: publication_request_json(subject: subject, item_name: item_name),
   )
   match filesystem_create_new(path: write.path, success: write.success, error: write.error, error_kind: write.error_kind) {
     FilesystemCreated { path: _ } => none
@@ -716,7 +733,7 @@ fn publication_helper_record_start(
 
 type PublicationHelperAdmitted
   = AdmittedOutcome { outcome: PublicationHelperOutcome }
-  | AdmittedToStage { entry: String, subject: RoadmapPublicationSubject }
+  | AdmittedToStage { entry: String, subject: RoadmapPublicationSubject, item_name: NonEmptyStr }
 
 fn publication_helper_withhold(instance_root: String, entry: String, cause: PublicationHoldCause) -> PublicationHelperAdmitted {
   AdmittedOutcome {
@@ -733,15 +750,16 @@ fn publication_helper_admit_held(
   orders: List<OperatorOrderRow>,
   entry: String,
   subject: RoadmapPublicationSubject,
+  item_name: NonEmptyStr,
 ) -> PublicationHelperAdmitted {
   let instance_root = instance.instance_root as String
   match publication_hold_for(mode: dashboard_instance_spawn_mode(instance: instance), instance_id: instance.instance_id, orders: orders, subject: subject) {
-    PublicationNotHeld => AdmittedToStage { entry: entry, subject: subject }
+    PublicationNotHeld => AdmittedToStage { entry: entry, subject: subject, item_name: item_name }
     PublicationWithheld { cause } => publication_helper_withhold(instance_root: instance_root, entry: entry, cause: cause)
     PublicationOrdersAttempt { order } =>
-      match publication_helper_record_start(instance_root: instance_root, order: order, subject: subject) {
+      match publication_helper_record_start(instance_root: instance_root, order: order, subject: subject, item_name: item_name) {
         Present { value: cause } => publication_helper_withhold(instance_root: instance_root, entry: entry, cause: cause)
-        Absent => AdmittedToStage { entry: entry, subject: subject }
+        Absent => AdmittedToStage { entry: entry, subject: subject, item_name: item_name }
       }
   }
 }
@@ -778,8 +796,8 @@ fn publication_helper_admit_decoded(
           refused: HelperRequestRefused { entry: entry, detail: detail },
         ),
       }
-    RequestAdmitted { subject } =>
-      publication_helper_admit_held(instance: instance, orders: orders, entry: entry, subject: subject)
+    RequestAdmitted { subject, item_name } =>
+      publication_helper_admit_held(instance: instance, orders: orders, entry: entry, subject: subject, item_name: item_name)
   }
 }
 
@@ -822,13 +840,13 @@ fn publication_helper_stage_admitted(
   let instance_root = instance.instance_root as String
   match admitted {
     AdmittedOutcome { outcome } => PreparedOutcome { outcome: outcome }
-    AdmittedToStage { entry, subject } =>
+    AdmittedToStage { entry, subject, item_name } =>
       match stage_captured_candidate_sha(
         source_git_dir: publication_helper_source_git_dir(instance: instance),
         mirror: publication_bare_mirror_path(instance_root: instance_root),
         expected_head: subject.expected_head,
       ) {
-        CapturedShaStaged => PreparedAdmitted { entry: entry, subject: subject }
+        CapturedShaStaged => PreparedAdmitted { entry: entry, subject: subject, item_name: item_name }
         CapturedShaStageRefused { exit_code, stderr } =>
           PreparedOutcome {
             outcome: publication_helper_record_subject_outcome(
@@ -862,12 +880,13 @@ fn publication_helper_finish_prepared(
 ) -> PublicationHelperOutcome {
   match prepared {
     PreparedOutcome { outcome } => outcome
-    PreparedAdmitted { entry, subject } =>
+    PreparedAdmitted { entry, subject, item_name } =>
       publication_helper_answer_admitted(
         instance_root: instance_root,
         credential: credential,
         entry: entry,
         subject: subject,
+        item_name: item_name,
       )
   }
 }

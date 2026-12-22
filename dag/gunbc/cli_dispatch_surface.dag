@@ -247,13 +247,27 @@ fn gunbc_remote_build_operation_binding() -> CliBootstrapDagOperationBinding {
     ],
     public_options: [
       CliBootstrapOptionBinding { parameter: "identity_file", option_field: "identity_file" },
-      CliBootstrapOptionBinding { parameter: "host", option_field: "host" },
+      CliBootstrapOptionBinding { parameter: "host", option_field: cli_remote_build_host_option_field() },
       CliBootstrapOptionBinding { parameter: "isolation", option_field: "isolation" },
       CliBootstrapOptionBinding { parameter: "wait_bound", option_field: "wait_bound" },
     ],
     receipt: CliBootstrapReceiptChannel { parameter: "receipt_path", path: ".gunbc-remote-receipts" },
     execution_class: BootstrapSuccessorOperation {},
   }
+}
+
+fn cli_remote_build_host_option_field() -> String {
+  "host"
+}
+
+fn cli_remote_build_host_pin_doc() -> List<String> {
+  [
+    "Pin a //test/claim request to one remote-build host. The remote client reads",
+    "the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster",
+    "host is pinned, an admitted measuring host is pinned as measuring, and any",
+    "other name refuses with the roster. Without it the client walks the roster.",
+    "Refused with --local, --wet, --record or --fixture-store, which run here.",
+  ]
 }
 
 fn gunbc_build_operation_binding() -> CliBootstrapDagOperationBinding {
@@ -757,6 +771,14 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
             "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),",
             "or GUNBC_TEST_ROUTE=local.",
           ],
+          emission: CarriedByGeneratedDispatch
+        },
+        CliOptionRow {
+          field: cli_remote_build_host_option_field(),
+          long: "host",
+          value: CliTextValue { text_default: none },
+          arity: CliAtMostOne {},
+          doc: cli_remote_build_host_pin_doc(),
           emission: CarriedByGeneratedDispatch
         }
       ],

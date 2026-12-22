@@ -1,70 +1,78 @@
 module test.claim.review_sheet_header_init_refusal_probe_witness
 
-import std.types { Bool, String }
-import extdeps.filesystem.filesystem_io
+import std.types { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_census_probe { blocking_subject_census, census_ran, census_verdict, census_verdict_all, total_blocking_census, census_exit}
-import std.process { ProcessExit }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-data probe_dir: String = "dag/test/probe/"
-
-fn probe_source(name: String) -> String {
-  filesystem_read(path: probe_dir + name + ".dag").content
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  row_located_blocking_eq,
+  rows_all,
+  selector_all_blocking,
+  single_module_fixture,
+  tree_file_fixture_module,
 }
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data harness_control_source: String = "module probe_review_sheet_header_init_harness_control\nimport std.types { Int }\nimport gunbc.review_sheet_projection { ci_prospect_sheet_schema }\nfn columns() -> Int { count(ci_prospect_sheet_schema().columns) }\n"
 
 data no_forgery_source: String = "module probe_review_sheet_header_init_no_forgery\nimport std.types { String }\nimport gunbc.review_sheet_formula_observation { formula_whole_tab_refusal_text, FormulaReadRangeUnqualified, occupied_cell_text, OccupiedCell }\nimport gunbc.review_sheet_header_init { header_init_plan_text }\nfn text() -> String { formula_whole_tab_refusal_text(refusal: FormulaReadRangeUnqualified { range: \"A1:B2\" }) }\nfn located() -> String { occupied_cell_text(cell: OccupiedCell { sheet_row: 1, column_index: 0, raw: \"x\" }) }\n"
 
-test fn the_harness_runs_and_a_clean_source_is_clean() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: harness_control_source), holds: fn(n) { n == 0 }))
-}
-
-test fn a_source_that_forges_nothing_carries_no_sole_constructor_row_at_either_type() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_ran(census: total_blocking_census(source: no_forgery_source)),
-    census_verdict(census: blocking_subject_census(source: no_forgery_source, wanted_class: "SoleConstructorViolation", wanted_subject: "FormulaWholeTabObservation"), holds: fn(n) { n == 0 }),
-    census_verdict(census: blocking_subject_census(source: no_forgery_source, wanted_class: "SoleConstructorViolation", wanted_subject: "HeaderRowWriteAuthorization"), holds: fn(n) { n == 0 }),
-  ])
-}
-
-test fn a_formula_observation_cannot_be_authored_outside_the_mint() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(
-    source: probe_source(name: "review_sheet_formula_observation_forged_probe"),
-    wanted_class: "SoleConstructorViolation",
-    wanted_subject: "FormulaWholeTabObservation",
-  ), holds: fn(n) { n == 1 }))
-}
-
-test fn a_header_row_authorization_cannot_be_authored_outside_the_planner() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(
-    source: probe_source(name: "review_sheet_header_row_authorization_forged_probe"),
-    wanted_class: "SoleConstructorViolation",
-    wanted_subject: "HeaderRowWriteAuthorization",
-  ), holds: fn(n) { n == 1 }))
-}
-
 data outside_caller_of_the_minting_boundary_source: String = "module probe_formula_reading_outside_caller\nimport std.types { NonEmptyStr }\nimport gunbc.review_sheet_formula_observation { FormulaWholeTabReading, FormulaGridEmpty, formula_reading_from_admission }\nfn probe_forge(spreadsheet_id: NonEmptyStr) -> FormulaWholeTabReading {\n  formula_reading_from_admission(spreadsheet_id: spreadsheet_id, admission: FormulaGridEmpty { tab: \"Buyer Review\" as NonEmptyStr })\n}\n"
 
 data outside_caller_of_the_observer_source: String = "module probe_formula_observer_outside_caller\nimport std.types { NonEmptyStr }\nimport std.resources { Network }\nimport gunbc.review_sheet_sheets { SheetA1Range }\nimport gunbc.review_sheet_formula_observation { FormulaWholeTabReading, observe_formula_whole_tab }\nfn probe_observe(spreadsheet_id: NonEmptyStr, requested: SheetA1Range) -> FormulaWholeTabReading uses net: Network {\n  observe_formula_whole_tab(spreadsheet_id: spreadsheet_id, requested: requested)\n}\n"
 
-test fn an_outside_module_calling_the_minting_boundary_is_refused_at_that_callee() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(
-    source: outside_caller_of_the_minting_boundary_source,
-    wanted_class: "ConstructorCallAdmissionRefused",
-    wanted_subject: "formula_reading_from_admission",
-  ), holds: fn(n) { n == 1 }))
-}
+test data the_harness_runs_and_a_clean_source_is_clean: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: harness_control_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
 
-test fn an_outside_module_calling_the_observer_is_not_refused() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_ran(census: total_blocking_census(source: outside_caller_of_the_observer_source)),
-    census_verdict(census: blocking_subject_census(
-      source: outside_caller_of_the_observer_source,
-      wanted_class: "ConstructorCallAdmissionRefused",
-      wanted_subject: "formula_reading_from_admission",
-    ), holds: fn(n) { n == 0 }),
+test data a_source_that_forges_nothing_carries_no_sole_constructor_row_at_either_type: CompileFixtureRow =
+  rows_all([
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: no_forgery_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "FormulaWholeTabObservation",
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: no_forgery_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "HeaderRowWriteAuthorization",
+      k: 0),
   ])
-}
+
+test data a_formula_observation_cannot_be_authored_outside_the_mint: CompileFixtureRow =
+  row_located_blocking_eq(
+    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_formula_observation_forged_probe.dag")),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "FormulaWholeTabObservation",
+    k: 1)
+
+test data a_header_row_authorization_cannot_be_authored_outside_the_planner: CompileFixtureRow =
+  row_located_blocking_eq(
+    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_header_row_authorization_forged_probe.dag")),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "HeaderRowWriteAuthorization",
+    k: 1)
+
+test data an_outside_module_calling_the_minting_boundary_is_refused_at_that_callee: CompileFixtureRow =
+  row_located_blocking_eq(
+    fixture: single_module_fixture(source: inline_fixture_module(content: outside_caller_of_the_minting_boundary_source)),
+    diagnostic_class: "ConstructorCallAdmissionRefused",
+    subject_name: "formula_reading_from_admission",
+    k: 1)
+
+test data an_outside_module_calling_the_observer_is_not_refused: CompileFixtureRow =
+  rows_all([
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: outside_caller_of_the_observer_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "formula_reading_from_admission",
+      k: 0),
+  ])
