@@ -19267,30 +19267,16 @@ use crate::gunbc_output_policy::{
     StreamDisposition, VerbosityEnv,
 };
 
-/// The policy this process's launcher installed, kept in the authority's own encoding: the
-/// `channel:Decision` pair list `gunbc.output_policy` `installed_output_policy_value` writes.
-/// The seed stores the declaration and asks the authority what each channel means -- it holds no
-/// decision of its own, and no `[OutputDecision; N]` whose arity someone has to keep in step.
 static INSTALLED_OUTPUT_POLICY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-/// Install the policy string the entry binary read out of the launcher's environment, after the
-/// authority accepted it. Set once at startup (before discovery threads spawn), read
-/// process-wide; the first install wins.
 pub fn set_output_policy(value: String) {
     let _ = INSTALLED_OUTPUT_POLICY.set(value);
 }
 
-/// Whether a policy was installed in this process. Absent, every channel answers the authority's
-/// `output_decision_fallback`, so a launcher that relies on a policy asks this rather than
-/// trusting its variable.
 pub fn output_policy_installed() -> bool {
     INSTALLED_OUTPUT_POLICY.get().is_some()
 }
 
-/// The authority's answer for a channel under the installed policy. An installed policy that
-/// names no decision for a channel the authority declares is drift between the launcher's
-/// encoding and the authority, and widening it to `Full` is the answer that reads as landed
-/// while doing nothing -- so it refuses (gunbc.design_argument::fail_closed).
 pub fn output_decision(channel: OutputChannel) -> OutputDecision {
     let Some(value) = INSTALLED_OUTPUT_POLICY.get() else {
         return output_decision_fallback();
@@ -19469,11 +19455,6 @@ fn expectation_from_declared_arg(val: &Value) -> InterpResult<ExpectedOutcome> {
     }
 }
 
-/// The authority's disposition for an effect whose caller declared `expected` and whose observed
-/// exit is `exit_code`, at the verbosity this entry binary actually runs at. This binary exposes
-/// no verbosity flag at all, so both flags are false and `gunbc.output_policy.resolve_verbosity`
-/// decides the corner: the six corners and the subject-line guard are the authority's, which is
-/// why no `[StreamDisposition; 6]` literal sits here any more.
 pub fn effect_stream_disposition(expected: ExpectedOutcome, exit_code: i32) -> StreamDisposition {
     crate::gunbc_output_policy::effect_stream_disposition(
         OutputChannel::ShellTrace,
@@ -28511,11 +28492,6 @@ mod shell_completion_trace_tests {
 
     #[test]
     fn effect_stream_disposition_says_what_the_dag_authority_says() {
-        // The six corners the `.dag` witness
-        // `w_shell_trace_stream_policy_projects_the_four_corners` asserts at this binary's
-        // verbosity, reached through `gunbc.output_policy::effect_stream_disposition` itself.
-        // This is what the deleted hand array used to pin; with the array gone the authority is
-        // the only spelling, and if it moves this goes red beside the `.dag` witness.
         assert_eq!(
             effect_stream_disposition(ExpectedOutcome::ExpectSuccess, 0),
             StreamDisposition::SummarizeCounts
@@ -28532,7 +28508,6 @@ mod shell_completion_trace_tests {
             effect_stream_disposition(ExpectedOutcome::ExpectFailure, 1),
             StreamDisposition::SummarizeCounts
         );
-        // OutcomeIsData: neither pole is an anomaly -- the exit is an answer.
         assert_eq!(
             effect_stream_disposition(ExpectedOutcome::OutcomeIsData, 0),
             StreamDisposition::SummarizeCounts
@@ -28541,8 +28516,6 @@ mod shell_completion_trace_tests {
             effect_stream_disposition(ExpectedOutcome::OutcomeIsData, 1),
             StreamDisposition::SummarizeCounts
         );
-        // The subject-line guard is `extdeps.github.log_annotations`' literal, applied by its
-        // own function: the seeded stderr cannot mint a workflow command.
         assert_eq!(
             crate::extdeps_github_log_annotations::neutralize_workflow_commands("a\nb".to_string()),
             "| a\n| b"

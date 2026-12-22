@@ -255,10 +255,6 @@ fn main() {
 // `cli_run` for the bootstrap receipt -- so only the binary's own compilation moves with the commit.
 const GUNBC_BUILD_IDENTITY: &str = env!("GUNBC_BUILD_IDENTITY");
 
-/// The clap argument id for `gunbc.output_policy` `require_output_policy_flag`. The id is this
-/// binary's own plumbing; every user-visible spelling of the flag comes from the authority, which
-/// spells it with its leading `--` because the restricted-compile launcher passes it verbatim on a
-/// command line.
 const REQUIRE_OUTPUT_POLICY_ARG_ID: &str = "require-output-policy-flag";
 
 fn cli_command() -> clap::Command {

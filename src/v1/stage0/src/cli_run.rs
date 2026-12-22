@@ -10457,16 +10457,7 @@ fn format_error_nodes(
         .join("\n")
 }
 
-/// Install the output policy this process's launcher declared in
-/// `gunbc.output_policy` `installed_output_policy_variable`, before any channel is written.
 ///
-/// Absent: nothing is installed and every channel answers the authority's
-/// `output_decision_fallback`, which is what an operator's shell gets today. Present but refused
-/// by the authority: refused with the authority's reason, so the caller stops before writing
-/// output the launcher's consumer did not ask for. The grammar -- the pair separator, the channel
-/// words, the decision words and the exactly-once rule -- is `gunbc.output_policy`'s
-/// `installed_output_policy_refusal`; what is left here is the environment read, which is host
-/// physics and has no `.dag` counterpart.
 pub fn install_output_policy_from_environment() -> Result<(), String> {
     let variable = crate::gunbc_output_policy::installed_output_policy_variable();
     let Some(value) = std::env::var_os(&variable) else {
@@ -10484,15 +10475,9 @@ pub fn install_output_policy_from_environment() -> Result<(), String> {
     Ok(())
 }
 
-/// Judge `gunbc.output_policy` `require_output_policy_flag`: required and not installed refuses,
-/// with the authority's reason.
 ///
-/// The flag exists for its POLARITY. A launcher that cannot run a shell can stop only on a command
-/// that fails, and a binary built before the installer ignores the variable and proceeds, so no
 /// invalid value can make that binary fail. This flag can: a binary that predates it refuses the
 /// unknown argument, and a binary that carries it refuses unless a policy is installed. Either way
-/// the command fails exactly when the launcher's premise -- the policy it set is honoured -- is
-/// false.
 pub fn output_policy_requirement(required: bool, installed: bool) -> Result<(), String> {
     if required && !installed {
         Err(crate::gunbc_output_policy::require_output_policy_refusal())
@@ -20820,10 +20805,6 @@ mod annotation_erased_scan_projection {
 mod output_policy_decode_tests {
     use super::output_policy_requirement;
 
-    // The flag-polarity control, kept in Rust because it is the entry binary's own contract:
-    // required-and-uninstalled refuses, and the refusal names the flag and the variable the
-    // launcher set. Both spellings now come from `gunbc.output_policy`, so this also fails if a
-    // row there stops naming them.
     #[test]
     fn a_required_output_policy_refuses_only_when_none_is_installed() {
         match output_policy_requirement(true, false) {
@@ -20850,9 +20831,6 @@ mod output_policy_decode_tests {
             OutputDecision, Progress, ShellTrace,
         };
         use std::rc::Rc;
-        // The restricted-compile launcher's exact value is the authority's own rendering of the
-        // two channels it grants a read. If the authority changes a word, this goes red at the
-        // same time the launcher's assignment does -- they are the same row.
         let value = installed_output_policy_value(Rc::new(im::vector![Diagnostic, ClaimResult]));
         assert_eq!(value, REMOTE_ANSWER_POLICY);
         let at = |c: OutputChannel| installed_output_decision(value.clone(), c);
@@ -20868,8 +20846,6 @@ mod output_policy_decode_tests {
             at(Instrumentation),
             Some(OutputDecision::Suppressed)
         ));
-        // A whole policy decodes for every channel the authority declares: no channel is left at
-        // a fallback because the seed forgot to grow with the roster.
         for channel in output_channels().iter() {
             assert!(
                 installed_output_decision(value.clone(), channel.clone()).is_some(),
@@ -20878,10 +20854,6 @@ mod output_policy_decode_tests {
         }
     }
 
-    // The fail-closed control the hand decode used to carry, kept at the same distance from the
-    // seed's behaviour: each broken policy must REFUSE, and the refusal must name the fact that
-    // locates it. Answering `Full` to any of these is the pre-funnel behaviour and reads as
-    // landed (gunbc.design_argument::fail_closed).
     #[test]
     fn an_installed_policy_that_omits_repeats_or_invents_a_channel_refuses() {
         use crate::gunbc_output_policy::installed_output_policy_refusal;
