@@ -7943,7 +7943,6 @@ pub enum ClaimOutcome {
 }
 
 /// WHY THE RUNNER COULD NOT COMPILE A FIXTURE ROW. A CLOSED set, for the reason every other closed
-/// outcome cause at this seam is closed (see `ClaimOutcome::RuntimeError`'s note on the `CiWitnessRuntimeCause`
 /// it gained): the route knows which of these happened at the site it happened, and prose built at
 /// the site and re-guessed downstream is one fact in two representations, the second a guess.
 ///
@@ -22608,70 +22607,74 @@ mod peak_resident_inheritance_control_tests {
     }
 }
 
-/// TOTAL over `v1_interpreter::InterpError`: the seed's one classifier from an interpreter error
-/// to an emitted `CiWitnessRuntimeCause`. Totality is the point rather than a formality: a new
-/// interpreter error variant must fail to compile HERE, where someone decides what its cause token
-/// is, rather than inheriting a neighbour's or falling into a wildcard. The vocabulary itself - the
-/// arms, their tokens and their `cause=` fields - is `gunbc.observation_ci_witness_render`, never
-/// spelled here (gunbc.design_argument::single_authority).
 pub fn witness_runtime_cause_of_interp_error(
     err: &v1_interpreter::InterpError,
 ) -> CiWitnessRuntimeCause {
     use v1_interpreter::InterpError as E;
     match err {
-            E::NoSuchFunction { .. } => CiWitnessRuntimeCause::WitnessCauseNoSuchFunction,
-            E::NoSuchVariable { .. } => CiWitnessRuntimeCause::WitnessCauseNoSuchVariable,
-            E::NoSuchField { .. } => CiWitnessRuntimeCause::WitnessCauseNoSuchField,
-            E::TypeError { .. } => CiWitnessRuntimeCause::WitnessCauseTypeError,
-            E::CallDepthExceeded { .. } => CiWitnessRuntimeCause::WitnessCauseCallDepthExceeded,
-            E::TailDivergenceExceeded { .. } => CiWitnessRuntimeCause::WitnessCauseTailDivergenceExceeded,
-            E::CrossRepresentationEquality { .. } => {
-                CiWitnessRuntimeCause::WitnessCauseCrossRepresentationEquality
-            }
-            E::StringRealizationStraddle { .. } => CiWitnessRuntimeCause::WitnessCauseStringRealizationStraddle,
-            E::VariantRealizationRefused { .. } => CiWitnessRuntimeCause::WitnessCauseVariantRealizationRefused,
-            // A pattern that named a coproduct no declaration in scope carries: the arm is a
-            // located type error, so it classifies with its kind (the hand duplicate of this
-            // classifier decided it the same way before the vocabulary was emitted).
-            E::CoproductTypeUnresolved { .. } => CiWitnessRuntimeCause::WitnessCauseTypeError,
-            E::PoolRootContributesNothing { .. } => CiWitnessRuntimeCause::WitnessCausePoolRootContributesNothing,
-            E::DeclFactsKeyedReadRefused { .. } => CiWitnessRuntimeCause::WitnessCauseDeclFactsKeyedReadRefused,
-            E::PatternMatchFailure { .. } => CiWitnessRuntimeCause::WitnessCausePatternMatchFailure,
-            // A non-Bool guard is a type error at a located site; the variant carries the location,
-            // the cause token classifies it with its kind.
-            E::MatchGuardNotBool { .. } => CiWitnessRuntimeCause::WitnessCauseTypeError,
-            E::RestResponseUndecodable { .. } => CiWitnessRuntimeCause::WitnessCauseRestResponseUndecodable,
-            E::DivisionByZero => CiWitnessRuntimeCause::WitnessCauseDivisionByZero,
-            E::IntegerOverflow { .. } => CiWitnessRuntimeCause::WitnessCauseIntegerOverflow,
-            E::Unimplemented { .. } => CiWitnessRuntimeCause::WitnessCauseUnimplemented,
-            E::EarlyReturn { .. } => CiWitnessRuntimeCause::WitnessCauseEarlyReturn,
-            E::AuthDeclaredButUnwired { .. } => CiWitnessRuntimeCause::WitnessCauseAuthDeclaredButUnwired,
-            E::ServiceConfigUnresolved { .. } => CiWitnessRuntimeCause::WitnessCauseServiceConfigUnresolved,
-            E::ServiceConfigMissing { .. } => CiWitnessRuntimeCause::WitnessCauseServiceConfigMissing,
-            E::ArgvExceedsHostArgMax { .. } => CiWitnessRuntimeCause::WitnessCauseArgvExceedsHostArgMax,
-            E::HostToolRelativePathAmbiguous { .. } => {
-                CiWitnessRuntimeCause::WitnessCauseHostToolRelativePathAmbiguous
-            }
-            E::ShellOutputLimitExceeded { .. } => CiWitnessRuntimeCause::WitnessCauseShellOutputLimitExceeded,
-            E::ShellSpawnRefused { .. } => CiWitnessRuntimeCause::WitnessCauseShellSpawnRefused,
-            E::CallContractMismatch { .. } => CiWitnessRuntimeCause::WitnessCauseCallContractMismatch,
-            E::HostIoFailed { .. } => CiWitnessRuntimeCause::WitnessCauseHostIoFailed,
-            E::FillBudgetExceeded { .. } => CiWitnessRuntimeCause::WitnessCauseFillBudgetExceeded,
-            // The five that should never arrive. See the type comment.
-            E::HostToolUnresolved { .. }
-            | E::HostEffectRefused { .. }
-            | E::EvalBudgetExceeded { .. }
-            | E::WitnessWallBudgetExceeded { .. }
-            | E::EvaluationBudgetExceeded { .. }
-            // Raised only inside a witness frame, whose evaluation converts it into a
-            // WitnessRefused / WitnessInterrupted value: reaching this classifier is a leak.
-            | E::ModeledOperationRefused { .. }
-            | E::ModeledWorkerKilled { .. }
-            // Raised only on the wet/record REST and record dispatch paths; a claim runs
-            // Hermetic (`execution_mode_for`), so reaching this classifier is a leak too.
-            | E::RecordRefusedCredentialOperation { .. }
-            | E::RestUrlRefusedCredentialPosition { .. } => CiWitnessRuntimeCause::WitnessCauseMappedOutcomeEscaped,
+        E::NoSuchFunction { .. } => CiWitnessRuntimeCause::WitnessCauseNoSuchFunction,
+        E::NoSuchVariable { .. } => CiWitnessRuntimeCause::WitnessCauseNoSuchVariable,
+        E::NoSuchField { .. } => CiWitnessRuntimeCause::WitnessCauseNoSuchField,
+        E::TypeError { .. } => CiWitnessRuntimeCause::WitnessCauseTypeError,
+        E::CallDepthExceeded { .. } => CiWitnessRuntimeCause::WitnessCauseCallDepthExceeded,
+        E::TailDivergenceExceeded { .. } => {
+            CiWitnessRuntimeCause::WitnessCauseTailDivergenceExceeded
         }
+        E::CrossRepresentationEquality { .. } => {
+            CiWitnessRuntimeCause::WitnessCauseCrossRepresentationEquality
+        }
+        E::StringRealizationStraddle { .. } => {
+            CiWitnessRuntimeCause::WitnessCauseStringRealizationStraddle
+        }
+        E::VariantRealizationRefused { .. } => {
+            CiWitnessRuntimeCause::WitnessCauseVariantRealizationRefused
+        }
+        E::CoproductTypeUnresolved { .. } => CiWitnessRuntimeCause::WitnessCauseTypeError,
+        E::PoolRootContributesNothing { .. } => {
+            CiWitnessRuntimeCause::WitnessCausePoolRootContributesNothing
+        }
+        E::DeclFactsKeyedReadRefused { .. } => {
+            CiWitnessRuntimeCause::WitnessCauseDeclFactsKeyedReadRefused
+        }
+        E::PatternMatchFailure { .. } => CiWitnessRuntimeCause::WitnessCausePatternMatchFailure,
+        E::MatchGuardNotBool { .. } => CiWitnessRuntimeCause::WitnessCauseTypeError,
+        E::RestResponseUndecodable { .. } => {
+            CiWitnessRuntimeCause::WitnessCauseRestResponseUndecodable
+        }
+        E::DivisionByZero => CiWitnessRuntimeCause::WitnessCauseDivisionByZero,
+        E::IntegerOverflow { .. } => CiWitnessRuntimeCause::WitnessCauseIntegerOverflow,
+        E::Unimplemented { .. } => CiWitnessRuntimeCause::WitnessCauseUnimplemented,
+        E::EarlyReturn { .. } => CiWitnessRuntimeCause::WitnessCauseEarlyReturn,
+        E::AuthDeclaredButUnwired { .. } => {
+            CiWitnessRuntimeCause::WitnessCauseAuthDeclaredButUnwired
+        }
+        E::ServiceConfigUnresolved { .. } => {
+            CiWitnessRuntimeCause::WitnessCauseServiceConfigUnresolved
+        }
+        E::ServiceConfigMissing { .. } => CiWitnessRuntimeCause::WitnessCauseServiceConfigMissing,
+        E::ArgvExceedsHostArgMax { .. } => CiWitnessRuntimeCause::WitnessCauseArgvExceedsHostArgMax,
+        E::HostToolRelativePathAmbiguous { .. } => {
+            CiWitnessRuntimeCause::WitnessCauseHostToolRelativePathAmbiguous
+        }
+        E::ShellOutputLimitExceeded { .. } => {
+            CiWitnessRuntimeCause::WitnessCauseShellOutputLimitExceeded
+        }
+        E::ShellSpawnRefused { .. } => CiWitnessRuntimeCause::WitnessCauseShellSpawnRefused,
+        E::CallContractMismatch { .. } => CiWitnessRuntimeCause::WitnessCauseCallContractMismatch,
+        E::HostIoFailed { .. } => CiWitnessRuntimeCause::WitnessCauseHostIoFailed,
+        E::FillBudgetExceeded { .. } => CiWitnessRuntimeCause::WitnessCauseFillBudgetExceeded,
+        E::HostToolUnresolved { .. }
+        | E::HostEffectRefused { .. }
+        | E::EvalBudgetExceeded { .. }
+        | E::WitnessWallBudgetExceeded { .. }
+        | E::EvaluationBudgetExceeded { .. }
+        | E::ModeledOperationRefused { .. }
+        | E::ModeledWorkerKilled { .. }
+        | E::RecordRefusedCredentialOperation { .. }
+        | E::RestUrlRefusedCredentialPosition { .. } => {
+            CiWitnessRuntimeCause::WitnessCauseMappedOutcomeEscaped
+        }
+    }
 }
 
 #[cfg(test)]
@@ -22682,33 +22685,17 @@ pub fn ci_witness_verdict_from_outcome(outcome: &ClaimOutcome, enrolled: bool) -
     match outcome {
         ClaimOutcome::Pass => CiWitnessVerdict::WitnessPassed,
         ClaimOutcome::Fail => CiWitnessVerdict::WitnessFailed,
-        // A TYPED REFUSAL IS A SEMANTIC VERDICT. The gate answered — its answer is
-        // "refused", and the reason travels on the outcome for the renderer that carries
-        // one. Not a route gap, not a refusal-before-verdict: the claim reached its
-        // subject and the subject said no.
         ClaimOutcome::ExitFailure { .. } => CiWitnessVerdict::WitnessFailed,
         ClaimOutcome::NotBool { .. } => CiWitnessVerdict::WitnessNotBool,
         ClaimOutcome::RuntimeError { cause, .. } => CiWitnessVerdict::WitnessRuntimeError {
             cause: cause.clone(),
         },
-        // SITE 1 OF THE FIVE THAT DROPPED THE AXIS. `BudgetRefused` is true only of the
-        // interrupted arm; a completed-over-budget row REACHED ITS VERDICT and was refused
-        // nothing, so reporting it as a refusal erased the verdict it had already produced.
         ClaimOutcome::BudgetInterrupted { .. } => CiWitnessVerdict::WitnessBudgetRefused,
         ClaimOutcome::CompletedOverBudget { .. } => CiWitnessVerdict::WitnessPassedOverBudget,
         ClaimOutcome::HostToolUnresolved { .. } => CiWitnessVerdict::WitnessHostToolUnresolved,
-        // NOT `Failed`, and NOT `KnownRed` even when enrolled: the roster this identity is
-        // enrolled on is the ROUTE-GAP roster, not the expected-red one, and the row above
-        // only short-circuits on `ExpectedRedArm::Held`.
         ClaimOutcome::HostEffectRefused { .. } => CiWitnessVerdict::WitnessRouteGap,
-        // A ROUTE GAP, NOT A FAILED CLAIM, for the reason `HostEffectRefused` above is one:
-        // the runner never obtained a compile to compare, so there is no verdict about the
-        // subject to report. `Failed` here would let an expected-red enrollment agree with a
-        // broken harness -- which is the red control this item exists to make unreachable.
         ClaimOutcome::FixtureCheckRefused { .. } => CiWitnessVerdict::WitnessRouteGap,
         ClaimOutcome::CacheNamespaceUnobserved { .. } => CiWitnessVerdict::WitnessRouteGap,
-        // ENROLLMENT CANNOT DRESS THESE AS KNOWN-RED EITHER: the short-circuit above fires
-        // only on `ExpectedRedArm::Held`, and neither of these reaches that arm.
         ClaimOutcome::Panicked { .. } => CiWitnessVerdict::WitnessPanicked,
         ClaimOutcome::NotAttempted { .. } => CiWitnessVerdict::WitnessNotAttempted,
     }
