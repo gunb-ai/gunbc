@@ -1,86 +1,31 @@
 module gunbc.dispatch_replay_capture
 
-import std.types { String, NonEmptyStr }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.filesystem.filesystem_io {
-  FilesystemFileAbsent,
-  FilesystemFileRead,
-  FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree,
-  FilesystemFileSubjectRefused,
-}
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptCommitOutcomeLast, attempt_state_observe_at }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  dashboard_instance_for_id,
-  DashboardInstanceForId,
-  DashboardInstanceIdUnknown,
-  srv1_dashboard_lab_id,
-}
-import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_replay_instance_admission, ReplayAdmittedOnInstance, ReplayRefusedOffLab }
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_scm_base_sha_observe,
-  BaseShaObserved,
-  BaseShaUnobserved,
-  belt_commit_record_decode,
-  CommitRecordDecoded,
-  CommitRecordPredatesHead,
-  CommitRecordRefused,
-  belt_commit_outcome_kind_capture_disposition,
-  CommitSettlesCapture,
-  CommitLeavesCaptureOwed,
-  CommitRefusesCapture,
-}
-import gunbc.roadmap.roadmap_attempt_exit_spool {
-  attempt_exit_record_observe,
-  AttemptUnitRole,
-  attempt_worker_role_of,
-  AttemptExitRecordFound,
-  AttemptExitRecordNone,
-  AttemptExitRecordWriterUnsubstituted,
-  AttemptExitRecordUnreadable,
-}
-import gunbc.roadmap.roadmap_session_placement { session_current_worker_ordinal }
-import gunbc.dispatch_replay_recording {
-  recording_capture,
-  recording_prepare,
-  RecordingCaptured,
-  RecordingCaptureRefused,
-  RecordingCaptureRefusal,
-  RecordingCaptureExitSignaled,
-  RecordingCaptureExitUnreplayable,
-  RecordingCaptureObjectUnusable,
-  RecordingCaptureAlreadyRecorded,
-  RecordingCaptureWriteRefused,
-  recorded_end_unreplayable_reason,
-}
 
 type ReplayCaptureInputs
   = ReplayCaptureInputsRead { base_sha: String, result_commit: String }
   | ReplayCaptureInputsRefused { reason: String }
 
-fn replay_capture_result_commit(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> ReplayCaptureInputs {
-  match attempt_state_observe_at(instance: instance, node: node_id, attempt_key: attempt_key, member: AttemptCommitOutcomeLast) {
-    FilesystemFileAbsent(_) => ReplayCaptureInputsRefused { reason: "the belt's commit step has not run for this attempt, so it has no result commit" }
-    FilesystemFileIndeterminate { cause } => ReplayCaptureInputsRefused { reason: join(["the commit step's record could not be read: ", cause], "") }
-    FilesystemFileObservationsDisagree { path: _, cause } => ReplayCaptureInputsRefused { reason: join(["the commit step's record could not be read: ", cause], "") }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause } => ReplayCaptureInputsRefused { reason: join(["the commit step's record could not be read: ", cause], "") }
-    FilesystemFileRead { path: _, content } =>
-      match belt_commit_record_decode(content: content, node_id: node_id, attempt_key: attempt_key) {
-        CommitRecordRefused { reason } => ReplayCaptureInputsRefused { reason: reason }
-        CommitRecordPredatesHead => ReplayCaptureInputsRefused { reason: "the commit step's record predates its head binding, so the result commit is unknown" }
-        CommitRecordDecoded { kind, outcome, head_sha, detail } =>
-          match belt_commit_outcome_kind_capture_disposition(k: kind) {
-            CommitLeavesCaptureOwed => ReplayCaptureInputsRefused { reason: join(["the commit step's last run ended ", outcome, ", which did not settle a result: ", detail], "") }
-            CommitRefusesCapture => ReplayCaptureInputsRefused { reason: join(["the commit step's last run ended ", outcome, ", which refuses a result: ", detail], "") }
-            CommitSettlesCapture =>
+fn replay_capture_result_commit(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> ReplayCaptureInputs {
+  match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_observe_at(instance: instance, node: node_id, attempt_key: attempt_key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptCommitOutcomeLast) {
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => ReplayCaptureInputsRefused { reason: "the belt's commit step has not run for this attempt, so it has no result commit" }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } => ReplayCaptureInputsRefused { reason: join(["the commit step's record could not be read: ", cause], "") }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } => ReplayCaptureInputsRefused { reason: join(["the commit step's record could not be read: ", cause], "") }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause } => ReplayCaptureInputsRefused { reason: join(["the commit step's record could not be read: ", cause], "") }
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } =>
+      match gunbc.roadmap.roadmap_belt_actuate.belt_commit_record_decode(content: content, node_id: node_id, attempt_key: attempt_key) {
+        gunbc.roadmap.roadmap_belt_actuate.CommitRecordRefused { reason } => ReplayCaptureInputsRefused { reason: reason }
+        gunbc.roadmap.roadmap_belt_actuate.CommitRecordPredatesHead => ReplayCaptureInputsRefused { reason: "the commit step's record predates its head binding, so the result commit is unknown" }
+        gunbc.roadmap.roadmap_belt_actuate.CommitRecordDecoded { kind, outcome, head_sha, detail } =>
+          match gunbc.roadmap.roadmap_belt_actuate.belt_commit_outcome_kind_capture_disposition(k: kind) {
+            gunbc.roadmap.roadmap_belt_actuate.CommitLeavesCaptureOwed => ReplayCaptureInputsRefused { reason: join(["the commit step's last run ended ", outcome, ", which did not settle a result: ", detail], "") }
+            gunbc.roadmap.roadmap_belt_actuate.CommitRefusesCapture => ReplayCaptureInputsRefused { reason: join(["the commit step's last run ended ", outcome, ", which refuses a result: ", detail], "") }
+            gunbc.roadmap.roadmap_belt_actuate.CommitSettlesCapture =>
               match head_sha {
                 Absent => ReplayCaptureInputsRefused { reason: join(["the commit step settled (", outcome, ") at a head it could not observe"], "") }
                 Present { value: head } =>
-                  match belt_scm_base_sha_observe(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key) {
-                    BaseShaUnobserved { reason } => ReplayCaptureInputsRefused { reason: reason }
-                    BaseShaObserved { base_sha } => ReplayCaptureInputsRead { base_sha: base_sha, result_commit: head }
+                  match gunbc.roadmap.roadmap_belt_actuate.belt_scm_base_sha_observe(instance: instance, node_id: node_id as gunbc.planning.piece.MintedIdentity, attempt_key: attempt_key) {
+                    gunbc.roadmap.roadmap_belt_actuate.BaseShaUnobserved { reason } => ReplayCaptureInputsRefused { reason: reason }
+                    gunbc.roadmap.roadmap_belt_actuate.BaseShaObserved { base_sha } => ReplayCaptureInputsRead { base_sha: base_sha, result_commit: head }
                   }
               }
           }
@@ -88,51 +33,51 @@ fn replay_capture_result_commit(instance: HostDashboardInstance, node_id: String
   }
 }
 
-fn replay_capture_refusal_reason(cause: RecordingCaptureRefusal) -> String {
+fn replay_capture_refusal_reason(cause: gunbc.dispatch_replay_recording.RecordingCaptureRefusal) -> String {
   match cause {
-    RecordingCaptureExitSignaled => "the worker unit ended on a signal, which replaying by exiting cannot reproduce"
-    RecordingCaptureExitUnreplayable { cause: end } => recorded_end_unreplayable_reason(cause: end)
-    RecordingCaptureObjectUnusable { object, detail } => join([object, " is not a usable git object: ", detail], "")
-    RecordingCaptureAlreadyRecorded { ref_name } => join([ref_name, " already exists; a recording is written once"], "")
-    RecordingCaptureWriteRefused { ref_name, detail } => join(["writing ", ref_name, " failed: ", detail], "")
+    gunbc.dispatch_replay_recording.RecordingCaptureExitSignaled => "the worker unit ended on a signal, which replaying by exiting cannot reproduce"
+    gunbc.dispatch_replay_recording.RecordingCaptureExitUnreplayable { cause: end } => gunbc.dispatch_replay_recording.recorded_end_unreplayable_reason(cause: end)
+    gunbc.dispatch_replay_recording.RecordingCaptureObjectUnusable { object, detail } => join([object, " is not a usable git object: ", detail], "")
+    gunbc.dispatch_replay_recording.RecordingCaptureAlreadyRecorded { ref_name } => join([ref_name, " already exists; a recording is written once"], "")
+    gunbc.dispatch_replay_recording.RecordingCaptureWriteRefused { ref_name, detail } => join(["writing ", ref_name, " failed: ", detail], "")
   }
 }
 
-fn replay_capture_refused(reason: String) -> ProcessExit {
-  ExitFailure { code: 1, reason: join(["recording capture refused: ", reason], "") }
+fn replay_capture_refused(reason: String) -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: join(["recording capture refused: ", reason], "") }
 }
 
-fn replay_prepare_refused(reason: String) -> ProcessExit {
-  ExitFailure { code: 1, reason: join(["recording prepare refused: ", reason], "") }
+fn replay_prepare_refused(reason: String) -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: join(["recording prepare refused: ", reason], "") }
 }
 
-fn replay_capture_worker_role(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> AttemptUnitRole? {
-  match session_current_worker_ordinal(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+fn replay_capture_worker_role(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> gunbc.roadmap.roadmap_attempt_exit_spool.AttemptUnitRole? {
+  match gunbc.roadmap.roadmap_session_placement.session_current_worker_ordinal(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     Absent => none
-    Present { value: ordinal } => attempt_worker_role_of(invocation: ordinal)
+    Present { value: ordinal } => gunbc.roadmap.roadmap_attempt_exit_spool.attempt_worker_role_of(invocation: ordinal)
   }
 }
 
-fn recording_capture_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> ProcessExit {
-  match dispatch_replay_instance_admission(instance: instance) {
-    ReplayRefusedOffLab { instance_id } =>
-      replay_capture_refused(reason: join(["recordings are captured only where replay is admitted (", srv1_dashboard_lab_id as String, "); instance ", instance_id, " is not"], ""))
-    ReplayAdmittedOnInstance =>
+fn recording_capture_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_replay_instance_admission(instance: instance) {
+    gunbc.roadmap.roadmap_dispatch_actuator.ReplayRefusedOffLab { instance_id } =>
+      replay_capture_refused(reason: join(["recordings are captured only where replay is admitted (", gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String, "); instance ", instance_id, " is not"], ""))
+    gunbc.roadmap.roadmap_dispatch_actuator.ReplayAdmittedOnInstance =>
       match replay_capture_result_commit(instance: instance, node_id: node_id, attempt_key: attempt_key) {
         ReplayCaptureInputsRefused { reason } => replay_capture_refused(reason: reason)
         ReplayCaptureInputsRead { base_sha, result_commit } =>
           match replay_capture_worker_role(instance: instance, node_id: node_id, attempt_key: attempt_key) {
             Absent => replay_capture_refused(reason: "which worker invocation produced this result cannot be read from the attempt's placement slots")
             Present { value: role } =>
-          match attempt_exit_record_observe(instance_root: instance.instance_root as String, node_id: node_id, attempt_key: attempt_key, role: role) {
-            AttemptExitRecordNone => replay_capture_refused(reason: "the exit spool holds no exit record for this attempt's worker unit")
-            AttemptExitRecordUnreadable { reason } => replay_capture_refused(reason: join(["the exit spool could not be read: ", reason], ""))
-            AttemptExitRecordWriterUnsubstituted { entries, variables } =>
+          match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_observe(instance_root: instance.instance_root as String, node_id: node_id, attempt_key: attempt_key, role: role) {
+            gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordNone => replay_capture_refused(reason: "the exit spool holds no exit record for this attempt's worker unit")
+            gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordUnreadable { reason } => replay_capture_refused(reason: join(["the exit spool could not be read: ", reason], ""))
+            gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordWriterUnsubstituted { entries, variables } =>
               replay_capture_refused(reason: join(["the exit record for this attempt was written without substituting the stop variables (", join(variables, ", "), ") in ", join(entries, ", "), ", so its end cannot be read from it"], ""))
-            AttemptExitRecordFound { record } =>
-              match recording_capture(repo_root: instance.repo_root as String, base_sha: base_sha, result_commit: result_commit, exit: record) {
-                RecordingCaptured { id: _, ref_name: _ } => ExitSuccess
-                RecordingCaptureRefused { cause } => replay_capture_refused(reason: replay_capture_refusal_reason(cause: cause))
+            gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordFound { record } =>
+              match gunbc.dispatch_replay_recording.recording_capture(repo_root: instance.repo_root as String, base_sha: base_sha, result_commit: result_commit, exit: record) {
+                gunbc.dispatch_replay_recording.RecordingCaptured { id: _, ref_name: _ } => std.process.ExitSuccess
+                gunbc.dispatch_replay_recording.RecordingCaptureRefused { cause } => replay_capture_refused(reason: replay_capture_refusal_reason(cause: cause))
               }
           }
           }
@@ -140,33 +85,33 @@ fn recording_capture_for_instance(instance: HostDashboardInstance, node_id: Stri
   }
 }
 
-fn recording_capture_cli(instance_id: String, node_id: String, attempt_key: String) -> ProcessExit {
-  match dashboard_instance_for_id(instance_id: instance_id) {
-    DashboardInstanceIdUnknown { instance_id: unknown } => replay_capture_refused(reason: join(["no declared dashboard instance ", unknown], ""))
-    DashboardInstanceForId { instance } => recording_capture_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
+fn recording_capture_cli(instance_id: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: instance_id) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: unknown } => replay_capture_refused(reason: join(["no declared dashboard instance ", unknown], ""))
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance } => recording_capture_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
   }
 }
 
-fn srv1_lab_recording_capture_cli(node_id: String, attempt_key: String) -> ProcessExit {
-  recording_capture_cli(instance_id: srv1_dashboard_lab_id as String, node_id: node_id, attempt_key: attempt_key)
+fn srv1_lab_recording_capture_cli(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> std.process.ProcessExit {
+  recording_capture_cli(instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String, node_id: node_id, attempt_key: attempt_key)
 }
 
-fn recording_prepare_cli(instance_id: String, base_sha: String, result_commit: String, exit_status: Int) -> ProcessExit {
-  match dashboard_instance_for_id(instance_id: instance_id) {
-    DashboardInstanceIdUnknown { instance_id: unknown } => replay_prepare_refused(reason: join(["no declared dashboard instance ", unknown], ""))
-    DashboardInstanceForId { instance } =>
-      match dispatch_replay_instance_admission(instance: instance) {
-        ReplayRefusedOffLab { instance_id: off } =>
-          replay_prepare_refused(reason: join(["recordings are prepared only where replay is admitted (", srv1_dashboard_lab_id as String, "); instance ", off, " is not"], ""))
-        ReplayAdmittedOnInstance =>
-          match recording_prepare(repo_root: instance.repo_root as String, base_sha: base_sha, result_commit: result_commit, exit_status: exit_status) {
-            RecordingCaptured { id: _, ref_name: _ } => ExitSuccess
-            RecordingCaptureRefused { cause } => replay_prepare_refused(reason: replay_capture_refusal_reason(cause: cause))
+fn recording_prepare_cli(instance_id: String, base_sha: String, result_commit: String, exit_status: Int) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: instance_id) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: unknown } => replay_prepare_refused(reason: join(["no declared dashboard instance ", unknown], ""))
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance } =>
+      match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_replay_instance_admission(instance: instance) {
+        gunbc.roadmap.roadmap_dispatch_actuator.ReplayRefusedOffLab { instance_id: off } =>
+          replay_prepare_refused(reason: join(["recordings are prepared only where replay is admitted (", gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String, "); instance ", off, " is not"], ""))
+        gunbc.roadmap.roadmap_dispatch_actuator.ReplayAdmittedOnInstance =>
+          match gunbc.dispatch_replay_recording.recording_prepare(repo_root: instance.repo_root as String, base_sha: base_sha, result_commit: result_commit, exit_status: exit_status) {
+            gunbc.dispatch_replay_recording.RecordingCaptured { id: _, ref_name: _ } => std.process.ExitSuccess
+            gunbc.dispatch_replay_recording.RecordingCaptureRefused { cause } => replay_prepare_refused(reason: replay_capture_refusal_reason(cause: cause))
           }
       }
   }
 }
 
-fn srv1_lab_recording_prepare_cli(base_sha: String, result_commit: String, exit_status: Int) -> ProcessExit {
-  recording_prepare_cli(instance_id: srv1_dashboard_lab_id as String, base_sha: base_sha, result_commit: result_commit, exit_status: exit_status)
+fn srv1_lab_recording_prepare_cli(base_sha: String, result_commit: String, exit_status: Int) -> std.process.ProcessExit {
+  recording_prepare_cli(instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String, base_sha: base_sha, result_commit: result_commit, exit_status: exit_status)
 }

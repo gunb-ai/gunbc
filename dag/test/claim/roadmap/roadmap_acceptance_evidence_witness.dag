@@ -1,291 +1,249 @@
 module test.claim.roadmap.roadmap_acceptance_evidence_witness
 
-import gunbc.planning.piece { owed_tests, new_module }
-import std.types { String, Bool, NonEmptyStr, List }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import gunbc.roadmap.roadmap_event_carrier {
-  roadmap_event_same_command, RoadmapEventEnvelope,
-}
-import gunbc.roadmap.roadmap_issue_command {
-  AcceptNode, IssueCommandSubject, issue_command_event, issue_command_acceptance_evidence_law,
-}
-import gunbc.roadmap.roadmap_event_cli {
-  roadmap_retirement_operation_identity, roadmap_acceptance_pr_evidence_from_args,
-  roadmap_acceptance_operation_identity, roadmap_acceptance_receipt_digest_text, BuildAcceptCommand,
-  roadmap_acceptance_line_of, RoadmapAcceptanceLineParse, AcceptanceLineParsed, AcceptanceLineRefused,
-}
-import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId, RoadmapAcceptanceReceipt, RoadmapAcceptanceEvent, AcceptanceRecorded, AcceptanceRevoked,
-  AcceptanceNodeRemainsSuperseded, roadmap_criteria_digest, roadmap_acceptance_line_of_receipt,
-}
-import gunbc.roadmap.roadmap_status { TicketFields, RedObservedOnMain, RedControlExecuted, RedControlTreeUnrecorded, RedControlNotRun, HandbackDelivered }
-import gunbc.roadmap.roadmap_event_log {
-  AcceptancePrEvidence, NoPullRequest, EarnedByPullRequest,
-  roadmap_acceptance_migration_problems, EventPrincipalAuthenticated,
-  roadmap_acceptance_pr_evidence_url, roadmap_acceptance_pr_evidence_merged_at, roadmap_acceptance_pr_evidence_head_sha,
-  RoadmapEvent, RoadmapEventKind, RoadmapEventDecoded, RoadmapEventUndecodable,
-  AcceptanceRecordedEvent, AcceptanceRevokedEvent, roadmap_event_envelope, roadmap_event_wire_text,
-  roadmap_event_decode, roadmap_acceptance_receipt_members,
-  roadmap_migration_acceptance_identities, roadmap_migration_acceptance_identity_is_seeded,
-  roadmap_acceptance_migration_identity, roadmap_acceptance_migration_event_node,
-  roadmap_migration_retirement_ids,
-}
-import gunbc.roadmap.roadmap_acceptance_history_carrier {
-  RoadmapAcceptanceEventHistoryParsed, RoadmapAcceptanceEventHistoryParseRefused,
-}
-import gunbc.roadmap.roadmap_operator_acceptance { parse_roadmap_acceptance_event_history_carrier }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_kv, json_string, serialize_json }
-import gunbc.roadmap.roadmap_operator_acceptance {
-  roadmap_operator_acceptance_receipt_line, roadmap_acceptance_migration_decide,
-  RoadmapAcceptanceMigrationOutcome, MigrationVerified, MigrationRefused,
-  roadmap_acceptance_migration_refusal_report,
-}
-import gunbc.principal_projection { PrincipalRef }
 
 type WitnessPrFacts {
-  url: NonEmptyStr
-  merged_at: NonEmptyStr
-  head: NonEmptyStr
+  url: std.types.NonEmptyStr
+  merged_at: std.types.NonEmptyStr
+  head: std.types.NonEmptyStr
 }
 
 fn fact_set() -> WitnessPrFacts {
   WitnessPrFacts {
-    url: "https://github.com/gunb-ai/gunbc/pull/16100" as NonEmptyStr,
-    merged_at: "2026-11-03T10:00:00Z" as NonEmptyStr,
-    head: "abc123def456" as NonEmptyStr,
+    url: "https://github.com/gunb-ai/gunbc/pull/16100" as std.types.NonEmptyStr,
+    merged_at: "2026-11-03T10:00:00Z" as std.types.NonEmptyStr,
+    head: "abc123def456" as std.types.NonEmptyStr,
   }
 }
 
-fn earned(facts: WitnessPrFacts) -> AcceptancePrEvidence {
-  EarnedByPullRequest {
-    pr_url: facts.url as NonEmptyStr, merged_at: facts.merged_at as NonEmptyStr, head_sha: facts.head as NonEmptyStr,
+fn earned(facts: WitnessPrFacts) -> gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence {
+  gunbc.roadmap.roadmap_event_log.EarnedByPullRequest {
+    pr_url: facts.url as std.types.NonEmptyStr, merged_at: facts.merged_at as std.types.NonEmptyStr, head_sha: facts.head as std.types.NonEmptyStr,
   }
 }
 
-fn witness_ticket() -> TicketFields {
-  TicketFields { headline: "Acceptance evidence witness", produces: [], needs: [], checks: [owed_tests(module_path: new_module(path: "test.claim.initial"))] }
+fn witness_ticket() -> gunbc.roadmap.roadmap_status.TicketFields {
+  gunbc.roadmap.roadmap_status.TicketFields { headline: "Acceptance evidence witness", produces: [], needs: [], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "test.claim.initial"))] }
 }
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-fn sample_receipt(node: String) -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
-    node: node as NonEmptyStr as RoadmapNodeId,
-    criteria_digest: roadmap_criteria_digest(t: witness_ticket()),
-    red_control: RedControlExecuted {
-      witness_module: "test/claim/roadmap/roadmap_acceptance_evidence_witness" as NonEmptyStr,
-      witness_fn: "witness_executes" as NonEmptyStr,
-      executed_on: "2026-11-03", observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+fn sample_receipt(identity: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: gunbc.planning.piece.minted(s: identity),
+    criteria_digest: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: witness_ticket()),
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test/claim/roadmap/roadmap_acceptance_evidence_witness" as std.types.NonEmptyStr,
+      witness_fn: "witness_executes" as std.types.NonEmptyStr,
+      executed_on: "2026-11-03", observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
     },
-    handback: HandbackDelivered { first_artifact: "commit abc", further_artifacts: [] as List<NonEmptyStr> },
-    accepted_by: "briansrls" as NonEmptyStr,
-    accepted_on: "2026-11-03" as NonEmptyStr,
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: "commit abc", further_artifacts: [] as std.types.List<std.types.NonEmptyStr> },
+    accepted_by: "briansrls" as std.types.NonEmptyStr,
+    accepted_on: "2026-11-03" as std.types.NonEmptyStr,
   }
 }
-fn sample_receipt_on(node: String, day: String) -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
-    node: node as NonEmptyStr as RoadmapNodeId,
-    criteria_digest: roadmap_criteria_digest(t: witness_ticket()),
-    red_control: RedControlExecuted {
-      witness_module: "test/claim/roadmap/roadmap_acceptance_evidence_witness" as NonEmptyStr,
-      witness_fn: "witness_executes" as NonEmptyStr,
-      executed_on: "2026-11-03", observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+fn sample_receipt_on(identity: String, day: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: gunbc.planning.piece.minted(s: identity),
+    criteria_digest: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: witness_ticket()),
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test/claim/roadmap/roadmap_acceptance_evidence_witness" as std.types.NonEmptyStr,
+      witness_fn: "witness_executes" as std.types.NonEmptyStr,
+      executed_on: "2026-11-03", observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
     },
-    handback: HandbackDelivered { first_artifact: "commit abc", further_artifacts: [] as List<NonEmptyStr> },
-    accepted_by: "briansrls" as NonEmptyStr,
-    accepted_on: day as NonEmptyStr,
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: "commit abc", further_artifacts: [] as std.types.List<std.types.NonEmptyStr> },
+    accepted_by: "briansrls" as std.types.NonEmptyStr,
+    accepted_on: day as std.types.NonEmptyStr,
   }
 }
-fn sample_receipt_other_executed_day(node: String) -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
-    node: node as NonEmptyStr as RoadmapNodeId,
-    criteria_digest: roadmap_criteria_digest(t: witness_ticket()),
-    red_control: RedControlExecuted {
-      witness_module: "test/claim/roadmap/roadmap_acceptance_evidence_witness" as NonEmptyStr,
-      witness_fn: "witness_executes" as NonEmptyStr,
-      executed_on: "2026-11-06", observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+fn sample_receipt_other_executed_day(identity: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: gunbc.planning.piece.minted(s: identity),
+    criteria_digest: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: witness_ticket()),
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test/claim/roadmap/roadmap_acceptance_evidence_witness" as std.types.NonEmptyStr,
+      witness_fn: "witness_executes" as std.types.NonEmptyStr,
+      executed_on: "2026-11-06", observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
     },
-    handback: HandbackDelivered { first_artifact: "commit abc", further_artifacts: [] as List<NonEmptyStr> },
-    accepted_by: "briansrls" as NonEmptyStr,
-    accepted_on: "2026-11-03" as NonEmptyStr,
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: "commit abc", further_artifacts: [] as std.types.List<std.types.NonEmptyStr> },
+    accepted_by: "briansrls" as std.types.NonEmptyStr,
+    accepted_on: "2026-11-03" as std.types.NonEmptyStr,
   }
 }
-fn witness_ticket_rewritten() -> TicketFields {
-  TicketFields { headline: "Acceptance evidence witness", produces: [], needs: [], checks: [owed_tests(module_path: new_module(path: "test.claim.changed"))] }
+fn witness_ticket_rewritten() -> gunbc.roadmap.roadmap_status.TicketFields {
+  gunbc.roadmap.roadmap_status.TicketFields { headline: "Acceptance evidence witness", produces: [], needs: [], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "test.claim.changed"))] }
 }
 
-fn sample_receipt_other_criteria(node: String) -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
-    node: node as NonEmptyStr as RoadmapNodeId,
-    criteria_digest: roadmap_criteria_digest(t: witness_ticket_rewritten()),
-    red_control: RedControlExecuted {
-      witness_module: "test/claim/roadmap/roadmap_acceptance_evidence_witness" as NonEmptyStr,
-      witness_fn: "witness_executes" as NonEmptyStr,
-      executed_on: "2026-11-03", observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+fn sample_receipt_other_criteria(identity: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: gunbc.planning.piece.minted(s: identity),
+    criteria_digest: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: witness_ticket_rewritten()),
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test/claim/roadmap/roadmap_acceptance_evidence_witness" as std.types.NonEmptyStr,
+      witness_fn: "witness_executes" as std.types.NonEmptyStr,
+      executed_on: "2026-11-03", observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
     },
-    handback: HandbackDelivered { first_artifact: "commit abc", further_artifacts: [] as List<NonEmptyStr> },
-    accepted_by: "briansrls" as NonEmptyStr,
-    accepted_on: "2026-11-03" as NonEmptyStr,
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: "commit abc", further_artifacts: [] as std.types.List<std.types.NonEmptyStr> },
+    accepted_by: "briansrls" as std.types.NonEmptyStr,
+    accepted_on: "2026-11-03" as std.types.NonEmptyStr,
   }
 }
 
-fn opr_principal() -> EventPrincipalAuthenticated {
-  EventPrincipalAuthenticated { ref: PrincipalRef {
-    authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "sub-opr" as NonEmptyStr,
+fn opr_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr, subject: "sub-opr" as std.types.NonEmptyStr,
   } }
 }
 
 test fn a_retried_acceptance_is_the_same_operation_and_the_same_command_because_the_guess_is_not_a_fact() -> Bool {
-  let node = "node-retry-head-moved"
-  let receipt = sample_receipt(node)
-  let key = roadmap_acceptance_operation_identity(
-    node: node, choice: BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) })
-  let first = AcceptNode {
-    subject: IssueCommandSubject { node: node as NonEmptyStr as RoadmapNodeId, author: opr_principal(),
-      operation: "op-retry-head-moved" as NonEmptyStr, expected: none },
+  let identity = "rn_FIXTURE_RETRY_HEAD_MOVED"
+  let receipt = sample_receipt(identity)
+  let key = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(
+    identity: gunbc.planning.piece.minted(s: identity), choice: gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) })
+  let first = gunbc.roadmap.roadmap_issue_command.AcceptNode {
+    subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: gunbc.planning.piece.minted(s: identity), author: opr_principal(),
+      operation: "op-retry-head-moved" as std.types.NonEmptyStr, expected: none },
     receipt: receipt, evidence: earned(fact_set()) }
-  let retry = AcceptNode {
-    subject: IssueCommandSubject { node: node as NonEmptyStr as RoadmapNodeId, author: opr_principal(),
-      operation: "op-retry-head-moved" as NonEmptyStr,
-      expected: Present { value: "5f4c0d2b9a1e7c335f4c0d2b9a1e7c335f4c0d2b9a1e7c335f4c0d2b9a1e7c33" as NonEmptyStr } },
+  let retry = gunbc.roadmap.roadmap_issue_command.AcceptNode {
+    subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: gunbc.planning.piece.minted(s: identity), author: opr_principal(),
+      operation: "op-retry-head-moved" as std.types.NonEmptyStr,
+      expected: std.optional.Present { value: "5f4c0d2b9a1e7c335f4c0d2b9a1e7c335f4c0d2b9a1e7c335f4c0d2b9a1e7c33" as std.types.NonEmptyStr } },
     receipt: receipt, evidence: earned(fact_set()) }
   claim("the operation key is the FACT — the node, the kind of fact and the receipt's digest — and never the caller's parent guess",
-    string_contains(s: key, pattern: node) && string_contains(s: key, pattern: "-acceptance-")
-      && string_contains(s: key, pattern: roadmap_acceptance_receipt_digest_text(receipt: receipt))
-      && !string_contains(s: key, pattern: "op-retry-head-moved"))
+    std.algebra.string_contains(s: key, pattern: identity) && std.algebra.string_contains(s: key, pattern: "-acceptance-")
+      && std.algebra.string_contains(s: key, pattern: gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_receipt_digest_text(receipt: receipt))
+      && !std.algebra.string_contains(s: key, pattern: "op-retry-head-moved"))
   && claim(join(["the carrier's own command equality compares the FACT and not the caller's parent guess,",
              "which is exactly why a retry whose head moved is answered from the operation receipt as already",
              "present instead of refused as a conflict (the wet half, over a real append and a real intervening",
              "commit, is test.manual.issue_command_wet.issue_command_acceptance_wet)"], " "),
-    roadmap_event_same_command(
-      a: issue_command_event(command: first, recorded_at: "2026-11-04T08:00:00Z"),
-      b: issue_command_event(command: retry, recorded_at: "2026-11-04T08:00:02Z")))
+    gunbc.roadmap.roadmap_event_carrier.roadmap_event_same_command(
+      a: gunbc.roadmap.roadmap_issue_command.issue_command_event(command: first, recorded_at: "2026-11-04T08:00:00Z"),
+      b: gunbc.roadmap.roadmap_issue_command.issue_command_event(command: retry, recorded_at: "2026-11-04T08:00:02Z")))
   && claim("the same key may never authorize another payload: changing the acceptance's own fact IS a different command",
-    !roadmap_event_same_command(
-      a: issue_command_event(command: first, recorded_at: "2026-11-04T08:00:00Z"),
-      b: issue_command_event(command: AcceptNode {
-        subject: IssueCommandSubject { node: node as NonEmptyStr as RoadmapNodeId, author: opr_principal(),
-          operation: "op-retry-head-moved" as NonEmptyStr, expected: none },
-        receipt: sample_receipt_on(node: node, day: "2026-11-07"), evidence: earned(fact_set()) },
+    !gunbc.roadmap.roadmap_event_carrier.roadmap_event_same_command(
+      a: gunbc.roadmap.roadmap_issue_command.issue_command_event(command: first, recorded_at: "2026-11-04T08:00:00Z"),
+      b: gunbc.roadmap.roadmap_issue_command.issue_command_event(command: gunbc.roadmap.roadmap_issue_command.AcceptNode {
+        subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: gunbc.planning.piece.minted(s: identity), author: opr_principal(),
+          operation: "op-retry-head-moved" as std.types.NonEmptyStr, expected: none },
+        receipt: sample_receipt_on(identity: identity, day: "2026-11-07"), evidence: earned(fact_set()) },
         recorded_at: "2026-11-04T08:00:04Z")))
   && claim("the key is the receipt's CRITERIA digest: an acceptance under rewritten criteria is a different operation",
-    key != roadmap_acceptance_operation_identity(node: node,
-      choice: BuildAcceptCommand { receipt: sample_receipt_other_criteria(node: node), evidence: earned(fact_set()) }))
+    key != gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: gunbc.planning.piece.minted(s: identity),
+      choice: gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: sample_receipt_other_criteria(identity: identity), evidence: earned(fact_set()) }))
 }
 
 test fn the_operation_key_is_the_criteria_and_not_the_calendar() -> Bool {
-  let node = "node-retry-key-is-criteria"
-  let key = roadmap_acceptance_operation_identity(
-    node: node, choice: BuildAcceptCommand { receipt: sample_receipt(node), evidence: earned(fact_set()) })
+  let identity = "rn_FIXTURE_RETRY_KEY_IS_CRITERIA"
+  let key = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(
+    identity: gunbc.planning.piece.minted(s: identity), choice: gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: sample_receipt(identity), evidence: earned(fact_set()) })
   claim("the same criteria on a later day is the SAME operation, so a replay finishes it rather than duplicating it",
-    key == roadmap_acceptance_operation_identity(node: node,
-      choice: BuildAcceptCommand { receipt: sample_receipt_on(node: node, day: "2026-11-06"), evidence: earned(fact_set()) }))
+    key == gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: gunbc.planning.piece.minted(s: identity),
+      choice: gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: sample_receipt_on(identity: identity, day: "2026-11-06"), evidence: earned(fact_set()) }))
   && claim("and the red control's own day is not the key either: same criteria, control executed later, same operation",
-    key == roadmap_acceptance_operation_identity(node: node,
-      choice: BuildAcceptCommand { receipt: sample_receipt_other_executed_day(node: node), evidence: earned(fact_set()) }))
+    key == gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: gunbc.planning.piece.minted(s: identity),
+      choice: gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: sample_receipt_other_executed_day(identity: identity), evidence: earned(fact_set()) }))
 }
 
 test fn a_retired_node_is_retired_once_because_its_key_is_the_reason_not_the_call() -> Bool {
-  let node = "node-retirement-identity"
+  let identity = "rn_FIXTURE_RETIREMENT_IDENTITY"
   let reason = "the row was deleted as an authored row; its work moved"
-  let key = roadmap_retirement_operation_identity(node: node, reason: reason)
+  let key = gunbc.roadmap.roadmap_event_cli.roadmap_retirement_operation_identity(identity: gunbc.planning.piece.minted(s: identity), reason: reason)
   claim("the key a retried retirement recomputes names the node and the kind of fact, so it meets its own operation receipt and answers the first recording",
-    string_contains(s: key, pattern: node) && string_contains(s: key, pattern: "-retirement-"))
+    std.algebra.string_contains(s: key, pattern: identity) && std.algebra.string_contains(s: key, pattern: "-retirement-"))
   && claim("the key holds the reason's DIGEST, not the caller's sentence, so a replay from a different shell keeps the same key",
-    !string_contains(s: key, pattern: "authored row"))
+    !std.algebra.string_contains(s: key, pattern: "authored row"))
   && claim("a DIFFERENT retirement of the same node is a different key, which is what lets the admission law refuse it outright instead of absorbing it",
-    key != roadmap_retirement_operation_identity(node: node, reason: "a second retirement naming a different reason"))
+    key != gunbc.roadmap.roadmap_event_cli.roadmap_retirement_operation_identity(identity: gunbc.planning.piece.minted(s: identity), reason: "a second retirement naming a different reason"))
 }
 
 test fn half_a_pull_request_is_refused_where_the_arguments_are_read() -> Bool {
-  let half = roadmap_acceptance_pr_evidence_from_args(url: "https://github.com/gunb-ai/gunbc/pull/16101", sha: "")
-  let shape = roadmap_acceptance_pr_evidence_from_args(url: "https://github.com/gunb-ai/gunbc/pull/16100", sha: "abc123def456")
-  let short_head = roadmap_acceptance_pr_evidence_from_args(url: "https://github.com/gunb-ai/gunbc/pull/16102", sha: "9e0d1c2b3a4f5e6d7c8b9a012345")
-  let upper_head = roadmap_acceptance_pr_evidence_from_args(url: "https://github.com/gunb-ai/gunbc/pull/16103", sha: "9E0D1C2B3A4F5E6D7C8B9A01234567890FEDCBA9")
-  let none_conv = roadmap_acceptance_pr_evidence_from_args(url: "", sha: "")
-  let all_conv = roadmap_acceptance_pr_evidence_from_args(url: "https://github.com/gunb-ai/gunbc/pull/16101", sha: "9e0d1c2b3a4f5e6d7c8b9a01234567890fedcba9")
+  let half = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_from_args(url: "https://github.com/gunb-ai/gunbc/pull/16101", sha: "")
+  let shape = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_from_args(url: "https://github.com/gunb-ai/gunbc/pull/16100", sha: "abc123def456")
+  let short_head = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_from_args(url: "https://github.com/gunb-ai/gunbc/pull/16102", sha: "9e0d1c2b3a4f5e6d7c8b9a012345")
+  let upper_head = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_from_args(url: "https://github.com/gunb-ai/gunbc/pull/16103", sha: "9E0D1C2B3A4F5E6D7C8B9A01234567890FEDCBA9")
+  let none_conv = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_from_args(url: "", sha: "")
+  let all_conv = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_from_args(url: "https://github.com/gunb-ai/gunbc/pull/16101", sha: "9e0d1c2b3a4f5e6d7c8b9a01234567890fedcba9")
   claim("half a pull request is refused where the two arguments are read",
-    match half { Absent => true, Present { value: _ } => false })
+    match half { std.optional.Absent => true, std.optional.Present { value: _ } => false })
   && claim("a head that is not 40 lowercase hex is refused where the arguments are read, so an acceptance recorded with a malformed head can never have its merge recorded",
-    match shape { Absent => true, Present { value: _ } => false })
+    match shape { std.optional.Absent => true, std.optional.Present { value: _ } => false })
   && claim("a SHORT head — a real prefix, but not a full commit — is refused: it is the join key to the merge event and a prefix joins nothing",
-    match short_head { Absent => true, Present { value: _ } => false })
+    match short_head { std.optional.Absent => true, std.optional.Present { value: _ } => false })
   && claim("an UPPERCASE 40-hex head is refused: the sha shape is lowercase, the same check --arg red_at=/--arg green_at=/--arg red_base= hold to",
-    match upper_head { Absent => true, Present { value: _ } => false })
+    match upper_head { std.optional.Absent => true, std.optional.Present { value: _ } => false })
   && claim("three empty arguments are the ONE admissible absence, not three refusals",
-    match none_conv { Present { value: NoPullRequest } => true, _ => false })
+    match none_conv { std.optional.Present { value: gunbc.roadmap.roadmap_event_log.NoPullRequest } => true, _ => false })
   && claim("two complete arguments fold into one typed fact that the row's own readers spell back; the live arm states no merge time",
     match all_conv {
-      Present { value } => roadmap_acceptance_pr_evidence_url(evidence: value) == "https://github.com/gunb-ai/gunbc/pull/16101"
-        && roadmap_acceptance_pr_evidence_merged_at(evidence: value) == ""
-        && roadmap_acceptance_pr_evidence_head_sha(evidence: value) == "9e0d1c2b3a4f5e6d7c8b9a01234567890fedcba9"
-      Absent => false })
+      std.optional.Present { value } => gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_url(evidence: value) == "https://github.com/gunb-ai/gunbc/pull/16101"
+        && gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_merged_at(evidence: value) == ""
+        && gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_head_sha(evidence: value) == "9e0d1c2b3a4f5e6d7c8b9a01234567890fedcba9"
+      std.optional.Absent => false })
   && claim("the admissible absence is the row's own spelling of no pull request: three empty fields, not three refusals",
     match none_conv {
-      Present { value } => roadmap_acceptance_pr_evidence_url(evidence: value) == ""
-        && roadmap_acceptance_pr_evidence_merged_at(evidence: value) == ""
-        && roadmap_acceptance_pr_evidence_head_sha(evidence: value) == ""
-      Absent => false })
+      std.optional.Present { value } => gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_url(evidence: value) == ""
+        && gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_merged_at(evidence: value) == ""
+        && gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_head_sha(evidence: value) == ""
+      std.optional.Absent => false })
 }
 
-fn seed_acceptance_lines() -> List<String> {
+fn seed_acceptance_lines() -> std.types.List<String> {
   [
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"2-scm-git-upstream-model\",\"criteria_digest\":\"b3747b95baf099cc\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.manual.git_upstream_model_execution\",\"witness_fn\":\"witness_git_cli_fixture_hashes_projects_and_independently_reads_back\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/extdeps/git/object_store.dag\",\"further_artifacts\":[\"dag/test/claim/git_upstream_model_witness.dag\",\"dag/test/manual/git_upstream_model_execution.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"2-scm-mercurial-upstream-model\",\"criteria_digest\":\"c43b17d5134b111d\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.manual.mercurial_upstream_model_execution\",\"witness_fn\":\"witness_mercurial_cli_fixture_projects_and_independently_reads_back\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/extdeps/mercurial.dag\",\"further_artifacts\":[\"dag/test/claim/mercurial_upstream_model_witness.dag\",\"dag/test/manual/mercurial_upstream_model_execution.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"2-scm-pijul-upstream-model\",\"criteria_digest\":\"098c989bdc87dac7\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.manual.pijul_upstream_model_execution\",\"witness_fn\":\"witness_pijul_cli_fixture_reads_channel_sets_and_retained_conflict\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/extdeps/pijul.dag\",\"further_artifacts\":[\"dag/test/claim/pijul_upstream_model_witness.dag\",\"dag/test/manual/pijul_upstream_model_execution.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"2-claim-indexed-evidence\",\"criteria_digest\":\"2b81ac6aacf6a190\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.claim_indexed_evidence_witness\",\"witness_fn\":\"witness_claim_evidence_roles_are_externally_grounded\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/std/claim_evidence.dag\",\"further_artifacts\":[\"dag/gunbc/provider_readiness_claim_evidence.dag\",\"dag/gunbc/os_install_claim_evidence.dag\",\"dag/gunbc/source_integration_claim_evidence.dag\",\"dag/test/claim/claim_indexed_evidence_witness.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"2-scm-compatibility-shape\",\"criteria_digest\":\"f023bb4e862d9e27\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.scm.scm_compatibility_shape_witness\",\"witness_fn\":\"witness_r1_acceptance_contract_holds\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/gunbc/scm_compatibility_shape.dag\",\"further_artifacts\":[\"dag/gunbc/scm_compatibility/git.dag\",\"dag/gunbc/scm_compatibility/mercurial.dag\",\"dag/gunbc/scm_compatibility/pijul.dag\",\"dag/test/claim/scm_compatibility_shape_witness_test.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"2-scm-p0-landing-spine\",\"criteria_digest\":\"9d3aa951e0f5ffa3\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.source_integration_landing_spine_witness\",\"witness_fn\":\"witness_p0_roadmap_acceptance_contract_holds\",\"executed_on\":\"2026-08-01\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/gunbc/source_integration_landing_spine.dag\",\"further_artifacts\":[\"dag/gunbc/native_scm_interaction_contract.dag\",\"dag/test/claim/source_integration_landing_spine_witness.dag\",\"dag/test/claim/native_scm_interaction_contract_witness.dag\",\"dag/gunbc/scm_compatibility_shape.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-01\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"namespace-occurrence-transport\",\"criteria_digest\":\"d76cf14b12dbf4bf\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.namespace_occurrence_transport\",\"witness_fn\":\"namespace_occurrence_equal_text_mints_distinct_ids_holds\",\"executed_on\":\"2026-07-28\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/std/occurrence_identity.dag\",\"further_artifacts\":[\"dag/test/claim/namespace_occurrence_transport.dag\",\"src/v1/tests/claim/pattern_binder_declaration_node_test.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-28\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"namespace-binding-kernel\",\"criteria_digest\":\"2eba4715cdef42eb\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.occurrence_binding_resolve_witness\",\"witness_fn\":\"occurrence_binding_resolve_malformed_transport_refuses_holds\",\"executed_on\":\"2026-08-01\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/std/occurrence_binding_resolve.dag\",\"further_artifacts\":[\"dag/test/claim/occurrence_binding_resolve_witness.dag\",\"src/v1/04_occurrence_binding.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-01\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"entry-graph-union-construction\",\"criteria_digest\":\"3502539e920d9e40\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"v1-compiler-tests.union_resolve_receipts_test\",\"witness_fn\":\"shared_typecheck_distinct_compute_count_is_order_invariant\",\"executed_on\":\"2026-08-01\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"docs/plans/entry-graph-union-slice2-typecheck-attribution.md\",\"further_artifacts\":[\"docs/plans/receipts/entry-graph-union-slice2/receipt-broad-disjoint.json\",\"docs/plans/receipts/entry-graph-union-slice2/receipt-post-merge-representative-50.json\",\"docs/plans/per-entry-assembly-decomposition-measurement.md\",\"src/v1/tests/src/union_resolve_receipts_test.rs\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-01\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"pderive-typesafe-nullary-reflection\",\"criteria_digest\":\"dac83172a613e659\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"v2.test.claim.manual.coproduct_reflection_conformance\",\"witness_fn\":\"witness_nullary_reflection_rejects_requested_a_with_context_b\",\"executed_on\":\"2026-07-28\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"src/v2/std/node_query.dag\",\"further_artifacts\":[\"src/v2/test/claim/manual/coproduct_reflection_conformance.dag\",\"src/v1/stage0/src/coproduct_reflection.rs\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-28\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"pderive-static-supplemental-contract\",\"criteria_digest\":\"fa6378dabdb12432\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"v2.test.claim.emit.trait_derive_supplemental_generic_bound_contract\",\"witness_fn\":\"nested_generic_swap_red_rejects_swapped_slot_requirements\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/std/trait_derive_shape.dag\",\"further_artifacts\":[\"dag/extdeps/languages/rust/derive_contracts.dag\",\"src/v2/test/claim/emit/trait_derive_supplemental_generic_bound_contract.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"v1-test-hygiene-producer-retirement\",\"criteria_digest\":\"8f77a4b2e0ee3387\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.test_module_hygiene_hand_rust_equivalence_witness\",\"witness_fn\":\"test_module_hygiene_equivalence_unparsable_refuse_discriminator_holds\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/gunbc/test_module_hygiene.dag\",\"further_artifacts\":[\"dag/test/claim/test_module_hygiene_hand_rust_equivalence_witness.dag\",\"src/v1/stage0/src/cli_run/test_module_hygiene_bridge.rs\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"v1-interpreter-primitive-roster\",\"criteria_digest\":\"581758f45921b40a\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.v1_interpreter_primitive_surface_witness\",\"witness_fn\":\"shadow_detector_catches_a_planted_duplicate\",\"executed_on\":\"2026-08-02\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/gunbc/v1/v1_interpreter_primitive_surface.dag\",\"further_artifacts\":[\"dag/test/claim/v1_interpreter_primitive_surface_witness.dag\",\"dag/test/claim/primitive_identity_join_witness.dag\",\"src/v1/stage0/src/v1_interpreter.rs\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-02\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"ladder-measurement-schema\",\"criteria_digest\":\"74da4d8be7125c81\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.guarantee_measurement_witness\",\"witness_fn\":\"duplicate_class_id_reds_uniqueness\",\"executed_on\":\"2026-08-01\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/gunbc/guarantee_measurement.dag\",\"further_artifacts\":[\"dag/test/claim/guarantee_measurement_witness.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-01\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"v2-emitter-producer-provenance\",\"criteria_digest\":\"f1c76111c83a0a60\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"v2.test.claim.self_host.emitter_producer_provenance_witness_test\",\"witness_fn\":\"witness_restored_binding_without_executed_receipt_does_not_authorize_reds\",\"executed_on\":\"2026-08-02\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"src/v2/compiler/self_host/frontier.dag\",\"further_artifacts\":[\"src/v2/test/claim/self_host/emitter_producer_provenance_witness.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-02\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"v1-seed-honesty-decision\",\"criteria_digest\":\"1717cfe258d9afe1\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.seed_honesty_discharge_unavailable\",\"witness_fn\":\"seed_honesty_undecided_would_keep_closing_contract_red\",\"executed_on\":\"2026-08-02\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"src/v2/workflow/bootstrap.dag\",\"further_artifacts\":[\"dag/test/claim/seed_honesty_discharge_unavailable.dag\",\"dag/gunbc/ci/ci_layer_roots.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-02\"}}",
-    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"namespace-structural-observations\",\"criteria_digest\":\"e112e32d5c07a970\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.namespace_structural_observations_acceptance\",\"witness_fn\":\"an_earlier_neighbour_that_stops_being_earlier_refuses_only_that_capability\",\"executed_on\":\"2026-10-11\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/test/claim/namespace_structural_observations_acceptance.dag\",\"further_artifacts\":[\"dag/gunbc/namespace_cut/namespace_structural_observations_contract.dag\",\"dag/gunbc/namespace_cut/namespace_structural_observations_production.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-10-11\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_44VKSHNX2ZNTDRCPGGNSFJWCWN\",\"criteria_digest\":\"b3747b95baf099cc\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.manual.git_upstream_model_execution\",\"witness_fn\":\"witness_git_cli_fixture_hashes_projects_and_independently_reads_back\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/extdeps/git/object_store.dag\",\"further_artifacts\":[\"dag/test/claim/git_upstream_model_witness.dag\",\"dag/test/manual/git_upstream_model_execution.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_5JX128MQ9XYR760B5CFC3VECTN\",\"criteria_digest\":\"c43b17d5134b111d\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.manual.mercurial_upstream_model_execution\",\"witness_fn\":\"witness_mercurial_cli_fixture_projects_and_independently_reads_back\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/extdeps/mercurial.dag\",\"further_artifacts\":[\"dag/test/claim/mercurial_upstream_model_witness.dag\",\"dag/test/manual/mercurial_upstream_model_execution.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_5MGS40RC9NE9HPFA4V5M2VVR19\",\"criteria_digest\":\"098c989bdc87dac7\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.manual.pijul_upstream_model_execution\",\"witness_fn\":\"witness_pijul_cli_fixture_reads_channel_sets_and_retained_conflict\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/extdeps/pijul.dag\",\"further_artifacts\":[\"dag/test/claim/pijul_upstream_model_witness.dag\",\"dag/test/manual/pijul_upstream_model_execution.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_629P2SF909R5C71V2HPCK4TJMD\",\"criteria_digest\":\"2b81ac6aacf6a190\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.claim_indexed_evidence_witness\",\"witness_fn\":\"witness_claim_evidence_roles_are_externally_grounded\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/std/claim_evidence.dag\",\"further_artifacts\":[\"dag/gunbc/provider_readiness_claim_evidence.dag\",\"dag/gunbc/os_install_claim_evidence.dag\",\"dag/gunbc/source_integration_claim_evidence.dag\",\"dag/test/claim/claim_indexed_evidence_witness.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rnfx_DQV1HD42VR40BA8WBP1Y\",\"criteria_digest\":\"f023bb4e862d9e27\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.scm.scm_compatibility_shape_witness\",\"witness_fn\":\"witness_r1_acceptance_contract_holds\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/gunbc/scm_compatibility_shape.dag\",\"further_artifacts\":[\"dag/gunbc/scm_compatibility/git.dag\",\"dag/gunbc/scm_compatibility/mercurial.dag\",\"dag/gunbc/scm_compatibility/pijul.dag\",\"dag/test/claim/scm_compatibility_shape_witness_test.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_026DCFC306A7B44B061483AA71\",\"criteria_digest\":\"9d3aa951e0f5ffa3\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.source_integration_landing_spine_witness\",\"witness_fn\":\"witness_p0_roadmap_acceptance_contract_holds\",\"executed_on\":\"2026-08-01\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/gunbc/source_integration_landing_spine.dag\",\"further_artifacts\":[\"dag/gunbc/native_scm_interaction_contract.dag\",\"dag/test/claim/source_integration_landing_spine_witness.dag\",\"dag/test/claim/native_scm_interaction_contract_witness.dag\",\"dag/gunbc/scm_compatibility_shape.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-01\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_52ZXVWC7S94RYF4YJHZCN00GCS\",\"criteria_digest\":\"d76cf14b12dbf4bf\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.namespace_occurrence_transport\",\"witness_fn\":\"namespace_occurrence_equal_text_mints_distinct_ids_holds\",\"executed_on\":\"2026-07-28\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/std/occurrence_identity.dag\",\"further_artifacts\":[\"dag/test/claim/namespace_occurrence_transport.dag\",\"src/v1/tests/claim/pattern_binder_declaration_node_test.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-28\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_KFQ7I41NISIGTPGPWND9NDJEML\",\"criteria_digest\":\"2eba4715cdef42eb\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.occurrence_binding_resolve_witness\",\"witness_fn\":\"occurrence_binding_resolve_malformed_transport_refuses_holds\",\"executed_on\":\"2026-08-01\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/std/occurrence_binding_resolve.dag\",\"further_artifacts\":[\"dag/test/claim/occurrence_binding_resolve_witness.dag\",\"src/v1/04_occurrence_binding.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-01\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_9WD4YB1TQK6RXA0PJM7N5GHVC2\",\"criteria_digest\":\"3502539e920d9e40\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"v1-compiler-tests.union_resolve_receipts_test\",\"witness_fn\":\"shared_typecheck_distinct_compute_count_is_order_invariant\",\"executed_on\":\"2026-08-01\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"docs/plans/entry-graph-union-slice2-typecheck-attribution.md\",\"further_artifacts\":[\"docs/plans/receipts/entry-graph-union-slice2/receipt-broad-disjoint.json\",\"docs/plans/receipts/entry-graph-union-slice2/receipt-post-merge-representative-50.json\",\"docs/plans/per-entry-assembly-decomposition-measurement.md\",\"src/v1/tests/src/union_resolve_receipts_test.rs\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-01\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_E414RDCS728VRFA9QZ0NX76SYN\",\"criteria_digest\":\"dac83172a613e659\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"v2.test.claim.manual.coproduct_reflection_conformance\",\"witness_fn\":\"witness_nullary_reflection_rejects_requested_a_with_context_b\",\"executed_on\":\"2026-07-28\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"src/v2/std/node_query.dag\",\"further_artifacts\":[\"src/v2/test/claim/manual/coproduct_reflection_conformance.dag\",\"src/v1/stage0/src/coproduct_reflection.rs\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-28\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_HVYDDT9844FY806ZKBDV5KVQDR\",\"criteria_digest\":\"fa6378dabdb12432\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"v2.test.claim.emit.trait_derive_supplemental_generic_bound_contract\",\"witness_fn\":\"nested_generic_swap_red_rejects_swapped_slot_requirements\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/std/trait_derive_shape.dag\",\"further_artifacts\":[\"dag/extdeps/languages/rust/derive_contracts.dag\",\"src/v2/test/claim/emit/trait_derive_supplemental_generic_bound_contract.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_SZKN5YRA7FH46J1Z6THGN080G1\",\"criteria_digest\":\"8f77a4b2e0ee3387\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.test_module_hygiene_hand_rust_equivalence_witness\",\"witness_fn\":\"test_module_hygiene_equivalence_unparsable_refuse_discriminator_holds\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/gunbc/test_module_hygiene.dag\",\"further_artifacts\":[\"dag/test/claim/test_module_hygiene_hand_rust_equivalence_witness.dag\",\"src/v1/stage0/src/cli_run/test_module_hygiene_bridge.rs\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_7QVX2K4M9NBTR6HDJ0FZ8SWCPE\",\"criteria_digest\":\"581758f45921b40a\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.v1_interpreter_primitive_surface_witness\",\"witness_fn\":\"shadow_detector_catches_a_planted_duplicate\",\"executed_on\":\"2026-08-02\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/gunbc/v1/v1_interpreter_primitive_surface.dag\",\"further_artifacts\":[\"dag/test/claim/v1_interpreter_primitive_surface_witness.dag\",\"dag/test/claim/primitive_identity_join_witness.dag\",\"src/v1/stage0/src/v1_interpreter.rs\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-02\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_RAVINFXPMNUT5RP5TAN2PXHATI\",\"criteria_digest\":\"74da4d8be7125c81\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.guarantee_measurement_witness\",\"witness_fn\":\"duplicate_class_id_reds_uniqueness\",\"executed_on\":\"2026-08-01\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/gunbc/guarantee_measurement.dag\",\"further_artifacts\":[\"dag/test/claim/guarantee_measurement_witness.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-01\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_KSJNTEDB15YG37HBQXP8P62XJ8\",\"criteria_digest\":\"f1c76111c83a0a60\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"v2.test.claim.self_host.emitter_producer_provenance_witness_test\",\"witness_fn\":\"witness_restored_binding_without_executed_receipt_does_not_authorize_reds\",\"executed_on\":\"2026-08-02\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"src/v2/compiler/self_host/frontier.dag\",\"further_artifacts\":[\"src/v2/test/claim/self_host/emitter_producer_provenance_witness.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-02\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_HZJEM68DT207HQH449FPR3VZPA\",\"criteria_digest\":\"1717cfe258d9afe1\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.seed_honesty_discharge_unavailable\",\"witness_fn\":\"seed_honesty_undecided_would_keep_closing_contract_red\",\"executed_on\":\"2026-08-02\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"src/v2/workflow/bootstrap.dag\",\"further_artifacts\":[\"dag/test/claim/seed_honesty_discharge_unavailable.dag\",\"dag/gunbc/ci/ci_layer_roots.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-08-02\"}}",
+    "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_7QF3M2KDX8VNAT6JWZR0PC5HY\",\"criteria_digest\":\"e112e32d5c07a970\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.namespace_structural_observations_acceptance\",\"witness_fn\":\"an_earlier_neighbour_that_stops_being_earlier_refuses_only_that_capability\",\"executed_on\":\"2026-10-11\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/test/claim/namespace_structural_observations_acceptance.dag\",\"further_artifacts\":[\"dag/gunbc/namespace_cut/namespace_structural_observations_contract.dag\",\"dag/gunbc/namespace_cut/namespace_structural_observations_production.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-10-11\"}}",
   ]
 }
 
 fn identity_of_seed_line(text: String) -> String {
-  match roadmap_acceptance_line_of(text: text) {
-    AcceptanceLineRefused { reason: _ } => ""
-    AcceptanceLineParsed { line: e } => match e {
-      AcceptanceRecorded { receipt: r } =>
-        roadmap_acceptance_migration_identity(e: roadmap_acceptance_line_of_receipt(receipt: r))
+  match gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_line_of(text: text) {
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineRefused { reason: _ } => ""
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineParsed { line: e } => match e {
+      gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: r } =>
+        gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(e: gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_receipt(receipt: r))
       _ => ""
     }
   }
 }
 
 fn rendered_seed_line(text: String) -> String {
-  match roadmap_acceptance_line_of(text: text) {
-    AcceptanceLineRefused { reason: _ } => ""
-    AcceptanceLineParsed { line: e } => match e {
-      AcceptanceRecorded { receipt: r } => roadmap_operator_acceptance_receipt_line(receipt: r)
+  match gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_line_of(text: text) {
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineRefused { reason: _ } => ""
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineParsed { line: e } => match e {
+      gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: r } => gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_receipt_line(receipt: r)
       _ => ""
     }
   }
 }
 
 fn seeded_identity_exists(identity: String) -> Bool {
-  any(roadmap_migration_acceptance_identities(), id => (id as String) == identity)
+  any(gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities(), id => (id as String) == identity)
 }
 
-fn no_receipt() -> RoadmapAcceptanceReceipt? { none }
+fn no_receipt() -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt? { none }
 
-fn first_seed_receipt() -> RoadmapAcceptanceReceipt? {
+fn first_seed_receipt() -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt? {
   fold(seed_acceptance_lines(), init: no_receipt(), f: fn(acc, l) {
     match acc {
-      Present { value: held } => Present { value: held }
-      Absent => match roadmap_acceptance_line_of(text: l) {
-        AcceptanceLineRefused { reason: _ } => none
-        AcceptanceLineParsed { line: e } => match e {
-          AcceptanceRecorded { receipt: r } => Present { value: r }
+      std.optional.Present { value: held } => std.optional.Present { value: held }
+      std.optional.Absent => match gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_line_of(text: l) {
+        gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineRefused { reason: _ } => none
+        gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineParsed { line: e } => match e {
+          gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: r } => std.optional.Present { value: r }
           _ => none
         }
       }
@@ -293,12 +251,12 @@ fn first_seed_receipt() -> RoadmapAcceptanceReceipt? {
   })
 }
 
-fn occurrences(hay: List<String>, needle: String) -> Int {
+fn occurrences(hay: std.types.List<String>, needle: String) -> Int {
   fold(hay, init: 0, f: fn(acc, x) { if x == needle { acc + 1 } else { acc } })
 }
 
 test fn the_migration_roster_is_the_pinned_seed() -> Bool {
-  let roster = roadmap_migration_acceptance_identities()
+  let roster = gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()
   let pinned = seed_acceptance_lines()
   claim("the closed set and the pinned seed are both the seventeen acceptances the hand-committed file carried",
     length(roster) == 17 && length(pinned) == 17)
@@ -317,18 +275,18 @@ test fn every_pinned_seed_line_parses_to_an_acceptance_the_grammar_admits() -> B
       init: true, f: fn(acc, ok) { acc && ok }))
 }
 
-fn log_acceptance_line(r: RoadmapAcceptanceReceipt) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "variant", value: json_string(s: "acceptance_recorded")),
-    json_kv(key: "receipt", value: json_object(members: roadmap_acceptance_receipt_members(r: r))),
+fn log_acceptance_line(r: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "variant", value: extdeps.languages.json.emit.json_string(s: "acceptance_recorded")),
+    extdeps.languages.json.emit.json_kv(key: "receipt", value: extdeps.languages.json.emit.json_object(members: gunbc.roadmap.roadmap_event_log.roadmap_acceptance_receipt_members(r: r))),
   ]))
 }
 
-fn seed_line_receipt(text: String) -> RoadmapAcceptanceReceipt? {
-  match roadmap_acceptance_line_of(text: text) {
-    AcceptanceLineRefused { reason: _ } => none
-    AcceptanceLineParsed { line: e } => match e {
-      AcceptanceRecorded { receipt: r } => Present { value: r }
+fn seed_line_receipt(text: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt? {
+  match gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_line_of(text: text) {
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineRefused { reason: _ } => none
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineParsed { line: e } => match e {
+      gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: r } => std.optional.Present { value: r }
       _ => none
     }
   }
@@ -336,20 +294,20 @@ fn seed_line_receipt(text: String) -> RoadmapAcceptanceReceipt? {
 
 fn seed_line_carries_its_observation(text: String) -> Bool {
   match seed_line_receipt(text: text) {
-    Absent => false
-    Present { value: r } => match r.red_control {
-      RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => true
-      RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
-      RedControlNotRun {} => false
+    std.optional.Absent => false
+    std.optional.Present { value: r } => match r.red_control {
+      gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => true
+      gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
+      gunbc.roadmap.roadmap_status.RedControlNotRun {} => false
     }
   }
 }
 
-fn carrier_admits_line(r: RoadmapAcceptanceReceipt) -> Bool {
-  match parse_roadmap_acceptance_event_history_carrier(text: join([log_acceptance_line(r: r), ""], "\n")) {
-    RoadmapAcceptanceEventHistoryParseRefused { detail: _ } => false
-    RoadmapAcceptanceEventHistoryParsed { events: parsed } => match parsed {
-      Cons { head: AcceptanceRecorded { receipt: admitted }, tail: _ } =>
+fn carrier_admits_line(r: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
+  match gunbc.roadmap.roadmap_operator_acceptance.parse_roadmap_acceptance_event_history_carrier(text: join([log_acceptance_line(r: r), ""], "\n")) {
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryParseRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryParsed { events: parsed } => match parsed {
+      Cons { head: gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: admitted }, tail: _ } =>
         receipt_facts(receipt: admitted) == receipt_facts(receipt: r)
       Empty => false
       _ => false
@@ -357,21 +315,21 @@ fn carrier_admits_line(r: RoadmapAcceptanceReceipt) -> Bool {
   }
 }
 
-fn readers_admit_line(r: RoadmapAcceptanceReceipt) -> Bool {
+fn readers_admit_line(r: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
   match seed_line_receipt(text: log_acceptance_line(r: r)) {
-    Absent => false
-    Present { value: read } => receipt_facts(receipt: read) == receipt_facts(receipt: r)
+    std.optional.Absent => false
+    std.optional.Present { value: read } => receipt_facts(receipt: read) == receipt_facts(receipt: r)
   }
 }
 
 fn log_line_render_is_stable(text: String) -> Bool {
   match seed_line_receipt(text: text) {
-    Absent => false
-    Present { value: r } => {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => {
       let once = log_acceptance_line(r: r)
       match seed_line_receipt(text: once) {
-        Absent => false
-        Present { value: again } => log_acceptance_line(r: again) == once
+        std.optional.Absent => false
+        std.optional.Present { value: again } => log_acceptance_line(r: again) == once
       }
     }
   }
@@ -381,7 +339,7 @@ test fn each_pinned_seed_line_survives_a_round_trip_through_the_operator_writer(
   claim("every pinned line is read by the model that writes the line back, and its canonical identity is unchanged when the log's own member writer renders it",
     fold(map(seed_acceptance_lines(), l => identity_of_seed_line(text: l) != ""
       && identity_of_seed_line(text: log_acceptance_line(r: match seed_line_receipt(text: l) {
-           Absent => sample_receipt("line-never-parsed"), Present { value: r } => r }))
+           std.optional.Absent => sample_receipt("line-never-parsed"), std.optional.Present { value: r } => r }))
          == identity_of_seed_line(text: l)),
       init: true, f: fn(acc, ok) { acc && ok }))
   && claim("not one pinned line carries its observation, so the operator close writer refuses every one of them — the refusal is the ruling, and a writer that rendered these would be backdating red evidence",
@@ -392,64 +350,64 @@ test fn each_pinned_seed_line_survives_a_round_trip_through_the_operator_writer(
     fold(map(seed_acceptance_lines(), l => log_line_render_is_stable(text: l)),
       init: true, f: fn(acc, ok) { acc && ok }))
   && claim("where the law DOES admit a receipt — one that carries its observation — the operator writer and the log's member writer agree byte for byte, so the wrapper above is not a second spelling",
-    roadmap_operator_acceptance_receipt_line(receipt: sample_receipt("node-writers-agree"))
+    gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_receipt_line(receipt: sample_receipt("node-writers-agree"))
       == log_acceptance_line(r: sample_receipt("node-writers-agree")))
 }
 
 test fn the_absence_of_a_pull_request_is_admitted_only_for_a_migration_receipt() -> Bool {
   let seeded = match first_seed_receipt() {
-    Absent => sample_receipt_on(node: "node-parse-of-the-pinned-line-broke", day: "2026-07-29")
-    Present { value: r } => r
+    std.optional.Absent => sample_receipt_on(identity: "node-parse-of-the-pinned-line-broke", day: "2026-07-29")
+    std.optional.Present { value: r } => r
   }
-  let backdated = RoadmapAcceptanceReceipt {
-    node: seeded.node, criteria_digest: seeded.criteria_digest, red_control: seeded.red_control,
-    handback: seeded.handback, accepted_by: seeded.accepted_by, accepted_on: "2026-07-28" as NonEmptyStr,
+  let backdated = gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: seeded.identity, criteria_digest: seeded.criteria_digest, red_control: seeded.red_control,
+    handback: seeded.handback, accepted_by: seeded.accepted_by, accepted_on: "2026-07-28" as std.types.NonEmptyStr,
   }
-  let other_node = RoadmapAcceptanceReceipt {
-    node: "node-not-in-the-migration" as RoadmapNodeId, criteria_digest: seeded.criteria_digest,
+  let other_node = gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: gunbc.planning.piece.minted(s: "rn_FIXTURE_NOT_IN_THE_MIGRATION"), criteria_digest: seeded.criteria_digest,
     red_control: seeded.red_control, handback: seeded.handback, accepted_by: seeded.accepted_by,
     accepted_on: seeded.accepted_on,
   }
-  let law_seeded = issue_command_acceptance_evidence_law(receipt: seeded, evidence: NoPullRequest)
-  let law_backdated = issue_command_acceptance_evidence_law(receipt: backdated, evidence: NoPullRequest)
-  let law_other_node = issue_command_acceptance_evidence_law(receipt: other_node, evidence: NoPullRequest)
-  let law_fresh = issue_command_acceptance_evidence_law(
-    receipt: sample_receipt_on(node: "node-absent-today", day: "2026-11-12"), evidence: NoPullRequest)
-  let law_earned = issue_command_acceptance_evidence_law(
-    receipt: sample_receipt_on(node: "node-earned-any-day", day: "2026-11-12"), evidence: earned(fact_set()))
+  let law_seeded = gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(receipt: seeded, evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest)
+  let law_backdated = gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(receipt: backdated, evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest)
+  let law_other_node = gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(receipt: other_node, evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest)
+  let law_fresh = gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(
+    receipt: sample_receipt_on(identity: "node-absent-today", day: "2026-11-12"), evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest)
+  let law_earned = gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(
+    receipt: sample_receipt_on(identity: "node-earned-any-day", day: "2026-11-12"), evidence: earned(fact_set()))
   claim("a receipt that IS one of the migration's own is admitted with no pull request — the whole case the closed set exists for",
-    match law_seeded { Absent => true, Present { value: _ } => false })
+    match law_seeded { std.optional.Absent => true, std.optional.Present { value: _ } => false })
   && claim("the same receipt one day EARLIER refuses: a date typed at a command cannot join the set, which is exactly the hole the dated door left open — an acceptance issued today with an earlier-looking day",
-    match law_backdated { Present { value: _ } => true, Absent => false })
+    match law_backdated { std.optional.Present { value: _ } => true, std.optional.Absent => false })
   && claim("the same receipt on another node refuses: membership is the whole receipt, node included",
-    match law_other_node { Present { value: _ } => true, Absent => false })
+    match law_other_node { std.optional.Present { value: _ } => true, std.optional.Absent => false })
   && claim("an absence dated today refuses, and the refusal says where the door is, so the operator is not left guessing",
     match law_fresh {
-      Present { value: why } => string_contains(s: why, pattern: "roadmap_migration_acceptance_identities")
-      Absent => false })
+      std.optional.Present { value: why } => std.algebra.string_contains(s: why, pattern: "roadmap_migration_acceptance_identities")
+      std.optional.Absent => false })
   && claim("an acceptance earned by a pull request is admitted on any day — the door is on the absence, not on the acceptance",
-    match law_earned { Absent => true, Present { value: _ } => false })
+    match law_earned { std.optional.Absent => true, std.optional.Present { value: _ } => false })
 }
 
 fn absence_refuses(day: String) -> Bool {
-  match issue_command_acceptance_evidence_law(
-    receipt: sample_receipt_on(node: "node-door-form", day: day), evidence: NoPullRequest) {
-    Absent => false
-    Present { value: _ } => true
+  match gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(
+    receipt: sample_receipt_on(identity: "node-door-form", day: day), evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
-fn receipt_with_day(receipt: RoadmapAcceptanceReceipt, day: String) -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
-    node: receipt.node, criteria_digest: receipt.criteria_digest, red_control: receipt.red_control,
-    handback: receipt.handback, accepted_by: receipt.accepted_by, accepted_on: day as NonEmptyStr,
+fn receipt_with_day(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, day: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: receipt.identity, criteria_digest: receipt.criteria_digest, red_control: receipt.red_control,
+    handback: receipt.handback, accepted_by: receipt.accepted_by, accepted_on: day as std.types.NonEmptyStr,
   }
 }
 
-fn the_seeded_receipt() -> RoadmapAcceptanceReceipt {
+fn the_seeded_receipt() -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
   match first_seed_receipt() {
-    Absent => sample_receipt_on(node: "node-parse-of-the-pinned-line-broke", day: "2026-07-29")
-    Present { value: r } => r
+    std.optional.Absent => sample_receipt_on(identity: "node-parse-of-the-pinned-line-broke", day: "2026-07-29")
+    std.optional.Present { value: r } => r
   }
 }
 
@@ -464,34 +422,34 @@ test fn the_absence_refuses_a_day_that_is_not_a_calendar_day() -> Bool {
     && claim("'+026-11-03' refuses: a signed year is not a four-digit year", absence_refuses(day: "+026-11-03"))
     && claim("'banana--' refuses: dashes in the right places do not make a day", absence_refuses(day: "banana--"))
     && claim("a well-formed day is not itself the reason: the migration's own receipt — a real calendar day, no pull request — is admitted, which is what makes the nine refusals above about the day",
-      match issue_command_acceptance_evidence_law(receipt: the_seeded_receipt(), evidence: NoPullRequest) {
-        Absent => true
-        Present { value: _ } => false
+      match gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(receipt: the_seeded_receipt(), evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       })
 }
 
 test fn the_pull_request_arm_still_requires_a_real_day() -> Bool {
-  let bad = issue_command_acceptance_evidence_law(
-    receipt: sample_receipt_on(node: "node-door-earned-bad", day: "2025-13-99"), evidence: earned(fact_set()))
-  let good = issue_command_acceptance_evidence_law(
-    receipt: sample_receipt_on(node: "node-door-earned-good", day: "2026-11-03"), evidence: earned(fact_set()))
+  let bad = gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(
+    receipt: sample_receipt_on(identity: "node-door-earned-bad", day: "2025-13-99"), evidence: earned(fact_set()))
+  let good = gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(
+    receipt: sample_receipt_on(identity: "node-door-earned-good", day: "2026-11-03"), evidence: earned(fact_set()))
   claim("an evidenced acceptance dated with a false day refuses too",
-    match bad { Present { value: _ } => true, Absent => false })
+    match bad { std.optional.Present { value: _ } => true, std.optional.Absent => false })
     && claim("the same evidence on a real day is admitted, so the refusal is the day and not the arm",
-      match good { Absent => true, Present { value: _ } => false })
+      match good { std.optional.Absent => true, std.optional.Present { value: _ } => false })
 }
 
-fn admitted(evidence: AcceptancePrEvidence, receipt: RoadmapAcceptanceReceipt) -> Bool {
-  match issue_command_acceptance_evidence_law(receipt: receipt, evidence: evidence) {
-    Absent => true
-    Present { value: _ } => false
+fn admitted(evidence: gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence, receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
+  match gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(receipt: receipt, evidence: evidence) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
-fn refused(evidence: AcceptancePrEvidence, receipt: RoadmapAcceptanceReceipt) -> Bool {
-  match issue_command_acceptance_evidence_law(receipt: receipt, evidence: evidence) {
-    Present { value: _ } => true
-    Absent => false
+fn refused(evidence: gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence, receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
+  match gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(receipt: receipt, evidence: evidence) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
@@ -507,135 +465,135 @@ test fn the_day_form_is_strict_about_what_a_human_may_type() -> Bool {
     && claim("the same day without the space is admitted, so those two refusals are the space and nothing else",
       admitted(evidence: earned(fact_set()), receipt: receipt_with_day(receipt: seeded, day: "2026-07-29")))
     && claim("and the day an absence is admitted on is the migration's day, whole: bend it by one day and the closed set no longer knows the receipt",
-      refused(evidence: NoPullRequest, receipt: receipt_with_day(receipt: seeded, day: "2026-07-28")))
+      refused(evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest, receipt: receipt_with_day(receipt: seeded, day: "2026-07-28")))
 }
 
 
 
-fn verifier_events_accepted() -> List<RoadmapAcceptanceEvent> {
-  [AcceptanceRecorded { receipt: sample_receipt("node-multiset") }] as List<RoadmapAcceptanceEvent>
+fn verifier_events_accepted() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> {
+  [gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: sample_receipt("node-multiset") }] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>
 }
 
-fn verifier_events_swapped() -> List<RoadmapAcceptanceEvent> {
-  [AcceptanceRecorded { receipt: sample_receipt_other_executed_day("node-multiset") }] as List<RoadmapAcceptanceEvent>
+fn verifier_events_swapped() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> {
+  [gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: sample_receipt_other_executed_day("node-multiset") }] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>
 }
 
-fn verifier_events_revoked_alone() -> List<RoadmapAcceptanceEvent> {
-  [AcceptanceRevoked {
+fn verifier_events_revoked_alone() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> {
+  [gunbc.roadmap.roadmap_model.AcceptanceRevoked {
     exact_prior_receipt: sample_receipt("node-multiset"),
-    disposition: AcceptanceNodeRemainsSuperseded,
-    reason: "the floor cut retired this work's subject" as NonEmptyStr,
-    revoked_by: "briansrls" as NonEmptyStr,
-    revoked_on: "2026-09-13" as NonEmptyStr,
-  }] as List<RoadmapAcceptanceEvent>
+    disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeRemainsSuperseded,
+    reason: "the floor cut retired this work's subject" as std.types.NonEmptyStr,
+    revoked_by: "briansrls" as std.types.NonEmptyStr,
+    revoked_on: "2026-09-13" as std.types.NonEmptyStr,
+  }] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>
 }
 
-fn verifier_closed() -> List<String> { ["node-multiset"] }
-fn verifier_nothing() -> List<String> { [] }
+fn verifier_closed() -> std.types.List<gunbc.planning.piece.MintedIdentity> { [gunbc.planning.piece.minted(s: "node-multiset")] }
+fn verifier_nothing() -> std.types.List<gunbc.planning.piece.MintedIdentity> { [] as std.types.List<gunbc.planning.piece.MintedIdentity> }
 
 test fn a_migration_verifier_agrees_when_the_log_holds_what_the_manifest_names() -> Bool {
   claim("agreement between the manifest and the log reports no problem at all",
-    count(roadmap_acceptance_migration_problems(
+    count(gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_problems(
       wanted: verifier_events_accepted(), held: verifier_events_accepted(),
-      closed_nodes: verifier_closed(), not_retired: verifier_nothing(),
+      closed_identities: verifier_closed(), not_retired: verifier_nothing(),
       migration_roster: verifier_nothing())) == 0)
 }
 
 test fn a_migration_verifier_refuses_swapped_evidence_on_both_sides_of_the_difference() -> Bool {
-  let problems = roadmap_acceptance_migration_problems(
+  let problems = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_problems(
     wanted: verifier_events_accepted(), held: verifier_events_swapped(),
-    closed_nodes: verifier_closed(), not_retired: verifier_nothing(), migration_roster: verifier_nothing())
+    closed_identities: verifier_closed(), not_retired: verifier_nothing(), migration_roster: verifier_nothing())
   claim("swapped evidence refuses on both sides of the difference", count(problems) == 2
-    && any(problems, pr => string_contains(s: pr, pattern: "expected 1, the log holds 0"))
-    && any(problems, pr => string_contains(s: pr, pattern: "expected 0, the log holds 1")))
+    && any(problems, pr => std.algebra.string_contains(s: pr, pattern: "expected 1, the log holds 0"))
+    && any(problems, pr => std.algebra.string_contains(s: pr, pattern: "expected 0, the log holds 1")))
 }
 
 test fn a_migration_verifier_counts_a_fact_the_manifest_names_twice_against_one_copy() -> Bool {
-  let problems = roadmap_acceptance_migration_problems(
+  let problems = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_problems(
     wanted: concat(verifier_events_accepted(), verifier_events_accepted()), held: verifier_events_accepted(),
-    closed_nodes: verifier_closed(), not_retired: verifier_nothing(), migration_roster: verifier_nothing())
+    closed_identities: verifier_closed(), not_retired: verifier_nothing(), migration_roster: verifier_nothing())
   claim("a fact the manifest names twice against one copy in the log reports its counts",
-    count(problems) >= 1 && any(problems, pr => string_contains(s: pr, pattern: "expected 2, the log holds 1")))
+    count(problems) >= 1 && any(problems, pr => std.algebra.string_contains(s: pr, pattern: "expected 2, the log holds 1")))
 }
 
 test fn a_migration_verifier_refuses_an_acceptance_the_log_lost_with_its_closedness() -> Bool {
-  let problems = roadmap_acceptance_migration_problems(
+  let problems = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_problems(
     wanted: verifier_events_accepted(), held: verifier_nothing_events(),
-    closed_nodes: verifier_nothing(), not_retired: verifier_nothing(), migration_roster: verifier_nothing())
+    closed_identities: verifier_nothing(), not_retired: verifier_nothing(), migration_roster: verifier_nothing())
   claim("an acceptance the log lost refuses as a missing fact and an unmet closedness",
-    count(problems) == 2 && any(problems, pr => string_contains(s: pr, pattern: "expected 1, the log holds 0"))
-    && any(problems, pr => string_contains(s: pr, pattern: "node-multiset"))
-    && any(problems, pr => string_contains(s: pr, pattern: "the log does not say so")))
+    count(problems) == 2 && any(problems, pr => std.algebra.string_contains(s: pr, pattern: "expected 1, the log holds 0"))
+    && any(problems, pr => std.algebra.string_contains(s: pr, pattern: "node-multiset"))
+    && any(problems, pr => std.algebra.string_contains(s: pr, pattern: "the log does not say so")))
 }
 
-fn verifier_nothing_events() -> List<RoadmapAcceptanceEvent> { [] as List<RoadmapAcceptanceEvent> }
+fn verifier_nothing_events() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> { [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> }
 
 test fn a_migration_verifier_refuses_a_closed_node_the_migration_rostered_but_never_accepted() -> Bool {
-  let problems = roadmap_acceptance_migration_problems(
+  let problems = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_problems(
     wanted: verifier_events_accepted(), held: verifier_events_accepted(),
-    closed_nodes: concat(verifier_closed(), ["node-the-migration-rostered"]), not_retired: verifier_nothing(),
-    migration_roster: ["node-the-migration-rostered"])
+    closed_identities: concat(verifier_closed(), [gunbc.planning.piece.minted(s: "node-the-migration-rostered")]), not_retired: verifier_nothing(),
+    migration_roster: [gunbc.planning.piece.minted(s: "node-the-migration-rostered")])
   claim("a rostered node the manifest never accepted cannot be reported closed by the log",
-    count(problems) == 1 && any(problems, pr => string_contains(s: pr, pattern: "node-the-migration-rostered")))
+    count(problems) == 1 && any(problems, pr => std.algebra.string_contains(s: pr, pattern: "node-the-migration-rostered")))
 }
 
 test fn a_migration_verifier_leaves_a_later_lanes_own_planning_out_of_the_verdict() -> Bool {
-  let foreign = [AcceptanceRecorded { receipt: sample_receipt("node-of-another-lane") }] as List<RoadmapAcceptanceEvent>
-  let problems = roadmap_acceptance_migration_problems(
+  let foreign = [gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: sample_receipt("node-of-another-lane") }] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>
+  let problems = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_problems(
     wanted: verifier_events_accepted(), held: concat(verifier_events_accepted(), foreign),
-    closed_nodes: concat(verifier_closed(), ["node-of-another-lane"]), not_retired: verifier_nothing(),
+    closed_identities: concat(verifier_closed(), [gunbc.planning.piece.minted(s: "node-of-another-lane")]), not_retired: verifier_nothing(),
     migration_roster: verifier_nothing())
   claim("an acceptance another lane appended after the export does not refuse a migration that arrived whole",
     count(problems) == 0)
 }
 
 test fn a_migration_verifier_still_refuses_a_foreign_event_naming_a_carried_node() -> Bool {
-  let extra = [AcceptanceRecorded { receipt: sample_receipt_other_executed_day("node-multiset") }] as List<RoadmapAcceptanceEvent>
-  let problems = roadmap_acceptance_migration_problems(
+  let extra = [gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: sample_receipt_other_executed_day("node-multiset") }] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>
+  let problems = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_problems(
     wanted: verifier_events_accepted(), held: concat(verifier_events_accepted(), extra),
-    closed_nodes: verifier_closed(), not_retired: verifier_nothing(), migration_roster: verifier_nothing())
+    closed_identities: verifier_closed(), not_retired: verifier_nothing(), migration_roster: verifier_nothing())
   claim("an acceptance invented for a node the migration carried still refuses, naming that fact",
-    count(problems) == 1 && any(problems, pr => string_contains(s: pr, pattern: "node-multiset")))
+    count(problems) == 1 && any(problems, pr => std.algebra.string_contains(s: pr, pattern: "node-multiset")))
 }
 
 test fn a_migration_verifier_refuses_a_manifest_that_does_not_replay() -> Bool {
-  let problems = roadmap_acceptance_migration_problems(
+  let problems = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_problems(
     wanted: verifier_events_revoked_alone(), held: verifier_events_revoked_alone(),
-    closed_nodes: verifier_nothing(), not_retired: verifier_nothing(), migration_roster: verifier_nothing())
+    closed_identities: verifier_nothing(), not_retired: verifier_nothing(), migration_roster: verifier_nothing())
   claim("a manifest that does not replay REFUSES rather than certifying an empty expectation",
-    count(problems) == 1 && any(problems, pr => string_contains(s: pr, pattern: "does not replay")))
+    count(problems) == 1 && any(problems, pr => std.algebra.string_contains(s: pr, pattern: "does not replay")))
 }
 
 test fn a_migration_verifier_refuses_a_retired_node_the_log_does_not_hold_retired() -> Bool {
-  let problems = roadmap_acceptance_migration_problems(
+  let problems = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_problems(
     wanted: verifier_events_accepted(), held: verifier_events_accepted(),
-    closed_nodes: verifier_closed(), not_retired: ["node-never-retired"], migration_roster: verifier_nothing())
+    closed_identities: verifier_closed(), not_retired: [gunbc.planning.piece.minted(s: "node-never-retired")], migration_roster: verifier_nothing())
   claim("a node the runbook claims retired that the log does not hold retired refuses",
-    count(problems) == 1 && any(problems, pr => string_contains(s: pr, pattern: "node-never-retired")))
+    count(problems) == 1 && any(problems, pr => std.algebra.string_contains(s: pr, pattern: "node-never-retired")))
 }
 
-fn one_grammar_event(kind: RoadmapEventKind) -> RoadmapEvent {
-  RoadmapEvent {
-    node: "node-one-grammar" as NonEmptyStr as RoadmapNodeId,
+fn one_grammar_event(kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: gunbc.planning.piece.minted(s: "node-one-grammar"),
     author: opr_principal(),
-    parent: Absent,
+    parent: std.optional.Absent,
     kind: kind,
     recorded_at: "2026-11-03T09:00:00Z",
   }
 }
 
-fn receipt_facts(receipt: RoadmapAcceptanceReceipt) -> String {
-  serialize_json(v: json_object(members: roadmap_acceptance_receipt_members(r: receipt)))
+fn receipt_facts(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: gunbc.roadmap.roadmap_event_log.roadmap_acceptance_receipt_members(r: receipt)))
 }
 
 test fn an_acceptance_event_written_by_the_log_reads_back_with_its_receipt_intact() -> Bool {
   let receipt = sample_receipt("node-one-grammar")
-  let text = roadmap_event_wire_text(env: roadmap_event_envelope(e: one_grammar_event(
-    kind: AcceptanceRecordedEvent { receipt: receipt, evidence: NoPullRequest })))
-  match roadmap_event_decode(text: text) {
-    RoadmapEventUndecodable { reason: _ } => false
-    RoadmapEventDecoded { envelope: env } => match env.event.kind {
-      AcceptanceRecordedEvent { receipt: back, evidence: _ } => receipt_facts(receipt: back) == receipt_facts(receipt: receipt)
+  let text = gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: one_grammar_event(
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: receipt, evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest })))
+  match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: text) {
+    gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope: env } => match env.event.kind {
+      gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: back, evidence: _ } => receipt_facts(receipt: back) == receipt_facts(receipt: receipt)
       _ => false
     }
   }
@@ -643,20 +601,20 @@ test fn an_acceptance_event_written_by_the_log_reads_back_with_its_receipt_intac
 
 test fn an_acceptance_revocation_reads_back_naming_the_receipt_it_revokes() -> Bool {
   let prior = sample_receipt("node-one-grammar")
-  let text = roadmap_event_wire_text(env: roadmap_event_envelope(e: one_grammar_event(kind: AcceptanceRevokedEvent {
+  let text = gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: one_grammar_event(kind: gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent {
     receipt: prior,
-    disposition: AcceptanceNodeRemainsSuperseded {},
+    disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeRemainsSuperseded {},
     revoked_by: "briansrls",
     revoked_on: "2026-11-05",
     reason: "The floor cut retired this work's subject",
   })))
-  match roadmap_event_decode(text: text) {
-    RoadmapEventUndecodable { reason: _ } => false
-    RoadmapEventDecoded { envelope: env } => match env.event.kind {
-      AcceptanceRevokedEvent { receipt: back, disposition: _, revoked_by: by, revoked_on: on, reason: why } =>
+  match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: text) {
+    gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope: env } => match env.event.kind {
+      gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: back, disposition: _, revoked_by: by, revoked_on: on, reason: why } =>
         receipt_facts(receipt: back) == receipt_facts(receipt: prior)
           && (by as String) == "briansrls" && (on as String) == "2026-11-05"
-          && string_contains(s: why as String, pattern: "floor cut")
+          && std.algebra.string_contains(s: why as String, pattern: "floor cut")
       _ => false
     }
   }
@@ -664,12 +622,12 @@ test fn an_acceptance_revocation_reads_back_naming_the_receipt_it_revokes() -> B
 
 test fn the_receipt_the_log_nests_is_the_line_the_carrier_parser_admits() -> Bool {
   let carrying = sample_receipt("node-one-grammar")
-  let pre_ruling = RoadmapAcceptanceReceipt {
-    node: "node-one-grammar-pre-ruling" as NonEmptyStr as RoadmapNodeId,
+  let pre_ruling = gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: gunbc.planning.piece.minted(s: "node-one-grammar-pre-ruling"),
     criteria_digest: carrying.criteria_digest,
-    red_control: RedControlTreeUnrecorded {
-      witness_module: "test/claim/roadmap/roadmap_acceptance_evidence_witness" as NonEmptyStr,
-      witness_fn: "witness_executes" as NonEmptyStr,
+    red_control: gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded {
+      witness_module: "test/claim/roadmap/roadmap_acceptance_evidence_witness" as std.types.NonEmptyStr,
+      witness_fn: "witness_executes" as std.types.NonEmptyStr,
       executed_on: "2026-11-03",
     },
     handback: carrying.handback, accepted_by: carrying.accepted_by, accepted_on: carrying.accepted_on,
@@ -684,58 +642,58 @@ test fn the_receipt_the_log_nests_is_the_line_the_carrier_parser_admits() -> Boo
     carrier_admits_line(r: carrying))
 }
 
-fn migration_principal() -> EventPrincipalAuthenticated {
-  EventPrincipalAuthenticated { ref: PrincipalRef {
-    authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr,
-    subject: "sub-migration-verifier-witness" as NonEmptyStr,
+fn migration_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr,
+    subject: "sub-migration-verifier-witness" as std.types.NonEmptyStr,
   } }
 }
 
-fn migration_evidence() -> AcceptancePrEvidence {
-  EarnedByPullRequest {
-    pr_url: "https://github.com/briansrls/gunbc/pull/94291" as NonEmptyStr,
-    merged_at: "2026-11-03T04:15:00Z" as NonEmptyStr,
-    head_sha: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr,
+fn migration_evidence() -> gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence {
+  gunbc.roadmap.roadmap_event_log.EarnedByPullRequest {
+    pr_url: "https://github.com/briansrls/gunbc/pull/94291" as std.types.NonEmptyStr,
+    merged_at: "2026-11-03T04:15:00Z" as std.types.NonEmptyStr,
+    head_sha: "0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr,
   }
 }
 
-fn migration_carried(model: List<String>) -> List<String> {
-  fold(model, init: [] as List<String>,
+fn migration_carried(model: std.types.List<gunbc.planning.piece.MintedIdentity>) -> std.types.List<gunbc.planning.piece.MintedIdentity> {
+  fold(model, init: [] as std.types.List<gunbc.planning.piece.MintedIdentity>,
     f: (acc, n) => if count(acc) < 3 { concat(acc, [n]) } else { acc })
 }
 
-fn migration_closed(accepted: List<RoadmapAcceptanceEvent>) -> List<String> {
-  map(accepted, e => roadmap_acceptance_migration_event_node(e: e))
+fn migration_closed(accepted: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> std.types.List<gunbc.planning.piece.MintedIdentity> {
+  map(accepted, e => gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_event_identity(e: e))
 }
 
-fn migration_envs(carried: List<String>) -> List<RoadmapEventEnvelope> {
-  map(carried, n => roadmap_event_envelope(e: RoadmapEvent {
-    node: n as NonEmptyStr as RoadmapNodeId,
+fn migration_envs(carried: std.types.List<gunbc.planning.piece.MintedIdentity>) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  map(carried, n => gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: n,
     author: migration_principal(),
     parent: none,
-    kind: AcceptanceRecordedEvent { receipt: sample_receipt(n), evidence: migration_evidence() },
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: sample_receipt(n as String), evidence: migration_evidence() },
     recorded_at: "2026-11-14T00:00:00Z" as String,
   }))
 }
 
 test fn the_migration_verifier_certifies_a_migration_whose_facts_the_carrier_holds() -> Bool {
-  let model = roadmap_migration_retirement_ids()
+  let model = gunbc.roadmap.roadmap_event_log.roadmap_migration_retirement_identities()
   let carried = migration_carried(model: model)
-  let accepted = map(carried, n => AcceptanceRecorded { receipt: sample_receipt(n) }) as List<RoadmapAcceptanceEvent>
-  match roadmap_acceptance_migration_decide(
+  let accepted = map(carried, n => gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: sample_receipt(n as String) }) as std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>
+  match gunbc.roadmap.roadmap_operator_acceptance.roadmap_acceptance_migration_decide(
     wanted: accepted, log_events: accepted, envelopes: migration_envs(carried: carried),
-    closed_nodes: migration_closed(accepted: accepted),
-    retired_ids: map(model, n => n as NonEmptyStr as RoadmapNodeId),
-    retired_roster: join(model, ",")) {
-    MigrationVerified {
+    closed_identities: migration_closed(accepted: accepted),
+    retired: model,
+    retired_roster: join(map(model, n => n as String), ",")) {
+    gunbc.roadmap.roadmap_operator_acceptance.MigrationVerified {
       manifest_events: m, accepted_events: ae, revoked_events: rv, retired_named: rn,
       held_events: h, event_lines: el,
     } => claim(
       "the decision certifies the migration it was handed, and names the model's roster as retired",
       rn == count(model) && m == count(carried) && h == count(carried)
         && ae == count(carried) && rv == 0 && count(el) == count(carried))
-    MigrationRefused { cause: cause } => claim(join([
+    gunbc.roadmap.roadmap_operator_acceptance.MigrationRefused { cause: cause } => claim(join([
       "the decision refused a migration whose facts it was handed: ",
-      roadmap_acceptance_migration_refusal_report(cause: cause)], ""), false)
+      gunbc.roadmap.roadmap_operator_acceptance.roadmap_acceptance_migration_refusal_report(cause: cause)], ""), false)
   }
 }

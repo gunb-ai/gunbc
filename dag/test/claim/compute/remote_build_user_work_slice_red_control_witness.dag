@@ -1,70 +1,58 @@
 module test.claim.compute.remote_build_user_work_slice_red_control_witness
 
-import std.types { Bool }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.compute.unit_bounds {
-  UserWorkScopeStanding, UserWorkScopeStandingEffect,
-  UserWorkSliceNotInstalled, UserWorkSliceUncappedInstall, UserWorkSliceInstalled,
-  CallerEnvelopeReadFailed, CallerEnvelopeObserved,
-  MemoryCapped, MemoryUnbounded,
-  UserManagerOwed, UserWorkSliceAbsent, UserWorkSliceUncapped,
-  RefuseUserWorkScope, SkipUserWorkScope, WrapIntoUserWorkSlice,
-  user_work_scope_standing_for_wrap, user_work_scope_standing_effect,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn owed() -> UserWorkScopeStanding {
-  UserManagerOwed
+fn owed() -> gunbc.compute.user_work_standing.UserWorkScopeStanding {
+  gunbc.compute.user_work_standing.UserManagerOwed
 }
 
 fn caller_read_ok() -> CallerMemoryEnvelope {
-  CallerEnvelopeObserved { memory_max: MemoryCapped { bytes: byte_size(1) }, memory_high: MemoryUnbounded }
+  gunbc.compute.unit_bounds.CallerEnvelopeObserved { memory_max: gunbc.compute.unit_bounds.MemoryCapped { bytes: std.measure.byte_size(1) }, memory_high: gunbc.compute.unit_bounds.MemoryUnbounded }
 }
 
 fn present_slice_refuses(slice: UserWorkSliceInstall) -> Bool {
-  match user_work_scope_standing_effect(
-    s: user_work_scope_standing_for_wrap(standing: owed(), slice: slice, caller: caller_read_ok()),
+  match gunbc.compute.user_work_standing.user_work_scope_standing_effect(
+    s: gunbc.compute.unit_bounds.user_work_scope_standing_for_wrap(standing: owed(), slice: slice, caller: caller_read_ok()),
   ) {
-    RefuseUserWorkScope { standing: UserWorkSliceUncapped } => true
-    RefuseUserWorkScope { standing: _ } => false
-    SkipUserWorkScope { standing: _ } => false
-    WrapIntoUserWorkSlice => false
+    gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.UserWorkSliceUncapped } => true
+    gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: _ } => false
+    gunbc.compute.user_work_standing.SkipUserWorkScope { standing: _ } => false
+    gunbc.compute.user_work_standing.WrapIntoUserWorkSlice => false
   }
 }
 
 fn present_capped_slice_settles(slice: UserWorkSliceInstall) -> Bool {
-  match user_work_scope_standing_effect(
-    s: user_work_scope_standing_for_wrap(standing: owed(), slice: slice, caller: caller_read_ok()),
+  match gunbc.compute.user_work_standing.user_work_scope_standing_effect(
+    s: gunbc.compute.unit_bounds.user_work_scope_standing_for_wrap(standing: owed(), slice: slice, caller: caller_read_ok()),
   ) {
-    WrapIntoUserWorkSlice => true
-    RefuseUserWorkScope { standing: _ } => false
-    SkipUserWorkScope { standing: _ } => false
+    gunbc.compute.user_work_standing.WrapIntoUserWorkSlice => true
+    gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: _ } => false
+    gunbc.compute.user_work_standing.SkipUserWorkScope { standing: _ } => false
   }
 }
 
 test fn an_installed_slice_without_a_cap_is_refused() -> Bool {
-  present_slice_refuses(slice: UserWorkSliceUncappedInstall)
+  present_slice_refuses(slice: gunbc.compute.unit_bounds.UserWorkSliceUncappedInstall)
 }
 
 test fn a_slice_reading_back_zero_memory_max_is_refused() -> Bool {
-  present_slice_refuses(slice: UserWorkSliceInstalled { memory_max: byte_size(0), memory_high: MemoryUnbounded })
+  present_slice_refuses(slice: gunbc.compute.unit_bounds.UserWorkSliceInstalled { memory_max: std.measure.byte_size(0), memory_high: gunbc.compute.unit_bounds.MemoryUnbounded })
 }
 
 test fn an_absent_slice_is_refused() -> Bool {
-  match user_work_scope_standing_effect(
-    s: user_work_scope_standing_for_wrap(standing: owed(), slice: UserWorkSliceNotInstalled, caller: caller_read_ok()),
+  match gunbc.compute.user_work_standing.user_work_scope_standing_effect(
+    s: gunbc.compute.unit_bounds.user_work_scope_standing_for_wrap(standing: owed(), slice: gunbc.compute.unit_bounds.UserWorkSliceNotInstalled, caller: caller_read_ok()),
   ) {
-    RefuseUserWorkScope { standing: UserWorkSliceAbsent } => true
-    RefuseUserWorkScope { standing: _ } => false
-    SkipUserWorkScope { standing: _ } => false
-    WrapIntoUserWorkSlice => false
+    gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.UserWorkSliceAbsent } => true
+    gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: _ } => false
+    gunbc.compute.user_work_standing.SkipUserWorkScope { standing: _ } => false
+    gunbc.compute.user_work_standing.WrapIntoUserWorkSlice => false
   }
 }
 
 test fn a_slice_reading_back_a_positive_cap_settles() -> Bool {
-  let cap = byte_size(4294967296)
-  byte_size_count(b: cap) > 0
-    && present_capped_slice_settles(slice: UserWorkSliceInstalled { memory_max: cap, memory_high: MemoryUnbounded })
+  let cap = std.measure.byte_size(4294967296)
+  std.measure.byte_size_count(b: cap) > 0
+    && present_capped_slice_settles(slice: gunbc.compute.unit_bounds.UserWorkSliceInstalled { memory_max: cap, memory_high: gunbc.compute.unit_bounds.MemoryUnbounded })
 }

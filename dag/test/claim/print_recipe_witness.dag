@@ -1,63 +1,57 @@
 module test.claim.print_recipe_witness
-import std.types { Bool, String, List, NonEmptyStr }
-import std.measure { micrometer, micrometre_per_second, micrometre_per_second_squared, percent }
-import extdeps.printing.orca_slicer { orca_process_setting_kv, OrcaSpeedSetting, OrcaBridgeSpeed, OrcaAccelerationSetting, OrcaOuterWallAcceleration, OrcaLengthSetting, OrcaBrimWidth, OrcaSparseInfillDensity }
-import extdeps.printing.fdm { Pla, Petg }
-import extdeps.languages.json.emit { JsonKeyValue, json_kv, json_string, serialize_json, json_object }
-import product.printing.print_recipe { print_recipe_from_wire, recipe_process_overrides, overlay, a1_mini_pla_prototype_v1, a1_mini_petg_functional_v1, a1_mini_petg_functional_v2 }
 
 test fn both_recipes_resolve_and_an_unknown_one_refuses() -> Bool {
-  (match print_recipe_from_wire(s: "a1-mini-pla-prototype-v1") { Present { value: r } => (match r.material { Pla => true _ => false }) Absent => false }) &&
-  (match print_recipe_from_wire(s: "a1-mini-petg-functional-v1") { Present { value: r } => (match r.material { Petg => true _ => false }) && (r.filament as String) == "Generic PETG @BBL A1M" Absent => false }) &&
-  (match print_recipe_from_wire(s: "petg") { Present { value: _ } => false Absent => true })
+  (match product.printing.print_recipe.print_recipe_from_wire(s: "a1-mini-pla-prototype-v1") { Present { value: r } => (match r.material { extdeps.printing.fdm.Pla => true _ => false }) Absent => false }) &&
+  (match product.printing.print_recipe.print_recipe_from_wire(s: "a1-mini-petg-functional-v1") { Present { value: r } => (match r.material { extdeps.printing.fdm.Petg => true _ => false }) && (r.filament as String) == "Generic PETG @BBL A1M" Absent => false }) &&
+  (match product.printing.print_recipe.print_recipe_from_wire(s: "petg") { Present { value: _ } => false Absent => true })
 }
 
-fn value_of(members: List<JsonKeyValue>, key: String) -> String {
-  serialize_json(v: json_object(members: filter(members, m => m.key == key)))
+fn value_of(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, key: String) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: filter(members, m => m.key == key)))
 }
 
 test fn overlay_replaces_parent_keys_and_keeps_the_rest() -> Bool {
-  let parent = [json_kv(key: "wall_loops", value: json_string(s: "2")), json_kv(key: "layer_height", value: json_string(s: "0.2"))]
-  let child = [json_kv(key: "wall_loops", value: json_string(s: "4"))]
-  let merged = overlay(base: parent, top: child)
+  let parent = [extdeps.languages.json.emit.json_kv(key: "wall_loops", value: extdeps.languages.json.emit.json_string(s: "2")), extdeps.languages.json.emit.json_kv(key: "layer_height", value: extdeps.languages.json.emit.json_string(s: "0.2"))]
+  let child = [extdeps.languages.json.emit.json_kv(key: "wall_loops", value: extdeps.languages.json.emit.json_string(s: "4"))]
+  let merged = product.printing.print_recipe.overlay(base: parent, top: child)
   count(merged) == 2 && value_of(members: merged, key: "wall_loops") == value_of(members: child, key: "wall_loops") &&
   value_of(members: merged, key: "layer_height") == value_of(members: parent, key: "layer_height")
 }
 
 test fn recipe_overrides_name_the_process_and_carry_supports_once() -> Bool {
-  let o = recipe_process_overrides(r: a1_mini_petg_functional_v1)
+  let o = product.printing.print_recipe.recipe_process_overrides(r: product.printing.print_recipe.a1_mini_petg_functional_v1)
   count(filter(o, m => m.key == "name")) == 1 && count(filter(o, m => m.key == "enable_support")) == 1 &&
-  value_of(members: o, key: "name") == serialize_json(v: json_object(members: [json_kv(key: "name", value: json_string(s: "Functional 0.20 PETG supported"))]))
+  value_of(members: o, key: "name") == extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: "Functional 0.20 PETG supported"))]))
 }
 
 test fn the_two_recipes_differ_only_in_filament_and_process_name() -> Bool {
-  a1_mini_pla_prototype_v1.machine == a1_mini_petg_functional_v1.machine &&
-  a1_mini_pla_prototype_v1.process == a1_mini_petg_functional_v1.process &&
-  a1_mini_pla_prototype_v1.filament != a1_mini_petg_functional_v1.filament
+  product.printing.print_recipe.a1_mini_pla_prototype_v1.machine == product.printing.print_recipe.a1_mini_petg_functional_v1.machine &&
+  product.printing.print_recipe.a1_mini_pla_prototype_v1.process == product.printing.print_recipe.a1_mini_petg_functional_v1.process &&
+  product.printing.print_recipe.a1_mini_pla_prototype_v1.filament != product.printing.print_recipe.a1_mini_petg_functional_v1.filament
 }
 
-fn rendered(kv: JsonKeyValue) -> String { serialize_json(v: json_object(members: [kv])) }
+fn rendered(kv: extdeps.languages.json.emit.JsonKeyValue) -> String { extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [kv])) }
 
 test fn measured_settings_render_as_orca_reads_them() -> Bool {
-  rendered(kv: orca_process_setting_kv(s: OrcaSpeedSetting { key: OrcaBridgeSpeed, speed: micrometre_per_second(count: 25000) })) == rendered(kv: json_kv(key: "bridge_speed", value: json_string(s: "25"))) &&
-  rendered(kv: orca_process_setting_kv(s: OrcaAccelerationSetting { key: OrcaOuterWallAcceleration, acceleration: micrometre_per_second_squared(count: 500000) })) == rendered(kv: json_kv(key: "outer_wall_acceleration", value: json_string(s: "500"))) &&
-  rendered(kv: orca_process_setting_kv(s: OrcaLengthSetting { key: OrcaBrimWidth, length: micrometer(count: 4000) })) == rendered(kv: json_kv(key: "brim_width", value: json_string(s: "4"))) &&
-  rendered(kv: orca_process_setting_kv(s: OrcaSparseInfillDensity { density: percent(count: 20) })) == rendered(kv: json_kv(key: "sparse_infill_density", value: json_string(s: "20%"))) &&
-  rendered(kv: orca_process_setting_kv(s: OrcaSpeedSetting { key: OrcaBridgeSpeed, speed: micrometre_per_second(count: 25500) })) == rendered(kv: json_kv(key: "bridge_speed", value: json_string(s: "25.5")))
+  rendered(kv: extdeps.printing.orca_slicer.orca_process_setting_kv(s: extdeps.printing.orca_slicer.OrcaSpeedSetting { key: extdeps.printing.orca_slicer.OrcaBridgeSpeed, speed: std.measure.micrometre_per_second(count: 25000) })) == rendered(kv: extdeps.languages.json.emit.json_kv(key: "bridge_speed", value: extdeps.languages.json.emit.json_string(s: "25"))) &&
+  rendered(kv: extdeps.printing.orca_slicer.orca_process_setting_kv(s: extdeps.printing.orca_slicer.OrcaAccelerationSetting { key: extdeps.printing.orca_slicer.OrcaOuterWallAcceleration, acceleration: std.measure.micrometre_per_second_squared(count: 500000) })) == rendered(kv: extdeps.languages.json.emit.json_kv(key: "outer_wall_acceleration", value: extdeps.languages.json.emit.json_string(s: "500"))) &&
+  rendered(kv: extdeps.printing.orca_slicer.orca_process_setting_kv(s: extdeps.printing.orca_slicer.OrcaLengthSetting { key: extdeps.printing.orca_slicer.OrcaBrimWidth, length: std.measure.micrometer(count: 4000) })) == rendered(kv: extdeps.languages.json.emit.json_kv(key: "brim_width", value: extdeps.languages.json.emit.json_string(s: "4"))) &&
+  rendered(kv: extdeps.printing.orca_slicer.orca_process_setting_kv(s: extdeps.printing.orca_slicer.OrcaSparseInfillDensity { density: std.measure.percent(count: 20) })) == rendered(kv: extdeps.languages.json.emit.json_kv(key: "sparse_infill_density", value: extdeps.languages.json.emit.json_string(s: "20%"))) &&
+  rendered(kv: extdeps.printing.orca_slicer.orca_process_setting_kv(s: extdeps.printing.orca_slicer.OrcaSpeedSetting { key: extdeps.printing.orca_slicer.OrcaBridgeSpeed, speed: std.measure.micrometre_per_second(count: 25500) })) == rendered(kv: extdeps.languages.json.emit.json_kv(key: "bridge_speed", value: extdeps.languages.json.emit.json_string(s: "25.5")))
 }
 
-fn process_without(r: List<JsonKeyValue>, keys: List<String>) -> String {
-  serialize_json(v: json_object(members: filter(r, m => !any(keys, k => k == m.key))))
+fn process_without(r: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, keys: std.types.List<String>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: filter(r, m => !any(keys, k => k == m.key))))
 }
 
 test fn petg_v2_differs_from_v1_only_in_brim_width_and_process_name() -> Bool {
-  let v1 = recipe_process_overrides(r: a1_mini_petg_functional_v1)
-  let v2 = recipe_process_overrides(r: a1_mini_petg_functional_v2)
-  (match print_recipe_from_wire(s: "a1-mini-petg-functional-v2") { Present { value: r } => (match r.material { Petg => true _ => false }) Absent => false }) &&
-  a1_mini_petg_functional_v2.machine == a1_mini_petg_functional_v1.machine &&
-  a1_mini_petg_functional_v2.filament == a1_mini_petg_functional_v1.filament &&
-  a1_mini_petg_functional_v2.process == a1_mini_petg_functional_v1.process &&
+  let v1 = product.printing.print_recipe.recipe_process_overrides(r: product.printing.print_recipe.a1_mini_petg_functional_v1)
+  let v2 = product.printing.print_recipe.recipe_process_overrides(r: product.printing.print_recipe.a1_mini_petg_functional_v2)
+  (match product.printing.print_recipe.print_recipe_from_wire(s: "a1-mini-petg-functional-v2") { Present { value: r } => (match r.material { extdeps.printing.fdm.Petg => true _ => false }) Absent => false }) &&
+  product.printing.print_recipe.a1_mini_petg_functional_v2.machine == product.printing.print_recipe.a1_mini_petg_functional_v1.machine &&
+  product.printing.print_recipe.a1_mini_petg_functional_v2.filament == product.printing.print_recipe.a1_mini_petg_functional_v1.filament &&
+  product.printing.print_recipe.a1_mini_petg_functional_v2.process == product.printing.print_recipe.a1_mini_petg_functional_v1.process &&
   process_without(r: v1, keys: ["brim_width", "name"]) == process_without(r: v2, keys: ["brim_width", "name"]) &&
-  value_of(members: v1, key: "brim_width") == rendered(kv: json_kv(key: "brim_width", value: json_string(s: "4"))) &&
-  value_of(members: v2, key: "brim_width") == rendered(kv: json_kv(key: "brim_width", value: json_string(s: "2")))
+  value_of(members: v1, key: "brim_width") == rendered(kv: extdeps.languages.json.emit.json_kv(key: "brim_width", value: extdeps.languages.json.emit.json_string(s: "4"))) &&
+  value_of(members: v2, key: "brim_width") == rendered(kv: extdeps.languages.json.emit.json_kv(key: "brim_width", value: extdeps.languages.json.emit.json_string(s: "2")))
 }

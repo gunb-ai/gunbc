@@ -1,76 +1,66 @@
 module gunbc.live_deploy.belt_cadence
 
-import std.measure { Second, second, second_count }
-import std.integer { nat_to_int }
-import std.types { NonEmptyStr }
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, TranscribedUncited, ObservedByReceipt }
-import gunbc.roadmap.roadmap_belt_obligation {
-  BeltAttemptObligationKind, CaptureObligation, VerifyObligation, ReviewObligation, AuditObligation, PublishObligation,
-  belt_attempt_obligation_order,
-  BeltInstanceObligationKind, LaunchObligation, ServedObservationObligation, ResultReturnObligation,
-  MeteringObligation, DogfoodStartRecordObligation,
-}
 
-data belt_tick_cadence: Second = second(count: 60)
+data belt_tick_cadence: std.measure.Second = std.measure.second(count: 60)
 
-data belt_exit_trigger_limit_interval: Second = second(count: 2)
+data belt_exit_trigger_limit_interval: std.measure.Second = std.measure.second(count: 2)
 data belt_exit_trigger_limit_burst: Int = 200
 
-data belt_tick_run_bound: Second = second(count: 2700)
+data belt_tick_run_bound: std.measure.Second = std.measure.second(count: 2700)
 
-data capture_obligation_run_bound: Second = second(count: 2700)
-data review_obligation_run_bound: Second = second(count: 2700)
-data audit_obligation_run_bound: Second = second(count: 2700)
-data publish_obligation_run_bound: Second = second(count: 2700)
-data launch_obligation_run_bound: Second = second(count: 2700)
+data capture_obligation_run_bound: std.measure.Second = std.measure.second(count: 2700)
+data review_obligation_run_bound: std.measure.Second = std.measure.second(count: 2700)
+data audit_obligation_run_bound: std.measure.Second = std.measure.second(count: 2700)
+data publish_obligation_run_bound: std.measure.Second = std.measure.second(count: 2700)
+data launch_obligation_run_bound: std.measure.Second = std.measure.second(count: 2700)
 
 type EntryCompileSample {
   entry: String
-  seconds: Second
-  standing: CitedFigureStanding
+  seconds: std.measure.Second
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 data verify_entry_compile_samples: List<EntryCompileSample> = [
   EntryCompileSample {
     entry: "dag/gunbc/roadmap/roadmap_belt_tick_cli.dag",
-    seconds: second(count: 4143),
-    standing: TranscribedUncited { read_obligation: "transcribed from loyal-deer-449's srv1 report (2026-11-05, origin/main 4a5b8feb, own systemd-run scope, runs 4142.6 s, 3987.4 s and 3892.1 s, the slowest kept; run 3 read counters inside the scope: memory.events high 0, pressure ~0, cpu usage/wall 0.9998, so one busy core and not throttled; runs 1 and 2 scopes are gone); re-derive by running the compile command above on srv1 and reading process_invocation_total" as NonEmptyStr },
+    seconds: std.measure.second(count: 4143),
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: "transcribed from loyal-deer-449's srv1 report (2026-11-05, origin/main 4a5b8feb, own systemd-run scope, runs 4142.6 s, 3987.4 s and 3892.1 s, the slowest kept; run 3 read counters inside the scope: memory.events high 0, pressure ~0, cpu usage/wall 0.9998, so one busy core and not throttled; runs 1 and 2 scopes are gone); re-derive by running the compile command above on srv1 and reading process_invocation_total" as std.types.NonEmptyStr },
   },
   EntryCompileSample {
     entry: "dag/test/claim/roadmap/roadmap_belt_actuate_witness.dag",
-    seconds: second(count: 4018),
-    standing: TranscribedUncited { read_obligation: "transcribed from loyal-deer-449's srv1 report (2026-11-05, origin/main 4a5b8feb, own systemd-run scope, runs 3903.0 s and 4017.8 s, the slower kept; scopes are gone, so throttling is unread, but the same entry family ran unthrottled at one busy core); re-derive by running the compile command above on srv1 and reading process_invocation_total" as NonEmptyStr },
+    seconds: std.measure.second(count: 4018),
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: "transcribed from loyal-deer-449's srv1 report (2026-11-05, origin/main 4a5b8feb, own systemd-run scope, runs 3903.0 s and 4017.8 s, the slower kept; scopes are gone, so throttling is unread, but the same entry family ran unthrottled at one busy core); re-derive by running the compile command above on srv1 and reading process_invocation_total" as std.types.NonEmptyStr },
   },
 ]
 
 data verify_entries_ceiling: Nat = 2
 data verify_run_headroom_percent: Nat = 50
-data verify_run_slack: Second = second(count: 900)
+data verify_run_slack: std.measure.Second = std.measure.second(count: 900)
 
 type VerifyRunBound
-  = VerifyRunBounded { bound: Second, entries: Int }
-  | VerifyRunProvisional { bound: Second, entries: Int, unsampled: List<String>, borrowed_entry: String, borrowed_seconds: Second }
+  = VerifyRunBounded { bound: std.measure.Second, entries: Int }
+  | VerifyRunProvisional { bound: std.measure.Second, entries: Int, unsampled: List<String>, borrowed_entry: String, borrowed_seconds: std.measure.Second }
   | VerifyRunOverCeiling { entries: Int, ceiling: Int }
   | VerifyRunUnsampled { entry: String }
 
 fn verify_entry_sample_seconds(samples: List<EntryCompileSample>, entry: String) -> Nat? {
   match filter(samples, s => s.entry == entry) {
     Empty {} => none
-    Cons { head: first, tail: _ } => Present { value: second_count(s: first.seconds) }
+    Cons { head: first, tail: _ } => Present { value: std.measure.second_count(s: first.seconds) }
   }
 }
 
 fn verify_slowest_sample(samples: List<EntryCompileSample>) -> EntryCompileSample? {
-  let slowest = fold(samples, init: second_count(s: second(count: 0)), f: (acc, s) => if second_count(s: s.seconds) > acc { second_count(s: s.seconds) } else { acc })
-  match filter(samples, s => second_count(s: s.seconds) == slowest) {
+  let slowest = fold(samples, init: std.measure.second_count(s: std.measure.second(count: 0)), f: (acc, s) => if std.measure.second_count(s: s.seconds) > acc { std.measure.second_count(s: s.seconds) } else { acc })
+  match filter(samples, s => std.measure.second_count(s: s.seconds) == slowest) {
     Empty {} => none
     Cons { head: first, tail: _ } => Present { value: first }
   }
 }
 
-fn verify_run_bound_for(entries: List<String>, samples: List<EntryCompileSample>, ceiling: Nat, headroom_percent: Nat, slack: Second) -> VerifyRunBound {
-  if length(entries) > nat_to_int(n: ceiling) {
-    VerifyRunOverCeiling { entries: length(entries), ceiling: nat_to_int(n: ceiling) }
+fn verify_run_bound_for(entries: List<String>, samples: List<EntryCompileSample>, ceiling: Nat, headroom_percent: Nat, slack: std.measure.Second) -> VerifyRunBound {
+  if length(entries) > std.integer.nat_to_int(n: ceiling) {
+    VerifyRunOverCeiling { entries: length(entries), ceiling: std.integer.nat_to_int(n: ceiling) }
   } else {
     let missing = filter(entries, e => match verify_entry_sample_seconds(samples: samples, entry: e) {
       Absent => true
@@ -79,18 +69,18 @@ fn verify_run_bound_for(entries: List<String>, samples: List<EntryCompileSample>
     match verify_slowest_sample(samples: samples) {
       Absent => match missing {
         Cons { head: first, tail: _ } => VerifyRunUnsampled { entry: first }
-        Empty {} => VerifyRunBounded { bound: second(count: second_count(s: slack)), entries: length(entries) }
+        Empty {} => VerifyRunBounded { bound: std.measure.second(count: std.measure.second_count(s: slack)), entries: length(entries) }
       }
       Present { value: slowest } => {
-        let borrowed = second_count(s: slowest.seconds)
-        let total = fold(entries, init: second_count(s: second(count: 0)), f: (acc, e) => match verify_entry_sample_seconds(samples: samples, entry: e) {
+        let borrowed = std.measure.second_count(s: slowest.seconds)
+        let total = fold(entries, init: std.measure.second_count(s: std.measure.second(count: 0)), f: (acc, e) => match verify_entry_sample_seconds(samples: samples, entry: e) {
           Present { value: n } => acc + n
           Absent => acc + borrowed
         })
-        let bound = second(count: total + total * headroom_percent / 100 + second_count(s: slack))
+        let bound = std.measure.second(count: total + total * headroom_percent / 100 + std.measure.second_count(s: slack))
         match missing {
           Empty {} => VerifyRunBounded { bound: bound, entries: length(entries) }
-          Cons { head: _, tail: _ } => VerifyRunProvisional { bound: bound, entries: length(entries), unsampled: missing, borrowed_entry: slowest.entry, borrowed_seconds: second(count: borrowed) }
+          Cons { head: _, tail: _ } => VerifyRunProvisional { bound: bound, entries: length(entries), unsampled: missing, borrowed_entry: slowest.entry, borrowed_seconds: std.measure.second(count: borrowed) }
         }
       }
     }
@@ -99,9 +89,9 @@ fn verify_run_bound_for(entries: List<String>, samples: List<EntryCompileSample>
 
 fn verify_uncited_sample_count(samples: List<EntryCompileSample>) -> Int {
   length(filter(samples, s => match s.standing {
-    TranscribedUncited { read_obligation: _ } => true
-    CitedToAuthority { authority: _ } => false
-    ObservedByReceipt { observed: _ } => false
+    extdeps.external_authority.TranscribedUncited { read_obligation: _ } => true
+    extdeps.external_authority.CitedToAuthority { authority: _ } => false
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => false
   }))
 }
 
@@ -111,8 +101,8 @@ fn verify_sample_standing_clause() -> String {
 
 fn verify_run_bound_derived_line(bound: VerifyRunBound) -> String {
   match bound {
-    VerifyRunBounded { bound: b, entries } => join(["derived verify bound ", to_string(value: nat_to_int(n: second_count(s: b))), " s for ", to_string(value: entries), " entries (a receipt figure; the enforced kill limit is the unit's outer ", to_string(value: nat_to_int(n: second_count(s: verify_unit_outer_run_bound()))), " s)", verify_sample_standing_clause()], "")
-    VerifyRunProvisional { bound: b, entries, unsampled: _, borrowed_entry: _, borrowed_seconds: _ } => join(["derived verify bound ", to_string(value: nat_to_int(n: second_count(s: b))), " s for ", to_string(value: entries), " entries (a receipt figure; the enforced kill limit is the unit's outer ", to_string(value: nat_to_int(n: second_count(s: verify_unit_outer_run_bound()))), " s)", verify_sample_standing_clause()], "")
+    VerifyRunBounded { bound: b, entries } => join(["derived verify bound ", to_string(value: std.integer.nat_to_int(n: std.measure.second_count(s: b))), " s for ", to_string(value: entries), " entries (a receipt figure; the enforced kill limit is the unit's outer ", to_string(value: std.integer.nat_to_int(n: std.measure.second_count(s: verify_unit_outer_run_bound()))), " s)", verify_sample_standing_clause()], "")
+    VerifyRunProvisional { bound: b, entries, unsampled: _, borrowed_entry: _, borrowed_seconds: _ } => join(["derived verify bound ", to_string(value: std.integer.nat_to_int(n: std.measure.second_count(s: b))), " s for ", to_string(value: entries), " entries (a receipt figure; the enforced kill limit is the unit's outer ", to_string(value: std.integer.nat_to_int(n: std.measure.second_count(s: verify_unit_outer_run_bound()))), " s)", verify_sample_standing_clause()], "")
     _ => ""
   }
 }
@@ -120,56 +110,56 @@ fn verify_run_bound_derived_line(bound: VerifyRunBound) -> String {
 fn verify_run_bound_note(bound: VerifyRunBound) -> String {
   match bound {
     VerifyRunProvisional { bound: _, entries: _, unsampled, borrowed_entry, borrowed_seconds } =>
-      join(["ProvisionalUnsampled: ", to_string(value: length(unsampled)), " entries ran under a bound borrowed from the sample of ", borrowed_entry, " (", to_string(value: nat_to_int(n: second_count(s: borrowed_seconds))), " s each): ", join(unsampled, ", ")], "")
+      join(["ProvisionalUnsampled: ", to_string(value: length(unsampled)), " entries ran under a bound borrowed from the sample of ", borrowed_entry, " (", to_string(value: std.integer.nat_to_int(n: std.measure.second_count(s: borrowed_seconds))), " s each): ", join(unsampled, ", ")], "")
     _ => ""
   }
 }
 
-fn attempt_obligation_run_bound(kind: BeltAttemptObligationKind) -> Second {
+fn attempt_obligation_run_bound(kind: gunbc.roadmap.roadmap_belt_obligation.BeltAttemptObligationKind) -> std.measure.Second {
   match kind {
-    CaptureObligation => capture_obligation_run_bound
-    VerifyObligation => verify_unit_outer_run_bound()
-    ReviewObligation => review_obligation_run_bound
-    AuditObligation => audit_obligation_run_bound
-    PublishObligation => publish_obligation_run_bound
+    gunbc.roadmap.roadmap_belt_obligation.CaptureObligation => capture_obligation_run_bound
+    gunbc.roadmap.roadmap_belt_obligation.VerifyObligation => verify_unit_outer_run_bound()
+    gunbc.roadmap.roadmap_belt_obligation.ReviewObligation => review_obligation_run_bound
+    gunbc.roadmap.roadmap_belt_obligation.AuditObligation => audit_obligation_run_bound
+    gunbc.roadmap.roadmap_belt_obligation.PublishObligation => publish_obligation_run_bound
   }
 }
 
-fn instance_obligation_run_bound(kind: BeltInstanceObligationKind) -> Second {
+fn instance_obligation_run_bound(kind: gunbc.roadmap.roadmap_belt_obligation.BeltInstanceObligationKind) -> std.measure.Second {
   match kind {
-    LaunchObligation => launch_obligation_run_bound
-    ServedObservationObligation => belt_tick_run_bound
-    ResultReturnObligation => belt_tick_run_bound
-    MeteringObligation => belt_tick_run_bound
-    DogfoodStartRecordObligation => belt_tick_run_bound
+    gunbc.roadmap.roadmap_belt_obligation.LaunchObligation => launch_obligation_run_bound
+    gunbc.roadmap.roadmap_belt_obligation.ServedObservationObligation => belt_tick_run_bound
+    gunbc.roadmap.roadmap_belt_obligation.ResultReturnObligation => belt_tick_run_bound
+    gunbc.roadmap.roadmap_belt_obligation.MeteringObligation => belt_tick_run_bound
+    gunbc.roadmap.roadmap_belt_obligation.DogfoodStartRecordObligation => belt_tick_run_bound
   }
 }
 
-fn verify_outer_run_bound_for(samples: List<EntryCompileSample>, ceiling: Nat, headroom_percent: Nat, slack: Second) -> Second {
+fn verify_outer_run_bound_for(samples: List<EntryCompileSample>, ceiling: Nat, headroom_percent: Nat, slack: std.measure.Second) -> std.measure.Second {
   let slowest = match verify_slowest_sample(samples: samples) {
-    Present { value: v } => second_count(s: v.seconds)
+    Present { value: v } => std.measure.second_count(s: v.seconds)
     Absent => 0
   }
   let total = slowest * ceiling
-  second(count: total + total * headroom_percent / 100 + second_count(s: slack))
+  std.measure.second(count: total + total * headroom_percent / 100 + std.measure.second_count(s: slack))
 }
 
-fn verify_unit_outer_run_bound() -> Second {
+fn verify_unit_outer_run_bound() -> std.measure.Second {
   verify_outer_run_bound_for(samples: verify_entry_compile_samples, ceiling: verify_entries_ceiling, headroom_percent: verify_run_headroom_percent, slack: verify_run_slack)
 }
 
-fn belt_attempt_obligation_unit_run_bound() -> Second {
-  fold(belt_attempt_obligation_order, init: second(count: 0), f: (acc, kind) => {
+fn belt_attempt_obligation_unit_run_bound() -> std.measure.Second {
+  fold(gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_order, init: std.measure.second(count: 0), f: (acc, kind) => {
     let b = attempt_obligation_run_bound(kind: kind)
-    if second_count(s: b) > second_count(s: acc) { b } else { acc }
+    if std.measure.second_count(s: b) > std.measure.second_count(s: acc) { b } else { acc }
   })
 }
 
-data belt_credential_recovery_backstop: Second = second(count: 900)
+data belt_credential_recovery_backstop: std.measure.Second = std.measure.second(count: 900)
 
-data belt_standings_refresh_backstop: Second = second(count: 600)
+data belt_standings_refresh_backstop: std.measure.Second = std.measure.second(count: 600)
 
-data belt_pair_delivery_backstop: Second = second(count: 600)
+data belt_pair_delivery_backstop: std.measure.Second = std.measure.second(count: 600)
 
-data belt_standings_refresh_staleness_horizon: Second =
-  second(count: second_count(s: belt_standings_refresh_backstop) * 2 + second_count(s: belt_tick_run_bound))
+data belt_standings_refresh_staleness_horizon: std.measure.Second =
+  std.measure.second(count: std.measure.second_count(s: belt_standings_refresh_backstop) * 2 + std.measure.second_count(s: belt_tick_run_bound))

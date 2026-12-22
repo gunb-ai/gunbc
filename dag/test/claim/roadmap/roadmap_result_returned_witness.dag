@@ -1,248 +1,198 @@
 module test.claim.roadmap.roadmap_result_returned_witness
 
-import std.types { Bool, String, List, NonEmptyStr, FilePath }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
-import gunbc.roadmap.roadmap_dashboard_instance { srv2_preview_dashboard_instance }
-import gunbc.roadmap.roadmap_dispatch_actuator { DispatchAttemptRef }
-import gunbc.roadmap.roadmap_submission {
-  CandidateHandoffState, HandoffAwaitingWorker, HandoffYielded, HandoffEvidenceRefused, HandoffDeclaredBlocked,
-  HandoffSubmitted, HandoffVerificationFailed, HandoffAwaitingIntegration, HandoffBlockedOnIntegration,
-  HandoffPublicationOwed, HandoffBlockedOnPublication, HandoffPublished,
-  SubmissionBlocked, candidate_handoff_state_key,
-}
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated,
-  Claimed, Released, Progress, ResultReturned, AttemptResultOutcome, ResultPublished, ResultVerificationFailed, ResultHandedBack,
-  event_principal_label, roadmap_event_envelope, roadmap_event_wire_text, RoadmapResultBinding, roadmap_result_returned_event,
-  roadmap_event_admitted_after, RoadmapResultAdmission, ResultAdmitted, ResultAlreadyOnLog, ResultNotAdmitted, roadmap_bound_result_admission,
-}
-import gunbc.roadmap.roadmap_event_carrier {
-  EventFileContent, roadmap_events_decode_reads, roadmap_all_events_of_reads,
-  RoadmapEventsRead, EventsRead, EventsReadRefused, RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused,
-  RoadmapResultAuthority, ResultAuthorityEstablished, ResultAuthorityRefused, roadmap_result_authority_of_record,
-  RoadmapResultAppend, ResultAppended, ResultAppendAlreadyPresent, ResultAppendRefused, roadmap_result_append_of,
-  EventAppended, EventAlreadyPresent, EventAppendRefused, Unpublished,
-}
-import extdeps.filesystem.filesystem_io {
-  FilesystemCreateNew, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemPermissionDenied,
-  FilesystemReadSucceeded, FilesystemReadRefused, filesystem_file_observation, filesystem_listing_observation,
-}
-import gunbc.roadmap.roadmap_attempt_request_record {
-  AttemptRequestBinding, RequestClaimBound, RequestAutonomous,
-  attempt_request_binding_json, attempt_request_binding_decode, RequestBindingDecoded, RequestBindingUndecodable,
-  AttemptRequestBindingCommit, RequestBindingCommitted, RequestBindingCommitRefused,
-  attempt_request_binding_read_from_observation,
-  AttemptRequestBindingRead, RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
-}
-import gunbc.roadmap.roadmap_attempt_request_binding {
-  AttemptLaunchRequest, LaunchForClaim, LaunchAutonomous,
-  AttemptRequestBindingAdmission, RequestBindingAdmitted, RequestBindingNotAdmitted, attempt_request_binding_admission,
-}
-import gunbc.roadmap.roadmap_result_returned {
-  AttemptResultStanding, AttemptResultTerminal, AttemptResultPending, AttemptResultUnstatable, attempt_result_standing,
-  ResultRequestJoin, ResultRequestJoined, ResultRequestNone, ResultRequestUnjoinable, ResultRequestUnreadable, result_request_join,
-  ResultReturnDecision, ResultReturnAppend, ResultAlreadyReturned, ResultReturnRefused, result_return_decision,
-  ResultReturnPrecheck, ResultPrecheckSettled, ResultPrecheckOwed, result_return_precheck, result_return_keyed_attempts,
-  ResultReturnOutcome, ResultReturnRecorded, ResultReturnAlreadyRecorded, ResultReturnNotTerminal, ResultReturnNoRequest, ResultReturnFailed,
-  ResultReturnPass, ResultReturnPassRan, ResultReturnPassWithheld, ResultReturnPassRefused,
-  result_return_attempts_for_instance, result_return_pass_exit, result_return_pass_failure,
-  ResultReturnedObservation, ResultReturnedObserved, ResultNotReturned, ResultNotOwed, ResultReturnedUnobserved,
-  result_returned_observation_of,
-}
-import gunbc.roadmap.roadmap_belt_tick_cli { belt_tick_exit_with_snapshot_closes }
-import gunbc.roadmap.roadmap_event_carrier { SnapshotNotOpened, SnapshotClosed, SnapshotCloseFailed }
-import test.claim.roadmap.roadmap_belt_actuate_witness { completed_attempt_progress }
 
 data rr_attempt: String = "feedfacefeedface"
 
-fn rr_node() -> RoadmapNodeId { "result-returned-node" as RoadmapNodeId }
+fn rr_node() -> gunbc.roadmap.roadmap_model.RoadmapNodeId { "result-returned-node" as gunbc.roadmap.roadmap_model.RoadmapNodeId }
 
-fn rr_principal(subject: String) -> EventPrincipal {
-  EventPrincipalAuthenticated { ref: PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: subject as NonEmptyStr } }
+fn rr_identity() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_RESULT_RETURNED" as gunbc.planning.piece.MintedIdentity }
+
+fn rr_other_identity() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_RESULT_RETURNED_OTHER" as gunbc.planning.piece.MintedIdentity }
+
+fn rr_principal(subject: String) -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr, subject: subject as std.types.NonEmptyStr } }
 }
 
-fn rr_alice() -> EventPrincipal { rr_principal(subject: "sub-alice") }
+fn rr_alice() -> gunbc.roadmap.roadmap_event_log.EventPrincipal { rr_principal(subject: "sub-alice") }
 
-fn rr_bob() -> EventPrincipal { rr_principal(subject: "sub-bob") }
+fn rr_bob() -> gunbc.roadmap.roadmap_event_log.EventPrincipal { rr_principal(subject: "sub-bob") }
 
-fn rr_fabric() -> EventPrincipal {
-  EventPrincipalAuthenticated { ref: fabric_workflow_principal }
+fn rr_fabric() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.fabric_workflow_principal }
 }
 
-fn rr_ev(node: RoadmapNodeId, kind: RoadmapEventKind, parent: RoadmapEventId?, author: EventPrincipal, at: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent { node: node, author: author, parent: parent, kind: kind, recorded_at: at })
+fn rr_ev(identity: gunbc.planning.piece.MintedIdentity, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, author: gunbc.roadmap.roadmap_event_log.EventPrincipal, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: identity, author: author, parent: parent, kind: kind, recorded_at: at })
 }
 
-fn rr_claim_by(node: RoadmapNodeId, requester: EventPrincipal, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  rr_ev(node: node, kind: Claimed { assignee: rr_fabric(), return_to: requester , grain: Pathless }, parent: parent, author: requester, at: at)
+fn rr_claim_by(identity: gunbc.planning.piece.MintedIdentity, requester: gunbc.roadmap.roadmap_event_log.EventPrincipal, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  rr_ev(identity: identity, kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: rr_fabric(), return_to: requester , grain: Pathless }, parent: parent, author: requester, at: at)
 }
 
-fn rr_claim(node: RoadmapNodeId) -> RoadmapEventEnvelope {
-  rr_claim_by(node: node, requester: rr_alice(), parent: none, at: "t1")
+fn rr_claim(identity: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  rr_claim_by(identity: identity, requester: rr_alice(), parent: none, at: "t1")
 }
 
-fn rr_result(node: RoadmapNodeId, attempt: String, claim: RoadmapEventId, outcome: AttemptResultOutcome, parent: RoadmapEventId, at: String) -> RoadmapEventEnvelope {
-  rr_ev(node: node, kind: ResultReturned { attempt: attempt as NonEmptyStr, claim: claim, outcome: outcome }, parent: Present { value: parent }, author: rr_fabric(), at: at)
+fn rr_result(identity: gunbc.planning.piece.MintedIdentity, attempt: String, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  rr_ev(identity: identity, kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: attempt as std.types.NonEmptyStr, claim: claim, outcome: outcome }, parent: Present { value: parent }, author: rr_fabric(), at: at)
 }
 
-fn rr_published() -> AttemptResultOutcome {
-  ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/12210" as NonEmptyStr, head: "52c56a8" as NonEmptyStr }
+fn rr_published() -> gunbc.roadmap.roadmap_event_log.AttemptResultOutcome {
+  gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/12210" as std.types.NonEmptyStr, head: "52c56a8" as std.types.NonEmptyStr }
 }
 
-fn rr_failed() -> AttemptResultOutcome {
-  ResultVerificationFailed { head: "52c56a8" as NonEmptyStr, cause: "verdict validation-failed" as NonEmptyStr }
+fn rr_failed() -> gunbc.roadmap.roadmap_event_log.AttemptResultOutcome {
+  gunbc.roadmap.roadmap_event_log.ResultVerificationFailed { head: "52c56a8" as std.types.NonEmptyStr, cause: "verdict validation-failed" as std.types.NonEmptyStr }
 }
 
-fn rr_binding(claim: RoadmapEventId) -> RoadmapResultBinding {
-  RoadmapResultBinding { node: rr_node(), attempt: rr_attempt as NonEmptyStr, claim: claim }
+fn rr_binding(claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_event_log.RoadmapResultBinding {
+  gunbc.roadmap.roadmap_event_log.RoadmapResultBinding { identity: rr_identity(), attempt: rr_attempt as std.types.NonEmptyStr, claim: claim }
 }
 
-fn rr_bound(claim: RoadmapEventId) -> AttemptRequestBindingRead {
-  RequestBindingRead { binding: RequestClaimBound { claim: claim } }
+fn rr_bound(claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBindingRead {
+  gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: claim } }
 }
 
-fn rr_standing_is_pending(handoff: CandidateHandoffState) -> Bool {
-  match attempt_result_standing(handoff: handoff) {
-    AttemptResultPending { handoff: key } => key == candidate_handoff_state_key(state: handoff)
-    AttemptResultTerminal { outcome: _ } => false
-    AttemptResultUnstatable { reason: _ } => false
+fn rr_standing_is_pending(handoff: gunbc.roadmap.roadmap_submission.CandidateHandoffState) -> Bool {
+  match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: handoff) {
+    gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff: key } => key == gunbc.roadmap.roadmap_submission.candidate_handoff_state_key(state: handoff)
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
   }
 }
 
-fn rr_joined_to(join: ResultRequestJoin, claim: RoadmapEventId, principal: EventPrincipal) -> Bool {
+fn rr_joined_to(join: gunbc.roadmap.roadmap_result_returned.ResultRequestJoin, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, principal: gunbc.roadmap.roadmap_event_log.EventPrincipal) -> Bool {
   match join {
-    ResultRequestJoined { claim: c, return_to } => (c as String) == (claim as String) && return_to == principal
-    ResultRequestNone { reason: _ } => false
-    ResultRequestUnjoinable { reason: _ } => false
-    ResultRequestUnreadable { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultRequestJoined { claim: c, return_to } => (c as String) == (claim as String) && return_to == principal
+    gunbc.roadmap.roadmap_result_returned.ResultRequestNone { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultRequestUnjoinable { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultRequestUnreadable { reason: _ } => false
   }
 }
 
 test fn each_final_handoff_state_is_returned_as_its_own_outcome() -> Bool {
-  let published = match attempt_result_standing(handoff: HandoffPublished { head_sha: "52c56a8", pr_number: 12210, url: "https://github.com/gunb-ai/gunbc/pull/12210" }) {
-    AttemptResultTerminal { outcome } => outcome == rr_published()
-    AttemptResultPending { handoff: _ } => false
-    AttemptResultUnstatable { reason: _ } => false
+  let published = match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: (gunbc.roadmap.roadmap_submission.HandoffPublished { head_sha: "52c56a8", pr_number: 12210, url: "https://github.com/gunb-ai/gunbc/pull/12210" })) {
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome } => outcome == rr_published()
+    gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
   }
-  let failed = match attempt_result_standing(handoff: HandoffVerificationFailed { head_sha: "52c56a8", verdict_key: "validation-failed" }) {
-    AttemptResultTerminal { outcome } => outcome == rr_failed()
-    AttemptResultPending { handoff: _ } => false
-    AttemptResultUnstatable { reason: _ } => false
+  let failed = match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: (gunbc.roadmap.roadmap_submission.HandoffVerificationFailed { head_sha: "52c56a8", verdict_key: "validation-failed" })) {
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome } => outcome == rr_failed()
+    gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
   }
-  let handed_back = match attempt_result_standing(handoff: HandoffDeclaredBlocked { head_sha: "52c56a8", readiness: SubmissionBlocked, explanation: "needs the fixture authority" }) {
-    AttemptResultTerminal { outcome: ResultHandedBack { reason } } => string_contains(s: reason as String, pattern: "needs the fixture authority") && string_contains(s: reason as String, pattern: "52c56a8")
-    AttemptResultTerminal { outcome: _ } => false
-    AttemptResultPending { handoff: _ } => false
-    AttemptResultUnstatable { reason: _ } => false
+  let handed_back = match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: (gunbc.roadmap.roadmap_submission.HandoffDeclaredBlocked { head_sha: "52c56a8", readiness: gunbc.roadmap.roadmap_submission.SubmissionBlocked, explanation: "needs the fixture authority" })) {
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome: gunbc.roadmap.roadmap_event_log.ResultHandedBack { reason } } => string_contains(s: reason as String, pattern: "needs the fixture authority") && string_contains(s: reason as String, pattern: "52c56a8")
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
   }
   published && failed && handed_back
 }
 
 test fn a_state_that_can_still_change_returns_no_result() -> Bool {
-  rr_standing_is_pending(handoff: HandoffAwaitingWorker)
-    && rr_standing_is_pending(handoff: HandoffSubmitted { head_sha: "52c56a8" })
-    && rr_standing_is_pending(handoff: HandoffAwaitingIntegration { head_sha: "52c56a8" })
-    && rr_standing_is_pending(handoff: HandoffPublicationOwed { head_sha: "52c56a8" })
-    && rr_standing_is_pending(handoff: HandoffEvidenceRefused { reason: "the verification receipt for this head is unreadable" })
-    && rr_standing_is_pending(handoff: HandoffBlockedOnIntegration { head_sha: "52c56a8", cause: "conflict in a.dag" })
-    && rr_standing_is_pending(handoff: HandoffBlockedOnPublication { head_sha: "52c56a8", cause: "the publication observation was refused" })
-    && rr_standing_is_pending(handoff: HandoffYielded { reason: "terminal without a captured submission" })
+  rr_standing_is_pending(handoff: gunbc.roadmap.roadmap_submission.HandoffAwaitingWorker)
+    && rr_standing_is_pending(handoff: gunbc.roadmap.roadmap_submission.HandoffSubmitted { head_sha: "52c56a8" })
+    && rr_standing_is_pending(handoff: gunbc.roadmap.roadmap_submission.HandoffAwaitingIntegration { head_sha: "52c56a8" })
+    && rr_standing_is_pending(handoff: gunbc.roadmap.roadmap_submission.HandoffPublicationOwed { head_sha: "52c56a8" })
+    && rr_standing_is_pending(handoff: gunbc.roadmap.roadmap_submission.HandoffEvidenceRefused { reason: "the verification receipt for this head is unreadable" })
+    && rr_standing_is_pending(handoff: gunbc.roadmap.roadmap_submission.HandoffBlockedOnIntegration { head_sha: "52c56a8", cause: "conflict in a.dag" })
+    && rr_standing_is_pending(handoff: gunbc.roadmap.roadmap_submission.HandoffBlockedOnPublication { head_sha: "52c56a8", cause: "the publication observation was refused" })
+    && rr_standing_is_pending(handoff: gunbc.roadmap.roadmap_submission.HandoffYielded { reason: "terminal without a captured submission" })
 }
 
 test fn a_retryable_state_that_resolves_yields_exactly_the_final_result() -> Bool {
-  let claim = rr_claim(node: rr_node())
-  let early_publication = rr_standing_is_pending(handoff: HandoffBlockedOnPublication { head_sha: "52c56a8", cause: "the publication observation was refused" })
-  let early_verdict = rr_standing_is_pending(handoff: HandoffEvidenceRefused { reason: "the verification receipt for this head is unreadable" })
-  let later_published = match attempt_result_standing(handoff: HandoffPublished { head_sha: "52c56a8", pr_number: 12210, url: "https://github.com/gunb-ai/gunbc/pull/12210" }) {
-    AttemptResultTerminal { outcome } => match result_return_decision(binding: rr_binding(claim: claim.id), outcome: outcome, envelopes: [claim]) {
-      ResultReturnAppend { binding, outcome: final } => binding == rr_binding(claim: claim.id) && final == rr_published()
-      ResultAlreadyReturned { id: _ } => false
-      ResultReturnRefused { step: _, reason: _ } => false
+  let claim = rr_claim(identity: rr_identity())
+  let early_publication = rr_standing_is_pending(handoff: gunbc.roadmap.roadmap_submission.HandoffBlockedOnPublication { head_sha: "52c56a8", cause: "the publication observation was refused" })
+  let early_verdict = rr_standing_is_pending(handoff: gunbc.roadmap.roadmap_submission.HandoffEvidenceRefused { reason: "the verification receipt for this head is unreadable" })
+  let later_published = match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: (gunbc.roadmap.roadmap_submission.HandoffPublished { head_sha: "52c56a8", pr_number: 12210, url: "https://github.com/gunb-ai/gunbc/pull/12210" })) {
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome } => match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: rr_binding(claim: claim.id), outcome: outcome, envelopes: [claim]) {
+      gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding, outcome: final } => binding == rr_binding(claim: claim.id) && final == rr_published()
+      gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id: _ } => false
+      gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
     }
-    AttemptResultPending { handoff: _ } => false
-    AttemptResultUnstatable { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
   }
-  let later_failed = match attempt_result_standing(handoff: HandoffVerificationFailed { head_sha: "52c56a8", verdict_key: "validation-failed" }) {
-    AttemptResultTerminal { outcome } => outcome == rr_failed()
-    AttemptResultPending { handoff: _ } => false
-    AttemptResultUnstatable { reason: _ } => false
+  let later_failed = match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: (gunbc.roadmap.roadmap_submission.HandoffVerificationFailed { head_sha: "52c56a8", verdict_key: "validation-failed" })) {
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome } => outcome == rr_failed()
+    gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
   }
   early_publication && early_verdict && later_published && later_failed
 }
 
 test fn the_real_attempt_row_carries_its_handoff_state_and_a_yielded_row_is_pending() -> Bool {
-  let progress = completed_attempt_progress(node_id: "result-returned-node")
-  candidate_handoff_state_key(state: progress.handoff) == "yielded"
-    && (match attempt_result_standing(handoff: progress.handoff) {
-      AttemptResultPending { handoff } => handoff == "yielded"
-      AttemptResultTerminal { outcome: _ } => false
-      AttemptResultUnstatable { reason: _ } => false
+  let progress = test.claim.roadmap.roadmap_belt_actuate_witness.completed_attempt_progress(node_id: "result-returned-node")
+  gunbc.roadmap.roadmap_submission.candidate_handoff_state_key(state: progress.handoff) == "yielded"
+    && (match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: progress.handoff) {
+      gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff } => handoff == "yielded"
+      gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome: _ } => false
+      gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
     })
 }
 
 test fn a_published_state_without_a_pull_request_or_head_is_unstatable() -> Bool {
   all([
-    HandoffPublished { head_sha: "52c56a8", pr_number: 1, url: "" },
-    HandoffPublished { head_sha: "", pr_number: 1, url: "https://github.com/gunb-ai/gunbc/pull/1" },
-    HandoffVerificationFailed { head_sha: "", verdict_key: "validation-failed" },
-  ], h => match attempt_result_standing(handoff: h) {
-    AttemptResultUnstatable { reason } => string_length(s: reason) > 0
-    AttemptResultTerminal { outcome: _ } => false
-    AttemptResultPending { handoff: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffPublished { head_sha: "52c56a8", pr_number: 1, url: "" },
+    gunbc.roadmap.roadmap_submission.HandoffPublished { head_sha: "", pr_number: 1, url: "https://github.com/gunb-ai/gunbc/pull/1" },
+    gunbc.roadmap.roadmap_submission.HandoffVerificationFailed { head_sha: "", verdict_key: "validation-failed" },
+  ], h => match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: h) {
+    gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason } => string_length(s: reason) > 0
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff: _ } => false
   })
 }
 
 test fn a_launch_binds_the_claim_its_dispatch_decision_carried() -> Bool {
-  let c1 = rr_claim_by(node: rr_node(), requester: rr_alice(), parent: none, at: "t1")
-  let c2 = rr_claim_by(node: rr_node(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
-  let log = EventsRead { node: rr_node(), envelopes: [c1, c2] }
-  let bound_to_c1 = attempt_request_binding_admission(request: LaunchForClaim { node: rr_node(), claim: c1.id }, node_id: rr_node(), read: log) == RequestBindingAdmitted { binding: RequestClaimBound { claim: c1.id } }
-  let other_issue = rr_binding_refused_at(a: attempt_request_binding_admission(request: LaunchForClaim { node: "result-returned-other-node" as RoadmapNodeId, claim: c1.id }, node_id: rr_node(), read: log), step: "request-node")
-  let foreign = rr_claim(node: "result-returned-other-node" as RoadmapNodeId)
-  let note = rr_ev(node: rr_node(), kind: Progress { note: "started" as NonEmptyStr }, parent: Present { value: c2.id }, author: rr_fabric(), at: "t3")
-  let no_such_claim = all(["0000000000000000" as RoadmapEventId, foreign.id, note.id], id =>
-    rr_binding_refused_at(a: attempt_request_binding_admission(request: LaunchForClaim { node: rr_node(), claim: id }, node_id: rr_node(), read: EventsRead { node: rr_node(), envelopes: [c1, c2, note] }), step: "request-claim"))
+  let c1 = rr_claim_by(identity: rr_identity(), requester: rr_alice(), parent: none, at: "t1")
+  let c2 = rr_claim_by(identity: rr_identity(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
+  let log = gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, c2] }
+  let bound_to_c1 = gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchForClaim { node: rr_node(), claim: c1.id }, node_id: rr_node(), read: log) == gunbc.roadmap.roadmap_attempt_request_binding.RequestBindingAdmitted { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: c1.id } }
+  let other_issue = rr_binding_refused_at(a: gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchForClaim { node: "result-returned-other-node" as gunbc.roadmap.roadmap_model.RoadmapNodeId, claim: c1.id }, node_id: rr_node(), read: log), step: "request-node")
+  let foreign = rr_claim(identity: rr_other_identity())
+  let note = rr_ev(identity: rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Progress { note: "started" as std.types.NonEmptyStr }, parent: Present { value: c2.id }, author: rr_fabric(), at: "t3")
+  let no_such_claim = all(["0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId, foreign.id, note.id], id =>
+    rr_binding_refused_at(a: gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchForClaim { node: rr_node(), claim: id }, node_id: rr_node(), read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, c2, note] }), step: "request-claim"))
   let autonomous_refuses = rr_binding_refused_at(
-    a: attempt_request_binding_admission(request: LaunchAutonomous { grain: Pathless }, node_id: rr_node(), read: log),
+    a: gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: Pathless }, node_id: rr_node(), read: log),
     step: "request-autonomous")
   let autonomous_refuses_even_unreadable = rr_binding_refused_at(
-    a: attempt_request_binding_admission(request: LaunchAutonomous { grain: Pathless }, node_id: rr_node(), read: EventsReadRefused { node: rr_node(), step: "sync/fetch", reason: "exit 128" }),
+    a: gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: Pathless }, node_id: rr_node(), read: gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: rr_identity(), step: "sync/fetch", reason: "exit 128" }),
     step: "request-autonomous")
   bound_to_c1 && other_issue && no_such_claim && autonomous_refuses && autonomous_refuses_even_unreadable
 }
 
-fn rr_binding_refused_at(a: AttemptRequestBindingAdmission, step: String) -> Bool {
+fn rr_binding_refused_at(a: gunbc.roadmap.roadmap_attempt_request_binding.AttemptRequestBindingAdmission, step: String) -> Bool {
   match a {
-    RequestBindingNotAdmitted { step: s, detail } => s == step && string_length(s: detail) > 0
-    RequestBindingAdmitted { binding: _ } => false
+    gunbc.roadmap.roadmap_attempt_request_binding.RequestBindingNotAdmitted { step: s, detail } => s == step && string_length(s: detail) > 0
+    gunbc.roadmap.roadmap_attempt_request_binding.RequestBindingAdmitted { binding: _ } => false
   }
 }
 
 test fn a_request_bound_launch_refuses_when_its_claim_cannot_be_read() -> Bool {
-  let c1 = rr_claim(node: rr_node())
-  let request = LaunchForClaim { node: rr_node(), claim: c1.id }
-  let unread = rr_binding_refused_at(a: attempt_request_binding_admission(request: request, node_id: rr_node(), read: EventsReadRefused { node: rr_node(), step: "sync/fetch", reason: "exit 128" }), step: "request-log")
-  let left = rr_ev(node: rr_node(), kind: Progress { note: "left" as NonEmptyStr }, parent: Present { value: c1.id }, author: rr_fabric(), at: "t2")
-  let right = rr_ev(node: rr_node(), kind: Progress { note: "right" as NonEmptyStr }, parent: Present { value: c1.id }, author: rr_fabric(), at: "t2")
-  let forked = rr_binding_refused_at(a: attempt_request_binding_admission(request: request, node_id: rr_node(), read: EventsRead { node: rr_node(), envelopes: [c1, left, right] }), step: "request-history")
-  let readable = attempt_request_binding_admission(request: request, node_id: rr_node(), read: EventsRead { node: rr_node(), envelopes: [c1, left] }) == RequestBindingAdmitted { binding: RequestClaimBound { claim: c1.id } }
+  let c1 = rr_claim(identity: rr_identity())
+  let request = gunbc.roadmap.roadmap_attempt_request_binding.LaunchForClaim { node: rr_node(), claim: c1.id }
+  let unread = rr_binding_refused_at(a: gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: request, node_id: rr_node(), read: gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: rr_identity(), step: "sync/fetch", reason: "exit 128" }), step: "request-log")
+  let left = rr_ev(identity: rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Progress { note: "left" as std.types.NonEmptyStr }, parent: Present { value: c1.id }, author: rr_fabric(), at: "t2")
+  let right = rr_ev(identity: rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Progress { note: "right" as std.types.NonEmptyStr }, parent: Present { value: c1.id }, author: rr_fabric(), at: "t2")
+  let forked = rr_binding_refused_at(a: gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: request, node_id: rr_node(), read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, left, right] }), step: "request-history")
+  let readable = gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: request, node_id: rr_node(), read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, left] }) == gunbc.roadmap.roadmap_attempt_request_binding.RequestBindingAdmitted { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: c1.id } }
   unread && forked && readable
 }
 
-fn rr_commit_refused_at(c: AttemptRequestBindingCommit, step: String) -> Bool {
+fn rr_commit_refused_at(c: gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBindingCommit, step: String) -> Bool {
   match c {
-    RequestBindingCommitRefused { step: s, detail } => s == step && string_length(s: detail) > 0
-    RequestBindingCommitted { binding: _ } => false
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step: s, detail } => s == step && string_length(s: detail) > 0
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: _ } => false
   }
 }
 
 test fn the_binding_record_round_trips_and_a_malformed_one_is_unreadable() -> Bool {
-  let c1 = rr_claim(node: rr_node())
-  let codec = all([RequestClaimBound { claim: c1.id }, RequestAutonomous], b => match attempt_request_binding_decode(text: attempt_request_binding_json(binding: b)) {
-    RequestBindingDecoded { binding } => binding == b
-    RequestBindingUndecodable { reason: _ } => false
+  let c1 = rr_claim(identity: rr_identity())
+  let codec = all([gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: c1.id }, gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous], b => match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_decode(text: gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_json(binding: b)) {
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingDecoded { binding } => binding == b
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUndecodable { reason: _ } => false
   })
   let strict = all([
     "{\"schema\": \"roadmap-attempt-request-binding/v1\", \"status\": \"bound\"}",
@@ -250,297 +200,297 @@ test fn the_binding_record_round_trips_and_a_malformed_one_is_unreadable() -> Bo
     "{\"schema\": \"roadmap-attempt-request-binding/v1\", \"status\": \"unobserved\", \"reason\": \"x\"}",
     "{\"schema\": \"roadmap-attempt-request-binding/v0\", \"status\": \"autonomous\"}",
     "not json",
-  ], text => match attempt_request_binding_decode(text: text) {
-    RequestBindingUndecodable { reason } => string_length(s: reason) > 0
-    RequestBindingDecoded { binding: _ } => false
+  ], text => match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_decode(text: text) {
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUndecodable { reason } => string_length(s: reason) > 0
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingDecoded { binding: _ } => false
   })
-  let absent_observed = filesystem_file_observation(
-    listing: filesystem_listing_observation(directory: "/srv/gunbc/requests", success: true, entries: "other-attempt.json", error: "unused on success"),
+  let absent_observed = extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/srv/gunbc/requests", success: true, entries: "other-attempt.json", error: "unused on success"),
     name: "request.json",
     path: "/srv/gunbc/requests/request.json",
-    read: FilesystemReadRefused { error: "No such file or directory (os error 2)" },
+    read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "No such file or directory (os error 2)" },
   )
-  let refused_observed = filesystem_file_observation(
-    listing: filesystem_listing_observation(directory: "/srv/gunbc/requests", success: true, entries: "request.json", error: "unused on success"),
+  let refused_observed = extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/srv/gunbc/requests", success: true, entries: "request.json", error: "unused on success"),
     name: "request.json",
     path: "/srv/gunbc/requests/request.json",
-    read: FilesystemReadRefused { error: "Permission denied (os error 13)" },
+    read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "Permission denied (os error 13)" },
   )
-  let undecodable_observed = filesystem_file_observation(
-    listing: filesystem_listing_observation(directory: "/srv/gunbc/requests", success: true, entries: "request.json", error: "unused on success"),
+  let undecodable_observed = extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/srv/gunbc/requests", success: true, entries: "request.json", error: "unused on success"),
     name: "request.json",
     path: "/srv/gunbc/requests/request.json",
-    read: FilesystemReadSucceeded { content: "not json" },
+    read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "not json" },
   )
-  let file_arms = attempt_request_binding_read_from_observation(observation: absent_observed) == RequestBindingAbsent
-    && (match attempt_request_binding_read_from_observation(observation: refused_observed) {
-      RequestBindingUnreadable { reason } => string_contains(s: reason, pattern: "Permission denied")
-      RequestBindingRead { binding: _ } => false
-      RequestBindingAbsent => false
+  let file_arms = gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_from_observation(observation: absent_observed) == gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent
+    && (match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_from_observation(observation: refused_observed) {
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason } => string_contains(s: reason, pattern: "Permission denied")
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: _ } => false
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent => false
     })
-    && (match attempt_request_binding_read_from_observation(observation: undecodable_observed) {
-      RequestBindingUnreadable { reason: _ } => true
-      RequestBindingRead { binding: _ } => false
-      RequestBindingAbsent => false
+    && (match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_from_observation(observation: undecodable_observed) {
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason: _ } => true
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: _ } => false
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent => false
     })
   codec && strict && file_arms
 }
 
 test fn a_later_claim_or_release_does_not_change_the_attempts_requester() -> Bool {
-  let c1 = rr_claim_by(node: rr_node(), requester: rr_alice(), parent: none, at: "t1")
-  let c2 = rr_claim_by(node: rr_node(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
-  let released = rr_ev(node: rr_node(), kind: Released, parent: Present { value: c1.id }, author: rr_alice(), at: "t2")
-  rr_joined_to(join: result_request_join(binding: rr_bound(claim: c1.id), node_envelopes: [c1, c2]), claim: c1.id, principal: rr_alice())
-    && rr_joined_to(join: result_request_join(binding: rr_bound(claim: c1.id), node_envelopes: [c1, released]), claim: c1.id, principal: rr_alice())
+  let c1 = rr_claim_by(identity: rr_identity(), requester: rr_alice(), parent: none, at: "t1")
+  let c2 = rr_claim_by(identity: rr_identity(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
+  let released = rr_ev(identity: rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Released, parent: Present { value: c1.id }, author: rr_alice(), at: "t2")
+  rr_joined_to(join: gunbc.roadmap.roadmap_result_returned.result_request_join(binding: rr_bound(claim: c1.id), node_envelopes: [c1, c2]), claim: c1.id, principal: rr_alice())
+    && rr_joined_to(join: gunbc.roadmap.roadmap_result_returned.result_request_join(binding: rr_bound(claim: c1.id), node_envelopes: [c1, released]), claim: c1.id, principal: rr_alice())
 }
 
 test fn an_attempt_without_a_request_or_with_a_lost_claim_is_told_apart() -> Bool {
-  let claim = rr_claim(node: rr_node())
-  let note = rr_ev(node: rr_node(), kind: Progress { note: "started" as NonEmptyStr }, parent: Present { value: claim.id }, author: rr_fabric(), at: "t2")
-  let foreign = rr_claim(node: "result-returned-other-node" as RoadmapNodeId)
-  let unjoinable = all([rr_bound(claim: "0000000000000000" as RoadmapEventId), rr_bound(claim: foreign.id), rr_bound(claim: note.id)], b => match result_request_join(binding: b, node_envelopes: [claim, note]) {
-    ResultRequestUnjoinable { reason } => string_length(s: reason) > 0
-    ResultRequestJoined { claim: _, return_to: _ } => false
-    ResultRequestNone { reason: _ } => false
-    ResultRequestUnreadable { reason: _ } => false
+  let claim = rr_claim(identity: rr_identity())
+  let note = rr_ev(identity: rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Progress { note: "started" as std.types.NonEmptyStr }, parent: Present { value: claim.id }, author: rr_fabric(), at: "t2")
+  let foreign = rr_claim(identity: rr_other_identity())
+  let unjoinable = all([rr_bound(claim: "0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId), rr_bound(claim: foreign.id), rr_bound(claim: note.id)], b => match gunbc.roadmap.roadmap_result_returned.result_request_join(binding: b, node_envelopes: [claim, note]) {
+    gunbc.roadmap.roadmap_result_returned.ResultRequestUnjoinable { reason } => string_length(s: reason) > 0
+    gunbc.roadmap.roadmap_result_returned.ResultRequestJoined { claim: _, return_to: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultRequestNone { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultRequestUnreadable { reason: _ } => false
   })
-  let no_request = all([RequestBindingAbsent, RequestBindingRead { binding: RequestAutonomous }], b => match result_request_join(binding: b, node_envelopes: [claim, note]) {
-    ResultRequestNone { reason } => string_length(s: reason) > 0
-    ResultRequestJoined { claim: _, return_to: _ } => false
-    ResultRequestUnjoinable { reason: _ } => false
-    ResultRequestUnreadable { reason: _ } => false
+  let no_request = all([gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent, gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous }], b => match gunbc.roadmap.roadmap_result_returned.result_request_join(binding: b, node_envelopes: [claim, note]) {
+    gunbc.roadmap.roadmap_result_returned.ResultRequestNone { reason } => string_length(s: reason) > 0
+    gunbc.roadmap.roadmap_result_returned.ResultRequestJoined { claim: _, return_to: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultRequestUnjoinable { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultRequestUnreadable { reason: _ } => false
   })
-  let unreadable = match result_request_join(binding: RequestBindingUnreadable { reason: "denied" }, node_envelopes: [claim, note]) {
-    ResultRequestUnreadable { reason } => string_contains(s: reason, pattern: "denied")
-    ResultRequestJoined { claim: _, return_to: _ } => false
-    ResultRequestNone { reason: _ } => false
-    ResultRequestUnjoinable { reason: _ } => false
+  let unreadable = match gunbc.roadmap.roadmap_result_returned.result_request_join(binding: (gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason: "denied" }), node_envelopes: [claim, note]) {
+    gunbc.roadmap.roadmap_result_returned.ResultRequestUnreadable { reason } => string_contains(s: reason, pattern: "denied")
+    gunbc.roadmap.roadmap_result_returned.ResultRequestJoined { claim: _, return_to: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultRequestNone { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultRequestUnjoinable { reason: _ } => false
   }
-  let lost_claim_fails_the_pass = match result_return_precheck(node_id: "result-returned-node", attempt_key: rr_attempt, binding: rr_bound(claim: "0000000000000000" as RoadmapEventId), envelopes: [claim, note]) {
-    ResultPrecheckSettled { outcome: ResultReturnFailed { node_id: _, attempt_key: _, step, reason: _ } } => step == "claim"
-    ResultPrecheckSettled { outcome: _ } => false
-    ResultPrecheckOwed { binding: _ } => false
+  let lost_claim_fails_the_pass = match gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: "0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId), envelopes: [claim, note]) {
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: _, attempt_key: _, step, reason: _ } } => step == "claim"
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: _ } => false
   }
-  let autonomous_is_quiet = match result_return_precheck(node_id: "result-returned-node", attempt_key: rr_attempt, binding: RequestBindingRead { binding: RequestAutonomous }, envelopes: [claim, note]) {
-    ResultPrecheckSettled { outcome: ResultReturnNoRequest { node_id: _, attempt_key: _, reason: _ } } => true
-    ResultPrecheckSettled { outcome: _ } => false
-    ResultPrecheckOwed { binding: _ } => false
+  let autonomous_is_quiet = match gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: (gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous }), envelopes: [claim, note]) {
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: _, attempt_key: _, reason: _ } } => true
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: _ } => false
   }
   unjoinable && no_request && unreadable && lost_claim_fails_the_pass && autonomous_is_quiet
 }
 
-fn rr_decision_refused_at(d: ResultReturnDecision, step: String) -> Bool {
+fn rr_decision_refused_at(d: gunbc.roadmap.roadmap_result_returned.ResultReturnDecision, step: String) -> Bool {
   match d {
-    ResultReturnRefused { step: s, reason } => s == step && string_length(s: reason) > 0
-    ResultReturnAppend { binding: _, outcome: _ } => false
-    ResultAlreadyReturned { id: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: s, reason } => s == step && string_length(s: reason) > 0
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: _, outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id: _ } => false
   }
 }
 
 test fn an_answered_attempt_is_already_returned_only_for_the_same_binding_and_outcome() -> Bool {
-  let c1 = rr_claim_by(node: rr_node(), requester: rr_alice(), parent: none, at: "t1")
-  let c2 = rr_claim_by(node: rr_node(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
-  let failed = rr_result(node: rr_node(), attempt: rr_attempt, claim: c1.id, outcome: rr_failed(), parent: c2.id, at: "t3")
+  let c1 = rr_claim_by(identity: rr_identity(), requester: rr_alice(), parent: none, at: "t1")
+  let c2 = rr_claim_by(identity: rr_identity(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
+  let failed = rr_result(identity: rr_identity(), attempt: rr_attempt, claim: c1.id, outcome: rr_failed(), parent: c2.id, at: "t3")
   let history = [c1, c2, failed]
-  let same = match result_return_decision(binding: rr_binding(claim: c1.id), outcome: rr_failed(), envelopes: history) {
-    ResultAlreadyReturned { id } => (id as String) == (failed.id as String)
-    ResultReturnAppend { binding: _, outcome: _ } => false
-    ResultReturnRefused { step: _, reason: _ } => false
+  let same = match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: rr_binding(claim: c1.id), outcome: rr_failed(), envelopes: history) {
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id } => (id as String) == (failed.id as String)
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: _, outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
   }
-  let other_outcome = rr_decision_refused_at(d: result_return_decision(binding: rr_binding(claim: c1.id), outcome: rr_published(), envelopes: history), step: "result-duplicate")
-  let other_claim = rr_decision_refused_at(d: result_return_decision(binding: rr_binding(claim: c2.id), outcome: rr_failed(), envelopes: history), step: "result-duplicate")
-  let other = RoadmapResultBinding { node: rr_node(), attempt: "0ther0ther0ther00" as NonEmptyStr, claim: c2.id }
-  let another_attempt_appends = match result_return_decision(binding: other, outcome: rr_failed(), envelopes: history) {
-    ResultReturnAppend { binding, outcome } => binding == other && outcome == rr_failed()
-    ResultAlreadyReturned { id: _ } => false
-    ResultReturnRefused { step: _, reason: _ } => false
+  let other_outcome = rr_decision_refused_at(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: rr_binding(claim: c1.id), outcome: rr_published(), envelopes: history), step: "result-duplicate")
+  let other_claim = rr_decision_refused_at(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: rr_binding(claim: c2.id), outcome: rr_failed(), envelopes: history), step: "result-duplicate")
+  let other = gunbc.roadmap.roadmap_event_log.RoadmapResultBinding { identity: rr_identity(), attempt: "0ther0ther0ther00" as std.types.NonEmptyStr, claim: c2.id }
+  let another_attempt_appends = match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: other, outcome: rr_failed(), envelopes: history) {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding, outcome } => binding == other && outcome == rr_failed()
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
   }
   same && other_outcome && other_claim && another_attempt_appends
 }
 
-fn rr_authority_refused_at(a: RoadmapResultAuthority, step: String) -> Bool {
+fn rr_authority_refused_at(a: gunbc.roadmap.roadmap_event_carrier.RoadmapResultAuthority, step: String) -> Bool {
   match a {
-    ResultAuthorityRefused { step: s, reason } => s == step && string_length(s: reason) > 0
-    ResultAuthorityEstablished { binding: _ } => false
+    gunbc.roadmap.roadmap_event_carrier.ResultAuthorityRefused { step: s, reason } => s == step && string_length(s: reason) > 0
+    gunbc.roadmap.roadmap_event_carrier.ResultAuthorityEstablished { binding: _ } => false
   }
 }
 
 test fn the_result_writer_derives_the_claim_from_the_attempts_record_so_a_later_claim_cannot_poison_it() -> Bool {
-  let c1 = rr_claim_by(node: rr_node(), requester: rr_alice(), parent: none, at: "t1")
-  let c2 = rr_claim_by(node: rr_node(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
+  let c1 = rr_claim_by(identity: rr_identity(), requester: rr_alice(), parent: none, at: "t1")
+  let c2 = rr_claim_by(identity: rr_identity(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
   let log = [c1, c2]
-  let established = roadmap_result_authority_of_record(node: rr_node(), attempt: rr_attempt, record: rr_bound(claim: c1.id))
-  let derives_c1 = established == ResultAuthorityEstablished { binding: rr_binding(claim: c1.id) }
-  let poison = RoadmapEvent { node: rr_node(), author: rr_fabric(), parent: Present { value: c2.id }, kind: ResultReturned { attempt: rr_attempt as NonEmptyStr, claim: c2.id, outcome: rr_published() }, recorded_at: "t3" }
-  let c2_refused = !roadmap_event_admitted_after(envs: log, event: poison)
+  let established = gunbc.roadmap.roadmap_event_carrier.roadmap_result_authority_of_record(identity: rr_identity(), attempt: rr_attempt, record: rr_bound(claim: c1.id))
+  let derives_c1 = established == gunbc.roadmap.roadmap_event_carrier.ResultAuthorityEstablished { binding: rr_binding(claim: c1.id) }
+  let poison = gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: rr_identity(), author: rr_fabric(), parent: Present { value: c2.id }, kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: rr_attempt as std.types.NonEmptyStr, claim: c2.id, outcome: rr_published() }, recorded_at: "t3" }
+  let c2_refused = !gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(envs: log, event: poison)
   let c1_still_appendable = match established {
-    ResultAuthorityRefused { step: _, reason: _ } => false
-    ResultAuthorityEstablished { binding } =>
-      match roadmap_bound_result_admission(envs: log, binding: binding, outcome: rr_published()) {
-        ResultAdmitted { parent } => match parent { Present { value: p } => (p as String) == (c2.id as String)  Absent => false }
-        ResultAlreadyOnLog { id: _ } => false
-        ResultNotAdmitted { step: _, reason: _ } => false
+    gunbc.roadmap.roadmap_event_carrier.ResultAuthorityRefused { step: _, reason: _ } => false
+    gunbc.roadmap.roadmap_event_carrier.ResultAuthorityEstablished { binding } =>
+      match gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: log, binding: binding, outcome: rr_published()) {
+        gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent } => match parent { Present { value: p } => (p as String) == (c2.id as String)  Absent => false }
+        gunbc.roadmap.roadmap_event_log.ResultAlreadyOnLog { id: _ } => false
+        gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: _, reason: _ } => false
       }
   }
-  let no_authority = rr_authority_refused_at(a: roadmap_result_authority_of_record(node: rr_node(), attempt: rr_attempt, record: RequestBindingAbsent), step: "result-binding")
-    && rr_authority_refused_at(a: roadmap_result_authority_of_record(node: rr_node(), attempt: rr_attempt, record: RequestBindingRead { binding: RequestAutonomous }), step: "result-binding")
-    && rr_authority_refused_at(a: roadmap_result_authority_of_record(node: rr_node(), attempt: rr_attempt, record: RequestBindingUnreadable { reason: "denied" }), step: "result-binding")
-    && rr_authority_refused_at(a: roadmap_result_authority_of_record(node: rr_node(), attempt: "", record: rr_bound(claim: c1.id)), step: "result-attempt")
-  let outcome_maps = roadmap_result_append_of(append: EventAppended { id: c1.id, published_as: Absent }) == ResultAppended { id: c1.id }
-    && roadmap_result_append_of(append: EventAlreadyPresent { id: c1.id }) == ResultAppendAlreadyPresent { id: c1.id }
-    && roadmap_result_append_of(append: EventAppendRefused { id: c1.id, step: "revision-conflict", reason: "moved" }) == ResultAppendRefused { step: "revision-conflict", reason: "moved" }
+  let no_authority = rr_authority_refused_at(a: gunbc.roadmap.roadmap_event_carrier.roadmap_result_authority_of_record(identity: rr_identity(), attempt: rr_attempt, record: gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent), step: "result-binding")
+    && rr_authority_refused_at(a: gunbc.roadmap.roadmap_event_carrier.roadmap_result_authority_of_record(identity: rr_identity(), attempt: rr_attempt, record: gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous }), step: "result-binding")
+    && rr_authority_refused_at(a: gunbc.roadmap.roadmap_event_carrier.roadmap_result_authority_of_record(identity: rr_identity(), attempt: rr_attempt, record: gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason: "denied" }), step: "result-binding")
+    && rr_authority_refused_at(a: gunbc.roadmap.roadmap_event_carrier.roadmap_result_authority_of_record(identity: rr_identity(), attempt: "", record: rr_bound(claim: c1.id)), step: "result-attempt")
+  let outcome_maps = gunbc.roadmap.roadmap_event_carrier.roadmap_result_append_of(append: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: c1.id, published_as: Absent }) == gunbc.roadmap.roadmap_event_carrier.ResultAppended { id: c1.id }
+    && gunbc.roadmap.roadmap_event_carrier.roadmap_result_append_of(append: gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: c1.id }) == gunbc.roadmap.roadmap_event_carrier.ResultAppendAlreadyPresent { id: c1.id }
+    && gunbc.roadmap.roadmap_event_carrier.roadmap_result_append_of(append: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: c1.id, step: "revision-conflict", reason: "moved" }) == gunbc.roadmap.roadmap_event_carrier.ResultAppendRefused { step: "revision-conflict", reason: "moved" }
   derives_c1 && c2_refused && c1_still_appendable && no_authority && outcome_maps
 }
 
-fn rr_precheck_owed(p: ResultReturnPrecheck, claim: RoadmapEventId) -> Bool {
+fn rr_precheck_owed(p: gunbc.roadmap.roadmap_result_returned.ResultReturnPrecheck, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
   match p {
-    ResultPrecheckOwed { binding } => binding == rr_binding(claim: claim)
-    ResultPrecheckSettled { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding } => binding == rr_binding(claim: claim)
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: _ } => false
   }
 }
 
 test fn a_superseded_attempt_stays_owed_and_a_misaddressed_result_does_not_answer_it() -> Bool {
-  let k = DispatchAttemptRef { node_id: "result-returned-node" as NonEmptyStr, branch: "dispatch/result-returned-node-afeedfacefeedface" as NonEmptyStr, attempt_key: rr_attempt }
-  let k2 = DispatchAttemptRef { node_id: "result-returned-node" as NonEmptyStr, branch: "dispatch/result-returned-node-a0ther0ther0ther00" as NonEmptyStr, attempt_key: "0ther0ther0ther00" }
-  let keyless = DispatchAttemptRef { node_id: "result-returned-node" as NonEmptyStr, branch: "dispatch/result-returned-node" as NonEmptyStr, attempt_key: "" }
-  let considered = result_return_keyed_attempts(attempts: [k2, k, keyless])
+  let k = gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptRef { node_id: "result-returned-node" as std.types.NonEmptyStr, branch: "dispatch/result-returned-node-afeedfacefeedface" as std.types.NonEmptyStr, attempt_key: rr_attempt }
+  let k2 = gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptRef { node_id: "result-returned-node" as std.types.NonEmptyStr, branch: "dispatch/result-returned-node-a0ther0ther0ther00" as std.types.NonEmptyStr, attempt_key: "0ther0ther0ther00" }
+  let keyless = gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptRef { node_id: "result-returned-node" as std.types.NonEmptyStr, branch: "dispatch/result-returned-node" as std.types.NonEmptyStr, attempt_key: "" }
+  let considered = gunbc.roadmap.roadmap_result_returned.result_return_keyed_attempts(attempts: [k2, k, keyless])
   let history_population = count(considered) == 2 && any(considered, a => a.attempt_key == rr_attempt) && any(considered, a => a.attempt_key == "0ther0ther0ther00")
-  let c1 = rr_claim_by(node: rr_node(), requester: rr_alice(), parent: none, at: "t1")
-  let c2 = rr_claim_by(node: rr_node(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
-  let unanswered = rr_precheck_owed(p: result_return_precheck(node_id: "result-returned-node", attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2]), claim: c1.id)
-  let wrong_claim = rr_result(node: rr_node(), attempt: rr_attempt, claim: c2.id, outcome: rr_published(), parent: c2.id, at: "t3")
-  let still_owed_after_wrong_claim = rr_precheck_owed(p: result_return_precheck(node_id: "result-returned-node", attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2, wrong_claim]), claim: c1.id)
-    && rr_decision_refused_at(d: result_return_decision(binding: rr_binding(claim: c1.id), outcome: rr_published(), envelopes: [c1, c2, wrong_claim]), step: "result-duplicate")
-  let other_issue = "result-returned-other-node" as RoadmapNodeId
-  let b1 = rr_claim(node: other_issue)
-  let on_other_issue = rr_result(node: other_issue, attempt: rr_attempt, claim: b1.id, outcome: rr_published(), parent: b1.id, at: "t2")
-  let still_owed_after_other_issue = rr_precheck_owed(p: result_return_precheck(node_id: "result-returned-node", attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2, b1, on_other_issue]), claim: c1.id)
-    && rr_decision_refused_at(d: result_return_decision(binding: rr_binding(claim: c1.id), outcome: rr_published(), envelopes: [c1, c2, b1, on_other_issue]), step: "result-elsewhere")
-  let correct = rr_result(node: rr_node(), attempt: rr_attempt, claim: c1.id, outcome: rr_published(), parent: c2.id, at: "t3")
-  let settled = match result_return_precheck(node_id: "result-returned-node", attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2, correct]) {
-    ResultPrecheckSettled { outcome: ResultReturnAlreadyRecorded { node_id: _, attempt_key: _, event } } => event == (correct.id as String)
-    ResultPrecheckSettled { outcome: _ } => false
-    ResultPrecheckOwed { binding: _ } => false
+  let c1 = rr_claim_by(identity: rr_identity(), requester: rr_alice(), parent: none, at: "t1")
+  let c2 = rr_claim_by(identity: rr_identity(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
+  let unanswered = rr_precheck_owed(p: gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2]), claim: c1.id)
+  let wrong_claim = rr_result(identity: rr_identity(), attempt: rr_attempt, claim: c2.id, outcome: rr_published(), parent: c2.id, at: "t3")
+  let still_owed_after_wrong_claim = rr_precheck_owed(p: gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2, wrong_claim]), claim: c1.id)
+    && rr_decision_refused_at(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: rr_binding(claim: c1.id), outcome: rr_published(), envelopes: [c1, c2, wrong_claim]), step: "result-duplicate")
+  let other_issue = rr_other_identity()
+  let b1 = rr_claim(identity: other_issue)
+  let on_other_issue = rr_result(identity: other_issue, attempt: rr_attempt, claim: b1.id, outcome: rr_published(), parent: b1.id, at: "t2")
+  let still_owed_after_other_issue = rr_precheck_owed(p: gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2, b1, on_other_issue]), claim: c1.id)
+    && rr_decision_refused_at(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: rr_binding(claim: c1.id), outcome: rr_published(), envelopes: [c1, c2, b1, on_other_issue]), step: "result-elsewhere")
+  let correct = rr_result(identity: rr_identity(), attempt: rr_attempt, claim: c1.id, outcome: rr_published(), parent: c2.id, at: "t3")
+  let settled = match gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2, correct]) {
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnAlreadyRecorded { node_id: _, attempt_key: _, event } } => event == (correct.id as String)
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: _ } => false
   }
   history_population && unanswered && still_owed_after_wrong_claim && still_owed_after_other_issue && settled
 }
 
 test fn the_reader_observes_the_result_for_the_attempts_exact_identity() -> Bool {
-  let c1 = rr_claim_by(node: rr_node(), requester: rr_alice(), parent: none, at: "t1")
-  let c2 = rr_claim_by(node: rr_node(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
-  let published = rr_result(node: rr_node(), attempt: rr_attempt, claim: c1.id, outcome: rr_published(), parent: c2.id, at: "2026-10-03T08:00:00Z")
-  match result_returned_observation_of(read: EventsRead { node: rr_node(), envelopes: [c2, published, c1] }, binding: rr_bound(claim: c1.id), node_id: "result-returned-node", attempt_key: rr_attempt) {
-    ResultReturnedObserved { node, attempt: _, event, claim, return_to, outcome, recorded_at } =>
+  let c1 = rr_claim_by(identity: rr_identity(), requester: rr_alice(), parent: none, at: "t1")
+  let c2 = rr_claim_by(identity: rr_identity(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
+  let published = rr_result(identity: rr_identity(), attempt: rr_attempt, claim: c1.id, outcome: rr_published(), parent: c2.id, at: "2026-10-03T08:00:00Z")
+  match gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: (gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c2, published, c1] }), binding: rr_bound(claim: c1.id), node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt) {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedObserved { node, attempt: _, event, claim, return_to, outcome, recorded_at } =>
       (node as String) == (rr_node() as String)
         && (event as String) == (published.id as String)
         && (claim as String) == (c1.id as String)
-        && event_principal_label(p: return_to) == "principal:google-oidc/accounts/sub-alice"
+        && gunbc.roadmap.roadmap_event_log.event_principal_label(p: return_to) == "principal:google-oidc/accounts/sub-alice"
         && outcome == rr_published()
         && recorded_at == "2026-10-03T08:00:00Z"
-    ResultNotReturned { attempt_key: _ } => false
-    ResultNotOwed { reason: _ } => false
-    ResultReturnedUnobserved { step: _, reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultNotOwed { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: _, reason: _ } => false
   }
 }
 
 test fn an_unanswered_attempt_reads_as_not_returned_and_an_unrequested_one_as_not_owed() -> Bool {
-  let claim = rr_claim(node: rr_node())
-  let other = rr_result(node: rr_node(), attempt: "0ther0ther0ther00", claim: claim.id, outcome: rr_published(), parent: claim.id, at: "t2")
-  let not_returned = all([[claim, other], [claim]], envelopes => match result_returned_observation_of(read: EventsRead { node: rr_node(), envelopes: envelopes }, binding: rr_bound(claim: claim.id), node_id: "result-returned-node", attempt_key: rr_attempt) {
-    ResultNotReturned { attempt_key } => attempt_key == rr_attempt
-    ResultReturnedObserved { node: _, attempt: _, event: _, claim: _, return_to: _, outcome: _, recorded_at: _ } => false
-    ResultNotOwed { reason: _ } => false
-    ResultReturnedUnobserved { step: _, reason: _ } => false
+  let claim = rr_claim(identity: rr_identity())
+  let other = rr_result(identity: rr_identity(), attempt: "0ther0ther0ther00", claim: claim.id, outcome: rr_published(), parent: claim.id, at: "t2")
+  let not_returned = all([[claim, other], [claim]], envelopes => match gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: (gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: envelopes }), binding: rr_bound(claim: claim.id), node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt) {
+    gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key } => attempt_key == rr_attempt
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedObserved { node: _, attempt: _, event: _, claim: _, return_to: _, outcome: _, recorded_at: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultNotOwed { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: _, reason: _ } => false
   })
-  let not_owed = all([RequestBindingAbsent, RequestBindingRead { binding: RequestAutonomous }], b => match result_returned_observation_of(read: EventsRead { node: rr_node(), envelopes: [claim] }, binding: b, node_id: "result-returned-node", attempt_key: rr_attempt) {
-    ResultNotOwed { reason } => string_length(s: reason) > 0
-    ResultNotReturned { attempt_key: _ } => false
-    ResultReturnedObserved { node: _, attempt: _, event: _, claim: _, return_to: _, outcome: _, recorded_at: _ } => false
-    ResultReturnedUnobserved { step: _, reason: _ } => false
+  let not_owed = all([gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent, gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous }], b => match gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: (gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [claim] }), binding: b, node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt) {
+    gunbc.roadmap.roadmap_result_returned.ResultNotOwed { reason } => string_length(s: reason) > 0
+    gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedObserved { node: _, attempt: _, event: _, claim: _, return_to: _, outcome: _, recorded_at: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: _, reason: _ } => false
   })
   not_returned && not_owed
 }
 
-fn rr_unobserved_at(o: ResultReturnedObservation, step: String) -> Bool {
+fn rr_unobserved_at(o: gunbc.roadmap.roadmap_result_returned.ResultReturnedObservation, step: String) -> Bool {
   match o {
-    ResultReturnedUnobserved { step: s, reason } => s == step && string_length(s: reason) > 0
-    ResultReturnedObserved { node: _, attempt: _, event: _, claim: _, return_to: _, outcome: _, recorded_at: _ } => false
-    ResultNotReturned { attempt_key: _ } => false
-    ResultNotOwed { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: s, reason } => s == step && string_length(s: reason) > 0
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedObserved { node: _, attempt: _, event: _, claim: _, return_to: _, outcome: _, recorded_at: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultNotOwed { reason: _ } => false
   }
 }
 
 test fn a_misaddressed_unreadable_forked_or_duplicated_result_is_not_the_attempts_answer() -> Bool {
-  let c1 = rr_claim_by(node: rr_node(), requester: rr_alice(), parent: none, at: "t1")
-  let c2 = rr_claim_by(node: rr_node(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
-  let wrong_claim = rr_result(node: rr_node(), attempt: rr_attempt, claim: c2.id, outcome: rr_published(), parent: c2.id, at: "t3")
-  let later_claim_is_not_the_answer = rr_unobserved_at(o: result_returned_observation_of(read: EventsRead { node: rr_node(), envelopes: [c1, c2, wrong_claim] }, binding: rr_bound(claim: c1.id), node_id: "result-returned-node", attempt_key: rr_attempt), step: "binding")
-  let other_issue = "result-returned-other-node" as RoadmapNodeId
-  let b1 = rr_claim(node: other_issue)
-  let on_other_issue = rr_result(node: other_issue, attempt: rr_attempt, claim: b1.id, outcome: rr_published(), parent: b1.id, at: "t2")
-  let other_issue_is_not_the_answer = match result_returned_observation_of(read: EventsRead { node: rr_node(), envelopes: [c1, c2, b1, on_other_issue] }, binding: rr_bound(claim: c1.id), node_id: "result-returned-node", attempt_key: rr_attempt) {
-    ResultNotReturned { attempt_key } => attempt_key == rr_attempt
-    ResultReturnedObserved { node: _, attempt: _, event: _, claim: _, return_to: _, outcome: _, recorded_at: _ } => false
-    ResultNotOwed { reason: _ } => false
-    ResultReturnedUnobserved { step: _, reason: _ } => false
+  let c1 = rr_claim_by(identity: rr_identity(), requester: rr_alice(), parent: none, at: "t1")
+  let c2 = rr_claim_by(identity: rr_identity(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
+  let wrong_claim = rr_result(identity: rr_identity(), attempt: rr_attempt, claim: c2.id, outcome: rr_published(), parent: c2.id, at: "t3")
+  let later_claim_is_not_the_answer = rr_unobserved_at(o: gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, c2, wrong_claim] }, binding: rr_bound(claim: c1.id), node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt), step: "binding")
+  let other_issue = rr_other_identity()
+  let b1 = rr_claim(identity: other_issue)
+  let on_other_issue = rr_result(identity: other_issue, attempt: rr_attempt, claim: b1.id, outcome: rr_published(), parent: b1.id, at: "t2")
+  let other_issue_is_not_the_answer = match gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: (gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, c2, b1, on_other_issue] }), binding: rr_bound(claim: c1.id), node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt) {
+    gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key } => attempt_key == rr_attempt
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedObserved { node: _, attempt: _, event: _, claim: _, return_to: _, outcome: _, recorded_at: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultNotOwed { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: _, reason: _ } => false
   }
-  let result = rr_result(node: rr_node(), attempt: rr_attempt, claim: c1.id, outcome: rr_published(), parent: c2.id, at: "t3")
-  let unreadable_log = rr_unobserved_at(o: result_returned_observation_of(read: EventsReadRefused { node: rr_node(), step: "sync/fetch", reason: "exit 128" }, binding: rr_bound(claim: c1.id), node_id: "result-returned-node", attempt_key: rr_attempt), step: "events/sync/fetch")
-  let unreadable_binding = rr_unobserved_at(o: result_returned_observation_of(read: EventsRead { node: rr_node(), envelopes: [c1, c2, result] }, binding: RequestBindingUnreadable { reason: "denied" }, node_id: "result-returned-node", attempt_key: rr_attempt), step: "request-binding")
-  let sibling = rr_ev(node: rr_node(), kind: Progress { note: "a writer who never saw the result" as NonEmptyStr }, parent: Present { value: c2.id }, author: rr_alice(), at: "t3")
-  let forked = rr_unobserved_at(o: result_returned_observation_of(read: EventsRead { node: rr_node(), envelopes: [c1, c2, result, sibling] }, binding: rr_bound(claim: c1.id), node_id: "result-returned-node", attempt_key: rr_attempt), step: "history")
-  let second = rr_result(node: rr_node(), attempt: rr_attempt, claim: c1.id, outcome: rr_failed(), parent: result.id, at: "t4")
-  let duplicated = rr_unobserved_at(o: result_returned_observation_of(read: EventsRead { node: rr_node(), envelopes: [c1, c2, result, second] }, binding: rr_bound(claim: c1.id), node_id: "result-returned-node", attempt_key: rr_attempt), step: "result-duplicate")
-  let orphan = rr_result(node: rr_node(), attempt: rr_attempt, claim: "0000000000000000" as RoadmapEventId, outcome: rr_published(), parent: c2.id, at: "t3")
-  let lost_claim = rr_unobserved_at(o: result_returned_observation_of(read: EventsRead { node: rr_node(), envelopes: [c1, c2, orphan] }, binding: rr_bound(claim: "0000000000000000" as RoadmapEventId), node_id: "result-returned-node", attempt_key: rr_attempt), step: "claim")
-  let keyless = rr_unobserved_at(o: result_returned_observation_of(read: EventsRead { node: rr_node(), envelopes: [c1, c2, result] }, binding: rr_bound(claim: c1.id), node_id: "result-returned-node", attempt_key: ""), step: "attempt-identity")
+  let result = rr_result(identity: rr_identity(), attempt: rr_attempt, claim: c1.id, outcome: rr_published(), parent: c2.id, at: "t3")
+  let unreadable_log = rr_unobserved_at(o: gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: rr_identity(), step: "sync/fetch", reason: "exit 128" }, binding: rr_bound(claim: c1.id), node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt), step: "events/sync/fetch")
+  let unreadable_binding = rr_unobserved_at(o: gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, c2, result] }, binding: gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason: "denied" }, node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt), step: "request-binding")
+  let sibling = rr_ev(identity: rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Progress { note: "a writer who never saw the result" as std.types.NonEmptyStr }, parent: Present { value: c2.id }, author: rr_alice(), at: "t3")
+  let forked = rr_unobserved_at(o: gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, c2, result, sibling] }, binding: rr_bound(claim: c1.id), node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt), step: "history")
+  let second = rr_result(identity: rr_identity(), attempt: rr_attempt, claim: c1.id, outcome: rr_failed(), parent: result.id, at: "t4")
+  let duplicated = rr_unobserved_at(o: gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, c2, result, second] }, binding: rr_bound(claim: c1.id), node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt), step: "result-duplicate")
+  let orphan = rr_result(identity: rr_identity(), attempt: rr_attempt, claim: "0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: rr_published(), parent: c2.id, at: "t3")
+  let lost_claim = rr_unobserved_at(o: gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, c2, orphan] }, binding: rr_bound(claim: "0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId), node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt), step: "claim")
+  let keyless = rr_unobserved_at(o: gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, c2, result] }, binding: rr_bound(claim: c1.id), node_id: "result-returned-node", identity: rr_identity(), attempt_key: ""), step: "attempt-identity")
   later_claim_is_not_the_answer && other_issue_is_not_the_answer && unreadable_log && unreadable_binding && forked && duplicated && lost_claim && keyless
 }
 
 test fn a_bound_attempts_result_reaches_its_requester_through_the_real_codecs() -> Bool {
-  let c1 = rr_claim_by(node: rr_node(), requester: rr_alice(), parent: none, at: "t1")
-  let c2 = rr_claim_by(node: rr_node(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
-  match attempt_request_binding_admission(request: LaunchForClaim { node: rr_node(), claim: c1.id }, node_id: rr_node(), read: EventsRead { node: rr_node(), envelopes: [c1, c2] }) {
-    RequestBindingNotAdmitted { step: _, detail: _ } => false
-    RequestBindingAdmitted { binding: launch } =>
+  let c1 = rr_claim_by(identity: rr_identity(), requester: rr_alice(), parent: none, at: "t1")
+  let c2 = rr_claim_by(identity: rr_identity(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
+  match gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: (gunbc.roadmap.roadmap_attempt_request_binding.LaunchForClaim { node: rr_node(), claim: c1.id }), node_id: rr_node(), read: (gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, c2] })) {
+    gunbc.roadmap.roadmap_attempt_request_binding.RequestBindingNotAdmitted { step: _, detail: _ } => false
+    gunbc.roadmap.roadmap_attempt_request_binding.RequestBindingAdmitted { binding: launch } =>
       {
           let committed = launch
-          let recorded = attempt_request_binding_read_from_observation(
-            observation: filesystem_file_observation(
-              listing: filesystem_listing_observation(directory: "/srv/gunbc/requests", success: true, entries: "request.json", error: "unused on success"),
+          let recorded = gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_from_observation(
+            observation: extdeps.filesystem.filesystem_io.filesystem_file_observation(
+              listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/srv/gunbc/requests", success: true, entries: "request.json", error: "unused on success"),
               name: "request.json",
               path: "/srv/gunbc/requests/request.json",
-              read: FilesystemReadSucceeded { content: attempt_request_binding_json(binding: committed) },
+              read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_json(binding: committed) },
             ),
           )
-          match result_return_precheck(node_id: "result-returned-node", attempt_key: rr_attempt, binding: recorded, envelopes: [c1, c2]) {
-            ResultPrecheckSettled { outcome: _ } => false
-            ResultPrecheckOwed { binding: bound } =>
-              match attempt_result_standing(handoff: HandoffVerificationFailed { head_sha: "52c56a8", verdict_key: "validation-failed" }) {
-                AttemptResultPending { handoff: _ } => false
-                AttemptResultUnstatable { reason: _ } => false
-                AttemptResultTerminal { outcome } =>
-                  match result_return_decision(binding: bound, outcome: outcome, envelopes: [c1, c2]) {
-                    ResultAlreadyReturned { id: _ } => false
-                    ResultReturnRefused { step: _, reason: _ } => false
-                    ResultReturnAppend { binding: to_write, outcome: final } => {
-                      let appended = roadmap_event_envelope(e: roadmap_result_returned_event(binding: to_write, outcome: final, author: rr_fabric(), parent: Present { value: c2.id }, recorded_at: "2026-10-03T10:00:00Z"))
-                      let read = roadmap_events_decode_reads(node: rr_node(), reads: [
-                        EventFileContent { content: roadmap_event_wire_text(env: c1) },
-                        EventFileContent { content: roadmap_event_wire_text(env: c2) },
-                        EventFileContent { content: roadmap_event_wire_text(env: appended) },
+          match gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: recorded, envelopes: [c1, c2]) {
+            gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: _ } => false
+            gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: bound } =>
+              match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: (gunbc.roadmap.roadmap_submission.HandoffVerificationFailed { head_sha: "52c56a8", verdict_key: "validation-failed" })) {
+                gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff: _ } => false
+                gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
+                gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome } =>
+                  match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: bound, outcome: outcome, envelopes: [c1, c2]) {
+                    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id: _ } => false
+                    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
+                    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: to_write, outcome: final } => {
+                      let appended = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.roadmap_result_returned_event(binding: to_write, outcome: final, author: rr_fabric(), parent: Present { value: c2.id }, recorded_at: "2026-10-03T10:00:00Z"))
+                      let read = gunbc.roadmap.roadmap_event_carrier.roadmap_events_decode_reads(identity: rr_identity(), reads: [
+                        gunbc.roadmap.roadmap_event_carrier.EventFileContent { content: gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: c1) },
+                        gunbc.roadmap.roadmap_event_carrier.EventFileContent { content: gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: c2) },
+                        gunbc.roadmap.roadmap_event_carrier.EventFileContent { content: gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: appended) },
                       ])
-                      match result_returned_observation_of(read: read, binding: recorded, node_id: "result-returned-node", attempt_key: rr_attempt) {
-                        ResultReturnedObserved { node, attempt: returned_for, event: id, claim: answered, return_to: to, outcome: returned, recorded_at: _ } =>
+                      match gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: read, binding: recorded, node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt) {
+                        gunbc.roadmap.roadmap_result_returned.ResultReturnedObserved { node, attempt: returned_for, event: id, claim: answered, return_to: to, outcome: returned, recorded_at: _ } =>
                           (node as String) == "result-returned-node"
                             && (returned_for as String) == rr_attempt
                             && (id as String) == (appended.id as String)
                             && (answered as String) == (c1.id as String)
-                            && event_principal_label(p: to) == "principal:google-oidc/accounts/sub-alice"
+                            && gunbc.roadmap.roadmap_event_log.event_principal_label(p: to) == "principal:google-oidc/accounts/sub-alice"
                             && returned == rr_failed()
-                        ResultNotReturned { attempt_key: _ } => false
-                        ResultNotOwed { reason: _ } => false
-                        ResultReturnedUnobserved { step: _, reason: _ } => false
+                        gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: _ } => false
+                        gunbc.roadmap.roadmap_result_returned.ResultNotOwed { reason: _ } => false
+                        gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: _, reason: _ } => false
                       }
                     }
                   }
@@ -551,49 +501,49 @@ test fn a_bound_attempts_result_reaches_its_requester_through_the_real_codecs() 
 }
 
 test fn the_result_return_pass_withholds_on_an_observe_only_instance() -> Bool {
-  let run = result_return_attempts_for_instance(instance: srv2_preview_dashboard_instance(), recorded_at: "2026-10-03T10:00:00Z")
+  let run = gunbc.roadmap.roadmap_result_returned.result_return_attempts_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), recorded_at: "2026-10-03T10:00:00Z")
   count(run.closes) == 0 && match run.pass {
-    ResultReturnPassWithheld { reason } => string_contains(s: reason, pattern: "observe-only")
-    ResultReturnPassRan { outcomes: _ } => false
-    ResultReturnPassRefused { step: _, reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnPassWithheld { reason } => string_contains(s: reason, pattern: "observe-only")
+    gunbc.roadmap.roadmap_result_returned.ResultReturnPassRan { outcomes: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnPassRefused { step: _, reason: _ } => false
   }
 }
 
 test fn an_undelivered_result_fails_the_tick_and_is_named_beside_an_observation_failure() -> Bool {
-  let undelivered_pass = ResultReturnPassRan { outcomes: [
-    ResultReturnRecorded { node_id: "a", attempt_key: "k1", event: "e1", outcome_word: "published" },
-    ResultReturnFailed { node_id: "b", attempt_key: "k2", step: "publication-refused", reason: "conditional publication refused" },
+  let undelivered_pass = gunbc.roadmap.roadmap_result_returned.ResultReturnPassRan { outcomes: [
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRecorded { node_id: "a", attempt_key: "k1", event: "e1", outcome_word: "published" },
+    gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: "b", attempt_key: "k2", step: "publication-refused", reason: "conditional publication refused" },
   ] }
-  let undelivered = match result_return_pass_exit(pass: undelivered_pass) {
-    ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "b attempt k2 (publication-refused): conditional publication refused") && string_contains(s: reason, pattern: "1 attempt result(s)")
-    ExitSuccess => false
+  let undelivered = match gunbc.roadmap.roadmap_result_returned.result_return_pass_exit(pass: undelivered_pass) {
+    std.process.ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "b attempt k2 (publication-refused): conditional publication refused") && string_contains(s: reason, pattern: "1 attempt result(s)")
+    std.process.ExitSuccess => false
   }
-  let unreadable = match result_return_pass_exit(pass: ResultReturnPassRefused { step: "events/sync/fetch", reason: "exit 128" }) {
-    ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "events/sync/fetch")
-    ExitSuccess => false
+  let unreadable = match gunbc.roadmap.roadmap_result_returned.result_return_pass_exit(pass: (gunbc.roadmap.roadmap_result_returned.ResultReturnPassRefused { step: "events/sync/fetch", reason: "exit 128" })) {
+    std.process.ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "events/sync/fetch")
+    std.process.ExitSuccess => false
   }
-  let clean_pass = ResultReturnPassRan { outcomes: [
-    ResultReturnNotTerminal { node_id: "a", attempt_key: "k1", handoff: "submitted" },
-    ResultReturnNoRequest { node_id: "b", attempt_key: "k2", reason: "launched unclaimed" },
+  let clean_pass = gunbc.roadmap.roadmap_result_returned.ResultReturnPassRan { outcomes: [
+    gunbc.roadmap.roadmap_result_returned.ResultReturnNotTerminal { node_id: "a", attempt_key: "k1", handoff: "submitted" },
+    gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: "b", attempt_key: "k2", reason: "launched unclaimed" },
   ] }
-  let clean = all([clean_pass, ResultReturnPassRan { outcomes: [] }, ResultReturnPassWithheld { reason: "observe-only" }], p => match result_return_pass_exit(pass: p) { ExitSuccess => true  ExitFailure { code: _, reason: _ } => false })
+  let clean = all([clean_pass, gunbc.roadmap.roadmap_result_returned.ResultReturnPassRan { outcomes: [] }, gunbc.roadmap.roadmap_result_returned.ResultReturnPassWithheld { reason: "observe-only" }], p => match gunbc.roadmap.roadmap_result_returned.result_return_pass_exit(pass: p) { std.process.ExitSuccess => true  std.process.ExitFailure { code: _, reason: _ } => false })
   undelivered && unreadable && clean
 }
 
 test fn a_snapshot_left_behind_by_the_result_return_fails_the_tick_beside_its_own_exit() -> Bool {
-  let leaked = SnapshotCloseFailed { worktree: "/tmp/tmp.rrleak" as FilePath, exit_code: 128, stderr: "fatal: cannot remove a locked working tree\n" }
-  let alone = match belt_tick_exit_with_snapshot_closes(exit: ExitSuccess, closes: [SnapshotClosed, leaked, SnapshotNotOpened]) {
-    ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "1 roadmap event snapshot(s)") && string_contains(s: reason, pattern: "/tmp/tmp.rrleak") && string_contains(s: reason, pattern: "exit 128") && string_contains(s: reason, pattern: "locked working tree")
-    ExitSuccess => false
+  let leaked = gunbc.roadmap.roadmap_event_carrier.SnapshotCloseFailed { worktree: "/tmp/tmp.rrleak" as std.types.FilePath, exit_code: 128, stderr: "fatal: cannot remove a locked working tree\n" }
+  let alone = match gunbc.roadmap.roadmap_belt_tick_cli.belt_tick_exit_with_snapshot_closes(exit: std.process.ExitSuccess, closes: [gunbc.roadmap.roadmap_event_carrier.SnapshotClosed, leaked, gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened]) {
+    std.process.ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "1 roadmap event snapshot(s)") && string_contains(s: reason, pattern: "/tmp/tmp.rrleak") && string_contains(s: reason, pattern: "exit 128") && string_contains(s: reason, pattern: "locked working tree")
+    std.process.ExitSuccess => false
   }
-  let beside = match belt_tick_exit_with_snapshot_closes(exit: ExitFailure { code: 3, reason: "served observation write failed" }, closes: [leaked]) {
-    ExitFailure { code, reason } => code == 3 && starts_with(s: reason, prefix: "served observation write failed") && string_contains(s: reason, pattern: "/tmp/tmp.rrleak")
-    ExitSuccess => false
+  let beside = match gunbc.roadmap.roadmap_belt_tick_cli.belt_tick_exit_with_snapshot_closes(exit: (std.process.ExitFailure { code: 3, reason: "served observation write failed" }), closes: [leaked]) {
+    std.process.ExitFailure { code, reason } => code == 3 && starts_with(s: reason, prefix: "served observation write failed") && string_contains(s: reason, pattern: "/tmp/tmp.rrleak")
+    std.process.ExitSuccess => false
   }
-  let closed = match belt_tick_exit_with_snapshot_closes(exit: ExitSuccess, closes: [SnapshotClosed, SnapshotNotOpened]) { ExitSuccess => true  ExitFailure { code: _, reason: _ } => false }
-  let untouched = match belt_tick_exit_with_snapshot_closes(exit: ExitFailure { code: 3, reason: "served observation write failed" }, closes: [SnapshotClosed]) {
-    ExitFailure { code, reason } => code == 3 && reason == "served observation write failed"
-    ExitSuccess => false
+  let closed = match gunbc.roadmap.roadmap_belt_tick_cli.belt_tick_exit_with_snapshot_closes(exit: std.process.ExitSuccess, closes: [gunbc.roadmap.roadmap_event_carrier.SnapshotClosed, gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened]) { std.process.ExitSuccess => true  std.process.ExitFailure { code: _, reason: _ } => false }
+  let untouched = match gunbc.roadmap.roadmap_belt_tick_cli.belt_tick_exit_with_snapshot_closes(exit: (std.process.ExitFailure { code: 3, reason: "served observation write failed" }), closes: [gunbc.roadmap.roadmap_event_carrier.SnapshotClosed]) {
+    std.process.ExitFailure { code, reason } => code == 3 && reason == "served observation write failed"
+    std.process.ExitSuccess => false
   }
   alone && beside && closed && untouched
 }

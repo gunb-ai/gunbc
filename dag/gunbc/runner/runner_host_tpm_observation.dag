@@ -1,22 +1,21 @@
 module gunbc.runner.runner_host_tpm_observation
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
-data observation_build: NonEmptyStr = "tpm-probe-1"
+data observation_build: std.types.NonEmptyStr = "tpm-probe-1"
 
-data platform_specification: NonEmptyStr = "the 1U product brief lists a TPM 2.0 CONNECTOR among the security features; a header is not a fitted module"
+data platform_specification: std.types.NonEmptyStr = "the 1U product brief lists a TPM 2.0 CONNECTOR among the security features; a header is not a fitted module"
 
-data bmc_cannot_answer: List<NonEmptyStr> = [
+data bmc_cannot_answer: std.types.List<std.types.NonEmptyStr> = [
   "IPMI FRU: chassis/board/product identity only, no security device entry",
   "IPMI SDR: no sensor naming a TPM or a security device",
   "MegaRAC REST: /api/fru-inventory-info, /api/system-inventory and /api/hardware-info all 404",
 ]
 
-data false_negative_avoided: NonEmptyStr = "CONFIG_TCG_CRB was off in the built kernel; the probe image enables it, so a null result is now about the hardware rather than about the driver"
+data false_negative_avoided: std.types.NonEmptyStr = "CONFIG_TCG_CRB was off in the built kernel; the probe image enables it, so a null result is now about the hardware rather than about the driver"
 
 type TpmObservation {
-  acpi_tpm2_table: NonEmptyStr
-  sysfs_tpm_devices: NonEmptyStr
+  acpi_tpm2_table: std.types.NonEmptyStr
+  sysfs_tpm_devices: std.types.NonEmptyStr
   kernel_log_mentions: Int
 }
 
@@ -27,8 +26,8 @@ data mt_collins_tpm_observation: TpmObservation = TpmObservation {
 }
 
 type TpmAvailability
-  = TpmAvailableToOs { interface: NonEmptyStr }
-  | TpmUnavailableToOs { causes_not_distinguished: List<NonEmptyStr> }
+  = TpmAvailableToOs { interface: std.types.NonEmptyStr }
+  | TpmUnavailableToOs { causes_not_distinguished: std.types.List<std.types.NonEmptyStr> }
 
 data mt_collins_tpm_availability: TpmAvailability = TpmUnavailableToOs {
   causes_not_distinguished: [
@@ -37,6 +36,6 @@ data mt_collins_tpm_availability: TpmAvailability = TpmUnavailableToOs {
   ],
 }
 
-data consequence: NonEmptyStr = "TPM-backed requester authentication requires hardware or firmware work on the unit before it is even possible; SOL injection and out-of-band enrolment are unaffected by this result"
+data consequence: std.types.NonEmptyStr = "TPM-backed requester authentication requires hardware or firmware work on the unit before it is even possible; SOL injection and out-of-band enrolment are unaffected by this result"
 
-data probe_option_disposition: NonEmptyStr = "the TPM kernel options remain declared probe requirements; they are removed if the unit is not to have a TPM, and become production requirements if it is"
+data probe_option_disposition: std.types.NonEmptyStr = "the TPM kernel options remain declared probe requirements; they are removed if the unit is not to have a TPM, and become production requirements if it is"

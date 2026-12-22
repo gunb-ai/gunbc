@@ -1,27 +1,22 @@
 module gunbc.fabric.fabric_cell_subject
 
-import std.types { String, Bool }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import product.host_identity { HostIdentity }
-import gunbc.ownership { Ownership, Owned, Ensured }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 
-data fabric_cell_subject_authority_disposition: ConstructionMechanism = SingleAuthority
+data fabric_cell_subject_authority_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type FabricCellResourceSubject
-  = FabricCellHostScope { host: HostIdentity }
-  | FabricCellSlotScope { slot: RunnerSlotIdentity }
+  = FabricCellHostScope { host: product.host_identity.HostIdentity }
+  | FabricCellSlotScope { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
 
-fn fabric_cell_subject_ownership(subject: FabricCellResourceSubject) -> Ownership {
+fn fabric_cell_subject_ownership(subject: FabricCellResourceSubject) -> gunbc.ownership.Ownership {
   match subject {
-    FabricCellHostScope { host: _ } => Ensured
-    FabricCellSlotScope { slot: _ } => Owned
+    FabricCellHostScope { host: _ } => gunbc.ownership.Ensured
+    FabricCellSlotScope { slot: _ } => gunbc.ownership.Owned
   }
 }
 
 fn fabric_cell_subject_is_teardown_eligible(subject: FabricCellResourceSubject) -> Bool {
   match fabric_cell_subject_ownership(subject: subject) {
-    Owned => true
-    Ensured => false
+    gunbc.ownership.Owned => true
+    gunbc.ownership.Ensured => false
   }
 }

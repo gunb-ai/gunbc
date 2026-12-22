@@ -1,26 +1,22 @@
 module gunbc.process_lifecycle
 
-import std.types { Int, NonEmptyStr }
-import extdeps.posix.process
-import extdeps.tools.sleep
-import std.measure { Second, second, measure_le, measure_sub, MeasureDifference, MeasureSubtrahendExceedsMinuend }
 
-fn process_await_reap(pid: Int, remaining: Second) -> ProcessReapOutcome {
-  if measure_le(a: remaining, b: second(count: 0)) {
-    StillRunning
+fn process_await_reap(pid: Int, remaining: std.measure.Second) -> extdeps.posix.process.ProcessReapOutcome {
+  if std.measure.measure_le(a: remaining, b: std.measure.second(count: 0)) {
+    extdeps.posix.process.StillRunning
   } else {
-    let reaped = posix.Process.Reap(pid: pid)
+    let reaped = extdeps.posix.process.posix.Process.Reap(pid: pid)
     match reaped.reaped {
-      StillRunning => {
-        let _pause = sleep.Delay.Seconds(seconds: "1" as NonEmptyStr)
-        match measure_sub(a: remaining, b: second(count: 1)) {
-          MeasureDifference { value: next } => process_await_reap(pid: pid, remaining: next)
-          MeasureSubtrahendExceedsMinuend => StillRunning
+      extdeps.posix.process.StillRunning => {
+        let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "1" as std.types.NonEmptyStr)
+        match std.measure.measure_sub(a: remaining, b: std.measure.second(count: 1)) {
+          std.measure.MeasureDifference { value: next } => process_await_reap(pid: pid, remaining: next)
+          std.measure.MeasureSubtrahendExceedsMinuend => extdeps.posix.process.StillRunning
         }
       }
-      Exited { code } => Exited { code: code }
-      Signaled { signal } => Signaled { signal: signal }
-      ReapRefused { cause } => ReapRefused { cause: cause }
+      extdeps.posix.process.Exited { code } => extdeps.posix.process.Exited { code: code }
+      extdeps.posix.process.Signaled { signal } => extdeps.posix.process.Signaled { signal: signal }
+      extdeps.posix.process.ReapRefused { cause } => extdeps.posix.process.ReapRefused { cause: cause }
     }
   }
 }

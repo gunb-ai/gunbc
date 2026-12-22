@@ -1,113 +1,95 @@
 module gunbc.serving.serving_host_memory
 
-import gunbc.serving.strata_names { srv3_strata_names, srv4_strata_names }
-import std.types { String, NonEmptyStr, List, Bool }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.measure {
-  ByteSize, byte_size, byte_size_count, measure_add, Memory, One,
-  TokenCount, token_count, token_count_value,
-  kibibyte, kibibyte_to_byte_size, mebibyte, mebibyte_to_byte_size, gibibyte, gibibyte_to_byte_size,
-  Gibibyte, gibibyte_count,
-  Permille, permille, permille_count,
-  BasisPoint, basis_point, Second, second, second_count,
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.accounting.budget { Appropriation, LineItem }
-import product.budget_tree { BudgetNode, BudgetClaim, Guaranteed, node_conserves_local }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_6ce85c, operator_host_srv3, operator_host_srv4 }
-import gunbc.host.host_memory_carrier { HostUsableRam, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured, HostFixedOverhead, HostFixedOverheadMeasured, HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
 
 type ServingMemoryReading
-  = ServingMemoryRead { bytes: ByteSize, provenance: NonEmptyStr }
-  | ServingMemoryAssumed { bytes: ByteSize, reason: NonEmptyStr }
-  | ServingMemoryUnread { reason: NonEmptyStr }
+  = ServingMemoryRead { bytes: std.measure.ByteSize, provenance: std.types.NonEmptyStr }
+  | ServingMemoryAssumed { bytes: std.measure.ByteSize, reason: std.types.NonEmptyStr }
+  | ServingMemoryUnread { reason: std.types.NonEmptyStr }
 
 type ServingEngineMemory {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   memory_cap: ServingMemoryReading
   memory_max: ServingMemoryReading
   swap_cap: ServingMemoryReading
   base: ServingMemoryReading
   conversation_cache: ServingMemoryReading
-  conversation_slots: Nat?
+  conversation_slots: std.nat.Nat?
 }
 
 type ServingDedicatedHostMemory {
-  host: HostIdentity
-  usable_ram: HostUsableRam
-  overhead: HostFixedOverhead
-  shared_resident: ByteSize
-  swap_bound: ByteSize
-  engines: List<ServingEngineMemory>
+  host: product.host_identity.HostIdentity
+  usable_ram: gunbc.host.host_memory_carrier.HostUsableRam
+  overhead: gunbc.host.host_memory_carrier.HostFixedOverhead
+  shared_resident: std.measure.ByteSize
+  swap_bound: std.measure.ByteSize
+  engines: std.types.List<ServingEngineMemory>
 }
 
 type ServingMemoryVerdict
-  = ServingMemoryEngineSwapOverBound { engine: NonEmptyStr, swap_cap: ByteSize, bound: ByteSize }
-  | ServingMemoryOversubscribed { committed_at_least: ByteSize, usable_ram: ByteSize }
-  | ServingMemoryEngineOverCap { engine: NonEmptyStr }
-  | ServingMemoryUndetermined { missing: List<NonEmptyStr> }
-  | ServingMemoryFits { spare: ByteSize }
+  = ServingMemoryEngineSwapOverBound { engine: std.types.NonEmptyStr, swap_cap: std.measure.ByteSize, bound: std.measure.ByteSize }
+  | ServingMemoryOversubscribed { committed_at_least: std.measure.ByteSize, usable_ram: std.measure.ByteSize }
+  | ServingMemoryEngineOverCap { engine: std.types.NonEmptyStr }
+  | ServingMemoryUndetermined { missing: std.types.List<std.types.NonEmptyStr> }
+  | ServingMemoryFits { spare: std.measure.ByteSize }
 
-fn serving_bytes_total(xs: List<ByteSize>) -> ByteSize {
-  fold(xs, init: byte_size(count: 0), f: (acc, x) => measure_add(a: acc, b: x))
+fn serving_bytes_total(xs: std.types.List<std.measure.ByteSize>) -> std.measure.ByteSize {
+  fold(xs, init: std.measure.byte_size(count: 0), f: (acc, x) => std.measure.measure_add(a: acc, b: x))
 }
 
-fn serving_claim(purpose: String, amount: ByteSize) -> BudgetClaim {
-  BudgetClaim { item: LineItem { purpose: purpose, amount: amount }, priority: Guaranteed }
+fn serving_claim(purpose: String, amount: std.measure.ByteSize) -> product.budget_tree.BudgetClaim {
+  product.budget_tree.BudgetClaim { item: extdeps.accounting.budget.LineItem { purpose: purpose, amount: amount }, priority: product.budget_tree.Guaranteed }
 }
 
-fn serving_reading_bytes_or_zero(r: ServingMemoryReading) -> ByteSize {
+fn serving_reading_bytes_or_zero(r: ServingMemoryReading) -> std.measure.ByteSize {
   match r {
     ServingMemoryRead { bytes: b, provenance: _ } => b
     ServingMemoryAssumed { bytes: b, reason: _ } => b
-    ServingMemoryUnread { reason: _ } => byte_size(count: 0)
+    ServingMemoryUnread { reason: _ } => std.measure.byte_size(count: 0)
   }
 }
 
-fn serving_reading_known_bytes(r: ServingMemoryReading) -> ByteSize? {
+fn serving_reading_known_bytes(r: ServingMemoryReading) -> std.measure.ByteSize? {
   match r {
-    ServingMemoryRead { bytes: b, provenance: _ } => Present { value: b }
-    ServingMemoryAssumed { bytes: b, reason: _ } => Present { value: b }
-    ServingMemoryUnread { reason: _ } => Absent
+    ServingMemoryRead { bytes: b, provenance: _ } => std.optional.Present { value: b }
+    ServingMemoryAssumed { bytes: b, reason: _ } => std.optional.Present { value: b }
+    ServingMemoryUnread { reason: _ } => std.optional.Absent
   }
 }
 
-fn serving_reading_assumption(r: ServingMemoryReading) -> List<NonEmptyStr> {
+fn serving_reading_assumption(r: ServingMemoryReading) -> std.types.List<std.types.NonEmptyStr> {
   match r {
     ServingMemoryAssumed { bytes: _, reason: why } => [why]
-    _ => [] as List<NonEmptyStr>
+    _ => [] as std.types.List<std.types.NonEmptyStr>
   }
 }
 
-fn serving_reading_missing(r: ServingMemoryReading) -> List<NonEmptyStr> {
+fn serving_reading_missing(r: ServingMemoryReading) -> std.types.List<std.types.NonEmptyStr> {
   match r {
     ServingMemoryUnread { reason: why } => [why]
-    _ => [] as List<NonEmptyStr>
+    _ => [] as std.types.List<std.types.NonEmptyStr>
   }
 }
 
-fn serving_usable_ram_bytes_or_zero(r: HostUsableRam) -> ByteSize {
+fn serving_usable_ram_bytes_or_zero(r: gunbc.host.host_memory_carrier.HostUsableRam) -> std.measure.ByteSize {
   match r {
-    HostUsableRamMeasured { bytes: b, provenance: _ } => b
-    HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => b
-    HostUsableRamUnmeasured { reason: _ } => byte_size(count: 0)
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: b, provenance: _ } => b
+    gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => b
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: _ } => std.measure.byte_size(count: 0)
   }
 }
 
-fn serving_overhead_bytes_or_zero(o: HostFixedOverhead) -> ByteSize {
+fn serving_overhead_bytes_or_zero(o: gunbc.host.host_memory_carrier.HostFixedOverhead) -> std.measure.ByteSize {
   match o {
-    HostFixedOverheadMeasured { bytes: b, provenance: _ } => b
-    HostFixedOverheadAllowance { bytes: b, reason: _ } => b
-    HostFixedOverheadUnmeasured { reason: _ } => byte_size(count: 0)
+    gunbc.host.host_memory_carrier.HostFixedOverheadMeasured { bytes: b, provenance: _ } => b
+    gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: b, reason: _ } => b
+    gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: _ } => std.measure.byte_size(count: 0)
   }
 }
 
-fn serving_engine_budget_node(e: ServingEngineMemory) -> BudgetNode {
-  BudgetNode {
+fn serving_engine_budget_node(e: ServingEngineMemory) -> product.budget_tree.BudgetNode {
+  product.budget_tree.BudgetNode {
     name: e.name as String,
-    appropriation: Appropriation { ceiling: serving_reading_bytes_or_zero(r: e.memory_cap) },
+    appropriation: extdeps.accounting.budget.Appropriation { ceiling: serving_reading_bytes_or_zero(r: e.memory_cap) },
     claims: [
       serving_claim(purpose: "engine_base", amount: serving_reading_bytes_or_zero(r: e.base)),
       serving_claim(purpose: "conversation_cache", amount: serving_reading_bytes_or_zero(r: e.conversation_cache)),
@@ -116,10 +98,10 @@ fn serving_engine_budget_node(e: ServingEngineMemory) -> BudgetNode {
   }
 }
 
-fn serving_host_budget_tree(h: ServingDedicatedHostMemory) -> BudgetNode {
-  BudgetNode {
+fn serving_host_budget_tree(h: ServingDedicatedHostMemory) -> product.budget_tree.BudgetNode {
+  product.budget_tree.BudgetNode {
     name: h.host as String,
-    appropriation: Appropriation { ceiling: serving_usable_ram_bytes_or_zero(r: h.usable_ram) },
+    appropriation: extdeps.accounting.budget.Appropriation { ceiling: serving_usable_ram_bytes_or_zero(r: h.usable_ram) },
     claims: [
       serving_claim(purpose: "host_fixed_overhead", amount: serving_overhead_bytes_or_zero(o: h.overhead)),
       serving_claim(purpose: "shared_resident_weights", amount: h.shared_resident),
@@ -128,47 +110,47 @@ fn serving_host_budget_tree(h: ServingDedicatedHostMemory) -> BudgetNode {
   }
 }
 
-fn serving_engine_swap_violation(engines: List<ServingEngineMemory>, bound: ByteSize) -> ServingMemoryVerdict? {
-  fold(engines, init: Absent, f: (acc, e) =>
+fn serving_engine_swap_violation(engines: std.types.List<ServingEngineMemory>, bound: std.measure.ByteSize) -> ServingMemoryVerdict? {
+  fold(engines, init: std.optional.Absent, f: (acc, e) =>
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent =>
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent =>
         match e.swap_cap {
-          ServingMemoryUnread { reason: _ } => Absent
+          ServingMemoryUnread { reason: _ } => std.optional.Absent
           _ =>
-            if byte_size_count(b: serving_reading_bytes_or_zero(r: e.swap_cap)) > byte_size_count(b: bound) { Present { value: ServingMemoryEngineSwapOverBound { engine: e.name, swap_cap: serving_reading_bytes_or_zero(r: e.swap_cap), bound: bound } } } else { Absent }
+            if std.measure.byte_size_count(b: serving_reading_bytes_or_zero(r: e.swap_cap)) > std.measure.byte_size_count(b: bound) { std.optional.Present { value: ServingMemoryEngineSwapOverBound { engine: e.name, swap_cap: serving_reading_bytes_or_zero(r: e.swap_cap), bound: bound } } } else { std.optional.Absent }
         }
     })
 }
 
-fn serving_engine_over_cap(engines: List<ServingEngineMemory>) -> ServingMemoryVerdict? {
-  fold(engines, init: Absent, f: (acc, e) =>
+fn serving_engine_over_cap(engines: std.types.List<ServingEngineMemory>) -> ServingMemoryVerdict? {
+  fold(engines, init: std.optional.Absent, f: (acc, e) =>
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent =>
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent =>
         match e.memory_cap {
-          ServingMemoryUnread { reason: _ } => Absent
+          ServingMemoryUnread { reason: _ } => std.optional.Absent
           _ =>
-            if node_conserves_local(node: serving_engine_budget_node(e: e)) { Absent } else { Present { value: ServingMemoryEngineOverCap { engine: e.name } } }
+            if product.budget_tree.node_conserves_local(node: serving_engine_budget_node(e: e)) { std.optional.Absent } else { std.optional.Present { value: ServingMemoryEngineOverCap { engine: e.name } } }
         }
     })
 }
 
-fn serving_engine_missing(e: ServingEngineMemory) -> List<NonEmptyStr> {
+fn serving_engine_missing(e: ServingEngineMemory) -> std.types.List<std.types.NonEmptyStr> {
   concat(serving_reading_missing(r: e.memory_cap), concat(serving_reading_missing(r: e.swap_cap),
     concat(serving_reading_missing(r: e.base), serving_reading_missing(r: e.conversation_cache))))
 }
 
-fn serving_host_missing(h: ServingDedicatedHostMemory) -> List<NonEmptyStr> {
+fn serving_host_missing(h: ServingDedicatedHostMemory) -> std.types.List<std.types.NonEmptyStr> {
   let ram = match h.usable_ram {
-    HostUsableRamMeasured { bytes: _, provenance: _ } => [] as List<NonEmptyStr>
-    HostUsableRamConservativeLowerBound { bytes: _, basis: _ } => [] as List<NonEmptyStr>
-    HostUsableRamUnmeasured { reason: r } => [r]
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: _, provenance: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: _, basis: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: r } => [r]
   }
   let overhead = match h.overhead {
-    HostFixedOverheadMeasured { bytes: _, provenance: _ } => [] as List<NonEmptyStr>
-    HostFixedOverheadAllowance { bytes: _, reason: _ } => [] as List<NonEmptyStr>
-    HostFixedOverheadUnmeasured { reason: r } => [r]
+    gunbc.host.host_memory_carrier.HostFixedOverheadMeasured { bytes: _, provenance: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: _, reason: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: r } => [r]
   }
   concat(ram, concat(overhead, flat_map(h.engines, e => serving_engine_missing(e: e))))
 }
@@ -180,175 +162,141 @@ fn serving_host_memory_verdict(h: ServingDedicatedHostMemory) -> ServingMemoryVe
     [serving_overhead_bytes_or_zero(o: h.overhead), h.shared_resident],
     map(h.engines, e => serving_reading_bytes_or_zero(r: e.memory_cap))))
   let ram_read = match h.usable_ram {
-    HostUsableRamUnmeasured { reason: _ } => false
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: _ } => false
     _ => true
   }
   match serving_engine_swap_violation(engines: h.engines, bound: h.swap_bound) {
-    Present { value: v } => v
-    Absent =>
-      if ram_read && !node_conserves_local(node: tree) {
+    std.optional.Present { value: v } => v
+    std.optional.Absent =>
+      if ram_read && !product.budget_tree.node_conserves_local(node: tree) {
         ServingMemoryOversubscribed { committed_at_least: committed, usable_ram: ram }
       } else {
         match serving_engine_over_cap(engines: h.engines) {
-          Present { value: v } => v
-          Absent =>
+          std.optional.Present { value: v } => v
+          std.optional.Absent =>
             if serving_host_missing(h: h).length() > 0 {
               ServingMemoryUndetermined { missing: serving_host_missing(h: h) }
             } else {
-              ServingMemoryFits { spare: byte_size(count: byte_size_count(b: ram) - byte_size_count(b: committed)) }
+              ServingMemoryFits { spare: std.measure.byte_size(count: std.measure.byte_size_count(b: ram) - std.measure.byte_size_count(b: committed)) }
             }
         }
       }
   }
 }
 
-fn serving_engine_cache_allowance(usable_ram: ByteSize, overhead: ByteSize, shared_resident: ByteSize, engines: Nat, base: ByteSize) -> ByteSize? {
-  let fixed = byte_size_count(b: overhead) + byte_size_count(b: shared_resident)
-  let ram = byte_size_count(b: usable_ram)
+fn serving_engine_cache_allowance(usable_ram: std.measure.ByteSize, overhead: std.measure.ByteSize, shared_resident: std.measure.ByteSize, engines: std.nat.Nat, base: std.measure.ByteSize) -> std.measure.ByteSize? {
+  let fixed = std.measure.byte_size_count(b: overhead) + std.measure.byte_size_count(b: shared_resident)
+  let ram = std.measure.byte_size_count(b: usable_ram)
   if engines == 0 || ram <= fixed {
-    Absent
+    std.optional.Absent
   } else {
     let per_engine = (ram - fixed) / engines
-    if per_engine > byte_size_count(b: base) { Present { value: byte_size(count: per_engine - byte_size_count(b: base)) } } else { Absent }
+    if per_engine > std.measure.byte_size_count(b: base) { std.optional.Present { value: std.measure.byte_size(count: per_engine - std.measure.byte_size_count(b: base)) } } else { std.optional.Absent }
   }
 }
 
 type ConversationSnapshotCost {
-  fixed: ByteSize
-  per_token: ByteSize
-  provenance: NonEmptyStr
-  observed_up_to: TokenCount
+  fixed: std.measure.ByteSize
+  per_token: std.measure.ByteSize
+  provenance: std.types.NonEmptyStr
+  observed_up_to: std.measure.TokenCount
 }
 
-fn conversation_snapshot_bytes(cost: ConversationSnapshotCost, context: TokenCount) -> ByteSize {
-  byte_size(count: byte_size_count(b: cost.fixed) + byte_size_count(b: cost.per_token) * token_count_value(t: context))
+fn conversation_snapshot_bytes(cost: ConversationSnapshotCost, context: std.measure.TokenCount) -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.measure.byte_size_count(b: cost.fixed) + std.measure.byte_size_count(b: cost.per_token) * std.measure.token_count_value(t: context))
 }
 
-fn engine_warm_sessions(e: ServingEngineMemory, cost: ConversationSnapshotCost, context: TokenCount) -> Nat? {
+fn engine_warm_sessions(e: ServingEngineMemory, cost: ConversationSnapshotCost, context: std.measure.TokenCount) -> std.nat.Nat? {
   match e.conversation_cache {
-    ServingMemoryUnread { reason: _ } => Absent
+    ServingMemoryUnread { reason: _ } => std.optional.Absent
     _ =>
-      Present { value: serving_warm_sessions_within(cache: serving_reading_bytes_or_zero(r: e.conversation_cache), slots: e.conversation_slots, snapshot: conversation_snapshot_bytes(cost: cost, context: context)) }
+      std.optional.Present { value: serving_warm_sessions_within(cache: serving_reading_bytes_or_zero(r: e.conversation_cache), slots: e.conversation_slots, snapshot: conversation_snapshot_bytes(cost: cost, context: context)) }
   }
 }
 
-fn serving_warm_sessions_within(cache: ByteSize, slots: Nat?, snapshot: ByteSize) -> Nat {
-  let by_bytes = byte_size_count(b: cache) / byte_size_count(b: snapshot)
+fn serving_warm_sessions_within(cache: std.measure.ByteSize, slots: std.nat.Nat?, snapshot: std.measure.ByteSize) -> std.nat.Nat {
+  let by_bytes = std.measure.byte_size_count(b: cache) / std.measure.byte_size_count(b: snapshot)
   match slots {
-    Absent => by_bytes
-    Present { value: n } => if by_bytes < n { by_bytes } else { n }
+    std.optional.Absent => by_bytes
+    std.optional.Present { value: n } => if by_bytes < n { by_bytes } else { n }
   }
 }
 
 data strata_iq3_s_snapshot_cost: ConversationSnapshotCost = ConversationSnapshotCost {
-  fixed: mebibyte_to_byte_size(m: mebibyte(count: 750)),
-  per_token: kibibyte_to_byte_size(k: kibibyte(count: 10)),
-  provenance: "h11-a16 Strata 0.1.48 conversation-cache park lines, engine-87.log and engine-88.log, read 2026-10-30" as NonEmptyStr,
-  observed_up_to: token_count(count: 176183),
-}
-
-data srv4_strata_snapshot_cost: ConversationSnapshotCost = ConversationSnapshotCost {
-  fixed: mebibyte_to_byte_size(m: mebibyte(count: 800)),
-  per_token: kibibyte_to_byte_size(k: kibibyte(count: 10)),
-  provenance: "srv4 Strata 406c9de18cef conversation-cache park lines, state/*.log, read 2026-10-30" as NonEmptyStr,
-  observed_up_to: token_count(count: 203349),
-}
-
-data srv4_strata_parked_budget: ServingMemoryReading = ServingMemoryAssumed {
-  bytes: gibibyte_to_byte_size(g: gibibyte(count: 128)),
-  reason: "declared cap on router-driven slot-file saves (workflow decision, 2026-11-09, under the operator's capped-disk instruction): read the bytes actually written per parked conversation on srv4 (du over slot_save_path through real turns) and revise this to what the engine really costs, not what was guessed" as NonEmptyStr
-}
-
-data srv4_host_free_disk: ServingMemoryReading = ServingMemoryRead {
-  bytes: gibibyte_to_byte_size(g: gibibyte(count: 186)),
-  provenance: "read 2026-11-09 by bold-wren-111 over ssh: ~200 GB free on srv4 after the swap files were deleted (the disk was 85% full at 69 GB before); recorded as 186 GiB, the round figure at or under the reading (~200 GB = 186.3 GiB), so a budget this row admits is admitted by the host -- recording the observed GB as GiB would round UP and widen the very wall that admits the disk budget (gunbc.design_argument::fail_closed)" as NonEmptyStr
-}
-
-data srv3_host_free_disk: ServingMemoryReading = ServingMemoryRead {
-  bytes: gibibyte_to_byte_size(g: gibibyte(count: 1200)),
-  provenance: "df on srv3 (192.168.1.221), 2026-11-09, read by bold-wren-111 for this item: 1.3 TB free; recorded as 1200 GiB, the round figure at or under the reading, so a budget admitted by this row is admitted by the host." as NonEmptyStr,
-}
-
-data srv3_strata_parked_budget: ServingMemoryReading = ServingMemoryAssumed {
-  bytes: gibibyte_to_byte_size(g: gibibyte(count: 32)),
-  reason: "srv3's OWN declared cap on router-driven slot-file saves -- NOT the same figure as srv4 (srv4 declares 128 GiB on its dedicated release; srv3 declares 32 GiB, the conservative first-declared cap on the hand-run strata-pool host, which is a test pool at /home/ubuntu/strata-pool shared with CI runners rather than a dedicated serving box, so it is declared smaller until it earns the bytes). Each host declares independently; srv3's is a distinct bet, not a copy. Declared, not read, and UNTESTED on this host: srv3 runs --batch 8 today, which refuses slot save/restore outright, so no slot file has ever been written there. The read obligation is to re-admit the rung only when srv3's pool drops --batch (server.py:4091's 501 lifts with it) and then du the slot dir under /home/ubuntu/strata-pool. NEVER free space, which must admit this instead." as NonEmptyStr,
-}
-
-data srv3_strata_snapshot_cost: ConversationSnapshotCost = ConversationSnapshotCost {
-  fixed: mebibyte_to_byte_size(m: mebibyte(count: 1240)),
-  per_token: kibibyte_to_byte_size(k: kibibyte(count: 10)),
-  provenance: "srv3 Strata ~/strata-pool/engine.log conversation-cache park lines (snapshot_bytes), 22,002 parks, read 2026-11-08" as NonEmptyStr,
-  observed_up_to: token_count(count: 228921),
+  fixed: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 750)),
+  per_token: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 10)),
+  provenance: "h11-a16 Strata 0.1.48 conversation-cache park lines, engine-87.log and engine-88.log, read 2026-10-30" as std.types.NonEmptyStr,
+  observed_up_to: std.measure.token_count(count: 176183),
 }
 
 data srv1_vllm_disk_snapshot_cost: ConversationSnapshotCost = ConversationSnapshotCost {
-  fixed: mebibyte_to_byte_size(m: mebibyte(count: 512)),
-  per_token: byte_size(count: 20625),
-  provenance: "srv1 TP=1 KV pool 744,477 tokens in 14.3 GiB (operator relay, 2026-11-08) and the largest state object under /cache/kv, read 2026-11-08" as NonEmptyStr,
-  observed_up_to: token_count(count: 150000),
+  fixed: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 512)),
+  per_token: std.measure.byte_size(count: 20625),
+  provenance: "srv1 TP=1 KV pool 744,477 tokens in 14.3 GiB (operator relay, 2026-11-08) and the largest state object under /cache/kv, read 2026-11-08" as std.types.NonEmptyStr,
+  observed_up_to: std.measure.token_count(count: 150000),
 }
 
-data srv1_lmcache_l2_configured: Gibibyte = gibibyte(count: 125)
+data srv1_lmcache_l2_configured: std.measure.Gibibyte = std.measure.gibibyte(count: 125)
 
-data srv1_lmcache_l2_bytes: ByteSize = gibibyte_to_byte_size(g: srv1_lmcache_l2_configured)
+data srv1_lmcache_l2_bytes: std.measure.ByteSize = std.measure.gibibyte_to_byte_size(g: srv1_lmcache_l2_configured)
 
-data srv1_lmcache_l2_eviction_watermark: Permille = permille(count: 800)
+data srv1_lmcache_l2_eviction_watermark: std.measure.Permille = std.measure.permille(count: 800)
 
-data srv1_checkpoint_protected_share: BasisPoint = basis_point(count: 5000)
+data srv1_checkpoint_protected_share: std.measure.BasisPoint = std.measure.basis_point(count: 5000)
 
-data srv1_checkpoint_protection_window: Second = second(count: 1800)
+data srv1_checkpoint_protection_window: std.measure.Second = std.measure.second(count: 1800)
 
-data srv1_lmcache_l1_configured: Gibibyte = gibibyte(count: 48)
+data srv1_lmcache_l1_configured: std.measure.Gibibyte = std.measure.gibibyte(count: 48)
 
-data srv1_lmcache_l1_bytes: ByteSize = gibibyte_to_byte_size(g: srv1_lmcache_l1_configured)
+data srv1_lmcache_l1_bytes: std.measure.ByteSize = std.measure.gibibyte_to_byte_size(g: srv1_lmcache_l1_configured)
 
-fn srv1_lmcache_l1_gb_value() -> NonEmptyStr {
-  to_string(gibibyte_count(g: srv1_lmcache_l1_configured)) as NonEmptyStr
+fn srv1_lmcache_l1_gb_value() -> std.types.NonEmptyStr {
+  to_string(std.measure.gibibyte_count(g: srv1_lmcache_l1_configured)) as std.types.NonEmptyStr
 }
 
-fn srv1_lmcache_l2_gb_value() -> NonEmptyStr {
-  to_string(gibibyte_count(g: srv1_lmcache_l2_configured)) as NonEmptyStr
+fn srv1_lmcache_l2_gb_value() -> std.types.NonEmptyStr {
+  to_string(std.measure.gibibyte_count(g: srv1_lmcache_l2_configured)) as std.types.NonEmptyStr
 }
 
-data srv1_replica_container_memory_cap: ByteSize = gibibyte_to_byte_size(g: gibibyte(count: 72))
+data srv1_replica_container_memory_cap: std.measure.ByteSize = std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 72))
 
 data srv1_lmcache_l1_tier: ServingMemoryReading = ServingMemoryRead {
   bytes: srv1_lmcache_l1_bytes,
-  provenance: "srv1 lil-flash-next and lil-flash-next-1 LMCACHE_L1_GB=48 each (the rendered args files installed on the host, sha256 76737a58839259d3ecf4626a47bee489aea4d959cd64789e24f4e1b9bef95aca read 2026-11-24; the launcher's START event reads L1 48G), was 12 GiB per replica from 2026-11-08 until that raise" as NonEmptyStr,
+  provenance: "srv1 lil-flash-next and lil-flash-next-1 LMCACHE_L1_GB=48 each (the rendered args files installed on the host, sha256 76737a58839259d3ecf4626a47bee489aea4d959cd64789e24f4e1b9bef95aca read 2026-11-24; the launcher's START event reads L1 48G), was 12 GiB per replica from 2026-11-08 until that raise" as std.types.NonEmptyStr,
 }
 
 data srv1_vllm_disk_tier: ServingMemoryReading = ServingMemoryRead {
-  bytes: byte_size(count: byte_size_count(b: srv1_lmcache_l2_bytes) * permille_count(p: srv1_lmcache_l2_eviction_watermark) / 1000),
-  provenance: "srv1 lil-flash-next and lil-flash-next-1 LMCACHE_L2_GB=125 each (docker inspect, 2026-11-08) at the L2 eviction watermark 0.80 (serve.log eviction_controller)" as NonEmptyStr,
+  bytes: std.measure.byte_size(count: std.measure.byte_size_count(b: srv1_lmcache_l2_bytes) * std.measure.permille_count(p: srv1_lmcache_l2_eviction_watermark) / 1000),
+  provenance: "srv1 lil-flash-next and lil-flash-next-1 LMCACHE_L2_GB=125 each (docker inspect, 2026-11-08) at the L2 eviction watermark 0.80 (serve.log eviction_controller)" as std.types.NonEmptyStr,
 }
 
 data srv1_kv_filesystem_free: ServingMemoryReading = ServingMemoryRead {
-  bytes: gibibyte_to_byte_size(g: gibibyte(count: 370)),
-  provenance: "srv1 root NVMe (ext4, 1.8 TB) ~398 GB free at the two-replica launch, 2026-11-08 20:24 UTC — the reading the disk-budget section of gunbc.serving.srv1_serving_replica_layout carried in prose (with CI artifacts as co-writers on the same filesystem); instrument: df on the host, ad hoc, by the session that launched the two-replica layout. Recorded as 370 GiB, the round figure at or under it. NOT re-read since: the read obligation is a dated df --output=avail on each KV directory's mount point plus findmnt for the mount each resolves to." as NonEmptyStr,
+  bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 370)),
+  provenance: "srv1 root NVMe (ext4, 1.8 TB) ~398 GB free at the two-replica launch, 2026-11-08 20:24 UTC — the reading the disk-budget section of gunbc.serving.srv1_serving_replica_layout carried in prose (with CI artifacts as co-writers on the same filesystem); instrument: df on the host, ad hoc, by the session that launched the two-replica layout. Recorded as 370 GiB, the round figure at or under it. NOT re-read since: the read obligation is a dated df --output=avail on each KV directory's mount point plus findmnt for the mount each resolves to." as std.types.NonEmptyStr,
 }
 
 data serving_engine_swap_bound: ServingMemoryReading = ServingMemoryAssumed {
-  bytes: gibibyte_to_byte_size(g: gibibyte(count: 2)),
-  reason: "the operator's DECISION of 2026-10-30, not a measurement: a little swap per engine so an overrun slows instead of being killed; 2 GiB is a small fraction of a 9-10 GiB engine and far below the 32 GiB each h11 engine had (systemctl show h11-strata@87 MemorySwapMax=34359738368, read 2026-10-30T16:18Z). Read obligation: MemorySwapMax as actually configured on the live units, against this decision." as NonEmptyStr,
+  bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 2)),
+  reason: "the operator's DECISION of 2026-10-30, not a measurement: a little swap per engine so an overrun slows instead of being killed; 2 GiB is a small fraction of a 9-10 GiB engine and far below the 32 GiB each h11 engine had (systemctl show h11-strata@87 MemorySwapMax=34359738368, read 2026-10-30T16:18Z). Read obligation: MemorySwapMax as actually configured on the live units, against this decision." as std.types.NonEmptyStr,
 }
 
 fn host_6ce85c_engine_as_launched(bus: String) -> ServingEngineMemory {
   ServingEngineMemory {
-    name: ("h11-strata@" + bus) as NonEmptyStr,
-    memory_cap: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 16)), provenance: "systemctl show h11-strata@87 MemoryMax=17179869184, the template unit every bus shares, read 2026-10-30T16:18Z" as NonEmptyStr },
-    memory_max: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 16)), provenance: "systemctl show h11-strata@87 MemoryMax=17179869184 = 16 GiB, the template unit every bus shares, read 2026-10-30T16:18Z; on h11 the soft cap and the hard ceiling coincide" as NonEmptyStr },
-    swap_cap: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 32)), provenance: "systemctl show h11-strata@87 MemorySwapMax=34359738368, read 2026-10-30T16:18Z" as NonEmptyStr },
-    base: ServingMemoryUnread { reason: "h11 engine base: read one engine's memory.current with an empty conversation cache (right after a restart, before its first request)" as NonEmptyStr },
-    conversation_cache: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 8192)), provenance: "h11-a16 ~/strata-pool/cfg-87.json --conversation-cache-mib 8192, the value convcache-8g.sh set on every bus 2026-10-27" as NonEmptyStr },
-    conversation_slots: Present { value: 6 },
+    name: ("h11-strata@" + bus) as std.types.NonEmptyStr,
+    memory_cap: ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)), provenance: "systemctl show h11-strata@87 MemoryMax=17179869184, the template unit every bus shares, read 2026-10-30T16:18Z" as std.types.NonEmptyStr },
+    memory_max: ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)), provenance: "systemctl show h11-strata@87 MemoryMax=17179869184 = 16 GiB, the template unit every bus shares, read 2026-10-30T16:18Z; on h11 the soft cap and the hard ceiling coincide" as std.types.NonEmptyStr },
+    swap_cap: ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 32)), provenance: "systemctl show h11-strata@87 MemorySwapMax=34359738368, read 2026-10-30T16:18Z" as std.types.NonEmptyStr },
+    base: ServingMemoryUnread { reason: "h11 engine base: read one engine's memory.current with an empty conversation cache (right after a restart, before its first request)" as std.types.NonEmptyStr },
+    conversation_cache: ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 8192)), provenance: "h11-a16 ~/strata-pool/cfg-87.json --conversation-cache-mib 8192, the value convcache-8g.sh set on every bus 2026-10-27" as std.types.NonEmptyStr },
+    conversation_slots: std.optional.Present { value: 6 },
   }
 }
 
 data host_6ce85c_serving_memory_observed: ServingDedicatedHostMemory = ServingDedicatedHostMemory {
-  host: operator_host_6ce85c,
-  usable_ram: HostUsableRamMeasured { bytes: kibibyte_to_byte_size(k: kibibyte(count: 115192288)), provenance: "h11-a16 /proc/meminfo MemTotal 115192288 kB, read 2026-10-30T16:18Z" as NonEmptyStr },
-  overhead: HostFixedOverheadUnmeasured { reason: "h11 host overhead: the OS, sshd and the six server.py front ends, read with every engine stopped" as NonEmptyStr },
-  shared_resident: kibibyte_to_byte_size(k: kibibyte(count: 53532740)),
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  usable_ram: gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 115192288)), provenance: "h11-a16 /proc/meminfo MemTotal 115192288 kB, read 2026-10-30T16:18Z" as std.types.NonEmptyStr },
+  overhead: gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: "h11 host overhead: the OS, sshd and the six server.py front ends, read with every engine stopped" as std.types.NonEmptyStr },
+  shared_resident: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 53532740)),
   swap_bound: serving_reading_bytes_or_zero(r: serving_engine_swap_bound),
   engines: [
     host_6ce85c_engine_as_launched(bus: "85"), host_6ce85c_engine_as_launched(bus: "87"), host_6ce85c_engine_as_launched(bus: "88"),
@@ -357,149 +305,129 @@ data host_6ce85c_serving_memory_observed: ServingDedicatedHostMemory = ServingDe
 }
 
 data srv1_vllm_engine_memory: ServingEngineMemory = ServingEngineMemory {
-  name: "srv1-lil-flash-next" as NonEmptyStr,
-  memory_cap: ServingMemoryRead { bytes: srv1_replica_container_memory_cap, provenance: "CITED from srv1_replica_container_memory_cap (72 GiB per replica, the installed launcher's --memory=72g, sha256 1ad7de0857a4e06168aa603fd5b8d92f1a2ebc6395c84aa64900d5b968dc12ea read 2026-11-24). This row restated it as its own 130 GiB reading from 2026-10-30, when one container held the host; class B4 collapsed the copy" as NonEmptyStr },
-  memory_max: ServingMemoryRead { bytes: srv1_replica_container_memory_cap, provenance: "CITED from srv1_replica_container_memory_cap: --memory-swap equals --memory in the installed launcher, so --memory is the absolute stop rather than a soft high-water mark — the same reading calm-crab-645 recorded of --memory=130g/--memory-swap=130g on 2026-10-30, now carried by the row instead of by this record" as NonEmptyStr },
-  swap_cap: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "no swap is allowed: --memory-swap=72g equals --memory=72g in the installed launcher (docker's memory-swap is RAM plus swap, so equal values leave none), read 2026-11-24; the same equality held of the 2026-10-30 pair" as NonEmptyStr },
-  base: ServingMemoryUnread { reason: "srv1 vLLM base: the container's memory with LMCache L1 empty, read after its next start" as NonEmptyStr },
-  conversation_cache: ServingMemoryRead { bytes: srv1_lmcache_l1_bytes, provenance: "CITED from srv1_lmcache_l1_configured (48 GiB, LMCACHE_L1_GB=48 in the installed args files, sha256 76737a58839259d3ecf4626a47bee489aea4d959cd64789e24f4e1b9bef95aca read 2026-11-24). Read here as its own figure until class B4: LMCache L1_GB=100 on 2026-10-30 (LMCache's GB taken as 10^9 bytes, an unconfirmed reading of the unit), 12 GiB in what the launcher rendered from 2026-11-08 — three values for one tier" as NonEmptyStr },
-  conversation_slots: Absent,
+  name: "srv1-lil-flash-next" as std.types.NonEmptyStr,
+  memory_cap: ServingMemoryRead { bytes: srv1_replica_container_memory_cap, provenance: "CITED from srv1_replica_container_memory_cap (72 GiB per replica, the installed launcher's --memory=72g, sha256 1ad7de0857a4e06168aa603fd5b8d92f1a2ebc6395c84aa64900d5b968dc12ea read 2026-11-24). This row restated it as its own 130 GiB reading from 2026-10-30, when one container held the host; class B4 collapsed the copy" as std.types.NonEmptyStr },
+  memory_max: ServingMemoryRead { bytes: srv1_replica_container_memory_cap, provenance: "CITED from srv1_replica_container_memory_cap: --memory-swap equals --memory in the installed launcher, so --memory is the absolute stop rather than a soft high-water mark — the same reading calm-crab-645 recorded of --memory=130g/--memory-swap=130g on 2026-10-30, now carried by the row instead of by this record" as std.types.NonEmptyStr },
+  swap_cap: ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "no swap is allowed: --memory-swap=72g equals --memory=72g in the installed launcher (docker's memory-swap is RAM plus swap, so equal values leave none), read 2026-11-24; the same equality held of the 2026-10-30 pair" as std.types.NonEmptyStr },
+  base: ServingMemoryUnread { reason: "srv1 vLLM base: the container's memory with LMCache L1 empty, read after its next start" as std.types.NonEmptyStr },
+  conversation_cache: ServingMemoryRead { bytes: srv1_lmcache_l1_bytes, provenance: "CITED from srv1_lmcache_l1_configured (48 GiB, LMCACHE_L1_GB=48 in the installed args files, sha256 76737a58839259d3ecf4626a47bee489aea4d959cd64789e24f4e1b9bef95aca read 2026-11-24). Read here as its own figure until class B4: LMCache L1_GB=100 on 2026-10-30 (LMCache's GB taken as 10^9 bytes, an unconfirmed reading of the unit), 12 GiB in what the launcher rendered from 2026-11-08 — three values for one tier" as std.types.NonEmptyStr },
+  conversation_slots: std.optional.Absent,
 }
 
-data srv3_strata_engine_memory: ServingEngineMemory = ServingEngineMemory {
-  name: srv3_strata_names.deployment,
-  memory_cap: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 96)), provenance: "drop-in /etc/systemd/system/strata-pool.service.d/60-expert-l1-cap.conf MemoryHigh=96G (MemoryMax=112G), installed by bold-wren-111 2026-11-09 ~22:10Z alongside --mmap-experts (the operator's 'sounds good', gunbc.design_ruling::srv3_experts_mmap_under_service_cap); the service cgroup is now the tight edge, and the strata.slice MemoryHigh 110 GiB the guard reported 2026-11-08 sits above it" as NonEmptyStr },
-  memory_max: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 112)), provenance: "drop-in /etc/systemd/system/strata-pool.service.d/60-expert-l1-cap.conf MemoryMax=112G (the hard ceiling above MemoryHigh=96G), read 2026-11-09; gunbc.serving.serving_reservation srv3 charges this to the runner" as NonEmptyStr },
-  swap_cap: ServingMemoryAssumed { bytes: byte_size(count: 0), reason: "the fleet's no-swap convention for serving slices: srv4's gunbc-srv4-daily.slice was read to MemorySwapMax=0 (2026-10-30) and h11's engines carry only 2 GiB, so srv3's strata.slice is budgeted at no swap. UNREAD on srv3 -- read obligation: systemctl show strata-pool.service -p MemorySwapMax; the figure is taken as 0 until that read lands. This row is srv3's swap limit's ONLY home; srv3_grant reads it rather than writing its own value (review 92498, single authority)" as NonEmptyStr },
-  base: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 8297)), reason: "derived from the cgroup memory.stat anon total ~8.7 GB read by bold-wren-111 2026-11-09 ~22:10Z under --mmap-experts at the 96 GiB cap -- but taken under LIVE --batch 8 load with long conversations retained, whereas base means loaded-and-idle with nothing retained, so it is an upper estimate; read obligation: the engine's anon (memory.stat anon / VmRSS anon) on strata-pool.service with the batch warmed and nothing retained" as NonEmptyStr },
-  conversation_cache: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 65536)), provenance: "srv3 Strata /metrics conversation_cache_mib 65536, read through the srv1 router's upstream 2026-10-30, and confirmed by the 2026-11-08 ssh read of strata-pool.service (conversation cache 64 GiB in 24 slots)" as NonEmptyStr },
-  conversation_slots: Present { value: 24 },
-}
-
-data srv4_serving_engine_memory: ServingEngineMemory = ServingEngineMemory {
-  name: srv4_strata_names.daily_engine,
-  memory_cap: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 96)), provenance: "drop-in /etc/systemd/system/gunbc-srv4-daily-engine.service.d/60-expert-l1-cap.conf MemoryHigh=96G (MemoryMax=112G), the operator's hand raise of 2026-11-24 ~21:33Z over the 2026-11-09 56G/64G, which had starved the conversation cache beside the mapped expert tier (see this row's comment); matches srv3's long-standing 96G/112G and sits at the slice's own MemoryHigh (gunbc-srv4-daily.slice, 96G/120G). The engine's own memory guard reports the same limit from the cgroup" as NonEmptyStr },
-  memory_max: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 112)), provenance: "drop-in /etc/systemd/system/gunbc-srv4-daily-engine.service.d/60-expert-l1-cap.conf MemoryMax=112G (the hard ceiling above MemoryHigh=96G), the 2026-11-24 raise of the 2026-11-09 64G; gunbc.serving.serving_reservation srv4 charges this to the runner" as NonEmptyStr },
-  swap_cap: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "systemctl show gunbc-srv4-daily.slice MemorySwapMax=0, 2026-10-30; the 2026-11-09 drop-in caps memory only, so no swap remains" as NonEmptyStr },
-  base: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 6451)), provenance: "VmRSS 19.5 GB after load under --mmap-experts = anon 2.5 GiB + file 13.2 GiB + shmem 3.8 GiB; the base is the anon and shmem the engine owns (6451 MiB), the file part is the expert artifact's host-RAM rung (2026-11-09 00:18Z)" as NonEmptyStr },
-  conversation_cache: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 16384)), provenance: "engine.json --conversation-cache-mib 16384, read 2026-11-09 with the mmap change (it was 32768 MiB on 2026-10-30); 3.8 GiB of shmem was resident in it at the read" as NonEmptyStr },
-  conversation_slots: Present { value: 8 },
-}
-
-data serving_host_memory_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "Delete this frontier when the h11 Strata cell's launch row derives MemoryMax, MemorySwapMax and the conversation-cache flags from a serving_host_memory_verdict that is ServingMemoryFits, and the router's placement reads engine_warm_sessions." as NonEmptyStr
+data serving_host_memory_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "Delete this frontier when the h11 Strata cell's launch row derives MemoryMax, MemorySwapMax and the conversation-cache flags from a serving_host_memory_verdict that is ServingMemoryFits, and the router's placement reads engine_warm_sessions." as std.types.NonEmptyStr
 )
 
-data serving_shared_host_frontier: DissolutionCondition = unbound_dissolution(
-  description: "Delete this frontier when srv1_vllm_engine_memory, srv3_strata_engine_memory and srv4_serving_engine_memory are charged as claims in gunbc.fleet.fleet_host_budget's per-host tree." as NonEmptyStr
+data serving_shared_host_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "Delete this frontier when srv1_vllm_engine_memory and the per-card engines gunbc.serving.serving_layout derives for srv3_layout and srv4_layout are charged as claims in gunbc.fleet.fleet_host_budget's per-host tree." as std.types.NonEmptyStr
 )
 
-data serving_cold_session_tier_frontier: DissolutionCondition = unbound_dissolution(
-  description: "Delete this frontier when a serving engine's disk tier for parked sessions is modeled here as its own budget beside the RAM tree, sized against the disk it lives on." as NonEmptyStr
+data serving_cold_session_tier_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "Delete this frontier when a serving engine's disk tier for parked sessions is modeled here as its own budget beside the RAM tree, sized against the disk it lives on." as std.types.NonEmptyStr
 )
 
 data ken_strata_engine_memory: ServingEngineMemory = ServingEngineMemory {
-  name: "ken-strata" as NonEmptyStr,
-  memory_cap: ServingMemoryUnread { reason: "ken-strata soft ceiling (MemoryHigh): READ 2026-11-19T22:18:37Z over read-only ssh (ubuntu@192.168.1.236) systemctl show ken-strata.service -p MemoryHigh -> MemoryHigh=infinity, and the service cgroup reads memory.high = max. The unit sets NO soft ceiling, so the hard MemoryMax below is the only bound this engine gets and the kernel reclaims nothing before it. No byte count is reported because there is no soft bound to report; the earlier 2026-11-18T21:21Z note that the soft bound was unset-OR-UNOBSERVED is settled by this read: it is unset." as NonEmptyStr },
-  memory_max: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 56)), provenance: "ken-strata.service MemoryMax = 56G. Read by this session over read-only ssh (ubuntu@192.168.1.236) 2026-11-19T22:18:37Z: systemctl show ken-strata.service -p MemoryMax -> MemoryMax=60129542144; the service cgroup reads memory.max = 60129542144; grep of /etc/systemd/system/ken-strata.service puts MemoryMax=56G at line 13, and the operator reports the line is in the unit file so it survives a reboot. MainPID is still 162073 and MemoryCurrent 23613460480, so no restart accompanied it -- the operator applied it live, the way butch's 2026-11-12 cap was applied. The operator's backups: /etc/systemd/system/ken-strata.service.bak-before-memmax-56g-20261119T174210Z (listed on the host, 760 B) and ~/strata-pool/cfg-ken.json.bak-before-mem-trim-20261119T171122Z. WHAT THIS WITHDREW: MemoryMax 112 GiB = 120259084288 B, read at the same address 2026-11-18T21:21Z. gunbc.serving.serving_reservation::host_memory_reserved charges THIS ceiling against the host's CI seat, deriving it from this field rather than restating it (review 93375)." as NonEmptyStr },
-  swap_cap: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 2)), provenance: "ken-strata.service MemorySwapMax = 2G. Read 2026-11-19T22:18:37Z over read-only ssh: systemctl show ken-strata.service -p MemorySwapMax -> MemorySwapMax=2147483648; the cgroup reads memory.swap.max = 2147483648; the unit file carries MemorySwapMax=2G at line 14. The host's only swap device reads 8 GiB (swapon: /swap.img 8G), so the guard fits inside it. This was Unread on 2026-11-18T21:21Z; the read obligation named there is now discharged. It stays an overrun guard and nowhere sessions park (the operator's rule, gunbc.design_argument at the head of this module)." as NonEmptyStr },
-  base: ServingMemoryUnread { reason: "ken-strata base (loaded-and-idle, nothing parked): no read taken under load gives it. The 2026-11-18T21:21Z memory.current 115788308480 was under load with sessions resident, and the 2026-11-19T22:18:37Z memory.current 23613460480 is a post-trim figure under load with 6 parked-session slots configured, so neither is base; read obligation: ken-strata.service memory.stat anon with the batch warmed and nothing retained" as NonEmptyStr },
-  conversation_cache: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 12288)), provenance: "ken-strata parked-session cache budget: /home/ubuntu/strata-pool/cfg-ken.json /args carries --conversation-cache-mib 12288, read 2026-11-19T22:19:59Z over read-only ssh. The operator's report of the same trim (12 GiB of parked sessions) agrees with it; the cfg read is the referent, not the report. It was Unread on 2026-11-18T21:21Z, when only the cgroup ceilings had been read. Note what the operator did NOT change: max context stays 224k." as NonEmptyStr },
-  conversation_slots: Present { value: 6 },
+  name: "ken-strata" as std.types.NonEmptyStr,
+  memory_cap: ServingMemoryUnread { reason: "ken-strata soft ceiling (MemoryHigh): READ 2026-11-19T22:18:37Z over read-only ssh (ubuntu@192.168.1.236) systemctl show ken-strata.service -p MemoryHigh -> MemoryHigh=infinity, and the service cgroup reads memory.high = max. The unit sets NO soft ceiling, so the hard MemoryMax below is the only bound this engine gets and the kernel reclaims nothing before it. No byte count is reported because there is no soft bound to report; the earlier 2026-11-18T21:21Z note that the soft bound was unset-OR-UNOBSERVED is settled by this read: it is unset." as std.types.NonEmptyStr },
+  memory_max: ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 56)), provenance: "ken-strata.service MemoryMax = 56G. Read by this session over read-only ssh (ubuntu@192.168.1.236) 2026-11-19T22:18:37Z: systemctl show ken-strata.service -p MemoryMax -> MemoryMax=60129542144; the service cgroup reads memory.max = 60129542144; grep of /etc/systemd/system/ken-strata.service puts MemoryMax=56G at line 13, and the operator reports the line is in the unit file so it survives a reboot. MainPID is still 162073 and MemoryCurrent 23613460480, so no restart accompanied it -- the operator applied it live, the way butch's 2026-11-12 cap was applied. The operator's backups: /etc/systemd/system/ken-strata.service.bak-before-memmax-56g-20261119T174210Z (listed on the host, 760 B) and ~/strata-pool/cfg-ken.json.bak-before-mem-trim-20261119T171122Z. WHAT THIS WITHDREW: MemoryMax 112 GiB = 120259084288 B, read at the same address 2026-11-18T21:21Z. gunbc.serving.serving_reservation::host_memory_reserved charges THIS ceiling against the host's CI seat, deriving it from this field rather than restating it (review 93375)." as std.types.NonEmptyStr },
+  swap_cap: ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 2)), provenance: "ken-strata.service MemorySwapMax = 2G. Read 2026-11-19T22:18:37Z over read-only ssh: systemctl show ken-strata.service -p MemorySwapMax -> MemorySwapMax=2147483648; the cgroup reads memory.swap.max = 2147483648; the unit file carries MemorySwapMax=2G at line 14. The host's only swap device reads 8 GiB (swapon: /swap.img 8G), so the guard fits inside it. This was Unread on 2026-11-18T21:21Z; the read obligation named there is now discharged. It stays an overrun guard and nowhere sessions park (the operator's rule, gunbc.design_argument at the head of this module)." as std.types.NonEmptyStr },
+  base: ServingMemoryUnread { reason: "ken-strata base (loaded-and-idle, nothing parked): no read taken under load gives it. The 2026-11-18T21:21Z memory.current 115788308480 was under load with sessions resident, and the 2026-11-19T22:18:37Z memory.current 23613460480 is a post-trim figure under load with 6 parked-session slots configured, so neither is base; read obligation: ken-strata.service memory.stat anon with the batch warmed and nothing retained" as std.types.NonEmptyStr },
+  conversation_cache: ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 12288)), provenance: "ken-strata parked-session cache budget: /home/ubuntu/strata-pool/cfg-ken.json /args carries --conversation-cache-mib 12288, read 2026-11-19T22:19:59Z over read-only ssh. The operator's report of the same trim (12 GiB of parked sessions) agrees with it; the cfg read is the referent, not the report. It was Unread on 2026-11-18T21:21Z, when only the cgroup ceilings had been read. Note what the operator did NOT change: max context stays 224k." as std.types.NonEmptyStr },
+  conversation_slots: std.optional.Present { value: 6 },
 }
 
 type ServingHostConfigStanding
-  = FieldsAgreeWithTheModelRow { model_row: NonEmptyStr }
+  = FieldsAgreeWithTheModelRow { model_row: std.types.NonEmptyStr }
   | DeclaredDivergenceFromTheModelRow {
-      model_row: NonEmptyStr,
-      diverging_fields: List<NonEmptyStr>,
-      why: NonEmptyStr,
-      owed_by: NonEmptyStr,
+      model_row: std.types.NonEmptyStr,
+      diverging_fields: std.types.List<std.types.NonEmptyStr>,
+      why: std.types.NonEmptyStr,
+      owed_by: std.types.NonEmptyStr,
     }
   | BytesUnreadAgainstTheModelRow {
-      model_row: NonEmptyStr,
-      diverging_fields: List<NonEmptyStr>,
-      why: NonEmptyStr,
-      owed_by: NonEmptyStr,
-      read_obligation: NonEmptyStr,
+      model_row: std.types.NonEmptyStr,
+      diverging_fields: std.types.List<std.types.NonEmptyStr>,
+      why: std.types.NonEmptyStr,
+      owed_by: std.types.NonEmptyStr,
+      read_obligation: std.types.NonEmptyStr,
     }
 
 type ServingHostConfigObservation {
-  host: HostIdentity
-  config_path: NonEmptyStr
-  read_on_utc: NonEmptyStr
-  instrument: NonEmptyStr
-  sha256_computed_on_host: NonEmptyStr
-  what_it_holds: NonEmptyStr
-  backup: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  config_path: std.types.NonEmptyStr
+  read_on_utc: std.types.NonEmptyStr
+  instrument: std.types.NonEmptyStr
+  sha256_computed_on_host: std.types.NonEmptyStr
+  what_it_holds: std.types.NonEmptyStr
+  backup: std.types.NonEmptyStr
   standing: ServingHostConfigStanding
 }
 
 data srv4_engine_l1_cap_drop_in_observation_2026_11_24: ServingHostConfigObservation = ServingHostConfigObservation {
-  host: operator_host_srv4,
-  config_path: "/etc/systemd/system/gunbc-srv4-daily-engine.service.d/60-expert-l1-cap.conf" as NonEmptyStr,
-  read_on_utc: "2026-11-24T22:03-22:05Z; applied live ~21:33 UTC the same day" as NonEmptyStr,
-  instrument: "sha256sum over ssh on srv4; the two cgroup figures read from the file's [Service] lines, and the failure it was written against read from the engine's own log lines (\"skip parking (physical RAM admission ...)\")" as NonEmptyStr,
-  sha256_computed_on_host: "eb2b16e57eea76f2dd534c0bbb7aa016024462ad580cfb3836a1e8fad8bf581b" as NonEmptyStr,
-  what_it_holds: "MemoryHigh=96G and MemoryMax=112G on the daily engine's service -- srv3's numbers, up from the 56G/64G the 2026-11-09 repair left. The file's own comments date the raise and name the cause: the mmap-ed experts' page cache is charged to this cgroup, so at 64G the conversation cache had ~2-3 GB of room and refused to park every conversation, re-reading 75-95k-token prompts cold every turn; the slice above (gunbc-srv4-daily.slice) caps at 96G/120G." as NonEmptyStr,
-  backup: "the 2026-11-09 drop-in it replaced is not listed as kept; the engine config beside it is, as engine.json.bak-20261109-pre-mmap (named in srv4_serving_engine_memory's provenance)" as NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  config_path: "/etc/systemd/system/gunbc-srv4-daily-engine.service.d/60-expert-l1-cap.conf" as std.types.NonEmptyStr,
+  read_on_utc: "2026-11-24T22:03-22:05Z; applied live ~21:33 UTC the same day" as std.types.NonEmptyStr,
+  instrument: "sha256sum over ssh on srv4; the two cgroup figures read from the file's [Service] lines, and the failure it was written against read from the engine's own log lines (\"skip parking (physical RAM admission ...)\")" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "eb2b16e57eea76f2dd534c0bbb7aa016024462ad580cfb3836a1e8fad8bf581b" as std.types.NonEmptyStr,
+  what_it_holds: "MemoryHigh=96G and MemoryMax=112G on the daily engine's service -- srv3's numbers, up from the 56G/64G the 2026-11-09 repair left. The file's own comments date the raise and name the cause: the mmap-ed experts' page cache is charged to this cgroup, so at 64G the conversation cache had ~2-3 GB of room and refused to park every conversation, re-reading 75-95k-token prompts cold every turn; the slice above (gunbc-srv4-daily.slice) caps at 96G/120G." as std.types.NonEmptyStr,
+  backup: "the 2026-11-09 drop-in it replaced is not listed as kept; the engine config beside it is, as engine.json.bak-20261109-pre-mmap (named in srv4_serving_engine_memory's provenance)" as std.types.NonEmptyStr,
   standing: FieldsAgreeWithTheModelRow {
-    model_row: "srv4_serving_engine_memory (memory_cap 96 GiB / memory_max 112 GiB -- the operator's 2026-11-24 raise, the figure this pass read on the host; the ceiling derived from its terms)" as NonEmptyStr,
+    model_row: "srv4_serving_engine_memory (memory_cap 96 GiB / memory_max 112 GiB -- the operator's 2026-11-24 raise, the figure this pass read on the host; the ceiling derived from its terms). That row and the daily engine it described were retired 2026-12-20 by the per-card replacement (gunbc.serving.serving_layout srv4_layout); this observation is the 2026-11-24 record of the retired unit" as std.types.NonEmptyStr,
   },
 }
 
 data srv3_engine_cfg_json_observation_2026_11_24: ServingHostConfigObservation = ServingHostConfigObservation {
-  host: operator_host_srv3,
-  config_path: "/home/ubuntu/strata-pool/cfg.json" as NonEmptyStr,
-  read_on_utc: "2026-11-24T22:03-22:05Z; the line was changed earlier the same day and the engine restarted 19:56:36 UTC, after which the host also rebooted at ~21:57 UTC when the surge strip tripped a second time" as NonEmptyStr,
-  instrument: "sha256sum over ssh on srv3, and the file read as text in the same pass for the one key it records" as NonEmptyStr,
-  sha256_computed_on_host: "daf4b85aba56f797136ca655a036c4ec259d9fcebf1a77a7c2f0fe5f6097ab31" as NonEmptyStr,
-  what_it_holds: "\"parallel\": 2, where this module's profile carries 8 -- strata_srv3_layer_split_profile.active_slots, THE ONE BATCH INPUT from which srv3's fixed RAM, its retention and its router admission all derive. It is also the file that carries --mmap-experts (added 2026-11-09, gunbc.design_ruling::srv3_experts_mmap_under_service_cap)." as NonEmptyStr,
-  backup: "cfg.json.bak-before-parallel2-20261124T195635Z, kept beside the file on srv3" as NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+  config_path: "/home/ubuntu/strata-pool/cfg.json" as std.types.NonEmptyStr,
+  read_on_utc: "2026-11-24T22:03-22:05Z; the line was changed earlier the same day and the engine restarted 19:56:36 UTC, after which the host also rebooted at ~21:57 UTC when the surge strip tripped a second time" as std.types.NonEmptyStr,
+  instrument: "sha256sum over ssh on srv3, and the file read as text in the same pass for the one key it records" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "daf4b85aba56f797136ca655a036c4ec259d9fcebf1a77a7c2f0fe5f6097ab31" as std.types.NonEmptyStr,
+  what_it_holds: "\"parallel\": 2, where this module's profile carries 8 -- strata_srv3_layer_split_profile.active_slots, THE ONE BATCH INPUT from which srv3's fixed RAM, its retention and its router admission all derive. It is also the file that carries --mmap-experts (added 2026-11-09, gunbc.design_ruling::srv3_experts_mmap_under_service_cap)." as std.types.NonEmptyStr,
+  backup: "cfg.json.bak-before-parallel2-20261124T195635Z, kept beside the file on srv3" as std.types.NonEmptyStr,
   standing: BytesUnreadAgainstTheModelRow {
-    model_row: "strata_srv3_layer_split_profile.active_slots (8, read over ssh 2026-11-08)" as NonEmptyStr,
-    diverging_fields: ["parallel" as NonEmptyStr],
-    why: "The operator lowered the engine's parallelism from 8 to 2 on 2026-11-24. The measurement behind it: on these cards MoE concurrency buys little in aggregate -- srv3's own engine log put one turn at 100-125k at ~30 tok/s while windows with two groups in flight ran ~26 tok/s in aggregate (the medians behind srv3's anchor, 3,657 windows, 2026-11-08) -- so eight configured slots pay active-slot RAM for less work than fewer would. The model row still says 8, because active_slots is not a tuning knob here: it is the single input the anchor's grant, the retention rung and the router's cap are derived from, and setting it by hand in a file no row renders leaves those derivations describing a machine nobody runs. The relationship -- engine parallelism and the router's per-upstream cap are two numbers for one fact -- is the concurrency-authority class, whose PR is open (zesty-pike-406, gunbc#17060) with this recording as its named follow-up." as NonEmptyStr,
-    owed_by: "the engine-concurrency class (B3), which must make active_slots derived rather than hand-typed, and whose follow-up needs the file's bytes to verify a render" as NonEmptyStr,
-    read_obligation: "Read /home/ubuntu/strata-pool/cfg.json on srv3 in full over a host principal, transcribe it, and hash the transcription against daf4b85aba56f797136ca655a036c4ec259d9fcebf1a77a7c2f0fe5f6097ab31. The named consumer of that transcription is the srv3 strata-pool engine-cfg renderer the concurrency class owes: zesty-pike-406's follow-up to gunbc#17060, whose trigger is the row gunbc.recurring_failure_mode::engine_slots_written_beside_the_admission_that_bounds_them (named there once that PR lands) -- that renderer accepts a candidate render only when its bytes hash to this digest, and refuses until the text exists. Until that hash succeeds, no candidate render of this file may be said to match the host, whatever it contains." as NonEmptyStr,
+    model_row: "strata_srv3_layer_split_profile.active_slots (8, read over ssh 2026-11-08); that profile and strata-pool.service were retired 2026-12-20 by the per-card replacement (gunbc.serving.serving_layout srv3_layout), so this observation is the 2026-11-24 record of the retired unit" as std.types.NonEmptyStr,
+    diverging_fields: ["parallel" as std.types.NonEmptyStr],
+    why: "The operator lowered the engine's parallelism from 8 to 2 on 2026-11-24. The measurement behind it: on these cards MoE concurrency buys little in aggregate -- srv3's own engine log put one turn at 100-125k at ~30 tok/s while windows with two groups in flight ran ~26 tok/s in aggregate (the medians behind srv3's anchor, 3,657 windows, 2026-11-08) -- so eight configured slots pay active-slot RAM for less work than fewer would. The model row still says 8, because active_slots is not a tuning knob here: it is the single input the anchor's grant, the retention rung and the router's cap are derived from, and setting it by hand in a file no row renders leaves those derivations describing a machine nobody runs. The relationship -- engine parallelism and the router's per-upstream cap are two numbers for one fact -- is the concurrency-authority class, whose PR is open (zesty-pike-406, gunbc#17060) with this recording as its named follow-up." as std.types.NonEmptyStr,
+    owed_by: "the engine-concurrency class (B3), which must make active_slots derived rather than hand-typed, and whose follow-up needs the file's bytes to verify a render" as std.types.NonEmptyStr,
+    read_obligation: "Read /home/ubuntu/strata-pool/cfg.json on srv3 in full over a host principal, transcribe it, and hash the transcription against daf4b85aba56f797136ca655a036c4ec259d9fcebf1a77a7c2f0fe5f6097ab31. The named consumer of that transcription is the srv3 strata-pool engine-cfg renderer the concurrency class owes: zesty-pike-406's follow-up to gunbc#17060, whose trigger is the row gunbc.recurring_failure_mode::engine_slots_written_beside_the_admission_that_bounds_them (named there once that PR lands) -- that renderer accepts a candidate render only when its bytes hash to this digest, and refuses until the text exists. Until that hash succeeds, no candidate render of this file may be said to match the host, whatever it contains." as std.types.NonEmptyStr,
   },
 }
 
 data h11_engine_cfg_83_observation_2026_11_24: ServingHostConfigObservation = ServingHostConfigObservation {
-  host: operator_host_6ce85c,
-  config_path: "/home/ubuntu/strata-pool/cfg-83.json" as NonEmptyStr,
-  read_on_utc: "2026-11-24T22:03-22:05Z; h11-strata@83 was restarted at 21:35 UTC to pick the appended arguments up, and the host then went down in the ~21:57 UTC strip trip and came back with both engines starting on their own" as NonEmptyStr,
-  instrument: "sha256sum over ssh on h11-a16; the two arguments read from the file's argv list in the same pass" as NonEmptyStr,
-  sha256_computed_on_host: "4a2345f803863c0a4f5af57973383382b4dc48dc1253c3302d1980c766dfa806" as NonEmptyStr,
-  what_it_holds: "--conversation-cache-mib 8192 and --conversation-cache-slots 4, both appended by the 2026-11-24 pass. Before that the file carried neither, so this engine ran with the cache at its 0 default while the model's h11 engine row reported an 8 GiB cache for the fleet's buses." as NonEmptyStr,
-  backup: "unnamed in the pass; the file's own history is the append" as NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  config_path: "/home/ubuntu/strata-pool/cfg-83.json" as std.types.NonEmptyStr,
+  read_on_utc: "2026-11-24T22:03-22:05Z; h11-strata@83 was restarted at 21:35 UTC to pick the appended arguments up, and the host then went down in the ~21:57 UTC strip trip and came back with both engines starting on their own" as std.types.NonEmptyStr,
+  instrument: "sha256sum over ssh on h11-a16; the two arguments read from the file's argv list in the same pass" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "4a2345f803863c0a4f5af57973383382b4dc48dc1253c3302d1980c766dfa806" as std.types.NonEmptyStr,
+  what_it_holds: "--conversation-cache-mib 8192 and --conversation-cache-slots 4, both appended by the 2026-11-24 pass. Before that the file carried neither, so this engine ran with the cache at its 0 default while the model's h11 engine row reported an 8 GiB cache for the fleet's buses." as std.types.NonEmptyStr,
+  backup: "unnamed in the pass; the file's own history is the append" as std.types.NonEmptyStr,
   standing: BytesUnreadAgainstTheModelRow {
-    model_row: "host_6ce85c_engine_as_launched (conversation_cache 8192 MiB from cfg-87.json, conversation_slots 6)" as NonEmptyStr,
-    diverging_fields: ["conversation-cache-slots" as NonEmptyStr, "which engines the row describes" as NonEmptyStr],
-    why: "Two divergences, one direction each way. The slot count: the host runs 4, the row says 6 -- and the row's provenance is one engine's file (cfg-87.json, the value convcache-8g.sh set on every bus 2026-10-27) generalised to a template every bus shares, which these two files show it is not. The cache itself: the model row read as though every h11 engine parked conversations in 8 GiB; two of them had the feature at its default of off, and nothing in the model could tell that, because ServingMemoryRead has no arm for \"the argument is absent, so the engine's own default applies\". What the right figure IS -- whether slots follow the card, the context cap or the RAM the engine may hold -- is the conversation-cache class (B1)." as NonEmptyStr,
-    owed_by: "the conversation-cache class (B1), which owns the fail-open default: an engine that serves with its cache disabled must not be representable as a row that reports a cache" as NonEmptyStr,
-    read_obligation: "Read both live cfg files in full over a host principal and hash them against 4a2345f803863c0a4f5af57973383382b4dc48dc1253c3302d1980c766dfa806 and 38eb8256e7adf87c6f25a9ed105b7e4802a1c351f2a7985f1cc0131d410b7438; and read /metrics on each h11 engine for conversation_cache_mib rather than trusting an argument list for what the engine actually allocated." as NonEmptyStr,
+    model_row: "host_6ce85c_engine_as_launched (conversation_cache 8192 MiB from cfg-87.json, conversation_slots 6)" as std.types.NonEmptyStr,
+    diverging_fields: ["conversation-cache-slots" as std.types.NonEmptyStr, "which engines the row describes" as std.types.NonEmptyStr],
+    why: "Two divergences, one direction each way. The slot count: the host runs 4, the row says 6 -- and the row's provenance is one engine's file (cfg-87.json, the value convcache-8g.sh set on every bus 2026-10-27) generalised to a template every bus shares, which these two files show it is not. The cache itself: the model row read as though every h11 engine parked conversations in 8 GiB; two of them had the feature at its default of off, and nothing in the model could tell that, because ServingMemoryRead has no arm for \"the argument is absent, so the engine's own default applies\". What the right figure IS -- whether slots follow the card, the context cap or the RAM the engine may hold -- is the conversation-cache class (B1)." as std.types.NonEmptyStr,
+    owed_by: "the conversation-cache class (B1), which owns the fail-open default: an engine that serves with its cache disabled must not be representable as a row that reports a cache" as std.types.NonEmptyStr,
+    read_obligation: "Read both live cfg files in full over a host principal and hash them against 4a2345f803863c0a4f5af57973383382b4dc48dc1253c3302d1980c766dfa806 and 38eb8256e7adf87c6f25a9ed105b7e4802a1c351f2a7985f1cc0131d410b7438; and read /metrics on each h11 engine for conversation_cache_mib rather than trusting an argument list for what the engine actually allocated." as std.types.NonEmptyStr,
   },
 }
 
 data h11_engine_cfg_c3_observation_2026_11_24: ServingHostConfigObservation = ServingHostConfigObservation {
-  host: operator_host_6ce85c,
-  config_path: "/home/ubuntu/strata-pool/cfg-c3.json" as NonEmptyStr,
-  read_on_utc: "2026-11-24T22:03-22:05Z; h11-strata@c3 restarted 21:39 UTC" as NonEmptyStr,
-  instrument: "sha256sum over ssh on h11-a16; the two arguments read from the file's argv list in the same pass" as NonEmptyStr,
-  sha256_computed_on_host: "38eb8256e7adf87c6f25a9ed105b7e4802a1c351f2a7985f1cc0131d410b7438" as NonEmptyStr,
-  what_it_holds: "The same two arguments appended to the same file shape: --conversation-cache-mib 8192, --conversation-cache-slots 4, neither present before the 2026-11-24 pass." as NonEmptyStr,
-  backup: "unnamed in the pass; the file's own history is the append" as NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  config_path: "/home/ubuntu/strata-pool/cfg-c3.json" as std.types.NonEmptyStr,
+  read_on_utc: "2026-11-24T22:03-22:05Z; h11-strata@c3 restarted 21:39 UTC" as std.types.NonEmptyStr,
+  instrument: "sha256sum over ssh on h11-a16; the two arguments read from the file's argv list in the same pass" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "38eb8256e7adf87c6f25a9ed105b7e4802a1c351f2a7985f1cc0131d410b7438" as std.types.NonEmptyStr,
+  what_it_holds: "The same two arguments appended to the same file shape: --conversation-cache-mib 8192, --conversation-cache-slots 4, neither present before the 2026-11-24 pass." as std.types.NonEmptyStr,
+  backup: "unnamed in the pass; the file's own history is the append" as std.types.NonEmptyStr,
   standing: BytesUnreadAgainstTheModelRow {
-    model_row: "host_6ce85c_engine_as_launched (conversation_cache 8192 MiB, conversation_slots 6)" as NonEmptyStr,
-    diverging_fields: ["conversation-cache-slots" as NonEmptyStr, "which engines the row describes" as NonEmptyStr],
-    why: "As cfg-83.json: 4 slots against the row's 6, and the cache argument absent until the pass wrote it. Read together, the two rows are the evidence that host_6ce85c_engine_as_launched is a template inferred from one bus, not a render of the fleet's h11 launch -- which is the same finding the router's live rows make from the other side (gunbc.serving.router_dev_policy::srv1_router_live_rows_2026_11_25 lists h11-03 and h11-83 as rows no naming row produces)." as NonEmptyStr,
-    owed_by: "the conversation-cache class (B1), and the h11 naming/layout drift the router rows record" as NonEmptyStr,
-    read_obligation: "Read /home/ubuntu/strata-pool/cfg-c3.json on h11 in full over a host principal, transcribe it, and hash the transcription against 38eb8256e7adf87c6f25a9ed105b7e4802a1c351f2a7985f1cc0131d410b7438 (cfg-83.json carries its own digest, 4a2345f803863c0a4f5af57973383382b4dc48dc1253c3302d1980c766dfa806, and is owed the same treatment). Then read each engine's own /metrics rather than its argv, since the argument list is what was edited and /metrics is what the engine actually allocated." as NonEmptyStr,
+    model_row: "host_6ce85c_engine_as_launched (conversation_cache 8192 MiB, conversation_slots 6)" as std.types.NonEmptyStr,
+    diverging_fields: ["conversation-cache-slots" as std.types.NonEmptyStr, "which engines the row describes" as std.types.NonEmptyStr],
+    why: "As cfg-83.json: 4 slots against the row's 6, and the cache argument absent until the pass wrote it. Read together, the two rows are the evidence that host_6ce85c_engine_as_launched is a template inferred from one bus, not a render of the fleet's h11 launch -- which is the same finding the router's live rows make from the other side (gunbc.serving.router_dev_policy::srv1_router_live_rows_2026_11_25 lists h11-03 and h11-83 as rows no naming row produces)." as std.types.NonEmptyStr,
+    owed_by: "the conversation-cache class (B1), and the h11 naming/layout drift the router rows record" as std.types.NonEmptyStr,
+    read_obligation: "Read /home/ubuntu/strata-pool/cfg-c3.json on h11 in full over a host principal, transcribe it, and hash the transcription against 38eb8256e7adf87c6f25a9ed105b7e4802a1c351f2a7985f1cc0131d410b7438 (cfg-83.json carries its own digest, 4a2345f803863c0a4f5af57973383382b4dc48dc1253c3302d1980c766dfa806, and is owed the same treatment). Then read each engine's own /metrics rather than its argv, since the argument list is what was edited and /metrics is what the engine actually allocated." as std.types.NonEmptyStr,
   },
 }
 
-data serving_host_config_observations_of_the_2026_11_24_pass: List<ServingHostConfigObservation> = [
+data serving_host_config_observations_of_the_2026_11_24_pass: std.types.List<ServingHostConfigObservation> = [
   srv4_engine_l1_cap_drop_in_observation_2026_11_24,
   srv3_engine_cfg_json_observation_2026_11_24,
   h11_engine_cfg_83_observation_2026_11_24,
@@ -517,7 +445,7 @@ fn every_serving_host_config_observation_is_accounted_for() -> Bool {
     })
 }
 
-fn serving_host_config_observations_with_unread_bytes() -> List<ServingHostConfigObservation> {
+fn serving_host_config_observations_with_unread_bytes() -> std.types.List<ServingHostConfigObservation> {
   serving_host_config_observations_of_the_2026_11_24_pass.filter(o => match o.standing {
     BytesUnreadAgainstTheModelRow { model_row: _, diverging_fields: _, why: _, owed_by: _, read_obligation: _ } => true
     _ => false

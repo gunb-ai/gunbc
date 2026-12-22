@@ -1,63 +1,20 @@
 module extdeps.cache.materialization
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-import std.types { Bool, Int, List, String }
-import std.cache_identity { CacheInterfaceId }
-import std.cache_interface {
-  ProviderRetention,
-  CapacityPolicy,
-  CapacityUnbounded,
-  CapacityBounded,
-  CapacityUnobserved,
-  CapacityLimit,
-  ByteCapacity,
-  EntryCountCapacity,
-  ExactLimit,
-  RuntimeDerivedLimit,
-  EffectiveLimitUnobserved,
-  retention_growth_is_bounded,
-  retention_has_capacity_bound,
-  retention_has_exact_byte_bound,
-  PersistenceLocality,
-  InProcess,
-  PerRunnerFilesystem,
-  PerHostFilesystem,
-  CrossHostNetwork,
-  ReleasedAtProviderScopeExit,
-  ReleasedManually,
-  ReleasedAfterInterval,
-  ReleasedAfterIdle,
-  ReleasedNever,
-}
-import std.materialization_ladder {
-  CacheProvider, CacheCoverage, Frame,
-  ProviderTier, MemoTier, ArtifactTier, CasTier,
-  CacheKeying, ContentKeyed, ExistenceKeyed,
-  provider_row
-}
-import extdeps.cache.types {
-  CacheInterfaceCatalogFacts,
-  CatalogKeyDerivationFacts,
-  CatalogKeyInputs, ContentAddressed, NativeInternal, HandAuthored
-}
-import extdeps.cache.catalog_placement { CacheInterfaceCatalogPlacement }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc/tree/main/dag/extdeps/cache"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cache.materialization",
       decl_name: "CatalogProviderEligibility",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -71,39 +28,39 @@ type CatalogProjectionRefusalReason
   | CapacityValueUnobservedForRole
   | CapacityValueUnresolvedForRole
 
-fn catalog_keying(kd: CatalogKeyDerivationFacts) -> CacheKeying {
+fn catalog_keying(kd: extdeps.cache.types.CatalogKeyDerivationFacts) -> std.materialization_ladder.CacheKeying {
   if kd.prefix_fallback_allowed {
-    ExistenceKeyed
+    std.materialization_ladder.ExistenceKeyed
   } else {
     match kd.key_inputs {
-      ContentAddressed => ContentKeyed
-      NativeInternal { cited_inputs: _ } => ContentKeyed
-      HandAuthored { cited_inputs: _ } => ExistenceKeyed
+      extdeps.cache.types.ContentAddressed => std.materialization_ladder.ContentKeyed
+      extdeps.cache.types.NativeInternal { cited_inputs: _ } => std.materialization_ladder.ContentKeyed
+      extdeps.cache.types.HandAuthored { cited_inputs: _ } => std.materialization_ladder.ExistenceKeyed
     }
   }
 }
 
-fn catalog_tier(p: CacheInterfaceCatalogPlacement, keying: CacheKeying) -> ProviderTier {
+fn catalog_tier(p: extdeps.cache.catalog_placement.CacheInterfaceCatalogPlacement, keying: std.materialization_ladder.CacheKeying) -> std.materialization_ladder.ProviderTier {
   match p.locality {
-    InProcess => MemoTier { keying: keying }
-    PerRunnerFilesystem => ArtifactTier { keying: keying }
-    PerHostFilesystem => ArtifactTier { keying: keying }
-    CrossHostNetwork => CasTier { keying: keying }
+    std.cache_interface.InProcess => std.materialization_ladder.MemoTier { keying: keying }
+    std.cache_interface.PerRunnerFilesystem => std.materialization_ladder.ArtifactTier { keying: keying }
+    std.cache_interface.PerHostFilesystem => std.materialization_ladder.ArtifactTier { keying: keying }
+    std.cache_interface.CrossHostNetwork => std.materialization_ladder.CasTier { keying: keying }
   }
 }
 
-fn catalog_retention(facts: CacheInterfaceCatalogFacts) -> ProviderRetention {
+fn catalog_retention(facts: extdeps.cache.types.CacheInterfaceCatalogFacts) -> std.retention.Retention {
   facts.placement.retention
 }
 
 fn provider_from_catalog(
-  facts: CacheInterfaceCatalogFacts,
-  scope: List<Frame>,
-  coverage: CacheCoverage
-) -> CacheProvider {
+  facts: extdeps.cache.types.CacheInterfaceCatalogFacts,
+  scope: std.types.List<std.materialization_ladder.Frame>,
+  coverage: std.materialization_ladder.CacheCoverage
+) -> std.materialization_ladder.CacheProvider {
   let keying = catalog_keying(kd: facts.key_derivation)
   let tier = catalog_tier(p: facts.placement, keying: keying)
-  provider_row(
+  std.materialization_ladder.provider_row(
     id: facts.identity,
     scope: scope,
     coverage: coverage,
@@ -118,18 +75,18 @@ type CatalogProviderRole
   | ExactByteBudgetRole
 
 type CatalogProviderEligibility
-  = ProviderEligible { role: CatalogProviderRole, provider: CacheProvider }
+  = ProviderEligible { role: CatalogProviderRole, provider: std.materialization_ladder.CacheProvider }
   | ProviderIneligible {
       role: CatalogProviderRole,
-      interface: CacheInterfaceId,
+      interface: std.cache_identity.CacheInterfaceId,
       reason: CatalogProjectionRefusalReason
     }
 
 fn provider_for_role(
   role: CatalogProviderRole,
-  facts: CacheInterfaceCatalogFacts,
-  scope: List<Frame>,
-  coverage: CacheCoverage
+  facts: extdeps.cache.types.CacheInterfaceCatalogFacts,
+  scope: std.types.List<std.materialization_ladder.Frame>,
+  coverage: std.materialization_ladder.CacheCoverage
 ) -> CatalogProviderEligibility {
   let retention = catalog_retention(facts: facts)
   match role_admits(role: role, r: retention) {
@@ -147,71 +104,63 @@ type RoleAdmission
   = RoleAdmitted
   | RoleRefused { reason: CatalogProjectionRefusalReason }
 
-fn role_admits(role: CatalogProviderRole, r: ProviderRetention) -> RoleAdmission {
+fn role_admits(role: CatalogProviderRole, r: std.retention.Retention) -> RoleAdmission {
   match role {
-    GrowthBoundedRole => growth_admission(r: r)
-    CapacityBoundedRole => capacity_admission(c: r.capacity)
+    GrowthBoundedRole => role_admission(a: std.retention.retention_admission(r: r))
+    CapacityBoundedRole => role_admission(a: std.retention.capacity_admission(c: r.capacity))
     ExactByteBudgetRole => exact_byte_admission(c: r.capacity)
   }
 }
 
-fn growth_admission(r: ProviderRetention) -> RoleAdmission {
-  match r.release_policy {
-    ReleasedAtProviderScopeExit => RoleAdmitted
-    ReleasedNever => capacity_admission(c: r.capacity)
-    ReleasedManually => capacity_admission(c: r.capacity)
-    ReleasedAfterInterval { after_write: _ } => capacity_admission(c: r.capacity)
-    ReleasedAfterIdle { idle: _ } => capacity_admission(c: r.capacity)
+fn role_admission(a: std.retention.RetentionAdmission) -> RoleAdmission {
+  match a {
+    std.retention.RetentionAdmitted => RoleAdmitted
+    std.retention.RetentionRefused { reason: why } => match why {
+      std.retention.RetentionUnbounded => RoleRefused { reason: CapacityUnboundedForRole }
+      std.retention.RetentionUnobserved => RoleRefused { reason: CapacityUnobservedForRole }
+    }
   }
 }
 
-fn capacity_admission(c: CapacityPolicy) -> RoleAdmission {
+fn exact_byte_admission(c: std.retention.CapacityPolicy) -> RoleAdmission {
   match c {
-    CapacityUnbounded => RoleRefused { reason: CapacityUnboundedForRole }
-    CapacityUnobserved => RoleRefused { reason: CapacityUnobservedForRole }
-    CapacityBounded { limit: _, at_capacity: _ } => RoleAdmitted
+    std.retention.CapacityUnbounded => RoleRefused { reason: CapacityUnboundedForRole }
+    std.retention.CapacityUnobserved => RoleRefused { reason: CapacityUnobservedForRole }
+    std.retention.CapacityBounded { limit: l, at_capacity: _ } => exact_byte_limit_admission(l: l)
   }
 }
 
-fn exact_byte_admission(c: CapacityPolicy) -> RoleAdmission {
-  match c {
-    CapacityUnbounded => RoleRefused { reason: CapacityUnboundedForRole }
-    CapacityUnobserved => RoleRefused { reason: CapacityUnobservedForRole }
-    CapacityBounded { limit: l, at_capacity: _ } => exact_byte_limit_admission(l: l)
-  }
-}
-
-fn exact_byte_limit_admission(l: CapacityLimit) -> RoleAdmission {
+fn exact_byte_limit_admission(l: std.retention.CapacityLimit) -> RoleAdmission {
   match l {
-    EntryCountCapacity { limit: _ } => RoleRefused { reason: CapacityUnitMismatchForRole }
-    ByteCapacity { limit: v } => match v {
-      ExactLimit { value: _ } => RoleAdmitted
-      RuntimeDerivedLimit { authority: _ } => RoleRefused { reason: CapacityValueUnresolvedForRole }
-      EffectiveLimitUnobserved => RoleRefused { reason: CapacityValueUnobservedForRole }
+    std.retention.EntryCountCapacity { limit: _ } => RoleRefused { reason: CapacityUnitMismatchForRole }
+    std.retention.ByteCapacity { limit: v } => match v {
+      std.retention.ExactLimit { value: _ } => RoleAdmitted
+      std.retention.RuntimeDerivedLimit { authority: _ } => RoleRefused { reason: CapacityValueUnresolvedForRole }
+      std.retention.EffectiveLimitUnobserved => RoleRefused { reason: CapacityValueUnobservedForRole }
     }
   }
 }
 
 fn provider_for_growth_bounded_role(
-  facts: CacheInterfaceCatalogFacts,
-  scope: List<Frame>,
-  coverage: CacheCoverage
+  facts: extdeps.cache.types.CacheInterfaceCatalogFacts,
+  scope: std.types.List<std.materialization_ladder.Frame>,
+  coverage: std.materialization_ladder.CacheCoverage
 ) -> CatalogProviderEligibility {
   provider_for_role(role: GrowthBoundedRole, facts: facts, scope: scope, coverage: coverage)
 }
 
 fn provider_for_capacity_bounded_role(
-  facts: CacheInterfaceCatalogFacts,
-  scope: List<Frame>,
-  coverage: CacheCoverage
+  facts: extdeps.cache.types.CacheInterfaceCatalogFacts,
+  scope: std.types.List<std.materialization_ladder.Frame>,
+  coverage: std.materialization_ladder.CacheCoverage
 ) -> CatalogProviderEligibility {
   provider_for_role(role: CapacityBoundedRole, facts: facts, scope: scope, coverage: coverage)
 }
 
 fn provider_for_exact_byte_budget_role(
-  facts: CacheInterfaceCatalogFacts,
-  scope: List<Frame>,
-  coverage: CacheCoverage
+  facts: extdeps.cache.types.CacheInterfaceCatalogFacts,
+  scope: std.types.List<std.materialization_ladder.Frame>,
+  coverage: std.materialization_ladder.CacheCoverage
 ) -> CatalogProviderEligibility {
   provider_for_role(role: ExactByteBudgetRole, facts: facts, scope: scope, coverage: coverage)
 }
@@ -223,13 +172,13 @@ fn eligibility_is_refused(e: CatalogProviderEligibility) -> Bool {
   }
 }
 
-fn eligible_providers(es: List<CatalogProviderEligibility>) -> List<CacheProvider> {
+fn eligible_providers(es: std.types.List<CatalogProviderEligibility>) -> std.types.List<std.materialization_ladder.CacheProvider> {
   es |> flat_map(e => match e {
     ProviderEligible { role: _, provider: prov } => [prov]
     ProviderIneligible { role: _, interface: _, reason: _ } => []
   })
 }
 
-fn eligibility_refusal_count(es: List<CatalogProviderEligibility>) -> Int {
+fn eligibility_refusal_count(es: std.types.List<CatalogProviderEligibility>) -> Int {
   es |> filter(e => eligibility_is_refused(e: e)) |> count()
 }

@@ -1,19 +1,9 @@
 module gunbc.host.host_effect_codex_supervised_turn
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.types { String, NonEmptyStr, Int, List, Bool }
-import extdeps.git.inspect
-import extdeps.gunbc
-import extdeps.rust.cargo { cargo_default_release_dir }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.llm.codex_app_server_stdio_session { CodexAppServerStdioSessionIntent }
-import gunbc.host.host_effect { HostEffectTransport, LocalShell, SshShell, FleetSsh, EmitArtifactThenThinRun }
-import gunbc.ci.ci_release_bins { release_bin_is_enrolled }
-import extdeps.ssh.known_hosts { known_hosts_host_field }
 
 data host_effect_codex_supervised_turn_bin_name: String = "codex_app_server_stdio_session"
 
-data host_effect_codex_supervised_turn_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: host_effect_codex_supervised_turn — typed WitnessBin argv transport for CodexSupervisedWorkerTurn (#8166). DISSOLVES WHEN session driver is a native host_effect builtin with no separate release bin.")
+data host_effect_codex_supervised_turn_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: host_effect_codex_supervised_turn — typed WitnessBin argv transport for CodexSupervisedWorkerTurn (#8166). DISSOLVES WHEN session driver is a native host_effect builtin with no separate release bin.")
 
 fn host_effect_codex_supervised_session_preamble_path(
   client_command_id_path: String,
@@ -22,11 +12,11 @@ fn host_effect_codex_supervised_session_preamble_path(
 }
 
 fn host_effect_codex_supervised_session_bin_path(root: String) -> String {
-  join([cargo_default_release_dir(build_root: root), "/", host_effect_codex_supervised_turn_bin_name], "")
+  join([extdeps.rust.cargo.cargo_default_release_dir(build_root: root), "/", host_effect_codex_supervised_turn_bin_name], "")
 }
 
 fn host_effect_codex_supervised_session_preamble_content(
-  lines: List<NonEmptyStr>,
+  lines: std.types.List<std.types.NonEmptyStr>,
 ) -> String {
   fold(
     lines,
@@ -49,29 +39,29 @@ type CodexSupervisedSessionApplyOutcome
   | CodexSupervisedSessionApplyRefused { reason: String }
 
 fn host_effect_codex_supervised_turn_apply_refused(
-  transport: HostEffectTransport,
+  transport: gunbc.host.host_effect.HostEffectTransport,
 ) -> CodexSupervisedSessionApplyOutcome {
   match transport {
-    LocalShell => CodexSupervisedSessionApplyRefused {
+    gunbc.host.host_effect.LocalShell => CodexSupervisedSessionApplyRefused {
       reason: concat(
         "CodexSupervisedWorkerTurn requires LocalShell on the executor host; got unsupported transport",
       ),
     }
-    SshShell { ssh_host: h } =>
+    gunbc.host.host_effect.SshShell { ssh_host: h } =>
       CodexSupervisedSessionApplyRefused {
         reason: concat(
           "CodexSupervisedWorkerTurn app-server stdio session refused over ssh host=",
           concat(h, ": in-band coprocess must run on executor HostOs"),
         ),
       }
-    FleetSsh { target: t, context: _, kind: _ } =>
+    gunbc.host.host_effect.FleetSsh { target: t, context: _, kind: _ } =>
       CodexSupervisedSessionApplyRefused {
         reason: concat(
           "CodexSupervisedWorkerTurn app-server stdio session refused over fleet ssh endpoint=",
-          concat(known_hosts_host_field(address: t.address) as String, ": in-band coprocess must run on executor HostOs"),
+          concat(extdeps.ssh.known_hosts.known_hosts_host_field(address: t.address) as String, ": in-band coprocess must run on executor HostOs"),
         ),
       }
-    EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
+    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       CodexSupervisedSessionApplyRefused {
         reason: "CodexSupervisedWorkerTurn app-server stdio session refused over EmitArtifactThenThinRun",
       }
@@ -79,10 +69,10 @@ fn host_effect_codex_supervised_turn_apply_refused(
 }
 
 fn host_effect_codex_supervised_turn_session_argv(
-  intent: CodexAppServerStdioSessionIntent,
+  intent: extdeps.llm.codex_app_server_stdio_session.CodexAppServerStdioSessionIntent,
   preamble_path: String,
-  client_command_id: NonEmptyStr,
-) -> List<String> {
+  client_command_id: std.types.NonEmptyStr,
+) -> std.types.List<String> {
   [
     "--executable",
     intent.executable as String,
@@ -106,16 +96,16 @@ fn host_effect_codex_supervised_turn_session_argv(
 }
 
 fn host_effect_codex_supervised_turn_apply(
-  intent: CodexAppServerStdioSessionIntent,
-  lease_key: NonEmptyStr,
-  client_command_id: NonEmptyStr,
-  transport: HostEffectTransport,
+  intent: extdeps.llm.codex_app_server_stdio_session.CodexAppServerStdioSessionIntent,
+  lease_key: std.types.NonEmptyStr,
+  client_command_id: std.types.NonEmptyStr,
+  transport: gunbc.host.host_effect.HostEffectTransport,
 ) -> CodexSupervisedSessionApplyOutcome {
   match transport {
-    LocalShell => {
-      let root = git.Inspect.Toplevel().path as String
+    gunbc.host.host_effect.LocalShell => {
+      let root = extdeps.git.inspect.git.Inspect.Toplevel().path as String
       let bin_path = host_effect_codex_supervised_session_bin_path(root: root)
-      if !release_bin_is_enrolled(bin_name: host_effect_codex_supervised_turn_bin_name) {
+      if !gunbc.ci.ci_release_bins.release_bin_is_enrolled(bin_name: host_effect_codex_supervised_turn_bin_name) {
         CodexSupervisedSessionApplyRefused {
           reason: concat(
             "codex_app_server_stdio_session not enrolled in ci_release_bins: ",
@@ -129,7 +119,7 @@ fn host_effect_codex_supervised_turn_apply(
         let preamble_body = host_effect_codex_supervised_session_preamble_content(
           lines: intent.preamble_lines,
         )
-        if Filesystem.Write(path: preamble_path, content: preamble_body).success == false {
+        if extdeps.filesystem.filesystem_io.Filesystem.Write(path: preamble_path, content: preamble_body).success == false {
           CodexSupervisedSessionApplyRefused {
             reason: concat(
               "failed to write codex supervised session preamble at ",
@@ -137,7 +127,7 @@ fn host_effect_codex_supervised_turn_apply(
             ),
           }
         } else {
-          let run = gunbc.WitnessBin.Run(
+          let run = extdeps.gunbc.gunbc.WitnessBin.Run(
             workdir: root,
             bin_path: bin_path,
             args: host_effect_codex_supervised_turn_session_argv(
@@ -154,8 +144,8 @@ fn host_effect_codex_supervised_turn_apply(
         }
       }
     }
-    SshShell { ssh_host: _ } => host_effect_codex_supervised_turn_apply_refused(transport: transport)
-    FleetSsh { target: _, context: _, kind: _} => host_effect_codex_supervised_turn_apply_refused(transport: transport)
-    EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => host_effect_codex_supervised_turn_apply_refused(transport: transport)
+    gunbc.host.host_effect.SshShell { ssh_host: _ } => host_effect_codex_supervised_turn_apply_refused(transport: transport)
+    gunbc.host.host_effect.FleetSsh { target: _, context: _, kind: _} => host_effect_codex_supervised_turn_apply_refused(transport: transport)
+    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => host_effect_codex_supervised_turn_apply_refused(transport: transport)
   }
 }

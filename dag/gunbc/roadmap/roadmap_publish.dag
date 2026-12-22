@@ -1,60 +1,29 @@
 module gunbc.roadmap.roadmap_publish
 
-import std.algebra { trim }
 
-import std.types { String, NonEmptyStr, Int, Bool, List, CommitSha, HttpStatus }
-import extdeps.github.pulls {
-  PullRequest,
-  PullRequestState, Open,
-}
-import std.operation_argv { OperationRef, operation_ref_label }
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonString,
-  JsonNumber,
-  JsonBool,
-  json_string,
-  json_int,
-  json_bool,
-  json_array,
-  json_object,
-  json_kv,
-  serialize_json,
-}
-import extdeps.github.github { Repository, github_https_clone_url }
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-}
+
 
 type RemoteBranch {
-  remote: NonEmptyStr
-  branch: NonEmptyStr
-  head_sha: CommitSha
+  remote: std.types.NonEmptyStr
+  branch: std.types.NonEmptyStr
+  head_sha: std.types.CommitSha
 }
 
 type PullRequestReadFailure
   = PullRequestCredentialUnavailable { repository: String, reason: String }
-  | PullRequestStatusRefused { repository: String, status: HttpStatus, body: String }
-  | PullRequestTransportRefused { repository: String, cause: NonEmptyStr }
-  | PullRequestBodyUndecodable { repository: String, status: HttpStatus, cause: NonEmptyStr }
+  | PullRequestStatusRefused { repository: String, status: std.types.HttpStatus, body: String }
+  | PullRequestTransportRefused { repository: String, cause: std.types.NonEmptyStr }
+  | PullRequestBodyUndecodable { repository: String, status: std.types.HttpStatus, cause: std.types.NonEmptyStr }
   | PullRequestQuotaWithheld { repository: String, detail: String }
 
-data pulls_list_operation: OperationRef = OperationRef {
+data pulls_list_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/extdeps/github/pulls.dag",
   service: "github.Pulls",
   operation: "List",
 }
 
 fn render_pull_request_read_failure(cause: PullRequestReadFailure) -> String {
-  let at = operation_ref_label(at: pulls_list_operation)
+  let at = std.operation_argv.operation_ref_label(at: pulls_list_operation)
   match cause {
     PullRequestCredentialUnavailable { repository, reason } =>
       join([
@@ -86,22 +55,22 @@ fn render_pull_request_read_failure(cause: PullRequestReadFailure) -> String {
 }
 
 type PullRequestObservation
-  = PullRequestsRead { pulls: List<PullRequest> }
+  = PullRequestsRead { pulls: std.types.List<extdeps.github.pulls.PullRequest> }
   | PullRequestsUnreadable { cause: PullRequestReadFailure }
 
 type RemoteBranchReadFailure
-  = RefAdvertisementRefused { remote: NonEmptyStr, exit_code: Int, stderr: String }
-  | AdvertisedLineUnparsed { remote: NonEmptyStr, index: Int, line: String }
-  | AdvertisedRefProjectsEmptyBranch { remote: NonEmptyStr, ref_names: List<String> }
+  = RefAdvertisementRefused { remote: std.types.NonEmptyStr, exit_code: Int, stderr: String }
+  | AdvertisedLineUnparsed { remote: std.types.NonEmptyStr, index: Int, line: String }
+  | AdvertisedRefProjectsEmptyBranch { remote: std.types.NonEmptyStr, ref_names: std.types.List<String> }
 
-data ls_remote_operation: OperationRef = OperationRef {
+data ls_remote_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/extdeps/git.dag",
   service: "git.Core",
   operation: "LsRemoteHeads",
 }
 
 fn render_remote_branch_read_failure(cause: RemoteBranchReadFailure) -> String {
-  let at = operation_ref_label(at: ls_remote_operation)
+  let at = std.operation_argv.operation_ref_label(at: ls_remote_operation)
   match cause {
     RefAdvertisementRefused { remote, exit_code, stderr } =>
       join([
@@ -125,45 +94,45 @@ fn render_remote_branch_read_failure(cause: RemoteBranchReadFailure) -> String {
 }
 
 type RemoteBranchObservation
-  = RemoteBranchesRead { branches: List<RemoteBranch> }
+  = RemoteBranchesRead { branches: std.types.List<RemoteBranch> }
   | RemoteBranchesUnreadable { cause: RemoteBranchReadFailure }
 
 type PublicationOutcome
   = PublicationBound {
-      branch: NonEmptyStr,
+      branch: std.types.NonEmptyStr,
       pr_number: Int,
-      pr_head: CommitSha,
-      url: NonEmptyStr,
+      pr_head: std.types.CommitSha,
+      url: std.types.NonEmptyStr,
       draft: Bool,
     }
   | PublicationHeadDiverged {
-      branch: NonEmptyStr,
+      branch: std.types.NonEmptyStr,
       pr_number: Int,
-      pr_head: CommitSha,
-      expected_head: CommitSha,
-      url: NonEmptyStr,
+      pr_head: std.types.CommitSha,
+      expected_head: std.types.CommitSha,
+      url: std.types.NonEmptyStr,
     }
   | PublicationBindingAmbiguous {
-      branch: NonEmptyStr,
-      base_ref: NonEmptyStr,
-      pr_numbers: List<Int>,
+      branch: std.types.NonEmptyStr,
+      base_ref: std.types.NonEmptyStr,
+      pr_numbers: std.types.List<Int>,
     }
   | RemoteBranchAtExpectedHeadWithoutPullRequest {
-      branch: NonEmptyStr,
-      head_sha: CommitSha,
+      branch: std.types.NonEmptyStr,
+      head_sha: std.types.CommitSha,
     }
   | RemoteBranchHeadDiverged {
-      branch: NonEmptyStr,
-      remote_head: CommitSha,
-      expected_head: CommitSha,
+      branch: std.types.NonEmptyStr,
+      remote_head: std.types.CommitSha,
+      expected_head: std.types.CommitSha,
     }
   | RemoteBranchBindingAmbiguous {
-      branch: NonEmptyStr,
-      remote: NonEmptyStr,
+      branch: std.types.NonEmptyStr,
+      remote: std.types.NonEmptyStr,
       refs_matched: Int,
     }
   | BranchNotPublished {
-      branch: NonEmptyStr,
+      branch: std.types.NonEmptyStr,
       remote_branches_seen: Int,
     }
   | PublicationObservationRefused {
@@ -171,19 +140,19 @@ type PublicationOutcome
     }
 
 fn pull_requests_for_target(
-  pulls: List<PullRequest>,
-  branch: NonEmptyStr,
-  expected_base: NonEmptyStr,
-) -> List<PullRequest> {
+  pulls: std.types.List<extdeps.github.pulls.PullRequest>,
+  branch: std.types.NonEmptyStr,
+  expected_base: std.types.NonEmptyStr,
+) -> std.types.List<extdeps.github.pulls.PullRequest> {
   filter(pulls, p =>
     (p.head.ref as String) == (branch as String)
       && (p.base.ref as String) == (expected_base as String))
 }
 
 fn adjudicate_bound_pull_request(
-  pr: PullRequest,
-  branch: NonEmptyStr,
-  expected_head: CommitSha,
+  pr: extdeps.github.pulls.PullRequest,
+  branch: std.types.NonEmptyStr,
+  expected_head: std.types.CommitSha,
 ) -> PublicationOutcome {
   if (pr.head.sha as String) == (expected_head as String) {
     PublicationBound {
@@ -205,24 +174,24 @@ fn adjudicate_bound_pull_request(
 }
 
 fn remote_branch_for(
-  branches: List<RemoteBranch>,
-  remote: NonEmptyStr,
-  branch: NonEmptyStr,
-) -> List<RemoteBranch> {
+  branches: std.types.List<RemoteBranch>,
+  remote: std.types.NonEmptyStr,
+  branch: std.types.NonEmptyStr,
+) -> std.types.List<RemoteBranch> {
   filter(branches, b =>
     (b.remote as String) == (remote as String)
       && (b.branch as String) == (branch as String))
 }
 
-fn sole_remote_branch(branches: List<RemoteBranch>) -> RemoteBranch? {
+fn sole_remote_branch(branches: std.types.List<RemoteBranch>) -> RemoteBranch? {
   fold(branches, init: none, f: (acc, r) => Present { value: r })
 }
 
 fn adjudicate_remote_branch(
-  branches: List<RemoteBranch>,
-  remote: NonEmptyStr,
-  branch: NonEmptyStr,
-  expected_head: CommitSha,
+  branches: std.types.List<RemoteBranch>,
+  remote: std.types.NonEmptyStr,
+  branch: std.types.NonEmptyStr,
+  expected_head: std.types.CommitSha,
 ) -> PublicationOutcome {
   let matches = remote_branch_for(branches: branches, remote: remote, branch: branch)
   let matched = count(matches)
@@ -265,10 +234,10 @@ fn adjudicate_remote_branch(
 fn adjudicate_publication(
   pulls: PullRequestObservation,
   remotes: RemoteBranchObservation,
-  remote: NonEmptyStr,
-  branch: NonEmptyStr,
-  expected_base: NonEmptyStr,
-  expected_head: CommitSha,
+  remote: std.types.NonEmptyStr,
+  branch: std.types.NonEmptyStr,
+  expected_base: std.types.NonEmptyStr,
+  expected_head: std.types.CommitSha,
 ) -> PublicationOutcome {
   match pulls {
     PullRequestsUnreadable { cause } =>
@@ -392,16 +361,16 @@ fn publication_detail(outcome: PublicationOutcome) -> String {
 }
 
 type RoadmapPublicationSubject {
-  node_id: String
+  node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
-  repository: Repository
-  branch: NonEmptyStr
-  expected_base: NonEmptyStr
-  expected_head: CommitSha
+  repository: extdeps.github.github.Repository
+  branch: std.types.NonEmptyStr
+  expected_base: std.types.NonEmptyStr
+  expected_head: std.types.CommitSha
 }
 
-fn publication_subject_remote(subject: RoadmapPublicationSubject) -> NonEmptyStr {
-  github_https_clone_url(repo: subject.repository)
+fn publication_subject_remote(subject: RoadmapPublicationSubject) -> std.types.NonEmptyStr {
+  extdeps.github.github.github_https_clone_url(repo: subject.repository)
 }
 
 type PublicationSubjectObservation
@@ -411,17 +380,17 @@ type PublicationSubjectObservation
 type PublicationReceiptOutcome
   = ReceiptBound {
       pr_number: Int,
-      url: NonEmptyStr,
+      url: std.types.NonEmptyStr,
       draft: Bool,
     }
   | ReceiptHeadDiverged {
       pr_number: Int,
-      pr_head: CommitSha,
-      url: NonEmptyStr,
+      pr_head: std.types.CommitSha,
+      url: std.types.NonEmptyStr,
     }
-  | ReceiptBindingAmbiguous { pr_numbers: List<Int> }
-  | ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: CommitSha }
-  | ReceiptRemoteBranchHeadDiverged { remote_head: CommitSha }
+  | ReceiptBindingAmbiguous { pr_numbers: std.types.List<Int> }
+  | ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: std.types.CommitSha }
+  | ReceiptRemoteBranchHeadDiverged { remote_head: std.types.CommitSha }
   | ReceiptRemoteBranchBindingAmbiguous { refs_matched: Int }
   | ReceiptBranchNotPublished { remote_branches_seen: Int }
   | ReceiptObservationRefused { detail: String }
@@ -447,7 +416,7 @@ fn publication_receipt_outcome_of(outcome: PublicationOutcome) -> PublicationRec
   }
 }
 
-fn publication_receipt_outcome_key(outcome: PublicationReceiptOutcome) -> NonEmptyStr {
+fn publication_receipt_outcome_key(outcome: PublicationReceiptOutcome) -> std.types.NonEmptyStr {
   match outcome {
     ReceiptBound { pr_number: _, url: _, draft: _ } => "publication-bound"
     ReceiptHeadDiverged { pr_number: _, pr_head: _, url: _ } => "publication-head-diverged"
@@ -497,92 +466,92 @@ fn publication_receipt_of(
   }
 }
 
-data publication_receipt_schema: NonEmptyStr = "roadmap-publication-receipt/v2"
+data publication_receipt_schema: std.types.NonEmptyStr = "roadmap-publication-receipt/v2"
 
-fn publication_receipt_outcome_json(outcome: PublicationReceiptOutcome) -> JsonValue {
+fn publication_receipt_outcome_json(outcome: PublicationReceiptOutcome) -> extdeps.languages.json.emit.JsonValue {
   match outcome {
     ReceiptBound { pr_number, url, draft } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "publication-bound")),
-        json_kv(key: "pr_number", value: json_int(n: pr_number)),
-        json_kv(key: "url", value: json_string(s: url as String)),
-        json_kv(key: "draft", value: json_bool(b: draft)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "publication-bound")),
+        extdeps.languages.json.emit.json_kv(key: "pr_number", value: extdeps.languages.json.emit.json_int(n: pr_number)),
+        extdeps.languages.json.emit.json_kv(key: "url", value: extdeps.languages.json.emit.json_string(s: url as String)),
+        extdeps.languages.json.emit.json_kv(key: "draft", value: extdeps.languages.json.emit.json_bool(b: draft)),
       ])
     ReceiptHeadDiverged { pr_number, pr_head, url } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "publication-head-diverged")),
-        json_kv(key: "pr_number", value: json_int(n: pr_number)),
-        json_kv(key: "pr_head", value: json_string(s: pr_head as String)),
-        json_kv(key: "url", value: json_string(s: url as String)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "publication-head-diverged")),
+        extdeps.languages.json.emit.json_kv(key: "pr_number", value: extdeps.languages.json.emit.json_int(n: pr_number)),
+        extdeps.languages.json.emit.json_kv(key: "pr_head", value: extdeps.languages.json.emit.json_string(s: pr_head as String)),
+        extdeps.languages.json.emit.json_kv(key: "url", value: extdeps.languages.json.emit.json_string(s: url as String)),
       ])
     ReceiptBindingAmbiguous { pr_numbers } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "publication-binding-ambiguous")),
-        json_kv(
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "publication-binding-ambiguous")),
+        extdeps.languages.json.emit.json_kv(
           key: "pr_numbers",
-          value: json_array(elements: map(pr_numbers, n => json_int(n: n))),
+          value: extdeps.languages.json.emit.json_array(elements: map(pr_numbers, n => extdeps.languages.json.emit.json_int(n: n))),
         ),
       ])
     ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha } =>
-      json_object(members: [
-        json_kv(
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(
           key: "kind",
-          value: json_string(s: "remote-branch-at-expected-head-without-pull-request"),
+          value: extdeps.languages.json.emit.json_string(s: "remote-branch-at-expected-head-without-pull-request"),
         ),
-        json_kv(key: "head_sha", value: json_string(s: head_sha as String)),
+        extdeps.languages.json.emit.json_kv(key: "head_sha", value: extdeps.languages.json.emit.json_string(s: head_sha as String)),
       ])
     ReceiptRemoteBranchHeadDiverged { remote_head } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "remote-branch-head-diverged")),
-        json_kv(key: "remote_head", value: json_string(s: remote_head as String)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "remote-branch-head-diverged")),
+        extdeps.languages.json.emit.json_kv(key: "remote_head", value: extdeps.languages.json.emit.json_string(s: remote_head as String)),
       ])
     ReceiptRemoteBranchBindingAmbiguous { refs_matched } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "remote-branch-binding-ambiguous")),
-        json_kv(key: "refs_matched", value: json_int(n: refs_matched)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "remote-branch-binding-ambiguous")),
+        extdeps.languages.json.emit.json_kv(key: "refs_matched", value: extdeps.languages.json.emit.json_int(n: refs_matched)),
       ])
     ReceiptBranchNotPublished { remote_branches_seen } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "branch-not-published")),
-        json_kv(key: "remote_branches_seen", value: json_int(n: remote_branches_seen)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "branch-not-published")),
+        extdeps.languages.json.emit.json_kv(key: "remote_branches_seen", value: extdeps.languages.json.emit.json_int(n: remote_branches_seen)),
       ])
     ReceiptObservationRefused { detail } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "publication-observation-refused")),
-        json_kv(key: "detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "publication-observation-refused")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
       ])
   }
 }
 
-fn publication_repository_json(repo: Repository) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "owner", value: json_string(s: repo.owner)),
-    json_kv(key: "name", value: json_string(s: repo.name)),
-    json_kv(key: "full_name", value: json_string(s: repo.full_name)),
-    json_kv(key: "private", value: json_bool(b: repo.private)),
-    json_kv(key: "default_branch", value: json_string(s: repo.default_branch)),
+fn publication_repository_json(repo: extdeps.github.github.Repository) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "owner", value: extdeps.languages.json.emit.json_string(s: repo.owner)),
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: repo.name)),
+    extdeps.languages.json.emit.json_kv(key: "full_name", value: extdeps.languages.json.emit.json_string(s: repo.full_name)),
+    extdeps.languages.json.emit.json_kv(key: "private", value: extdeps.languages.json.emit.json_bool(b: repo.private)),
+    extdeps.languages.json.emit.json_kv(key: "default_branch", value: extdeps.languages.json.emit.json_string(s: repo.default_branch)),
   ])
 }
 
-fn publication_subject_json(subject: RoadmapPublicationSubject) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "node_id", value: json_string(s: subject.node_id)),
-    json_kv(key: "attempt_key", value: json_string(s: subject.attempt_key)),
-    json_kv(
+fn publication_subject_json(subject: RoadmapPublicationSubject) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: subject.node_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: subject.attempt_key)),
+    extdeps.languages.json.emit.json_kv(
       key: "repository",
       value: publication_repository_json(repo: subject.repository),
     ),
-    json_kv(key: "branch", value: json_string(s: subject.branch as String)),
-    json_kv(key: "expected_base", value: json_string(s: subject.expected_base as String)),
-    json_kv(key: "expected_head", value: json_string(s: subject.expected_head as String)),
+    extdeps.languages.json.emit.json_kv(key: "branch", value: extdeps.languages.json.emit.json_string(s: subject.branch as String)),
+    extdeps.languages.json.emit.json_kv(key: "expected_base", value: extdeps.languages.json.emit.json_string(s: subject.expected_base as String)),
+    extdeps.languages.json.emit.json_kv(key: "expected_head", value: extdeps.languages.json.emit.json_string(s: subject.expected_head as String)),
   ])
 }
 
 fn publication_receipt_json(receipt: PublicationReceipt) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: publication_receipt_schema as String)),
-    json_kv(key: "subject", value: publication_subject_json(subject: receipt.subject)),
-    json_kv(
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: publication_receipt_schema as String)),
+    extdeps.languages.json.emit.json_kv(key: "subject", value: publication_subject_json(subject: receipt.subject)),
+    extdeps.languages.json.emit.json_kv(
       key: "outcome",
       value: publication_receipt_outcome_json(outcome: receipt.outcome),
     ),
@@ -593,33 +562,33 @@ type PublicationReceiptMember
   = ReceiptMemberRead { value: String }
   | ReceiptMemberUnreadable { reason: String }
 
-fn publication_receipt_member(doc: JsonValue, key: String) -> PublicationReceiptMember {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberNotAnObject =>
+fn publication_receipt_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> PublicationReceiptMember {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       ReceiptMemberUnreadable { reason: "publication receipt is not a JSON object" }
-    JsonMemberAbsent =>
+    extdeps.languages.json.parse.JsonMemberAbsent =>
       ReceiptMemberUnreadable {
         reason: join(["publication receipt has no ", key, " member"], ""),
       }
-    JsonMemberDuplicated { count: n } =>
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: n } =>
       ReceiptMemberUnreadable {
         reason: join([
           "publication receipt carries ", to_string(n), " ", key,
           " members, so which one it means is not established",
         ], ""),
       }
-    JsonMemberFound { value: v } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonString { value: s } => ReceiptMemberRead { value: s }
+        extdeps.languages.json.emit.JsonString { value: s } => ReceiptMemberRead { value: s }
         JsonNull =>
           ReceiptMemberUnreadable {
             reason: join(["publication receipt ", key, " member is not a string"], ""),
           }
-        JsonBool { value: _ } =>
+        extdeps.languages.json.emit.JsonBool { value: _ } =>
           ReceiptMemberUnreadable {
             reason: join(["publication receipt ", key, " member is not a string"], ""),
           }
-        JsonNumber { lexeme: _ } =>
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } =>
           ReceiptMemberUnreadable {
             reason: join(["publication receipt ", key, " member is not a string"], ""),
           }
@@ -639,50 +608,50 @@ type PublicationReceiptDecode
   = ReceiptDecoded { receipt: PublicationReceipt }
   | ReceiptUndecodable { reason: String }
 
-fn publication_receipt_int_member(doc: JsonValue, key: String) -> Int? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: v } =>
+fn publication_receipt_int_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> Int? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonNumber { lexeme: lx } => parse_int(s: lx as String)
+        extdeps.languages.json.emit.JsonNumber { lexeme: lx } => parse_int(s: lx as String)
         JsonNull => none
-        JsonBool { value: _ } => none
-        JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonString { value: _ } => none
         JsonArray { elements: _ } => none
         JsonObject { members: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn publication_receipt_bool_member(doc: JsonValue, key: String) -> Bool? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: v } =>
+fn publication_receipt_bool_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> Bool? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonBool { value: b } => Present { value: b }
+        extdeps.languages.json.emit.JsonBool { value: b } => Present { value: b }
         JsonNull => none
-        JsonNumber { lexeme: _ } => none
-        JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonString { value: _ } => none
         JsonArray { elements: _ } => none
         JsonObject { members: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn publication_receipt_int_array_member(doc: JsonValue, key: String) -> List<Int>? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: v } =>
+fn publication_receipt_int_array_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<Int>? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
         JsonArray { elements } => {
           let parsed = map(elements, e => match e {
-            JsonNumber { lexeme: lx } => parse_int(s: lx as String)
+            extdeps.languages.json.emit.JsonNumber { lexeme: lx } => parse_int(s: lx as String)
             JsonNull => none
-            JsonBool { value: _ } => none
-            JsonString { value: _ } => none
+            extdeps.languages.json.emit.JsonBool { value: _ } => none
+            extdeps.languages.json.emit.JsonString { value: _ } => none
             JsonArray { elements: _ } => none
             JsonObject { members: _ } => none
           })
@@ -702,14 +671,14 @@ fn publication_receipt_int_array_member(doc: JsonValue, key: String) -> List<Int
           }
         }
         JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonString { value: _ } => none
         JsonObject { members: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
@@ -725,7 +694,7 @@ fn outcome_member_missing(kind: String, member: String) -> PublicationOutcomeDec
   }
 }
 
-fn publication_receipt_outcome_decode(doc: JsonValue) -> PublicationOutcomeDecode {
+fn publication_receipt_outcome_decode(doc: extdeps.languages.json.emit.JsonValue) -> PublicationOutcomeDecode {
   match publication_receipt_member(doc: doc, key: "kind") {
     ReceiptMemberUnreadable { reason: r } => OutcomeUndecodable { reason: r }
     ReceiptMemberRead { value: kind } =>
@@ -743,7 +712,7 @@ fn publication_receipt_outcome_decode(doc: JsonValue) -> PublicationOutcomeDecod
                     OutcomeDecoded {
                       outcome: ReceiptBound {
                         pr_number: n,
-                        url: u as NonEmptyStr,
+                        url: u as std.types.NonEmptyStr,
                         draft: d,
                       },
                     }
@@ -765,8 +734,8 @@ fn publication_receipt_outcome_decode(doc: JsonValue) -> PublicationOutcomeDecod
                     OutcomeDecoded {
                       outcome: ReceiptHeadDiverged {
                         pr_number: n,
-                        pr_head: h as CommitSha,
-                        url: u as NonEmptyStr,
+                        pr_head: h as std.types.CommitSha,
+                        url: u as std.types.NonEmptyStr,
                       },
                     }
                 }
@@ -784,7 +753,7 @@ fn publication_receipt_outcome_decode(doc: JsonValue) -> PublicationOutcomeDecod
             outcome_member_missing(kind: kind, member: "head_sha")
           ReceiptMemberRead { value: h } =>
             OutcomeDecoded {
-              outcome: ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: h as CommitSha },
+              outcome: ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: h as std.types.CommitSha },
             }
         }
       } else if kind == "remote-branch-head-diverged" {
@@ -793,7 +762,7 @@ fn publication_receipt_outcome_decode(doc: JsonValue) -> PublicationOutcomeDecod
             outcome_member_missing(kind: kind, member: "remote_head")
           ReceiptMemberRead { value: h } =>
             OutcomeDecoded {
-              outcome: ReceiptRemoteBranchHeadDiverged { remote_head: h as CommitSha },
+              outcome: ReceiptRemoteBranchHeadDiverged { remote_head: h as std.types.CommitSha },
             }
         }
       } else if kind == "remote-branch-binding-ambiguous" {
@@ -835,7 +804,7 @@ fn subject_member_missing(member: String) -> PublicationSubjectDecode {
   }
 }
 
-fn publication_repository_decode(doc: JsonValue) -> Repository? {
+fn publication_repository_decode(doc: extdeps.languages.json.emit.JsonValue) -> extdeps.github.github.Repository? {
   match publication_receipt_member(doc: doc, key: "owner") {
     ReceiptMemberUnreadable { reason: _ } => none
     ReceiptMemberRead { value: owner } =>
@@ -852,7 +821,7 @@ fn publication_repository_decode(doc: JsonValue) -> Repository? {
                     ReceiptMemberUnreadable { reason: _ } => none
                     ReceiptMemberRead { value: default_branch } =>
                       Present {
-                        value: Repository {
+                        value: extdeps.github.github.Repository {
                           owner: owner,
                           name: name,
                           full_name: full_name,
@@ -867,15 +836,26 @@ fn publication_repository_decode(doc: JsonValue) -> Repository? {
   }
 }
 
-fn publication_subject_decode(doc: JsonValue) -> PublicationSubjectDecode {
+fn publication_subject_decode(doc: extdeps.languages.json.emit.JsonValue) -> PublicationSubjectDecode {
   match publication_receipt_member(doc: doc, key: "node_id") {
     ReceiptMemberUnreadable { reason: _ } => subject_member_missing(member: "node_id")
-    ReceiptMemberRead { value: node_id } =>
+    ReceiptMemberRead { value: node_key } => {
+      let read = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: node_key)
+      match read {
+        gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key: _ } => SubjectUndecodable { reason: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: read, located: "the publication subject") }
+        gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key: _ } => SubjectUndecodable { reason: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: read, located: "the publication subject") }
+        gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity: node_id } => publication_subject_decode_of(doc: doc, node_id: node_id)
+      }
+    }
+  }
+}
+
+fn publication_subject_decode_of(doc: extdeps.languages.json.emit.JsonValue, node_id: gunbc.planning.piece.MintedIdentity) -> PublicationSubjectDecode {
       match publication_receipt_member(doc: doc, key: "attempt_key") {
         ReceiptMemberUnreadable { reason: _ } => subject_member_missing(member: "attempt_key")
         ReceiptMemberRead { value: attempt_key } =>
-          match json_object_unique_member(v: doc, key: "repository") {
-            JsonMemberFound { value: repo_doc } =>
+          match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "repository") {
+            extdeps.languages.json.parse.JsonMemberFound { value: repo_doc } =>
               match publication_repository_decode(doc: repo_doc) {
                 Absent => subject_member_missing(member: "repository")
                 Present { value: repository } =>
@@ -896,24 +876,23 @@ fn publication_subject_decode(doc: JsonValue) -> PublicationSubjectDecode {
                                   node_id: node_id,
                                   attempt_key: attempt_key,
                                   repository: repository,
-                                  branch: branch as NonEmptyStr,
-                                  expected_base: base as NonEmptyStr,
-                                  expected_head: head as CommitSha,
+                                  branch: branch as std.types.NonEmptyStr,
+                                  expected_base: base as std.types.NonEmptyStr,
+                                  expected_head: head as std.types.CommitSha,
                                 },
                               }
                           }
                       }
                   }
               }
-            JsonMemberAbsent => subject_member_missing(member: "repository")
-            JsonMemberDuplicated { count: _ } => subject_member_missing(member: "repository")
-            JsonMemberNotAnObject => subject_member_missing(member: "repository")
+            extdeps.languages.json.parse.JsonMemberAbsent => subject_member_missing(member: "repository")
+            extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => subject_member_missing(member: "repository")
+            extdeps.languages.json.parse.JsonMemberNotAnObject => subject_member_missing(member: "repository")
           }
       }
-  }
 }
 
-fn publication_receipt_decode_document(doc: JsonValue) -> PublicationReceiptDecode {
+fn publication_receipt_decode_document(doc: extdeps.languages.json.emit.JsonValue) -> PublicationReceiptDecode {
   match publication_receipt_member(doc: doc, key: "schema") {
     ReceiptMemberUnreadable { reason: r } => ReceiptUndecodable { reason: r }
     ReceiptMemberRead { value: schema } =>
@@ -925,13 +904,13 @@ fn publication_receipt_decode_document(doc: JsonValue) -> PublicationReceiptDeco
           ], ""),
         }
       } else {
-        match json_object_unique_member(v: doc, key: "subject") {
-          JsonMemberFound { value: subject_doc } =>
+        match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "subject") {
+          extdeps.languages.json.parse.JsonMemberFound { value: subject_doc } =>
             match publication_subject_decode(doc: subject_doc) {
               SubjectUndecodable { reason: r } => ReceiptUndecodable { reason: r }
               SubjectDecoded { subject } =>
-                match json_object_unique_member(v: doc, key: "outcome") {
-                  JsonMemberFound { value: outcome_doc } =>
+                match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "outcome") {
+                  extdeps.languages.json.parse.JsonMemberFound { value: outcome_doc } =>
                     match publication_receipt_outcome_decode(doc: outcome_doc) {
                       OutcomeUndecodable { reason: r } => ReceiptUndecodable { reason: r }
                       OutcomeDecoded { outcome } =>
@@ -942,29 +921,29 @@ fn publication_receipt_decode_document(doc: JsonValue) -> PublicationReceiptDeco
                           },
                         }
                     }
-                  JsonMemberAbsent =>
+                  extdeps.languages.json.parse.JsonMemberAbsent =>
                     ReceiptUndecodable {
                       reason: "publication receipt has no single outcome member",
                     }
-                  JsonMemberDuplicated { count: _ } =>
+                  extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
                     ReceiptUndecodable {
                       reason: "publication receipt has no single outcome member",
                     }
-                  JsonMemberNotAnObject =>
+                  extdeps.languages.json.parse.JsonMemberNotAnObject =>
                     ReceiptUndecodable {
                       reason: "publication receipt has no single outcome member",
                     }
                 }
             }
-          JsonMemberAbsent =>
+          extdeps.languages.json.parse.JsonMemberAbsent =>
             ReceiptUndecodable {
               reason: "publication receipt subject member is absent or duplicated",
             }
-          JsonMemberDuplicated { count: _ } =>
+          extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
             ReceiptUndecodable {
               reason: "publication receipt subject member is absent or duplicated",
             }
-          JsonMemberNotAnObject =>
+          extdeps.languages.json.parse.JsonMemberNotAnObject =>
             ReceiptUndecodable {
               reason: "publication receipt subject member is absent or duplicated",
             }
@@ -974,23 +953,23 @@ fn publication_receipt_decode_document(doc: JsonValue) -> PublicationReceiptDeco
 }
 
 fn publication_receipt_decode(receipt: String) -> PublicationReceiptDecode {
-  match parse_json_document(s: receipt) {
-    JsonDocumentUnreadable { gap: gap } =>
-      ReceiptUndecodable { reason: concat("the publication receipt is ", json_document_gap_text(gap: gap)) }
-    JsonDocumentParsed { value: doc } => publication_receipt_decode_document(doc: doc)
+  match extdeps.languages.json.parse.parse_json_document(s: receipt) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      ReceiptUndecodable { reason: concat("the publication receipt is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => publication_receipt_decode_document(doc: doc)
   }
 }
 
 type PublicationSubjectMatch
   = SubjectMatches
-  | SubjectDiffers { field: NonEmptyStr, expected: String, found: String }
+  | SubjectDiffers { field: std.types.NonEmptyStr, expected: String, found: String }
 
 fn publication_receipt_subject_match(
   expected: RoadmapPublicationSubject,
   found: RoadmapPublicationSubject,
 ) -> PublicationSubjectMatch {
   if found.node_id != expected.node_id {
-    SubjectDiffers { field: "node_id", expected: expected.node_id, found: found.node_id }
+    SubjectDiffers { field: "node_id", expected: expected.node_id as String, found: found.node_id as String }
   } else if found.attempt_key != expected.attempt_key {
     SubjectDiffers {
       field: "attempt_key",
@@ -1037,7 +1016,7 @@ type PublicationEvidence
   | EvidenceAbsent
   | EvidenceUnreadable { reason: String }
   | EvidenceForAnotherSubject {
-      field: NonEmptyStr,
+      field: std.types.NonEmptyStr,
       expected: String,
       found: String,
     }
@@ -1055,7 +1034,7 @@ fn publication_evidence_for(
     ReceiptSourceAbsent => EvidenceAbsent
     ReceiptSourceUnreadable { detail } => EvidenceUnreadable { reason: detail }
     ReceiptSourcePresent { text: receipt_text } =>
-      if trim(receipt_text) == "" {
+      if std.algebra.trim(receipt_text) == "" {
         EvidenceUnreadable {
           reason: "the receipt file exists and is empty, so its content was lost or its write was interrupted; an empty file is not an absent one",
         }

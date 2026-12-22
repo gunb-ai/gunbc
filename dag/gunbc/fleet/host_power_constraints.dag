@@ -1,96 +1,78 @@
 module gunbc.fleet.host_power_constraints
 
-import std.types { List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Optional, Present, Absent }
-import std.decl_ref { DeclarationRef }
-import std.measure { Watt, Percent, watt }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import extdeps.power.types { PowerSupplyCatalogRow }
-import extdeps.power.asrock_phantom_gaming { asrock_pg_1600g_catalog }
-import product.host_identity { HostIdentity, host_identity_eq }
-import product.placement_supply { PhysicalAssetIdentity }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_6ce85c, operator_host_e2d4b7,
-  operator_host_ba61f9,
-}
-import gunbc.fleet.fleet_host_assembly { psu_srv1_b, psu_srv2, psu_srv3, psu_srv4 }
-import gunbc.design_ruling { breaker_circuit_members_and_john_power_facts_2026_11_28 }
-import gunbc.fleet.fleet_acquisition_census { psu_srv1_catalog_ref }
-import gunbc.fleet.machine_board { MachineBoardStanding, machine_board_rows }
 
 type PsuEfficiencyFloor
-  = EfficiencyFloorStated { floor: Percent, standing: CitedFigureStanding }
-  | EfficiencyFloorUnread { read_obligation: NonEmptyStr }
+  = EfficiencyFloorStated { floor: std.measure.Percent, standing: extdeps.external_authority.CitedFigureStanding }
+  | EfficiencyFloorUnread { read_obligation: std.types.NonEmptyStr }
 
 type HostPsuConstraint
   = PsuCatalogued {
-      component: PhysicalAssetIdentity
-      catalog: PowerSupplyCatalogRow
-      catalog_source: DeclarationRef
+      component: product.placement_supply.PhysicalAssetIdentity
+      catalog: extdeps.power.types.PowerSupplyCatalogRow
+      catalog_source: std.decl_ref.DeclarationRef
       efficiency_floor: PsuEfficiencyFloor
     }
   | PsuRatedOutputOperatorStated {
-      component: Optional<PhysicalAssetIdentity>
-      rated_output: Watt
-      stated_by: DeclarationRef
+      component: std.optional.Optional<product.placement_supply.PhysicalAssetIdentity>
+      rated_output: std.measure.Watt
+      stated_by: std.decl_ref.DeclarationRef
       efficiency_floor: PsuEfficiencyFloor
-      model_read_obligation: NonEmptyStr
+      model_read_obligation: std.types.NonEmptyStr
     }
-  | PsuUnread { component: Optional<PhysicalAssetIdentity>, read_obligation: NonEmptyStr }
+  | PsuUnread { component: std.optional.Optional<product.placement_supply.PhysicalAssetIdentity>, read_obligation: std.types.NonEmptyStr }
 
 type NonGpuDrawCeiling
-  = NonGpuCeilingStated { dc_watts: Watt, standing: CitedFigureStanding }
-  | NonGpuCeilingOperatorBudget { dc_watts: Watt, declared_by: DeclarationRef }
-  | NonGpuCeilingUnread { read_obligation: NonEmptyStr }
+  = NonGpuCeilingStated { dc_watts: std.measure.Watt, standing: extdeps.external_authority.CitedFigureStanding }
+  | NonGpuCeilingOperatorBudget { dc_watts: std.measure.Watt, declared_by: std.decl_ref.DeclarationRef }
+  | NonGpuCeilingUnread { read_obligation: std.types.NonEmptyStr }
 
 type UnidentifiedInstalledGpu {
-  host: HostIdentity
-  reported: NonEmptyStr
-  count: Nat
-  reading: NonEmptyStr
-  standing: CitedFigureStanding
-  identity_obligation: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  reported: std.types.NonEmptyStr
+  count: std.nat.Nat
+  reading: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
+  identity_obligation: std.types.NonEmptyStr
 }
 
 type HostPowerConstraints {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   psu: HostPsuConstraint
   non_gpu_draw: NonGpuDrawCeiling
-  unidentified_gpus: List<UnidentifiedInstalledGpu>
+  unidentified_gpus: std.types.List<UnidentifiedInstalledGpu>
 }
 
-data efficiency_floor_obligation: NonEmptyStr = "cite the supply's efficiency floor across its load range: extdeps.power.eighty_plus carries the 80 PLUS level vocabulary but not the program's load-point table, so a level is not yet a floor; or the supply's own datasheet efficiency curve at the hosts' line voltage" as NonEmptyStr
+data efficiency_floor_obligation: std.types.NonEmptyStr = "cite the supply's efficiency floor across its load range: extdeps.power.eighty_plus carries the 80 PLUS level vocabulary but not the program's load-point table, so a level is not yet a floor; or the supply's own datasheet efficiency curve at the hosts' line voltage" as std.types.NonEmptyStr
 
-data non_gpu_ceiling_obligation: NonEmptyStr = "state the host's non-GPU DC draw CEILING (CPU package at its configured limit, memory, board, drives, fans) or read it: a wall meter on the host at full CPU load with the GPUs idle, converted through the supply's floor. gunbc.fleet.fleet_host_power's samples are operating points, not ceilings, and are not promoted" as NonEmptyStr
+data non_gpu_ceiling_obligation: std.types.NonEmptyStr = "state the host's non-GPU DC draw CEILING (CPU package at its configured limit, memory, board, drives, fans) or read it: a wall meter on the host at full CPU load with the GPUs idle, converted through the supply's floor. gunbc.fleet.fleet_host_power's samples are operating points, not ceilings, and are not promoted" as std.types.NonEmptyStr
 
 fn no_psu_component(host_label: String) -> HostPsuConstraint {
   PsuUnread {
-    component: Absent,
+    component: std.optional.Absent,
     read_obligation: join([
       "no power supply component is recorded for ", host_label,
       " (gunbc.fleet.fleet_host_assembly covers srv1-srv4 only): read the supply's model and rated DC output off its label, and its 12 V connector complement",
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   }
 }
 
-fn psu_family_unread(component: PhysicalAssetIdentity) -> HostPsuConstraint {
+fn psu_family_unread(component: product.placement_supply.PhysicalAssetIdentity) -> HostPsuConstraint {
   PsuUnread {
-    component: Present { value: component },
-    read_obligation: "the assembly records this supply's family only (gunbc.fleet.fleet_host_assembly, CatalogRowUnread): read its model and rated DC output off its label and bind a catalog row" as NonEmptyStr,
+    component: std.optional.Present { value: component },
+    read_obligation: "the assembly records this supply's family only (gunbc.fleet.fleet_host_assembly, CatalogRowUnread): read its model and rated DC output off its label and bind a catalog row" as std.types.NonEmptyStr,
   }
 }
 
-data relayed_2026_11_27_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "relayed from the operator's session's read-only pass of 2026-11-27, not captured as an artifact: commit the nvidia-smi / amdgpu sysfs output under artifacts/host-observations/ with a SHA256SUMS" as NonEmptyStr,
+data relayed_2026_11_27_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "relayed from the operator's session's read-only pass of 2026-11-27, not captured as an artifact: commit the nvidia-smi / amdgpu sysfs output under artifacts/host-observations/ with a SHA256SUMS" as std.types.NonEmptyStr,
 }
 
 data srv1_power_constraints: HostPowerConstraints = HostPowerConstraints {
-  host: operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
   psu: PsuCatalogued {
-    component: psu_srv1_b,
-    catalog: asrock_pg_1600g_catalog,
-    catalog_source: psu_srv1_catalog_ref,
+    component: gunbc.fleet.fleet_host_assembly.psu_srv1_b,
+    catalog: extdeps.power.asrock_phantom_gaming.asrock_pg_1600g_catalog,
+    catalog_source: gunbc.fleet.fleet_acquisition_census.psu_srv1_catalog_ref,
     efficiency_floor: EfficiencyFloorUnread { read_obligation: efficiency_floor_obligation },
   },
   non_gpu_draw: NonGpuCeilingUnread { read_obligation: non_gpu_ceiling_obligation },
@@ -98,75 +80,66 @@ data srv1_power_constraints: HostPowerConstraints = HostPowerConstraints {
 }
 
 data srv3_power_constraints: HostPowerConstraints = HostPowerConstraints {
-  host: operator_host_srv3,
-  psu: psu_family_unread(component: psu_srv3),
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+  psu: psu_family_unread(component: gunbc.fleet.fleet_host_assembly.psu_srv3),
   non_gpu_draw: NonGpuCeilingUnread { read_obligation: non_gpu_ceiling_obligation },
-  unidentified_gpus: [
-    UnidentifiedInstalledGpu {
-      host: operator_host_srv3,
-      reported: "NVIDIA RTX 2000 Ada Generation, serving Strata" as NonEmptyStr,
-      count: 2,
-      reading: "both cards at power.limit 40 W, power.min_limit 30 W, power.default_limit 70 W, applied by the strata-pool.service.d/power-cap.conf drop-in (relayed 2026-11-27); 40 W also read at the 2026-11-25 ~06:10 UTC pass" as NonEmptyStr,
-      standing: relayed_2026_11_27_standing,
-      identity_obligation: "give each card a physical asset identity in gunbc.fleet.fleet_asset_identity and a GpuDeviceEnumerated row (UUID, PCI function, min/max/default/current) in gunbc.fleet.gpu_device_observation: gunbc.integration_concern::srv3_serving_cards_have_no_identity_to_cap" as NonEmptyStr,
-    },
-  ],
+  unidentified_gpus: [],
 }
 
 data srv4_power_constraints: HostPowerConstraints = HostPowerConstraints {
-  host: operator_host_srv4,
-  psu: psu_family_unread(component: psu_srv4),
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  psu: psu_family_unread(component: gunbc.fleet.fleet_host_assembly.psu_srv4),
   non_gpu_draw: NonGpuCeilingUnread { read_obligation: non_gpu_ceiling_obligation },
   unidentified_gpus: [],
 }
 
 data h11_6ce85c_power_constraints: HostPowerConstraints = HostPowerConstraints {
-  host: operator_host_6ce85c,
-  psu: no_psu_component(host_label: operator_host_6ce85c as String),
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  psu: no_psu_component(host_label: gunbc.fleet.fleet_host_identity.operator_host_6ce85c as String),
   non_gpu_draw: NonGpuCeilingUnread { read_obligation: non_gpu_ceiling_obligation },
   unidentified_gpus: [
     UnidentifiedInstalledGpu {
-      host: operator_host_6ce85c,
-      reported: "NVIDIA Tesla T10" as NonEmptyStr,
+      host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+      reported: "NVIDIA Tesla T10" as std.types.NonEmptyStr,
       count: 1,
-      reading: "power.limit 100 W, power.min_limit 100 W, power.default_limit 150 W, held by t10-power-cap.service; an r9700-power-cap.service is also present and BOTH R9700s report power1_cap 210 W (min 210, max 300) -- which supersedes gpu_board_03's 2026-11-12 not-enumerated row and the claim that the R9700 cap is lost at reboot (relayed 2026-11-27; unit bytes, digests and journals unread)" as NonEmptyStr,
+      reading: "power.limit 100 W, power.min_limit 100 W, power.default_limit 150 W, held by t10-power-cap.service; an r9700-power-cap.service is also present and BOTH R9700s report power1_cap 210 W (min 210, max 300) -- which supersedes gpu_board_03's 2026-11-12 not-enumerated row and the claim that the R9700 cap is lost at reboot (relayed 2026-11-27; unit bytes, digests and journals unread)" as std.types.NonEmptyStr,
       standing: relayed_2026_11_27_standing,
-      identity_obligation: "give the T10 a physical asset identity and a GpuDeviceEnumerated row on host-6ce85c, and re-read gpu_board_03 (the second R9700) for its PCI function so its not-enumerated row can be superseded" as NonEmptyStr,
+      identity_obligation: "give the T10 a physical asset identity and a GpuDeviceEnumerated row on host-6ce85c, and re-read gpu_board_03 (the second R9700) for its PCI function so its not-enumerated row can be superseded" as std.types.NonEmptyStr,
     },
   ],
 }
 
 data ken_e2d4b7_power_constraints: HostPowerConstraints = HostPowerConstraints {
-  host: operator_host_e2d4b7,
+  host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
   psu: no_psu_component(host_label: "host-e2d4b7 (ken)"),
   non_gpu_draw: NonGpuCeilingUnread { read_obligation: non_gpu_ceiling_obligation },
   unidentified_gpus: [],
 }
 
 data john_ba61f9_power_constraints: HostPowerConstraints = HostPowerConstraints {
-  host: operator_host_ba61f9,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
   psu: PsuRatedOutputOperatorStated {
-    component: Absent,
-    rated_output: watt(count: 1000),
-    stated_by: breaker_circuit_members_and_john_power_facts_2026_11_28.reference,
-    efficiency_floor: EfficiencyFloorUnread { read_obligation: "the operator gave john's supply as \"1000w psu\" with no model and no 80 PLUS level: read the supply's label (model, rated DC output, efficiency certification) and cite its efficiency curve, or have the operator state a floor" as NonEmptyStr },
-    model_read_obligation: "read john's supply label -- model, rated DC output and its 12 V connector complement -- and bind an extdeps.power catalog row, at which point this row becomes PsuCatalogued; no gunbc.fleet.fleet_host_assembly component exists for john's supply (the assembly covers srv1-srv4), so none is named here" as NonEmptyStr,
+    component: std.optional.Absent,
+    rated_output: std.measure.watt(count: 1000),
+    stated_by: gunbc.design_ruling.breaker_circuit_members_and_john_power_facts_2026_11_28.reference,
+    efficiency_floor: EfficiencyFloorUnread { read_obligation: "the operator gave john's supply as \"1000w psu\" with no model and no 80 PLUS level: read the supply's label (model, rated DC output, efficiency certification) and cite its efficiency curve, or have the operator state a floor" as std.types.NonEmptyStr },
+    model_read_obligation: "read john's supply label -- model, rated DC output and its 12 V connector complement -- and bind an extdeps.power catalog row, at which point this row becomes PsuCatalogued; no gunbc.fleet.fleet_host_assembly component exists for john's supply (the assembly covers srv1-srv4), so none is named here" as std.types.NonEmptyStr,
   },
   non_gpu_draw: NonGpuCeilingOperatorBudget {
-    dc_watts: watt(count: 200),
-    declared_by: breaker_circuit_members_and_john_power_facts_2026_11_28.reference,
+    dc_watts: std.measure.watt(count: 200),
+    declared_by: gunbc.design_ruling.breaker_circuit_members_and_john_power_facts_2026_11_28.reference,
   },
   unidentified_gpus: [],
 }
 
 data srv2_power_constraints: HostPowerConstraints = HostPowerConstraints {
-  host: operator_host_srv2,
-  psu: psu_family_unread(component: psu_srv2),
-  non_gpu_draw: NonGpuCeilingUnread { read_obligation: "srv2 carries no GPU, so its non-GPU ceiling is the whole host's draw ceiling at the supply's output: state it, or read it with a wall meter at full CPU load converted through the supply's floor" as NonEmptyStr },
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+  psu: psu_family_unread(component: gunbc.fleet.fleet_host_assembly.psu_srv2),
+  non_gpu_draw: NonGpuCeilingUnread { read_obligation: "srv2 carries no GPU, so its non-GPU ceiling is the whole host's draw ceiling at the supply's output: state it, or read it with a wall meter at full CPU load converted through the supply's floor" as std.types.NonEmptyStr },
   unidentified_gpus: [],
 }
 
-data host_power_constraint_rows: List<HostPowerConstraints> = [
+data host_power_constraint_rows: std.types.List<HostPowerConstraints> = [
   srv1_power_constraints,
   srv3_power_constraints,
   srv4_power_constraints,
@@ -176,6 +149,6 @@ data host_power_constraint_rows: List<HostPowerConstraints> = [
   srv2_power_constraints,
 ]
 
-fn host_board_of(host: HostIdentity) -> List<MachineBoardStanding> {
-  map(filter(machine_board_rows, r => host_identity_eq(a: r.host, b: host)), r => r.board)
+fn host_board_of(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.fleet.machine_board.MachineBoardStanding> {
+  map(filter(gunbc.fleet.machine_board.machine_board_rows, r => product.host_identity.host_identity_eq(a: r.host, b: host)), r => r.board)
 }

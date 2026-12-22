@@ -1,151 +1,139 @@
 module gunbc.live_deploy.slice_bounds
 
-import gunbc.live_deploy.serving_child_observations { serving_child_slice_unit_name }
 
-import std.types { NonEmptyStr, String, List, Bool }
-import std.optional { Present, Absent }
-import std.nat { Nat, Succ, Zero, nat_add, nat_sub, NatDifference, NatSubtrahendExceedsMinuend }
-import std.measure {
-  ByteSize, byte_size, byte_size_count, Memory, One, MeasureFit, Fits, Below,
-  measure_sub, measure_add, measure_fits, measure_fit_count_floor, MeasureDifference, MeasureSubtrahendExceedsMinuend,
-}
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import gunbc.live_deploy.serving_child_observations {
-  serving_child_engine_bound, user_work_request_footprint_of, user_work_serving_census_headroom,
-}
 
-data live_deploy_slice_memory_max: ByteSize = byte_size(56908316672)
+data live_deploy_slice_memory_max: std.measure.ByteSize = std.measure.byte_size(56908316672)
 
-data live_deploy_slice_memory_high: ByteSize = byte_size(52613349376)
+data live_deploy_slice_memory_high: std.measure.ByteSize = std.measure.byte_size(52613349376)
 
-data live_deploy_slice_memory_swap_max: ByteSize = byte_size(0)
+data live_deploy_slice_memory_swap_max: std.measure.ByteSize = std.measure.byte_size(0)
 
-data approval_broker_slice_memory_max: ByteSize = byte_size(17179869184)
+data approval_broker_slice_memory_max: std.measure.ByteSize = std.measure.byte_size(17179869184)
 
-data approval_broker_slice_memory_high: ByteSize = byte_size(15032385536)
+data approval_broker_slice_memory_high: std.measure.ByteSize = std.measure.byte_size(15032385536)
 
-data approval_broker_slice_unit_name: NonEmptyStr = "gunbc-approval-broker.slice"
+data approval_broker_slice_unit_name: std.types.NonEmptyStr = "gunbc-approval-broker.slice"
 
-data repository_convergence_slice_memory_max: ByteSize = byte_size(25769803776)
+data repository_convergence_slice_memory_max: std.measure.ByteSize = std.measure.byte_size(25769803776)
 
-data repository_convergence_slice_memory_high: ByteSize = byte_size(21474836480)
+data repository_convergence_slice_memory_high: std.measure.ByteSize = std.measure.byte_size(21474836480)
 
-data repository_convergence_slice_unit_name: NonEmptyStr = "gunbc-repository-convergence.slice"
+data repository_convergence_slice_unit_name: std.types.NonEmptyStr = "gunbc-repository-convergence.slice"
 
-data repository_convergence_slice_memory_swap_max: ByteSize = byte_size(0)
+data repository_convergence_slice_memory_swap_max: std.measure.ByteSize = std.measure.byte_size(0)
 
-data fci1_controls_slice_unit_name: NonEmptyStr = "gunbc-fci1-controls.slice"
+data fci1_controls_slice_unit_name: std.types.NonEmptyStr = "gunbc-fci1-controls.slice"
 
-fn fci1_controls_slice_memory_max() -> ByteSize {
-  gunbc_runner_slot_desired().memory_max
+fn fci1_controls_slice_memory_max() -> std.measure.ByteSize {
+  gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max
 }
 
-fn fci1_controls_slice_memory_high() -> ByteSize {
-  gunbc_runner_slot_desired().memory_high
+fn fci1_controls_slice_memory_high() -> std.measure.ByteSize {
+  gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_high
 }
 
-data fci1_controls_slice_memory_swap_max: ByteSize = byte_size(0)
+data fci1_controls_slice_memory_swap_max: std.measure.ByteSize = std.measure.byte_size(0)
 
-data user_work_slice_unit_name: NonEmptyStr = serving_child_slice_unit_name
+data user_work_slice_unit_name: std.types.NonEmptyStr = gunbc.live_deploy.serving_child_observations.serving_child_slice_unit_name
 
-data user_work_slice_memory_swap_max: ByteSize = byte_size(0)
+data user_work_slice_memory_swap_max: std.measure.ByteSize = std.measure.byte_size(0)
 
-data user_work_slice_high_gap: ByteSize = byte_size(1073741824)
+data user_work_slice_high_gap: std.measure.ByteSize = std.measure.byte_size(1073741824)
 
-data user_manager_remainder: ByteSize = byte_size(4294967296)
+data user_manager_remainder: std.measure.ByteSize = std.measure.byte_size(4294967296)
 
-data user_work_slot_memory_max: ByteSize = byte_size(23622320128)
+data user_work_slot_memory_max: std.measure.ByteSize = std.measure.byte_size(23622320128)
 
-fn user_work_slice_memory_max_of(slots: Nat) -> ByteSize {
-  let footprint = user_work_request_footprint_of(
+fn user_work_slice_memory_max_of(slots: std.nat.Nat) -> std.measure.ByteSize {
+  let footprint = gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(
     unit_memory_max: user_work_slot_memory_max,
-    child_residency: serving_child_engine_bound.bytes,
+    child_residency: gunbc.live_deploy.serving_child_observations.serving_child_engine_bound.bytes,
   )
-  measure_add(
-    a: byte_size(byte_size_count(b: footprint) * slots),
-    b: user_work_serving_census_headroom,
+  std.measure.measure_add(
+    a: std.measure.byte_size(std.measure.byte_size_count(b: footprint) * slots),
+    b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom,
   )
 }
 
-fn attempt_worker_slice_memory_max_of(slots: Nat) -> ByteSize {
-  byte_size(byte_size_count(b: gunbc_runner_slot_desired().memory_max) * slots)
+fn attempt_worker_slice_memory_max_of(slots: std.nat.Nat) -> std.measure.ByteSize {
+  std.measure.byte_size(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max) * slots)
 }
 
 type UserWorkSliceHigh
-  = UserWorkSliceHighDerived { bytes: ByteSize }
+  = UserWorkSliceHighDerived { bytes: std.measure.ByteSize }
   | UserWorkSliceHighGapExceedsMax
 
-fn user_work_slice_memory_high_of(memory_max: ByteSize) -> UserWorkSliceHigh {
-  match nat_sub(a: byte_size_count(b: memory_max), b: byte_size_count(b: user_work_slice_high_gap)) {
-    NatSubtrahendExceedsMinuend => UserWorkSliceHighGapExceedsMax
-    NatDifference { value: n } => UserWorkSliceHighDerived { bytes: byte_size(n) }
+fn user_work_slice_memory_high_of(memory_max: std.measure.ByteSize) -> UserWorkSliceHigh {
+  match std.nat.nat_sub(a: std.measure.byte_size_count(b: memory_max), b: std.measure.byte_size_count(b: user_work_slice_high_gap)) {
+    std.nat.NatSubtrahendExceedsMinuend => UserWorkSliceHighGapExceedsMax
+    std.nat.NatDifference { value: n } => UserWorkSliceHighDerived { bytes: std.measure.byte_size(n) }
   }
 }
 
-fn user_slice_backstop_memory_max_of(work_slice_max: ByteSize) -> ByteSize {
-  byte_size(byte_size_count(b: work_slice_max) + byte_size_count(b: user_manager_remainder))
+fn user_slice_backstop_memory_max_of(work_slice_max: std.measure.ByteSize) -> std.measure.ByteSize {
+  std.measure.byte_size(std.measure.byte_size_count(b: work_slice_max) + std.measure.byte_size_count(b: user_manager_remainder))
 }
 
-fn user_slice_backstop_memory_swap_max() -> ByteSize {
+fn user_slice_backstop_memory_swap_max() -> std.measure.ByteSize {
   user_work_slice_memory_swap_max
 }
 
 fn user_work_slice_admit_against(
-  ceiling: ByteSize,
-  charged: ByteSize,
-  requested: ByteSize,
-) -> MeasureFit<Memory, One> {
-  match measure_sub(a: ceiling, b: charged) {
-    MeasureSubtrahendExceedsMinuend =>
-      Below { requested: requested, available: byte_size(0) }
-    MeasureDifference { value: available } => measure_fits(requested: requested, available: available)
+  ceiling: std.measure.ByteSize,
+  charged: std.measure.ByteSize,
+  requested: std.measure.ByteSize,
+) -> std.measure.MeasureFit<std.measure.Memory, std.measure.One> {
+  match std.measure.measure_sub(a: ceiling, b: charged) {
+    std.measure.MeasureSubtrahendExceedsMinuend =>
+      std.measure.Below { requested: requested, available: std.measure.byte_size(0) }
+    std.measure.MeasureDifference { value: available } => std.measure.measure_fits(requested: requested, available: available)
   }
 }
 
 type BeltSliceFitCheck
-  = BeltSliceFits { available: ByteSize }
-  | BeltSliceFull { requested: ByteSize, available: ByteSize }
+  = BeltSliceFits { available: std.measure.ByteSize }
+  | BeltSliceFull { requested: std.measure.ByteSize, available: std.measure.ByteSize }
   | BeltSliceUnreadable { reason: String }
 
 type BeltCohortAdmission
-  = BeltCohortRoom { launch: Nat, waiting: Nat }
+  = BeltCohortRoom { launch: std.nat.Nat, waiting: std.nat.Nat }
   | BeltCohortFull { reason: String }
   | BeltCohortUnreadable { reason: String }
 
-fn belt_user_work_cohort_admission(fit: BeltSliceFitCheck, declared: ByteSize, candidates: Nat) -> BeltCohortAdmission {
+fn belt_user_work_cohort_admission(fit: BeltSliceFitCheck, declared: std.measure.ByteSize, candidates: std.nat.Nat) -> BeltCohortAdmission {
   match fit {
     BeltSliceFits { available: room_after_first } =>
-      if byte_size_count(b: declared) == 0 {
+      if std.measure.byte_size_count(b: declared) == 0 {
         BeltCohortUnreadable { reason: "the unit's declared memory budget is zero bytes, so no admission arithmetic is honest" }
       } else {
-        let can = nat_add(a: 1, b: measure_fit_count_floor(capacity: room_after_first, each: declared))
-        match nat_sub(a: candidates, b: can) {
-          NatSubtrahendExceedsMinuend => BeltCohortRoom { launch: candidates, waiting: 0 }
-          NatDifference { value: w } => BeltCohortRoom { launch: can, waiting: w }
+        let can = std.nat.nat_add(a: 1, b: std.measure.measure_fit_count_floor(capacity: room_after_first, each: declared))
+        match std.nat.nat_sub(a: candidates, b: can) {
+          std.nat.NatSubtrahendExceedsMinuend => BeltCohortRoom { launch: candidates, waiting: 0 }
+          std.nat.NatDifference { value: w } => BeltCohortRoom { launch: can, waiting: w }
         }
       }
     BeltSliceFull { requested: r, available: a } =>
-      BeltCohortFull { reason: join(["admission refused at the user-work slice: one unit asks ", to_string(byte_size_count(b: r)), " bytes and only ", to_string(byte_size_count(b: a)), " remain under the slice ceiling; the cohort waits for the standing services to drain rather than being launched to be memcg-OOM-killed"], "") }
+      BeltCohortFull { reason: join(["admission refused at the user-work slice: one unit asks ", to_string(std.measure.byte_size_count(b: r)), " bytes and only ", to_string(std.measure.byte_size_count(b: a)), " remain under the slice ceiling; the cohort waits for the standing services to drain rather than being launched to be memcg-OOM-killed"], "") }
     BeltSliceUnreadable { reason } => BeltCohortUnreadable { reason: reason }
   }
 }
 
-data attempt_worker_slice_unit_name: NonEmptyStr = "gunbc-attempt-worker.slice"
+data attempt_worker_slice_unit_name: std.types.NonEmptyStr = "gunbc-attempt-worker.slice"
 
-data attempt_worker_slice_charged_slots: Nat = Succ { prev: Succ { prev: Zero } }
+data attempt_worker_slice_charged_slots: std.nat.Nat = std.nat.Succ { prev: std.nat.Succ { prev: std.nat.Zero } }
 
-data attempt_worker_slice_memory_max: ByteSize = attempt_worker_slice_memory_max_of(slots: attempt_worker_slice_charged_slots)
+data attempt_worker_slice_memory_max: std.measure.ByteSize = attempt_worker_slice_memory_max_of(slots: attempt_worker_slice_charged_slots)
 
 fn attempt_worker_slice_memory_high() -> UserWorkSliceHigh {
   user_work_slice_memory_high_of(memory_max: attempt_worker_slice_memory_max)
 }
 
 type DeclaredSliceMemoryMax {
-  unit: NonEmptyStr
-  memory_max: ByteSize
+  unit: std.types.NonEmptyStr
+  memory_max: std.measure.ByteSize
 }
 
-fn declared_system_slice_memory_maxes() -> List<DeclaredSliceMemoryMax> {
+fn declared_system_slice_memory_maxes() -> std.types.List<DeclaredSliceMemoryMax> {
   [
     DeclaredSliceMemoryMax {
       unit: repository_convergence_slice_unit_name,

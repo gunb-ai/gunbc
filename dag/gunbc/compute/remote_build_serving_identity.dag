@@ -1,99 +1,76 @@
 module gunbc.compute.remote_build_serving_identity
 
-import gunbc.roadmap.roadmap_deployment_stage {
-  DeploymentStage, Prod, Stage, Test, Dev, DashboardStoreSelection, DeclaredStore,
-  InheritStageWorker, InheritStageAcceptanceSource,
-}
-import std.types { String, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity }
-import extdeps.posix.identity { PosixOwnerNames }
-import gunbc.provider_account { CodexDefaultAccount, codex_roadmap_account_evidence, admitted_single_session_binding }
-import gunbc.deployment_risk { DeploymentId, deployment_id }
-import std.materialization_store_grant { PersistentInstanceWorkspace }
-import gunbc.persistent_instance_roots { PersistentInstanceScope, RestrictedCompileServing, persistent_instance_scope_root }
-import gunbc.compute.remote_build_hosts { remote_build_serving_account }
-import gunbc.roadmap.roadmap_spawn_mode { roadmap_belt_production_spawn_mode }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, dashboard_instance_child, dashboard_execution_environment_for_toolchain,
-  DashboardExistingProviderState, dashboard_named_tmux_server, DashboardObserveOnly, DashboardExistingRepo,
-  DispatchStateInstanceOwned,
-  dispatch_worker_memory_ceiling, compute_build_memory_ceiling_default, belt_obligation_memory_max_default,
-  belt_reviewer_memory_max_default, belt_max_concurrent_default,
-  IsolatedJobToolchainHomes, fleet_compute_hermetic_toolchain,
-}
-import gunbc.compute.remote_build_wire { remote_build_restricted_serve_cli_function }
 
 type RemoteBuildHostRow {
-  instance: HostDashboardInstance
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance
 }
 
-fn remote_build_account_home(host: HostIdentity) -> FilePath {
-  remote_build_serving_account(host: host).home as FilePath
+fn remote_build_account_home(host: product.host_identity.HostIdentity) -> std.types.FilePath {
+  gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host).home as std.types.FilePath
 }
 
-fn remote_build_serving_scope(host: HostIdentity) -> PersistentInstanceScope {
-  RestrictedCompileServing
+fn remote_build_serving_scope(host: product.host_identity.HostIdentity) -> gunbc.persistent_instance_roots.PersistentInstanceScope {
+  gunbc.persistent_instance_roots.RestrictedCompileServing
 }
 
-fn remote_build_serving_instance_id(host: HostIdentity) -> NonEmptyStr {
-  join(["remote-build-", host as String], "") as NonEmptyStr
+fn remote_build_serving_instance_id(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
+  join(["remote-build-", gunbc.compute.installed_compute_identity.installed_compute_key(host: host as std.types.NonEmptyStr) as String], "") as std.types.NonEmptyStr
 }
 
-fn remote_build_serving_deployment(host: HostIdentity) -> DeploymentId {
-  deployment_id(name: remote_build_serving_instance_id(host: host))
+fn remote_build_serving_deployment(host: product.host_identity.HostIdentity) -> gunbc.deployment_risk.DeploymentId {
+  gunbc.deployment_risk.deployment_id(name: remote_build_serving_instance_id(host: host))
 }
 
-fn remote_build_serving_instance(host: HostIdentity) -> HostDashboardInstance {
-  let instance_root = persistent_instance_scope_root(scope: remote_build_serving_scope(host: host)) as FilePath
-  let repo_root = dashboard_instance_child(root: remote_build_account_home(host: host), child: "gunbc")
-  let toolchain = fleet_compute_hermetic_toolchain(homes: IsolatedJobToolchainHomes {
-    cargo_home: dashboard_instance_child(root: remote_build_account_home(host: host), child: ".cargo"),
-    rustup_home: dashboard_instance_child(root: remote_build_account_home(host: host), child: ".rustup"),
+fn remote_build_serving_instance(host: product.host_identity.HostIdentity) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let instance_root = gunbc.persistent_instance_roots.persistent_instance_scope_root(scope: remote_build_serving_scope(host: host)) as std.types.FilePath
+  let repo_root = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: remote_build_account_home(host: host), child: "gunbc")
+  let toolchain = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_toolchain(homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes {
+    cargo_home: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: remote_build_account_home(host: host), child: ".cargo"),
+    rustup_home: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: remote_build_account_home(host: host), child: ".rustup"),
   })
-  let serve_binary = dashboard_instance_child(root: instance_root, child: "bin/gunbc")
+  let serve_binary = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance_root, child: "bin/gunbc")
   let id = remote_build_serving_instance_id(host: host)
-  HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
     deployment: remote_build_serving_deployment(host: host),
     instance_id: id,
-    stage: Dev,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
 
-    host_identity: host as String as NonEmptyStr,
-    provision_parent_root: dashboard_instance_child(root: remote_build_account_home(host: host), child: ".local/share"),
+    host_identity: host as String as std.types.NonEmptyStr,
+    provision_parent_root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: remote_build_account_home(host: host), child: ".local/share"),
     instance_root: instance_root,
     local_origin_root: repo_root,
-    local_origin_publish_ref: "refs/heads/main" as NonEmptyStr,
+    local_origin_publish_ref: "refs/heads/main" as std.types.NonEmptyStr,
     repo_root: repo_root,
-    dispatch_base_ref: "origin/main" as NonEmptyStr,
-    publication_base_branch: "main" as NonEmptyStr,
-    dispatch_state_scope: DispatchStateInstanceOwned {
-      worktree_child: "attempts" as NonEmptyStr,
-      attempt_state_child: "attempt-state" as NonEmptyStr,
+    dispatch_base_ref: "origin/main" as std.types.NonEmptyStr,
+    publication_base_branch: "main" as std.types.NonEmptyStr,
+    dispatch_state_scope: gunbc.roadmap.roadmap_dashboard_instance.DispatchStateInstanceOwned {
+      worktree_child: "attempts" as std.types.NonEmptyStr,
+      attempt_state_child: "attempt-state" as std.types.NonEmptyStr,
     },
-    execution_environment: dashboard_execution_environment_for_toolchain(toolchain: toolchain, serve_binary: serve_binary),
-    provider_state: DashboardExistingProviderState {
-      root: dashboard_instance_child(root: instance_root, child: "codex"),
+    execution_environment: gunbc.roadmap.roadmap_dashboard_instance.dashboard_execution_environment_for_toolchain(toolchain: toolchain, serve_binary: serve_binary),
+    provider_state: gunbc.roadmap.roadmap_dashboard_instance.DashboardExistingProviderState {
+      root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance_root, child: "codex"),
       executable: none,
-      binding: admitted_single_session_binding(selection: CodexDefaultAccount, evidence: codex_roadmap_account_evidence),
+      binding: gunbc.provider_account.admitted_single_session_binding(selection: gunbc.provider_account.CodexDefaultAccount, evidence: gunbc.provider_account.codex_roadmap_account_evidence),
     },
     serve_binary: serve_binary,
-    serve_function: remote_build_restricted_serve_cli_function,
-    listen_host: "127.0.0.1" as NonEmptyStr,
+    serve_function: gunbc.compute.remote_build_wire.remote_build_restricted_serve_cli_function,
+    listen_host: "127.0.0.1" as std.types.NonEmptyStr,
     listen_port: 18085,
-    tmux_server: dashboard_named_tmux_server(instance_id: id),
-    actuation: DashboardObserveOnly,
-    actuator_host: host as String as NonEmptyStr,
-    source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: InheritStageAcceptanceSource,
+    tmux_server: gunbc.roadmap.roadmap_dashboard_instance.dashboard_named_tmux_server(instance_id: id),
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardObserveOnly,
+    actuator_host: host as String as std.types.NonEmptyStr,
+    source_seed: gunbc.roadmap.roadmap_dashboard_instance.DashboardExistingRepo { anchor_ref: "origin/main" as std.types.NonEmptyStr },
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.InheritStageAcceptanceSource,
     toolchain: toolchain,
-    dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
-    compute_build_memory_ceiling: compute_build_memory_ceiling_default,
-    belt_obligation_memory_max: belt_obligation_memory_max_default,
-    belt_reviewer_memory_max: belt_reviewer_memory_max_default,
-    belt_max_concurrent: belt_max_concurrent_default,
+    dispatch_worker_memory_max: gunbc.roadmap.roadmap_dashboard_instance.dispatch_worker_memory_ceiling,
+    compute_build_memory_ceiling: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default,
+    belt_obligation_memory_max: gunbc.roadmap.roadmap_dashboard_instance.belt_obligation_memory_max_default,
+    belt_reviewer_memory_max: gunbc.roadmap.roadmap_dashboard_instance.belt_reviewer_memory_max_default,
+    belt_max_concurrent: gunbc.roadmap.roadmap_dashboard_instance.belt_max_concurrent_default,
     belt_spawn_mode_override: none,
-    directory_owner: PosixOwnerNames { user: remote_build_serving_account(host: host).user.name, group: remote_build_serving_account(host: host).user.name },
-    worker: InheritStageWorker,
-    materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: remote_build_serving_scope(host: host) } } },
+    directory_owner: extdeps.posix.identity.PosixOwnerNames { user: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host).user.name, group: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host).user.name },
+    worker: gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker,
+    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.DeclaredStore { root: std.optional.Present { value: std.materialization_store_grant.PersistentInstanceWorkspace { scope: remote_build_serving_scope(host: host) } } },
   }
 }

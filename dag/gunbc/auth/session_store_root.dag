@@ -1,54 +1,38 @@
 module gunbc.auth.session_store_root
 
-import std.types { String, NonEmptyStr, FilePath, List }
-import gunbc.auth.auth_store_key { AuthStoreKey }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemListingObservation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
-  FilesystemFileAbsent, FilesystemFileRead, FilesystemFileIndeterminate, FilesystemFileObservationsDisagree, FilesystemFileSubjectRefused,
-  FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused,
-  FilesystemWritten, FilesystemWriteRefused, FilesystemReadSucceeded, FilesystemReadRefused,
-  FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemDeleteKindUnrecognized,
-  FilesystemEntryNameAdmitted, FilesystemEntryNameRefused,
-  filesystem_listing_observation, filesystem_file_observation, filesystem_entry_presence,
-  filesystem_read_outcome, filesystem_write_outcome, filesystem_delete, admit_filesystem_entry_name,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_child }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
-import gunbc.managed_directory { DirectoryOwnerOnly, DeclaredDirectoryMode }
 
-type SessionStoreSlotsDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type SessionStoreSlotsDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data session_store_slots: SessionStoreSlotsDeclaration = SessionStoreSlotsDeclaration {
-  member: "auth-sessions" as NonEmptyStr,
-  mode: DirectoryOwnerOnly,
+  member: "auth-sessions" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerOnly,
 }
 
 data session_store_file_suffix: String = ".json"
 
-fn session_store_slots_path(instance: HostDashboardInstance) -> FilePath {
-  dashboard_instance_child(root: instance.instance_root, child: session_store_slots.member as String)
+fn session_store_slots_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.FilePath {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance.instance_root, child: session_store_slots.member as String)
 }
 
-fn session_store_file_name(key: AuthStoreKey) -> String {
+fn session_store_file_name(key: gunbc.auth.auth_store_key.AuthStoreKey) -> String {
   join([key.value as String, session_store_file_suffix], "")
 }
 
 type SessionStore sole_constructor {
-  instance: NonEmptyStr
-  root: NonEmptyStr
+  instance: std.types.NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type SessionStoreReading
   = SessionStoreReady { store: SessionStore }
   | SessionStoreUnready { detail: String }
 
-fn session_store_listing(store: SessionStore) -> FilesystemListingObservation {
-  let listed = Filesystem.List(path: store.root as String)
-  filesystem_listing_observation(directory: store.root as String, success: listed.success, entries: listed.entries, error: listed.error)
+fn session_store_listing(store: SessionStore) -> extdeps.filesystem.filesystem_io.FilesystemListingObservation {
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: store.root as String)
+  extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: store.root as String, success: listed.success, entries: listed.entries, error: listed.error)
 }
 
-fn session_store_record_path(store: SessionStore, key: AuthStoreKey) -> String {
+fn session_store_record_path(store: SessionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> String {
   join([store.root as String, "/", session_store_file_name(key: key)], "")
 }
 
@@ -71,7 +55,7 @@ type SessionRecordDelete
   | SessionRecordDeleteRefused { detail: String }
 
 type SessionStoreEntries
-  = SessionStoreEntriesListed { entries: List<String> }
+  = SessionStoreEntriesListed { entries: std.types.List<String> }
   | SessionStoreEntriesRefused { step: String, reason: String }
 
 type SessionListedEntryReading
@@ -80,88 +64,88 @@ type SessionListedEntryReading
 
 fn session_store_list(store: SessionStore) -> SessionStoreEntries {
   match session_store_listing(store: store) {
-    FilesystemDirectoryListed(listed) => SessionStoreEntriesListed { entries: split(s: listed.entries, delimiter: "\n") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => SessionStoreEntriesRefused { step: "list", reason: e }
-    FilesystemDirectorySubjectRefused { directory: d, cause: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(listed) => SessionStoreEntriesListed { entries: split(s: listed.entries, delimiter: "\n") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => SessionStoreEntriesRefused { step: "list", reason: e }
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: d, cause: c } =>
       SessionStoreEntriesRefused { step: "list-subject", reason: join(["the store directory ", d, " is not an admitted subject: ", c], "") }
   }
 }
 
-fn session_store_read_record(store: SessionStore, key: AuthStoreKey) -> SessionRecordReading {
+fn session_store_read_record(store: SessionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> SessionRecordReading {
   let path = session_store_record_path(store: store, key: key)
-  let read = Filesystem.Read(path: path)
-  match filesystem_file_observation(
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_file_observation(
     listing: session_store_listing(store: store),
     name: session_store_file_name(key: key),
     path: path,
-    read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
   ) {
-    FilesystemFileAbsent(absence) => SessionRecordAbsent { name: absence.name }
-    FilesystemFileRead { path: _, content: c } => SessionRecordRead { content: c }
-    FilesystemFileIndeterminate { cause: c } => SessionRecordUnreadable { detail: c }
-    FilesystemFileObservationsDisagree { path: _, cause: c } => SessionRecordUnreadable { detail: c }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => SessionRecordUnreadable { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(absence) => SessionRecordAbsent { name: absence.name }
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: c } => SessionRecordRead { content: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: c } => SessionRecordUnreadable { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: c } => SessionRecordUnreadable { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => SessionRecordUnreadable { detail: c }
   }
 }
 
-fn session_store_record_presence(store: SessionStore, key: AuthStoreKey) -> SessionRecordPresence {
-  match filesystem_entry_presence(listing: session_store_listing(store: store), name: session_store_file_name(key: key)) {
-    FilesystemEntryAbsent(absence) => SessionRecordNotListed { name: absence.name }
-    FilesystemEntryListed { directory: _, name: _ } => SessionRecordListed
-    FilesystemEntryPresenceIndeterminate { cause: c } => SessionRecordPresenceUnreadable { detail: c }
-    FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => SessionRecordPresenceUnreadable { detail: c }
+fn session_store_record_presence(store: SessionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> SessionRecordPresence {
+  match extdeps.filesystem.filesystem_io.filesystem_entry_presence(listing: session_store_listing(store: store), name: session_store_file_name(key: key)) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(absence) => SessionRecordNotListed { name: absence.name }
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => SessionRecordListed
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } => SessionRecordPresenceUnreadable { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => SessionRecordPresenceUnreadable { detail: c }
   }
 }
 
-fn session_store_write_record(store: SessionStore, key: AuthStoreKey, content: String) -> SessionRecordWrite {
+fn session_store_write_record(store: SessionStore, key: gunbc.auth.auth_store_key.AuthStoreKey, content: String) -> SessionRecordWrite {
   let path = session_store_record_path(store: store, key: key)
-  let written = Filesystem.WriteOwnerOnly(path: path, content: content)
-  match filesystem_write_outcome(path: path, success: written.success, error: written.error) {
-    FilesystemWritten { path: _ } => SessionRecordWritten
-    FilesystemWriteRefused { path: _, error: e } => SessionRecordWriteRefused { error: e }
+  let written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: path, content: content)
+  match extdeps.filesystem.filesystem_io.filesystem_write_outcome(path: path, success: written.success, error: written.error) {
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => SessionRecordWritten
+    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error: e } => SessionRecordWriteRefused { error: e }
   }
 }
 
-fn session_store_delete_record(store: SessionStore, key: AuthStoreKey) -> SessionRecordDelete {
+fn session_store_delete_record(store: SessionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> SessionRecordDelete {
   let path = session_store_record_path(store: store, key: key)
-  let deleted = Filesystem.Delete(path: path)
-  match filesystem_delete(path: path, success: deleted.success, error: deleted.error, error_kind: deleted.error_kind) {
-    FilesystemDeleted { path: _ } => SessionRecordDeleted
-    FilesystemDeleteTargetAbsent { path: p } => SessionRecordDeleteRefused { detail: join(["the listed session file ", p, " was absent when it was deleted"], "") }
-    FilesystemDeleteRefused { path: _, kind: _, error: e } => SessionRecordDeleteRefused { detail: e }
-    FilesystemDeleteKindUnrecognized { path: _, observed: _, error: e } => SessionRecordDeleteRefused { detail: e }
+  let deleted = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_delete(path: path, success: deleted.success, error: deleted.error, error_kind: deleted.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => SessionRecordDeleted
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: p } => SessionRecordDeleteRefused { detail: join(["the listed session file ", p, " was absent when it was deleted"], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: _, kind: _, error: e } => SessionRecordDeleteRefused { detail: e }
+    extdeps.filesystem.filesystem_io.FilesystemDeleteKindUnrecognized { path: _, observed: _, error: e } => SessionRecordDeleteRefused { detail: e }
   }
 }
 
 fn session_store_read_listed(store: SessionStore, entry: String) -> SessionListedEntryReading {
-  match admit_filesystem_entry_name(name: entry) {
-    FilesystemEntryNameRefused { name: _, cause: c } => SessionListedEntryUnreadable { error: c }
-    FilesystemEntryNameAdmitted(_) => {
-      let read = Filesystem.Read(path: join([store.root as String, "/", entry], ""))
-      match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-        FilesystemReadSucceeded { content: c } => SessionListedEntryRead { content: c }
-        FilesystemReadRefused { error: e } => SessionListedEntryUnreadable { error: e }
+  match extdeps.filesystem.filesystem_io.admit_filesystem_entry_name(name: entry) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryNameRefused { name: _, cause: c } => SessionListedEntryUnreadable { error: c }
+    extdeps.filesystem.filesystem_io.FilesystemEntryNameAdmitted(_) => {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([store.root as String, "/", entry], ""))
+      match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => SessionListedEntryRead { content: c }
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => SessionListedEntryUnreadable { error: e }
       }
     }
   }
 }
 
-fn session_store(instance: HostDashboardInstance) -> SessionStoreReading {
+fn session_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> SessionStoreReading {
   let root = session_store_slots_path(instance: instance)
-  let listed = Filesystem.List(path: root as String)
-  match filesystem_listing_observation(directory: root as String, success: listed.success, entries: listed.entries, error: listed.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } => SessionStoreUnready { detail: join(["the session store's directory is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => SessionStoreUnready { detail: join(["the session store's directory could not be listed: ", e], "") }
-    FilesystemDirectoryListed(_) => SessionStoreReady { store: SessionStore { instance: instance.instance_id, root: root as String as NonEmptyStr } }
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listed.success, entries: listed.entries, error: listed.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => SessionStoreUnready { detail: join(["the session store's directory is not admissible: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => SessionStoreUnready { detail: join(["the session store's directory could not be listed: ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => SessionStoreReady { store: SessionStore { instance: instance.instance_id, root: root as String as std.types.NonEmptyStr } }
   }
 }
 
-fn session_store_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
+fn session_store_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
     member: session_store_slots.member,
     path: session_store_slots_path(instance: instance),
     owner: instance.directory_owner,
     mode: session_store_slots.mode,
-    group_adoption: ForeignOwnershipRefuses,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }

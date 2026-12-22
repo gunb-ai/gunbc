@@ -1,84 +1,69 @@
 module gunbc.auth.approval_capability
 
-import std.types { NonEmptyStr, String, Int, Timestamp }
-import extdeps.time.rfc3339 {
-  rfc3339_parse_instant, Rfc3339InstantParsed, Rfc3339InstantRefused, Rfc3339Spelling,
-  Rfc3339UtcDesignator, Rfc3339NumericOffset,
-}
-import extdeps.units.iso8601_calendar { Iso8601CivilDate, iso8601_unix_seconds_at, iso8601_seconds_since_midnight }
-import std.scoped_authorization { AttemptIdentity }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
-import std.encoding { base64_encode, base64_octets, base64_decode_canonical, UrlSafe }
-import extdeps.numeric.base16 { base16_encode_lower, base16_decode_lower }
-import extdeps.crypto.mac {
-  MacSuite, MacKeyId, MacKey, MacVerification, MacVerified, VerifiedMessage,
-  MacSigning, MacSigned, MacKeyMaterialNotHex,
-  mac_verification_reason, mac_suite_name, mac_sign,
-}
 
-data signature_is_not_authorization_note: NonEmptyStr = "A valid MAC authenticates claims. It does not establish pending-ness, unspent-ness, current policy admissibility, or the identity of the bearer. The durable decision slot in the broker remains the authority on whether a decision may still be made; this envelope only establishes WHAT is being decided and that nobody rewrote it in transit."
+data signature_is_not_authorization_note: std.types.NonEmptyStr = "A valid MAC authenticates claims. It does not establish pending-ness, unspent-ness, current policy admissibility, or the identity of the bearer. The durable decision slot in the broker remains the authority on whether a decision may still be made; this envelope only establishes WHAT is being decided and that nobody rewrote it in transit."
 
-data the_link_is_bearer_authority_note: NonEmptyStr = "Nothing in a MAC-signed URL authenticates who is holding it, so the complete approval URL is itself the credential. Protecting it is the delivery channel's job -- a restricted-publisher, subscribe-authenticated notification topic -- and every place the URL could be recorded (notification history, proxy and broker logs, tracing, publish responses, browser referrers, workflow receipts) is in scope for that protection."
+data the_link_is_bearer_authority_note: std.types.NonEmptyStr = "Nothing in a MAC-signed URL authenticates who is holding it, so the complete approval URL is itself the credential. Protecting it is the delivery channel's job -- a restricted-publisher, subscribe-authenticated notification topic -- and every place the URL could be recorded (notification history, proxy and broker logs, tracing, publish responses, browser referrers, workflow receipts) is in scope for that protection."
 
 type ProposedDecision
   = ProposeApprove
   | ProposeDeny
 
-fn proposed_decision_name(d: ProposedDecision) -> NonEmptyStr {
+fn proposed_decision_name(d: ProposedDecision) -> std.types.NonEmptyStr {
   match d {
-    ProposeApprove => "approve" as NonEmptyStr
-    ProposeDeny => "deny" as NonEmptyStr
+    ProposeApprove => "approve" as std.types.NonEmptyStr
+    ProposeDeny => "deny" as std.types.NonEmptyStr
   }
 }
 
 type ApprovalCapabilityClaims {
-  protocol: NonEmptyStr
-  issuer: NonEmptyStr
-  audience: NonEmptyStr
-  authority: NonEmptyStr
-  escalation_id: NonEmptyStr
-  request_revision: NonEmptyStr
+  protocol: std.types.NonEmptyStr
+  issuer: std.types.NonEmptyStr
+  audience: std.types.NonEmptyStr
+  authority: std.types.NonEmptyStr
+  escalation_id: std.types.NonEmptyStr
+  request_revision: std.types.NonEmptyStr
   decision: ProposedDecision
-  attempt: AttemptIdentity
-  issued_at: Timestamp
-  expires_at: Timestamp
-  key_id: MacKeyId
+  attempt: std.scoped_authorization.AttemptIdentity
+  issued_at: std.types.Timestamp
+  expires_at: std.types.Timestamp
+  key_id: extdeps.crypto.mac.MacKeyId
 }
 
-data approval_capability_protocol: NonEmptyStr = "gunbc.approval-capability.v1" as NonEmptyStr
+data approval_capability_protocol: std.types.NonEmptyStr = "gunbc.approval-capability.v1" as std.types.NonEmptyStr
 
 type ApprovalCapability {
   claims: ApprovalCapabilityClaims
-  tag_b64url: NonEmptyStr
+  tag_b64url: std.types.NonEmptyStr
 }
 
 type CapabilityRefusal
-  = CapabilityMacRefused { verification: MacVerification }
-  | CapabilityProtocolUnknown { declared: NonEmptyStr, expected: NonEmptyStr }
-  | CapabilityIssuerUnexpected { declared: NonEmptyStr, expected: NonEmptyStr }
-  | CapabilityAudienceUnexpected { declared: NonEmptyStr, expected: NonEmptyStr }
-  | CapabilityAuthorityUnexpected { declared: NonEmptyStr, expected: NonEmptyStr }
-  | CapabilityExpired { expires_at: Timestamp, observed_at: Timestamp }
-  | CapabilityNotYetValid { issued_at: Timestamp, observed_at: Timestamp }
-  | CapabilityTimestampNotCanonical { field: NonEmptyStr, value: Timestamp }
-  | CapabilityEvidenceForAnotherMessage { verified_message: NonEmptyStr, presented_message: NonEmptyStr }
-  | CapabilitySuiteUnexpected { expected: MacSuite, verified_under: MacSuite }
-  | CapabilityKeyIdDisagrees { claimed: MacKeyId, verified_under: MacKeyId }
+  = CapabilityMacRefused { verification: extdeps.crypto.mac.MacVerification }
+  | CapabilityProtocolUnknown { declared: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
+  | CapabilityIssuerUnexpected { declared: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
+  | CapabilityAudienceUnexpected { declared: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
+  | CapabilityAuthorityUnexpected { declared: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
+  | CapabilityExpired { expires_at: std.types.Timestamp, observed_at: std.types.Timestamp }
+  | CapabilityNotYetValid { issued_at: std.types.Timestamp, observed_at: std.types.Timestamp }
+  | CapabilityTimestampNotCanonical { field: std.types.NonEmptyStr, value: std.types.Timestamp }
+  | CapabilityEvidenceForAnotherMessage { verified_message: std.types.NonEmptyStr, presented_message: std.types.NonEmptyStr }
+  | CapabilitySuiteUnexpected { expected: extdeps.crypto.mac.MacSuite, verified_under: extdeps.crypto.mac.MacSuite }
+  | CapabilityKeyIdDisagrees { claimed: extdeps.crypto.mac.MacKeyId, verified_under: extdeps.crypto.mac.MacKeyId }
 
 type CapabilityVerification
   = CapabilityAuthentic { claims: ApprovalCapabilityClaims }
   | CapabilityRefused { cause: CapabilityRefusal }
 
 type CapabilityExpectation {
-  issuer: NonEmptyStr
-  audience: NonEmptyStr
-  authority: NonEmptyStr
-  suite: MacSuite
+  issuer: std.types.NonEmptyStr
+  audience: std.types.NonEmptyStr
+  authority: std.types.NonEmptyStr
+  suite: extdeps.crypto.mac.MacSuite
 }
 
 data signing_field_separator: String = "\u{1f}"
 
-fn approval_capability_signing_input(c: ApprovalCapabilityClaims) -> NonEmptyStr {
+fn approval_capability_signing_input(c: ApprovalCapabilityClaims) -> std.types.NonEmptyStr {
   join(
     [
       approval_capability_protocol as String,
@@ -94,35 +79,35 @@ fn approval_capability_signing_input(c: ApprovalCapabilityClaims) -> NonEmptyStr
       c.key_id as String,
     ],
     signing_field_separator,
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 type CapabilityIssuanceRefusal
-  = IssuanceKeyIdDisagrees { claimed: MacKeyId, signing_key: MacKeyId }
-  | IssuanceKeyMaterialNotHex { key_id: MacKeyId }
-  | IssuanceImplementationTagNotHex { key_id: MacKeyId }
+  = IssuanceKeyIdDisagrees { claimed: extdeps.crypto.mac.MacKeyId, signing_key: extdeps.crypto.mac.MacKeyId }
+  | IssuanceKeyMaterialNotHex { key_id: extdeps.crypto.mac.MacKeyId }
+  | IssuanceImplementationTagNotHex { key_id: extdeps.crypto.mac.MacKeyId }
 
 type CapabilityIssuance
   = CapabilityIssued { capability: ApprovalCapability }
   | CapabilityIssuanceRefused { cause: CapabilityIssuanceRefusal }
 
-fn issue_capability(claims: ApprovalCapabilityClaims, key: MacKey) -> CapabilityIssuance {
+fn issue_capability(claims: ApprovalCapabilityClaims, key: extdeps.crypto.mac.MacKey) -> CapabilityIssuance {
   if claims.key_id != key.id {
     CapabilityIssuanceRefused {
       cause: IssuanceKeyIdDisagrees { claimed: claims.key_id, signing_key: key.id }
     }
   } else {
-    match mac_sign(key: key, message: approval_capability_signing_input(c: claims)) {
-      MacKeyMaterialNotHex { key_id: k } =>
+    match extdeps.crypto.mac.mac_sign(key: key, message: approval_capability_signing_input(c: claims)) {
+      extdeps.crypto.mac.MacKeyMaterialNotHex { key_id: k } =>
         CapabilityIssuanceRefused { cause: IssuanceKeyMaterialNotHex { key_id: k } }
-      MacSigned { tag: t } =>
-        match base16_decode_lower(hex: t.hex as String) {
+      extdeps.crypto.mac.MacSigned { tag: t } =>
+        match extdeps.numeric.base16.base16_decode_lower(hex: t.hex as String) {
           Absent => CapabilityIssuanceRefused { cause: IssuanceImplementationTagNotHex { key_id: t.key_id } }
           Present { value: qualified } =>
             CapabilityIssued {
               capability: ApprovalCapability {
                 claims: claims,
-                tag_b64url: base64_encode(octets: qualified, variant: UrlSafe) as NonEmptyStr,
+                tag_b64url: std.encoding.base64_encode(octets: qualified, variant: std.encoding.UrlSafe) as std.types.NonEmptyStr,
               }
             }
         }
@@ -130,43 +115,43 @@ fn issue_capability(claims: ApprovalCapabilityClaims, key: MacKey) -> Capability
   }
 }
 
-fn capability_tag_hex(capability: ApprovalCapability) -> NonEmptyStr? {
+fn capability_tag_hex(capability: ApprovalCapability) -> std.types.NonEmptyStr? {
   let presented = capability.tag_b64url as String
-  match base64_decode_canonical(s: presented, variant: UrlSafe) {
+  match std.encoding.base64_decode_canonical(s: presented, variant: std.encoding.UrlSafe) {
     Absent => none
     Present { value: octets } =>
-      match base64_octets(values: octets) {
-        QualifiedOctetsRefused { observed: _ } => none
-        QualifiedOctetsReady { value: qualified } =>
-          if octets == [] { none } else { Present { value: base16_encode_lower(octets: qualified) as NonEmptyStr } }
+      match std.encoding.base64_octets(values: octets) {
+        std.integer.QualifiedOctetsRefused { observed: _ } => none
+        std.integer.QualifiedOctetsReady { value: qualified } =>
+          if octets == [] { none } else { Present { value: extdeps.numeric.base16.base16_encode_lower(octets: qualified) as std.types.NonEmptyStr } }
       }
   }
 }
 
 data utc_instant_width: Int = 20
 
-fn utc_instant_is_canonical(t: Timestamp) -> Bool {
-  match rfc3339_parse_instant(text: t as String) {
-    Rfc3339InstantRefused { cause: _ } => false
-    Rfc3339InstantParsed { instant: _, spelling: sp } => utc_instant_spelling_is_canonical(spelling: sp)
+fn utc_instant_is_canonical(t: std.types.Timestamp) -> Bool {
+  match extdeps.time.rfc3339.rfc3339_parse_instant(text: t as String) {
+    extdeps.time.rfc3339.Rfc3339InstantRefused { cause: _ } => false
+    extdeps.time.rfc3339.Rfc3339InstantParsed { instant: _, spelling: sp } => utc_instant_spelling_is_canonical(spelling: sp)
   }
 }
 
-fn utc_instant_spelling_is_canonical(spelling: Rfc3339Spelling) -> Bool {
+fn utc_instant_spelling_is_canonical(spelling: extdeps.time.rfc3339.Rfc3339Spelling) -> Bool {
   spelling.width == utc_instant_width
     && spelling.fraction_digits == 0
     && spelling.separator_uppercase
     && match spelling.offset {
-         Rfc3339UtcDesignator { uppercase: u } => u
-         Rfc3339NumericOffset { minutes_east: _ } => false
+         extdeps.time.rfc3339.Rfc3339UtcDesignator { uppercase: u } => u
+         extdeps.time.rfc3339.Rfc3339NumericOffset { minutes_east: _ } => false
        }
 }
 
-fn utc_instant_before(a: Timestamp, b: Timestamp) -> Bool {
+fn utc_instant_before(a: std.types.Timestamp, b: std.types.Timestamp) -> Bool {
   a < b
 }
 
-fn utc_instant_field(t: Timestamp, offsets: List<Int>) -> Int {
+fn utc_instant_field(t: std.types.Timestamp, offsets: List<Int>) -> Int {
   fold(offsets, init: 0, f: (acc, i) => acc * 10 + utc_instant_digit_value(c: char_at(t, i)))
 }
 
@@ -183,18 +168,18 @@ fn utc_instant_digit_value(c: String) -> Int {
   else if c == "7" { 7 } else if c == "8" { 8 } else if c == "9" { 9 } else { 0 }
 }
 
-fn utc_instant_seconds(t: Timestamp) -> Int {
-  iso8601_unix_seconds_at(
-    date: Iso8601CivilDate { year: utc_instant_field(t: t, offsets: utc_instant_year_offsets), month: utc_instant_field(t: t, offsets: utc_instant_month_offsets), day: utc_instant_field(t: t, offsets: utc_instant_day_offsets) },
-    since_midnight: iso8601_seconds_since_midnight(hour: utc_instant_field(t: t, offsets: utc_instant_hour_offsets), minute: utc_instant_field(t: t, offsets: utc_instant_minute_offsets), second: utc_instant_field(t: t, offsets: utc_instant_second_offsets)),
+fn utc_instant_seconds(t: std.types.Timestamp) -> Int {
+  extdeps.units.iso8601_calendar.iso8601_unix_seconds_at(
+    date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: utc_instant_field(t: t, offsets: utc_instant_year_offsets), month: utc_instant_field(t: t, offsets: utc_instant_month_offsets), day: utc_instant_field(t: t, offsets: utc_instant_day_offsets) },
+    since_midnight: extdeps.units.iso8601_calendar.iso8601_seconds_since_midnight(hour: utc_instant_field(t: t, offsets: utc_instant_hour_offsets), minute: utc_instant_field(t: t, offsets: utc_instant_minute_offsets), second: utc_instant_field(t: t, offsets: utc_instant_second_offsets)),
   )
 }
 
-fn utc_instant_seconds_after(later: Timestamp, earlier: Timestamp) -> Int {
+fn utc_instant_seconds_after(later: std.types.Timestamp, earlier: std.types.Timestamp) -> Int {
   utc_instant_seconds(t: later) - utc_instant_seconds(t: earlier)
 }
 
-fn capability_live_at(claims: ApprovalCapabilityClaims, observed_at: Timestamp) -> Bool {
+fn capability_live_at(claims: ApprovalCapabilityClaims, observed_at: std.types.Timestamp) -> Bool {
   utc_instant_before(a: observed_at, b: claims.expires_at)
     && !utc_instant_before(a: observed_at, b: claims.issued_at)
 }
@@ -202,13 +187,13 @@ fn capability_live_at(claims: ApprovalCapabilityClaims, observed_at: Timestamp) 
 fn verify_capability(
   capability: ApprovalCapability,
   expectation: CapabilityExpectation,
-  mac_result: MacVerification,
-  observed_at: Timestamp,
+  mac_result: extdeps.crypto.mac.MacVerification,
+  observed_at: std.types.Timestamp,
 ) -> CapabilityVerification {
   let c = capability.claims
   let presented = approval_capability_signing_input(c: c)
   match mac_result {
-    MacVerified { verified: v } =>
+    extdeps.crypto.mac.MacVerified { verified: v } =>
       if v.message != presented {
         CapabilityRefused {
           cause: CapabilityEvidenceForAnotherMessage {
@@ -238,7 +223,7 @@ fn verify_capability(
 fn verify_authenticated_claims(
   claims: ApprovalCapabilityClaims,
   expectation: CapabilityExpectation,
-  observed_at: Timestamp,
+  observed_at: std.types.Timestamp,
 ) -> CapabilityVerification {
   let c = claims
   if c.protocol != approval_capability_protocol {
@@ -259,15 +244,15 @@ fn verify_authenticated_claims(
     }
   } else if !utc_instant_is_canonical(t: observed_at) {
     CapabilityRefused {
-      cause: CapabilityTimestampNotCanonical { field: "observed_at" as NonEmptyStr, value: observed_at }
+      cause: CapabilityTimestampNotCanonical { field: "observed_at" as std.types.NonEmptyStr, value: observed_at }
     }
   } else if !utc_instant_is_canonical(t: c.issued_at) {
     CapabilityRefused {
-      cause: CapabilityTimestampNotCanonical { field: "issued_at" as NonEmptyStr, value: c.issued_at }
+      cause: CapabilityTimestampNotCanonical { field: "issued_at" as std.types.NonEmptyStr, value: c.issued_at }
     }
   } else if !utc_instant_is_canonical(t: c.expires_at) {
     CapabilityRefused {
-      cause: CapabilityTimestampNotCanonical { field: "expires_at" as NonEmptyStr, value: c.expires_at }
+      cause: CapabilityTimestampNotCanonical { field: "expires_at" as std.types.NonEmptyStr, value: c.expires_at }
     }
   } else if utc_instant_before(a: observed_at, b: c.issued_at) {
     CapabilityRefused {
@@ -284,7 +269,7 @@ fn verify_authenticated_claims(
 
 fn capability_refusal_reason(r: CapabilityRefusal) -> String {
   match r {
-    CapabilityMacRefused { verification: v } => mac_verification_reason(v: v)
+    CapabilityMacRefused { verification: v } => extdeps.crypto.mac.mac_verification_reason(v: v)
     CapabilityProtocolUnknown { declared: d, expected: e } =>
       concat("approval capability protocol ", concat(d as String, concat(" is not ", e as String)))
     CapabilityIssuerUnexpected { declared: d, expected: e } =>
@@ -300,7 +285,7 @@ fn capability_refusal_reason(r: CapabilityRefusal) -> String {
     CapabilityEvidenceForAnotherMessage { verified_message: v, presented_message: p } =>
       concat("approval capability authentication is for a different message: verified ", concat(v as String, concat(", presented ", p as String)))
     CapabilitySuiteUnexpected { expected: e, verified_under: g } =>
-      concat("approval capability was verified under an unexpected suite: expected ", concat(mac_suite_name(s: e) as String, concat(", verified under ", mac_suite_name(s: g) as String)))
+      concat("approval capability was verified under an unexpected suite: expected ", concat(extdeps.crypto.mac.mac_suite_name(s: e) as String, concat(", verified under ", extdeps.crypto.mac.mac_suite_name(s: g) as String)))
     CapabilityKeyIdDisagrees { claimed: c2, verified_under: v } =>
       concat("approval capability claims key ", concat(c2 as String, concat(" but was verified under ", v as String)))
     CapabilityTimestampNotCanonical { field: f, value: v } =>

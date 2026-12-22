@@ -29,7 +29,8 @@
 //! rows, and the parse sweep, the module indexes and entry lookup see one population. The parse
 //! sweep is load-bearing: modules import each roster (`gunbc.design_ledgers`,
 //! `gunbc.ledger_row_coherence`, and for rung drops `gunbc.rung_drop.standing` and its readers),
-//! and the parse join reads that module from the sweep index, or reports `RosterModuleAbsent`.
+//! so the parse sweep must index the rendered roster module beside the files for those imports to
+//! resolve.
 //!
 //! An earlier realization wrote a gitignored `roster.dag` into the row directory on every walk.
 //! That made every invocation dirty its own checkout, so deploy candidate admission refused the
@@ -71,14 +72,6 @@ pub use crate::source_layout_seed_projection_generated::{
     GUNBC_LAYOUT_NAMESPACE_ROW, GUNBC_PLANNING_PIECE, GUNBC_PLANNING_RESULT,
     GUNBC_RECURRING_FAILURE_MODE, GUNBC_RUNG_DROP,
 };
-
-/// The failure-mode ledger's parts, read by `rostered_row_join`'s file-to-roster join, which is
-/// specific to that ledger: its directory holds rows only, so every file must be a member. The
-/// rung-drop directory also holds helper modules, so for it the type-selected membership and the
-/// parse join's `DeclaredNotRostered` are the whole check.
-pub const ROW_MODULE: &str = GUNBC_RECURRING_FAILURE_MODE.row_module;
-pub const ROSTER_MODULE: &str = GUNBC_RECURRING_FAILURE_MODE.roster_module;
-pub const ROW_DIR_REL: &str = GUNBC_RECURRING_FAILURE_MODE.row_dir_rel;
 
 /// Which derived roster, if any, `rel` IS -- under any sweep root.
 ///
@@ -475,21 +468,10 @@ pub fn render_roster(roster: &DerivedRowRoster, names: &[String]) -> String {
         ..
     } = roster;
     let mut out = format!(
-        "module {roster_module}\n\
-         \n\
-         import std.types {{ List }}\n\
-         import {row_module} {{ {row_type} }}\n"
+        "module {roster_module}\n\ndata {roster_declaration}: std.types.List<{row_module}.{row_type}> = [\n"
     );
     for name in names {
-        out.push_str(&format!("import {row_module}.{name} {{ {name} }}\n"));
-    }
-    out.push_str(&format!(
-        "\ndata {roster_declaration}: List<{row_type}> = [\n"
-    ));
-    for name in names {
-        out.push_str("  ");
-        out.push_str(name);
-        out.push_str(",\n");
+        out.push_str(&format!("  {row_module}.{name}.{name},\n"));
     }
     out.push_str("]\n");
     out
@@ -540,7 +522,8 @@ mod tests {
         assert!(body.contains("= [\n]\n"));
         let body = super::render_roster(&GUNBC_RUNG_DROP, &[]);
         assert!(body.contains("module gunbc.rung_drop.roster"));
-        assert!(body.contains("data rung_drop_roster: List<RungDrop> = [\n]\n"));
+        assert!(body
+            .contains("data rung_drop_roster: std.types.List<gunbc.rung_drop.RungDrop> = [\n]\n"));
     }
 
     #[test]
@@ -584,8 +567,8 @@ mod tests {
         )
         .expect("every listed row file is readable")
         .expect("two row files at the base are a present roster");
-        assert!(body.contains("import gunbc.recurring_failure_mode.alpha { alpha }"));
-        assert!(body.contains("= [\n  alpha,\n  beta,\n]\n"));
+        assert!(!body.contains("import "));
+        assert!(body.contains("= [\n  gunbc.recurring_failure_mode.alpha.alpha,\n  gunbc.recurring_failure_mode.beta.beta,\n]\n"));
         // The roster never rosters itself, and membership is the directory, not its subtrees.
         assert!(!body.contains("roster,"));
         assert!(!body.contains("deep"));
@@ -612,8 +595,8 @@ mod tests {
         )
         .expect("readable")
         .expect("one row file is a present roster");
-        assert!(body.contains("import gunbc.rung_drop.new_drop { new_drop }"));
-        assert!(body.contains("data rung_drop_roster: List<RungDrop> = [\n  new_drop,\n]\n"));
+        assert!(!body.contains("import "));
+        assert!(body.contains("data rung_drop_roster: std.types.List<gunbc.rung_drop.RungDrop> = [\n  gunbc.rung_drop.new_drop.new_drop,\n]\n"));
         assert!(!body.contains("shared_capability"));
     }
 
@@ -745,7 +728,7 @@ mod tests {
         let before = tree(&ws);
         let files = acquire_rung_drop_dir(&ws).expect("acquire");
         let body = derived_roster_body(&files);
-        assert!(body.contains("data rung_drop_roster: List<RungDrop> = [\n  alpha,\n  beta,\n]\n"));
+        assert!(body.contains("data rung_drop_roster: std.types.List<gunbc.rung_drop.RungDrop> = [\n  gunbc.rung_drop.alpha.alpha,\n  gunbc.rung_drop.beta.beta,\n]\n"));
         assert!(
             !body.contains("standing"),
             "a helper module is never a member"
@@ -769,10 +752,12 @@ mod tests {
         let ws = rung_drop_fixture("membership");
         author(&ws, "dag/gunbc/rung_drop/gamma.dag", &drop_row("gamma"));
         let body = derived_roster_body(&acquire_rung_drop_dir(&ws).unwrap());
-        assert!(body.contains("  alpha,\n  beta,\n  gamma,\n]"));
+        assert!(body.contains("  gunbc.rung_drop.alpha.alpha,\n  gunbc.rung_drop.beta.beta,\n  gunbc.rung_drop.gamma.gamma,\n]"));
         std::fs::remove_file(ws.join("dag/gunbc/rung_drop/alpha.dag")).unwrap();
         let body = derived_roster_body(&acquire_rung_drop_dir(&ws).unwrap());
-        assert!(body.contains("= [\n  beta,\n  gamma,\n]"));
+        assert!(
+            body.contains("= [\n  gunbc.rung_drop.beta.beta,\n  gunbc.rung_drop.gamma.gamma,\n]")
+        );
         assert!(!body.contains("alpha"));
         let _ = std::fs::remove_dir_all(&ws);
     }
@@ -1143,7 +1128,7 @@ mod tests {
         let result = acquire_rung_drop_dir(&ws);
         set(0o755);
         let body = derived_roster_body(&result.expect("read-only roots acquire"));
-        assert!(body.contains("  alpha,\n  beta,\n]"));
+        assert!(body.contains("  gunbc.rung_drop.alpha.alpha,\n  gunbc.rung_drop.beta.beta,\n]"));
         assert!(!dir.join("roster.dag").exists());
         let _ = std::fs::remove_dir_all(&ws);
     }

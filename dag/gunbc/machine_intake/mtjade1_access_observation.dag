@@ -1,152 +1,82 @@
 module gunbc.machine_intake.mtjade1_access_observation
 
-import gunbc.machine_intake.bmc_first_contact_standing {
-  BmcFirmwareFamilyStanding,
-  FamilyUnobserved,
-}
-import gunbc.machine_intake.mtjade1_factory_network {
-  ObservedBmcNetwork,
-  BmcNetworkUnobserved,
-  BmcNetworkObservedStatic,
-  BmcNetworkObservedDhcpLease,
-  mtjade1_bmc_observed_network,
-  mtjade1_bmc_reconfigured_network,
-  srv13_bmc_observed_network,
-}
-import extdeps.network.mac { Eui48Address }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.numeric.base16 { hex_digit_char_upper }
-import std.integer { UInt8 }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemReadRefused,
-  FilesystemReadSucceeded,
-  filesystem_read_outcome,
-}
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject }
-import extdeps.languages.json.parse {
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  JsonFieldRead,
-  FieldAbsent,
-  FieldMalformed,
-  FieldRead,
-  parse_json_document,
-  json_document_gap_text,
-  json_field,
-  json_field_string,
-  json_field_value,
-}
-import std.optional { Present, Absent }
-import gunbc.machine_intake.bmc_firmware_family_discriminator {
-  ManagerIdentityObservation,
-  discriminate_family,
-  family_standing_from_discrimination,
-}
-import gunbc.machine_intake.subject {
-  AssemblyManifest,
-  ChassisComponent,
-  ComponentIdentity,
-}
-import std.types { Int, List, NonEmptyStr, String }
-import gunbc.machine_intake.inband_host_identity { InbandCaptureAttributed, InbandCaptureRefused, inband_identity_gap_text, inband_section_rows, read_attributed_inband_capture }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14 }
-import std.algebra { trim, length }
-import std.list { first_where }
-import product.host_identity { HostIdentity, host_identity_eq }
-import std.decl_ref { decl_ref }
-import gunbc.board_authority_binding { mtjade1_fru_receipt, receipt_sha256_hex }
-import gunbc.ipmitool_fru_text {
-  FruCaptureGap, FruCaptureDigestAgrees, FruCaptureDigestDiffers, fru_capture_digest_check, FruFieldGapped, FruFieldGapKind, FruCaptureUnreadable, FruCaptureDigestMismatch, FruFieldAbsent, FruFieldRepeated, FruFieldEmpty,
-  FruSubjectLinkUnobserved, FruBoundToAnotherLink, FruFieldRead, FruFieldValue, FruFieldGap, fru_field, fru_line_key, fru_line_value,
-}
-import gunbc.secret_provision { mtjade1_bmc_gunbc_secret_ref }
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import gunbc.machine_intake.megarac_media_attach {
-  MediaGeneralShareObserved,
-  MediaGeneralShareUnreadable,
-  MegaRacObservedShare,
-  observe_media_general_share,
-}
-import std.content_hash { sha256_hex_of_text }
-import extdeps.boards.asrock_rack { asrock_altrad8ud_redfish_chassis_id }
 
-data mtjade1_redfish_manager_capture_path: NonEmptyStr = "artifacts/bmc/mtjade1-redfish-manager-self-2026-10-03.json"
+data mtjade1_redfish_manager_capture_path: std.types.NonEmptyStr = "artifacts/bmc/mtjade1-redfish-manager-self-2026-10-03.json"
 
-data mtjade1_redfish_manager_capture_sha256: NonEmptyStr = "9888b0d065547861cdb5560fbb6fe62a5728acd9834685f3f4cd406f9123d4df"
+data mtjade1_redfish_manager_capture_sha256: std.types.NonEmptyStr = "9888b0d065547861cdb5560fbb6fe62a5728acd9834685f3f4cd406f9123d4df"
 
 type RecordedManagerCaptureGap
   = CaptureUnreadable { error: String }
-  | CaptureDigestMismatch { expected: NonEmptyStr, observed: String }
+  | CaptureDigestMismatch { expected: std.types.NonEmptyStr, observed: String }
   | CaptureJsonUnreadable { gap: String }
-  | CaptureFieldUnread { field: NonEmptyStr, cause: String }
+  | CaptureFieldUnread { field: std.types.NonEmptyStr, cause: String }
   | CaptureSubjectLinkUnobserved
   | CaptureBoundToAnotherLink { board_extra: String }
-  | CaptureChassisLinkUnread { field: NonEmptyStr, cause: String }
+  | CaptureChassisLinkUnread { field: std.types.NonEmptyStr, cause: String }
   | CaptureBoundToAnotherChassis { chassis: String }
 
 type RecordedManagerDecode
-  = RecordedManagerDecoded { observation: ManagerIdentityObservation }
+  = RecordedManagerDecoded { observation: gunbc.machine_intake.bmc_firmware_family_discriminator.ManagerIdentityObservation }
   | RecordedManagerRefused { gap: RecordedManagerCaptureGap }
 
 type RecordedManagerIdentityObservation {
-  subject: NonEmptyStr
-  endpoint: ObservedBmcNetwork
-  resource: NonEmptyStr
-  capture_path: NonEmptyStr
-  capture_sha256: NonEmptyStr
+  subject: std.types.NonEmptyStr
+  endpoint: gunbc.machine_intake.mtjade1_factory_network.ObservedBmcNetwork
+  resource: std.types.NonEmptyStr
+  capture_path: std.types.NonEmptyStr
+  capture_sha256: std.types.NonEmptyStr
   decoded: RecordedManagerDecode
 }
 
-fn capture_gap_text(gap: RecordedManagerCaptureGap) -> NonEmptyStr {
+fn capture_gap_text(gap: RecordedManagerCaptureGap) -> std.types.NonEmptyStr {
   match gap {
-    CaptureUnreadable { error: e } => join(["the recorded Manager capture could not be read: ", e], "") as NonEmptyStr
-    CaptureDigestMismatch { expected: x, observed: o } => join(["the recorded Manager capture hashes to ", o, ", not the recorded ", x as String], "") as NonEmptyStr
-    CaptureJsonUnreadable { gap: g } => join(["the recorded Manager capture is not one JSON document: ", g], "") as NonEmptyStr
-    CaptureFieldUnread { field: f, cause: c } => join(["the recorded Manager capture does not carry ", f as String, ": ", c], "") as NonEmptyStr
+    CaptureUnreadable { error: e } => join(["the recorded Manager capture could not be read: ", e], "") as std.types.NonEmptyStr
+    CaptureDigestMismatch { expected: x, observed: o } => join(["the recorded Manager capture hashes to ", o, ", not the recorded ", x as String], "") as std.types.NonEmptyStr
+    CaptureJsonUnreadable { gap: g } => join(["the recorded Manager capture is not one JSON document: ", g], "") as std.types.NonEmptyStr
+    CaptureFieldUnread { field: f, cause: c } => join(["the recorded Manager capture does not carry ", f as String, ": ", c], "") as std.types.NonEmptyStr
     CaptureSubjectLinkUnobserved => "the subject unit has no observed BMC link address to bind the capture to"
-    CaptureBoundToAnotherLink { board_extra: b } => join(["the recorded Manager capture names BoardExtra ", b, ", which is not this unit's observed BMC link"], "") as NonEmptyStr
-    CaptureChassisLinkUnread { field: f, cause: c } => join(["the recorded Manager capture does not carry ", f as String, ": ", c], "") as NonEmptyStr
-    CaptureBoundToAnotherChassis { chassis: c } => join(["the recorded Manager capture is the Manager of chassis ", c, ", not the board this reader declared"], "") as NonEmptyStr
+    CaptureBoundToAnotherLink { board_extra: b } => join(["the recorded Manager capture names BoardExtra ", b, ", which is not this unit's observed BMC link"], "") as std.types.NonEmptyStr
+    CaptureChassisLinkUnread { field: f, cause: c } => join(["the recorded Manager capture does not carry ", f as String, ": ", c], "") as std.types.NonEmptyStr
+    CaptureBoundToAnotherChassis { chassis: c } => join(["the recorded Manager capture is the Manager of chassis ", c, ", not the board this reader declared"], "") as std.types.NonEmptyStr
   }
 }
 
-fn field_unread(field: NonEmptyStr, cause: String) -> RecordedManagerDecode {
+fn field_unread(field: std.types.NonEmptyStr, cause: String) -> RecordedManagerDecode {
   RecordedManagerRefused { gap: CaptureFieldUnread { field: field, cause: cause } }
 }
 
-fn read_cause<T>(r: JsonFieldRead<T>) -> String {
+fn read_cause<T>(r: extdeps.languages.json.parse.JsonFieldRead<T>) -> String {
   match r {
-    FieldAbsent => "absent"
-    FieldMalformed { cause: c } => c
-    FieldRead { value: _ } => "read"
+    extdeps.languages.json.parse.FieldAbsent => "absent"
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => c
+    extdeps.languages.json.parse.FieldRead { value: _ } => "read"
   }
 }
 
-fn observed_bmc_link(network: ObservedBmcNetwork) -> Eui48Address? {
+fn observed_bmc_link(network: gunbc.machine_intake.mtjade1_factory_network.ObservedBmcNetwork) -> extdeps.network.mac.Eui48Address? {
   match network {
-    BmcNetworkObservedStatic { address: _, prefix: _, gateway: _, link: l, basis: _ } => Present { value: l }
-    BmcNetworkObservedDhcpLease { address: _, prefix: _, basis: _ } => none
-    BmcNetworkUnobserved { discriminator: _ } => none
+    gunbc.machine_intake.mtjade1_factory_network.BmcNetworkObservedStatic { address: _, prefix: _, gateway: _, link: l, basis: _ } => std.optional.Present { value: l }
+    gunbc.machine_intake.mtjade1_factory_network.BmcNetworkObservedDhcpLease { address: _, prefix: _, basis: _ } => none
+    gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: _ } => none
   }
 }
 
-fn oem_member_keys(oem: JsonValue) -> List<String> {
+fn oem_member_keys(oem: extdeps.languages.json.emit.JsonValue) -> std.types.List<String> {
   match oem {
-    JsonObject { members: ms } => map(ms, m => m.key)
-    JsonNull => []
-    JsonBool { value: _ } => []
-    JsonNumber { lexeme: _ } => []
-    JsonString { value: _ } => []
-    JsonArray { elements: _ } => []
+    extdeps.languages.json.emit.JsonObject { members: ms } => map(ms, m => m.key)
+    extdeps.languages.json.emit.JsonNull => []
+    extdeps.languages.json.emit.JsonBool { value: _ } => []
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => []
+    extdeps.languages.json.emit.JsonString { value: _ } => []
+    extdeps.languages.json.emit.JsonArray { elements: _ } => []
   }
 }
 
-fn board_extra_octet(v: UInt8) -> String {
-  concat(hex_digit_char_upper(d: v / 16), hex_digit_char_upper(d: v % 16))
+fn board_extra_octet(v: std.integer.UInt8) -> String {
+  concat(extdeps.numeric.base16.hex_digit_char_upper(d: v / 16), extdeps.numeric.base16.hex_digit_char_upper(d: v % 16))
 }
 
-fn board_extra_spelling(link: Eui48Address) -> String {
+fn board_extra_spelling(link: extdeps.network.mac.Eui48Address) -> String {
   join([
     board_extra_octet(v: link.octet1),
     board_extra_octet(v: link.octet2),
@@ -158,29 +88,29 @@ fn board_extra_spelling(link: Eui48Address) -> String {
 }
 
 type ManagerCaptureBinding
-  = BoundToObservedWireLink { link: Eui48Address? }
-  | BoundToManagedChassis { chassis_odata_id: NonEmptyStr }
+  = BoundToObservedWireLink { link: extdeps.network.mac.Eui48Address? }
+  | BoundToManagedChassis { chassis_odata_id: std.types.NonEmptyStr }
 
-fn bind_manager_capture(root: JsonValue, oem: JsonValue, binding: ManagerCaptureBinding) -> RecordedManagerDecode {
+fn bind_manager_capture(root: extdeps.languages.json.emit.JsonValue, oem: extdeps.languages.json.emit.JsonValue, binding: ManagerCaptureBinding) -> RecordedManagerDecode {
   match binding {
     BoundToObservedWireLink { link: l } => bind_board_extra(root: root, oem: oem, link: l)
     BoundToManagedChassis { chassis_odata_id: c } => bind_chassis_board(root: root, oem: oem, chassis_odata_id: c)
   }
 }
 
-fn bind_chassis_board(root: JsonValue, oem: JsonValue, chassis_odata_id: NonEmptyStr) -> RecordedManagerDecode {
-  let links = json_field(obj: root, key: "Links")
-  match json_field_value(r: links) {
-    Absent => field_unread(field: "Links", cause: read_cause(r: links))
-    Present { value: links_v } => {
-      let chassis = json_field(obj: links_v, key: "ManagerInChassis")
-      match json_field_value(r: chassis) {
-        Absent => RecordedManagerRefused { gap: CaptureChassisLinkUnread { field: "Links.ManagerInChassis", cause: read_cause(r: chassis) } }
-        Present { value: chassis_v } => {
-          let id = json_field_string(obj: chassis_v, key: "@odata.id")
-          match json_field_value(r: id) {
-            Absent => RecordedManagerRefused { gap: CaptureChassisLinkUnread { field: "Links.ManagerInChassis.@odata.id", cause: read_cause(r: id) } }
-            Present { value: observed } =>
+fn bind_chassis_board(root: extdeps.languages.json.emit.JsonValue, oem: extdeps.languages.json.emit.JsonValue, chassis_odata_id: std.types.NonEmptyStr) -> RecordedManagerDecode {
+  let links = extdeps.languages.json.parse.json_field(obj: root, key: "Links")
+  match extdeps.languages.json.parse.json_field_value(r: links) {
+    std.optional.Absent => field_unread(field: "Links", cause: read_cause(r: links))
+    std.optional.Present { value: links_v } => {
+      let chassis = extdeps.languages.json.parse.json_field(obj: links_v, key: "ManagerInChassis")
+      match extdeps.languages.json.parse.json_field_value(r: chassis) {
+        std.optional.Absent => RecordedManagerRefused { gap: CaptureChassisLinkUnread { field: "Links.ManagerInChassis", cause: read_cause(r: chassis) } }
+        std.optional.Present { value: chassis_v } => {
+          let id = extdeps.languages.json.parse.json_field_string(obj: chassis_v, key: "@odata.id")
+          match extdeps.languages.json.parse.json_field_value(r: id) {
+            std.optional.Absent => RecordedManagerRefused { gap: CaptureChassisLinkUnread { field: "Links.ManagerInChassis.@odata.id", cause: read_cause(r: id) } }
+            std.optional.Present { value: observed } =>
               if observed == (chassis_odata_id as String) {
                 decode_manager_fields(root: root, oem: oem)
               } else {
@@ -193,22 +123,22 @@ fn bind_chassis_board(root: JsonValue, oem: JsonValue, chassis_odata_id: NonEmpt
   }
 }
 
-fn bind_board_extra(root: JsonValue, oem: JsonValue, link: Eui48Address?) -> RecordedManagerDecode {
-  let amp = json_field(obj: oem, key: "Amp")
-  match json_field_value(r: amp) {
-    Absent => field_unread(field: "Oem.Amp", cause: read_cause(r: amp))
-    Present { value: amp_v } => {
-      let fru = json_field(obj: amp_v, key: "FruInformation")
-      match json_field_value(r: fru) {
-        Absent => field_unread(field: "Oem.Amp.FruInformation", cause: read_cause(r: fru))
-        Present { value: fru_v } => {
-          let extra = json_field_string(obj: fru_v, key: "BoardExtra")
-          match json_field_value(r: extra) {
-            Absent => field_unread(field: "Oem.Amp.FruInformation.BoardExtra", cause: read_cause(r: extra))
-            Present { value: text } =>
+fn bind_board_extra(root: extdeps.languages.json.emit.JsonValue, oem: extdeps.languages.json.emit.JsonValue, link: extdeps.network.mac.Eui48Address?) -> RecordedManagerDecode {
+  let amp = extdeps.languages.json.parse.json_field(obj: oem, key: "Amp")
+  match extdeps.languages.json.parse.json_field_value(r: amp) {
+    std.optional.Absent => field_unread(field: "Oem.Amp", cause: read_cause(r: amp))
+    std.optional.Present { value: amp_v } => {
+      let fru = extdeps.languages.json.parse.json_field(obj: amp_v, key: "FruInformation")
+      match extdeps.languages.json.parse.json_field_value(r: fru) {
+        std.optional.Absent => field_unread(field: "Oem.Amp.FruInformation", cause: read_cause(r: fru))
+        std.optional.Present { value: fru_v } => {
+          let extra = extdeps.languages.json.parse.json_field_string(obj: fru_v, key: "BoardExtra")
+          match extdeps.languages.json.parse.json_field_value(r: extra) {
+            std.optional.Absent => field_unread(field: "Oem.Amp.FruInformation.BoardExtra", cause: read_cause(r: extra))
+            std.optional.Present { value: text } =>
               match link {
-                Absent => RecordedManagerRefused { gap: CaptureSubjectLinkUnobserved }
-                Present { value: l } =>
+                std.optional.Absent => RecordedManagerRefused { gap: CaptureSubjectLinkUnobserved }
+                std.optional.Present { value: l } =>
                   if text == board_extra_spelling(link: l) {
                     decode_manager_fields(root: root, oem: oem)
                   } else {
@@ -222,25 +152,25 @@ fn bind_board_extra(root: JsonValue, oem: JsonValue, link: Eui48Address?) -> Rec
   }
 }
 
-fn decode_manager_fields(root: JsonValue, oem: JsonValue) -> RecordedManagerDecode {
-  let id = json_field_string(obj: root, key: "Id")
-  let fw = json_field_string(obj: root, key: "FirmwareVersion")
-  let model = json_field_string(obj: root, key: "Model")
-  match json_field_value(r: id) {
-    Absent => field_unread(field: "Id", cause: read_cause(r: id))
-    Present { value: id_s } =>
+fn decode_manager_fields(root: extdeps.languages.json.emit.JsonValue, oem: extdeps.languages.json.emit.JsonValue) -> RecordedManagerDecode {
+  let id = extdeps.languages.json.parse.json_field_string(obj: root, key: "Id")
+  let fw = extdeps.languages.json.parse.json_field_string(obj: root, key: "FirmwareVersion")
+  let model = extdeps.languages.json.parse.json_field_string(obj: root, key: "Model")
+  match extdeps.languages.json.parse.json_field_value(r: id) {
+    std.optional.Absent => field_unread(field: "Id", cause: read_cause(r: id))
+    std.optional.Present { value: id_s } =>
       if id_s == "" {
         field_unread(field: "Id", cause: "empty")
       } else {
-        match json_field_value(r: fw) {
-          Absent => field_unread(field: "FirmwareVersion", cause: read_cause(r: fw))
-          Present { value: fw_s } =>
-            match json_field_value(r: model) {
-              Absent => field_unread(field: "Model", cause: read_cause(r: model))
-              Present { value: model_s } =>
+        match extdeps.languages.json.parse.json_field_value(r: fw) {
+          std.optional.Absent => field_unread(field: "FirmwareVersion", cause: read_cause(r: fw))
+          std.optional.Present { value: fw_s } =>
+            match extdeps.languages.json.parse.json_field_value(r: model) {
+              std.optional.Absent => field_unread(field: "Model", cause: read_cause(r: model))
+              std.optional.Present { value: model_s } =>
                 RecordedManagerDecoded {
-                  observation: ManagerIdentityObservation {
-                    manager_id: id_s as NonEmptyStr,
+                  observation: gunbc.machine_intake.bmc_firmware_family_discriminator.ManagerIdentityObservation {
+                    manager_id: id_s as std.types.NonEmptyStr,
                     firmware_version: fw_s,
                     model: model_s,
                     oem_keys: oem_member_keys(oem: oem),
@@ -254,37 +184,37 @@ fn decode_manager_fields(root: JsonValue, oem: JsonValue) -> RecordedManagerDeco
 
 fn decode_recorded_manager_capture(
   content: String,
-  expected_sha256: NonEmptyStr,
-  network: ObservedBmcNetwork,
+  expected_sha256: std.types.NonEmptyStr,
+  network: gunbc.machine_intake.mtjade1_factory_network.ObservedBmcNetwork,
 ) -> RecordedManagerDecode {
   decode_recorded_manager_capture_for_link(content: content, expected_sha256: expected_sha256, link: observed_bmc_link(network: network))
 }
 
 fn decode_recorded_manager_capture_for_link(
   content: String,
-  expected_sha256: NonEmptyStr,
-  link: Eui48Address?,
+  expected_sha256: std.types.NonEmptyStr,
+  link: extdeps.network.mac.Eui48Address?,
 ) -> RecordedManagerDecode {
   decode_recorded_manager_capture_bound(content: content, expected_sha256: expected_sha256, binding: BoundToObservedWireLink { link: link })
 }
 
 fn decode_recorded_manager_capture_bound(
   content: String,
-  expected_sha256: NonEmptyStr,
+  expected_sha256: std.types.NonEmptyStr,
   binding: ManagerCaptureBinding,
 ) -> RecordedManagerDecode {
-  let observed = sha256_hex_of_text(text: content)
+  let observed = std.content_hash.sha256_hex_of_text(text: content)
   let expected: String = expected_sha256
   if observed != expected {
     RecordedManagerRefused { gap: CaptureDigestMismatch { expected: expected_sha256, observed: observed } }
   } else {
-    match parse_json_document(s: content) {
-      JsonDocumentUnreadable { gap: g } => RecordedManagerRefused { gap: CaptureJsonUnreadable { gap: json_document_gap_text(gap: g) } }
-      JsonDocumentParsed { value: root } => {
-        let oem = json_field(obj: root, key: "Oem")
-        match json_field_value(r: oem) {
-          Absent => field_unread(field: "Oem", cause: read_cause(r: oem))
-          Present { value: oem_v } => bind_manager_capture(root: root, oem: oem_v, binding: binding)
+    match extdeps.languages.json.parse.parse_json_document(s: content) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => RecordedManagerRefused { gap: CaptureJsonUnreadable { gap: extdeps.languages.json.parse.json_document_gap_text(gap: g) } }
+      extdeps.languages.json.parse.JsonDocumentParsed { value: root } => {
+        let oem = extdeps.languages.json.parse.json_field(obj: root, key: "Oem")
+        match extdeps.languages.json.parse.json_field_value(r: oem) {
+          std.optional.Absent => field_unread(field: "Oem", cause: read_cause(r: oem))
+          std.optional.Present { value: oem_v } => bind_manager_capture(root: root, oem: oem_v, binding: binding)
         }
       }
     }
@@ -292,19 +222,19 @@ fn decode_recorded_manager_capture_bound(
 }
 
 fn read_mtjade1_recorded_manager_identity() -> RecordedManagerIdentityObservation uses fs: std.resources.Filesystem {
-  let read = Filesystem.Read(path: mtjade1_redfish_manager_capture_path as String)
-  let decoded = match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } => RecordedManagerRefused { gap: CaptureUnreadable { error: e } }
-    FilesystemReadSucceeded { content: text } =>
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_redfish_manager_capture_path as String)
+  let decoded = match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => RecordedManagerRefused { gap: CaptureUnreadable { error: e } }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
       decode_recorded_manager_capture(
         content: text,
         expected_sha256: mtjade1_redfish_manager_capture_sha256,
-        network: mtjade1_bmc_observed_network,
+        network: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_observed_network,
       )
   }
   RecordedManagerIdentityObservation {
     subject: "mtjade1",
-    endpoint: mtjade1_bmc_observed_network,
+    endpoint: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_observed_network,
     resource: "/redfish/v1/Managers/Self",
     capture_path: mtjade1_redfish_manager_capture_path,
     capture_sha256: mtjade1_redfish_manager_capture_sha256,
@@ -312,25 +242,25 @@ fn read_mtjade1_recorded_manager_identity() -> RecordedManagerIdentityObservatio
   }
 }
 
-fn recorded_manager_family_standing(decoded: RecordedManagerDecode) -> BmcFirmwareFamilyStanding {
+fn recorded_manager_family_standing(decoded: RecordedManagerDecode) -> gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding {
   match decoded {
-    RecordedManagerDecoded { observation: o } => family_standing_from_discrimination(discrimination: discriminate_family(observation: o))
-    RecordedManagerRefused { gap: g } => FamilyUnobserved { discriminator: capture_gap_text(gap: g) }
+    RecordedManagerDecoded { observation: o } => gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(discrimination: gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(observation: o))
+    RecordedManagerRefused { gap: g } => gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: capture_gap_text(gap: g) }
   }
 }
 
-fn mtjade1_firmware_family_standing() -> BmcFirmwareFamilyStanding uses fs: std.resources.Filesystem {
+fn mtjade1_firmware_family_standing() -> gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding uses fs: std.resources.Filesystem {
   recorded_manager_family_standing(decoded: read_mtjade1_recorded_manager_identity().decoded)
 }
 
-data mtjade1_current_manager_capture_path: NonEmptyStr = "artifacts/bmc/mtjade1-redfish-manager-self-192.168.1.246-2026-10-06T184626Z.json"
+data mtjade1_current_manager_capture_path: std.types.NonEmptyStr = "artifacts/bmc/mtjade1-redfish-manager-self-192.168.1.246-2026-10-06T184626Z.json"
 
-data mtjade1_current_manager_capture_sha256: NonEmptyStr = "f25e666a91342c7682f124b9e09836f580d3ee1aebdabb9936f9347cce966006"
+data mtjade1_current_manager_capture_sha256: std.types.NonEmptyStr = "f25e666a91342c7682f124b9e09836f580d3ee1aebdabb9936f9347cce966006"
 
-data mtjade1_redfish_manager_resource: NonEmptyStr = "/redfish/v1/Managers/Self"
+data mtjade1_redfish_manager_resource: std.types.NonEmptyStr = "/redfish/v1/Managers/Self"
 
 type ControllerClockReading
-  = ControllerClockRendered { rendering: NonEmptyStr }
+  = ControllerClockRendered { rendering: std.types.NonEmptyStr }
   | ControllerClockUnread { cause: String }
 
 type CurrentManagerRead sole_constructor {
@@ -339,29 +269,29 @@ type CurrentManagerRead sole_constructor {
 }
 
 fn controller_clock_of_capture(content: String) -> ControllerClockReading {
-  match parse_json_document(s: content) {
-    JsonDocumentUnreadable { gap: g } => ControllerClockUnread { cause: json_document_gap_text(gap: g) }
-    JsonDocumentParsed { value: root } => {
-      let at = json_field_string(obj: root, key: "DateTime")
-      match json_field_value(r: at) {
-        Absent => ControllerClockUnread { cause: read_cause(r: at) }
-        Present { value: t } =>
+  match extdeps.languages.json.parse.parse_json_document(s: content) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => ControllerClockUnread { cause: extdeps.languages.json.parse.json_document_gap_text(gap: g) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: root } => {
+      let at = extdeps.languages.json.parse.json_field_string(obj: root, key: "DateTime")
+      match extdeps.languages.json.parse.json_field_value(r: at) {
+        std.optional.Absent => ControllerClockUnread { cause: read_cause(r: at) }
+        std.optional.Present { value: t } =>
           if t == "" {
             ControllerClockUnread { cause: "empty" }
           } else {
-            ControllerClockRendered { rendering: t as NonEmptyStr }
+            ControllerClockRendered { rendering: t as std.types.NonEmptyStr }
           }
       }
     }
   }
 }
 
-fn current_manager_read_of(content: String, expected_sha256: NonEmptyStr, subject: NonEmptyStr, resource: NonEmptyStr, endpoint: ObservedBmcNetwork, binding: ManagerCaptureBinding, capture_path: NonEmptyStr) -> CurrentManagerRead
+fn current_manager_read_of(content: String, expected_sha256: std.types.NonEmptyStr, subject: std.types.NonEmptyStr, resource: std.types.NonEmptyStr, endpoint: gunbc.machine_intake.mtjade1_factory_network.ObservedBmcNetwork, binding: ManagerCaptureBinding, capture_path: std.types.NonEmptyStr) -> CurrentManagerRead
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtjade1_access_observation", decl_name: "read_mtjade1_current_manager_read"),
-    decl_ref(module_path: "gunbc.machine_intake.mtjade1_access_observation", decl_name: "read_srv13_current_manager_read"),
-    decl_ref(module_path: "gunbc.machine_intake.arrival_unit_captures", decl_name: "read_unit_manager_capture"),
-    decl_ref(module_path: "gunbc.machine_intake.arrival_run", decl_name: "arrival_wet_prefix_record"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtjade1_access_observation", decl_name: "read_mtjade1_current_manager_read"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtjade1_access_observation", decl_name: "read_srv13_current_manager_read"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_unit_captures", decl_name: "read_unit_manager_capture"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_run", decl_name: "arrival_wet_prefix_record"),
   ]
 {
   let decoded = decode_recorded_manager_capture_bound(content: content, expected_sha256: expected_sha256, binding: binding)
@@ -382,7 +312,7 @@ fn current_manager_read_of(content: String, expected_sha256: NonEmptyStr, subjec
   }
 }
 
-fn manager_capture_read_unread(subject: NonEmptyStr, endpoint: ObservedBmcNetwork, resource: NonEmptyStr, capture_path: NonEmptyStr, capture_sha256: NonEmptyStr, error: String) -> CurrentManagerRead {
+fn manager_capture_read_unread(subject: std.types.NonEmptyStr, endpoint: gunbc.machine_intake.mtjade1_factory_network.ObservedBmcNetwork, resource: std.types.NonEmptyStr, capture_path: std.types.NonEmptyStr, capture_sha256: std.types.NonEmptyStr, error: String) -> CurrentManagerRead {
   CurrentManagerRead {
     identity: RecordedManagerIdentityObservation {
       subject: subject,
@@ -397,122 +327,122 @@ fn manager_capture_read_unread(subject: NonEmptyStr, endpoint: ObservedBmcNetwor
 }
 
 fn read_mtjade1_current_manager_read() -> CurrentManagerRead uses fs: std.resources.Filesystem {
-  let read = Filesystem.Read(path: mtjade1_current_manager_capture_path as String)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } =>
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_current_manager_capture_path as String)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } =>
       manager_capture_read_unread(
         subject: "mtjade1",
-        endpoint: mtjade1_bmc_reconfigured_network,
+        endpoint: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_reconfigured_network,
         resource: mtjade1_redfish_manager_resource,
         capture_path: mtjade1_current_manager_capture_path,
         capture_sha256: mtjade1_current_manager_capture_sha256,
         error: e,
       )
-    FilesystemReadSucceeded { content: text } =>
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
       current_manager_read_of(
         content: text,
         expected_sha256: mtjade1_current_manager_capture_sha256,
         subject: "mtjade1",
         resource: mtjade1_redfish_manager_resource,
-        endpoint: mtjade1_bmc_reconfigured_network,
-        binding: BoundToObservedWireLink { link: observed_bmc_link(network: mtjade1_bmc_observed_network) },
+        endpoint: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_reconfigured_network,
+        binding: BoundToObservedWireLink { link: observed_bmc_link(network: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_observed_network) },
         capture_path: mtjade1_current_manager_capture_path,
       )
   }
 }
 
-data srv13_current_manager_capture_path: NonEmptyStr = "artifacts/bmc/srv13-first-contact-2026-10-07/bmc-3.22.00/root_Managers_bmc.json"
+data srv13_current_manager_capture_path: std.types.NonEmptyStr = "artifacts/bmc/srv13-first-contact-2026-10-07/bmc-3.22.00/root_Managers_bmc.json"
 
-data srv13_current_manager_capture_sha256: NonEmptyStr = "a2a538b9ac8be12980983f7ad968b10a0d95aac7e62de0acdb9d123b2123ae26"
+data srv13_current_manager_capture_sha256: std.types.NonEmptyStr = "a2a538b9ac8be12980983f7ad968b10a0d95aac7e62de0acdb9d123b2123ae26"
 
-data srv13_redfish_manager_resource: NonEmptyStr = "/redfish/v1/Managers/bmc"
+data srv13_redfish_manager_resource: std.types.NonEmptyStr = "/redfish/v1/Managers/bmc"
 
 data altrad8ud_manager_capture_binding: ManagerCaptureBinding = BoundToManagedChassis {
-  chassis_odata_id: join(["/redfish/v1/Chassis/", asrock_altrad8ud_redfish_chassis_id], "") as NonEmptyStr,
+  chassis_odata_id: join(["/redfish/v1/Chassis/", extdeps.boards.asrock_rack.asrock_altrad8ud_redfish_chassis_id], "") as std.types.NonEmptyStr,
 }
 
 data srv13_manager_capture_binding: ManagerCaptureBinding = altrad8ud_manager_capture_binding
 
 fn read_srv13_current_manager_read() -> CurrentManagerRead uses fs: std.resources.Filesystem {
-  let read = Filesystem.Read(path: srv13_current_manager_capture_path as String)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } =>
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: srv13_current_manager_capture_path as String)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } =>
       manager_capture_read_unread(
         subject: "srv13",
-        endpoint: srv13_bmc_observed_network,
+        endpoint: gunbc.machine_intake.mtjade1_factory_network.srv13_bmc_observed_network,
         resource: srv13_redfish_manager_resource,
         capture_path: srv13_current_manager_capture_path,
         capture_sha256: srv13_current_manager_capture_sha256,
         error: e,
       )
-    FilesystemReadSucceeded { content: text } =>
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
       current_manager_read_of(
         content: text,
         expected_sha256: srv13_current_manager_capture_sha256,
         subject: "srv13",
         resource: srv13_redfish_manager_resource,
-        endpoint: srv13_bmc_observed_network,
+        endpoint: gunbc.machine_intake.mtjade1_factory_network.srv13_bmc_observed_network,
         binding: srv13_manager_capture_binding,
         capture_path: srv13_current_manager_capture_path,
       )
   }
 }
 
-data mtjade1_fru_capture_path: NonEmptyStr = mtjade1_fru_receipt.artifact_path
+data mtjade1_fru_capture_path: std.types.NonEmptyStr = gunbc.board_authority_binding.mtjade1_fru_receipt.artifact_path
 
-data mtjade1_fru_capture_sha256: NonEmptyStr = receipt_sha256_hex(receipt: mtjade1_fru_receipt) as NonEmptyStr
+data mtjade1_fru_capture_sha256: std.types.NonEmptyStr = gunbc.board_authority_binding.receipt_sha256_hex(receipt: gunbc.board_authority_binding.mtjade1_fru_receipt) as std.types.NonEmptyStr
 
 type FruIdentityFields {
-  board_serial: NonEmptyStr
-  board_part_number: NonEmptyStr
-  board_product: NonEmptyStr
-  chassis_part_number: NonEmptyStr
-  chassis_serial: NonEmptyStr
+  board_serial: std.types.NonEmptyStr
+  board_part_number: std.types.NonEmptyStr
+  board_product: std.types.NonEmptyStr
+  chassis_part_number: std.types.NonEmptyStr
+  chassis_serial: std.types.NonEmptyStr
 }
 
 type FruDecode
   = FruDecoded { fields: FruIdentityFields }
-  | FruRefused { gap: FruCaptureGap }
+  | FruRefused { gap: gunbc.ipmitool_fru_text.FruCaptureGap }
 
 type RecordedFruObservation sole_constructor {
-  subject: NonEmptyStr
+  subject: std.types.NonEmptyStr
   source: FruEvidenceSource
   fields: FruIdentityFields
 }
 
 type FruRead
   = FruObserved { observation: RecordedFruObservation }
-  | FruReadRefused { gap: FruCaptureGap }
+  | FruReadRefused { gap: gunbc.ipmitool_fru_text.FruCaptureGap }
 
-fn fru_gap_text(gap: FruCaptureGap) -> NonEmptyStr {
+fn fru_gap_text(gap: gunbc.ipmitool_fru_text.FruCaptureGap) -> std.types.NonEmptyStr {
   match gap {
-    FruCaptureUnreadable { error: e } => join(["the recorded FRU capture could not be read: ", e], "") as NonEmptyStr
-    FruCaptureNotCommitted { unit: u, read_that_would_ground_it: r } => join(["no FRU capture of ", u as String, " is committed, so there is nothing to read. ", r], "") as NonEmptyStr
-    FruCaptureDigestMismatch { expected: x, observed: o } => join(["the recorded FRU capture hashes to ", o, ", not the recorded ", x as String], "") as NonEmptyStr
-    FruFieldGapped { gap: FruFieldAbsent { field: f } } => join(["the recorded FRU capture carries no ", f as String, " line"], "") as NonEmptyStr
-    FruFieldGapped { gap: FruFieldRepeated { field: f } } => join(["the recorded FRU capture carries more than one ", f as String, " line"], "") as NonEmptyStr
-    FruFieldGapped { gap: FruFieldEmpty { field: f } } => join(["the recorded FRU capture's ", f as String, " is empty"], "") as NonEmptyStr
-    FruSubjectLinkUnobserved => "the subject unit has no observed BMC link address to bind the FRU capture to"
-    FruBoundToAnotherLink { board_extra: b } => join(["the recorded FRU capture names Board Extra ", b, ", which is not this unit's observed BMC link"], "") as NonEmptyStr
+    gunbc.ipmitool_fru_text.FruCaptureUnreadable { error: e } => join(["the recorded FRU capture could not be read: ", e], "") as std.types.NonEmptyStr
+    FruCaptureNotCommitted { unit: u, read_that_would_ground_it: r } => join(["no FRU capture of ", u as String, " is committed, so there is nothing to read. ", r], "") as std.types.NonEmptyStr
+    gunbc.ipmitool_fru_text.FruCaptureDigestMismatch { expected: x, observed: o } => join(["the recorded FRU capture hashes to ", o, ", not the recorded ", x as String], "") as std.types.NonEmptyStr
+    gunbc.ipmitool_fru_text.FruFieldGapped { gap: gunbc.ipmitool_fru_text.FruFieldAbsent { field: f } } => join(["the recorded FRU capture carries no ", f as String, " line"], "") as std.types.NonEmptyStr
+    gunbc.ipmitool_fru_text.FruFieldGapped { gap: gunbc.ipmitool_fru_text.FruFieldRepeated { field: f } } => join(["the recorded FRU capture carries more than one ", f as String, " line"], "") as std.types.NonEmptyStr
+    gunbc.ipmitool_fru_text.FruFieldGapped { gap: gunbc.ipmitool_fru_text.FruFieldEmpty { field: f } } => join(["the recorded FRU capture's ", f as String, " is empty"], "") as std.types.NonEmptyStr
+    gunbc.ipmitool_fru_text.FruSubjectLinkUnobserved => "the subject unit has no observed BMC link address to bind the FRU capture to"
+    gunbc.ipmitool_fru_text.FruBoundToAnotherLink { board_extra: b } => join(["the recorded FRU capture names Board Extra ", b, ", which is not this unit's observed BMC link"], "") as std.types.NonEmptyStr
   }
 }
 
 fn decode_fru_fields(content: String) -> FruDecode {
-  match fru_field(content: content, field: "Board Serial") {
-    FruFieldGap { gap: g } => FruRefused { gap: FruFieldGapped { gap: g } }
-    FruFieldValue { value: serial } =>
-      match fru_field(content: content, field: "Board Part Number") {
-        FruFieldGap { gap: g } => FruRefused { gap: FruFieldGapped { gap: g } }
-        FruFieldValue { value: board_pn } =>
-          match fru_field(content: content, field: "Board Product") {
-            FruFieldGap { gap: g } => FruRefused { gap: FruFieldGapped { gap: g } }
-            FruFieldValue { value: product } =>
-              match fru_field(content: content, field: "Chassis Part Number") {
-                FruFieldGap { gap: g } => FruRefused { gap: FruFieldGapped { gap: g } }
-                FruFieldValue { value: chassis_pn } =>
-                  match fru_field(content: content, field: "Chassis Serial") {
-                    FruFieldGap { gap: g } => FruRefused { gap: FruFieldGapped { gap: g } }
-                    FruFieldValue { value: chassis_serial } =>
+  match gunbc.ipmitool_fru_text.fru_field(content: content, field: "Board Serial") {
+    gunbc.ipmitool_fru_text.FruFieldGap { gap: g } => FruRefused { gap: gunbc.ipmitool_fru_text.FruFieldGapped { gap: g } }
+    gunbc.ipmitool_fru_text.FruFieldValue { value: serial } =>
+      match gunbc.ipmitool_fru_text.fru_field(content: content, field: "Board Part Number") {
+        gunbc.ipmitool_fru_text.FruFieldGap { gap: g } => FruRefused { gap: gunbc.ipmitool_fru_text.FruFieldGapped { gap: g } }
+        gunbc.ipmitool_fru_text.FruFieldValue { value: board_pn } =>
+          match gunbc.ipmitool_fru_text.fru_field(content: content, field: "Board Product") {
+            gunbc.ipmitool_fru_text.FruFieldGap { gap: g } => FruRefused { gap: gunbc.ipmitool_fru_text.FruFieldGapped { gap: g } }
+            gunbc.ipmitool_fru_text.FruFieldValue { value: product } =>
+              match gunbc.ipmitool_fru_text.fru_field(content: content, field: "Chassis Part Number") {
+                gunbc.ipmitool_fru_text.FruFieldGap { gap: g } => FruRefused { gap: gunbc.ipmitool_fru_text.FruFieldGapped { gap: g } }
+                gunbc.ipmitool_fru_text.FruFieldValue { value: chassis_pn } =>
+                  match gunbc.ipmitool_fru_text.fru_field(content: content, field: "Chassis Serial") {
+                    gunbc.ipmitool_fru_text.FruFieldGap { gap: g } => FruRefused { gap: gunbc.ipmitool_fru_text.FruFieldGapped { gap: g } }
+                    gunbc.ipmitool_fru_text.FruFieldValue { value: chassis_serial } =>
                       FruDecoded {
                         fields: FruIdentityFields {
                           board_serial: serial,
@@ -529,20 +459,20 @@ fn decode_fru_fields(content: String) -> FruDecode {
   }
 }
 
-fn decode_fru_capture(content: String, expected_sha256: NonEmptyStr, link: Eui48Address?) -> FruDecode {
-  match fru_capture_digest_check(content: content, expected_sha256: expected_sha256) {
-  FruCaptureDigestDiffers { gap: g } => FruRefused { gap: g }
-  FruCaptureDigestAgrees =>
+fn decode_fru_capture(content: String, expected_sha256: std.types.NonEmptyStr, link: extdeps.network.mac.Eui48Address?) -> FruDecode {
+  match gunbc.ipmitool_fru_text.fru_capture_digest_check(content: content, expected_sha256: expected_sha256) {
+  gunbc.ipmitool_fru_text.FruCaptureDigestDiffers { gap: g } => FruRefused { gap: g }
+  gunbc.ipmitool_fru_text.FruCaptureDigestAgrees =>
     match link {
-      Absent => FruRefused { gap: FruSubjectLinkUnobserved }
-      Present { value: l } =>
-        match fru_field(content: content, field: "Board Extra") {
-          FruFieldGap { gap: g } => FruRefused { gap: FruFieldGapped { gap: g } }
-          FruFieldValue { value: extra } =>
+      std.optional.Absent => FruRefused { gap: gunbc.ipmitool_fru_text.FruSubjectLinkUnobserved }
+      std.optional.Present { value: l } =>
+        match gunbc.ipmitool_fru_text.fru_field(content: content, field: "Board Extra") {
+          gunbc.ipmitool_fru_text.FruFieldGap { gap: g } => FruRefused { gap: gunbc.ipmitool_fru_text.FruFieldGapped { gap: g } }
+          gunbc.ipmitool_fru_text.FruFieldValue { value: extra } =>
             if (extra as String) == board_extra_spelling(link: l) {
               decode_fru_fields(content: content)
             } else {
-              FruRefused { gap: FruBoundToAnotherLink { board_extra: extra as String } }
+              FruRefused { gap: gunbc.ipmitool_fru_text.FruBoundToAnotherLink { board_extra: extra as String } }
             }
         }
     }
@@ -550,11 +480,11 @@ fn decode_fru_capture(content: String, expected_sha256: NonEmptyStr, link: Eui48
 }
 
 fn read_mtjade1_fru() -> FruRead uses fs: std.resources.Filesystem {
-  let read = Filesystem.Read(path: mtjade1_fru_capture_path as String)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } => FruReadRefused { gap: FruCaptureUnreadable { error: e } }
-    FilesystemReadSucceeded { content: text } =>
-      match decode_fru_capture(content: text, expected_sha256: mtjade1_fru_capture_sha256, link: observed_bmc_link(network: mtjade1_bmc_observed_network)) {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_fru_capture_path as String)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => FruReadRefused { gap: gunbc.ipmitool_fru_text.FruCaptureUnreadable { error: e } }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
+      match decode_fru_capture(content: text, expected_sha256: mtjade1_fru_capture_sha256, link: observed_bmc_link(network: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_observed_network)) {
         FruRefused { gap: g } => FruReadRefused { gap: g }
         FruDecoded { fields: f } =>
           FruObserved {
@@ -572,21 +502,21 @@ fn read_mtjade1_fru() -> FruRead uses fs: std.resources.Filesystem {
 }
 
 type BmcFruCaptureAttribution
-  = FruReadIssuedToBoundController { fleet_bound_bmc_address: NonEmptyStr }
+  = FruReadIssuedToBoundController { fleet_bound_bmc_address: std.types.NonEmptyStr }
   | FruReadTakenOnTheUnitItself
 
 type BmcFruCaptureRow {
-  unit: HostIdentity
-  capture_path: NonEmptyStr
-  capture_sha256: NonEmptyStr
-  capture_section: NonEmptyStr?
+  unit: product.host_identity.HostIdentity
+  capture_path: std.types.NonEmptyStr
+  capture_sha256: std.types.NonEmptyStr
+  capture_section: std.types.NonEmptyStr?
   attribution: BmcFruCaptureAttribution
-  attribution_basis: NonEmptyStr
+  attribution_basis: std.types.NonEmptyStr
 }
 
-data bmc_fru_capture_rows: List<BmcFruCaptureRow> = [
+data bmc_fru_capture_rows: std.types.List<BmcFruCaptureRow> = [
   BmcFruCaptureRow {
-    unit: operator_host_srv14,
+    unit: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
     capture_path: "artifacts/bmc/altrad8ud-1l2t-6-fru-full-2026-11-11/fru_print_0.txt",
     capture_sha256: "9bdfd1b7246b52743de0be54991b37972e67a5a04e2236eef04ee265082cabb1",
     capture_section: none,
@@ -595,56 +525,56 @@ data bmc_fru_capture_rows: List<BmcFruCaptureRow> = [
   },
 ]
 
-data altrad8ud_bmc_fru_identity_read_obligation: NonEmptyStr = "a second reading of this unit's board serial: an `ipmitool fru print` of the unit's own BMC, committed with its SHA256SUMS entry under artifacts/bmc/<unit>-arrival-<date>/ and named by that path and digest in a gunbc.machine_intake.mtjade1_access_observation bmc_fru_capture_rows row. Either form grounds it, and the row says which: issued over IPMI LAN from the dispatch host to the endpoint the fleet names for this unit, under the managed credential passed through -f and never in argv, which mints FruReadIssuedToBoundController; or taken in-band on the unit through /dev/ipmi0 in the same rescue session that produced the unit's in-band host identity capture, which mints FruReadTakenOnTheUnitItself."
+data altrad8ud_bmc_fru_identity_read_obligation: std.types.NonEmptyStr = "a second reading of this unit's board serial: an `ipmitool fru print` of the unit's own BMC, committed with its SHA256SUMS entry under artifacts/bmc/<unit>-arrival-<date>/ and named by that path and digest in a gunbc.machine_intake.mtjade1_access_observation bmc_fru_capture_rows row. Either form grounds it, and the row says which: issued over IPMI LAN from the dispatch host to the endpoint the fleet names for this unit, under the managed credential passed through -f and never in argv, which mints FruReadIssuedToBoundController; or taken in-band on the unit through /dev/ipmi0 in the same rescue session that produced the unit's in-band host identity capture, which mints FruReadTakenOnTheUnitItself."
 
-fn bmc_fru_capture_row(unit: HostIdentity) -> BmcFruCaptureRow? {
-  first_where(bmc_fru_capture_rows, e => host_identity_eq(a: e.unit, b: unit))
+fn bmc_fru_capture_row(unit: product.host_identity.HostIdentity) -> BmcFruCaptureRow? {
+  std.list.first_where(bmc_fru_capture_rows, e => product.host_identity.host_identity_eq(a: e.unit, b: unit))
 }
 
 type FruBoardIdentityFields sole_constructor {
-  board_serial: NonEmptyStr
-  board_product: NonEmptyStr
-  board_mfg: NonEmptyStr
+  board_serial: std.types.NonEmptyStr
+  board_product: std.types.NonEmptyStr
+  board_mfg: std.types.NonEmptyStr
 }
 
 type FruBoardIdentityDecode
   = FruBoardIdentityDecoded { fields: FruBoardIdentityFields }
-  | FruBoardIdentityRefused { gap: FruCaptureGap }
+  | FruBoardIdentityRefused { gap: gunbc.ipmitool_fru_text.FruCaptureGap }
 
 fn decode_fru_board_identity(fru_text: String) -> FruBoardIdentityDecode {
-  match fru_field(content: fru_text, field: "Board Serial") {
-    FruFieldGap { gap: g } => FruBoardIdentityRefused { gap: FruFieldGapped { gap: g } }
-    FruFieldValue { value: serial } =>
-      match fru_field(content: fru_text, field: "Board Product") {
-        FruFieldGap { gap: g } => FruBoardIdentityRefused { gap: FruFieldGapped { gap: g } }
-        FruFieldValue { value: product } =>
-          match fru_field(content: fru_text, field: "Board Mfg") {
-            FruFieldGap { gap: g } => FruBoardIdentityRefused { gap: FruFieldGapped { gap: g } }
-            FruFieldValue { value: mfg } => FruBoardIdentityDecoded { fields: FruBoardIdentityFields { board_serial: serial, board_product: product, board_mfg: mfg } }
+  match gunbc.ipmitool_fru_text.fru_field(content: fru_text, field: "Board Serial") {
+    gunbc.ipmitool_fru_text.FruFieldGap { gap: g } => FruBoardIdentityRefused { gap: gunbc.ipmitool_fru_text.FruFieldGapped { gap: g } }
+    gunbc.ipmitool_fru_text.FruFieldValue { value: serial } =>
+      match gunbc.ipmitool_fru_text.fru_field(content: fru_text, field: "Board Product") {
+        gunbc.ipmitool_fru_text.FruFieldGap { gap: g } => FruBoardIdentityRefused { gap: gunbc.ipmitool_fru_text.FruFieldGapped { gap: g } }
+        gunbc.ipmitool_fru_text.FruFieldValue { value: product } =>
+          match gunbc.ipmitool_fru_text.fru_field(content: fru_text, field: "Board Mfg") {
+            gunbc.ipmitool_fru_text.FruFieldGap { gap: g } => FruBoardIdentityRefused { gap: gunbc.ipmitool_fru_text.FruFieldGapped { gap: g } }
+            gunbc.ipmitool_fru_text.FruFieldValue { value: mfg } => FruBoardIdentityDecoded { fields: FruBoardIdentityFields { board_serial: serial, board_product: product, board_mfg: mfg } }
           }
       }
   }
 }
 
 type RecordedFruBoardIdentity sole_constructor {
-  subject: NonEmptyStr
+  subject: std.types.NonEmptyStr
   board: FruBoardIdentityFields
   source: FruEvidenceSource
 }
 
 type BmcFruCaptureRead
   = BmcFruCaptureObserved { observation: RecordedFruBoardIdentity }
-  | BmcFruCaptureRefused { gap: FruCaptureGap }
+  | BmcFruCaptureRefused { gap: gunbc.ipmitool_fru_text.FruCaptureGap }
 
-fn read_committed_bmc_fru_capture(unit: HostIdentity) -> BmcFruCaptureRead uses fs: std.resources.Filesystem {
+fn read_committed_bmc_fru_capture(unit: product.host_identity.HostIdentity) -> BmcFruCaptureRead uses fs: std.resources.Filesystem {
   match bmc_fru_capture_row(unit: unit) {
-    none => BmcFruCaptureRefused { gap: FruCaptureNotCommitted { unit: unit as NonEmptyStr, read_that_would_ground_it: altrad8ud_bmc_fru_identity_read_obligation } }
-    Present { value: row } =>
+    none => BmcFruCaptureRefused { gap: FruCaptureNotCommitted { unit: unit as std.types.NonEmptyStr, read_that_would_ground_it: altrad8ud_bmc_fru_identity_read_obligation } }
+    std.optional.Present { value: row } =>
       match row.attribution {
         FruReadTakenOnTheUnitItself =>
-          match read_attributed_inband_capture(unit: unit) {
-            InbandCaptureRefused { gap: g } => BmcFruCaptureRefused { gap: FruCaptureUnreadable { error: inband_identity_gap_text(gap: g) } }
-            InbandCaptureAttributed { content: _, row: _, channel_content: _ } => read_row_fru_capture(row: row)
+          match gunbc.machine_intake.inband_host_identity.read_attributed_inband_capture(unit: unit) {
+            gunbc.machine_intake.inband_host_identity.InbandCaptureRefused { gap: g } => BmcFruCaptureRefused { gap: gunbc.ipmitool_fru_text.FruCaptureUnreadable { error: gunbc.machine_intake.inband_host_identity.inband_identity_gap_text(gap: g) } }
+            gunbc.machine_intake.inband_host_identity.InbandCaptureAttributed { content: _, row: _, channel_content: _ } => read_row_fru_capture(row: row)
           }
         FruReadIssuedToBoundController { fleet_bound_bmc_address: _ } => read_row_fru_capture(row: row)
       }
@@ -652,27 +582,27 @@ fn read_committed_bmc_fru_capture(unit: HostIdentity) -> BmcFruCaptureRead uses 
 }
 
 fn read_row_fru_capture(row: BmcFruCaptureRow) -> BmcFruCaptureRead uses fs: std.resources.Filesystem {
-  let read = Filesystem.Read(path: row.capture_path as String)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } => BmcFruCaptureRefused { gap: FruCaptureUnreadable { error: e } }
-    FilesystemReadSucceeded { content: text } => mint_committed_bmc_fru_capture(text: text, row: row)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: row.capture_path as String)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => BmcFruCaptureRefused { gap: gunbc.ipmitool_fru_text.FruCaptureUnreadable { error: e } }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => mint_committed_bmc_fru_capture(text: text, row: row)
   }
 }
 
 fn mint_committed_bmc_fru_capture(text: String, row: BmcFruCaptureRow) -> BmcFruCaptureRead {
-  match fru_capture_digest_check(content: text, expected_sha256: row.capture_sha256) {
-    FruCaptureDigestDiffers { gap: g } => BmcFruCaptureRefused { gap: g }
-    FruCaptureDigestAgrees => {
+  match gunbc.ipmitool_fru_text.fru_capture_digest_check(content: text, expected_sha256: row.capture_sha256) {
+    gunbc.ipmitool_fru_text.FruCaptureDigestDiffers { gap: g } => BmcFruCaptureRefused { gap: g }
+    gunbc.ipmitool_fru_text.FruCaptureDigestAgrees => {
       let fru_text = match row.capture_section {
         none => text
-        Present { value: section } => join(inband_section_rows(content: text, marker: section), "\n")
+        std.optional.Present { value: section } => join(gunbc.machine_intake.inband_host_identity.inband_section_rows(content: text, marker: section), "\n")
       }
       match decode_fru_board_identity(fru_text: fru_text) {
         FruBoardIdentityRefused { gap: g } => BmcFruCaptureRefused { gap: g }
         FruBoardIdentityDecoded { fields: f } =>
           BmcFruCaptureObserved {
             observation: RecordedFruBoardIdentity {
-              subject: row.unit as NonEmptyStr,
+              subject: row.unit as std.types.NonEmptyStr,
               board: f,
               source: FruFromSessionBoundCapture {
                 capture_path: row.capture_path,
@@ -687,113 +617,113 @@ fn mint_committed_bmc_fru_capture(text: String, row: BmcFruCaptureRow) -> BmcFru
   }
 }
 
-data altrad8ud_host_smbios_read_obligation: NonEmptyStr = "a UEFI `smbiosview -t 2` transcript of the unit's baseboard, taken at the unit's own UEFI shell through a session to this unit's BMC host console (the SOL attribution the capture arm requires), committed with its SHA256SUMS entry and named by that path and digest in a gunbc.machine_intake.mtjade1_access_observation SMBIOS capture row"
+data altrad8ud_host_smbios_read_obligation: std.types.NonEmptyStr = "a UEFI `smbiosview -t 2` transcript of the unit's baseboard, taken at the unit's own UEFI shell through a session to this unit's BMC host console (the SOL attribution the capture arm requires), committed with its SHA256SUMS entry and named by that path and digest in a gunbc.machine_intake.mtjade1_access_observation SMBIOS capture row"
 
-data mtjade1_smbios_type2_capture_path: NonEmptyStr = "artifacts/bmc/mtjade1-uefi-smbiosview-type2-sol-2026-10-04.txt"
+data mtjade1_smbios_type2_capture_path: std.types.NonEmptyStr = "artifacts/bmc/mtjade1-uefi-smbiosview-type2-sol-2026-10-04.txt"
 
-data mtjade1_smbios_type2_capture_sha256: NonEmptyStr = "b40dde96a64c4d04c5440235a05a9571467472ba0b1ed0f35c907f675e817442"
+data mtjade1_smbios_type2_capture_sha256: std.types.NonEmptyStr = "b40dde96a64c4d04c5440235a05a9571467472ba0b1ed0f35c907f675e817442"
 
 data smbiosview_structure_separator: String = "========================================================="
 
 type SmbiosCaptureGap
   = SmbiosCaptureUnreadable { error: String }
-  | SmbiosCaptureNotCommitted { unit: NonEmptyStr, read_that_would_ground_it: NonEmptyStr }
-  | SmbiosCaptureDigestMismatch { expected: NonEmptyStr, observed: String }
+  | SmbiosCaptureNotCommitted { unit: std.types.NonEmptyStr, read_that_would_ground_it: std.types.NonEmptyStr }
+  | SmbiosCaptureDigestMismatch { expected: std.types.NonEmptyStr, observed: String }
   | SmbiosBaseBoardStructureCount { count: Int }
   | SmbiosSerialLineCount { count: Int }
   | SmbiosSerialEmpty
 
 type SmbiosBaseBoardDecode
-  = SmbiosBaseBoardSerial { serial: NonEmptyStr }
+  = SmbiosBaseBoardSerial { serial: std.types.NonEmptyStr }
   | SmbiosBaseBoardRefused { gap: SmbiosCaptureGap }
 
-fn smbios_gap_text(gap: SmbiosCaptureGap) -> NonEmptyStr {
+fn smbios_gap_text(gap: SmbiosCaptureGap) -> std.types.NonEmptyStr {
   match gap {
-    SmbiosCaptureUnreadable { error: e } => join(["the recorded SMBIOS capture could not be read: ", e], "") as NonEmptyStr
-    SmbiosCaptureNotCommitted { unit: u, read_that_would_ground_it: r } => join(["no host SMBIOS type-2 transcript of ", u as String, " is committed, so there is nothing to read. ", r], "") as NonEmptyStr
-    SmbiosCaptureDigestMismatch { expected: x, observed: o } => join(["the recorded SMBIOS capture hashes to ", o, ", not the recorded ", x as String], "") as NonEmptyStr
-    SmbiosBaseBoardStructureCount { count: n } => join(["the recorded SMBIOS capture carries ", to_string(n), " Base Board Information structures, not one"], "") as NonEmptyStr
-    SmbiosSerialLineCount { count: n } => join(["the Base Board Information structure carries ", to_string(n), " SerialNumber lines, not one"], "") as NonEmptyStr
+    SmbiosCaptureUnreadable { error: e } => join(["the recorded SMBIOS capture could not be read: ", e], "") as std.types.NonEmptyStr
+    SmbiosCaptureNotCommitted { unit: u, read_that_would_ground_it: r } => join(["no host SMBIOS type-2 transcript of ", u as String, " is committed, so there is nothing to read. ", r], "") as std.types.NonEmptyStr
+    SmbiosCaptureDigestMismatch { expected: x, observed: o } => join(["the recorded SMBIOS capture hashes to ", o, ", not the recorded ", x as String], "") as std.types.NonEmptyStr
+    SmbiosBaseBoardStructureCount { count: n } => join(["the recorded SMBIOS capture carries ", to_string(n), " Base Board Information structures, not one"], "") as std.types.NonEmptyStr
+    SmbiosSerialLineCount { count: n } => join(["the Base Board Information structure carries ", to_string(n), " SerialNumber lines, not one"], "") as std.types.NonEmptyStr
     SmbiosSerialEmpty => "the Base Board Information structure's SerialNumber is empty"
   }
 }
 
-fn smbios_block_rows(block: String) -> List<String> {
-  map(split(s: block, delimiter: "\n"), l => trim(l))
+fn smbios_block_rows(block: String) -> std.types.List<String> {
+  map(split(s: block, delimiter: "\n"), l => std.algebra.trim(l))
 }
 
-fn decode_smbios_base_board_block(rows: List<String>) -> SmbiosBaseBoardDecode {
+fn decode_smbios_base_board_block(rows: std.types.List<String>) -> SmbiosBaseBoardDecode {
   let serials = rows |> filter(l => starts_with(l, "SerialNumber:"))
-  if length(serials) != 1 {
-    SmbiosBaseBoardRefused { gap: SmbiosSerialLineCount { count: length(serials) } }
+  if std.algebra.length(serials) != 1 {
+    SmbiosBaseBoardRefused { gap: SmbiosSerialLineCount { count: std.algebra.length(serials) } }
   } else {
     match serials.first() {
-      Absent => SmbiosBaseBoardRefused { gap: SmbiosSerialLineCount { count: 0 } }
-      Present { value: line } => {
-        let serial = trim(join(split(s: line, delimiter: "SerialNumber:").skip(n: 1), "SerialNumber:"))
+      std.optional.Absent => SmbiosBaseBoardRefused { gap: SmbiosSerialLineCount { count: 0 } }
+      std.optional.Present { value: line } => {
+        let serial = std.algebra.trim(join(split(s: line, delimiter: "SerialNumber:").skip(n: 1), "SerialNumber:"))
         if serial == "" {
           SmbiosBaseBoardRefused { gap: SmbiosSerialEmpty }
         } else {
-          SmbiosBaseBoardSerial { serial: serial as NonEmptyStr }
+          SmbiosBaseBoardSerial { serial: serial as std.types.NonEmptyStr }
         }
       }
     }
   }
 }
 
-fn decode_smbios_type2_capture(content: String, expected_sha256: NonEmptyStr) -> SmbiosBaseBoardDecode {
-  let observed = sha256_hex_of_text(text: content)
+fn decode_smbios_type2_capture(content: String, expected_sha256: std.types.NonEmptyStr) -> SmbiosBaseBoardDecode {
+  let observed = std.content_hash.sha256_hex_of_text(text: content)
   if observed != (expected_sha256 as String) {
     SmbiosBaseBoardRefused { gap: SmbiosCaptureDigestMismatch { expected: expected_sha256, observed: observed } }
   } else {
     let blocks = map(split(s: join(split(s: content, delimiter: "\r"), ""), delimiter: smbiosview_structure_separator), b => smbios_block_rows(block: b))
     let boards = blocks |> filter(rows => rows |> any(l => l == "Structure Type: Base Board Information"))
-    if length(boards) != 1 {
-      SmbiosBaseBoardRefused { gap: SmbiosBaseBoardStructureCount { count: length(boards) } }
+    if std.algebra.length(boards) != 1 {
+      SmbiosBaseBoardRefused { gap: SmbiosBaseBoardStructureCount { count: std.algebra.length(boards) } }
     } else {
       match boards.first() {
-        Absent => SmbiosBaseBoardRefused { gap: SmbiosBaseBoardStructureCount { count: 0 } }
-        Present { value: rows } => decode_smbios_base_board_block(rows: rows)
+        std.optional.Absent => SmbiosBaseBoardRefused { gap: SmbiosBaseBoardStructureCount { count: 0 } }
+        std.optional.Present { value: rows } => decode_smbios_base_board_block(rows: rows)
       }
     }
   }
 }
 
 type SolSessionAttribution
-  = SolSessionOperatorAttested { controller: BmcControllerEndpoint, observer_host: NonEmptyStr, attested_by: NonEmptyStr, record: NonEmptyStr }
+  = SolSessionOperatorAttested { controller: extdeps.bmc.endpoint.BmcControllerEndpoint, observer_host: std.types.NonEmptyStr, attested_by: std.types.NonEmptyStr, record: std.types.NonEmptyStr }
 
 data mtjade1_smbios_sol_attribution: SolSessionAttribution = SolSessionOperatorAttested {
-  controller: BmcControllerEndpoint { host: "192.168.1.246" },
+  controller: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.168.1.246" },
   observer_host: "srv1",
   attested_by: "the operator, through the eager-gull-22 session",
   record: "PR #13259: smbiosview -t 2 typed at the UEFI shell over an ipmitool sol session from srv1 to the controller at 192.168.1.246, 2026-10-04",
 }
 
-fn sol_session_controller(a: SolSessionAttribution) -> BmcControllerEndpoint {
+fn sol_session_controller(a: SolSessionAttribution) -> extdeps.bmc.endpoint.BmcControllerEndpoint {
   match a {
     SolSessionOperatorAttested { controller: c, observer_host: _, attested_by: _, record: _ } => c
   }
 }
 
 type SmbiosEvidenceSource
-  = SmbiosFromCommittedCapture { capture_path: NonEmptyStr, capture_sha256: NonEmptyStr, sol_session: SolSessionAttribution }
-  | SmbiosIdentityWitnessSupplied { realization: NonEmptyStr }
+  = SmbiosFromCommittedCapture { capture_path: std.types.NonEmptyStr, capture_sha256: std.types.NonEmptyStr, sol_session: SolSessionAttribution }
+  | SmbiosIdentityWitnessSupplied { realization: std.types.NonEmptyStr }
 
 type FruEvidenceSource
-  = FruFromCommittedCapture { capture_path: NonEmptyStr, capture_sha256: NonEmptyStr }
-  | FruFromSessionBoundCapture { capture_path: NonEmptyStr, capture_sha256: NonEmptyStr, attribution: BmcFruCaptureAttribution, attribution_basis: NonEmptyStr }
-  | FruIdentityWitnessSupplied { realization: NonEmptyStr }
+  = FruFromCommittedCapture { capture_path: std.types.NonEmptyStr, capture_sha256: std.types.NonEmptyStr }
+  | FruFromSessionBoundCapture { capture_path: std.types.NonEmptyStr, capture_sha256: std.types.NonEmptyStr, attribution: BmcFruCaptureAttribution, attribution_basis: std.types.NonEmptyStr }
+  | FruIdentityWitnessSupplied { realization: std.types.NonEmptyStr }
 
-fn smbios_session_controller(source: SmbiosEvidenceSource) -> BmcControllerEndpoint? {
+fn smbios_session_controller(source: SmbiosEvidenceSource) -> extdeps.bmc.endpoint.BmcControllerEndpoint? {
   match source {
-    SmbiosFromCommittedCapture { capture_path: _, capture_sha256: _, sol_session: a } => Present { value: sol_session_controller(a: a) }
+    SmbiosFromCommittedCapture { capture_path: _, capture_sha256: _, sol_session: a } => std.optional.Present { value: sol_session_controller(a: a) }
     SmbiosIdentityWitnessSupplied { realization: _ } => none
   }
 }
 
-fn witness_recorded_fru_identity(subject: NonEmptyStr, fields: FruIdentityFields, realization: NonEmptyStr) -> RecordedFruObservation
+fn witness_recorded_fru_identity(subject: std.types.NonEmptyStr, fields: FruIdentityFields, realization: std.types.NonEmptyStr) -> RecordedFruObservation
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "srv13_identity_bind_inputs"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "srv13_identity_bind_inputs"),
   ]
 {
   RecordedFruObservation {
@@ -803,9 +733,9 @@ fn witness_recorded_fru_identity(subject: NonEmptyStr, fields: FruIdentityFields
   }
 }
 
-fn witness_recorded_smbios_serial(subject: NonEmptyStr, serial: NonEmptyStr, realization: NonEmptyStr) -> RecordedSmbiosObservation
+fn witness_recorded_smbios_serial(subject: std.types.NonEmptyStr, serial: std.types.NonEmptyStr, realization: std.types.NonEmptyStr) -> RecordedSmbiosObservation
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "srv13_identity_bind_inputs"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "srv13_identity_bind_inputs"),
   ]
 {
   RecordedSmbiosObservation {
@@ -816,9 +746,9 @@ fn witness_recorded_smbios_serial(subject: NonEmptyStr, serial: NonEmptyStr, rea
 }
 
 type RecordedSmbiosObservation sole_constructor {
-  subject: NonEmptyStr
+  subject: std.types.NonEmptyStr
   source: SmbiosEvidenceSource
-  serial: NonEmptyStr
+  serial: std.types.NonEmptyStr
 }
 
 type SmbiosRead
@@ -826,10 +756,10 @@ type SmbiosRead
   | SmbiosReadRefused { gap: SmbiosCaptureGap }
 
 fn read_mtjade1_smbios_type2() -> SmbiosRead uses fs: std.resources.Filesystem {
-  let read = Filesystem.Read(path: mtjade1_smbios_type2_capture_path as String)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } => SmbiosReadRefused { gap: SmbiosCaptureUnreadable { error: e } }
-    FilesystemReadSucceeded { content: text } =>
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_smbios_type2_capture_path as String)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => SmbiosReadRefused { gap: SmbiosCaptureUnreadable { error: e } }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
       match decode_smbios_type2_capture(content: text, expected_sha256: mtjade1_smbios_type2_capture_sha256) {
         SmbiosBaseBoardRefused { gap: g } => SmbiosReadRefused { gap: g }
         SmbiosBaseBoardSerial { serial: sn } =>
@@ -848,15 +778,15 @@ fn read_mtjade1_smbios_type2() -> SmbiosRead uses fs: std.resources.Filesystem {
   }
 }
 
-fn provisional_assembly_of_fru(fru: RecordedFruObservation) -> AssemblyManifest {
-  AssemblyManifest {
+fn provisional_assembly_of_fru(fru: RecordedFruObservation) -> gunbc.machine_intake.subject.AssemblyManifest {
+  gunbc.machine_intake.subject.AssemblyManifest {
     chassis_part_number: fru.fields.chassis_part_number,
-    components: [ComponentIdentity { kind: ChassisComponent, slot: "chassis", identity: fru.fields.chassis_serial }],
+    components: [gunbc.machine_intake.subject.ComponentIdentity { kind: gunbc.machine_intake.subject.ChassisComponent, slot: "chassis", identity: fru.fields.chassis_serial }],
   }
 }
 
-fn provisional_assembly_of_fru_board_area(fru: RecordedFruBoardIdentity) -> AssemblyManifest {
-  AssemblyManifest {
+fn provisional_assembly_of_fru_board_area(fru: RecordedFruBoardIdentity) -> gunbc.machine_intake.subject.AssemblyManifest {
+  gunbc.machine_intake.subject.AssemblyManifest {
     chassis_part_number: fru.board.board_product,
     components: [],
   }
@@ -864,57 +794,57 @@ fn provisional_assembly_of_fru_board_area(fru: RecordedFruBoardIdentity) -> Asse
 
 
 type JadeManagedBmcSecretStanding
-  = SecretLocusReservedNotOnAccessorRoster { ref: SecretRef }
+  = SecretLocusReservedNotOnAccessorRoster { ref: extdeps.cloud.gcp.secret_ref.SecretRef }
 
 data mtjade1_managed_bmc_secret_standing: JadeManagedBmcSecretStanding = SecretLocusReservedNotOnAccessorRoster {
-  ref: mtjade1_bmc_gunbc_secret_ref,
+  ref: gunbc.secret_provision.mtjade1_bmc_gunbc_secret_ref,
 }
 
-data mtjade1_j3_media_incident_receipt_path: NonEmptyStr = "artifacts/bmc/mtjade1-j3-media-attempt-192.168.1.246-20261006T185027Z/SEQUENCE.txt"
+data mtjade1_j3_media_incident_receipt_path: std.types.NonEmptyStr = "artifacts/bmc/mtjade1-j3-media-attempt-192.168.1.246-20261006T185027Z/SEQUENCE.txt"
 
-data mtjade1_j3_media_incident_receipt_sha256: NonEmptyStr = "4c4ee841706d0f2f0e5e938974725917c3286301d61f676b619b0aa9d41b8735"
+data mtjade1_j3_media_incident_receipt_sha256: std.types.NonEmptyStr = "4c4ee841706d0f2f0e5e938974725917c3286301d61f676b619b0aa9d41b8735"
 
-data mtjade1_j3_before_general_path: NonEmptyStr = "artifacts/bmc/mtjade1-j3-media-attempt-192.168.1.246-20261006T185027Z/before_general.json"
+data mtjade1_j3_before_general_path: std.types.NonEmptyStr = "artifacts/bmc/mtjade1-j3-media-attempt-192.168.1.246-20261006T185027Z/before_general.json"
 
-data mtjade1_j3_before_general_sha256: NonEmptyStr = "3ecfab34e466d2703363cd1b3627ff67f56761b3ccc593e9ae600e878e3eab43"
+data mtjade1_j3_before_general_sha256: std.types.NonEmptyStr = "3ecfab34e466d2703363cd1b3627ff67f56761b3ccc593e9ae600e878e3eab43"
 
-data mtjade1_j3_restore_get_path: NonEmptyStr = "artifacts/bmc/mtjade1-j3-media-attempt-192.168.1.246-20261006T185027Z/restore_get.response.json"
+data mtjade1_j3_restore_get_path: std.types.NonEmptyStr = "artifacts/bmc/mtjade1-j3-media-attempt-192.168.1.246-20261006T185027Z/restore_get.response.json"
 
-data mtjade1_j3_restore_get_sha256: NonEmptyStr = "6224acb47db9ce08dcc027b51e45ae2bb8334888f5adcab27aebe87f821753a5"
+data mtjade1_j3_restore_get_sha256: std.types.NonEmptyStr = "6224acb47db9ce08dcc027b51e45ae2bb8334888f5adcab27aebe87f821753a5"
 
-data mtjade1_j3_restore_put_request_path: NonEmptyStr = "artifacts/bmc/mtjade1-j3-media-attempt-192.168.1.246-20261006T185027Z/restore_put.request.json"
+data mtjade1_j3_restore_put_request_path: std.types.NonEmptyStr = "artifacts/bmc/mtjade1-j3-media-attempt-192.168.1.246-20261006T185027Z/restore_put.request.json"
 
-data mtjade1_j3_restore_put_request_sha256: NonEmptyStr = "479250885100b7267326306280c7015631a3899e0b4a7817d4873934957c5b3a"
+data mtjade1_j3_restore_put_request_sha256: std.types.NonEmptyStr = "479250885100b7267326306280c7015631a3899e0b4a7817d4873934957c5b3a"
 
-data mtjade1_j3_restore_put_response_path: NonEmptyStr = "artifacts/bmc/mtjade1-j3-media-attempt-192.168.1.246-20261006T185027Z/restore_put.response.json"
+data mtjade1_j3_restore_put_response_path: std.types.NonEmptyStr = "artifacts/bmc/mtjade1-j3-media-attempt-192.168.1.246-20261006T185027Z/restore_put.response.json"
 
-data mtjade1_j3_restore_put_response_sha256: NonEmptyStr = "3ecfab34e466d2703363cd1b3627ff67f56761b3ccc593e9ae600e878e3eab43"
+data mtjade1_j3_restore_put_response_sha256: std.types.NonEmptyStr = "3ecfab34e466d2703363cd1b3627ff67f56761b3ccc593e9ae600e878e3eab43"
 
 type RmediaPathOrigin
   = StickyAfterEmptyBefore {
-      before_path: NonEmptyStr
-      before_sha256: NonEmptyStr
-      incident_receipt_path: NonEmptyStr
-      incident_receipt_sha256: NonEmptyStr
+      before_path: std.types.NonEmptyStr
+      before_sha256: std.types.NonEmptyStr
+      incident_receipt_path: std.types.NonEmptyStr
+      incident_receipt_sha256: std.types.NonEmptyStr
     }
   | FactoryEmpty {
-      before_path: NonEmptyStr
-      before_sha256: NonEmptyStr
+      before_path: std.types.NonEmptyStr
+      before_sha256: std.types.NonEmptyStr
     }
 
 type RmediaGeneralResidue {
-  subject: NonEmptyStr
+  subject: std.types.NonEmptyStr
   origin: RmediaPathOrigin
-  share: MegaRacObservedShare
-  get_capture_path: NonEmptyStr
-  get_capture_sha256: NonEmptyStr
+  share: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare
+  get_capture_path: std.types.NonEmptyStr
+  get_capture_sha256: std.types.NonEmptyStr
 }
 
 type RmediaGeneralResidueGap
   = ResidueCaptureUnreadable { error: String }
-  | ResidueDigestMismatch { expected: NonEmptyStr, observed: String }
+  | ResidueDigestMismatch { expected: std.types.NonEmptyStr, observed: String }
   | ResidueJsonUnreadable { gap: String }
-  | ResidueShareIncomplete { role: NonEmptyStr, share: MegaRacObservedShare }
+  | ResidueShareIncomplete { role: std.types.NonEmptyStr, share: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare }
   | ResidueCaptureHttpNotSuccess { trailer: String }
   | ResidueManagerUnread { cause: String }
   | ResiduePutEchoOrPersistMismatch { cause: String }
@@ -924,7 +854,7 @@ type RmediaGeneralResidueStanding
   | RmediaGeneralResidueRefused { gap: RmediaGeneralResidueGap }
 
 type ObservedShareRead
-  = ObservedShareHeld { share: MegaRacObservedShare }
+  = ObservedShareHeld { share: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare }
   | ObservedShareRefused { gap: RmediaGeneralResidueGap }
 
 type MediaGeneralCaptureBody
@@ -932,35 +862,35 @@ type MediaGeneralCaptureBody
   | MediaGeneralCaptureTrailerUnread { trailer: String }
   | MediaGeneralCaptureHttpFailed { trailer: String }
 
-fn media_general_nonempty_lines(content: String) -> List<String> {
-  split(s: content, delimiter: "\n") |> filter(l => trim(l) != "")
+fn media_general_nonempty_lines(content: String) -> std.types.List<String> {
+  split(s: content, delimiter: "\n") |> filter(l => std.algebra.trim(l) != "")
 }
 
 fn http_trailer_is_success(trailer: String) -> Bool {
-  let t = trim(trailer)
+  let t = std.algebra.trim(trailer)
   t == "HTTP_CODE:200" || t == "HTTP:200"
 }
 
 fn media_general_capture_body(content: String) -> MediaGeneralCaptureBody {
   let lines = media_general_nonempty_lines(content: content)
-  if length(lines) == 1 {
+  if std.algebra.length(lines) == 1 {
     match lines.first() {
-      Absent => MediaGeneralCaptureTrailerUnread { trailer: "" }
-      Present { value: json } => MediaGeneralJsonBody { json: json }
+      std.optional.Absent => MediaGeneralCaptureTrailerUnread { trailer: "" }
+      std.optional.Present { value: json } => MediaGeneralJsonBody { json: json }
     }
   } else {
-    if length(lines) == 2 {
+    if std.algebra.length(lines) == 2 {
       match lines.first() {
-        Absent => MediaGeneralCaptureTrailerUnread { trailer: "" }
-        Present { value: json } => {
+        std.optional.Absent => MediaGeneralCaptureTrailerUnread { trailer: "" }
+        std.optional.Present { value: json } => {
           let trailer = match lines.skip(n: 1).first() {
-            Absent => ""
-            Present { value: t } => t
+            std.optional.Absent => ""
+            std.optional.Present { value: t } => t
           }
           if http_trailer_is_success(trailer: trailer) {
             MediaGeneralJsonBody { json: json }
           } else {
-            if starts_with(trim(trailer), "HTTP") {
+            if starts_with(std.algebra.trim(trailer), "HTTP") {
               MediaGeneralCaptureHttpFailed { trailer: trailer }
             } else {
               MediaGeneralCaptureTrailerUnread { trailer: trailer }
@@ -974,16 +904,16 @@ fn media_general_capture_body(content: String) -> MediaGeneralCaptureBody {
   }
 }
 
-fn digest_held(content: String, expected: NonEmptyStr) -> RmediaGeneralResidueGap? {
-  let observed = sha256_hex_of_text(text: content)
+fn digest_held(content: String, expected: std.types.NonEmptyStr) -> RmediaGeneralResidueGap? {
+  let observed = std.content_hash.sha256_hex_of_text(text: content)
   if observed == (expected as String) {
     none
   } else {
-    Present { value: ResidueDigestMismatch { expected: expected, observed: observed } }
+    std.optional.Present { value: ResidueDigestMismatch { expected: expected, observed: observed } }
   }
 }
 
-fn share_is_completely_empty(s: MegaRacObservedShare) -> Bool {
+fn share_is_completely_empty(s: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare) -> Bool {
   s.server_address == ""
     && s.source_path == ""
     && s.share_type == ""
@@ -991,21 +921,21 @@ fn share_is_completely_empty(s: MegaRacObservedShare) -> Bool {
     && s.remote_media_support == "0"
 }
 
-fn share_is_complete_occupied(s: MegaRacObservedShare) -> Bool {
+fn share_is_complete_occupied(s: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare) -> Bool {
   s.server_address != "" && s.source_path != "" && s.share_type != ""
 }
 
-fn observed_share_of_capture(content: String, expected_sha256: NonEmptyStr) -> ObservedShareRead {
+fn observed_share_of_capture(content: String, expected_sha256: std.types.NonEmptyStr) -> ObservedShareRead {
   match digest_held(content: content, expected: expected_sha256) {
-    Present { value: g } => ObservedShareRefused { gap: g }
-    Absent =>
+    std.optional.Present { value: g } => ObservedShareRefused { gap: g }
+    std.optional.Absent =>
       match media_general_capture_body(content: content) {
         MediaGeneralCaptureTrailerUnread { trailer: t } => ObservedShareRefused { gap: ResidueJsonUnreadable { gap: concat("unread media/general trailer: ", t) } }
         MediaGeneralCaptureHttpFailed { trailer: t } => ObservedShareRefused { gap: ResidueCaptureHttpNotSuccess { trailer: t } }
         MediaGeneralJsonBody { json: json } =>
-          match observe_media_general_share(body: json) {
-            MediaGeneralShareUnreadable { detail: d } => ObservedShareRefused { gap: ResidueJsonUnreadable { gap: d } }
-            MediaGeneralShareObserved { observed: s } => ObservedShareHeld { share: s }
+          match gunbc.machine_intake.megarac_media_attach.observe_media_general_share(body: json) {
+            gunbc.machine_intake.megarac_media_attach.MediaGeneralShareUnreadable { detail: d } => ObservedShareRefused { gap: ResidueJsonUnreadable { gap: d } }
+            gunbc.machine_intake.megarac_media_attach.MediaGeneralShareObserved { observed: s } => ObservedShareHeld { share: s }
           }
       }
   }
@@ -1013,18 +943,18 @@ fn observed_share_of_capture(content: String, expected_sha256: NonEmptyStr) -> O
 
 fn decode_rmedia_general_residue(
   before_content: String,
-  before_sha256: NonEmptyStr,
+  before_sha256: std.types.NonEmptyStr,
   get_content: String,
-  get_sha256: NonEmptyStr,
+  get_sha256: std.types.NonEmptyStr,
   sequence_content: String,
-  sequence_sha256: NonEmptyStr,
-  before_path: NonEmptyStr,
-  get_path: NonEmptyStr,
-  incident_path: NonEmptyStr,
+  sequence_sha256: std.types.NonEmptyStr,
+  before_path: std.types.NonEmptyStr,
+  get_path: std.types.NonEmptyStr,
+  incident_path: std.types.NonEmptyStr,
 ) -> RmediaGeneralResidueStanding {
   match digest_held(content: sequence_content, expected: sequence_sha256) {
-    Present { value: g } => RmediaGeneralResidueRefused { gap: g }
-    Absent =>
+    std.optional.Present { value: g } => RmediaGeneralResidueRefused { gap: g }
+    std.optional.Absent =>
       match observed_share_of_capture(content: before_content, expected_sha256: before_sha256) {
         ObservedShareRefused { gap: g } => RmediaGeneralResidueRefused { gap: g }
         ObservedShareHeld { share: before } =>
@@ -1032,7 +962,7 @@ fn decode_rmedia_general_residue(
             ObservedShareRefused { gap: g } => RmediaGeneralResidueRefused { gap: g }
             ObservedShareHeld { share: get } =>
               if !share_is_completely_empty(s: before) {
-                RmediaGeneralResidueRefused { gap: ResidueShareIncomplete { role: "before" as NonEmptyStr, share: before } }
+                RmediaGeneralResidueRefused { gap: ResidueShareIncomplete { role: "before" as std.types.NonEmptyStr, share: before } }
               } else {
                 if share_is_completely_empty(s: get) {
                   RmediaGeneralResidueObserved {
@@ -1061,7 +991,7 @@ fn decode_rmedia_general_residue(
                       },
                     }
                   } else {
-                    RmediaGeneralResidueRefused { gap: ResidueShareIncomplete { role: "after" as NonEmptyStr, share: get } }
+                    RmediaGeneralResidueRefused { gap: ResidueShareIncomplete { role: "after" as std.types.NonEmptyStr, share: get } }
                   }
                 }
               }
@@ -1071,18 +1001,18 @@ fn decode_rmedia_general_residue(
 }
 
 fn read_mtjade1_rmedia_general_residue() -> RmediaGeneralResidueStanding uses fs: std.resources.Filesystem {
-  let before_read = Filesystem.Read(path: mtjade1_j3_before_general_path as String)
-  match filesystem_read_outcome(content: before_read.content, success: before_read.success, error: before_read.error) {
-    FilesystemReadRefused { error: e } => RmediaGeneralResidueRefused { gap: ResidueCaptureUnreadable { error: e } }
-    FilesystemReadSucceeded { content: before_text } => {
-      let get_read = Filesystem.Read(path: mtjade1_j3_restore_get_path as String)
-      match filesystem_read_outcome(content: get_read.content, success: get_read.success, error: get_read.error) {
-        FilesystemReadRefused { error: e } => RmediaGeneralResidueRefused { gap: ResidueCaptureUnreadable { error: e } }
-        FilesystemReadSucceeded { content: get_text } => {
-          let seq_read = Filesystem.Read(path: mtjade1_j3_media_incident_receipt_path as String)
-          match filesystem_read_outcome(content: seq_read.content, success: seq_read.success, error: seq_read.error) {
-            FilesystemReadRefused { error: e } => RmediaGeneralResidueRefused { gap: ResidueCaptureUnreadable { error: e } }
-            FilesystemReadSucceeded { content: seq_text } =>
+  let before_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_before_general_path as String)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: before_read.content, success: before_read.success, error: before_read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => RmediaGeneralResidueRefused { gap: ResidueCaptureUnreadable { error: e } }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: before_text } => {
+      let get_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_restore_get_path as String)
+      match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: get_read.content, success: get_read.success, error: get_read.error) {
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => RmediaGeneralResidueRefused { gap: ResidueCaptureUnreadable { error: e } }
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: get_text } => {
+          let seq_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_media_incident_receipt_path as String)
+          match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: seq_read.content, success: seq_read.success, error: seq_read.error) {
+            extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => RmediaGeneralResidueRefused { gap: ResidueCaptureUnreadable { error: e } }
+            extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: seq_text } =>
               decode_rmedia_general_residue(
                 before_content: before_text,
                 before_sha256: mtjade1_j3_before_general_sha256,
@@ -1103,29 +1033,29 @@ fn read_mtjade1_rmedia_general_residue() -> RmediaGeneralResidueStanding uses fs
 
 type MediaGeneralPutApplyStanding
   = PutAcknowledgedNotApplied {
-      firmware_wire: NonEmptyStr
-      requested: MegaRacObservedShare
-      persisted: MegaRacObservedShare
-      request_path: NonEmptyStr
-      request_sha256: NonEmptyStr
-      response_path: NonEmptyStr
-      response_sha256: NonEmptyStr
-      get_path: NonEmptyStr
-      get_sha256: NonEmptyStr
+      firmware_wire: std.types.NonEmptyStr
+      requested: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare
+      persisted: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare
+      request_path: std.types.NonEmptyStr
+      request_sha256: std.types.NonEmptyStr
+      response_path: std.types.NonEmptyStr
+      response_sha256: std.types.NonEmptyStr
+      get_path: std.types.NonEmptyStr
+      get_sha256: std.types.NonEmptyStr
     }
   | PutApplyUnread { gap: RmediaGeneralResidueGap }
 
 fn put_apply_standing_of(
-  firmware_wire: NonEmptyStr,
-  requested: MegaRacObservedShare,
-  echoed: MegaRacObservedShare,
-  persisted: MegaRacObservedShare,
-  request_path: NonEmptyStr,
-  request_sha256: NonEmptyStr,
-  response_path: NonEmptyStr,
-  response_sha256: NonEmptyStr,
-  get_path: NonEmptyStr,
-  get_sha256: NonEmptyStr,
+  firmware_wire: std.types.NonEmptyStr,
+  requested: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare,
+  echoed: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare,
+  persisted: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare,
+  request_path: std.types.NonEmptyStr,
+  request_sha256: std.types.NonEmptyStr,
+  response_path: std.types.NonEmptyStr,
+  response_sha256: std.types.NonEmptyStr,
+  get_path: std.types.NonEmptyStr,
+  get_sha256: std.types.NonEmptyStr,
 ) -> MediaGeneralPutApplyStanding {
   if echoed.server_address != requested.server_address || echoed.source_path != requested.source_path {
     PutApplyUnread { gap: ResiduePutEchoOrPersistMismatch { cause: "PUT response did not echo the request share" } }
@@ -1148,40 +1078,40 @@ fn put_apply_standing_of(
   }
 }
 
-fn firmware_wire_of_current_manager(read: CurrentManagerRead) -> NonEmptyStr? {
+fn firmware_wire_of_current_manager(read: CurrentManagerRead) -> std.types.NonEmptyStr? {
   match read.identity.decoded {
     RecordedManagerRefused { gap: g } => none
     RecordedManagerDecoded { observation: o } =>
       if o.firmware_version == "" {
         none
       } else {
-        Present { value: o.firmware_version as NonEmptyStr }
+        std.optional.Present { value: o.firmware_version as std.types.NonEmptyStr }
       }
   }
 }
 
 fn read_mtjade1_media_general_put_standing() -> MediaGeneralPutApplyStanding uses fs: std.resources.Filesystem {
   match firmware_wire_of_current_manager(read: read_mtjade1_current_manager_read()) {
-    Absent => PutApplyUnread { gap: ResidueManagerUnread { cause: "current Manager capture did not yield FirmwareVersion" } }
-    Present { value: fw } => {
-      let req = Filesystem.Read(path: mtjade1_j3_restore_put_request_path as String)
-      match filesystem_read_outcome(content: req.content, success: req.success, error: req.error) {
-        FilesystemReadRefused { error: e } => PutApplyUnread { gap: ResidueCaptureUnreadable { error: e } }
-        FilesystemReadSucceeded { content: req_text } =>
+    std.optional.Absent => PutApplyUnread { gap: ResidueManagerUnread { cause: "current Manager capture did not yield FirmwareVersion" } }
+    std.optional.Present { value: fw } => {
+      let req = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_restore_put_request_path as String)
+      match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: req.content, success: req.success, error: req.error) {
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => PutApplyUnread { gap: ResidueCaptureUnreadable { error: e } }
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: req_text } =>
           match observed_share_of_capture(content: req_text, expected_sha256: mtjade1_j3_restore_put_request_sha256) {
             ObservedShareRefused { gap: g } => PutApplyUnread { gap: g }
             ObservedShareHeld { share: requested } => {
-              let resp = Filesystem.Read(path: mtjade1_j3_restore_put_response_path as String)
-              match filesystem_read_outcome(content: resp.content, success: resp.success, error: resp.error) {
-                FilesystemReadRefused { error: e } => PutApplyUnread { gap: ResidueCaptureUnreadable { error: e } }
-                FilesystemReadSucceeded { content: resp_text } =>
+              let resp = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_restore_put_response_path as String)
+              match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: resp.content, success: resp.success, error: resp.error) {
+                extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => PutApplyUnread { gap: ResidueCaptureUnreadable { error: e } }
+                extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: resp_text } =>
                   match observed_share_of_capture(content: resp_text, expected_sha256: mtjade1_j3_restore_put_response_sha256) {
                     ObservedShareRefused { gap: g } => PutApplyUnread { gap: g }
                     ObservedShareHeld { share: echoed } => {
-                      let get = Filesystem.Read(path: mtjade1_j3_restore_get_path as String)
-                      match filesystem_read_outcome(content: get.content, success: get.success, error: get.error) {
-                        FilesystemReadRefused { error: e } => PutApplyUnread { gap: ResidueCaptureUnreadable { error: e } }
-                        FilesystemReadSucceeded { content: get_text } =>
+                      let get = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_restore_get_path as String)
+                      match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: get.content, success: get.success, error: get.error) {
+                        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => PutApplyUnread { gap: ResidueCaptureUnreadable { error: e } }
+                        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: get_text } =>
                           match observed_share_of_capture(content: get_text, expected_sha256: mtjade1_j3_restore_get_sha256) {
                             ObservedShareRefused { gap: g } => PutApplyUnread { gap: g }
                             ObservedShareHeld { share: persisted } =>

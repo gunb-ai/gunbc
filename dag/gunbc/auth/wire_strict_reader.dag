@@ -1,12 +1,5 @@
 module gunbc.auth.wire_strict_reader
 
-import std.types { String, List, Bool }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import std.decl_ref { decl_ref }
-import std.optional { Optional, Present, Absent }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonArray, JsonObject, JsonString, JsonKeyValue }
-import extdeps.languages.json.parse { json_field, FieldRead, FieldAbsent, FieldMalformed }
 
 type WireRefusalCause
   = CauseMissing
@@ -14,7 +7,7 @@ type WireRefusalCause
   | CauseNotString
   | CauseNotObject
   | CauseListNotAdmitted
-  | CauseUnknownMembers { names: List<String> }
+  | CauseUnknownMembers { names: std.types.List<String> }
   | CauseMalformedMember { reason: String }
   | CausePolicy { spelling: String }
   | CausePolicyFieldsDiffer
@@ -32,11 +25,11 @@ type WireFieldRule
 
 type WireField { name: String, rule: WireFieldRule }
 
-type WireSumArm { wire_tag: String, fields: List<WireField> }
+type WireSumArm { wire_tag: String, fields: std.types.List<WireField> }
 
 type WireShape
-  = WireRecord { fields: List<WireField> }
-  | WireSum { arms: List<WireSumArm>, admitted: WireAdmission, cause: String }
+  = WireRecord { fields: std.types.List<WireField> }
+  | WireSum { arms: std.types.List<WireSumArm>, admitted: WireAdmission, cause: String }
 
 type BoundShape
   = ShapeBound { shape: WireShape }
@@ -57,35 +50,35 @@ fn wire_cause_text(c: WireRefusalCause) -> String {
   }
 }
 
-fn bind_record(derived: List<String>, rules: List<WireField>) -> BoundShape {
+fn bind_record(derived: std.types.List<String>, rules: std.types.List<WireField>) -> BoundShape {
   if map(rules, r => r.name) != derived { ShapeRefused { cause: CausePolicyFieldsDiffer } }
   else {
     match first_unsound_admission(rules: rules) {
-      Present { value: c } => ShapeRefused { cause: c }
-      Absent => ShapeBound { shape: WireRecord { fields: rules } }
+      std.optional.Present { value: c } => ShapeRefused { cause: c }
+      std.optional.Absent => ShapeBound { shape: WireRecord { fields: rules } }
     }
   }
 }
 
-fn first_unsound_admission(rules: List<WireField>) -> WireRefusalCause? {
-  fold(rules, init: Absent, f: fn(acc, r) {
+fn first_unsound_admission(rules: std.types.List<WireField>) -> WireRefusalCause? {
+  fold(rules, init: std.optional.Absent, f: fn(acc, r) {
     match acc {
-      Present { value: _ } => acc
-      Absent => match r.rule {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => match r.rule {
         WireAdmittedString { row: row, cause: _ } =>
           match admission_verdict(row: row) {
-            AdmissionNotDeclared { subject: sj, spelling: sp } => Present { value: CauseAdmissionNotDeclared { subject: sj, spelling: sp } }
-            AdmissionSound => Absent
+            AdmissionNotDeclared { subject: sj, spelling: sp } => std.optional.Present { value: CauseAdmissionNotDeclared { subject: sj, spelling: sp } }
+            AdmissionSound => std.optional.Absent
           }
-        WireFreeString => Absent
+        WireFreeString => std.optional.Absent
         WireNested { shape: inner } => shape_unsound_admission(shape: inner)
-        WireListNotAdmitted => Absent
+        WireListNotAdmitted => std.optional.Absent
       }
     }
   })
 }
 
-fn wire_name_listed(allowed: List<String>, k: String) -> Bool {
+fn wire_name_listed(allowed: std.types.List<String>, k: String) -> Bool {
   count(filter(allowed, a => a == k)) > 0
 }
 
@@ -97,37 +90,37 @@ fn wire_subject(path: String) -> String {
   if path == "" { "$" } else { path }
 }
 
-fn wire_text(v: JsonValue) -> String? {
+fn wire_text(v: extdeps.languages.json.emit.JsonValue) -> String? {
   match v {
-    JsonString { value: s } => Present { value: s }
-    JsonNull => Absent
-    JsonBool { value: _ } => Absent
-    JsonNumber { lexeme: _ } => Absent
-    JsonArray { elements: _ } => Absent
-    JsonObject { members: _ } => Absent
+    extdeps.languages.json.emit.JsonString { value: s } => std.optional.Present { value: s }
+    extdeps.languages.json.emit.JsonNull => std.optional.Absent
+    extdeps.languages.json.emit.JsonBool { value: _ } => std.optional.Absent
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => std.optional.Absent
+    extdeps.languages.json.emit.JsonArray { elements: _ } => std.optional.Absent
+    extdeps.languages.json.emit.JsonObject { members: _ } => std.optional.Absent
   }
 }
 
-fn wire_unknown_members(ms: List<JsonKeyValue>, allowed: List<String>) -> List<String> {
+fn wire_unknown_members(ms: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, allowed: std.types.List<String>) -> std.types.List<String> {
   filter(map(ms, m => m.key), k => !wire_name_listed(allowed: allowed, k: k))
 }
 
-fn read_field(obj: JsonValue, path: String, f: WireField) -> WireVerdict {
+fn read_field(obj: extdeps.languages.json.emit.JsonValue, path: String, f: WireField) -> WireVerdict {
   let at = join([wire_prefix(path: path), f.name], "")
-  match json_field(obj: obj, key: f.name) {
-    FieldAbsent => WireRefusedAt { at: at, cause: CauseMissing }
-    FieldMalformed { cause: c } => WireRefusedAt { at: at, cause: CauseMalformedMember { reason: c } }
-    FieldRead { value: v } =>
+  match extdeps.languages.json.parse.json_field(obj: obj, key: f.name) {
+    extdeps.languages.json.parse.FieldAbsent => WireRefusedAt { at: at, cause: CauseMissing }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => WireRefusedAt { at: at, cause: CauseMalformedMember { reason: c } }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match f.rule {
         WireFreeString =>
           match wire_text(v: v) {
-            Absent => WireRefusedAt { at: at, cause: CauseNotString }
-            Present { value: s } => if s == "" { WireRefusedAt { at: at, cause: CauseEmpty } } else { WireAccepted }
+            std.optional.Absent => WireRefusedAt { at: at, cause: CauseNotString }
+            std.optional.Present { value: s } => if s == "" { WireRefusedAt { at: at, cause: CauseEmpty } } else { WireAccepted }
           }
         WireAdmittedString { row: row, cause: c } =>
           match wire_text(v: v) {
-            Absent => WireRefusedAt { at: at, cause: CauseNotString }
-            Present { value: s } =>
+            std.optional.Absent => WireRefusedAt { at: at, cause: CauseNotString }
+            std.optional.Present { value: s } =>
               if s == "" { WireRefusedAt { at: at, cause: CauseEmpty } }
               else if wire_name_listed(allowed: row.admitted, k: s) { WireAccepted }
               else { WireRefusedAt { at: at, cause: CausePolicy { spelling: c } } }
@@ -138,7 +131,7 @@ fn read_field(obj: JsonValue, path: String, f: WireField) -> WireVerdict {
   }
 }
 
-fn read_fields(obj: JsonValue, path: String, fields: List<WireField>) -> WireVerdict {
+fn read_fields(obj: extdeps.languages.json.emit.JsonValue, path: String, fields: std.types.List<WireField>) -> WireVerdict {
   fold(fields, init: WireAccepted, f: fn(acc, fld) {
     match acc {
       WireAccepted => read_field(obj: obj, path: path, f: fld)
@@ -147,14 +140,14 @@ fn read_fields(obj: JsonValue, path: String, fields: List<WireField>) -> WireVer
   })
 }
 
-fn read_shape(shape: WireShape, v: JsonValue, path: String) -> WireVerdict {
+fn read_shape(shape: WireShape, v: extdeps.languages.json.emit.JsonValue, path: String) -> WireVerdict {
   match v {
-    JsonObject { members: ms } => read_object(shape: shape, ms: ms, v: v, path: path)
-    JsonNull => WireRefusedAt { at: wire_subject(path: path), cause: CauseNotObject }
-    JsonBool { value: _ } => WireRefusedAt { at: wire_subject(path: path), cause: CauseNotObject }
-    JsonNumber { lexeme: _ } => WireRefusedAt { at: wire_subject(path: path), cause: CauseNotObject }
-    JsonString { value: _ } => WireRefusedAt { at: wire_subject(path: path), cause: CauseNotObject }
-    JsonArray { elements: _ } => WireRefusedAt { at: wire_subject(path: path), cause: CauseNotObject }
+    extdeps.languages.json.emit.JsonObject { members: ms } => read_object(shape: shape, ms: ms, v: v, path: path)
+    extdeps.languages.json.emit.JsonNull => WireRefusedAt { at: wire_subject(path: path), cause: CauseNotObject }
+    extdeps.languages.json.emit.JsonBool { value: _ } => WireRefusedAt { at: wire_subject(path: path), cause: CauseNotObject }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => WireRefusedAt { at: wire_subject(path: path), cause: CauseNotObject }
+    extdeps.languages.json.emit.JsonString { value: _ } => WireRefusedAt { at: wire_subject(path: path), cause: CauseNotObject }
+    extdeps.languages.json.emit.JsonArray { elements: _ } => WireRefusedAt { at: wire_subject(path: path), cause: CauseNotObject }
   }
 }
 
@@ -163,38 +156,38 @@ fn shape_unsound_admission(shape: WireShape) -> WireRefusalCause? {
     WireRecord { fields: fs } => first_unsound_admission(rules: fs)
     WireSum { arms: arms, admitted: adm, cause: _ } =>
       match admission_verdict(row: adm) {
-        AdmissionNotDeclared { subject: sj, spelling: sp } => Present { value: CauseAdmissionNotDeclared { subject: sj, spelling: sp } }
-        AdmissionSound => fold(arms, init: Absent, f: fn(acc, a) {
+        AdmissionNotDeclared { subject: sj, spelling: sp } => std.optional.Present { value: CauseAdmissionNotDeclared { subject: sj, spelling: sp } }
+        AdmissionSound => fold(arms, init: std.optional.Absent, f: fn(acc, a) {
           match acc {
-            Present { value: _ } => acc
-            Absent => first_unsound_admission(rules: a.fields)
+            std.optional.Present { value: _ } => acc
+            std.optional.Absent => first_unsound_admission(rules: a.fields)
           }
         })
       }
   }
 }
 
-fn sum_admission(subject: String, arms: List<WireSumArm>, admitted: List<String>) -> WireAdmission {
+fn sum_admission(subject: String, arms: std.types.List<WireSumArm>, admitted: std.types.List<String>) -> WireAdmission {
   WireAdmission { subject: subject, declared: map(arms, a => a.wire_tag), admitted: admitted }
 }
 
-fn read_object(shape: WireShape, ms: List<JsonKeyValue>, v: JsonValue, path: String) -> WireVerdict {
+fn read_object(shape: WireShape, ms: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, v: extdeps.languages.json.emit.JsonValue, path: String) -> WireVerdict {
   match shape {
     WireRecord { fields: fs } => read_members(ms: ms, v: v, path: path, allowed: map(fs, f => f.name), fields: fs)
     WireSum { arms: arms, admitted: adm, cause: c } =>
-      match json_field(obj: v, key: "kind") {
-        FieldAbsent => WireRefusedAt { at: join([wire_prefix(path: path), "kind"], ""), cause: CauseMissing }
-        FieldMalformed { cause: mc } => WireRefusedAt { at: join([wire_prefix(path: path), "kind"], ""), cause: CauseMalformedMember { reason: mc } }
-        FieldRead { value: kv } =>
+      match extdeps.languages.json.parse.json_field(obj: v, key: "kind") {
+        extdeps.languages.json.parse.FieldAbsent => WireRefusedAt { at: join([wire_prefix(path: path), "kind"], ""), cause: CauseMissing }
+        extdeps.languages.json.parse.FieldMalformed { cause: mc } => WireRefusedAt { at: join([wire_prefix(path: path), "kind"], ""), cause: CauseMalformedMember { reason: mc } }
+        extdeps.languages.json.parse.FieldRead { value: kv } =>
           match wire_text(v: kv) {
-            Absent => WireRefusedAt { at: join([wire_prefix(path: path), "kind"], ""), cause: CauseNotString }
-            Present { value: tag } =>
+            std.optional.Absent => WireRefusedAt { at: join([wire_prefix(path: path), "kind"], ""), cause: CauseNotString }
+            std.optional.Present { value: tag } =>
               if tag == "" { WireRefusedAt { at: join([wire_prefix(path: path), "kind"], ""), cause: CauseEmpty } }
               else if !wire_name_listed(allowed: adm.admitted, k: tag) { WireRefusedAt { at: join([wire_prefix(path: path), "kind"], ""), cause: CausePolicy { spelling: c } } }
               else {
                 match first_arm(arms: arms, tag: tag) {
-                  Absent => WireRefusedAt { at: join([wire_prefix(path: path), "kind"], ""), cause: CausePolicy { spelling: c } }
-                  Present { value: arm } => read_members(ms: ms, v: v, path: path, allowed: concat(["kind"], map(arm.fields, f => f.name)), fields: arm.fields)
+                  std.optional.Absent => WireRefusedAt { at: join([wire_prefix(path: path), "kind"], ""), cause: CausePolicy { spelling: c } }
+                  std.optional.Present { value: arm } => read_members(ms: ms, v: v, path: path, allowed: concat(["kind"], map(arm.fields, f => f.name)), fields: arm.fields)
                 }
               }
           }
@@ -202,70 +195,70 @@ fn read_object(shape: WireShape, ms: List<JsonKeyValue>, v: JsonValue, path: Str
   }
 }
 
-fn read_members(ms: List<JsonKeyValue>, v: JsonValue, path: String, allowed: List<String>, fields: List<WireField>) -> WireVerdict {
+fn read_members(ms: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, v: extdeps.languages.json.emit.JsonValue, path: String, allowed: std.types.List<String>, fields: std.types.List<WireField>) -> WireVerdict {
   let unknown = wire_unknown_members(ms: ms, allowed: allowed)
   if count(unknown) > 0 { WireRefusedAt { at: wire_subject(path: path), cause: CauseUnknownMembers { names: unknown } } }
   else { read_fields(obj: v, path: path, fields: fields) }
 }
 
-fn first_arm(arms: List<WireSumArm>, tag: String) -> WireSumArm? {
-  fold(arms, init: Absent, f: fn(acc, a) {
+fn first_arm(arms: std.types.List<WireSumArm>, tag: String) -> WireSumArm? {
+  fold(arms, init: std.optional.Absent, f: fn(acc, a) {
     match acc {
-      Present { value: _ } => acc
-      Absent => if a.wire_tag == tag { Present { value: a } } else { Absent }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if a.wire_tag == tag { std.optional.Present { value: a } } else { std.optional.Absent }
     }
   })
 }
 
-data wire_strict_reader_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "read_shape"),
+data wire_strict_reader_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "read_shape"),
     reason: "no generated artifact reads this fold yet: the Swift decoders in apps/approve-ios/Approve/Wire.swift are a transcribed tree beside it",
-    dissolution: unbound_dissolution(description: "feature:wire-swift-generator-switch -- rows.dag retirement step 4: the Wire.swift generator emits its decoders from this fold's shapes and the transcribed tree deletes; the server decode_* chains stay until the option-2 step"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:wire-swift-generator-switch -- rows.dag retirement step 4: the Wire.swift generator emits its decoders from this fold's shapes and the transcribed tree deletes; the server decode_* chains stay until the option-2 step"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "admission_verdict"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "admission_verdict"),
     reason: "the admitted-spelling rows are declared beside the protocol and checked here, but the server decode_* chains still spell their admission as if-chains and the per-shape cause texts (CausePolicy) are still authored in the witness",
-    dissolution: unbound_dissolution(description: "feature:wire-option-2-decode-cutover -- the server decode_* chains read their admission from the same rows and the per-shape causes become rows beside them"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:wire-option-2-decode-cutover -- the server decode_* chains read their admission from the same rows and the per-shape causes become rows beside them"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "WireSumArm"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "WireSumArm"),
     reason: "a sum arm's wire spelling is a literal on the arm, not read from the *_wire match fn that is the spelling authority for the sum (ruling C3b; L6 absorbs EnrolmentRefusalKind and OutcomeName.all)",
-    dissolution: unbound_dissolution(description: "feature:variant-naming-spelling-fn-reference -- VariantNaming holds a DeclarationRef to the sum's spelling fn, which needs a new VariantNaming arm and so a regenerated seed mirror (src/v1/stage0/src/std_serialization.rs, rust_wire_serde matches, v1_interpreter), and WireSumArm.wire_tag is read through that reference"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:variant-naming-spelling-fn-reference -- VariantNaming holds a DeclarationRef to the sum's spelling fn, which needs a new VariantNaming arm and so a regenerated seed mirror (src/v1/stage0/src/std_serialization.rs, rust_wire_serde matches, v1_interpreter), and WireSumArm.wire_tag is read through that reference"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "v2.std.node_query", decl_name: "field_default_reading"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "v2.std.node_query", decl_name: "field_default_reading"),
     reason: "FieldDefault (literal vs malformed) is read only by test.claim.decl_facts_field_binder_witness; no production reader distinguishes a literal default from a malformed one yet",
-    dissolution: unbound_dissolution(description: "feature:wire-swift-generator-switch -- the Wire.swift generator emits a field's default from the declared field list, which needs a literal default as a value and refuses a malformed one; that generator is the first production reader of field_default_reading"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:wire-swift-generator-switch -- the Wire.swift generator emits a field's default from the declared field list, which needs a literal default as a value and refuses a malformed one; that generator is the first production reader of field_default_reading"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "WireShape"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "WireShape"),
     reason: "the sum shapes' arm members (push_shape, evidence_shape) are supplied values not paired to their variant declarations (declared_field_list reads a record's fields, not a sum arm's payload); the shape drives only the READ direction; the server *_json encoders are hand-written and merely judged against the shape's member order and admitted spellings by test.claim.wire_encoder_conformance_witness, because dag cannot take a typed value apart by derived field name",
-    dissolution: unbound_dissolution(description: "feature:value-reflection -- a field read by derived name with declaration-driven newtype, enum-spelling and nested dispatch; with it a generic fold from a value plus its WireShape to JsonValue replaces the hand-written *_json encoders and the conformance witness becomes the differential against them"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:value-reflection -- a field read by derived name with declaration-driven newtype, enum-spelling and nested dispatch; with it a generic fold from a value plus its WireShape to JsonValue replaces the hand-written *_json encoders and the conformance witness becomes the differential against them"),
   ),
 ]
-type WireAdmission { subject: String, declared: List<String>, admitted: List<String> }
+type WireAdmission { subject: String, declared: std.types.List<String>, admitted: std.types.List<String> }
 
 type AdmissionVerdict
   = AdmissionSound
   | AdmissionNotDeclared { subject: String, spelling: String }
 
-fn admission_of<T>(subject: String, arms: List<T>, admitted: List<T>, spell: fn(T) -> String) -> WireAdmission {
+fn admission_of<T>(subject: String, arms: std.types.List<T>, admitted: std.types.List<T>, spell: fn(T) -> String) -> WireAdmission {
   WireAdmission { subject: subject, declared: map(arms, a => spell(a)), admitted: map(admitted, a => spell(a)) }
 }
 
 fn admission_verdict(row: WireAdmission) -> AdmissionVerdict {
   match first_undeclared(declared: row.declared, admitted: row.admitted) {
-    Present { value: v } => AdmissionNotDeclared { subject: row.subject, spelling: v }
-    Absent => AdmissionSound
+    std.optional.Present { value: v } => AdmissionNotDeclared { subject: row.subject, spelling: v }
+    std.optional.Absent => AdmissionSound
   }
 }
 
-fn first_undeclared(declared: List<String>, admitted: List<String>) -> Optional<String> {
-  fold(admitted, init: Absent, f: fn(acc, a) {
+fn first_undeclared(declared: std.types.List<String>, admitted: std.types.List<String>) -> std.optional.Optional<String> {
+  fold(admitted, init: std.optional.Absent, f: fn(acc, a) {
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent => if wire_name_listed(allowed: declared, k: a) { Absent } else { Present { value: a } }
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent => if wire_name_listed(allowed: declared, k: a) { std.optional.Absent } else { std.optional.Present { value: a } }
     }
   })
 }

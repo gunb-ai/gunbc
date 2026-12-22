@@ -1,45 +1,44 @@
 module gunbc.systemd_unit_names
 
-import std.types { String, NonEmptyStr }
-import extdeps.systemd { SystemdUnitNameAdmission, SystemdUnitNameStemEmpty, SystemdUnitNameDisallowedCharacter, SystemdUnitNameOverlong, systemd_service_unit_name }
 
-fn dispatch_attempt_unit_stem(node_id: String, attempt_key: String) -> String {
-  join(["gunbc-attempt-", node_id, "-", attempt_key], "")
+
+fn dispatch_attempt_unit_stem(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
+  join(["gunbc-attempt-", node_id as String, "-", attempt_key], "")
 }
 
-fn dispatch_attempt_unit_name(node_id: String, attempt_key: String) -> SystemdUnitNameAdmission {
-  if node_id == "" {
-    SystemdUnitNameStemEmpty
+fn dispatch_attempt_unit_name(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> extdeps.systemd.SystemdUnitNameAdmission {
+  if (node_id as String) == "" {
+    extdeps.systemd.SystemdUnitNameStemEmpty
   } else {
-    systemd_service_unit_name(stem: dispatch_attempt_unit_stem(node_id: node_id, attempt_key: attempt_key))
+    extdeps.systemd.systemd_service_unit_name(stem: dispatch_attempt_unit_stem(node_id: node_id, attempt_key: attempt_key))
   }
 }
 
-fn dispatch_attempt_unit_stem_resumed(node_id: String, attempt_key: String, resume_segment: String) -> String {
+fn dispatch_attempt_unit_stem_resumed(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, resume_segment: String) -> String {
   join([dispatch_attempt_unit_stem(node_id: node_id, attempt_key: attempt_key), "-", resume_segment], "")
 }
 
-fn dispatch_attempt_unit_name_resumed(node_id: String, attempt_key: String, resume_segment: String) -> SystemdUnitNameAdmission {
-  if node_id == "" {
-    SystemdUnitNameStemEmpty
+fn dispatch_attempt_unit_name_resumed(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, resume_segment: String) -> extdeps.systemd.SystemdUnitNameAdmission {
+  if (node_id as String) == "" {
+    extdeps.systemd.SystemdUnitNameStemEmpty
   } else {
-    systemd_service_unit_name(stem: dispatch_attempt_unit_stem_resumed(node_id: node_id, attempt_key: attempt_key, resume_segment: resume_segment))
+    extdeps.systemd.systemd_service_unit_name(stem: dispatch_attempt_unit_stem_resumed(node_id: node_id, attempt_key: attempt_key, resume_segment: resume_segment))
   }
 }
 
 data dispatch_review_unit_prefix: String = "gunbc-review-"
 data dispatch_audit_unit_prefix: String = "gunbc-audit-"
 
-fn dispatch_review_unit_name(node_id: String, attempt_key: String, criterion_key: String) -> NonEmptyStr {
-  join([dispatch_review_unit_prefix, node_id, "-", attempt_key, "-", criterion_key, ".service"], "") as NonEmptyStr
+fn dispatch_review_unit_name(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, criterion_key: String) -> std.types.NonEmptyStr {
+  join([dispatch_review_unit_prefix, node_id as String, "-", attempt_key, "-", criterion_key, ".service"], "") as std.types.NonEmptyStr
 }
 
-fn dispatch_audit_unit_name(node_id: String, attempt_key: String) -> NonEmptyStr {
-  join([dispatch_audit_unit_prefix, node_id, "-", attempt_key, ".service"], "") as NonEmptyStr
+fn dispatch_audit_unit_name(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> std.types.NonEmptyStr {
+  join([dispatch_audit_unit_prefix, node_id as String, "-", attempt_key, ".service"], "") as std.types.NonEmptyStr
 }
 
-fn belt_attempt_obligation_unit_name(node_id: String, attempt_key: String) -> NonEmptyStr {
-  join(["gunbc-obligation-attempt-", node_id, "-", attempt_key, ".service"], "") as NonEmptyStr
+fn belt_attempt_obligation_unit_name(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> std.types.NonEmptyStr {
+  join(["gunbc-obligation-attempt-", node_id as String, "-", attempt_key, ".service"], "") as std.types.NonEmptyStr
 }
 
 data compute_unit_prefix: String = "gunbc-compute-"
@@ -48,12 +47,12 @@ fn compute_unit_stem(identity_hex: String) -> String {
   join([compute_unit_prefix, identity_hex], "")
 }
 
-fn compute_unit_name(identity_hex: String) -> NonEmptyStr {
-  compute_unit_stem(identity_hex: identity_hex) as NonEmptyStr
+fn compute_unit_name(identity_hex: String) -> std.types.NonEmptyStr {
+  compute_unit_stem(identity_hex: identity_hex) as std.types.NonEmptyStr
 }
 
-fn compute_unit_name_admission(identity_hex: String) -> SystemdUnitNameAdmission {
-  systemd_service_unit_name(stem: compute_unit_stem(identity_hex: identity_hex))
+fn compute_unit_name_admission(identity_hex: String) -> extdeps.systemd.SystemdUnitNameAdmission {
+  extdeps.systemd.systemd_service_unit_name(stem: compute_unit_stem(identity_hex: identity_hex))
 }
 
 fn compute_unit_identity_from_name(unit: String) -> String? {
@@ -65,9 +64,9 @@ fn compute_unit_identity_from_name(unit: String) -> String? {
     match compute_unit_name_admission(identity_hex: identity_hex) {
       SystemdUnitNameAdmitted { name: _ } =>
         if (compute_unit_name(identity_hex: identity_hex) as String) == unit { Present { value: identity_hex } } else { none }
-      SystemdUnitNameStemEmpty => none
-      SystemdUnitNameDisallowedCharacter { stem: _, character: _ } => none
-      SystemdUnitNameOverlong { length: _ } => none
+      extdeps.systemd.SystemdUnitNameStemEmpty => none
+      extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: _, character: _ } => none
+      extdeps.systemd.SystemdUnitNameOverlong { length: _ } => none
     }
   }
 }

@@ -1,53 +1,41 @@
 module gunbc.host.smpro_platform_capability
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { FreeSemigroup, non_empty_to_list }
-import gunbc.machine_intake.ampere_smpro_observation {
-  SmproPassObservation, SmproPassSubject, SmproSite, SmproSiteRefusal, SmproSiteStanding,
-  SmproSiteAdmitted, SmproSiteRefused,
-}
-import gunbc.machine_intake.bmc_secure { BmcSecureRefusalCause }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.cpu.types { SoCFamily }
-import extdeps.cpu.ampere { ampere_soc_family_carries_smpro }
-import extdeps.bmc.access_profile { BmcAccessObservationStanding }
-import gunbc.host.board_platform_facts { host_board_soc_families }
 
 type SmproReading
-  = SmproProbed { observation: SmproPassObservation }
-  | SmproNotTaken { reason: NonEmptyStr }
+  = SmproProbed { observation: gunbc.machine_intake.ampere_smpro_observation.SmproPassObservation }
+  | SmproNotTaken { reason: std.types.NonEmptyStr }
 
 type SmproFacilityStanding
   =
-    SmproFacilityCarried { family: SoCFamily }
-  | SmproFacilityNotCarried { family: SoCFamily }
+    SmproFacilityCarried { family: extdeps.cpu.types.SoCFamily }
+  | SmproFacilityNotCarried { family: extdeps.cpu.types.SoCFamily }
   | SmproFacilityUnestablished { cause: SmproUnestablishedCause }
 
 type SmproUnestablishedCause
   =
-    AccessUnobserved { endpoint: BmcControllerEndpoint }
-  | NoBoardRowBound { endpoint: BmcControllerEndpoint }
+    AccessUnobserved { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | NoBoardRowBound { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
   | MixedRosterWithoutInstalledSelection { total: Int, carrying: Int }
-  | ControlRouteNotSecured { cause: BmcSecureRefusalCause }
-  | ControlEndpointMismatch { observed: BmcControllerEndpoint, secured: BmcControllerEndpoint }
+  | ControlRouteNotSecured { cause: gunbc.machine_intake.bmc_secure.BmcSecureRefusalCause }
+  | ControlEndpointMismatch { observed: extdeps.bmc.endpoint.BmcControllerEndpoint, secured: extdeps.bmc.endpoint.BmcControllerEndpoint }
 
 type SmproAdmittedCounts {
   total: Int,
   carrying: Int,
 }
 
-fn smpro_facility(access: BmcAccessObservationStanding) -> SmproFacilityStanding {
+fn smpro_facility(access: extdeps.bmc.access_profile.BmcAccessObservationStanding) -> SmproFacilityStanding {
   match access {
     BmcAccessUnobserved { endpoint: e } =>
       SmproFacilityUnestablished { cause: AccessUnobserved { endpoint: e } }
-    BmcAccessObserved { observation: o } => match host_board_soc_families(access: access) {
+    BmcAccessObserved { observation: o } => match gunbc.host.board_platform_facts.host_board_soc_families(access: access) {
       Absent => SmproFacilityUnestablished { cause: NoBoardRowBound { endpoint: o.endpoint } }
       Present { value: fs } => smpro_facility_of_families(families: fs)
     }
   }
 }
 
-fn smpro_facility_of_families(families: FreeSemigroup<SoCFamily>) -> SmproFacilityStanding {
+fn smpro_facility_of_families(families: std.algebra.FreeSemigroup<extdeps.cpu.types.SoCFamily>) -> SmproFacilityStanding {
   let c = smpro_admitted_counts(families: families)
   let lead = families.head
   if c.carrying == c.total {
@@ -61,21 +49,21 @@ fn smpro_facility_of_families(families: FreeSemigroup<SoCFamily>) -> SmproFacili
   }
 }
 
-fn smpro_admitted_counts(families: FreeSemigroup<SoCFamily>) -> SmproAdmittedCounts {
-  let roster = non_empty_to_list(xs: families)
-  let carrying = roster |> filter(f => ampere_soc_family_carries_smpro(family: f))
+fn smpro_admitted_counts(families: std.algebra.FreeSemigroup<extdeps.cpu.types.SoCFamily>) -> SmproAdmittedCounts {
+  let roster = std.algebra.non_empty_to_list(xs: families)
+  let carrying = roster |> filter(f => extdeps.cpu.ampere.ampere_soc_family_carries_smpro(family: f))
   SmproAdmittedCounts { total: count(roster), carrying: count(carrying) }
 }
 
 type SmproPlatformStanding
-  = SmproPlatformCarried { family: SoCFamily, site: SmproSite }
-  | SmproPlatformSiteRefused { family: SoCFamily, cause: SmproSiteRefusal }
-  | SmproPlatformNotCarried { family: SoCFamily }
+  = SmproPlatformCarried { family: extdeps.cpu.types.SoCFamily, site: gunbc.machine_intake.ampere_smpro_observation.SmproSite }
+  | SmproPlatformSiteRefused { family: extdeps.cpu.types.SoCFamily, cause: gunbc.machine_intake.ampere_smpro_observation.SmproSiteRefusal }
+  | SmproPlatformNotCarried { family: extdeps.cpu.types.SoCFamily }
   | SmproPlatformUnestablished { cause: SmproUnestablishedCause }
 
 fn smpro_platform_standing(
-  access: BmcAccessObservationStanding,
-  site: SmproSiteStanding,
+  access: extdeps.bmc.access_profile.BmcAccessObservationStanding,
+  site: gunbc.machine_intake.ampere_smpro_observation.SmproSiteStanding,
 ) -> SmproPlatformStanding {
   match smpro_facility(access: access) {
     SmproFacilityCarried { family: family } => platform_arm_for(family: family, site: site)
@@ -84,20 +72,20 @@ fn smpro_platform_standing(
   }
 }
 
-fn platform_arm_for(family: SoCFamily, site: SmproSiteStanding) -> SmproPlatformStanding {
+fn platform_arm_for(family: extdeps.cpu.types.SoCFamily, site: gunbc.machine_intake.ampere_smpro_observation.SmproSiteStanding) -> SmproPlatformStanding {
   match site {
-    SmproSiteAdmitted { site: s } => SmproPlatformCarried { family: family, site: s }
-    SmproSiteRefused { cause: c } => SmproPlatformSiteRefused { family: family, cause: c }
+    gunbc.machine_intake.ampere_smpro_observation.SmproSiteAdmitted { site: s } => SmproPlatformCarried { family: family, site: s }
+    gunbc.machine_intake.ampere_smpro_observation.SmproSiteRefused { cause: c } => SmproPlatformSiteRefused { family: family, cause: c }
   }
 }
 
 type SmproPlatformJoinObligation
-  = SmproJoinOwesEndpoint { host: NonEmptyStr }
+  = SmproJoinOwesEndpoint { host: std.types.NonEmptyStr }
   | SmproJoinNoEndpointOwed
   | SmproJoinRefused { cause: SmproJoinRefusal }
 
 type SmproJoinRefusal
-  = SmproJoinSiteRefused { cause: SmproSiteRefusal }
+  = SmproJoinSiteRefused { cause: gunbc.machine_intake.ampere_smpro_observation.SmproSiteRefusal }
   | SmproJoinPlatformUnestablished { cause: SmproUnestablishedCause }
 
 fn smpro_platform_join_obligation(
@@ -114,27 +102,27 @@ fn smpro_platform_join_obligation(
 }
 
 type SmproSubjectOutcome
-  = SmproSubjectMinted { subject: SmproPassSubject }
-  | SmproSubjectNotCarried { family: SoCFamily }
+  = SmproSubjectMinted { subject: gunbc.machine_intake.ampere_smpro_observation.SmproPassSubject }
+  | SmproSubjectNotCarried { family: extdeps.cpu.types.SoCFamily }
   | SmproSubjectUnestablished { cause: SmproUnestablishedCause }
-  | SmproSubjectSiteRefused { cause: SmproSiteRefusal }
-  | SmproSubjectEndpointMismatch { bound: BmcControllerEndpoint, site: BmcControllerEndpoint }
+  | SmproSubjectSiteRefused { cause: gunbc.machine_intake.ampere_smpro_observation.SmproSiteRefusal }
+  | SmproSubjectEndpointMismatch { bound: extdeps.bmc.endpoint.BmcControllerEndpoint, site: extdeps.bmc.endpoint.BmcControllerEndpoint }
 
-fn smpro_subject_absence_reason(outcome: SmproSubjectOutcome) -> NonEmptyStr {
+fn smpro_subject_absence_reason(outcome: SmproSubjectOutcome) -> std.types.NonEmptyStr {
   match outcome {
     SmproSubjectMinted { subject: _ } => "an SMpro pass subject was minted; there is no absence to explain"
     SmproSubjectNotCarried { family: family } =>
       join(["the platform does not carry the SMpro interface: the bound board's SoC family ",
         (family.name as String),
-        " is not among the cited SMpro-carrying families, so there is no pass to take"], "") as NonEmptyStr
+        " is not among the cited SMpro-carrying families, so there is no pass to take"], "") as std.types.NonEmptyStr
     SmproSubjectUnestablished { cause: reason } =>
-      join(["no SMpro pass was taken: ", smpro_unestablished_cause_text(cause: reason)], "") as NonEmptyStr
+      join(["no SMpro pass was taken: ", smpro_unestablished_cause_text(cause: reason)], "") as std.types.NonEmptyStr
     SmproSubjectSiteRefused { cause: cause } =>
       join(["the platform carries SMpro and a controller is bound, but the SMpro site was refused: ",
-        smpro_site_refusal_text(cause: cause)], "") as NonEmptyStr
+        smpro_site_refusal_text(cause: cause)], "") as std.types.NonEmptyStr
     SmproSubjectEndpointMismatch { bound: bound, site: site } =>
       join(["the platform carries SMpro and a controller is bound, but the SMpro site is evidence about ",
-        (site.host as String), ", not the bound controller ", (bound.host as String)], "") as NonEmptyStr
+        (site.host as String), ", not the bound controller ", (bound.host as String)], "") as std.types.NonEmptyStr
   }
 }
 
@@ -158,7 +146,7 @@ fn smpro_unestablished_cause_text(cause: SmproUnestablishedCause) -> String {
   }
 }
 
-fn smpro_site_refusal_text(cause: SmproSiteRefusal) -> String {
+fn smpro_site_refusal_text(cause: gunbc.machine_intake.ampere_smpro_observation.SmproSiteRefusal) -> String {
   match cause {
     SiteHasNoTargets => "the SMpro site declares no targets"
     SiteControlNotATarget { socket: _ } => "the site's control socket is not one of its targets"

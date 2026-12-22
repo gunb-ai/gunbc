@@ -1,0 +1,32 @@
+module gunbc.recurring_failure_mode.a_checkpoint_carries_a_tombstone_for_every_reference_it_ever_released
+
+
+data a_checkpoint_carries_a_tombstone_for_every_reference_it_ever_released: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_checkpoint_carries_a_tombstone_for_every_reference_it_ever_released" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyImpossible,
+      blocker: gunbc.rung_climb.AwaitsOneGrounding { grounding: gunbc.rung_climb.GroundingUndeclared },
+      trigger_capability: "a seat reference carries a validity horizon from its minting, and acquire and release refuse a reference past that horizon by the horizon alone, so a checkpoint keeps a retired reference only while it is inside the horizon and still refuses a duplicate acquire and a late release for every reference it drops"
+    }
+  },
+
+  receipts: [
+    "INVALID STATE: product.capacity.pool_events PoolCheckpoint keeps every unreleased lease whole and lists every released reference in `retired`, and pool_fold_over seeds each retired reference back as a Released lease (pool_retired_lease). Nothing ever removes a reference from `retired`: gunbc.fabric.fabric_event_log fabric_pool_checkpoint copies the previous checkpoint's retired set forward and adds the references released since. So the checkpoint's size, and the read cost of every seat operation that starts from it, grow with the number of distinct attempts the partition has EVER served, not with the leases it holds now.",
+
+    "WHY THE TOMBSTONES ARE THERE, AND WHY DROPPING THEM IS NOT THE REMEDY: they carry two refusals the event history used to carry. A re-acquire under a released reference refuses DuplicateReference, which the door surfaces as SeatFull with wire ledger-refused, and a delayed release refuses NotHeld. fabric_seat_acquisition_of answers SeatAcquisitionUnobserved at step checkpoint for a retired reference rather than fabricating an acquisition time. A checkpoint that kept only live leases measured faster and lost both refusals -- the red variant drop-retired in gunbc#18483 failed its claims -- so any bound has to keep those refusals for the references it drops, not trade them for speed.",
+
+    "FOUND: 2026-12-21, gunbc#18483, by the reviewer findings that put the retired set into the checkpoint. On a copy of a production ledger, a checkpoint with live leases only read in tens of milliseconds, and the merged checkpoint with its retired set read in about a second; the difference grows linearly with the retired count. The instrument was a scratch fold over a ledger copy, not an entry point, so these figures are a reading at that revision and are not re-derivable from the corpus.",
+
+    "HARM: the remote-build door probe pays for every seat read, so the probe latency that #18483 removed by compaction returns slowly, at a rate set by the number of attempts the host serves. Nothing is wrong and nothing is refused: the cost is visible and bounded per reference, which is why the class is found as mitigatable rather than below the ladder. The unbounded part is the population.",
+
+    "DISTINGUISHING FACTS: the retired set does not record a fact about the pool's capacity. It records a fact about references -- that each one has already been used. A rule that answers that question at the reference itself bounds the set. A rule that tries to answer it from the pool's history needs the history, and the history is what the checkpoint replaces. A seat reference today carries no minting time and no horizon, so neither the acquire nor the release can refuse a stale reference without the tombstone.",
+
+    "CEILING AND TRIGGER: structurally impossible -- once a reference carries a validity horizon that acquire and release enforce, a checkpoint has no reason to hold a reference past it, and an ever-growing retired set has no constructor. The trigger names the capability, so a narrower repair cannot satisfy it: checkpointing less often, compressing the list, or moving the retired set to another object each shrink a constant and leave the population unbounded.",
+  ],
+
+  evidence: [],
+}

@@ -1,302 +1,278 @@
 module test.claim.serving.serving_capacity_anchor_witness
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure { tokens_per_second, token_count, TokenCount, permille, millisecond, millisecond_count, byte_size, byte_size_count }
-import gunbc.serving.serving_host_memory { ServingMemoryReading, ServingMemoryRead, ServingMemoryUnread, ConversationSnapshotCost, srv4_serving_engine_memory, srv4_strata_parked_budget, serving_reading_bytes_or_zero }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited, CitedToAuthority, ExternalAuthority }
-import extdeps.uri { uri_https }
-import product.fabric.serving_throughput { ThroughputOperatorReading, ThroughputUnread }
-import gunbc.serving.serving_capacity_anchor {
-  ServingCapacityAnchor, ServingConversationPolicy, ServingCapacityShape, ServingShapeDerived, ServingShapeEstimated, ServingShapeRefused,
-  ServingHeldBound, HeldByActiveShare, HeldBySwapStore, HeldToTurnsNoWarmSwap, HeldToTurnsSwapTooSlow, HeldToTurnsStoreUnread, HeldByRetentionGrant, HeldBySwapStoreRungRefused, HeldByActiveShareRungRefused,
-  ServingTurnsBound, TurnsByThroughput, TurnsByHeld, TurnsByGpuKvPool,
-  ServingShapeRefusalReason, ShapeThroughputUnread, ShapeGpuKvPoolTooSmall, ShapeGpuKvPoolUnread, within_gpu_kv_pool,
-  ServingRetentionGrant, GrantAdmits, GrantUnmodeled, GrantRefused, serving_replica_grant_for,
-  ServingWarmSwap, WarmSwapRestores, WarmSwapAbsent, WarmSwapRefused, SwapTierHostRam, SwapTierDisk,
-  ServingSwapMechanism, SwapByEngineEviction, SwapByRouterSlotFile, ServingSwapDurability, LostWithProcess, SurvivesProcessRestart,
-  ServingRungSharing, RungAdds, RungInclusiveOfHotter, RungSharingUnread,
-  serving_capacity_shape, serving_conversation_policy,
-  ServingGpuKvPool, GpuKvPoolRead, GpuKvPoolNotBinding, GpuKvPoolUnread,
-}
-import gunbc.serving.serving_replica_profile {
-  srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, srv3_strata_profile, srv4_strata_profile, replica_shape_named, srv3_strata_anchor, srv4_strata_anchor,
-}
-import gunbc.serving.serving_layout { ServingLayoutRefused, ServingLayoutNoGroups, host_6ce85c_layout }
-import gunbc.serving.router_dev_policy {
-  router_dev_first_party, RouterDevFirstPartyRows, RouterDevFirstPartyRefused, RouterDevUpstream,
-  router_dev_shaped_under, RouterDevShaped, RouterDevShapedRow, RouterDevShapeRefused, AdmitEstimatedCapacity, AdmitDerivedCapacityOnly,
-  UpstreamHttp, RouterDevCapacity, RouterDevRetention,
-  OwnedCap, RetentionAdmitted, NoRetention,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn ca_policy() -> gunbc.serving.serving_capacity_anchor.ServingConversationPolicy {
+  gunbc.serving.serving_capacity_anchor.ServingConversationPolicy { anchor_context: std.measure.token_count(count: 100000), min_stream_rate: std.measure.tokens_per_second(count: 10), active_share: std.measure.permille(count: 250), max_swap_wait: std.measure.millisecond(count: 5000) }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn ca_policy() -> ServingConversationPolicy {
-  ServingConversationPolicy { anchor_context: token_count(count: 100000), min_stream_rate: tokens_per_second(count: 10), active_share: permille(count: 250), max_swap_wait: millisecond(count: 5000) }
+fn ca_cost() -> gunbc.serving.serving_host_memory.ConversationSnapshotCost {
+  gunbc.serving.serving_host_memory.ConversationSnapshotCost { fixed: std.measure.byte_size(count: 0), per_token: std.measure.byte_size(count: 1), provenance: "fixture" as std.types.NonEmptyStr, observed_up_to: std.measure.token_count(count: 100000) }
 }
 
-fn ca_cost() -> ConversationSnapshotCost {
-  ConversationSnapshotCost { fixed: byte_size(count: 0), per_token: byte_size(count: 1), provenance: "fixture" as NonEmptyStr, observed_up_to: token_count(count: 100000) }
+fn ca_store(n: std.nat.Nat) -> gunbc.serving.serving_host_memory.ServingMemoryReading { gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: n * 100000), provenance: "fixture" as std.types.NonEmptyStr } }
+
+fn ca_warm_slots(ms: std.nat.Nat, store: gunbc.serving.serving_host_memory.ServingMemoryReading, slots: std.nat.Nat?) -> gunbc.serving.serving_capacity_anchor.ServingWarmSwap {
+  gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierHostRam, mechanism: gunbc.serving.serving_capacity_anchor.SwapByEngineEviction, durability: gunbc.serving.serving_capacity_anchor.LostWithProcess, sharing: gunbc.serving.serving_capacity_anchor.RungAdds, restore: std.measure.millisecond(count: ms), cache: store, slots: slots, cost: ca_cost(), standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }, admission_standings: [] }
 }
 
-fn ca_store(n: Nat) -> ServingMemoryReading { ServingMemoryRead { bytes: byte_size(count: n * 100000), provenance: "fixture" as NonEmptyStr } }
+data ca_cold_rung_sharing_unread: std.types.NonEmptyStr = "witness: cold rung sharing not read" as std.types.NonEmptyStr
+data ca_disk_rung_sharing_unread: std.types.NonEmptyStr = "witness: disk rung sharing not read" as std.types.NonEmptyStr
 
-fn ca_warm_slots(ms: Nat, store: ServingMemoryReading, slots: Nat?) -> ServingWarmSwap {
-  WarmSwapRestores { tier: SwapTierHostRam, mechanism: SwapByEngineEviction, durability: LostWithProcess, sharing: RungAdds, restore: millisecond(count: ms), cache: store, slots: slots, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, admission_standings: [] }
+fn ca_rung(ms: std.nat.Nat, n: std.nat.Nat, sharing: gunbc.serving.serving_capacity_anchor.ServingRungSharing) -> gunbc.serving.serving_capacity_anchor.ServingWarmSwap {
+  gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierHostRam, mechanism: gunbc.serving.serving_capacity_anchor.SwapByEngineEviction, durability: gunbc.serving.serving_capacity_anchor.LostWithProcess, sharing: sharing, restore: std.measure.millisecond(count: ms), cache: ca_store(n: n), slots: std.optional.Absent, cost: ca_cost(), standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }, admission_standings: [] }
 }
 
-data ca_cold_rung_sharing_unread: NonEmptyStr = "witness: cold rung sharing not read" as NonEmptyStr
-data ca_disk_rung_sharing_unread: NonEmptyStr = "witness: disk rung sharing not read" as NonEmptyStr
-
-fn ca_rung(ms: Nat, n: Nat, sharing: ServingRungSharing) -> ServingWarmSwap {
-  WarmSwapRestores { tier: SwapTierHostRam, mechanism: SwapByEngineEviction, durability: LostWithProcess, sharing: sharing, restore: millisecond(count: ms), cache: ca_store(n: n), slots: Absent, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, admission_standings: [] }
-}
-
-fn ca_ladder_anchor(rungs: List<ServingWarmSwap>) -> ServingCapacityAnchor {
-  ServingCapacityAnchor {
-    deployment: "ladder" as NonEmptyStr,
-    grant: GrantAdmits { conversations: 1000 },
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 3000), at_concurrency: 100, standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr } },
-    cold_prefill: Present { value: tokens_per_second(count: 10) },
-    cold_prefill_standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr },
+fn ca_ladder_anchor(rungs: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>) -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+  gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+    deployment: "ladder" as std.types.NonEmptyStr,
+    grant: gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: 1000 },
+    context: std.measure.token_count(count: 100000),
+    throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 3000), at_concurrency: 100, standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr } },
+    cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 10) },
+    cold_prefill_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr },
     warm_swap: rungs,
   }
 }
 
-fn ca_ladder_held(rungs: List<ServingWarmSwap>) -> Nat {
-  match serving_capacity_shape(a: ca_ladder_anchor(rungs: rungs), p: ca_policy()) {
-    ServingShapeDerived { deployment: _, turns: _, held: held, bound: _, cold_reread: _ } => held
-    ServingShapeEstimated { deployment: _, turns: _, held: held, bound: _, cold_reread: _, standings: _ } => held
-    ServingShapeRefused { deployment: _, reason: _ } => 0,
+fn ca_ladder_held(rungs: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>) -> std.nat.Nat {
+  match gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_ladder_anchor(rungs: rungs), p: ca_policy()) {
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: _, held: held, bound: _, cold_reread: _ } => held
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: _, held: held, bound: _, cold_reread: _, standings: _ } => held
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => 0,
   }
 }
 
-fn ca_ladder_is_estimated(rungs: List<ServingWarmSwap>) -> Bool {
-  match serving_capacity_shape(a: ca_ladder_anchor(rungs: rungs), p: ca_policy()) {
-    ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, cold_reread: _, standings: os } => count(os) > 0
-    ServingShapeDerived { deployment: _, turns: _, held: _, bound: _, cold_reread: _ } => false
-    ServingShapeRefused { deployment: _, reason: _ } => false,
+fn ca_ladder_is_estimated(rungs: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>) -> Bool {
+  match gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_ladder_anchor(rungs: rungs), p: ca_policy()) {
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, cold_reread: _, standings: os } => count(os) > 0
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: _, held: _, bound: _, cold_reread: _ } => false
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => false,
   }
 }
 
-fn ca_ladder_binds_store(rungs: List<ServingWarmSwap>) -> Bool {
-  match serving_capacity_shape(a: ca_ladder_anchor(rungs: rungs), p: ca_policy()) {
-    ServingShapeDerived { deployment: _, turns: _, held: _, bound: b, cold_reread: _ } => ca_bound_text(b: b) == "store"
-    ServingShapeEstimated { deployment: _, turns: _, held: _, bound: b, cold_reread: _, standings: _ } => ca_bound_text(b: b) == "store"
-    ServingShapeRefused { deployment: _, reason: _ } => false,
+fn ca_ladder_binds_store(rungs: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>) -> Bool {
+  match gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_ladder_anchor(rungs: rungs), p: ca_policy()) {
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: _, held: _, bound: b, cold_reread: _ } => ca_bound_text(b: b) == "store"
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: _, held: _, bound: b, cold_reread: _, standings: _ } => ca_bound_text(b: b) == "store"
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => false,
   }
 }
 
-fn ca_ladder_bound_is(rungs: List<ServingWarmSwap>, want: String) -> Bool {
-  match serving_capacity_shape(a: ca_ladder_anchor(rungs: rungs), p: ca_policy()) {
-    ServingShapeDerived { deployment: _, turns: _, held: _, bound: b, cold_reread: _ } => ca_bound_text(b: b) == want
-    ServingShapeEstimated { deployment: _, turns: _, held: _, bound: b, cold_reread: _, standings: _ } => ca_bound_text(b: b) == want
-    ServingShapeRefused { deployment: _, reason: _ } => false,
+fn ca_ladder_bound_is(rungs: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>, want: String) -> Bool {
+  match gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_ladder_anchor(rungs: rungs), p: ca_policy()) {
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: _, held: _, bound: b, cold_reread: _ } => ca_bound_text(b: b) == want
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: _, held: _, bound: b, cold_reread: _, standings: _ } => ca_bound_text(b: b) == want
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => false,
   }
 }
 
-fn ca_warm(ms: Nat, store: ServingMemoryReading) -> ServingWarmSwap { ca_warm_slots(ms: ms, store: store, slots: Absent) }
+fn ca_warm(ms: std.nat.Nat, store: gunbc.serving.serving_host_memory.ServingMemoryReading) -> gunbc.serving.serving_capacity_anchor.ServingWarmSwap { ca_warm_slots(ms: ms, store: store, slots: std.optional.Absent) }
 
-fn ca_anchor(context: Nat, agg: Nat, at: Nat, prefill: Nat, warm: ServingWarmSwap) -> ServingCapacityAnchor {
-  ServingCapacityAnchor {
-    deployment: "fixture" as NonEmptyStr,
-    grant: GrantAdmits { conversations: 1000 },
-    context: token_count(count: context),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: agg), at_concurrency: at, standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr } },
-    cold_prefill: Present { value: tokens_per_second(count: prefill) },
-    cold_prefill_standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr },
+fn ca_anchor(context: std.nat.Nat, agg: std.nat.Nat, at: std.nat.Nat, prefill: std.nat.Nat, warm: gunbc.serving.serving_capacity_anchor.ServingWarmSwap) -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+  gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+    deployment: "fixture" as std.types.NonEmptyStr,
+    grant: gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: 1000 },
+    context: std.measure.token_count(count: context),
+    throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: agg), at_concurrency: at, standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr } },
+    cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: prefill) },
+    cold_prefill_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr },
     warm_swap: [warm],
   }
 }
 
-fn ca_turns_held(s: ServingCapacityShape, turns: Nat, held: Nat) -> Bool {
+fn ca_turns_held(s: gunbc.serving.serving_capacity_anchor.ServingCapacityShape, turns: std.nat.Nat, held: std.nat.Nat) -> Bool {
   match s {
-    ServingShapeDerived { deployment: _, turns: t, held: h, bound: _, cold_reread: _ } => t == turns && h == held
-    ServingShapeEstimated { deployment: _, turns: t, held: h, bound: _, cold_reread: _, standings: _ } => t == turns && h == held
-    ServingShapeRefused { deployment: _, reason: _ } => false
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: t, held: h, bound: _, cold_reread: _ } => t == turns && h == held
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: t, held: h, bound: _, cold_reread: _, standings: _ } => t == turns && h == held
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => false
   }
 }
 
-fn ca_bound_text(b: ServingHeldBound) -> String {
+fn ca_bound_text(b: gunbc.serving.serving_capacity_anchor.ServingHeldBound) -> String {
   match b {
-    HeldByActiveShare => "share"
-    HeldBySwapStore => "store"
-    HeldToTurnsNoWarmSwap => "no-warm"
-    HeldToTurnsSwapTooSlow => "too-slow"
-    HeldToTurnsStoreUnread { obligation: _ } => "store-unread"
+    gunbc.serving.serving_capacity_anchor.HeldByActiveShare => "share"
+    gunbc.serving.serving_capacity_anchor.HeldBySwapStore => "store"
+    gunbc.serving.serving_capacity_anchor.HeldToTurnsNoWarmSwap => "no-warm"
+    gunbc.serving.serving_capacity_anchor.HeldToTurnsSwapTooSlow => "too-slow"
+    gunbc.serving.serving_capacity_anchor.HeldToTurnsStoreUnread { obligation: _ } => "store-unread"
     HeldToTurnsRungRefused { reason: _ } => "rung-refused"
-    HeldBySwapStoreRungRefused { reason: _ } => "store-refused"
-    HeldByActiveShareRungRefused { reason: _ } => "share-refused"
-    HeldByRetentionGrant => "grant"
+    gunbc.serving.serving_capacity_anchor.HeldBySwapStoreRungRefused { reason: _ } => "store-refused"
+    gunbc.serving.serving_capacity_anchor.HeldByActiveShareRungRefused { reason: _ } => "share-refused"
+    gunbc.serving.serving_capacity_anchor.HeldByRetentionGrant => "grant"
   }
 }
 
-fn ca_turns_bound_text(b: ServingTurnsBound) -> String {
+fn ca_turns_bound_text(b: gunbc.serving.serving_capacity_anchor.ServingTurnsBound) -> String {
   match b {
-    TurnsByThroughput => "throughput"
-    TurnsByHeld => "held"
-    TurnsByGpuKvPool { pool_tokens: _ } => "gpu-kv"
+    gunbc.serving.serving_capacity_anchor.TurnsByThroughput => "throughput"
+    gunbc.serving.serving_capacity_anchor.TurnsByHeld => "held"
+    gunbc.serving.serving_capacity_anchor.TurnsByGpuKvPool { pool_tokens: _ } => "gpu-kv"
   }
 }
 
-fn ca_shape_turns_bound_text(s: ServingCapacityShape) -> String {
+fn ca_shape_turns_bound_text(s: gunbc.serving.serving_capacity_anchor.ServingCapacityShape) -> String {
   match s {
-    ServingShapeDerived { deployment: _, turns: _, held: _, bound: _, turns_bound: tb, cold_reread: _ } => ca_turns_bound_text(b: tb)
-    ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, turns_bound: tb, cold_reread: _, standings: _ } => ca_turns_bound_text(b: tb)
-    ServingShapeRefused { deployment: _, reason: _ } => "refused"
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: _, held: _, bound: _, turns_bound: tb, cold_reread: _ } => ca_turns_bound_text(b: tb)
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, turns_bound: tb, cold_reread: _, standings: _ } => ca_turns_bound_text(b: tb)
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => "refused"
   }
 }
 
-fn ca_bound_reason(b: ServingHeldBound) -> String {
+fn ca_bound_reason(b: gunbc.serving.serving_capacity_anchor.ServingHeldBound) -> String {
   match b {
-    HeldBySwapStoreRungRefused { reason: r } => to_string(r)
-    HeldByActiveShareRungRefused { reason: r } => to_string(r)
+    gunbc.serving.serving_capacity_anchor.HeldBySwapStoreRungRefused { reason: r } => to_string(r)
+    gunbc.serving.serving_capacity_anchor.HeldByActiveShareRungRefused { reason: r } => to_string(r)
     HeldToTurnsRungRefused { reason: r } => to_string(r)
     _ => ""
   }
 }
 
-fn ca_ladder_bound_reason(rungs: List<ServingWarmSwap>) -> String {
-  match serving_capacity_shape(a: ca_ladder_anchor(rungs: rungs), p: ca_policy()) {
-    ServingShapeDerived { deployment: _, turns: _, held: _, bound: b, cold_reread: _ } => ca_bound_reason(b: b)
-    ServingShapeEstimated { deployment: _, turns: _, held: _, bound: b, cold_reread: _, standings: _ } => ca_bound_reason(b: b)
-    ServingShapeRefused { deployment: _, reason: _ } => ""
+fn ca_ladder_bound_reason(rungs: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>) -> String {
+  match gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_ladder_anchor(rungs: rungs), p: ca_policy()) {
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: _, held: _, bound: b, cold_reread: _ } => ca_bound_reason(b: b)
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: _, held: _, bound: b, cold_reread: _, standings: _ } => ca_bound_reason(b: b)
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => ""
   }
 }
 
-fn ca_bound_is(s: ServingCapacityShape, want: String) -> Bool {
+fn ca_bound_is(s: gunbc.serving.serving_capacity_anchor.ServingCapacityShape, want: String) -> Bool {
   match s {
-    ServingShapeDerived { deployment: _, turns: _, held: _, bound: b, cold_reread: _ } => ca_bound_text(b: b) == want
-    ServingShapeEstimated { deployment: _, turns: _, held: _, bound: b, cold_reread: _, standings: _ } => ca_bound_text(b: b) == want
-    ServingShapeRefused { deployment: _, reason: _ } => false
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: _, held: _, bound: b, cold_reread: _ } => ca_bound_text(b: b) == want
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: _, held: _, bound: b, cold_reread: _, standings: _ } => ca_bound_text(b: b) == want
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => false
   }
 }
 
-fn ca_refused(s: ServingCapacityShape) -> Bool {
+fn ca_refused(s: gunbc.serving.serving_capacity_anchor.ServingCapacityShape) -> Bool {
   match s {
-    ServingShapeRefused { deployment: _, reason: _ } => true
-    ServingShapeDerived { deployment: _, turns: _, held: _, bound: _, cold_reread: _ } => false
-    ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, cold_reread: _, standings: _ } => false
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => true
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: _, held: _, bound: _, cold_reread: _ } => false
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, cold_reread: _, standings: _ } => false
   }
 }
 
-fn ca_opt_is(x: Nat?, n: Nat) -> Bool {
+fn ca_opt_is(x: std.nat.Nat?, n: std.nat.Nat) -> Bool {
   match x {
-    Present { value: v } => v == n
-    Absent => false
+    std.optional.Present { value: v } => v == n
+    std.optional.Absent => false
   }
 }
 
-fn ca_opt_absent(x: Nat?) -> Bool {
+fn ca_opt_absent(x: std.nat.Nat?) -> Bool {
   match x {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn ca_estimate_count(s: ServingCapacityShape) -> Nat? {
+fn ca_estimate_count(s: gunbc.serving.serving_capacity_anchor.ServingCapacityShape) -> std.nat.Nat? {
   match s {
-    ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, cold_reread: _, standings: ss } => Present { value: count(ss) }
-    ServingShapeDerived { deployment: _, turns: _, held: _, bound: _, cold_reread: _ } => Absent
-    ServingShapeRefused { deployment: _, reason: _ } => Absent
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, cold_reread: _, standings: ss } => std.optional.Present { value: count(ss) }
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: _, held: _, bound: _, cold_reread: _ } => std.optional.Absent
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => std.optional.Absent
   }
 }
 
-fn ca_is_derived(s: ServingCapacityShape) -> Bool {
+fn ca_is_derived(s: gunbc.serving.serving_capacity_anchor.ServingCapacityShape) -> Bool {
   match s {
-    ServingShapeDerived { deployment: _, turns: _, held: _, bound: _, cold_reread: _ } => true
-    ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, cold_reread: _, standings: _ } => false
-    ServingShapeRefused { deployment: _, reason: _ } => false
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: _, held: _, bound: _, cold_reread: _ } => true
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, cold_reread: _, standings: _ } => false
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => false
   }
 }
 
-fn ca_base() -> ServingCapacityAnchor { ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: ca_warm(ms: 200, store: ca_store(n: 40))) }
+fn ca_base() -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor { ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: ca_warm(ms: 200, store: ca_store(n: 40))) }
 
 test fn turns_are_the_measured_concurrency_and_a_short_rate_is_not_redistributed() -> Bool {
-  ca_turns_held(s: serving_capacity_shape(a: ca_base(), p: ca_policy()), turns: 8, held: 32)
-    && ca_bound_is(s: serving_capacity_shape(a: ca_base(), p: ca_policy()), want: "share")
-    && ca_refused(s: serving_capacity_shape(a: ca_anchor(context: 100000, agg: 50, at: 8, prefill: 1000, warm: ca_warm(ms: 200, store: ca_store(n: 40))), p: ca_policy()))
+  ca_turns_held(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_base(), p: ca_policy()), turns: 8, held: 32)
+    && ca_bound_is(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_base(), p: ca_policy()), want: "share")
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor(context: 100000, agg: 50, at: 8, prefill: 1000, warm: ca_warm(ms: 200, store: ca_store(n: 40))), p: ca_policy()))
 }
 
 test fn a_smaller_warm_store_binds_what_is_held() -> Bool {
-  let s = serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: ca_warm(ms: 200, store: ca_store(n: 12))), p: ca_policy())
-  let slotted = serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: ca_warm_slots(ms: 200, store: ca_store(n: 40), slots: Present { value: 10 })), p: ca_policy())
+  let s = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: ca_warm(ms: 200, store: ca_store(n: 12))), p: ca_policy())
+  let slotted = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: ca_warm_slots(ms: 200, store: ca_store(n: 40), slots: std.optional.Present { value: 10 })), p: ca_policy())
   ca_turns_held(s: s, turns: 8, held: 12) && ca_bound_is(s: s, want: "store")
     && ca_turns_held(s: slotted, turns: 8, held: 10) && ca_bound_is(s: slotted, want: "store")
 }
 
 test fn a_store_smaller_than_the_turns_bounds_held_and_turns() -> Bool {
-  let small = serving_capacity_shape(a: ca_anchor_cited_store(n: 2), p: ca_policy())
+  let small = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_cited_store(n: 2), p: ca_policy())
   ca_turns_held(s: small, turns: 2, held: 2) && ca_bound_is(s: small, want: "store") && ca_opt_is(x: ca_estimate_count(s: small), n: 1)
-    && ca_refused(s: serving_capacity_shape(a: ca_anchor_cited_store(n: 0), p: ca_policy()))
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_cited_store(n: 0), p: ca_policy()))
 }
 
 test fn holding_turns_without_a_warm_path_is_an_estimate() -> Bool {
-  let s = serving_capacity_shape(a: ServingCapacityAnchor {
-    deployment: "fixture" as NonEmptyStr, grant: GrantAdmits { conversations: 1000 }, context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 300), at_concurrency: 8, standing: ca_cited() },
-    cold_prefill: Present { value: tokens_per_second(count: 1000) }, cold_prefill_standing: ca_cited(), warm_swap: [WarmSwapAbsent] }, p: ca_policy())
+  let s = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+    deployment: "fixture" as std.types.NonEmptyStr, grant: gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: 1000 }, context: std.measure.token_count(count: 100000),
+    throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 300), at_concurrency: 8, standing: ca_cited() },
+    cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 1000) }, cold_prefill_standing: ca_cited(), warm_swap: [gunbc.serving.serving_capacity_anchor.WarmSwapAbsent] }, p: ca_policy())
   ca_turns_held(s: s, turns: 8, held: 8) && ca_bound_is(s: s, want: "no-warm") && ca_opt_is(x: ca_estimate_count(s: s), n: 1)
 }
 
 test fn without_a_fast_warm_path_a_deployment_holds_only_its_turns() -> Bool {
-  let absent = serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: WarmSwapAbsent), p: ca_policy())
-  let slow = serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: ca_warm(ms: 6000, store: ca_store(n: 40))), p: ca_policy())
-  let unread = serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: ca_warm(ms: 200, store: ServingMemoryUnread { reason: "fixture" as NonEmptyStr })), p: ca_policy())
+  let absent = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: gunbc.serving.serving_capacity_anchor.WarmSwapAbsent), p: ca_policy())
+  let slow = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: ca_warm(ms: 6000, store: ca_store(n: 40))), p: ca_policy())
+  let unread = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: ca_warm(ms: 200, store: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "fixture" as std.types.NonEmptyStr })), p: ca_policy())
   ca_turns_held(s: absent, turns: 8, held: 8) && ca_bound_is(s: absent, want: "no-warm")
     && ca_turns_held(s: slow, turns: 8, held: 8) && ca_bound_is(s: slow, want: "too-slow")
     && ca_turns_held(s: unread, turns: 8, held: 8) && ca_bound_is(s: unread, want: "store-unread")
 }
 
 test fn a_cold_reread_within_the_wait_ignores_the_store() -> Bool {
-  let s = serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 25000, warm: WarmSwapAbsent), p: ca_policy())
+  let s = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 25000, warm: gunbc.serving.serving_capacity_anchor.WarmSwapAbsent), p: ca_policy())
   ca_turns_held(s: s, turns: 8, held: 32) && ca_bound_is(s: s, want: "share")
     && match s {
-      ServingShapeDerived { deployment: _, turns: _, held: _, bound: _, cold_reread: c } => millisecond_count(m: c) == 4000
-      ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, cold_reread: c, standings: _ } => millisecond_count(m: c) == 4000
-      ServingShapeRefused { deployment: _, reason: _ } => false
+      gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: _, held: _, bound: _, cold_reread: c } => std.measure.millisecond_count(m: c) == 4000
+      gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, cold_reread: c, standings: _ } => std.measure.millisecond_count(m: c) == 4000
+      gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => false
     }
 }
 
 test fn inputs_that_make_a_figure_meaningless_refuse() -> Bool {
-  let unread = ServingCapacityAnchor { deployment: "fixture" as NonEmptyStr, grant: GrantAdmits { conversations: 1000 }, context: token_count(count: 100000), throughput: ThroughputUnread, cold_prefill: Present { value: tokens_per_second(count: 1000) }, cold_prefill_standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, warm_swap: [WarmSwapAbsent] }
-  ca_refused(s: serving_capacity_shape(a: unread, p: ca_policy()))
-    && ca_refused(s: serving_capacity_shape(a: ca_anchor(context: 32000, agg: 300, at: 8, prefill: 1000, warm: WarmSwapAbsent), p: ca_policy()))
-    && ca_refused(s: serving_capacity_shape(a: ca_anchor(context: 100000, agg: 9, at: 8, prefill: 1000, warm: WarmSwapAbsent), p: ca_policy()))
-    && ca_refused(s: serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 0, warm: WarmSwapAbsent), p: ca_policy()))
-    && ca_refused(s: serving_capacity_shape(a: ServingCapacityAnchor { deployment: "fixture" as NonEmptyStr, grant: GrantAdmits { conversations: 1000 }, context: token_count(count: 100000), throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 300), at_concurrency: 8, standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr } }, cold_prefill: Absent, cold_prefill_standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, warm_swap: [WarmSwapAbsent] }, p: ca_policy()))
-    && ca_refused(s: serving_capacity_shape(a: ca_base(), p: ServingConversationPolicy { anchor_context: token_count(count: 100000), min_stream_rate: tokens_per_second(count: 0), active_share: permille(count: 250), max_swap_wait: millisecond(count: 5000) }))
-    && ca_refused(s: serving_capacity_shape(a: ca_base(), p: ServingConversationPolicy { anchor_context: token_count(count: 100000), min_stream_rate: tokens_per_second(count: 10), active_share: permille(count: 0), max_swap_wait: millisecond(count: 5000) }))
+  let unread = gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor { deployment: "fixture" as std.types.NonEmptyStr, grant: gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: 1000 }, context: std.measure.token_count(count: 100000), throughput: product.fabric.serving_throughput.ThroughputUnread, cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 1000) }, cold_prefill_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }, warm_swap: [gunbc.serving.serving_capacity_anchor.WarmSwapAbsent] }
+  ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: unread, p: ca_policy()))
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor(context: 32000, agg: 300, at: 8, prefill: 1000, warm: gunbc.serving.serving_capacity_anchor.WarmSwapAbsent), p: ca_policy()))
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor(context: 100000, agg: 9, at: 8, prefill: 1000, warm: gunbc.serving.serving_capacity_anchor.WarmSwapAbsent), p: ca_policy()))
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 0, warm: gunbc.serving.serving_capacity_anchor.WarmSwapAbsent), p: ca_policy()))
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor { deployment: "fixture" as std.types.NonEmptyStr, grant: gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: 1000 }, context: std.measure.token_count(count: 100000), throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 300), at_concurrency: 8, standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr } }, cold_prefill: std.optional.Absent, cold_prefill_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }, warm_swap: [gunbc.serving.serving_capacity_anchor.WarmSwapAbsent] }, p: ca_policy()))
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_base(), p: gunbc.serving.serving_capacity_anchor.ServingConversationPolicy { anchor_context: std.measure.token_count(count: 100000), min_stream_rate: std.measure.tokens_per_second(count: 0), active_share: std.measure.permille(count: 250), max_swap_wait: std.measure.millisecond(count: 5000) }))
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_base(), p: gunbc.serving.serving_capacity_anchor.ServingConversationPolicy { anchor_context: std.measure.token_count(count: 100000), min_stream_rate: std.measure.tokens_per_second(count: 10), active_share: std.measure.permille(count: 0), max_swap_wait: std.measure.millisecond(count: 5000) }))
 }
 
 test fn the_shipped_anchors_derive_the_fleet_shape() -> Bool {
-  ca_turns_held(s: replica_shape_named(p: srv1_vllm_replica_0_profile, deployment: "srv1-vllm"), turns: 4, held: 16) && ca_bound_is(s: replica_shape_named(p: srv1_vllm_replica_0_profile, deployment: "srv1-vllm"), want: "share")
-    && ca_turns_held(s: replica_shape_named(p: srv1_vllm_replica_1_profile, deployment: "srv1-vllm-1"), turns: 4, held: 16) && ca_bound_is(s: replica_shape_named(p: srv1_vllm_replica_1_profile, deployment: "srv1-vllm-1"), want: "share")
-    && ca_turns_held(s: replica_shape_named(p: srv3_strata_profile, deployment: "srv3-strata"), turns: 2, held: 8) && ca_bound_is(s: replica_shape_named(p: srv3_strata_profile, deployment: "srv3-strata"), want: "share")
-    && ca_turns_held(s: replica_shape_named(p: srv4_strata_profile, deployment: "srv4-strata"), turns: 1, held: 4) && ca_bound_is(s: replica_shape_named(p: srv4_strata_profile, deployment: "srv4-strata"), want: "share")
+  ca_turns_held(s: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, deployment: "srv1-vllm"), turns: 4, held: 16) && ca_bound_is(s: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, deployment: "srv1-vllm"), want: "share")
+    && ca_turns_held(s: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile, deployment: "srv1-vllm-1"), turns: 4, held: 16) && ca_bound_is(s: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile, deployment: "srv1-vllm-1"), want: "share")
 }
 
-fn ca_row(rows: List<RouterDevUpstream>, name: String, cap: Nat, retain: Nat) -> Bool {
+test fn the_per_card_anchors_derive_one_turn_on_every_srv3_and_srv4_card() -> Bool {
+  ca_turns_held(s: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0), deployment: "srv3-strata-0"), turns: 1, held: 1)
+    && ca_turns_held(s: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_1), deployment: "srv3-strata-1"), turns: 1, held: 1)
+    && ca_turns_held(s: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0), deployment: "srv4-strata-0"), turns: 1, held: 1)
+    && ca_turns_held(s: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_1), deployment: "srv4-strata-1"), turns: 1, held: 1)
+}
+
+fn ca_row(rows: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, name: String, cap: std.nat.Nat, retain: std.nat.Nat) -> Bool {
   count(filter(rows, u => u.name == name && match u.capacity {
-    OwnedCap { turns: t } => t == cap && match u.retention {
-      RetentionAdmitted { conversations: n } => n == retain
-      NoRetention => false
+    gunbc.serving.router_dev_policy.OwnedCap { turns: t } => t == cap && match u.retention {
+      gunbc.serving.router_dev_policy.RetentionAdmitted { conversations: n } => n == retain
+      gunbc.serving.router_dev_policy.NoRetention => false
     }
   })) == 1
 }
 
-type CaShippedRow { name: String, cap: Nat, retain: Nat }
+type CaShippedRow { name: String, cap: std.nat.Nat, retain: std.nat.Nat }
 
-fn ca_shipped_rows() -> List<CaShippedRow> {
+fn ca_shipped_rows() -> std.types.List<CaShippedRow> {
   [
     CaShippedRow { name: "srv1-vllm", cap: 4, retain: 16 },
     CaShippedRow { name: "srv1-vllm-1", cap: 4, retain: 16 },
-    CaShippedRow { name: "srv3-strata", cap: 2, retain: 8 },
-    CaShippedRow { name: "srv4-strata", cap: 1, retain: 4 },
+    CaShippedRow { name: "srv3-strata-0", cap: 1, retain: 1 },
+    CaShippedRow { name: "srv3-strata-1", cap: 1, retain: 1 },
+    CaShippedRow { name: "srv4-strata-0", cap: 1, retain: 1 },
+    CaShippedRow { name: "srv4-strata-1", cap: 1, retain: 1 },
     CaShippedRow { name: "h11-05", cap: 1, retain: 2 },
     CaShippedRow { name: "h11-07", cap: 1, retain: 1 },
     CaShippedRow { name: "h11-08", cap: 1, retain: 1 },
@@ -305,259 +281,243 @@ fn ca_shipped_rows() -> List<CaShippedRow> {
 }
 
 test fn the_router_rows_carry_the_derived_cap_and_retain() -> Bool {
-  match router_dev_first_party() {
-    RouterDevFirstPartyRefused { reason: _ } => false
-    RouterDevFirstPartyRows { rows: rs } =>
+  match gunbc.serving.router_dev_policy.router_dev_first_party() {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
       all(ca_shipped_rows(), p => ca_row(rows: rs, name: p.name, cap: p.cap, retain: p.retain))
         && all(rs, u => any(ca_shipped_rows(), p => p.name == u.name))
   }
 }
 
-fn ca_cited() -> CitedFigureStanding { CitedToAuthority { authority: ExternalAuthority { uri: uri_https(locator: "example.org/fixture" as NonEmptyStr) } } }
+fn ca_cited() -> extdeps.external_authority.CitedFigureStanding { extdeps.external_authority.CitedToAuthority { authority: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.uri_https(locator: "example.org/fixture" as std.types.NonEmptyStr) } } }
 
-fn ca_anchor_standing(throughput: CitedFigureStanding, prefill: CitedFigureStanding, warm: CitedFigureStanding) -> ServingCapacityAnchor {
-  ServingCapacityAnchor {
-    deployment: "fixture" as NonEmptyStr,
-    grant: GrantAdmits { conversations: 1000 },
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 300), at_concurrency: 8, standing: throughput },
-    cold_prefill: Present { value: tokens_per_second(count: 1000) },
+fn ca_anchor_standing(throughput: extdeps.external_authority.CitedFigureStanding, prefill: extdeps.external_authority.CitedFigureStanding, warm: extdeps.external_authority.CitedFigureStanding) -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+  gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+    deployment: "fixture" as std.types.NonEmptyStr,
+    grant: gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: 1000 },
+    context: std.measure.token_count(count: 100000),
+    throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 300), at_concurrency: 8, standing: throughput },
+    cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 1000) },
     cold_prefill_standing: prefill,
-    warm_swap: [WarmSwapRestores { tier: SwapTierHostRam, mechanism: SwapByEngineEviction, durability: LostWithProcess, sharing: RungAdds, restore: millisecond(count: 200), cache: ca_store(n: 40), slots: Absent, cost: ca_cost(), standing: warm, admission_standings: [] }],
+    warm_swap: [gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierHostRam, mechanism: gunbc.serving.serving_capacity_anchor.SwapByEngineEviction, durability: gunbc.serving.serving_capacity_anchor.LostWithProcess, sharing: gunbc.serving.serving_capacity_anchor.RungAdds, restore: std.measure.millisecond(count: 200), cache: ca_store(n: 40), slots: std.optional.Absent, cost: ca_cost(), standing: warm, admission_standings: [] }],
   }
 }
 
 test fn an_uncited_input_makes_the_shape_an_estimate_that_carries_it() -> Bool {
-  let uncited = TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }
-  ca_is_derived(s: serving_capacity_shape(a: ca_anchor_standing(throughput: ca_cited(), prefill: ca_cited(), warm: ca_cited()), p: ca_policy()))
-    && ca_opt_is(x: ca_estimate_count(s: serving_capacity_shape(a: ca_anchor_standing(throughput: uncited, prefill: ca_cited(), warm: ca_cited()), p: ca_policy())), n: 1)
-    && ca_opt_is(x: ca_estimate_count(s: serving_capacity_shape(a: ca_anchor_standing(throughput: ca_cited(), prefill: uncited, warm: ca_cited()), p: ca_policy())), n: 1)
-    && ca_opt_is(x: ca_estimate_count(s: serving_capacity_shape(a: ca_anchor_standing(throughput: ca_cited(), prefill: ca_cited(), warm: uncited), p: ca_policy())), n: 1)
-    && ca_opt_is(x: ca_estimate_count(s: serving_capacity_shape(a: ca_anchor_standing(throughput: uncited, prefill: uncited, warm: uncited), p: ca_policy())), n: 3)
+  let uncited = extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }
+  ca_is_derived(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_standing(throughput: ca_cited(), prefill: ca_cited(), warm: ca_cited()), p: ca_policy()))
+    && ca_opt_is(x: ca_estimate_count(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_standing(throughput: uncited, prefill: ca_cited(), warm: ca_cited()), p: ca_policy())), n: 1)
+    && ca_opt_is(x: ca_estimate_count(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_standing(throughput: ca_cited(), prefill: uncited, warm: ca_cited()), p: ca_policy())), n: 1)
+    && ca_opt_is(x: ca_estimate_count(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_standing(throughput: ca_cited(), prefill: ca_cited(), warm: uncited), p: ca_policy())), n: 1)
+    && ca_opt_is(x: ca_estimate_count(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_standing(throughput: uncited, prefill: uncited, warm: uncited), p: ca_policy())), n: 3)
 }
 
-fn ca_row_of(cap: RouterDevCapacity, retention: RouterDevRetention, rests: List<CitedFigureStanding>) -> RouterDevUpstream {
-  RouterDevUpstream { name: "fixture", scheme: UpstreamHttp, host: "127.0.0.1", port: 19101, tls_name: Absent, model: "m", capacity: cap, max_model_len: 0, path_prefix: "", retiring_names: [], in_service: true, retention: retention, effort_effects: [], capacity_rests_on: rests }
+fn ca_row_of(cap: gunbc.serving.router_dev_policy.RouterDevCapacity, retention: gunbc.serving.router_dev_policy.RouterDevRetention, rests: std.types.List<extdeps.external_authority.CitedFigureStanding>) -> gunbc.serving.router_dev_policy.RouterDevUpstream {
+  gunbc.serving.router_dev_policy.RouterDevUpstream { name: "fixture", scheme: gunbc.serving.router_dev_policy.UpstreamHttp, host: "127.0.0.1", port: 19101, tls_name: std.optional.Absent, model: "m", capacity: cap, max_model_len: 0, path_prefix: "", retiring_names: [], in_service: true, retention: retention, effort_effects: [], capacity_rests_on: rests }
 }
 
-fn ca_shaped_rests(r: RouterDevShaped) -> Nat? {
+fn ca_shaped_rests(r: gunbc.serving.router_dev_policy.RouterDevShaped) -> std.nat.Nat? {
   match r {
-    RouterDevShapedRow { row: u } => Present { value: count(u.capacity_rests_on) }
-    RouterDevShapeRefused { reason: _ } => Absent
+    gunbc.serving.router_dev_policy.RouterDevShapedRow { row: u } => std.optional.Present { value: count(u.capacity_rests_on) }
+    gunbc.serving.router_dev_policy.RouterDevShapeRefused { reason: _ } => std.optional.Absent
   }
 }
 
 test fn the_router_admits_an_estimate_only_under_an_admission_and_carries_its_obligations() -> Bool {
-  let uncited = TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }
-  let estimate = serving_capacity_shape(a: ca_anchor_standing(throughput: uncited, prefill: ca_cited(), warm: ca_cited()), p: ca_policy())
-  let derived = serving_capacity_shape(a: ca_anchor_standing(throughput: ca_cited(), prefill: ca_cited(), warm: ca_cited()), p: ca_policy())
-  let admitted = AdmitEstimatedCapacity { directive: "fixture" as NonEmptyStr }
-  ca_opt_is(x: ca_shaped_rests(r: router_dev_shaped_under(shape: estimate, admission: admitted, row: (c, r, o) => ca_row_of(cap: c, retention: r, rests: o))), n: 1)
-    && ca_opt_absent(x: ca_shaped_rests(r: router_dev_shaped_under(shape: estimate, admission: AdmitDerivedCapacityOnly, row: (c, r, o) => ca_row_of(cap: c, retention: r, rests: o))))
-    && ca_opt_is(x: ca_shaped_rests(r: router_dev_shaped_under(shape: derived, admission: AdmitDerivedCapacityOnly, row: (c, r, o) => ca_row_of(cap: c, retention: r, rests: o))), n: 0)
+  let uncited = extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }
+  let estimate = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_standing(throughput: uncited, prefill: ca_cited(), warm: ca_cited()), p: ca_policy())
+  let derived = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_standing(throughput: ca_cited(), prefill: ca_cited(), warm: ca_cited()), p: ca_policy())
+  let admitted = gunbc.serving.router_dev_policy.AdmitEstimatedCapacity { directive: "fixture" as std.types.NonEmptyStr }
+  ca_opt_is(x: ca_shaped_rests(r: gunbc.serving.router_dev_policy.router_dev_shaped_under(shape: estimate, admission: admitted, row: (c, r, o) => ca_row_of(cap: c, retention: r, rests: o))), n: 1)
+    && ca_opt_absent(x: ca_shaped_rests(r: gunbc.serving.router_dev_policy.router_dev_shaped_under(shape: estimate, admission: gunbc.serving.router_dev_policy.AdmitDerivedCapacityOnly, row: (c, r, o) => ca_row_of(cap: c, retention: r, rests: o))))
+    && ca_opt_is(x: ca_shaped_rests(r: gunbc.serving.router_dev_policy.router_dev_shaped_under(shape: derived, admission: gunbc.serving.router_dev_policy.AdmitDerivedCapacityOnly, row: (c, r, o) => ca_row_of(cap: c, retention: r, rests: o))), n: 0)
 }
 
 test fn the_shipped_rows_carry_the_obligations_their_capacity_rests_on() -> Bool {
-  match router_dev_first_party() {
-    RouterDevFirstPartyRefused { reason: _ } => false
-    RouterDevFirstPartyRows { rows: rs } =>
+  match gunbc.serving.router_dev_policy.router_dev_first_party() {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
       all(ca_shipped_rows(), p => any(rs, u => u.name == p.name))
         && all(rs, u => count(u.capacity_rests_on) > 0)
   }
 }
 
-fn ca_anchor_grant(g: ServingRetentionGrant) -> ServingCapacityAnchor {
-  ServingCapacityAnchor {
-    deployment: "fixture" as NonEmptyStr,
+fn ca_anchor_grant(g: gunbc.serving.serving_capacity_anchor.ServingRetentionGrant) -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+  gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+    deployment: "fixture" as std.types.NonEmptyStr,
     grant: g,
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 300), at_concurrency: 8, standing: ca_cited() },
-    cold_prefill: Present { value: tokens_per_second(count: 1000) },
+    context: std.measure.token_count(count: 100000),
+    throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 300), at_concurrency: 8, standing: ca_cited() },
+    cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 1000) },
     cold_prefill_standing: ca_cited(),
-    warm_swap: [WarmSwapRestores { tier: SwapTierHostRam, mechanism: SwapByEngineEviction, durability: LostWithProcess, sharing: RungAdds, restore: millisecond(count: 200), cache: ca_store(n: 40), slots: Absent, cost: ca_cost(), standing: ca_cited(), admission_standings: [] }],
+    warm_swap: [gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierHostRam, mechanism: gunbc.serving.serving_capacity_anchor.SwapByEngineEviction, durability: gunbc.serving.serving_capacity_anchor.LostWithProcess, sharing: gunbc.serving.serving_capacity_anchor.RungAdds, restore: std.measure.millisecond(count: 200), cache: ca_store(n: 40), slots: std.optional.Absent, cost: ca_cost(), standing: ca_cited(), admission_standings: [] }],
   }
 }
 
 test fn a_retention_grant_tightens_held_and_an_unmodeled_one_is_carried() -> Bool {
-  let mid = serving_capacity_shape(a: ca_anchor_grant(g: GrantAdmits { conversations: 20 }), p: ca_policy())
-  let tight = serving_capacity_shape(a: ca_anchor_grant(g: GrantAdmits { conversations: 3 }), p: ca_policy())
-  let loose = serving_capacity_shape(a: ca_anchor_grant(g: GrantAdmits { conversations: 1000 }), p: ca_policy())
-  let unmodeled = serving_capacity_shape(a: ca_anchor_grant(g: GrantUnmodeled { obligation: "fixture" as NonEmptyStr }), p: ca_policy())
+  let mid = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_grant(g: gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: 20 }), p: ca_policy())
+  let tight = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_grant(g: gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: 3 }), p: ca_policy())
+  let loose = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_grant(g: gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: 1000 }), p: ca_policy())
+  let unmodeled = gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_grant(g: gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: "fixture" as std.types.NonEmptyStr }), p: ca_policy())
   ca_turns_held(s: mid, turns: 8, held: 20) && ca_bound_is(s: mid, want: "grant") && ca_is_derived(s: mid)
     && ca_turns_held(s: tight, turns: 3, held: 3) && ca_bound_is(s: tight, want: "grant") && ca_opt_is(x: ca_estimate_count(s: tight), n: 1)
     && ca_turns_held(s: loose, turns: 8, held: 32) && ca_is_derived(s: loose)
     && ca_turns_held(s: unmodeled, turns: 8, held: 32) && ca_opt_is(x: ca_estimate_count(s: unmodeled), n: 1)
-    && ca_refused(s: serving_capacity_shape(a: ca_anchor_grant(g: GrantRefused { reason: "fixture" as NonEmptyStr }), p: ca_policy()))
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_grant(g: gunbc.serving.serving_capacity_anchor.GrantRefused { reason: "fixture" as std.types.NonEmptyStr }), p: ca_policy()))
 }
 
 test fn a_refused_layout_or_unknown_group_refuses_the_shape() -> Bool {
-  ca_refused(s: serving_capacity_shape(a: ca_anchor_grant(g: serving_replica_grant_for(layout: ServingLayoutRefused { refusal: ServingLayoutNoGroups }, deployment: "fixture", group: "any" as NonEmptyStr)), p: ca_policy()))
-    && ca_refused(s: serving_capacity_shape(a: ca_anchor_grant(g: serving_replica_grant_for(layout: host_6ce85c_layout, deployment: "fixture", group: "no-such-group" as NonEmptyStr)), p: ca_policy()))
+  ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_grant(g: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: gunbc.serving.serving_layout.ServingLayoutRefused { refusal: gunbc.serving.serving_layout.ServingLayoutNoGroups }, deployment: "fixture", group: "any" as std.types.NonEmptyStr)), p: ca_policy()))
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_grant(g: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: gunbc.serving.serving_layout.host_6ce85c_layout, deployment: "fixture", group: "no-such-group" as std.types.NonEmptyStr)), p: ca_policy()))
 }
 
-fn ca_anchor_cited_store(n: Nat) -> ServingCapacityAnchor {
-  ServingCapacityAnchor {
-    deployment: "fixture" as NonEmptyStr,
-    grant: GrantAdmits { conversations: 1000 },
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 300), at_concurrency: 8, standing: ca_cited() },
-    cold_prefill: Present { value: tokens_per_second(count: 1000) },
+fn ca_anchor_cited_store(n: std.nat.Nat) -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+  gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+    deployment: "fixture" as std.types.NonEmptyStr,
+    grant: gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: 1000 },
+    context: std.measure.token_count(count: 100000),
+    throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 300), at_concurrency: 8, standing: ca_cited() },
+    cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 1000) },
     cold_prefill_standing: ca_cited(),
-    warm_swap: [WarmSwapRestores { tier: SwapTierHostRam, mechanism: SwapByEngineEviction, durability: LostWithProcess, sharing: RungAdds, restore: millisecond(count: 200), cache: ca_store(n: n), slots: Absent, cost: ca_cost(), standing: ca_cited(), admission_standings: [] }],
+    warm_swap: [gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierHostRam, mechanism: gunbc.serving.serving_capacity_anchor.SwapByEngineEviction, durability: gunbc.serving.serving_capacity_anchor.LostWithProcess, sharing: gunbc.serving.serving_capacity_anchor.RungAdds, restore: std.measure.millisecond(count: 200), cache: ca_store(n: n), slots: std.optional.Absent, cost: ca_cost(), standing: ca_cited(), admission_standings: [] }],
   }
 }
 
 test fn witness_ladder_rung_slower_than_the_wait_contributes_nothing() -> Bool {
-  ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds)]) == 4
-    && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), ca_rung(ms: 9000, n: 50, sharing: RungAdds)]) == 4
+  ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds)]) == 4
+    && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), ca_rung(ms: 9000, n: 50, sharing: gunbc.serving.serving_capacity_anchor.RungAdds)]) == 4
 }
 
 test fn witness_ladder_combines_by_stated_sharing_never_by_summation() -> Bool {
-  ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), ca_rung(ms: 300, n: 10, sharing: RungInclusiveOfHotter)]) == 10
-    && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), ca_rung(ms: 300, n: 10, sharing: RungAdds)]) == 14
-    && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), ca_rung(ms: 300, n: 10, sharing: RungSharingUnread { reason: ca_cold_rung_sharing_unread })]) == 10
+  ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), ca_rung(ms: 300, n: 10, sharing: gunbc.serving.serving_capacity_anchor.RungInclusiveOfHotter)]) == 10
+    && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), ca_rung(ms: 300, n: 10, sharing: gunbc.serving.serving_capacity_anchor.RungAdds)]) == 14
+    && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), ca_rung(ms: 300, n: 10, sharing: gunbc.serving.serving_capacity_anchor.RungSharingUnread { reason: ca_cold_rung_sharing_unread })]) == 10
 }
 
 test fn witness_ladder_unread_rung_contributes_zero_and_its_obligation() -> Bool {
-  let unread = WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: SurvivesProcessRestart, sharing: RungSharingUnread { reason: ca_disk_rung_sharing_unread }, restore: millisecond(count: 1500), cache: ServingMemoryUnread { reason: "the host's free disk has not been read" as NonEmptyStr }, slots: Absent, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, admission_standings: [] }
-  ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), unread]) == 4
-    && ca_ladder_binds_store(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), unread])
-    && ca_ladder_held(rungs: [unread, ca_rung(ms: 200, n: 4, sharing: RungAdds)]) == 4
+  let unread = gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierDisk, mechanism: gunbc.serving.serving_capacity_anchor.SwapByRouterSlotFile, durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart, sharing: gunbc.serving.serving_capacity_anchor.RungSharingUnread { reason: ca_disk_rung_sharing_unread }, restore: std.measure.millisecond(count: 1500), cache: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "the host's free disk has not been read" as std.types.NonEmptyStr }, slots: std.optional.Absent, cost: ca_cost(), standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }, admission_standings: [] }
+  ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), unread]) == 4
+    && ca_ladder_binds_store(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), unread])
+    && ca_ladder_held(rungs: [unread, ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds)]) == 4
     && ca_ladder_is_estimated(rungs: [unread])
     && !ca_ladder_binds_store(rungs: [unread])
-    && ca_ladder_is_estimated(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds)])
+    && ca_ladder_is_estimated(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds)])
 }
 
 test fn witness_ladder_hard_refusal_is_named_not_unread() -> Bool {
-  let refused = WarmSwapRefused { reason: "the replica runs --batch 8: slot save/restore is refused (server.py:4091)" as NonEmptyStr, cites: "serve/server.py:4091" as NonEmptyStr }
-  let unread = WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: SurvivesProcessRestart, sharing: RungSharingUnread { reason: ca_disk_rung_sharing_unread }, restore: millisecond(count: 1500), cache: ServingMemoryUnread { reason: "the declared disk budget has not been declared" as NonEmptyStr }, slots: Absent, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, admission_standings: [] }
+  let refused = gunbc.serving.serving_capacity_anchor.WarmSwapRefused { reason: "the replica runs --batch 8: slot save/restore is refused (server.py:4091)" as std.types.NonEmptyStr, cites: "serve/server.py:4091" as std.types.NonEmptyStr }
+  let unread = gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierDisk, mechanism: gunbc.serving.serving_capacity_anchor.SwapByRouterSlotFile, durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart, sharing: gunbc.serving.serving_capacity_anchor.RungSharingUnread { reason: ca_disk_rung_sharing_unread }, restore: std.measure.millisecond(count: 1500), cache: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "the declared disk budget has not been declared" as std.types.NonEmptyStr }, slots: std.optional.Absent, cost: ca_cost(), standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }, admission_standings: [] }
   ca_ladder_bound_is(rungs: [refused], want: "rung-refused")
     && !ca_ladder_binds_store(rungs: [refused])
     && ca_ladder_held(rungs: [refused]) == ca_ladder_held(rungs: [])
     && ca_ladder_bound_is(rungs: [unread], want: "store-unread")
-    && ca_ladder_bound_is(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), refused], want: "store-refused")
-    && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), refused]) == 4
+    && ca_ladder_bound_is(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), refused], want: "store-refused")
+    && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), refused]) == 4
 }
 
 test fn witness_a_read_rung_does_not_swallow_a_refused_sibling() -> Bool {
-  let refused = WarmSwapRefused { reason: "the replica runs --batch 8: slot save/restore is refused (server.py:4091)" as NonEmptyStr, cites: "serve/server.py:4091" as NonEmptyStr }
-  ca_ladder_bound_is(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), refused], want: "store-refused")
-    && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), refused]) == ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds)])
-    && ca_ladder_bound_reason(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), refused]) == "the replica runs --batch 8: slot save/restore is refused (server.py:4091)"
-    && ca_ladder_bound_is(rungs: [ca_rung(ms: 200, n: 500, sharing: RungAdds), refused], want: "share-refused")
-    && ca_ladder_bound_reason(rungs: [ca_rung(ms: 200, n: 500, sharing: RungAdds), refused]) == "the replica runs --batch 8: slot save/restore is refused (server.py:4091)"
+  let refused = gunbc.serving.serving_capacity_anchor.WarmSwapRefused { reason: "the replica runs --batch 8: slot save/restore is refused (server.py:4091)" as std.types.NonEmptyStr, cites: "serve/server.py:4091" as std.types.NonEmptyStr }
+  ca_ladder_bound_is(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), refused], want: "store-refused")
+    && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), refused]) == ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds)])
+    && ca_ladder_bound_reason(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), refused]) == "the replica runs --batch 8: slot save/restore is refused (server.py:4091)"
+    && ca_ladder_bound_is(rungs: [ca_rung(ms: 200, n: 500, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), refused], want: "share-refused")
+    && ca_ladder_bound_reason(rungs: [ca_rung(ms: 200, n: 500, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), refused]) == "the replica runs --batch 8: slot save/restore is refused (server.py:4091)"
 }
 
 test fn witness_ladder_assumed_restore_gates_counting_and_standing() -> Bool {
-  let assumed = WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: SurvivesProcessRestart, sharing: RungInclusiveOfHotter, restore: millisecond(count: 1500), cache: ca_store(n: 30), slots: Absent, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "restore time is an assumption until one measured turn replays it" as NonEmptyStr }, admission_standings: [] }
-  ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), assumed]) == 30
-    && ca_ladder_is_estimated(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), assumed])
-    && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: LostWithProcess, sharing: RungInclusiveOfHotter, restore: millisecond(count: 1500), cache: ca_store(n: 30), slots: Absent, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, admission_standings: [] }]) == 30
+  let assumed = gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierDisk, mechanism: gunbc.serving.serving_capacity_anchor.SwapByRouterSlotFile, durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart, sharing: gunbc.serving.serving_capacity_anchor.RungInclusiveOfHotter, restore: std.measure.millisecond(count: 1500), cache: ca_store(n: 30), slots: std.optional.Absent, cost: ca_cost(), standing: extdeps.external_authority.TranscribedUncited { read_obligation: "restore time is an assumption until one measured turn replays it" as std.types.NonEmptyStr }, admission_standings: [] }
+  ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), assumed]) == 30
+    && ca_ladder_is_estimated(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), assumed])
+    && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: gunbc.serving.serving_capacity_anchor.RungAdds), gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierDisk, mechanism: gunbc.serving.serving_capacity_anchor.SwapByRouterSlotFile, durability: gunbc.serving.serving_capacity_anchor.LostWithProcess, sharing: gunbc.serving.serving_capacity_anchor.RungInclusiveOfHotter, restore: std.measure.millisecond(count: 1500), cache: ca_store(n: 30), slots: std.optional.Absent, cost: ca_cost(), standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }, admission_standings: [] }]) == 30
 }
 
-test fn witness_srv4_anchor_ladder_carries_the_slot_file_disk_rung() -> Bool {
-  let rungs = srv4_strata_anchor().warm_swap
-  count(rungs) == 2
-    && count(filter(rungs, r => match r {
-         WarmSwapRestores { tier: SwapTierHostRam, mechanism: SwapByEngineEviction, durability: LostWithProcess, sharing: RungAdds, restore: _, cache: c, slots: _, cost: _, standing: _, admission_standings: _ } =>
-           byte_size_count(b: serving_reading_bytes_or_zero(r: c)) == byte_size_count(b: serving_reading_bytes_or_zero(r: srv4_serving_engine_memory.conversation_cache))
-         _ => false
-       })) == 1
-    && count(filter(rungs, r => match r {
-         WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: SurvivesProcessRestart, sharing: RungSharingUnread { reason: ca_disk_rung_sharing_unread }, restore: r1, cache: c, slots: Absent, cost: _, standing: _, admission_standings: _ } =>
-           millisecond_count(m: r1) == 1500
-             && byte_size_count(b: serving_reading_bytes_or_zero(r: c)) == byte_size_count(b: serving_reading_bytes_or_zero(r: srv4_strata_parked_budget))
-         _ => false
-       })) == 1
+test fn witness_per_card_anchors_retain_on_the_card_and_carry_no_warm_ladder() -> Bool {
+  count(gunbc.serving.serving_replica_profile.replica_anchor(p: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0)).warm_swap) == 0
+    && count(gunbc.serving.serving_replica_profile.replica_anchor(p: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0)).warm_swap) == 0
 }
 
-test fn witness_srv3_anchor_keeps_only_the_engine_rung() -> Bool {
-  count(srv3_strata_anchor().warm_swap) == 1
-}
-
-
-fn ca_gpu_kv_pool() -> ServingGpuKvPool {
-  GpuKvPoolRead {
-    tokens: token_count(count: 744477),
+fn ca_gpu_kv_pool() -> gunbc.serving.serving_capacity_anchor.ServingGpuKvPool {
+  gunbc.serving.serving_capacity_anchor.GpuKvPoolRead {
+    tokens: std.measure.token_count(count: 744477),
     standing: ca_cited(),
-    provenance: "srv1 topology TP=1 row, via srv1_gpu_kv_pool" as NonEmptyStr,
+    provenance: "srv1 topology TP=1 row, via srv1_gpu_kv_pool" as std.types.NonEmptyStr,
   }
 }
 
-fn ca_shape(n: Nat) -> ServingCapacityShape {
-  ServingShapeDerived { deployment: "fixture-card" as NonEmptyStr, turns: n, held: n, bound: HeldByActiveShare, turns_bound: TurnsByThroughput, cold_reread: millisecond(count: 1) }
+fn ca_shape(n: std.nat.Nat) -> gunbc.serving.serving_capacity_anchor.ServingCapacityShape {
+  gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: "fixture-card" as std.types.NonEmptyStr, turns: n, held: n, bound: gunbc.serving.serving_capacity_anchor.HeldByActiveShare, turns_bound: gunbc.serving.serving_capacity_anchor.TurnsByThroughput, cold_reread: std.measure.millisecond(count: 1) }
 }
 
-fn ca_shape_grant_held(n: Nat, grant_held: Nat) -> ServingCapacityShape {
-  ServingShapeDerived { deployment: "fixture-card" as NonEmptyStr, turns: n, held: grant_held, bound: HeldByRetentionGrant, turns_bound: TurnsByHeld, cold_reread: millisecond(count: 1) }
+fn ca_shape_grant_held(n: std.nat.Nat, grant_held: std.nat.Nat) -> gunbc.serving.serving_capacity_anchor.ServingCapacityShape {
+  gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: "fixture-card" as std.types.NonEmptyStr, turns: n, held: grant_held, bound: gunbc.serving.serving_capacity_anchor.HeldByRetentionGrant, turns_bound: gunbc.serving.serving_capacity_anchor.TurnsByHeld, cold_reread: std.measure.millisecond(count: 1) }
 }
 
-fn ca_shape_turns(s: ServingCapacityShape) -> Nat {
+fn ca_shape_turns(s: gunbc.serving.serving_capacity_anchor.ServingCapacityShape) -> std.nat.Nat {
   match s {
-    ServingShapeDerived { deployment: _, turns: t, held: _, bound: _, cold_reread: _ } => t
-    ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: _ } => t
-    ServingShapeRefused { deployment: _, reason: _ } => 0
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: t, held: _, bound: _, cold_reread: _ } => t
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: _ } => t
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => 0
   }
 }
 
-fn ca_shape_bound_text(s: ServingCapacityShape) -> String {
+fn ca_shape_bound_text(s: gunbc.serving.serving_capacity_anchor.ServingCapacityShape) -> String {
   match s {
-    ServingShapeDerived { deployment: _, turns: _, held: _, bound: b, cold_reread: _ } => ca_bound_text(b: b)
-    ServingShapeEstimated { deployment: _, turns: _, held: _, bound: b, cold_reread: _, standings: _ } => ca_bound_text(b: b)
-    ServingShapeRefused { deployment: _, reason: _ } => "refused"
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: _, held: _, bound: b, cold_reread: _ } => ca_bound_text(b: b)
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: _, held: _, bound: b, cold_reread: _, standings: _ } => ca_bound_text(b: b)
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => "refused"
   }
 }
 
-fn ca_refusal_text(r: ServingShapeRefusalReason) -> String {
+fn ca_refusal_text(r: gunbc.serving.serving_capacity_anchor.ServingShapeRefusalReason) -> String {
   match r {
-    ShapeGpuKvPoolTooSmall { pool_tokens: _, context: _ } => "too-small"
-    ShapeGpuKvPoolUnread { obligation: _ } => "unread"
+    gunbc.serving.serving_capacity_anchor.ShapeGpuKvPoolTooSmall { pool_tokens: _, context: _ } => "too-small"
+    gunbc.serving.serving_capacity_anchor.ShapeGpuKvPoolUnread { obligation: _ } => "unread"
     _ => "other"
   }
 }
 
-fn ca_shape_refusal(s: ServingCapacityShape) -> String {
+fn ca_shape_refusal(s: gunbc.serving.serving_capacity_anchor.ServingCapacityShape) -> String {
   match s {
-    ServingShapeRefused { deployment: _, reason: r } => ca_refusal_text(r: r)
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: r } => ca_refusal_text(r: r)
     _ => ""
   }
 }
 
-fn ca_policy_context() -> TokenCount {
-  serving_conversation_policy.anchor_context
+fn ca_policy_context() -> std.measure.TokenCount {
+  gunbc.serving.serving_capacity_anchor.serving_conversation_policy.anchor_context
 }
 
 test fn gpu_kv_pool_term_lowers_turns_and_wins_the_bound() -> Bool {
-  let floored = within_gpu_kv_pool(shape: ca_shape(n: 10), pool: ca_gpu_kv_pool(), context: ca_policy_context())
+  let floored = gunbc.serving.serving_capacity_anchor.within_gpu_kv_pool(shape: ca_shape(n: 10), pool: ca_gpu_kv_pool(), context: ca_policy_context())
   ca_shape_turns(s: floored) == 7 && ca_shape_turns_bound_text(s: floored) == "gpu-kv" && ca_shape_bound_text(s: floored) == "share"
 }
 
 test fn gpu_kv_pool_floor_keeps_the_grant_held_binder() -> Bool {
-  let floored = within_gpu_kv_pool(shape: ca_shape_grant_held(n: 10, grant_held: 5), pool: ca_gpu_kv_pool(), context: ca_policy_context())
+  let floored = gunbc.serving.serving_capacity_anchor.within_gpu_kv_pool(shape: ca_shape_grant_held(n: 10, grant_held: 5), pool: ca_gpu_kv_pool(), context: ca_policy_context())
   ca_shape_turns(s: floored) == 7 && ca_shape_turns_bound_text(s: floored) == "gpu-kv" && ca_shape_bound_text(s: floored) == "grant"
 }
 
 test fn gpu_kv_pool_term_is_non_binding_above_its_floor() -> Bool {
-  let s = within_gpu_kv_pool(shape: ca_shape(n: 4), pool: ca_gpu_kv_pool(), context: ca_policy_context())
+  let s = gunbc.serving.serving_capacity_anchor.within_gpu_kv_pool(shape: ca_shape(n: 4), pool: ca_gpu_kv_pool(), context: ca_policy_context())
   ca_shape_turns(s: s) == 4 && ca_shape_bound_text(s: s) == "share" && ca_shape_turns_bound_text(s: s) == "throughput"
 }
 
 test fn gpu_kv_pool_below_one_conversation_refuses_the_shape() -> Bool {
-  ca_shape_refusal(s: within_gpu_kv_pool(shape: ca_shape(n: 4), pool: GpuKvPoolRead { tokens: token_count(count: 50000), standing: ca_cited(), provenance: "fixture: pool below one conversation" as NonEmptyStr }, context: ca_policy_context())) == "too-small"
+  ca_shape_refusal(s: gunbc.serving.serving_capacity_anchor.within_gpu_kv_pool(shape: ca_shape(n: 4), pool: gunbc.serving.serving_capacity_anchor.GpuKvPoolRead { tokens: std.measure.token_count(count: 50000), standing: ca_cited(), provenance: "fixture: pool below one conversation" as std.types.NonEmptyStr }, context: ca_policy_context())) == "too-small"
 }
 
 test fn gpu_kv_pool_unread_refuses_the_shape() -> Bool {
-  ca_shape_refusal(s: within_gpu_kv_pool(shape: ca_shape(n: 4), pool: GpuKvPoolUnread { obligation: "read the engine's reported KV pool" as NonEmptyStr }, context: ca_policy_context())) == "unread"
+  ca_shape_refusal(s: gunbc.serving.serving_capacity_anchor.within_gpu_kv_pool(shape: ca_shape(n: 4), pool: gunbc.serving.serving_capacity_anchor.GpuKvPoolUnread { obligation: "read the engine's reported KV pool" as std.types.NonEmptyStr }, context: ca_policy_context())) == "unread"
 }
 
 test fn gpu_kv_pool_not_binding_leaves_the_shape_to_its_throughput_bound() -> Bool {
-  let s = within_gpu_kv_pool(shape: ca_shape(n: 9), pool: GpuKvPoolNotBinding { reason: "idle sessions in host RAM" as NonEmptyStr, trigger: "active-turn KV fills the pool" as NonEmptyStr }, context: ca_policy_context())
+  let s = gunbc.serving.serving_capacity_anchor.within_gpu_kv_pool(shape: ca_shape(n: 9), pool: gunbc.serving.serving_capacity_anchor.GpuKvPoolNotBinding { reason: "idle sessions in host RAM" as std.types.NonEmptyStr, trigger: "active-turn KV fills the pool" as std.types.NonEmptyStr }, context: ca_policy_context())
   ca_shape_turns(s: s) == 9 && ca_shape_bound_text(s: s) == "share"
 }
 
 test fn gpu_kv_pool_term_leaves_an_already_refused_shape_refused() -> Bool {
-  match within_gpu_kv_pool(shape: ServingShapeRefused { deployment: "fixture-card" as NonEmptyStr, reason: ShapeThroughputUnread }, pool: ca_gpu_kv_pool(), context: ca_policy_context()) {
-    ServingShapeRefused { deployment: _, reason: _ } => true
+  match gunbc.serving.serving_capacity_anchor.within_gpu_kv_pool(shape: (gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: "fixture-card" as std.types.NonEmptyStr, reason: gunbc.serving.serving_capacity_anchor.ShapeThroughputUnread }), pool: ca_gpu_kv_pool(), context: ca_policy_context()) {
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: _ } => true
     _ => false
   }
 }

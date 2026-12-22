@@ -1,36 +1,19 @@
 module extdeps.github.workflow_runs
 
-import extdeps.github.github { GitHubUser, default_api_base, default_per_page, max_per_page }
-import extdeps.github.errors { GitHubErrorShape }
-import std.types { Bearer, CommitSha, List, NonEmptyStr, String, Timestamp }
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, TranscribedUncited, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.github.workflow_runs_contracts {
-  workflow_run_status_wire_contract,
-  workflow_run_conclusion_wire_contract
-}
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import std.decl_ref { decl_ref, DeclarationRef, WholeDeclaration }
-import std.algebra { Cons, Empty }
-import std.resources { Network }
-import std.serialization { Text }
-import extdeps.transports.rest { RestResult }
-import std.integer { int_to_decimal_string }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/actions/workflow-runs"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.workflow_runs",
       decl_name: "github.WorkflowRuns",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -55,16 +38,16 @@ type WorkflowRunConclusion
   | ActionRequired
   | StartupFailure
 
-data conclusion_authority_consolidation_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.github.workflow_runs", decl_name: "WorkflowRunConclusion"),
+data conclusion_authority_consolidation_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.github.workflow_runs", decl_name: "WorkflowRunConclusion"),
     reason: "WorkflowRunConclusion (workflow runs REST API) and CheckConclusion (checks REST API, extdeps.github.checks) share 7 of 8 variants: WorkflowRunConclusion adds StartupFailure, CheckConclusion adds Stale. These are genuinely different API shapes today",
-    dissolution: unbound_dissolution(description: "GitHub API unifies conclusion values across both APIs, or std gains a tagged-union type allowing a shared core with API-specific extensions"),
+    dissolution: std.dissolution.unbound_dissolution(description: "GitHub API unifies conclusion values across both APIs, or std gains a tagged-union type allowing a shared core with API-specific extensions"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.github.actions_runs", decl_name: "RunConclusion"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.github.actions_runs", decl_name: "RunConclusion"),
     reason: "UNLIKE THE ROW ABOVE, THIS IS NOT TWO APIS SHARING VARIANTS -- IT IS ONE API WITH TWO AUTHORITIES IN THIS TREE. extdeps.github.actions_runs and extdeps.github.workflow_runs both declare extdeps_external_authority_anchor with the locator docs.github.com/en/rest/actions/workflow-runs, character for character, and each then models that upstream independently. The conclusion vocabulary is forked (RunConclusion carries RunStale and a RunConclusionUnknown { spelling } fail-closed arm; WorkflowRunConclusion has neither and handles an unknown spelling as an optional parse), and so is the record (WorkflowRunRecord holds status and conclusion as String with epoch Ints; WorkflowRun holds WorkflowRunStatus, WorkflowRunConclusion?, CommitSha and Timestamp). By gunbc.design_argument::single_authority that is a meaning fork over one cited spec rather than two shapes, and by section 2's deep direction the stringly record is the anemic side. This row DECLARES the fork so it is countable; it does not consolidate it, and consolidating it is a change against this upstream's authority with its own review",
-    dissolution: unbound_dissolution(description: "one of the two modules stops answering for the workflow-runs REST API: its run-conclusion vocabulary and run record are deleted and every consumer resolves through the surviving module, so a reader asking what a workflow run IS reaches exactly one authority"),
+    dissolution: std.dissolution.unbound_dissolution(description: "one of the two modules stops answering for the workflow-runs REST API: its run-conclusion vocabulary and run record are deleted and every consumer resolves through the surviving module, so a reader asking what a workflow run IS reaches exactly one authority"),
   )
 ]
 
@@ -85,7 +68,7 @@ fn github_workflow_run_id_of_wire(n: Int) -> GitHubWorkflowRunId {
 }
 
 fn github_workflow_run_id_wire_text(id: GitHubWorkflowRunId) -> String {
-  int_to_decimal_string(value: id.value)
+  std.integer.int_to_decimal_string(value: id.value)
 }
 
 fn github_workflow_run_id_from_wire_text(text: String) -> GitHubWorkflowRunId? {
@@ -103,7 +86,7 @@ type WorkflowRun {
   name: String?
   display_title: String?
   path: String?
-  head_sha: CommitSha
+  head_sha: std.types.CommitSha
   head_branch: String?
   event: String
   status: WorkflowRunStatus
@@ -111,17 +94,17 @@ type WorkflowRun {
   workflow_id: Int
   run_number: Int
   run_attempt: Int
-  actor: GitHubUser?
-  triggering_actor: GitHubUser?
-  html_url: NonEmptyStr
-  created_at: Timestamp
-  updated_at: Timestamp
-  pull_requests: List<WorkflowRunPullRequest>
+  actor: extdeps.github.github.GitHubUser?
+  triggering_actor: extdeps.github.github.GitHubUser?
+  html_url: std.types.NonEmptyStr
+  created_at: std.types.Timestamp
+  updated_at: std.types.Timestamp
+  pull_requests: std.types.List<WorkflowRunPullRequest>
 }
 
 type WorkflowRunList {
   total_count: Int
-  workflow_runs: List<WorkflowRun>
+  workflow_runs: std.types.List<WorkflowRun>
 }
 
 type WorkflowJobAttemptFilter
@@ -142,13 +125,13 @@ type WorkflowJobRun {
   name: String
   status: WorkflowRunStatus
   conclusion: WorkflowRunConclusion?
-  labels: List<String>
+  labels: std.types.List<String>
   runner_id: Int?
   runner_name: String?
-  created_at: Timestamp?
-  started_at: Timestamp?
-  completed_at: Timestamp?
-  steps: List<WorkflowJobStep>?
+  created_at: std.types.Timestamp?
+  started_at: std.types.Timestamp?
+  completed_at: std.types.Timestamp?
+  steps: std.types.List<WorkflowJobStep>?
 }
 
 type WorkflowJobStep {
@@ -156,20 +139,20 @@ type WorkflowJobStep {
   status: WorkflowRunStatus
   conclusion: WorkflowRunConclusion?
   number: Int
-  started_at: Timestamp?
-  completed_at: Timestamp?
+  started_at: std.types.Timestamp?
+  completed_at: std.types.Timestamp?
 }
 
 type WorkflowJobRunList {
   total_count: Int
-  jobs: List<WorkflowJobRun>
+  jobs: std.types.List<WorkflowJobRun>
 }
 
-data workflow_job_name_matrix_parenthetical_standing: CitedFigureStanding = TranscribedUncited {
+data workflow_job_name_matrix_parenthetical_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "docs.github.com/en/rest/actions/workflow-jobs (X-GitHub-Api-Version 2026-03-10) publishes Job.name as a string and does not document a matrix object or that a combination is encoded as a parenthetical of the combination values in axis order; jobs.<job_id>.name in workflow-syntax-for-github-actions likewise does not state that encoding. The parenthetical is the rendering observed on Job.name in this tree, not a deduced REST field",
 }
 
-fn workflow_job_name_matrix_value_parenthetical(values: List<NonEmptyStr>) -> String {
+fn workflow_job_name_matrix_value_parenthetical(values: std.types.List<std.types.NonEmptyStr>) -> String {
   concat(" (", concat(join(map(values, v => v as String), ", "), ")"))
 }
 
@@ -223,19 +206,19 @@ fn workflow_run_conclusion_wire_label(conclusion: WorkflowRunConclusion) -> Stri
   }
 }
 
-data structural_coverage_gap_workflow_run_codec_hand_rolled: List<String> = [
+data structural_coverage_gap_workflow_run_codec_hand_rolled: std.types.List<String> = [
   "closure:consolidate_variant_string_mapping|parse_workflow_run_status/workflow_run_status_wire_label and parse_workflow_run_conclusion/workflow_run_conclusion_wire_label hand-roll the SnakeCase mapping already declared in the wire contracts. Dissolve when the codec-from-contract bridge derives decode and encode from CoproductWireContract rows directly."
 ]
 
 service github.WorkflowRuns {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation GetRun {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -252,22 +235,22 @@ service github.WorkflowRuns {
     }
     response {
       200 => WorkflowRun
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      500 => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      500 => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation ListForRef {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
-      head_sha: CommitSha
+      head_sha: std.types.CommitSha
       event: String
-      per_page: Int = default_per_page
+      per_page: Int = extdeps.github.github.default_per_page
     }
     output {
       runs: WorkflowRunList
@@ -280,15 +263,15 @@ service github.WorkflowRuns {
     }
     response {
       200 => WorkflowRunList
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      500 => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      500 => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation ListWorkflowRuns {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -296,7 +279,7 @@ service github.WorkflowRuns {
       workflow_name: String
       event: String
       created_range: String
-      per_page: Int = max_per_page
+      per_page: Int = extdeps.github.github.max_per_page
       page: Int = 1
     }
     output {
@@ -315,22 +298,22 @@ service github.WorkflowRuns {
     }
     response {
       200 => WorkflowRunList
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      500 => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      500 => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation ListAttemptJobs {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
       run_id: String
       attempt_number: Int
-      per_page: Int = max_per_page
+      per_page: Int = extdeps.github.github.max_per_page
     }
     output {
       result: WorkflowJobRunList
@@ -343,14 +326,14 @@ service github.WorkflowRuns {
     }
     response {
       200 => WorkflowJobRunList
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      500 => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      500 => extdeps.github.errors.GitHubErrorShape
     }
   }
   operation DownloadJobLogsForWorkflowRun {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -364,26 +347,26 @@ service github.WorkflowRuns {
     transport rest {
       method: GET,
       path: "/repos/\{owner\}/\{repo\}/actions/jobs/\{job_id\}/logs",
-      response_format: Text
+      response_format: std.serialization.Text
     }
     response {
       200 => String
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      410 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      410 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation ListJobs {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
       run_id: String
-      per_page: Int = max_per_page
+      per_page: Int = extdeps.github.github.max_per_page
       attempt_filter: WorkflowJobAttemptFilter = AttemptsLatest
     }
     output {
@@ -397,10 +380,10 @@ service github.WorkflowRuns {
     }
     response {
       200 => WorkflowJobRunList
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      500 => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      500 => extdeps.github.errors.GitHubErrorShape
     }
   }
 }

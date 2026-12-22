@@ -1,15 +1,6 @@
 module gunbc.roadmap.roadmap_spawn_mode
 
-import std.types { String, Int, NonEmptyStr }
-import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_operator_order {
-  OperatorOrderRow, OperatorOrderEvidence, FirstAttemptStanding,
-  OrderHonoured, OrderRefused, OperatorOrderRefusal, OrderClockUnreadable, OrderInstantUnorderable,
-  operator_order_authorize, operator_order_of_first_attempt, operator_order_attempt_key, operator_order_refusal_text,
-  operator_order_expiry_at, OrderUnexpired, OrderExpired, OrderExpiryUnorderable,
-  GateClockRead, GateClockUnreadable, GateClockNotRead, gate_clock_not_read_detail,
-}
+
 
 type SpawnMode
   = Paused
@@ -26,9 +17,9 @@ fn spawn_mode_label(m: SpawnMode) -> String {
 
 fn spawn_mode_of_label(label: String) -> SpawnMode? {
   match label {
-    "paused" => Present { value: Paused }
-    "manual_ready" => Present { value: ManualReady }
-    "automatic_ready" => Present { value: AutomaticReady }
+    "paused" => std.optional.Present { value: Paused }
+    "manual_ready" => std.optional.Present { value: ManualReady }
+    "automatic_ready" => std.optional.Present { value: AutomaticReady }
     _ => none
   }
 }
@@ -36,7 +27,7 @@ fn spawn_mode_of_label(label: String) -> SpawnMode? {
 type LaunchCause
   = Operator
   | Timer
-  | OperatorOrder { order_id: NonEmptyStr }
+  | OperatorOrder { order_id: std.types.NonEmptyStr }
 
 data launch_cause_order_prefix: String = "operator_order:"
 
@@ -58,11 +49,11 @@ fn launch_cause_kind_label(c: LaunchCause) -> String {
 
 fn launch_cause_of_label(label: String) -> LaunchCause? {
   match label {
-    "operator" => Present { value: Operator }
-    "timer" => Present { value: Timer }
+    "operator" => std.optional.Present { value: Operator }
+    "timer" => std.optional.Present { value: Timer }
     _ =>
       if starts_with(s: label, prefix: launch_cause_order_prefix) && string_length(s: label) > string_length(s: launch_cause_order_prefix) {
-        Present { value: OperatorOrder { order_id: substring(s: label, start: string_length(s: launch_cause_order_prefix), end: string_length(s: label)) as NonEmptyStr } }
+        std.optional.Present { value: OperatorOrder { order_id: substring(s: label, start: string_length(s: launch_cause_order_prefix), end: string_length(s: label)) as std.types.NonEmptyStr } }
       } else {
         none
       }
@@ -90,26 +81,26 @@ fn operator_step_kind_label(k: OperatorStepKind) -> String {
 
 fn operator_step_kind_of_label(label: String) -> OperatorStepKind? {
   match label {
-    "capture" => Present { value: StepCapture }
-    "verify" => Present { value: StepVerify }
-    "review" => Present { value: StepReview }
-    "audit" => Present { value: StepAudit }
-    "integrate" => Present { value: StepIntegrate }
-    "publish" => Present { value: StepPublish }
+    "capture" => std.optional.Present { value: StepCapture }
+    "verify" => std.optional.Present { value: StepVerify }
+    "review" => std.optional.Present { value: StepReview }
+    "audit" => std.optional.Present { value: StepAudit }
+    "integrate" => std.optional.Present { value: StepIntegrate }
+    "publish" => std.optional.Present { value: StepPublish }
     _ => none
   }
 }
 
 type WorkStart
   = LaunchPass
-  | Launch { node_id: RoadmapNodeId, cause: LaunchCause }
-  | AutomaticAttemptWork { node_id: NonEmptyStr, attempt_key: NonEmptyStr }
-  | OperatorStep { node_id: NonEmptyStr, attempt_key: NonEmptyStr, step: OperatorStepKind, expected_head: NonEmptyStr }
-  | InstanceWork { kind: NonEmptyStr }
+  | Launch { node_id: gunbc.planning.piece.MintedIdentity, cause: LaunchCause }
+  | AutomaticAttemptWork { node_id: std.types.NonEmptyStr, attempt_key: std.types.NonEmptyStr }
+  | OperatorStep { node_id: std.types.NonEmptyStr, attempt_key: std.types.NonEmptyStr, step: OperatorStepKind, expected_head: std.types.NonEmptyStr }
+  | InstanceWork { kind: std.types.NonEmptyStr }
   | Discovery
   | PublicationAnswerDrain
-  | WorkerUnitStart { node_id: NonEmptyStr, attempt_key: NonEmptyStr, ordinal: Int }
-  | PublicationRequest { node_id: NonEmptyStr, attempt_key: NonEmptyStr }
+  | WorkerUnitStart { node_id: std.types.NonEmptyStr, attempt_key: std.types.NonEmptyStr, ordinal: Int }
+  | PublicationRequest { node_id: std.types.NonEmptyStr, attempt_key: std.types.NonEmptyStr }
 
 fn work_start_label(w: WorkStart) -> String {
   match w {
@@ -126,17 +117,17 @@ fn work_start_label(w: WorkStart) -> String {
 }
 
 type WorkGateStanding {
-  instance_id: NonEmptyStr
-  orders: OperatorOrderEvidence
-  first_attempt: FirstAttemptStanding
+  instance_id: std.types.NonEmptyStr
+  orders: gunbc.roadmap.roadmap_operator_order.OperatorOrderEvidence
+  first_attempt: gunbc.roadmap.roadmap_operator_order.FirstAttemptStanding
 }
 
 type WorkWithheldCause
   = WithheldByMode { mode: SpawnMode }
-  | WithheldOrderRefused { refusal: OperatorOrderRefusal }
-  | WithheldNotTheOrdersAttempt { attempt_key: NonEmptyStr, order_attempt_key: NonEmptyStr }
+  | WithheldOrderRefused { refusal: gunbc.roadmap.roadmap_operator_order.OperatorOrderRefusal }
+  | WithheldNotTheOrdersAttempt { attempt_key: std.types.NonEmptyStr, order_attempt_key: std.types.NonEmptyStr }
   | WithheldNotTheFirstUnit { ordinal: Int }
-  | WithheldOrderExpired { order_id: NonEmptyStr }
+  | WithheldOrderExpired { order_id: std.types.NonEmptyStr }
 
 type WorkWithheld {
   work: WorkStart
@@ -150,7 +141,7 @@ type WorkGateVerdict
 fn work_withheld_cause_text(c: WorkWithheldCause) -> String {
   match c {
     WithheldByMode { mode } => join(["spawn mode ", spawn_mode_label(m: mode), " admits no such work"], "")
-    WithheldOrderRefused { refusal } => operator_order_refusal_text(r: refusal)
+    WithheldOrderRefused { refusal } => gunbc.roadmap.roadmap_operator_order.operator_order_refusal_text(r: refusal)
     WithheldNotTheOrdersAttempt { attempt_key, order_attempt_key } => join(["attempt ", attempt_key as String, " is not the operator order's attempt ", order_attempt_key as String], "")
     WithheldNotTheFirstUnit { ordinal } => join(["unit ordinal ", to_string(value: ordinal), " is not the order's first worker unit"], "")
     WithheldOrderExpired { order_id } => join(["operator order ", order_id as String, " has expired, so its worker may no longer start"], "")
@@ -165,47 +156,47 @@ fn work_withhold(work: WorkStart, cause: WorkWithheldCause) -> WorkGateVerdict {
   WorkWithheldBy { withheld: WorkWithheld { work: work, cause: cause } }
 }
 
-fn work_gate_order_launch(work: WorkStart, order_id: NonEmptyStr, node_id: RoadmapNodeId, standing: WorkGateStanding) -> WorkGateVerdict {
-  match operator_order_authorize(order_id: order_id, instance_id: standing.instance_id, node_id: node_id, evidence: standing.orders) {
-    OrderHonoured { order: _ } => WorkPassed
-    OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
+fn work_gate_order_launch(work: WorkStart, order_id: std.types.NonEmptyStr, node_id: gunbc.planning.piece.MintedIdentity, standing: WorkGateStanding) -> WorkGateVerdict {
+  match gunbc.roadmap.roadmap_operator_order.operator_order_authorize(order_id: order_id, instance_id: standing.instance_id, node_id: node_id, evidence: standing.orders) {
+    gunbc.roadmap.roadmap_operator_order.OrderHonoured { order: _ } => WorkPassed
+    gunbc.roadmap.roadmap_operator_order.OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
   }
 }
 
-fn work_gate_order_attempt(work: WorkStart, node_id: NonEmptyStr, attempt_key: NonEmptyStr, standing: WorkGateStanding) -> WorkGateVerdict {
-  match operator_order_of_first_attempt(instance_id: standing.instance_id, node_id: node_id as RoadmapNodeId, first_attempt: standing.first_attempt, orders: standing.orders.orders) {
-    OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
-    OrderHonoured { order } => work_gate_is_orders_attempt(work: work, attempt_key: attempt_key, order: order)
+fn work_gate_order_attempt(work: WorkStart, node_id: std.types.NonEmptyStr, attempt_key: std.types.NonEmptyStr, standing: WorkGateStanding) -> WorkGateVerdict {
+  match gunbc.roadmap.roadmap_operator_order.operator_order_of_first_attempt(instance_id: standing.instance_id, node_id: node_id as gunbc.planning.piece.MintedIdentity, first_attempt: standing.first_attempt, orders: standing.orders.orders) {
+    gunbc.roadmap.roadmap_operator_order.OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
+    gunbc.roadmap.roadmap_operator_order.OrderHonoured { order } => work_gate_is_orders_attempt(work: work, attempt_key: attempt_key, order: order)
   }
 }
 
-fn work_gate_is_orders_attempt(work: WorkStart, attempt_key: NonEmptyStr, order: OperatorOrderRow) -> WorkGateVerdict {
-  let order_key = operator_order_attempt_key(node_id: order.node_id)
+fn work_gate_is_orders_attempt(work: WorkStart, attempt_key: std.types.NonEmptyStr, order: gunbc.roadmap.roadmap_operator_order.OperatorOrderRow) -> WorkGateVerdict {
+  let order_key = gunbc.roadmap.roadmap_operator_order.operator_order_attempt_key(node_id: order.node_id)
   if (attempt_key as String) != order_key {
-    work_withhold(work: work, cause: WithheldNotTheOrdersAttempt { attempt_key: attempt_key, order_attempt_key: order_key as NonEmptyStr })
+    work_withhold(work: work, cause: WithheldNotTheOrdersAttempt { attempt_key: attempt_key, order_attempt_key: order_key as std.types.NonEmptyStr })
   } else {
     WorkPassed
   }
 }
 
-fn work_gate_order_unit(work: WorkStart, node_id: NonEmptyStr, attempt_key: NonEmptyStr, ordinal: Int, standing: WorkGateStanding) -> WorkGateVerdict {
+fn work_gate_order_unit(work: WorkStart, node_id: std.types.NonEmptyStr, attempt_key: std.types.NonEmptyStr, ordinal: Int, standing: WorkGateStanding) -> WorkGateVerdict {
   if ordinal != 0 {
     work_withhold(work: work, cause: WithheldNotTheFirstUnit { ordinal: ordinal })
   } else {
-    match operator_order_of_first_attempt(instance_id: standing.instance_id, node_id: node_id as RoadmapNodeId, first_attempt: standing.first_attempt, orders: standing.orders.orders) {
-      OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
-      OrderHonoured { order } =>
+    match gunbc.roadmap.roadmap_operator_order.operator_order_of_first_attempt(instance_id: standing.instance_id, node_id: node_id as gunbc.planning.piece.MintedIdentity, first_attempt: standing.first_attempt, orders: standing.orders.orders) {
+      gunbc.roadmap.roadmap_operator_order.OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
+      gunbc.roadmap.roadmap_operator_order.OrderHonoured { order } =>
         match work_gate_is_orders_attempt(work: work, attempt_key: attempt_key, order: order) {
           WorkWithheldBy { withheld } => WorkWithheldBy { withheld: withheld }
           WorkPassed =>
             match standing.orders.clock {
-              GateClockUnreadable { detail } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: OrderClockUnreadable { detail: detail } })
-              GateClockNotRead => work_withhold(work: work, cause: WithheldOrderRefused { refusal: OrderClockUnreadable { detail: gate_clock_not_read_detail as NonEmptyStr } })
-              GateClockRead { at } =>
-                match operator_order_expiry_at(order: order, at: at) {
-                  OrderUnexpired => WorkPassed
-                  OrderExpired => work_withhold(work: work, cause: WithheldOrderExpired { order_id: order.order_id })
-                  OrderExpiryUnorderable { detail } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: OrderInstantUnorderable { detail: detail } })
+              gunbc.roadmap.roadmap_operator_order.GateClockUnreadable { detail } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: gunbc.roadmap.roadmap_operator_order.OrderClockUnreadable { detail: detail } })
+              gunbc.roadmap.roadmap_operator_order.GateClockNotRead => work_withhold(work: work, cause: WithheldOrderRefused { refusal: gunbc.roadmap.roadmap_operator_order.OrderClockUnreadable { detail: gunbc.roadmap.roadmap_operator_order.gate_clock_not_read_detail as std.types.NonEmptyStr } })
+              gunbc.roadmap.roadmap_operator_order.GateClockRead { at } =>
+                match gunbc.roadmap.roadmap_operator_order.operator_order_expiry_at(order: order, at: at) {
+                  gunbc.roadmap.roadmap_operator_order.OrderUnexpired => WorkPassed
+                  gunbc.roadmap.roadmap_operator_order.OrderExpired => work_withhold(work: work, cause: WithheldOrderExpired { order_id: order.order_id })
+                  gunbc.roadmap.roadmap_operator_order.OrderExpiryUnorderable { detail } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: gunbc.roadmap.roadmap_operator_order.OrderInstantUnorderable { detail: detail } })
                 }
             }
         }
@@ -229,7 +220,7 @@ fn work_gate_ordinary_launch(work: WorkStart, cause: LaunchCause, mode: SpawnMod
 type WorkGateConsultation
   = ConsultsNoOrder
   | ConsultsOrderAtClock
-  | ConsultsOrderAndFirstAttempt { node_id: NonEmptyStr }
+  | ConsultsOrderAndFirstAttempt { node_id: std.types.NonEmptyStr }
 
 fn work_gate_consultation(mode: SpawnMode, work: WorkStart) -> WorkGateConsultation {
   match work {
@@ -246,7 +237,7 @@ fn work_gate_consultation(mode: SpawnMode, work: WorkStart) -> WorkGateConsultat
   }
 }
 
-fn work_gate_paused_attempt_consultation(mode: SpawnMode, node_id: NonEmptyStr) -> WorkGateConsultation {
+fn work_gate_paused_attempt_consultation(mode: SpawnMode, node_id: std.types.NonEmptyStr) -> WorkGateConsultation {
   match mode {
     Paused => ConsultsOrderAndFirstAttempt { node_id: node_id }
     ManualReady => ConsultsNoOrder

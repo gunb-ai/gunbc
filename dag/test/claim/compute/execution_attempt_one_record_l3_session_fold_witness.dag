@@ -1,39 +1,17 @@
 module test.claim.compute.execution_attempt_one_record_l3_session_fold_witness
 
-import std.types { Bool, String, Int, List, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import std.measure { kibibyte }
-import std.durable_compare_and_set { ExpectSlotAbsent, CasCommitted }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DefaultAccessCreateOnly, slot_commit }
-import gunbc.compute.attempt_lifecycle { AttemptAdvanced, attempt_open }
-import gunbc.owned_directory { owned_directory_path }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, host_capacity_carrier_of }
-import gunbc.roadmap.roadmap_deployment_stage { Dev }
-import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_spool_prepare }
-import gunbc.roadmap.roadmap_session_attempt_slots_root { session_attempt_slots_store, session_attempt_slots_path, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready }
-import gunbc.roadmap.roadmap_session_placement {
-  SessionPlacementStores, session_attempt_record, session_attempt_identity, session_unit_wire,
-  session_slot_snapshot_in_store, session_snapshot_worker_ordinals, SessionSlotsCaptured,
-  session_worker_ordinals_in_store, SessionWorkerOrdinals, SessionWorkerOrdinalsUnobservable,
-}
-import gunbc.compute.host_capacity { compute_capacity_directories, ComputeCapacityStoreReady, ComputeCapacityStoreUnready, ComputeCapacitySubject, host_capacity_subject_in, AgentSessionPool, compute_capacity_store }
-import extdeps.shell
-import extdeps.languages.json.emit { json_object, json_kv, json_string, json_int, serialize_json }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn only_one(ordinals: List<Int>, expected: Int) -> Bool {
-  count(ordinals) == 1 && (match first(ordinals) { Present { value: o } => o == expected  Absent => false })
+fn only_one(ordinals: std.types.List<Int>, expected: Int) -> Bool {
+  count(ordinals) == 1 && (match first(ordinals) { std.optional.Present { value: o } => o == expected  std.optional.Absent => false })
 }
 
-fn eaor_l3_snapshot_matches(stores: SessionPlacementStores, node: String, key: String) -> Bool {
-  match session_slot_snapshot_in_store(stores: stores) {
-    SessionSlotsCaptured { stores: _, observed } => match session_snapshot_worker_ordinals(observed: observed, node_id: node, attempt_key: key) {
-      SessionWorkerOrdinals { ordinals } => only_one(ordinals: ordinals, expected: 3) && (match session_snapshot_worker_ordinals(observed: observed, node_id: node, attempt_key: "l3foreignkey") {
-        SessionWorkerOrdinals { ordinals: foreign } => count(foreign) == 0
+fn eaor_l3_snapshot_matches(stores: gunbc.roadmap.roadmap_session_placement.SessionPlacementStores, node: gunbc.planning.piece.MintedIdentity, key: String) -> Bool {
+  match gunbc.roadmap.roadmap_session_placement.session_slot_snapshot_in_store(stores: stores) {
+    gunbc.roadmap.roadmap_session_placement.SessionSlotsCaptured { stores: _, observed } => match gunbc.roadmap.roadmap_session_placement.session_snapshot_worker_ordinals(observed: observed, node_id: node, attempt_key: key) {
+      gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals } => only_one(ordinals: ordinals, expected: 3) && (match gunbc.roadmap.roadmap_session_placement.session_snapshot_worker_ordinals(observed: observed, node_id: node, attempt_key: "l3foreignkey") {
+        gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: foreign } => count(foreign) == 0
         _ => false
       })
       _ => false
@@ -42,37 +20,37 @@ fn eaor_l3_snapshot_matches(stores: SessionPlacementStores, node: String, key: S
   }
 }
 
-fn eaor_l3_instance(dir: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "eaor-l3" as NonEmptyStr),
-    instance_id: "eaor-l3" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: dir as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn eaor_l3_instance(dir: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "eaor-l3" as std.types.NonEmptyStr),
+    instance_id: "eaor-l3" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: dir as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18099,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
-fn eaor_l3_subject(dir: String) -> ComputeCapacitySubject {
-  host_capacity_subject_in(requesting: eaor_l3_instance(dir: dir), host_home: host_capacity_carrier_of(instance: eaor_l3_instance(dir: dir)), pool: AgentSessionPool { slots: 4 }).subject
+fn eaor_l3_subject(dir: String) -> gunbc.compute.host_capacity.ComputeCapacitySubject {
+  gunbc.compute.host_capacity.host_capacity_subject_in(requesting: eaor_l3_instance(dir: dir), host_home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: eaor_l3_instance(dir: dir)), pool: gunbc.compute.host_capacity.AgentSessionPool { slots: 4 }).subject
 }
 
-fn eaor_l3_stores(dir: String) -> SessionPlacementStores? {
-  let made_slots_dir = shell.Mkdir.Parents(path: session_attempt_slots_path(instance: eaor_l3_instance(dir: dir)) as FilePath)
-  let made_capacity = all(compute_capacity_directories(instance: eaor_l3_instance(dir: dir)), d => shell.Mkdir.Parents(path: owned_directory_path(t: d)).success)
-  let made_spool = attempt_exit_spool_prepare(instance_root: dir)
+fn eaor_l3_stores(dir: String) -> gunbc.roadmap.roadmap_session_placement.SessionPlacementStores? {
+  let made_slots_dir = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_path(instance: eaor_l3_instance(dir: dir)) as std.types.FilePath)
+  let made_capacity = all(gunbc.compute.host_capacity.compute_capacity_directories(instance: eaor_l3_instance(dir: dir)), d => extdeps.shell.shell.Mkdir.Parents(path: gunbc.owned_directory.owned_directory_path(t: d)).success)
+  let made_spool = gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_spool_prepare(instance_root: dir)
   if !made_slots_dir.success || !made_capacity || !made_spool {
     none
   } else {
-    match session_attempt_slots_store(instance: eaor_l3_instance(dir: dir)) {
-      SessionAttemptSlotsStoreUnready { detail: _ } => none
-      SessionAttemptSlotsStoreReady { store: slots } => match compute_capacity_store(subject: eaor_l3_subject(dir: dir)) {
-        ComputeCapacityStoreUnready { area: _, detail: _ } => none
-        ComputeCapacityStoreReady { store: ledger } => Present { value: SessionPlacementStores {
+    match gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_store(instance: eaor_l3_instance(dir: dir)) {
+      gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStoreUnready { detail: _ } => none
+      gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStoreReady { store: slots } => match gunbc.compute.host_capacity.compute_capacity_store(subject: eaor_l3_subject(dir: dir)) {
+        gunbc.compute.host_capacity.ComputeCapacityStoreUnready { area: _, detail: _ } => none
+        gunbc.compute.host_capacity.ComputeCapacityStoreReady { store: ledger } => std.optional.Present { value: gunbc.roadmap.roadmap_session_placement.SessionPlacementStores {
           slots: slots,
           records_dir: dir,
           store: ledger,
@@ -85,29 +63,29 @@ fn eaor_l3_stores(dir: String) -> SessionPlacementStores? {
 }
 
 fn with_eaor_l3_fold_root(body: fn(String) -> Bool) -> Bool {
-  let temporary = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_eaor_l3_fold_XXXXXX")
+  let temporary = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_eaor_l3_fold_XXXXXX")
   if !temporary.success || (temporary.path as String) == "" { return false }
   let root = temporary.path as String
   let verdict = body(root)
-  let _removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   verdict
 }
 
 fn eaor_l3_la_body(root: String) -> Bool {
   match eaor_l3_stores(dir: root) {
-    Absent => false
-    Present { value: stores } => {
+    std.optional.Absent => false
+    std.optional.Present { value: stores } => {
       match eaor_l3_unit(node_id: "l3node", attempt_key: "l3key", ordinal: 3) {
-        Absent => false
-        Present { value: unit } => {
-      let rec = session_attempt_record(node_id: "l3node", attempt_key: "l3key", unit: unit, granted: kibibyte(count: 8388608), now: 1000)
-      match attempt_open(store: stores.slots.slots, record: rec) {
-        AttemptAdvanced { state: _, generation: _ } => match session_worker_ordinals_in_store(stores: stores, node_id: "l3node", attempt_key: "l3key") {
-          SessionWorkerOrdinals { ordinals } => eaor_l3_snapshot_matches(stores: stores, node: "l3node", key: "l3key") && only_one(ordinals: ordinals, expected: 3) && (match session_worker_ordinals_in_store(stores: stores, node_id: "l3node", attempt_key: "l3foreignkey") {
-            SessionWorkerOrdinals { ordinals: foreign } => count(foreign) == 0
-            SessionWorkerOrdinalsUnobservable { detail: _ } => false
+        std.optional.Absent => false
+        std.optional.Present { value: unit } => {
+      let rec = gunbc.roadmap.roadmap_session_placement.session_attempt_record(node_id: "l3node", attempt_key: "l3key", unit: unit, granted: std.measure.kibibyte(count: 8388608), now: 1000)
+      match gunbc.compute.attempt_lifecycle.attempt_open(store: stores.slots.slots, record: rec) {
+        gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: _ } => match gunbc.roadmap.roadmap_session_placement.session_worker_ordinals_in_store(stores: stores, node_id: "l3node", attempt_key: "l3key") {
+          gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals } => eaor_l3_snapshot_matches(stores: stores, node: "l3node", key: "l3key") && only_one(ordinals: ordinals, expected: 3) && (match gunbc.roadmap.roadmap_session_placement.session_worker_ordinals_in_store(stores: stores, node_id: "l3node", attempt_key: "l3foreignkey") {
+            gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: foreign } => count(foreign) == 0
+            gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinalsUnobservable { detail: _ } => false
           })
-          SessionWorkerOrdinalsUnobservable { detail: _ } => false
+          gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinalsUnobservable { detail: _ } => false
         }
         _ => false
       }
@@ -117,45 +95,45 @@ fn eaor_l3_la_body(root: String) -> Bool {
   }
 }
 
-fn eaor_l3_unit(node_id: String, attempt_key: String, ordinal: Int) -> NonEmptyStr? {
-  match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-    Present { value: u } => Present { value: u as NonEmptyStr }
-    Absent => none
+fn eaor_l3_unit(node_id: String, attempt_key: String, ordinal: Int) -> std.types.NonEmptyStr? {
+  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+    std.optional.Present { value: u } => std.optional.Present { value: u as std.types.NonEmptyStr }
+    std.optional.Absent => none
   }
 }
 
 fn legacy_slot_bytes(reference: String, identity: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "reference", value: json_string(s: reference)),
-    json_kv(key: "identity", value: json_string(s: identity)),
-    json_kv(key: "unit", value: json_string(s: reference)),
-    json_kv(key: "granted_kib", value: json_int(n: 8388608)),
-    json_kv(key: "opened_at", value: json_int(n: 1000)),
-    json_kv(key: "launch_deadline", value: json_int(n: 1000 + 3600)),
-    json_kv(key: "state", value: json_string(s: "reserved")),
-    json_kv(key: "owner_kind", value: json_string(s: "direct")),
-    json_kv(key: "owner_node", value: json_string(s: "")),
-    json_kv(key: "owner_key", value: json_string(s: "eaor-l3-legacy")),
-    json_kv(key: "detail", value: json_string(s: "")),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: reference)),
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: identity)),
+    extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: reference)),
+    extdeps.languages.json.emit.json_kv(key: "granted_kib", value: extdeps.languages.json.emit.json_int(n: 8388608)),
+    extdeps.languages.json.emit.json_kv(key: "opened_at", value: extdeps.languages.json.emit.json_int(n: 1000)),
+    extdeps.languages.json.emit.json_kv(key: "launch_deadline", value: extdeps.languages.json.emit.json_int(n: 1000 + 3600)),
+    extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "reserved")),
+    extdeps.languages.json.emit.json_kv(key: "owner_kind", value: extdeps.languages.json.emit.json_string(s: "direct")),
+    extdeps.languages.json.emit.json_kv(key: "owner_node", value: extdeps.languages.json.emit.json_string(s: "")),
+    extdeps.languages.json.emit.json_kv(key: "owner_key", value: extdeps.languages.json.emit.json_string(s: "eaor-l3-legacy")),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: "")),
   ]))
 }
 
 fn eaor_l3_lb_body(root: String) -> Bool {
   match eaor_l3_stores(dir: root) {
-    Absent => false
-    Present { value: stores } => {
+    std.optional.Absent => false
+    std.optional.Present { value: stores } => {
       match eaor_l3_unit(node_id: "l3legacy", attempt_key: "l3oldkey", ordinal: 3) {
-        Absent => false
-        Present { value: unit } => {
-      let payload = legacy_slot_bytes(reference: unit as String, identity: session_attempt_identity(node_id: "l3legacy", attempt_key: "l3oldkey"))
-      match admit_cas_attempt_for_derived_payload(key: unit, expected: ExpectSlotAbsent, proposed: payload as NonEmptyStr) {
-        DerivedPayloadAdmitted { verified: v } => match slot_commit(store: stores.slots.slots, publication: DefaultAccessCreateOnly, verified: v) {
-          CasCommitted { committed: _ } => match session_worker_ordinals_in_store(stores: stores, node_id: "l3legacy", attempt_key: "l3oldkey") {
-            SessionWorkerOrdinals { ordinals } => eaor_l3_snapshot_matches(stores: stores, node: "l3legacy", key: "l3oldkey") && only_one(ordinals: ordinals, expected: 3) && (match session_worker_ordinals_in_store(stores: stores, node_id: "l3legacy", attempt_key: "l3foreignkey") {
-              SessionWorkerOrdinals { ordinals: foreign } => count(foreign) == 0
-              SessionWorkerOrdinalsUnobservable { detail: _ } => false
+        std.optional.Absent => false
+        std.optional.Present { value: unit } => {
+      let payload = legacy_slot_bytes(reference: unit as String, identity: gunbc.roadmap.roadmap_session_placement.session_attempt_identity(node_id: "l3legacy", attempt_key: "l3oldkey"))
+      match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: unit, expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: payload as std.types.NonEmptyStr) {
+        gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: v } => match gunbc.durable_cas_file_store.slot_commit(store: stores.slots.slots, publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly, verified: v) {
+          std.durable_compare_and_set.CasCommitted { committed: _ } => match gunbc.roadmap.roadmap_session_placement.session_worker_ordinals_in_store(stores: stores, node_id: "l3legacy", attempt_key: "l3oldkey") {
+            gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals } => eaor_l3_snapshot_matches(stores: stores, node: "l3legacy", key: "l3oldkey") && only_one(ordinals: ordinals, expected: 3) && (match gunbc.roadmap.roadmap_session_placement.session_worker_ordinals_in_store(stores: stores, node_id: "l3legacy", attempt_key: "l3foreignkey") {
+              gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: foreign } => count(foreign) == 0
+              gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinalsUnobservable { detail: _ } => false
             })
-            SessionWorkerOrdinalsUnobservable { detail: _ } => false
+            gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinalsUnobservable { detail: _ } => false
           }
           _ => false
         }

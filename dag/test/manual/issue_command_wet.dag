@@ -1,105 +1,96 @@
 module test.manual.issue_command_wet
 
-import std.types { String, NonEmptyStr, FilePath, Bool, List }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapAcceptanceReceipt, roadmap_criteria_digest }
-import gunbc.roadmap.roadmap_event_log { EventPrincipalAuthenticated, roadmap_event_envelope, roadmap_issue_comments, roadmap_event_heads, roadmap_node_standing, roadmap_node_standing_key, AcceptanceRecordedEvent, Retired, AcceptancePrEvidence, NoPullRequest, EarnedByPullRequest }
-import gunbc.roadmap.roadmap_event_carrier { carrier_snapshot_close_failures, RoadmapEventAppend, roadmap_event_carrier_layout, roadmap_events_read, EventsRead, EventAppended, EventAlreadyPresent, EventAppendRefused }
-import gunbc.roadmap.roadmap_issue_command { IssueCommandSubject, CreateComment, AcceptNode, RetireNode, issue_command_event, issue_command_apply }
-import gunbc.roadmap.roadmap_event_cli { roadmap_retirement_operation_identity }
-import gunbc.roadmap.roadmap_status { TicketFields, RedObservedOnMain, RedControlExecuted, HandbackDelivered }
 
-fn issue_command_wet(repo: String, mode: String = "sequential", git_program: String = "/usr/bin/git") -> ProcessExit {
-  if !starts_with(s: repo, prefix: "/tmp/gunbc-issue-command-") { exit_failure(reason: "temporary fixture required") }
+fn issue_command_wet(repo: String, mode: String = "sequential", git_program: String = "/usr/bin/git") -> std.process.ProcessExit {
+  if !starts_with(s: repo, prefix: "/tmp/gunbc-issue-command-") { std.process.exit_failure(reason: "temporary fixture required") }
   else {
-    let layout = roadmap_event_carrier_layout(repo_root: repo as FilePath, instance_root: concat(repo, "/instance") as FilePath, git_program: git_program, directory_program: "/usr/bin/install")
-    let author = EventPrincipalAuthenticated { ref: PrincipalRef { authority: "google-oidc", namespace: "accounts", subject: "fixture-owner" } }
-    let node = "fixture-issue" as RoadmapNodeId
-    let first = CreateComment { subject: IssueCommandSubject { node: node, author: author, operation: "first", expected: none }, body: "one intentional comment" }
-    let first_id = roadmap_event_envelope(e: issue_command_event(command: first, recorded_at: "2026-09-28T00:00:00Z")).id
+    let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout(repo_root: repo as std.types.FilePath, instance_root: concat(repo, "/instance") as std.types.FilePath, git_program: git_program, directory_program: "/usr/bin/install")
+    let author = gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef { authority: "google-oidc", namespace: "accounts", subject: "fixture-owner" } }
+    let identity = "fixture-issue" as gunbc.planning.piece.MintedIdentity
+    let first = gunbc.roadmap.roadmap_issue_command.CreateComment { subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity, author: author, operation: "first", expected: none }, body: "one intentional comment" }
+    let first_id = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_issue_command.issue_command_event(command: first, recorded_at: "2026-09-28T00:00:00Z")).id
     if mode == "sequential" {
-      let created = issue_command_apply(layout: layout, command: first, recorded_at: "2026-09-28T00:00:00Z")
-      let later = issue_command_apply(layout: layout, command: CreateComment { subject: IssueCommandSubject { node: node, author: author, operation: "later", expected: Present { value: first_id } }, body: "one intentional comment" }, recorded_at: "2026-09-28T00:01:00Z")
-      let retry = issue_command_apply(layout: layout, command: first, recorded_at: "2026-09-28T00:02:00Z")
-      let stale = issue_command_apply(layout: layout, command: CreateComment { subject: IssueCommandSubject { node: node, author: author, operation: "stale", expected: none }, body: "stale command" }, recorded_at: "2026-09-28T00:03:00Z")
-      let reused = issue_command_apply(layout: layout, command: CreateComment { subject: IssueCommandSubject { node: node, author: author, operation: "first", expected: none }, body: "different content" }, recorded_at: "2026-09-28T00:04:00Z")
-      let readback = roadmap_events_read(layout: layout, node: node)
-      let passed = match created.result { EventAppended { id, published_as: _ } => id == first_id EventAlreadyPresent { id: _ } => false EventAppendRefused { id: _, step: _, reason: _ } => false }
-        && match later.result { EventAppended { id: _, published_as: _ } => true EventAlreadyPresent { id: _ } => false EventAppendRefused { id: _, step: _, reason: _ } => false }
-        && match retry.result { EventAlreadyPresent { id } => id == first_id EventAppended { id: _, published_as: _ } => false EventAppendRefused { id: _, step: _, reason: _ } => false }
-        && match stale.result { EventAppendRefused { id: _, step, reason: _ } => step == "revision-conflict" EventAppended { id: _, published_as: _ } => false EventAlreadyPresent { id: _ } => false }
-        && match reused.result { EventAppendRefused { id: _, step, reason: _ } => step == "operation-conflict" EventAppended { id: _, published_as: _ } => false EventAlreadyPresent { id: _ } => false }
-        && count(carrier_snapshot_close_failures(closes: [created.close, later.close, retry.close, stale.close, reused.close, readback.close])) == 0
+      let created = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: first, recorded_at: "2026-09-28T00:00:00Z")
+      let later = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: gunbc.roadmap.roadmap_issue_command.CreateComment { subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity, author: author, operation: "later", expected: Present { value: first_id } }, body: "one intentional comment" }, recorded_at: "2026-09-28T00:01:00Z")
+      let retry = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: first, recorded_at: "2026-09-28T00:02:00Z")
+      let stale = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: gunbc.roadmap.roadmap_issue_command.CreateComment { subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity, author: author, operation: "stale", expected: none }, body: "stale command" }, recorded_at: "2026-09-28T00:03:00Z")
+      let reused = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: gunbc.roadmap.roadmap_issue_command.CreateComment { subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity, author: author, operation: "first", expected: none }, body: "different content" }, recorded_at: "2026-09-28T00:04:00Z")
+      let readback = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: identity)
+      let passed = match created.result { gunbc.roadmap.roadmap_event_carrier.EventAppended { id, published_as: _ } => id == first_id gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => false gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => false }
+        && match later.result { gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => true gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => false gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => false }
+        && match retry.result { gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id } => id == first_id gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => false gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => false }
+        && match stale.result { gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step, reason: _ } => step == "revision-conflict" gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => false gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => false }
+        && match reused.result { gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step, reason: _ } => step == "operation-conflict" gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => false gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => false }
+        && count(gunbc.roadmap.roadmap_event_carrier.carrier_snapshot_close_failures(closes: [created.close, later.close, retry.close, stale.close, reused.close, readback.close])) == 0
         && match readback.result {
-          EventsRead { node: _, envelopes } => count(envelopes) == 2 && count(roadmap_event_heads(envs: envelopes)) == 1
-            && count(roadmap_issue_comments(envs: envelopes)) == 2
-            && match roadmap_issue_comments(envs: envelopes).first() { Present { value: comment } => comment.ordinal == 1 && comment.comment == "first" Absent => false }
-          EventsReadRefused { node: _, step: _, reason: _ } => false
+          gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes } => count(envelopes) == 2 && count(gunbc.roadmap.roadmap_event_log.roadmap_event_heads(envs: envelopes)) == 1
+            && count(gunbc.roadmap.roadmap_event_log.roadmap_issue_comments(envs: envelopes)) == 2
+            && match gunbc.roadmap.roadmap_event_log.roadmap_issue_comments(envs: envelopes).first() { Present { value: comment } => comment.ordinal == 1 && comment.comment == "first" Absent => false }
+          EventsReadRefused { identity: _, step: _, reason: _ } => false
         }
-      if passed { ExitSuccess } else { exit_failure(reason: join(["command/CAS/retry/readback control failed", issue_wet_outcome(result: created.result), issue_wet_outcome(result: later.result), issue_wet_outcome(result: retry.result), issue_wet_outcome(result: stale.result), issue_wet_outcome(result: reused.result)], "\n")) }
+      if passed { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(["command/CAS/retry/readback control failed", issue_wet_outcome(result: created.result), issue_wet_outcome(result: later.result), issue_wet_outcome(result: retry.result), issue_wet_outcome(result: stale.result), issue_wet_outcome(result: reused.result)], "\n")) }
     } else {
-      let raced = issue_command_apply(layout: layout, command: CreateComment { subject: IssueCommandSubject { node: "raced-issue" as RoadmapNodeId, author: author, operation: mode as NonEmptyStr, expected: none }, body: "race" }, recorded_at: "2026-09-28T00:00:00Z")
-      match raced.result { EventAppended { id: _, published_as: _ } => match carrier_snapshot_close_failures(closes: [raced.close]).first() { Absent => ExitSuccess Present { value: leak } => exit_failure(reason: leak) } EventAlreadyPresent { id: _ } => exit_failure(reason: "conditional append lost or refused") EventAppendRefused { id: _, step: _, reason: _ } => exit_failure(reason: "conditional append lost or refused") }
+      let raced = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: gunbc.roadmap.roadmap_issue_command.CreateComment { subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: "raced-issue" as gunbc.planning.piece.MintedIdentity, author: author, operation: mode as std.types.NonEmptyStr, expected: none }, body: "race" }, recorded_at: "2026-09-28T00:00:00Z")
+      match raced.result { gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => match gunbc.roadmap.roadmap_event_carrier.carrier_snapshot_close_failures(closes: [raced.close]).first() { Absent => std.process.ExitSuccess Present { value: leak } => std.process.exit_failure(reason: leak) } gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => std.process.exit_failure(reason: "conditional append lost or refused") gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => std.process.exit_failure(reason: "conditional append lost or refused") }
     }
   }
 }
 
-fn issue_wet_outcome(result: RoadmapEventAppend) -> String {
+fn issue_wet_outcome(result: gunbc.roadmap.roadmap_event_carrier.RoadmapEventAppend) -> String {
   match result {
-    EventAppended { id, published_as: _ } => concat("appended ", id as String)
-    EventAlreadyPresent { id } => concat("already ", id as String)
-    EventAppendRefused { id: _, step, reason } => concat(step, concat(": ", reason))
+    gunbc.roadmap.roadmap_event_carrier.EventAppended { id, published_as: _ } => concat("appended ", id as String)
+    gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id } => concat("already ", id as String)
+    gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step, reason } => concat(step, concat(": ", reason))
   }
 }
 
-fn issue_command_acceptance_wet(repo: String, git_program: String = "/usr/bin/git") -> ProcessExit {
-  if !starts_with(s: repo, prefix: "/tmp/gunbc-issue-command-") { exit_failure(reason: "temporary fixture required") }
+fn issue_command_acceptance_wet(repo: String, git_program: String = "/usr/bin/git") -> std.process.ProcessExit {
+  if !starts_with(s: repo, prefix: "/tmp/gunbc-issue-command-") { std.process.exit_failure(reason: "temporary fixture required") }
   else {
-    let layout = roadmap_event_carrier_layout(repo_root: repo as FilePath, instance_root: concat(repo, "/instance") as FilePath, git_program: git_program, directory_program: "/usr/bin/install")
-    let author = EventPrincipalAuthenticated { ref: PrincipalRef { authority: "google-oidc", namespace: "accounts", subject: "fixture-owner" } }
-    let accepted_node = "node-acceptance-retry-driver" as NonEmptyStr as RoadmapNodeId
-    let retired_node = "node-retirement-driver" as NonEmptyStr as RoadmapNodeId
-    let refused_node = "node-cutoff-absence-driver" as NonEmptyStr as RoadmapNodeId
-    let acceptance = AcceptNode {
-      subject: IssueCommandSubject { node: accepted_node, author: author, operation: "op-acceptance-driver" as NonEmptyStr, expected: none },
-      receipt: issue_wet_receipt(node: "node-acceptance-retry-driver", day: "2026-11-04"),
-      evidence: EarnedByPullRequest { pr_url: "https://github.com/gunb-ai/gunbc/pull/16189" as NonEmptyStr, merged_at: "2026-11-04T07:56:00Z" as NonEmptyStr, head_sha: "42abd2f5eae8a474de24170df83b5c25e9032d61" as NonEmptyStr },
+    let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout(repo_root: repo as std.types.FilePath, instance_root: concat(repo, "/instance") as std.types.FilePath, git_program: git_program, directory_program: "/usr/bin/install")
+    let author = gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef { authority: "google-oidc", namespace: "accounts", subject: "fixture-owner" } }
+    let accepted_identity = "node-acceptance-retry-driver" as gunbc.planning.piece.MintedIdentity
+    let retired_identity = "node-retirement-driver" as gunbc.planning.piece.MintedIdentity
+    let refused_identity = "node-cutoff-absence-driver" as gunbc.planning.piece.MintedIdentity
+    let acceptance = gunbc.roadmap.roadmap_issue_command.AcceptNode {
+      subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: accepted_identity, author: author, operation: "op-acceptance-driver" as std.types.NonEmptyStr, expected: none },
+      receipt: issue_wet_receipt(identity: "node-acceptance-retry-driver", day: "2026-11-04"),
+      evidence: gunbc.roadmap.roadmap_event_log.EarnedByPullRequest { pr_url: "https://github.com/gunb-ai/gunbc/pull/16189" as std.types.NonEmptyStr, merged_at: "2026-11-04T07:56:00Z" as std.types.NonEmptyStr, head_sha: "42abd2f5eae8a474de24170df83b5c25e9032d61" as std.types.NonEmptyStr },
     }
-    let created = issue_command_apply(layout: layout, command: acceptance, recorded_at: "2026-11-04T08:00:00Z")
-    let first_id = match created.result { EventAppended { id, published_as: _ } => id as String  EventAlreadyPresent { id: _ } => ""  EventAppendRefused { id: _, step: _, reason: _ } => "" }
-    let first_head = match created.result { EventAppended { id, published_as: _ } => id  EventAlreadyPresent { id } => id  EventAppendRefused { id, step: _, reason: _ } => id }
-    let moved = issue_command_apply(layout: layout, command: CreateComment { subject: IssueCommandSubject { node: accepted_node, author: author, operation: "op-move-the-head" as NonEmptyStr, expected: Present { value: first_head } }, body: "an unrelated act that moves the chain head before the retry" }, recorded_at: "2026-11-04T08:00:01Z")
-    let retry = issue_command_apply(layout: layout,
-      command: AcceptNode {
-        subject: IssueCommandSubject { node: accepted_node, author: author, operation: "op-acceptance-driver" as NonEmptyStr, expected: Present { value: "0000000000000000000000000000000000000000000000000000000000000000" as NonEmptyStr } },
-        receipt: issue_wet_receipt(node: "node-acceptance-retry-driver", day: "2026-11-04"),
-        evidence: EarnedByPullRequest { pr_url: "https://github.com/gunb-ai/gunbc/pull/16189" as NonEmptyStr, merged_at: "2026-11-04T07:56:00Z" as NonEmptyStr, head_sha: "42abd2f5eae8a474de24170df83b5c25e9032d61" as NonEmptyStr },
+    let created = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: acceptance, recorded_at: "2026-11-04T08:00:00Z")
+    let first_id = match created.result { gunbc.roadmap.roadmap_event_carrier.EventAppended { id, published_as: _ } => id as String  gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => ""  gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => "" }
+    let first_head = match created.result { gunbc.roadmap.roadmap_event_carrier.EventAppended { id, published_as: _ } => id  gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id } => id  gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id, step: _, reason: _ } => id }
+    let moved = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: gunbc.roadmap.roadmap_issue_command.CreateComment { subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: accepted_identity, author: author, operation: "op-move-the-head" as std.types.NonEmptyStr, expected: Present { value: first_head } }, body: "an unrelated act that moves the chain head before the retry" }, recorded_at: "2026-11-04T08:00:01Z")
+    let retry = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout,
+      command: gunbc.roadmap.roadmap_issue_command.AcceptNode {
+        subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: accepted_identity, author: author, operation: "op-acceptance-driver" as std.types.NonEmptyStr, expected: Present { value: "0000000000000000000000000000000000000000000000000000000000000000" as std.types.NonEmptyStr } },
+        receipt: issue_wet_receipt(identity: "node-acceptance-retry-driver", day: "2026-11-04"),
+        evidence: gunbc.roadmap.roadmap_event_log.EarnedByPullRequest { pr_url: "https://github.com/gunb-ai/gunbc/pull/16189" as std.types.NonEmptyStr, merged_at: "2026-11-04T07:56:00Z" as std.types.NonEmptyStr, head_sha: "42abd2f5eae8a474de24170df83b5c25e9032d61" as std.types.NonEmptyStr },
       }, recorded_at: "2026-11-04T08:00:02Z")
-    let retry_id = match retry.result { EventAlreadyPresent { id } => id as String  EventAppended { id: _, published_as: _ } => ""  EventAppendRefused { id: _, step: _, reason: _ } => "" }
-    let accepted_read = roadmap_events_read(layout: layout, node: accepted_node)
-    let first_retire = issue_command_apply(layout: layout, command: issue_wet_retirement(node: "node-retirement-driver", reason: "the row was deleted as an authored row; its work moved", author: author), recorded_at: "2026-11-04T08:00:03Z")
-    let replayed_retire = issue_command_apply(layout: layout, command: issue_wet_retirement(node: "node-retirement-driver", reason: "the row was deleted as an authored row; its work moved", author: author), recorded_at: "2026-11-04T08:00:04Z")
-    let second_retire = issue_command_apply(layout: layout, command: issue_wet_retirement(node: "node-retirement-driver", reason: "a second retirement naming a different reason", author: author), recorded_at: "2026-11-04T08:00:05Z")
-    let retired_read = roadmap_events_read(layout: layout, node: retired_node)
-    let door = issue_command_apply(layout: layout,
-      command: AcceptNode {
-        subject: IssueCommandSubject { node: refused_node, author: author, operation: "op-cutoff-absence-driver" as NonEmptyStr, expected: none },
-        receipt: issue_wet_receipt(node: "node-cutoff-absence-driver", day: "2026-11-04"),
-        evidence: NoPullRequest,
+    let retry_id = match retry.result { gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id } => id as String  gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => ""  gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => "" }
+    let accepted_read = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: accepted_identity)
+    let first_retire = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: issue_wet_retirement(identity: "node-retirement-driver", reason: "the row was deleted as an authored row; its work moved", author: author), recorded_at: "2026-11-04T08:00:03Z")
+    let replayed_retire = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: issue_wet_retirement(identity: "node-retirement-driver", reason: "the row was deleted as an authored row; its work moved", author: author), recorded_at: "2026-11-04T08:00:04Z")
+    let second_retire = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: issue_wet_retirement(identity: "node-retirement-driver", reason: "a second retirement naming a different reason", author: author), recorded_at: "2026-11-04T08:00:05Z")
+    let retired_read = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: retired_identity)
+    let door = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout,
+      command: gunbc.roadmap.roadmap_issue_command.AcceptNode {
+        subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: refused_identity, author: author, operation: "op-cutoff-absence-driver" as std.types.NonEmptyStr, expected: none },
+        receipt: issue_wet_receipt(identity: "node-cutoff-absence-driver", day: "2026-11-04"),
+        evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest,
       }, recorded_at: "2026-11-04T08:00:06Z")
-    let door_read = roadmap_events_read(layout: layout, node: refused_node)
-    let f_acceptance_appended = match created.result { EventAppended { id: _, published_as: _ } => true  EventAlreadyPresent { id: _ } => false  EventAppendRefused { id: _, step: _, reason: _ } => false }
-    let f_head_moved = match moved.result { EventAppended { id: _, published_as: _ } => true  EventAlreadyPresent { id: _ } => false  EventAppendRefused { id: _, step: _, reason: _ } => false }
-    let f_retry_answers_present = match retry.result { EventAlreadyPresent { id } => id == first_id  EventAppended { id: _, published_as: _ } => false  EventAppendRefused { id: _, step: _, reason: _ } => false }
-    let f_one_acceptance = match accepted_read.result { EventsRead { node: _, envelopes } => count(filter(envelopes, e => match e.event.kind { AcceptanceRecordedEvent { receipt: _, evidence: _ } => true  Retired { reason: _ } => false  _ => false })) == 1  EventsReadRefused { node: _, step: _, reason: _ } => false }
-    let f_retirement_appended = match first_retire.result { EventAppended { id: _, published_as: _ } => true  EventAlreadyPresent { id: _ } => false  EventAppendRefused { id: _, step: _, reason: _ } => false }
-    let f_replay_answers_present = match replayed_retire.result { EventAlreadyPresent { id: _ } => true  EventAppended { id: _, published_as: _ } => false  EventAppendRefused { id: _, step: _, reason: _ } => false }
-    let f_second_reason_refuses = match second_retire.result { EventAppendRefused { id: _, step, reason: _ } => step == "not-admitted"  EventAppended { id: _, published_as: _ } => false  EventAlreadyPresent { id: _ } => false }
-    let f_one_retirement = match retired_read.result { EventsRead { node: _, envelopes } => count(filter(envelopes, e => match e.event.kind { Retired { reason: _ } => true  _ => false })) == 1  EventsReadRefused { node: _, step: _, reason: _ } => false }
-    let f_absence_refuses_at_receipt = match door.result { EventAppendRefused { id: _, step, reason: _ } => step == "receipt"  EventAppended { id: _, published_as: _ } => false  EventAlreadyPresent { id: _ } => false }
-    let f_refusal_left_nothing = match door_read.result { EventsRead { node: _, envelopes } => count(envelopes) == 0  EventsReadRefused { node: _, step: _, reason: _ } => false }
-    let f_every_carrier_closed = count(carrier_snapshot_close_failures(closes: [created.close, moved.close, retry.close, accepted_read.close, first_retire.close, replayed_retire.close, second_retire.close, retired_read.close, door.close, door_read.close])) == 0
+    let door_read = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: refused_identity)
+    let f_acceptance_appended = match created.result { gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => true  gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => false  gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => false }
+    let f_head_moved = match moved.result { gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => true  gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => false  gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => false }
+    let f_retry_answers_present = match retry.result { gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id } => id == first_id  gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => false  gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => false }
+    let f_one_acceptance = match accepted_read.result { gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes } => count(filter(envelopes, e => match e.event.kind { gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => true  gunbc.roadmap.roadmap_event_log.Retired { reason: _ } => false  _ => false })) == 1  EventsReadRefused { identity: _, step: _, reason: _ } => false }
+    let f_retirement_appended = match first_retire.result { gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => true  gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => false  gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => false }
+    let f_replay_answers_present = match replayed_retire.result { gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => true  gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => false  gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => false }
+    let f_second_reason_refuses = match second_retire.result { gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step, reason: _ } => step == "not-admitted"  gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => false  gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => false }
+    let f_one_retirement = match retired_read.result { gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes } => count(filter(envelopes, e => match e.event.kind { gunbc.roadmap.roadmap_event_log.Retired { reason: _ } => true  _ => false })) == 1  EventsReadRefused { identity: _, step: _, reason: _ } => false }
+    let f_absence_refuses_at_receipt = match door.result { gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step, reason: _ } => step == "receipt"  gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => false  gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => false }
+    let f_refusal_left_nothing = match door_read.result { gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes } => count(envelopes) == 0  EventsReadRefused { identity: _, step: _, reason: _ } => false }
+    let f_every_carrier_closed = count(gunbc.roadmap.roadmap_event_carrier.carrier_snapshot_close_failures(closes: [created.close, moved.close, retry.close, accepted_read.close, first_retire.close, replayed_retire.close, second_retire.close, retired_read.close, door.close, door_read.close])) == 0
     let facets = [
       WetFacet { name: "the acceptance appended", ok: f_acceptance_appended },
       WetFacet { name: "an unrelated act moved the chain head", ok: f_head_moved },
@@ -119,7 +110,7 @@ fn issue_command_acceptance_wet(repo: String, git_program: String = "/usr/bin/gi
        issue_wet_outcome(result: retry.result), issue_wet_outcome(result: first_retire.result),
        issue_wet_outcome(result: replayed_retire.result), issue_wet_outcome(result: second_retire.result),
        issue_wet_outcome(result: door.result)])
-    if count(failed) == 0 { ExitSuccess } else { exit_failure(reason: join(detail, "\n")) }
+    if count(failed) == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(detail, "\n")) }
   }
 }
 
@@ -128,20 +119,20 @@ type WetFacet {
   ok: Bool
 }
 
-fn issue_wet_receipt(node: String, day: String) -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
-    node: node as NonEmptyStr,
-    criteria_digest: roadmap_criteria_digest(t: TicketFields { headline: "Acceptance driver", produces: [], needs: [], checks: [] }),
-    red_control: RedControlExecuted { witness_module: "test.claim.roadmap.roadmap_acceptance_evidence_witness" as NonEmptyStr, witness_fn: "a_migration_verifier_agrees_when_the_log_holds_what_the_manifest_names" as NonEmptyStr, executed_on: day as NonEmptyStr, observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" } },
-    handback: HandbackDelivered { first_artifact: concat("sha256:", node) as NonEmptyStr, further_artifacts: [] as List<NonEmptyStr> },
-    accepted_by: "operator" as NonEmptyStr,
-    accepted_on: day as NonEmptyStr,
+fn issue_wet_receipt(identity: String, day: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: identity as gunbc.planning.piece.MintedIdentity,
+    criteria_digest: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: gunbc.roadmap.roadmap_status.TicketFields { headline: "Acceptance driver", produces: [], needs: [], checks: [] }),
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: "test.claim.roadmap.roadmap_acceptance_evidence_witness" as std.types.NonEmptyStr, witness_fn: "a_migration_verifier_agrees_when_the_log_holds_what_the_manifest_names" as std.types.NonEmptyStr, executed_on: day as std.types.NonEmptyStr, observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" } },
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: concat("sha256:", identity) as std.types.NonEmptyStr, further_artifacts: [] as std.types.List<std.types.NonEmptyStr> },
+    accepted_by: "operator" as std.types.NonEmptyStr,
+    accepted_on: day as std.types.NonEmptyStr,
   }
 }
 
-fn issue_wet_retirement(node: String, reason: String, author: EventPrincipalAuthenticated) -> RetireNode {
-  RetireNode {
-    subject: IssueCommandSubject { node: node as NonEmptyStr as RoadmapNodeId, author: author, operation: roadmap_retirement_operation_identity(node: node, reason: reason) as NonEmptyStr, expected: none },
-    reason: reason as NonEmptyStr,
+fn issue_wet_retirement(identity: String, reason: String, author: gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated) -> gunbc.roadmap.roadmap_issue_command.RetireNode {
+  gunbc.roadmap.roadmap_issue_command.RetireNode {
+    subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity as gunbc.planning.piece.MintedIdentity, author: author, operation: gunbc.roadmap.roadmap_event_cli.roadmap_retirement_operation_identity(identity: identity as gunbc.planning.piece.MintedIdentity, reason: reason) as std.types.NonEmptyStr, expected: none },
+    reason: reason as std.types.NonEmptyStr,
   }
 }

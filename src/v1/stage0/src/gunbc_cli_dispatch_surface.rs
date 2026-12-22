@@ -148,7 +148,6 @@ pub enum CliBootstrapExecutionClass {
 pub enum AdmittedBootstrapOperationIdentity {
     GunbcProductBuildBootstrapOperation,
     GunbcFleetConvergeOperation,
-    GunbcRemoteBuildOperation,
 }
 
 pub fn admitted_bootstrap_operation_declaration(
@@ -157,7 +156,6 @@ pub fn admitted_bootstrap_operation_declaration(
     match identity.clone() {
     crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcProductBuildBootstrapOperation => gunbc_build_operation_ref(),
     crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcFleetConvergeOperation => gunbc_fleet_converge_operation_ref(),
-    crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation => gunbc_remote_build_operation_ref(),
 }
 }
 
@@ -404,53 +402,12 @@ pub fn gunbc_fleet_converge_operation_binding() -> Rc<CliBootstrapDagOperationBi
     })
 }
 
-pub fn gunbc_remote_build_operation_ref() -> Rc<DeclarationRef> {
-    Rc::new(DeclarationRef {
-        module_path: "gunbc.compute.remote_build_client".to_string(),
-        decl_name: "remote_build_operator_cli_entry".to_string(),
-        field: Rc::new(DeclField::WholeDeclaration),
-    })
+pub fn cli_remote_build_host_option_field() -> String {
+    "host".to_string()
 }
 
-pub fn gunbc_remote_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
-    Rc::new(CliBootstrapDagOperationBinding {
-        operation: AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation {},
-        source_origin: CliBootstrapSourceOrigin::RunningBinarySources {},
-        source_roots: Rc::new(vec!["dag".to_string(), "src/v2".to_string()]),
-        public_operands: Rc::new(vec![
-            Rc::new(CliBootstrapOperandBinding {
-                parameter: "operation".to_string(),
-                operand_field: "operation".to_string(),
-            }),
-            Rc::new(CliBootstrapOperandBinding {
-                parameter: "target".to_string(),
-                operand_field: "target".to_string(),
-            }),
-        ]),
-        public_options: Rc::new(vec![
-            Rc::new(CliBootstrapOptionBinding {
-                parameter: "identity_file".to_string(),
-                option_field: "identity_file".to_string(),
-            }),
-            Rc::new(CliBootstrapOptionBinding {
-                parameter: "host".to_string(),
-                option_field: "host".to_string(),
-            }),
-            Rc::new(CliBootstrapOptionBinding {
-                parameter: "isolation".to_string(),
-                option_field: "isolation".to_string(),
-            }),
-            Rc::new(CliBootstrapOptionBinding {
-                parameter: "wait_bound".to_string(),
-                option_field: "wait_bound".to_string(),
-            }),
-        ]),
-        receipt: Rc::new(CliBootstrapReceiptChannel {
-            parameter: "receipt_path".to_string(),
-            path: ".gunbc-remote-receipts".to_string(),
-        }),
-        execution_class: CliBootstrapExecutionClass::BootstrapSuccessorOperation {},
-    })
+pub fn cli_remote_build_host_pin_doc() -> Rc<Vec<String>> {
+    Rc::new(vec!["Pin a remote request -- a //test/claim pattern, or a declared-operation label".to_string(), "such as //gunbc/instruments:clippy -- to one remote-build host. The remote".to_string(), "client reads the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster".to_string(), "host is pinned, an admitted measuring host is pinned as measuring, and any".to_string(), "other name refuses with the roster. Without it the client walks the roster.".to_string(), "Refused with --local, --wet, --record or --fixture-store, which run here.".to_string()])
 }
 
 pub fn gunbc_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
@@ -850,66 +807,6 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliSubcommandRow {
-    verb: "remote".to_string(),
-    variant: "Remote".to_string(),
-    doc: Rc::new(vec!["Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:".to_string(), "`gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.".to_string(), "The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it. A".to_string(), "host that answers full is asked again after its own retry allowance while the wait fits --wait-bound (else".to_string(), "the re-attach window); a wait that would not fit ends, typed, and the receipt names every host tried and its answer. A test".to_string(), "packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.".to_string()]),
-    operands: Rc::new(vec![Rc::new(CliOperandRow {
-    field: "operation".to_string(),
-    placeholder: "OPERATION".to_string(),
-    value: CliOperandValue::CliRemoteBuildRequestOperand {},
-    arity: CliOperandArity::CliExactlyOneOperand {},
-    doc: Rc::new(vec!["compile | test | cargo".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOperandRow {
-    field: "target".to_string(),
-    placeholder: "TARGET".to_string(),
-    value: CliOperandValue::CliRemoteBuildRequestOperand {},
-    arity: CliOperandArity::CliExactlyOneOperand {},
-    doc: v1_rt::concat(Rc::new(vec!["compile: the .dag entry, relative to the worktree root and under dag/. test: a claim label or pattern, as for `gunbc test`:".to_string()]), cli_claim_label_forms_doc()),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-})]),
-    options: Rc::new(vec![Rc::new(CliOptionRow {
-    field: "identity_file".to_string(),
-    long: "identity-file".to_string(),
-    value: Rc::new(CliOptionValue::CliTextValue {
-    text_default: Some("".to_string()),
-}),
-    arity: CliOptionArity::CliRequired,
-    doc: Rc::new(vec!["SSH key for the serving hosts. Empty: $GUNBC_REMOTE_BUILD_IDENTITY_FILE when set, else $HOME/.ssh/gunbc-remote-build".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
-    field: "host".to_string(),
-    long: "host".to_string(),
-    value: Rc::new(CliOptionValue::CliTextValue {
-    text_default: Some("".to_string()),
-}),
-    arity: CliOptionArity::CliRequired,
-    doc: Rc::new(vec!["Pin the request to one dispatch-roster host. Empty: walk the roster".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
-    field: "isolation".to_string(),
-    long: "isolation".to_string(),
-    value: Rc::new(CliOptionValue::CliTextValue {
-    text_default: Some("".to_string()),
-}),
-    arity: CliOptionArity::CliRequired,
-    doc: Rc::new(vec!["shared-os | dedicated-kernel. Empty: shared-os".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
-    field: "wait_bound".to_string(),
-    long: "wait-bound".to_string(),
-    value: Rc::new(CliOptionValue::CliTextValue {
-    text_default: Some("".to_string()),
-}),
-    arity: CliOptionArity::CliRequired,
-    doc: Rc::new(vec!["Seconds this caller will wait, from the start of the run. Empty: the whole re-attach window".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-})]),
-    realization: Rc::new(CliArmRealization::CliInvokesBootstrapDagOperation {
-    binding: gunbc_remote_build_operation_binding(),
-}),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliSubcommandRow {
     verb: "scm".to_string(),
     variant: "Scm".to_string(),
     doc: Rc::new(vec!["Read a gunbc repository: `gunbc scm log` lists its commits,".to_string(), "`gunbc scm status` reports what is checked out and staged.".to_string(), "Both answer from the repository document alone and mutate nothing.".to_string()]),
@@ -998,7 +895,16 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     long: "local".to_string(),
     value: Rc::new(CliOptionValue::CliToggleValue {}),
     arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Run here instead of on a remote-build serving host. Without it, //test/claim".to_string(), "targets run as `gunbc remote test` does, and a remote refusal is the answer:".to_string(), "there is no local fallback. Also local: --wet, --record, a run under".to_string(), "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),".to_string(), "or GUNBC_TEST_ROUTE=local.".to_string()]),
+    doc: Rc::new(vec!["Run here instead of on a remote-build serving host. Without it, //test/claim".to_string(), "targets and declared-operation labels (//gunbc/instruments:clippy) run".to_string(), "remotely by default and refuse when remote does not serve them; nothing".to_string(), "runs here in their place. Also local: --wet, --record, a run under".to_string(), "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),".to_string(), "or GUNBC_TEST_ROUTE=local. A declared-operation label refuses here: no".to_string(), "local-provider entry admits a declared row yet.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: cli_remote_build_host_option_field(),
+    long: "host".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliAtMostOne {},
+    doc: cli_remote_build_host_pin_doc(),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     realization: Rc::new(CliArmRealization::CliInvokesBoundTargetProducer),
@@ -1125,8 +1031,6 @@ pub struct BootstrapSuccessorOperation;
 pub struct GunbcProductBuildBootstrapOperation;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GunbcFleetConvergeOperation;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct GunbcRemoteBuildOperation;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CallerWorktreeSources;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

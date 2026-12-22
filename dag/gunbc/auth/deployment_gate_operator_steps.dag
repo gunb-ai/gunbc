@@ -1,122 +1,68 @@
 module gunbc.auth.deployment_gate_operator_steps
 
-import std.types {
-  String,
-  List,
-  Bool,
-  NonEmptyStr,
-  Timestamp,
+
+
+data deployment_gate_repository: std.types.NonEmptyStr = gunbc.auth.deployment_gate_authorization.boundary_repository_label(boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary)
+
+data deployment_gate_owner: std.types.NonEmptyStr = gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary.repository.owner
+
+data deployment_gate_environment: std.types.NonEmptyStr = gunbc.auth.github_deployment_environment.srv1_production_environment_name
+
+data deployment_gate_app_permissions: std.types.List<extdeps.github.app.GitHubAppPermission> = gunbc.auth.deployment_gate_authorization.gate_app_permissions
+
+data app_registration_step: std.human_intervention.HumanIntervention = std.human_intervention.HumanIntervention {
+  identity: "github.deployment-rule.app.register" as std.human_intervention.HumanInterventionIdentity,
+  frequency: std.human_intervention.FleetOnce,
+  subject: concat(deployment_gate_repository, " custom deployment protection rule App registration") as std.types.NonEmptyStr,
+  instruction: concat("In the GitHub Apps UI, create one new GitHub App owned by ", concat(deployment_gate_owner, " for the sole purpose of answering a custom deployment protection rule. Set repository permissions to exactly Actions: Read-only and Deployments: Read and write and nothing else, and subscribe to the deployment_protection_rule event. Generate and hand its private key to the broker's host-custody path (the same path as the broker's other secrets), never to a workflow secret. Record the App's numeric app id.")) as std.types.NonEmptyStr,
+  completion_evidence: std.human_intervention.NoDischargeSiteModeled
 }
 
-import std.optional {
-  Present,
-  Absent,
-  Optional,
-  optional_present,
-  optional_absent,
-}
-import std.human_intervention {
-  HumanIntervention,
-  HumanInterventionFrequency,
-  HumanInterventionIdentity,
-  FleetOnce,
-  NoDischargeSiteModeled,
-  human_intervention_frequency_eq,
-}
-import std.scoped_authorization { AttemptIdentity }
-import extdeps.github.app { GitHubAppPermission }
-import gunbc.auth.deployment_gate_authorization {
-  gate_app_permissions,
-  ReviewerRemovalAdmission,
-  RemovalAdmitted,
-  RemovalRefused,
-  RemovalRefusalReason,
-  DeploymentGateTrialEvidence,
-  DeploymentGateBoundary,
-  srv1_deployment_gate_boundary,
-  boundary_repository_label,
-  subject_of_the_boundary,
-  subject_comparison,
-  standing_max_age,
-  standing_is_within_age_bound,
-  reviewer_removal_admission,
-  RemovalBoundaryStandingObservation,
-  CurrentRemovalBoundaryStanding,
-  ObservedInstant,
-  StandingRefused,
-  OwnershipWasNotEstablished,
-  OwnershipRefusalReason,
-  ReadbackCarriedNoRules,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.auth.github_deployment_environment {
-  srv1_production_environment_name,
-  GitHubEnvironmentProtectionSettings,
-  environment_protection_requires_reviewers,
-  environment_protection_restricts_to_main,
-}
-
-data deployment_gate_repository: NonEmptyStr = boundary_repository_label(boundary: srv1_deployment_gate_boundary)
-
-data deployment_gate_owner: NonEmptyStr = srv1_deployment_gate_boundary.repository.owner
-
-data deployment_gate_environment: NonEmptyStr = srv1_production_environment_name
-
-data deployment_gate_app_permissions: List<GitHubAppPermission> = gate_app_permissions
-
-data app_registration_step: HumanIntervention = HumanIntervention {
-  identity: "github.deployment-rule.app.register" as HumanInterventionIdentity,
-  frequency: FleetOnce,
-  subject: concat(deployment_gate_repository, " custom deployment protection rule App registration") as NonEmptyStr,
-  instruction: concat("In the GitHub Apps UI, create one new GitHub App owned by ", concat(deployment_gate_owner, " for the sole purpose of answering a custom deployment protection rule. Set repository permissions to exactly Actions: Read-only and Deployments: Read and write and nothing else, and subscribe to the deployment_protection_rule event. Generate and hand its private key to the broker's host-custody path (the same path as the broker's other secrets), never to a workflow secret. Record the App's numeric app id.")) as NonEmptyStr,
-  completion_evidence: NoDischargeSiteModeled
-}
-
-data app_installation_step: HumanIntervention = HumanIntervention {
-  identity: "github.deployment-rule.app.install" as HumanInterventionIdentity,
-  frequency: FleetOnce,
-  subject: concat("App installation on ", deployment_gate_repository) as NonEmptyStr,
+data app_installation_step: std.human_intervention.HumanIntervention = std.human_intervention.HumanIntervention {
+  identity: "github.deployment-rule.app.install" as std.human_intervention.HumanInterventionIdentity,
+  frequency: std.human_intervention.FleetOnce,
+  subject: concat("App installation on ", deployment_gate_repository) as std.types.NonEmptyStr,
   instruction: "Install the App on exactly the repository named by deployment_gate_repository, with no repository-access widening. Confirm the installation returns an installation id the broker can mint an installation access token against, and that minting it succeeds for that repository.",
-  completion_evidence: NoDischargeSiteModeled
+  completion_evidence: std.human_intervention.NoDischargeSiteModeled
 }
 
-data webhook_configuration_step: HumanIntervention = HumanIntervention {
-  identity: "github.deployment-rule.webhook.configure" as HumanInterventionIdentity,
-  frequency: FleetOnce,
+data webhook_configuration_step: std.human_intervention.HumanIntervention = std.human_intervention.HumanIntervention {
+  identity: "github.deployment-rule.webhook.configure" as std.human_intervention.HumanInterventionIdentity,
+  frequency: std.human_intervention.FleetOnce,
   subject: "App webhook configuration",
   instruction: "Set the App's webhook URL to a DISABLED endpoint (no receiver) and leave the signing secret recorded but unused. The selected route reads NOTHING from a delivery: discovery is an earlier ungated job in the run filing the approval request, and the broker answers GitHub outbound with an installation token. WHAT THAT IMPLIES is stated in the model as an open standing rather than assumed — extdeps.github.deployment_protection_rule.rule_delivery_independence carries the inference that GitHub accepts the App's review without having delivered the webhook, with the read obligation that settles it. If that trial comes back refused, THIS ROW CHANGES: it becomes a real (tailnet-relayed) receiver and the fallback route is selected. The broker is reachable only on the tailnet (ntfy on srv1 behind tailscale serve), so a fallback receiver must be tailnet-relayed and NOT a public listener; do NOT open any inbound path to the tailnet-only approval broker to satisfy this row; a public GitHub exposure of the broker is a rejected alternative.",
-  completion_evidence: NoDischargeSiteModeled
+  completion_evidence: std.human_intervention.NoDischargeSiteModeled
 }
 
-data rule_enablement_step: HumanIntervention = HumanIntervention {
-  identity: concat("github.deployment-rule.enable.", deployment_gate_environment) as HumanInterventionIdentity,
-  frequency: FleetOnce,
-  subject: concat("custom deployment protection rule enabled on ", concat(deployment_gate_environment, concat(" of ", deployment_gate_repository))) as NonEmptyStr,
-  instruction: concat("On the environment named by deployment_gate_environment, enable the App's custom deployment protection rule. Then read the environment back: GET /repos/", concat(deployment_gate_repository, concat("/environments/", concat(deployment_gate_environment, " must still report deployment_branch_policy \{protected_branches:false, custom_branch_policies:true\} with exactly one branch rule named main, and the required_reviewers rule must still be present at this stage. Do not remove any reviewer in this step.")))) as NonEmptyStr,
-  completion_evidence: NoDischargeSiteModeled
+data rule_enablement_step: std.human_intervention.HumanIntervention = std.human_intervention.HumanIntervention {
+  identity: concat("github.deployment-rule.enable.", deployment_gate_environment) as std.human_intervention.HumanInterventionIdentity,
+  frequency: std.human_intervention.FleetOnce,
+  subject: concat("custom deployment protection rule enabled on ", concat(deployment_gate_environment, concat(" of ", deployment_gate_repository))) as std.types.NonEmptyStr,
+  instruction: concat("On the environment named by deployment_gate_environment, enable the App's custom deployment protection rule. Then read the environment back: GET /repos/", concat(deployment_gate_repository, concat("/environments/", concat(deployment_gate_environment, " must still report deployment_branch_policy \{protected_branches:false, custom_branch_policies:true\} with exactly one branch rule named main, and the required_reviewers rule must still be present at this stage. Do not remove any reviewer in this step.")))) as std.types.NonEmptyStr,
+  completion_evidence: std.human_intervention.NoDischargeSiteModeled
 }
 
 type AdmittedReviewerRemovalAct sole_constructor {
-  intervention: HumanIntervention,
-  evidence: DeploymentGateTrialEvidence,
-  boundary: DeploymentGateBoundary,
-  standing: CurrentRemovalBoundaryStanding,
+  intervention: std.human_intervention.HumanIntervention,
+  evidence: gunbc.auth.deployment_gate_authorization.DeploymentGateTrialEvidence,
+  boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary,
+  standing: gunbc.auth.deployment_gate_authorization.CurrentRemovalBoundaryStanding,
 }
 
 type ReviewerRemovalStepDecision
   = ReviewerRemovalReady { admitted: AdmittedReviewerRemovalAct }
-  | ReviewerRemovalBlocked { missing: RemovalRefusalReason }
+  | ReviewerRemovalBlocked { missing: gunbc.auth.deployment_gate_authorization.RemovalRefusalReason }
 
-fn reviewer_removal_act_identity(boundary: DeploymentGateBoundary) -> HumanInterventionIdentity {
-  let repo_text = boundary_repository_label(boundary: boundary) as String
+fn reviewer_removal_act_identity(boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary) -> std.human_intervention.HumanInterventionIdentity {
+  let repo_text = gunbc.auth.deployment_gate_authorization.boundary_repository_label(boundary: boundary) as String
   let env_text = boundary.environment_name as String
   let stem = "github.deployment-rule.reviewer-removal."
   let text = concat(stem, concat(repo_text, concat("/", env_text)))
-  let branded = (text as NonEmptyStr)
-  branded as HumanInterventionIdentity
+  let branded = (text as std.types.NonEmptyStr)
+  branded as std.human_intervention.HumanInterventionIdentity
 }
 
-fn build_reviewer_removal_act(boundary: DeploymentGateBoundary) -> HumanIntervention
+fn build_reviewer_removal_act(boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary) -> std.human_intervention.HumanIntervention
   admit_callers: [
     decl_ref(
       module_path: "gunbc.auth.deployment_gate_operator_steps",
@@ -125,10 +71,10 @@ fn build_reviewer_removal_act(boundary: DeploymentGateBoundary) -> HumanInterven
   ]
 {
   let env_text = boundary.environment_name as String
-  let repo_text = boundary_repository_label(boundary: boundary) as String
+  let repo_text = gunbc.auth.deployment_gate_authorization.boundary_repository_label(boundary: boundary) as String
   let subject_text = concat("required reviewer removed from ",
     concat(env_text, concat(" in ", repo_text)))
-  let subject = (subject_text as NonEmptyStr)
+  let subject = (subject_text as std.types.NonEmptyStr)
   let readback = concat("environments/",
     concat(env_text,
       concat(" must still report deployment_branch_policy \{protected_branches:false, custom_branch_policies:true\} with exactly one branch rule named main. If that readback comes back without the branch rule, the boundary has been weakened twice -- restore it before anything else runs.")))
@@ -138,26 +84,26 @@ fn build_reviewer_removal_act(boundary: DeploymentGateBoundary) -> HumanInterven
         concat(repo_text,
           concat(" -- the subject the admitted trial pair was witnessed on, which is the ONLY subject this act may be performed against. Re-read the environment and its deployment-branch-policies after the removal and confirm the main-only branch rule is the protection that remains: GET /repos/",
             concat(repo_text, concat("/", readback)))))))
-  let instruction = (instruction_text as NonEmptyStr)
-  HumanIntervention {
+  let instruction = (instruction_text as std.types.NonEmptyStr)
+  std.human_intervention.HumanIntervention {
     identity: reviewer_removal_act_identity(boundary: boundary),
-    frequency: FleetOnce,
+    frequency: std.human_intervention.FleetOnce,
     subject: subject,
     instruction: instruction,
-    completion_evidence: NoDischargeSiteModeled
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled
   }
 }
 
 fn reviewer_removal_act_for(
-  boundary: DeploymentGateBoundary,
-  admission: ReviewerRemovalAdmission,
-  standing: RemovalBoundaryStandingObservation,
-  removal_attempt: AttemptIdentity,
-  now: Optional<ObservedInstant>
+  boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary,
+  admission: gunbc.auth.deployment_gate_authorization.ReviewerRemovalAdmission,
+  standing: gunbc.auth.deployment_gate_authorization.RemovalBoundaryStandingObservation,
+  removal_attempt: std.scoped_authorization.AttemptIdentity,
+  now: std.optional.Optional<gunbc.auth.deployment_gate_authorization.ObservedInstant>
 ) -> ReviewerRemovalStepDecision {
   match admission {
-    RemovalRefused { missing: missing } => ReviewerRemovalBlocked { missing: missing }
-    RemovalAdmitted { evidence: evidence } =>
+    gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: missing } => ReviewerRemovalBlocked { missing: missing }
+    gunbc.auth.deployment_gate_authorization.RemovalAdmitted { evidence: evidence } =>
       if evidence.boundary.environment_name != boundary.environment_name {
         ReviewerRemovalBlocked {
           missing: ActAddressedAnotherEnvironment {
@@ -165,17 +111,17 @@ fn reviewer_removal_act_for(
             witnessed_environment: evidence.boundary.environment_name,
           },
         }
-      } else if boundary_repository_label(boundary: evidence.boundary)
-        != boundary_repository_label(boundary: boundary) {
+      } else if gunbc.auth.deployment_gate_authorization.boundary_repository_label(boundary: evidence.boundary)
+        != gunbc.auth.deployment_gate_authorization.boundary_repository_label(boundary: boundary) {
         ReviewerRemovalBlocked {
           missing: ActAddressedAnotherRepository {
-            expected_repository: boundary_repository_label(boundary: boundary),
-            witnessed_repository: boundary_repository_label(boundary: evidence.boundary),
+            expected_repository: gunbc.auth.deployment_gate_authorization.boundary_repository_label(boundary: boundary),
+            witnessed_repository: gunbc.auth.deployment_gate_authorization.boundary_repository_label(boundary: evidence.boundary),
           },
         }
       } else {
         match standing {
-          StandingRefused { because: because } =>
+          gunbc.auth.deployment_gate_authorization.StandingRefused { because: because } =>
             ReviewerRemovalBlocked { missing: StandingWasNotRead { because: because } }
           StandingRead { standing: read_now } =>
             if read_now.ownership.rule_id != evidence.approved.rule_id
@@ -206,9 +152,9 @@ fn reviewer_removal_act_for(
                 },
               }
             } else {
-              match subject_comparison(
-                observed: subject_of_the_boundary(boundary: read_now.boundary),
-                other: subject_of_the_boundary(boundary: boundary),
+              match gunbc.auth.deployment_gate_authorization.subject_comparison(
+                observed: gunbc.auth.deployment_gate_authorization.subject_of_the_boundary(boundary: read_now.boundary),
+                other: gunbc.auth.deployment_gate_authorization.subject_of_the_boundary(boundary: boundary),
               ) {
                 SubjectsDiffer { because: difference } =>
                   ReviewerRemovalBlocked {
@@ -223,19 +169,19 @@ fn reviewer_removal_act_for(
                       },
                     }
                   } else if match now {
-                    Absent => true
-                    Present { value: stamp } => !standing_is_within_age_bound(
+                    std.optional.Absent => true
+                    std.optional.Present { value: stamp } => !gunbc.auth.deployment_gate_authorization.standing_is_within_age_bound(
                       observed_at: read_now.observed_at,
                       now: stamp.instant,
                     )
                   } {
                     ReviewerRemovalBlocked {
                       missing: match now {
-                        Absent => ActClockWasNotRead
-                        Present { value: stamp } => ActStandingIsStale {
+                        std.optional.Absent => ActClockWasNotRead
+                        std.optional.Present { value: stamp } => ActStandingIsStale {
                           observed_at: read_now.observed_at,
                           now: stamp.instant,
-                          max_age: standing_max_age,
+                          max_age: gunbc.auth.deployment_gate_authorization.standing_max_age,
                         }
                       },
                     }
@@ -257,32 +203,32 @@ fn reviewer_removal_act_for(
 }
 
 type DeploymentGateOperatorSequence {
-  app_registration: HumanIntervention,
-  app_installation: HumanIntervention,
-  webhook_configuration: HumanIntervention,
-  rule_enablement: HumanIntervention,
+  app_registration: std.human_intervention.HumanIntervention,
+  app_installation: std.human_intervention.HumanIntervention,
+  webhook_configuration: std.human_intervention.HumanIntervention,
+  rule_enablement: std.human_intervention.HumanIntervention,
   reviewer_removal: ReviewerRemovalStepDecision,
 }
 
 type RemovalObservationWindowLimit {
-  attempted: NonEmptyStr
-  upstream_absence: NonEmptyStr
-  enforced_instead: NonEmptyStr
-  consequence: NonEmptyStr
-  retirement_trigger: NonEmptyStr
+  attempted: std.types.NonEmptyStr
+  upstream_absence: std.types.NonEmptyStr
+  enforced_instead: std.types.NonEmptyStr
+  consequence: std.types.NonEmptyStr
+  retirement_trigger: std.types.NonEmptyStr
 }
 
 data reviewer_removal_observation_window: RemovalObservationWindowLimit = RemovalObservationWindowLimit {
-  attempted: "compare-and-set on environment protection: mint a standing, then remove the reviewer only if the environment still reads as the standing recorded" as NonEmptyStr,
-  upstream_absence: "GitHub's environment surface has no conditional mutation. GET .../environments/\{environment_name\} reports protection_rules and POST .../environments/\{environment_name\} writes them, with no ETag, no expected-value parameter, and no conflict response, at the pinned OpenAPI description (read 2026-10-17)" as NonEmptyStr,
-  enforced_instead: "the standing is sealed and carries boundary + observation_attempt + observed_at; reviewer_removal_act_for refuses a standing for another boundary, another attempt, or one older than standing_max_age, and the act carries the standing that authorized it, so a handed-over act is auditable to the read behind it" as NonEmptyStr,
-  consequence: "between the read and the human's click, the rule can be disabled or replaced and the branch policy edited, and the click will still land on an environment that no longer matches the standing. The removal itself only ever WEAKENS a gate a human is already scheduled to weaken, and the main-only branch policy is re-read after the removal, which is what bounds the damage rather than the read" as NonEmptyStr,
-  retirement_trigger: "GitHub admitting a conditional mutation on an environment (an ETag/If-Match on PUT .../environments/\{environment_name\}, or an expected protection-rule id on the write), observed on the real endpoint rather than hoped for. Nothing smaller retires this row: a shorter standing_max_age narrows the window and closes none of it." as NonEmptyStr,
+  attempted: "compare-and-set on environment protection: mint a standing, then remove the reviewer only if the environment still reads as the standing recorded" as std.types.NonEmptyStr,
+  upstream_absence: "GitHub's environment surface has no conditional mutation. GET .../environments/\{environment_name\} reports protection_rules and POST .../environments/\{environment_name\} writes them, with no ETag, no expected-value parameter, and no conflict response, at the pinned OpenAPI description (read 2026-10-17)" as std.types.NonEmptyStr,
+  enforced_instead: "the standing is sealed and carries boundary + observation_attempt + observed_at; reviewer_removal_act_for refuses a standing for another boundary, another attempt, or one older than standing_max_age, and the act carries the standing that authorized it, so a handed-over act is auditable to the read behind it" as std.types.NonEmptyStr,
+  consequence: "between the read and the human's click, the rule can be disabled or replaced and the branch policy edited, and the click will still land on an environment that no longer matches the standing. The removal itself only ever WEAKENS a gate a human is already scheduled to weaken, and the main-only branch policy is re-read after the removal, which is what bounds the damage rather than the read" as std.types.NonEmptyStr,
+  retirement_trigger: "GitHub admitting a conditional mutation on an environment (an ETag/If-Match on PUT .../environments/\{environment_name\}, or an expected protection-rule id on the write), observed on the real endpoint rather than hoped for. Nothing smaller retires this row: a shorter standing_max_age narrows the window and closes none of it." as std.types.NonEmptyStr,
 }
 
-data frontier_removal_attempt: AttemptIdentity = "frontier-no-dispatch" as AttemptIdentity
+data frontier_removal_attempt: std.scoped_authorization.AttemptIdentity = "frontier-no-dispatch" as std.scoped_authorization.AttemptIdentity
 
-data frontier_filing_instant: Optional<ObservedInstant> = optional_absent()
+data frontier_filing_instant: std.optional.Optional<gunbc.auth.deployment_gate_authorization.ObservedInstant> = std.optional.optional_absent()
 
 data deployment_gate_operator_steps: DeploymentGateOperatorSequence = DeploymentGateOperatorSequence {
   app_registration: app_registration_step,
@@ -290,11 +236,11 @@ data deployment_gate_operator_steps: DeploymentGateOperatorSequence = Deployment
   webhook_configuration: webhook_configuration_step,
   rule_enablement: rule_enablement_step,
   reviewer_removal: reviewer_removal_act_for(
-    boundary: srv1_deployment_gate_boundary,
-    admission: reviewer_removal_admission,
-    standing: StandingRefused {
+    boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
+    admission: gunbc.auth.deployment_gate_authorization.reviewer_removal_admission,
+    standing: gunbc.auth.deployment_gate_authorization.StandingRefused {
       because: JoinWasRefused {
-        because: OwnershipWasNotEstablished { because: ReadbackCarriedNoRules },
+        because: gunbc.auth.deployment_gate_authorization.OwnershipWasNotEstablished { because: gunbc.auth.deployment_gate_authorization.ReadbackCarriedNoRules },
       },
     },
     removal_attempt: frontier_removal_attempt,
@@ -303,17 +249,17 @@ data deployment_gate_operator_steps: DeploymentGateOperatorSequence = Deployment
 }
 
 fn all_steps_are_fleet_once(steps: DeploymentGateOperatorSequence) -> Bool {
-  human_intervention_frequency_eq(a: steps.app_registration.frequency, b: FleetOnce)
-    && human_intervention_frequency_eq(a: steps.app_installation.frequency, b: FleetOnce)
-    && human_intervention_frequency_eq(a: steps.webhook_configuration.frequency, b: FleetOnce)
-    && human_intervention_frequency_eq(a: steps.rule_enablement.frequency, b: FleetOnce)
+  std.human_intervention.human_intervention_frequency_eq(a: steps.app_registration.frequency, b: std.human_intervention.FleetOnce)
+    && std.human_intervention.human_intervention_frequency_eq(a: steps.app_installation.frequency, b: std.human_intervention.FleetOnce)
+    && std.human_intervention.human_intervention_frequency_eq(a: steps.webhook_configuration.frequency, b: std.human_intervention.FleetOnce)
+    && std.human_intervention.human_intervention_frequency_eq(a: steps.rule_enablement.frequency, b: std.human_intervention.FleetOnce)
     && removal_act_frequency_is_fleet_once(decision: steps.reviewer_removal)
 }
 
 fn removal_act_frequency_is_fleet_once(decision: ReviewerRemovalStepDecision) -> Bool {
   match decision {
     ReviewerRemovalReady { admitted: a } =>
-      human_intervention_frequency_eq(a: a.intervention.frequency, b: FleetOnce)
+      std.human_intervention.human_intervention_frequency_eq(a: a.intervention.frequency, b: std.human_intervention.FleetOnce)
     ReviewerRemovalBlocked { missing: _ } => true
   }
 }

@@ -1,53 +1,28 @@
 module v2.test.claim.stage0_emitted_edge_admission_witness
 
-import std.types { Bool, List, String }
-import gunbc.rust_emitted_edge { rust_prelude_emitted_edges, semantic_source_reference_edge }
-import gunbc.stage0.stage0_crate_partition_generated {
-  GeneratedLayeredCoreCrate,
-  GeneratedPartitionCrateRow,
-  generated_partition_crate_rows
-}
-import gunbc.stage0.stage0_executable_assembly_generated {
-  generated_host_shell_package_name,
-  generated_host_shell_partition_dependencies
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.workflow.rust_crate_partition { stage0_partition_crate_rows }
-import gunbc.stage0.stage0_emitted_edge_admission {
-  Stage0EmittedEdgesAdmitted,
-  Stage0EmittedEdgesNotCovered,
-  Stage0EmittedEdgesRefused,
-  Stage0EmittedTreePackages,
-  stage0_emitted_edge_admission,
-  stage0_package_direct_dependencies,
-  stage0_package_reach_table,
-  stage0_package_reaches,
-  stage0_emitted_edge_admission_refusal
-}
 
-import gunbc.stage0.stage0_crate_partition_emit { stage0_emitted_tree_packages_as_declared }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn tree_packages(rows: List<GeneratedPartitionCrateRow>) -> Stage0EmittedTreePackages {
-  Stage0EmittedTreePackages {
+fn tree_packages(rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedTreePackages {
+  gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedTreePackages {
     rows: rows,
-    host_shell_package_name: generated_host_shell_package_name,
-    host_shell_dependencies: generated_host_shell_partition_dependencies
+    host_shell_package_name: gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_package_name,
+    host_shell_dependencies: gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies
   }
 }
 
-fn committed_tree_packages() -> Stage0EmittedTreePackages {
-  tree_packages(rows: generated_partition_crate_rows)
+fn committed_tree_packages() -> gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedTreePackages {
+  tree_packages(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)
 }
 
 test fn an_edge_out_of_the_foundation_into_a_higher_crate_is_refused() -> Bool {
-  match stage0_emitted_edge_admission(
-    edges: [semantic_source_reference_edge(from: "v1_rt", to_module: "v1_compiler_infer")],
-    host_shell_modules: [],
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(
+    edges: [gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "v1_rt", to_module: "v1_compiler_infer")],
+    emitted_population: [],
     packages: committed_tree_packages()
   ) {
-    Stage0EmittedEdgesRefused { crossings: crossings } =>
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesRefused { crossings: crossings } =>
       (crossings |> count) == 1
         && crossings |> all(c =>
           c.from_module == "v1_rt"
@@ -59,12 +34,12 @@ test fn an_edge_out_of_the_foundation_into_a_higher_crate_is_refused() -> Bool {
 }
 
 test fn an_edge_from_a_partition_crate_into_the_host_shell_is_refused() -> Bool {
-  match stage0_emitted_edge_admission(
-    edges: [semantic_source_reference_edge(from: "v1_compiler_infer", to_module: "cli_run")],
-    host_shell_modules: ["cli_run"],
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(
+    edges: [gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "v1_compiler_infer", to_module: "cli_run")],
+    emitted_population: ["cli_run"],
     packages: committed_tree_packages()
   ) {
-    Stage0EmittedEdgesRefused { crossings: crossings } =>
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesRefused { crossings: crossings } =>
       (crossings |> count) == 1
         && crossings |> all(c => c.from_package == "v1-stage0-v1-infer" && c.to_package == "v1-compiler")
     _ => false
@@ -72,38 +47,38 @@ test fn an_edge_from_a_partition_crate_into_the_host_shell_is_refused() -> Bool 
 }
 
 test fn edges_down_the_layering_are_admitted() -> Bool {
-  match stage0_emitted_edge_admission(
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(
     edges: [
-      semantic_source_reference_edge(from: "v1_compiler_infer", to_module: "std_types"),
-      semantic_source_reference_edge(from: "cli_run", to_module: "v1_compiler_infer"),
-      semantic_source_reference_edge(from: "cli_run", to_module: "v1_rt")
+      gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "v1_compiler_infer", to_module: "std_types"),
+      gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "cli_run", to_module: "v1_compiler_infer"),
+      gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "cli_run", to_module: "v1_rt")
     ],
-    host_shell_modules: ["cli_run"],
+    emitted_population: ["cli_run"],
     packages: committed_tree_packages()
   ) {
-    Stage0EmittedEdgesAdmitted { edge_count: n } => n == 3
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesAdmitted { edge_count: n } => n == 3
     _ => false
   }
 }
 
 test fn the_emitter_prelude_rows_for_a_partition_module_are_admitted() -> Bool {
-  match stage0_emitted_edge_admission(
-    edges: rust_prelude_emitted_edges(module: "v1_compiler_infer"),
-    host_shell_modules: [],
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(
+    edges: gunbc.rust_emitted_edge.rust_prelude_emitted_edges(module: "v1_compiler_infer"),
+    emitted_population: [],
     packages: committed_tree_packages()
   ) {
-    Stage0EmittedEdgesAdmitted { edge_count: _ } => true
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesAdmitted { edge_count: _ } => true
     _ => false
   }
 }
 
 test fn a_module_outside_the_seed_is_not_covered_rather_than_admitted() -> Bool {
-  match stage0_emitted_edge_admission(
-    edges: [semantic_source_reference_edge(from: "fixture_closure_module", to_module: "std_types")],
-    host_shell_modules: ["cli_run"],
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(
+    edges: [gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "fixture_closure_module", to_module: "std_types")],
+    emitted_population: ["cli_run"],
     packages: committed_tree_packages()
   ) {
-    Stage0EmittedEdgesNotCovered { uncovered: uncovered } =>
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesNotCovered { uncovered: uncovered } =>
       (uncovered |> count) == 1
         && uncovered |> all(u => u.module == "fixture_closure_module" && u.edge_from == "fixture_closure_module")
     _ => false
@@ -111,10 +86,10 @@ test fn a_module_outside_the_seed_is_not_covered_rather_than_admitted() -> Bool 
 }
 
 test fn the_refusal_names_modules_packages_and_provenance() -> Bool {
-  match stage0_emitted_edge_admission_refusal(
-    outcome: stage0_emitted_edge_admission(
-      edges: [semantic_source_reference_edge(from: "v1_rt", to_module: "v1_compiler_infer")],
-      host_shell_modules: [],
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission_refusal(
+    outcome: gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(
+      edges: [gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "v1_rt", to_module: "v1_compiler_infer")],
+      emitted_population: [],
       packages: committed_tree_packages()
     )
   ) {
@@ -124,10 +99,10 @@ test fn the_refusal_names_modules_packages_and_provenance() -> Bool {
   }
 }
 
-fn rows_with_a_module_added(rows: List<GeneratedPartitionCrateRow>, package_name: String, module: String) -> List<GeneratedPartitionCrateRow> {
+fn rows_with_a_module_added(rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, package_name: String, module: String) -> std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow> {
   rows |> map(row =>
     if row.package_name == package_name {
-      GeneratedPartitionCrateRow {
+      gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
         package_name: row.package_name,
         crate_dir: row.crate_dir,
         kind: row.kind,
@@ -142,36 +117,36 @@ fn rows_with_a_module_added(rows: List<GeneratedPartitionCrateRow>, package_name
 }
 
 test fn a_module_added_to_the_supplied_partition_is_admitted_where_the_predecessor_rows_do_not_cover_it() -> Bool {
-  let edge = semantic_source_reference_edge(from: "v1_compiler_infer", to_module: "fixture_added_std_core_module")
-  let added = rows_with_a_module_added(rows: generated_partition_crate_rows, package_name: "v1-stage0-std-core", module: "fixture_added_std_core_module")
-  let admitted_against_the_change = match stage0_emitted_edge_admission(edges: [edge], host_shell_modules: [], packages: tree_packages(rows: added)) {
-    Stage0EmittedEdgesAdmitted { edge_count: n } => n == 1
+  let edge = gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "v1_compiler_infer", to_module: "fixture_added_std_core_module")
+  let added = rows_with_a_module_added(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows, package_name: "v1-stage0-std-core", module: "fixture_added_std_core_module")
+  let admitted_against_the_change = match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(edges: [edge], emitted_population: [], packages: tree_packages(rows: added)) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesAdmitted { edge_count: n } => n == 1
     _ => false
   }
-  let not_covered_against_the_predecessor = match stage0_emitted_edge_admission(edges: [edge], host_shell_modules: [], packages: committed_tree_packages()) {
-    Stage0EmittedEdgesNotCovered { uncovered: uncovered } => uncovered |> all(u => u.module == "fixture_added_std_core_module")
+  let not_covered_against_the_predecessor = match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(edges: [edge], emitted_population: [], packages: committed_tree_packages()) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesNotCovered { uncovered: uncovered } => uncovered |> all(u => u.module == "fixture_added_std_core_module")
     _ => false
   }
   admitted_against_the_change && not_covered_against_the_predecessor
 }
 
 test fn the_supplied_partition_still_refuses_crossings_and_uncovered_modules() -> Bool {
-  let added = rows_with_a_module_added(rows: generated_partition_crate_rows, package_name: "v1-stage0-std-core", module: "fixture_added_std_core_module")
-  let crossing_refused = match stage0_emitted_edge_admission(
-    edges: [semantic_source_reference_edge(from: "v1_rt", to_module: "fixture_added_std_core_module")],
-    host_shell_modules: [],
+  let added = rows_with_a_module_added(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows, package_name: "v1-stage0-std-core", module: "fixture_added_std_core_module")
+  let crossing_refused = match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(
+    edges: [gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "v1_rt", to_module: "fixture_added_std_core_module")],
+    emitted_population: [],
     packages: tree_packages(rows: added)
   ) {
-    Stage0EmittedEdgesRefused { crossings: crossings } =>
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesRefused { crossings: crossings } =>
       crossings |> all(c => c.from_package == "v1-stage0-runtime" && c.to_package == "v1-stage0-std-core")
     _ => false
   }
-  let uncovered_refused = match stage0_emitted_edge_admission(
-    edges: [semantic_source_reference_edge(from: "fixture_added_std_core_module", to_module: "fixture_module_no_row_lists")],
-    host_shell_modules: [],
+  let uncovered_refused = match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(
+    edges: [gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "fixture_added_std_core_module", to_module: "fixture_module_no_row_lists")],
+    emitted_population: [],
     packages: tree_packages(rows: added)
   ) {
-    Stage0EmittedEdgesNotCovered { uncovered: uncovered } =>
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesNotCovered { uncovered: uncovered } =>
       (uncovered |> count) == 1 && uncovered |> all(u => u.module == "fixture_module_no_row_lists")
     _ => false
   }
@@ -180,34 +155,34 @@ test fn the_supplied_partition_still_refuses_crossings_and_uncovered_modules() -
 
 test fn the_emit_core_dependency_and_reach_follow_the_supplied_package_set() -> Bool {
   let added_package = "v1-stage0-fixture-added"
-  let supplied = tree_packages(rows: generated_partition_crate_rows |> concat([GeneratedPartitionCrateRow {
+  let supplied = tree_packages(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows |> concat([gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
     package_name: added_package,
     crate_dir: "src/v1/stage0_fixture_added",
-    kind: GeneratedLayeredCoreCrate,
+    kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate,
     modules: ["fixture_added_package_module"],
     reexport_packages: [],
     carries_non_empty_wrappers: false
   }]))
   let emit_core = "v1-stage0-emit-core"
-  (stage0_package_direct_dependencies(package_name: emit_core, packages: supplied) |> any(p => p == added_package))
-    && !(stage0_package_direct_dependencies(package_name: emit_core, packages: committed_tree_packages()) |> any(p => p == added_package))
-    && stage0_package_reaches(reach: stage0_package_reach_table(packages: supplied), from_package: emit_core, to_package: added_package)
-    && !stage0_package_reaches(reach: stage0_package_reach_table(packages: committed_tree_packages()), from_package: emit_core, to_package: added_package)
+  (gunbc.stage0.stage0_emitted_edge_admission.stage0_package_direct_dependencies(package_name: emit_core, packages: supplied) |> any(p => p == added_package))
+    && !(gunbc.stage0.stage0_emitted_edge_admission.stage0_package_direct_dependencies(package_name: emit_core, packages: committed_tree_packages()) |> any(p => p == added_package))
+    && gunbc.stage0.stage0_emitted_edge_admission.stage0_package_reaches(reach: gunbc.stage0.stage0_emitted_edge_admission.stage0_package_reach_table(packages: supplied), from_package: emit_core, to_package: added_package)
+    && !gunbc.stage0.stage0_emitted_edge_admission.stage0_package_reaches(reach: gunbc.stage0.stage0_emitted_edge_admission.stage0_package_reach_table(packages: committed_tree_packages()), from_package: emit_core, to_package: added_package)
 }
 
 
-fn same_string_list(a: List<String>, b: List<String>) -> Bool {
+fn same_string_list(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
   (count(a) == count(b)) && all(a, m => any(b, x => x == m))
 }
 
 test fn the_package_graph_authority_is_the_authored_partition_not_its_snapshot() -> Bool {
-  let declared = stage0_emitted_tree_packages_as_declared(
-    host_shell_package_name: generated_host_shell_package_name,
-    host_shell_dependencies: generated_host_shell_partition_dependencies
+  let declared = gunbc.stage0.stage0_crate_partition_emit.stage0_emitted_tree_packages_as_declared(
+    host_shell_package_name: gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_package_name,
+    host_shell_dependencies: gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies
   )
   let module = "fixture_declared_only_module"
-  let follows_the_fold = (count(declared.rows) == count(stage0_partition_crate_rows()))
-    && (stage0_partition_crate_rows() |> all(row =>
+  let follows_the_fold = (count(declared.rows) == count(v2.workflow.rust_crate_partition.stage0_partition_crate_rows()))
+    && (v2.workflow.rust_crate_partition.stage0_partition_crate_rows() |> all(row =>
          declared.rows |> any(r =>
            r.package_name == row.package_name
              && r.crate_dir == row.crate_dir
@@ -220,13 +195,13 @@ test fn the_package_graph_authority_is_the_authored_partition_not_its_snapshot()
     package_name: "v1-stage0-std-core",
     module: module
   ))
-  let edge = semantic_source_reference_edge(from: "std_content_hash", to_module: module)
-  let admitted_against_the_authority = match stage0_emitted_edge_admission(edges: [edge], host_shell_modules: [], packages: declared_plus_authored) {
-    Stage0EmittedEdgesAdmitted { edge_count: n } => n == 1
+  let edge = gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "std_content_hash", to_module: module)
+  let admitted_against_the_authority = match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(edges: [edge], emitted_population: [], packages: declared_plus_authored) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesAdmitted { edge_count: n } => n == 1
     _ => false
   }
-  let refused_against_the_snapshot = match stage0_emitted_edge_admission(edges: [edge], host_shell_modules: [], packages: committed_tree_packages()) {
-    Stage0EmittedEdgesNotCovered { uncovered: uncovered } =>
+  let refused_against_the_snapshot = match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(edges: [edge], emitted_population: [], packages: committed_tree_packages()) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesNotCovered { uncovered: uncovered } =>
       (count(uncovered) == 1) && (uncovered |> all(u => u.module == module))
     _ => false
   }

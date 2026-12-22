@@ -1,24 +1,5 @@
 module product.fabric.demand
 
-import std.types { NonEmptyStr, Timestamp, Bool, List, Int, brand }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.measure {
-  MoneyAmountMicro, MoneyPerSecond, MoneyRate, MoneyAmountPerSecond,
-  money_amount_micro, money_amount_micro_count, money_amount_per_second,
-}
-import extdeps.currency.currency { CurrencyCode }
-import product.fabric.identity { fabric_identity_eq, FabricIdentity, DemandKey, WorkKey }
-import std.algebra { Cons, Empty }
-import std.pareto { HigherIsBetter, LowerIsBetter }
-import extdeps.external_authority { TranscribedUncited }
-import std.decision {
-  ObjectiveTerm,
-  TermValuation,
-  HardConstraint, MoneyConstraint,
-  ValuedObjectiveMeasure, NetValue, CostPerAcceptedUnit,
-  SelectionPolicy, ValuedObjective,
-}
 
 type SatisfactionRequirement {
   terminal_receipt_may_satisfy: Bool
@@ -26,65 +7,65 @@ type SatisfactionRequirement {
   step_reuse_permitted: Bool
 }
 
-type ObservationReceiptRef = NonEmptyStr where brand("ObservationReceiptRef")
+type ObservationReceiptRef = std.types.NonEmptyStr where brand("ObservationReceiptRef")
 
-type BudgetAccountId = NonEmptyStr where brand("BudgetAccountId")
+type BudgetAccountId = std.types.NonEmptyStr where brand("BudgetAccountId")
 
 type BuyTerms {
   budget_account: BudgetAccountId
-  currency: CurrencyCode
-  reservation_price: MoneyAmountMicro
-  maximum_buy_order: MoneyAmountMicro
+  currency: extdeps.currency.currency.CurrencyCode
+  reservation_price: std.measure.MoneyAmountMicro
+  maximum_buy_order: std.measure.MoneyAmountMicro
 }
 
-data term_money: ObjectiveTerm = ObjectiveTerm {
-  identity: decl_ref(module_path: "product.fabric.demand", decl_name: "term_money"),
-  ground: TranscribedUncited { read_obligation: "money is a buyer-policy term, not a cited physical figure" as NonEmptyStr },
+data term_money: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
+  identity: std.decl_ref.decl_ref(module_path: "product.fabric.demand", decl_name: "term_money"),
+  ground: extdeps.external_authority.TranscribedUncited { read_obligation: "money is a buyer-policy term, not a cited physical figure" as std.types.NonEmptyStr },
 }
 
-data term_delay: ObjectiveTerm = ObjectiveTerm {
-  identity: decl_ref(module_path: "product.fabric.demand", decl_name: "term_delay"),
-  ground: TranscribedUncited { read_obligation: "delay is a buyer-policy term, not a cited physical figure" as NonEmptyStr },
+data term_delay: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
+  identity: std.decl_ref.decl_ref(module_path: "product.fabric.demand", decl_name: "term_delay"),
+  ground: extdeps.external_authority.TranscribedUncited { read_obligation: "delay is a buyer-policy term, not a cited physical figure" as std.types.NonEmptyStr },
 }
 
-data term_interruption: ObjectiveTerm = ObjectiveTerm {
-  identity: decl_ref(module_path: "product.fabric.demand", decl_name: "term_interruption"),
-  ground: TranscribedUncited { read_obligation: "interruption is a buyer-policy term, not a cited physical figure" as NonEmptyStr },
+data term_interruption: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
+  identity: std.decl_ref.decl_ref(module_path: "product.fabric.demand", decl_name: "term_interruption"),
+  ground: extdeps.external_authority.TranscribedUncited { read_obligation: "interruption is a buyer-policy term, not a cited physical figure" as std.types.NonEmptyStr },
 }
 
-data term_accepted_work: ObjectiveTerm = ObjectiveTerm {
-  identity: decl_ref(module_path: "product.fabric.demand", decl_name: "term_accepted_work"),
-  ground: TranscribedUncited { read_obligation: "accepted work is a buyer-policy term, not a cited physical figure" as NonEmptyStr },
+data term_accepted_work: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
+  identity: std.decl_ref.decl_ref(module_path: "product.fabric.demand", decl_name: "term_accepted_work"),
+  ground: extdeps.external_authority.TranscribedUncited { read_obligation: "accepted work is a buyer-policy term, not a cited physical figure" as std.types.NonEmptyStr },
 }
 
-fn fabric_demand_objective_terms() -> List<ObjectiveTerm> {
+fn fabric_demand_objective_terms() -> std.types.List<std.decision.ObjectiveTerm> {
   [term_money, term_delay, term_interruption, term_accepted_work]
 }
 
-fn fabric_demand_required_term_ids() -> List<DeclarationRef> {
+fn fabric_demand_required_term_ids() -> std.types.List<std.decl_ref.DeclarationRef> {
   map(fabric_demand_objective_terms(), t => t.identity)
 }
 
 type TermValuations {
-  money: MoneyAmountMicro
-  delay: MoneyAmountPerSecond
-  interruption: MoneyAmountMicro
-  accepted_work: MoneyAmountMicro
+  money: std.measure.MoneyAmountMicro
+  delay: std.measure.MoneyAmountPerSecond
+  interruption: std.measure.MoneyAmountMicro
+  accepted_work: std.measure.MoneyAmountMicro
 }
 
 type DemandObjective {
-  profile: DeclarationRef
+  profile: std.decl_ref.DeclarationRef
   valuations: TermValuations
-  measure: ValuedObjectiveMeasure
+  measure: std.decision.ValuedObjectiveMeasure
 }
 
 type AdmissionTerms {
-  deadline: Timestamp?
+  deadline: std.types.Timestamp?
   buy: BuyTerms
   objective: DemandObjective
 }
 
-fn admission_terms(buy: BuyTerms, deadline: Timestamp?, objective: DemandObjective) -> AdmissionTerms {
+fn admission_terms(buy: BuyTerms, deadline: std.types.Timestamp?, objective: DemandObjective) -> AdmissionTerms {
   AdmissionTerms {
     deadline: deadline,
     buy: buy,
@@ -93,21 +74,21 @@ fn admission_terms(buy: BuyTerms, deadline: Timestamp?, objective: DemandObjecti
 }
 
 type InterpretedDemandObjective {
-  profile: DeclarationRef
-  valuations: List<TermValuation>
-  delay: MoneyAmountPerSecond
-  measure: ValuedObjectiveMeasure
-  currency: CurrencyCode
+  profile: std.decl_ref.DeclarationRef
+  valuations: std.types.List<std.decision.TermValuation>
+  delay: std.measure.MoneyAmountPerSecond
+  measure: std.decision.ValuedObjectiveMeasure
+  currency: extdeps.currency.currency.CurrencyCode
 }
 
 fn interpret_demand_objective(terms: AdmissionTerms) -> InterpretedDemandObjective {
   InterpretedDemandObjective {
     profile: terms.objective.profile,
     valuations: [
-      TermValuation { term: term_money.identity, scale_micro: terms.objective.valuations.money, goal: LowerIsBetter },
-      TermValuation { term: term_delay.identity, scale_micro: terms.objective.valuations.delay.amount, goal: LowerIsBetter },
-      TermValuation { term: term_interruption.identity, scale_micro: terms.objective.valuations.interruption, goal: LowerIsBetter },
-      TermValuation { term: term_accepted_work.identity, scale_micro: terms.objective.valuations.accepted_work, goal: HigherIsBetter },
+      std.decision.TermValuation { term: term_money.identity, scale_micro: terms.objective.valuations.money, goal: std.pareto.LowerIsBetter },
+      std.decision.TermValuation { term: term_delay.identity, scale_micro: terms.objective.valuations.delay.amount, goal: std.pareto.LowerIsBetter },
+      std.decision.TermValuation { term: term_interruption.identity, scale_micro: terms.objective.valuations.interruption, goal: std.pareto.LowerIsBetter },
+      std.decision.TermValuation { term: term_accepted_work.identity, scale_micro: terms.objective.valuations.accepted_work, goal: std.pareto.HigherIsBetter },
     ],
     delay: terms.objective.valuations.delay,
     measure: terms.objective.measure,
@@ -115,9 +96,9 @@ fn interpret_demand_objective(terms: AdmissionTerms) -> InterpretedDemandObjecti
   }
 }
 
-fn valued_objective_policy(terms: AdmissionTerms) -> SelectionPolicy {
+fn valued_objective_policy(terms: AdmissionTerms) -> std.decision.SelectionPolicy {
   let interpreted = interpret_demand_objective(terms: terms)
-  ValuedObjective {
+  std.decision.ValuedObjective {
     identity: interpreted.profile,
     valuations: interpreted.valuations,
     measure: interpreted.measure,
@@ -125,93 +106,93 @@ fn valued_objective_policy(terms: AdmissionTerms) -> SelectionPolicy {
   }
 }
 
-fn closed_valuations(money: Nat, delay: Nat, interruption: Nat, accepted_work: Nat) -> TermValuations {
+fn closed_valuations(money: std.nat.Nat, delay: std.nat.Nat, interruption: std.nat.Nat, accepted_work: std.nat.Nat) -> TermValuations {
   TermValuations {
-    money: money_amount_micro(count: money),
-    delay: money_amount_per_second(count: delay),
-    interruption: money_amount_micro(count: interruption),
-    accepted_work: money_amount_micro(count: accepted_work),
+    money: std.measure.money_amount_micro(count: money),
+    delay: std.measure.money_amount_per_second(count: delay),
+    interruption: std.measure.money_amount_micro(count: interruption),
+    accepted_work: std.measure.money_amount_micro(count: accepted_work),
   }
 }
 
-data id_debt_payoff: DeclarationRef = decl_ref(module_path: "product.fabric.demand", decl_name: "debt_payoff_objective")
-data id_latency_sensitive: DeclarationRef = decl_ref(module_path: "product.fabric.demand", decl_name: "latency_sensitive_objective")
+data id_debt_payoff: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.demand", decl_name: "debt_payoff_objective")
+data id_latency_sensitive: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.demand", decl_name: "latency_sensitive_objective")
 
 data debt_payoff_objective: DemandObjective = DemandObjective {
   profile: id_debt_payoff,
   valuations: closed_valuations(money: 1, delay: 0, interruption: 0, accepted_work: 1),
-  measure: CostPerAcceptedUnit { unit: term_accepted_work.identity },
+  measure: std.decision.CostPerAcceptedUnit { unit: term_accepted_work.identity },
 }
 
 data latency_sensitive_objective: DemandObjective = DemandObjective {
   profile: id_latency_sensitive,
   valuations: closed_valuations(money: 1, delay: 1, interruption: 0, accepted_work: 1),
-  measure: NetValue,
+  measure: std.decision.NetValue,
 }
 
-fn demand_delay_valuation(terms: AdmissionTerms) -> MoneyPerSecond {
+fn demand_delay_valuation(terms: AdmissionTerms) -> std.measure.MoneyPerSecond {
   let interpreted = interpret_demand_objective(terms: terms)
-  MoneyRate {
+  std.measure.MoneyRate {
     amount: interpreted.delay.amount,
     currency: interpreted.currency,
   }
 }
 
-data id_buy_order_constraint: DeclarationRef = decl_ref(module_path: "product.fabric.demand", decl_name: "buy_order_constraint")
+data id_buy_order_constraint: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.demand", decl_name: "buy_order_constraint")
 
-fn buy_order_constraint(buy: BuyTerms) -> HardConstraint {
-  HardConstraint {
+fn buy_order_constraint(buy: BuyTerms) -> std.decision.HardConstraint {
+  std.decision.HardConstraint {
     identity: id_buy_order_constraint,
     axis: term_money.identity,
-    bound_micro: money_amount_micro_count(m: buy.maximum_buy_order) as Int,
-    denomination: MoneyConstraint { currency: buy.currency },
+    bound_micro: std.measure.money_amount_micro_count(m: buy.maximum_buy_order) as Int,
+    denomination: std.decision.MoneyConstraint { currency: buy.currency },
   }
 }
 
-fn admission_hard_constraints(terms: AdmissionTerms) -> List<HardConstraint> {
+fn admission_hard_constraints(terms: AdmissionTerms) -> std.types.List<std.decision.HardConstraint> {
   [buy_order_constraint(buy: terms.buy)]
 }
 
 type Demand<P> {
-  id: FabricIdentity<P, DemandKey>
-  work: FabricIdentity<P, WorkKey>
+  id: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
   origin: ObservationReceiptRef
-  submitted_at: Timestamp
+  submitted_at: std.types.Timestamp
   admission: AdmissionTerms
   satisfaction: SatisfactionRequirement
 }
 
 type DemandCommand<P>
   = SubmitDemand { demand: Demand<P> }
-  | WithdrawDemand { demand: FabricIdentity<P, DemandKey>, evidence: ObservationReceiptRef }
+  | WithdrawDemand { demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>, evidence: ObservationReceiptRef }
   | SupersedeDemand {
-      superseded: FabricIdentity<P, DemandKey>,
+      superseded: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
       replacement: Demand<P>,
       evidence: ObservationReceiptRef,
     }
 
-fn demand_work<P>(d: Demand<P>) -> FabricIdentity<P, WorkKey> {
+fn demand_work<P>(d: Demand<P>) -> product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey> {
   d.work
 }
 
-fn demand_reservation_price<P>(d: Demand<P>) -> MoneyAmountMicro {
+fn demand_reservation_price<P>(d: Demand<P>) -> std.measure.MoneyAmountMicro {
   d.admission.buy.reservation_price
 }
 
-fn demand_maximum_buy_order<P>(d: Demand<P>) -> MoneyAmountMicro {
+fn demand_maximum_buy_order<P>(d: Demand<P>) -> std.measure.MoneyAmountMicro {
   d.admission.buy.maximum_buy_order
 }
 
 type CommandAttestation<P> sole_constructor {
   principal: P
   evidence: ObservationReceiptRef
-  verification_authority: DeclarationRef
+  verification_authority: std.decl_ref.DeclarationRef
 }
 
 fn attest_command_principal<P>(
   principal: P,
   evidence: ObservationReceiptRef,
-  verification_authority: DeclarationRef,
+  verification_authority: std.decl_ref.DeclarationRef,
 ) -> CommandAttestation<P> {
   CommandAttestation {
     principal: principal,
@@ -249,65 +230,65 @@ fn admit_command<P>(
 }
 
 type DemandRefusal<P>
-  = UnknownDemand { demand: FabricIdentity<P, DemandKey> }
+  = UnknownDemand { demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey> }
   | AttestationDoesNotCoverPrincipal {
       attested: P,
       acting: P,
     }
-  | DemandPrincipalMismatch { demand: FabricIdentity<P, DemandKey> }
-  | DuplicateDemand { demand: FabricIdentity<P, DemandKey> }
-  | ReplacementAlreadyRegistered { demand: FabricIdentity<P, DemandKey> }
+  | DemandPrincipalMismatch { demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey> }
+  | DuplicateDemand { demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey> }
+  | ReplacementAlreadyRegistered { demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey> }
   | SupersedeCrossesPrincipal {
-      superseded: FabricIdentity<P, DemandKey>,
-      replacement: FabricIdentity<P, DemandKey>,
+      superseded: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
+      replacement: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
     }
   | ReplacementWorkMismatch {
-      superseded_work: FabricIdentity<P, WorkKey>,
-      replacement_work: FabricIdentity<P, WorkKey>,
+      superseded_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
+      replacement_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
     }
 
 type DemandPopulation<P> sole_constructor {
-  demands: List<Demand<P>>
+  demands: std.types.List<Demand<P>>
 }
 
 fn empty_demand_population<P>() -> DemandPopulation<P> {
   DemandPopulation { demands: [] }
 }
 
-fn population_demands<P>(p: DemandPopulation<P>) -> List<Demand<P>> {
+fn population_demands<P>(p: DemandPopulation<P>) -> std.types.List<Demand<P>> {
   p.demands
 }
 
 type DemandRegistration<P>
   = RegistrationAdvanced {
       population: DemandPopulation<P>,
-      subject_work: FabricIdentity<P, WorkKey>,
+      subject_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
     }
   | RegistrationRefused { refusal: DemandRefusal<P> }
 
 fn demands_for_work<P>(
-  population: List<Demand<P>>,
-  work: FabricIdentity<P, WorkKey>,
-) -> List<Demand<P>> {
-  population |> filter(d => fabric_identity_eq(left: d.work, right: work))
+  population: std.types.List<Demand<P>>,
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
+) -> std.types.List<Demand<P>> {
+  population |> filter(d => product.fabric.identity.fabric_identity_eq(left: d.work, right: work))
 }
 
 fn demand_matching_identity<P>(
-  population: List<Demand<P>>,
-  id: FabricIdentity<P, DemandKey>,
-) -> List<Demand<P>> {
-  population |> filter(d => fabric_identity_eq(left: d.id, right: id))
+  population: std.types.List<Demand<P>>,
+  id: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
+) -> std.types.List<Demand<P>> {
+  population |> filter(d => product.fabric.identity.fabric_identity_eq(left: d.id, right: id))
 }
 
-fn demand_matching_key<P>(population: List<Demand<P>>, key: DemandKey) -> List<Demand<P>> {
+fn demand_matching_key<P>(population: std.types.List<Demand<P>>, key: product.fabric.identity.DemandKey) -> std.types.List<Demand<P>> {
   population |> filter(d => d.id.key == key)
 }
 
 fn population_without<P>(
-  population: List<Demand<P>>,
-  id: FabricIdentity<P, DemandKey>,
-) -> List<Demand<P>> {
-  population |> filter(d => !fabric_identity_eq(left: d.id, right: id))
+  population: std.types.List<Demand<P>>,
+  id: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
+) -> std.types.List<Demand<P>> {
+  population |> filter(d => !product.fabric.identity.fabric_identity_eq(left: d.id, right: id))
 }
 
 type DemandLookup<P>
@@ -315,25 +296,25 @@ type DemandLookup<P>
   | DemandLookupRefused { refusal: DemandRefusal<P> }
 
 fn lookup_demand<P>(
-  population: List<Demand<P>>,
-  id: FabricIdentity<P, DemandKey>,
+  population: std.types.List<Demand<P>>,
+  id: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
 ) -> DemandLookup<P> {
   match demand_matching_identity(population: population, id: id) {
-    Cons { head: d, tail: _ } => DemandFound { demand: d }
-    Empty {} =>
+    std.algebra.Cons { head: d, tail: _ } => DemandFound { demand: d }
+    std.algebra.Empty {} =>
       match demand_matching_key(population: population, key: id.key) {
-        Cons { head: _, tail: _ } =>
+        std.algebra.Cons { head: _, tail: _ } =>
           DemandLookupRefused { refusal: DemandPrincipalMismatch { demand: id } }
-        Empty {} => DemandLookupRefused { refusal: UnknownDemand { demand: id } }
+        std.algebra.Empty {} => DemandLookupRefused { refusal: UnknownDemand { demand: id } }
       }
   }
 }
 
-fn submit_demand_into<P>(population: List<Demand<P>>, d: Demand<P>) -> DemandRegistration<P> {
+fn submit_demand_into<P>(population: std.types.List<Demand<P>>, d: Demand<P>) -> DemandRegistration<P> {
   match demand_matching_identity(population: population, id: d.id) {
-    Cons { head: _, tail: _ } =>
+    std.algebra.Cons { head: _, tail: _ } =>
       RegistrationRefused { refusal: DuplicateDemand { demand: d.id } }
-    Empty {} =>
+    std.algebra.Empty {} =>
       RegistrationAdvanced {
         population: DemandPopulation { demands: concat(population, [d]) },
         subject_work: d.work,
@@ -342,8 +323,8 @@ fn submit_demand_into<P>(population: List<Demand<P>>, d: Demand<P>) -> DemandReg
 }
 
 fn supersede_demand_in<P>(
-  population: List<Demand<P>>,
-  superseded: FabricIdentity<P, DemandKey>,
+  population: std.types.List<Demand<P>>,
+  superseded: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
   replacement: Demand<P>,
 ) -> DemandRegistration<P> {
   match lookup_demand(population: population, id: superseded) {
@@ -356,7 +337,7 @@ fn supersede_demand_in<P>(
             replacement: replacement.id,
           }
         }
-      } else if !fabric_identity_eq(left: prior.work, right: replacement.work) {
+      } else if !product.fabric.identity.fabric_identity_eq(left: prior.work, right: replacement.work) {
         RegistrationRefused {
           refusal: ReplacementWorkMismatch {
             superseded_work: prior.work,
@@ -365,8 +346,8 @@ fn supersede_demand_in<P>(
         }
       } else {
         match demand_matching_identity(population: population, id: replacement.id) {
-          Cons { head: _, tail: _ } =>
-            if fabric_identity_eq(left: replacement.id, right: superseded) {
+          std.algebra.Cons { head: _, tail: _ } =>
+            if product.fabric.identity.fabric_identity_eq(left: replacement.id, right: superseded) {
               RegistrationAdvanced {
                 population: DemandPopulation {
                   demands: concat(
@@ -381,7 +362,7 @@ fn supersede_demand_in<P>(
                 refusal: ReplacementAlreadyRegistered { demand: replacement.id }
               }
             }
-          Empty {} =>
+          std.algebra.Empty {} =>
             RegistrationAdvanced {
               population: DemandPopulation {
                 demands: concat(
@@ -428,12 +409,12 @@ fn apply_demand_command<P>(
 }
 
 type WorkRequirement<P>
-  = WorkStillRequired { remaining: List<Demand<P>> }
-  | WorkNoLongerRequired { work: FabricIdentity<P, WorkKey> }
+  = WorkStillRequired { remaining: std.types.List<Demand<P>> }
+  | WorkNoLongerRequired { work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey> }
 
 fn work_requirement<P>(
-  population: List<Demand<P>>,
-  work: FabricIdentity<P, WorkKey>,
+  population: std.types.List<Demand<P>>,
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
 ) -> WorkRequirement<P> {
   let remaining = demands_for_work(population: population, work: work)
   if remaining.length() == 0 {

@@ -1,22 +1,18 @@
 module test.claim.roadmap.roadmap_estimate_unprobed_findings_red_witness
 
-import std.types { Bool, Int, List, String }
-import gunbc.roadmap.roadmap_authority { nid, declared_roadmap_nodes }
-import gunbc.roadmap.roadmap_effort_estimate { roadmap_estimate_entries }
-import gunbc.roadmap.roadmap_estimate_derivation { EstimateAnswer, Answered, Refused, estimate_answer }
 
 test fn an_unprobed_findings_item_is_listed_as_unsized() -> Bool {
-  match estimate_answer(nodes: declared_roadmap_nodes(), entries: roadmap_estimate_entries) {
-    Answered { rows: _, unsized: unsized, dangling_containment: _, redundant_revocations: _ } =>
-      count(filter(unsized, id => id == nid(s: "names-bind-to-the-unique-declaration"))) == 1
-    Refused { refusals: _ } => false
+  match gunbc.roadmap.roadmap_estimate_derivation.estimate_answer(nodes: gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), entries: gunbc.roadmap.roadmap_effort_estimate.roadmap_estimate_entries) {
+    gunbc.roadmap.roadmap_estimate_derivation.Answered { rows: _, unsized: unsized, redundant_revocations: _ } =>
+      count(filter(unsized, id => id == gunbc.roadmap.roadmap_authority.nid(s: "names-bind-to-the-unique-declaration"))) == 1
+    gunbc.roadmap.roadmap_estimate_derivation.Refused { refusals: _ } => false
   }
 }
 
 test fn a_declared_population_item_still_prices_members_times_days() -> Bool {
-  match estimate_answer(nodes: declared_roadmap_nodes(), entries: roadmap_estimate_entries) {
-    Answered { rows: _, unsized: unsized, dangling_containment: _, redundant_revocations: _ } =>
-      count(filter(unsized, id => id == nid(s: "the-v1-dag-file-was-a-carrier-not-an-executable"))) == 0
-    Refused { refusals: _ } => false
+  match gunbc.roadmap.roadmap_estimate_derivation.estimate_answer(nodes: gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), entries: gunbc.roadmap.roadmap_effort_estimate.roadmap_estimate_entries) {
+    gunbc.roadmap.roadmap_estimate_derivation.Answered { rows: _, unsized: unsized, redundant_revocations: _ } =>
+      count(filter(unsized, id => id == gunbc.roadmap.roadmap_authority.nid(s: "the-v1-dag-file-was-a-carrier-not-an-executable"))) == 0
+    gunbc.roadmap.roadmap_estimate_derivation.Refused { refusals: _ } => false
   }
 }

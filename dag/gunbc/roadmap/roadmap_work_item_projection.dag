@@ -1,42 +1,5 @@
 module gunbc.roadmap.roadmap_work_item_projection
 
-import gunbc.roadmap.roadmap_observation_index {
-  index_node_rows, indexed_node_rows, index_standings, indexed_standings_for_node,
-}
-import std.types { String, Int, Bool, List }
-import std.optional { Optional, Present, Absent }
-import std.decl_ref { declaration_ref_display_key }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath }
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapNodeStanding, RoadmapStandings, LeafInFlightEntry, LeafInFlightRead, InFlightLeaves, InFlightRefused, RoadmapEventEnvelope, RoadmapEventKind,
-  LeafInFlightRefusal, InFlightClaimGrainUnreadable, InFlightLineUnreadable, InFlightEventOfAnotherItem, InFlightLeafOfAnotherItem, InFlightHistoryUnordered,
-  roadmap_event_kind_word, standing_for_node, roadmap_node_standing_key, event_principal_label,
-  roadmap_acceptance_pr_evidence_url, roadmap_leaf_in_flight_from_envs, roadmap_event_causal_chain, roadmap_event_wire_text,
-  ClaimStanding, ClaimSettlement, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement,
-  ClaimClosedByAcceptance, ClaimNotSettled, ClaimHistoryUnestablished,
-  ClaimHistoryUnestablishedReason, ClaimHistoryForked, ClaimHistoryMissingAncestors, ClaimHistoryNoSuchEntry,
-  ClaimHistoryEntryNotClaimed, ClaimHistoryUnorderable,
-  ClaimDeadlineUndeclared, ClaimStandingUnestablished, ClaimClockUnreadable, ClaimDayAfterRead,
-  ClaimSilentPastDeadline, ClaimOpenWithinDeadline, ClaimNotOpen,
-  ClaimDeadlineUndeclaredCause, UndeclaredNoItemPlan, UndeclaredClaimedLeafPricesNoDays, UndeclaredItemPricesNoDays,
-  claim_standing_key, claim_standing_id, claim_standing_closer_word, claim_standing_unestablished_word,
-  claim_deadline_undeclared_cause_word, meets_replan_criterion, replan_criterion_key,
-}
-import gunbc.roadmap.roadmap_silent_claim {
-  silent_claim_standings_of_item_in, silent_claim_escalation_of_standing, claim_declared_working_days, claim_elapsed_working_days,
-}
-import gunbc.planning.positions { PlanPosition, plan_positions }
-import gunbc.roadmap.roadmap_schedule_calendar { DatedLeaf, date_leaf, date_text }
-import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_decomposition { WorkDecomposition, decompositions_in, roadmap_decompositions, stages_leaf_days, DayEstimateAbsent, Priced, Unpriced, expand_decomposition }
-import gunbc.roadmap.roadmap_schedule { ScheduleRefusal }
-import gunbc.roadmap.roadmap_schedule_from_now { ItemLog, FromNowScheduled, FromNowRefused, FromNowCause, schedule_from_now }
-import std.nat { Nat }
-import std.integer { nat_to_int }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import extdeps.languages.json.emit {
-  JsonValue, JsonKeyValue, json_kv, json_object, json_array, json_string, json_int, json_bool, json_null,
-}
 
 data roadmap_work_item_projection_schema: String = "roadmap-work-item-projection/v1"
 
@@ -48,121 +11,139 @@ type ProjectionLeaf {
 }
 
 fn projection_item_claims_in(
-  pieces: List<WorkDecomposition>,
-  envs: List<RoadmapEventEnvelope>,
-  item: RoadmapNodeId,
-  read_on: Iso8601CivilDate,
+  pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>,
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  item: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
 ) -> ProjectionItemClaims {
   ProjectionItemClaims {
     item: item as String,
-    entries: map(
-      silent_claim_standings_of_item_in(pieces: pieces, envs: envs, item: item, read_on: read_on),
+    entries: flat_map(projection_identities_of(pieces: pieces, node: item), identity => map(
+      gunbc.roadmap.roadmap_silent_claim.silent_claim_standings_of_item_in(pieces: pieces, envs: envs, identity: identity, read_on: read_on),
       s => ProjectionClaimStanding {
-        claim: claim_standing_id(standing: s) as String,
-        standing_key: claim_standing_key(standing: s),
-        declared_working_days: claim_declared_working_days(standing: s),
-        elapsed_working_days: claim_elapsed_working_days(standing: s),
-        replan_criterion: replan_criterion_key(criterion: meets_replan_criterion(
-          source: silent_claim_escalation_of_standing(standing: s))),
+        claim: gunbc.roadmap.roadmap_event_log.claim_standing_id(standing: s) as String,
+        standing_key: gunbc.roadmap.roadmap_event_log.claim_standing_key(standing: s),
+        declared_working_days: gunbc.roadmap.roadmap_silent_claim.claim_declared_working_days(standing: s),
+        elapsed_working_days: gunbc.roadmap.roadmap_silent_claim.claim_elapsed_working_days(standing: s),
+        replan_criterion: gunbc.roadmap.roadmap_event_log.replan_criterion_key(criterion: gunbc.roadmap.roadmap_event_log.meets_replan_criterion(
+          source: gunbc.roadmap.roadmap_silent_claim.silent_claim_escalation_of_standing(standing: s))),
         cause: projection_claim_cause(standing: s),
-        cause_item: projection_claim_cause_item(standing: s),
-        cause_leaf: projection_claim_cause_leaf(standing: s),
+        cause_item: projection_claim_cause_item(item: item as String, standing: s),
+        cause_leaf: projection_claim_cause_leaf(item: item as String, identity: identity, standing: s),
         cause_rows: projection_claim_cause_rows(standing: s),
         cause_ids: projection_claim_cause_ids(standing: s),
-      }),
+      })),
   }
 }
 
-fn claim_history_reason_ids(reason: ClaimHistoryUnestablishedReason) -> List<String> {
+fn projection_identity_of(pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>, node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> gunbc.planning.piece.MintedIdentity? {
+  match gunbc.roadmap.roadmap_decomposition.decompositions_in(pieces: pieces, node: node).first() {
+    std.optional.Present { value: d } => std.optional.Present { value: d.identity }
+    std.optional.Absent => gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: node)
+  }
+}
+
+fn projection_identities_of(pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>, node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> std.types.List<gunbc.planning.piece.MintedIdentity> {
+  match projection_identity_of(pieces: pieces, node: node) {
+    std.optional.Present { value: identity } => [identity]
+    std.optional.Absent => [] as std.types.List<gunbc.planning.piece.MintedIdentity>
+  }
+}
+
+fn projection_leaf_item_label(item: String, identity: gunbc.planning.piece.MintedIdentity, leaf: gunbc.roadmap.roadmap_model.LeafPath) -> String {
+  if leaf.identity == identity { item } else { leaf.identity as String }
+}
+
+fn claim_history_reason_ids(reason: gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablishedReason) -> std.types.List<String> {
   match reason {
-    ClaimHistoryForked { heads: heads } => map(heads, h => h as String)
-    ClaimHistoryMissingAncestors { missing_parents: missing_parents } => map(missing_parents, m => m as String)
-    ClaimHistoryNoSuchEntry { entry: entry } => [entry as String]
-    ClaimHistoryEntryNotClaimed { entry: entry } => [entry as String]
-    ClaimHistoryUnorderable {} => [] as List<String>
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryForked { heads: heads } => map(heads, h => h as String)
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryMissingAncestors { missing_parents: missing_parents } => map(missing_parents, m => m as String)
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryNoSuchEntry { entry: entry } => [entry as String]
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryEntryNotClaimed { entry: entry } => [entry as String]
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnorderable {} => [] as std.types.List<String>
   }
 }
 
-fn projection_claim_cause(standing: ClaimStanding) -> Optional<String> {
+fn projection_claim_cause(standing: gunbc.roadmap.roadmap_event_log.ClaimStanding) -> std.optional.Optional<String> {
   match standing {
-    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => Absent
-    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => Absent
-    ClaimNotOpen { claim: _, settlement: settlement } => Present { value: claim_standing_closer_word(settlement: settlement) }
-    ClaimDeadlineUndeclared { claim: _, cause: cause } => Present { value: claim_deadline_undeclared_cause_word(cause: cause) }
-    ClaimStandingUnestablished { claim: _, reason: reason } => Present { value: claim_standing_unestablished_word(reason: reason) }
-    ClaimClockUnreadable { claim: _, recorded_at: _ } => Absent
-    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => Absent
+    gunbc.roadmap.roadmap_event_log.ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimNotOpen { claim: _, settlement: settlement } => std.optional.Present { value: gunbc.roadmap.roadmap_event_log.claim_standing_closer_word(settlement: settlement) }
+    gunbc.roadmap.roadmap_event_log.ClaimDeadlineUndeclared { claim: _, cause: cause } => std.optional.Present { value: gunbc.roadmap.roadmap_event_log.claim_deadline_undeclared_cause_word(cause: cause) }
+    gunbc.roadmap.roadmap_event_log.ClaimStandingUnestablished { claim: _, reason: reason } => std.optional.Present { value: gunbc.roadmap.roadmap_event_log.claim_standing_unestablished_word(reason: reason) }
+    gunbc.roadmap.roadmap_event_log.ClaimClockUnreadable { claim: _, recorded_at: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => std.optional.Absent
   }
 }
 
-fn projection_claim_cause_item(standing: ClaimStanding) -> Optional<String> {
+fn projection_claim_cause_item(item: String, standing: gunbc.roadmap.roadmap_event_log.ClaimStanding) -> std.optional.Optional<String> {
   match standing {
-    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => Absent
-    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => Absent
-    ClaimNotOpen { claim: _, settlement: _ } => Absent
-    ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
-      UndeclaredNoItemPlan { item: item, rows: _ } => Present { value: item as String }
-      UndeclaredClaimedLeafPricesNoDays { leaf: _ } => Absent
-      UndeclaredItemPricesNoDays { item: item } => Present { value: item as String }
+    gunbc.roadmap.roadmap_event_log.ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimNotOpen { claim: _, settlement: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
+      gunbc.roadmap.roadmap_event_log.UndeclaredNoItemPlan { identity: _, rows: _ } => std.optional.Present { value: item }
+      gunbc.roadmap.roadmap_event_log.UndeclaredClaimedLeafPricesNoDays { leaf: _ } => std.optional.Absent
+      gunbc.roadmap.roadmap_event_log.UndeclaredItemPricesNoDays { identity: _ } => std.optional.Present { value: item }
     }
-    ClaimStandingUnestablished { claim: _, reason: _ } => Absent
-    ClaimClockUnreadable { claim: _, recorded_at: _ } => Absent
-    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => Absent
+    gunbc.roadmap.roadmap_event_log.ClaimStandingUnestablished { claim: _, reason: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimClockUnreadable { claim: _, recorded_at: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => std.optional.Absent
   }
 }
 
-fn projection_claim_cause_leaf(standing: ClaimStanding) -> Optional<String> {
+fn projection_claim_cause_leaf(item: String, identity: gunbc.planning.piece.MintedIdentity, standing: gunbc.roadmap.roadmap_event_log.ClaimStanding) -> std.optional.Optional<String> {
   match standing {
-    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => Absent
-    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => Absent
-    ClaimNotOpen { claim: _, settlement: _ } => Absent
-    ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
-      UndeclaredNoItemPlan { item: _, rows: _ } => Absent
-      UndeclaredClaimedLeafPricesNoDays { leaf: leaf } => Present { value: projection_leaf_path_text(p: leaf) }
-      UndeclaredItemPricesNoDays { item: _ } => Absent
+    gunbc.roadmap.roadmap_event_log.ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimNotOpen { claim: _, settlement: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
+      gunbc.roadmap.roadmap_event_log.UndeclaredNoItemPlan { identity: _, rows: _ } => std.optional.Absent
+      gunbc.roadmap.roadmap_event_log.UndeclaredClaimedLeafPricesNoDays { leaf: leaf } => std.optional.Present { value: projection_leaf_path_text(item: projection_leaf_item_label(item: item, identity: identity, leaf: leaf), p: leaf) }
+      gunbc.roadmap.roadmap_event_log.UndeclaredItemPricesNoDays { identity: _ } => std.optional.Absent
     }
-    ClaimStandingUnestablished { claim: _, reason: _ } => Absent
-    ClaimClockUnreadable { claim: _, recorded_at: _ } => Absent
-    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => Absent
+    gunbc.roadmap.roadmap_event_log.ClaimStandingUnestablished { claim: _, reason: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimClockUnreadable { claim: _, recorded_at: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => std.optional.Absent
   }
 }
 
-fn projection_claim_cause_rows(standing: ClaimStanding) -> Optional<Int> {
+fn projection_claim_cause_rows(standing: gunbc.roadmap.roadmap_event_log.ClaimStanding) -> std.optional.Optional<Int> {
   match standing {
-    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => Absent
-    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => Absent
-    ClaimNotOpen { claim: _, settlement: _ } => Absent
-    ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
-      UndeclaredNoItemPlan { item: _, rows: rows } => Present { value: rows }
-      UndeclaredClaimedLeafPricesNoDays { leaf: _ } => Absent
-      UndeclaredItemPricesNoDays { item: _ } => Absent
+    gunbc.roadmap.roadmap_event_log.ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimNotOpen { claim: _, settlement: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
+      gunbc.roadmap.roadmap_event_log.UndeclaredNoItemPlan { identity: _, rows: rows } => std.optional.Present { value: rows }
+      gunbc.roadmap.roadmap_event_log.UndeclaredClaimedLeafPricesNoDays { leaf: _ } => std.optional.Absent
+      gunbc.roadmap.roadmap_event_log.UndeclaredItemPricesNoDays { identity: _ } => std.optional.Absent
     }
-    ClaimStandingUnestablished { claim: _, reason: _ } => Absent
-    ClaimClockUnreadable { claim: _, recorded_at: _ } => Absent
-    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => Absent
+    gunbc.roadmap.roadmap_event_log.ClaimStandingUnestablished { claim: _, reason: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimClockUnreadable { claim: _, recorded_at: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => std.optional.Absent
   }
 }
 
-fn projection_claim_cause_ids(standing: ClaimStanding) -> List<String> {
+fn projection_claim_cause_ids(standing: gunbc.roadmap.roadmap_event_log.ClaimStanding) -> std.types.List<String> {
   match standing {
-    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => [] as List<String>
-    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => [] as List<String>
-    ClaimNotOpen { claim: _, settlement: settlement } => match settlement {
-      ClaimSettledByResult { by: by } => [by as String]
-      ClaimClosedByRelease { by: by } => [by as String]
-      ClaimClosedByRetirement { by: by } => [by as String]
-      ClaimClosedByAcceptance { by: by } => [by as String]
-      ClaimNotSettled => [] as List<String>
-      ClaimHistoryUnestablished { reason: reason } => claim_history_reason_ids(reason: reason)
+    gunbc.roadmap.roadmap_event_log.ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => [] as std.types.List<String>
+    gunbc.roadmap.roadmap_event_log.ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => [] as std.types.List<String>
+    gunbc.roadmap.roadmap_event_log.ClaimNotOpen { claim: _, settlement: settlement } => match settlement {
+      gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: by } => [by as String]
+      gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: by } => [by as String]
+      gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: by } => [by as String]
+      gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: by } => [by as String]
+      gunbc.roadmap.roadmap_event_log.ClaimNotSettled => [] as std.types.List<String>
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: reason } => claim_history_reason_ids(reason: reason)
     }
-    ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
-      UndeclaredNoItemPlan { item: _, rows: _ } => [] as List<String>
-      UndeclaredClaimedLeafPricesNoDays { leaf: _ } => [] as List<String>
-      UndeclaredItemPricesNoDays { item: _ } => [] as List<String>
+    gunbc.roadmap.roadmap_event_log.ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
+      gunbc.roadmap.roadmap_event_log.UndeclaredNoItemPlan { identity: _, rows: _ } => [] as std.types.List<String>
+      gunbc.roadmap.roadmap_event_log.UndeclaredClaimedLeafPricesNoDays { leaf: _ } => [] as std.types.List<String>
+      gunbc.roadmap.roadmap_event_log.UndeclaredItemPricesNoDays { identity: _ } => [] as std.types.List<String>
     }
-    ClaimStandingUnestablished { claim: _, reason: reason } => claim_history_reason_ids(reason: reason)
-    ClaimClockUnreadable { claim: _, recorded_at: _ } => [] as List<String>
-    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => [] as List<String>
+    gunbc.roadmap.roadmap_event_log.ClaimStandingUnestablished { claim: _, reason: reason } => claim_history_reason_ids(reason: reason)
+    gunbc.roadmap.roadmap_event_log.ClaimClockUnreadable { claim: _, recorded_at: _ } => [] as std.types.List<String>
+    gunbc.roadmap.roadmap_event_log.ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => [] as std.types.List<String>
   }
 }
 
@@ -178,16 +159,16 @@ type ProjectionClaimStanding {
   declared_working_days: Int?
   elapsed_working_days: Int?
   replan_criterion: String
-  cause: Optional<String>
-  cause_item: Optional<String>
-  cause_leaf: Optional<String>
-  cause_rows: Optional<Int>
-  cause_ids: List<String>
+  cause: std.optional.Optional<String>
+  cause_item: std.optional.Optional<String>
+  cause_leaf: std.optional.Optional<String>
+  cause_rows: std.optional.Optional<Int>
+  cause_ids: std.types.List<String>
 }
 
 type ProjectionItemClaims {
   item: String
-  entries: List<ProjectionClaimStanding>
+  entries: std.types.List<ProjectionClaimStanding>
 }
 
 type ProjectionEvent {
@@ -197,8 +178,8 @@ type ProjectionEvent {
 
 type ProjectionInputs {
   worker_count: Int
-  day_priors: List<Int>
-  assumed_findings_counts: List<Int>
+  day_priors: std.types.List<Int>
+  assumed_findings_counts: std.types.List<Int>
 }
 
 type ProjectionRow {
@@ -206,11 +187,11 @@ type ProjectionRow {
   intention: String
   layer: Int
   item_state: String
-  leaves: List<ProjectionLeaf>
-  in_flight: List<ProjectionInFlight>
-  latest_event: Optional<String>
-  acceptance_evidence: Optional<String>
-  events: List<ProjectionEvent>
+  leaves: std.types.List<ProjectionLeaf>
+  in_flight: std.types.List<ProjectionInFlight>
+  latest_event: std.optional.Optional<String>
+  acceptance_evidence: std.optional.Optional<String>
+  events: std.types.List<ProjectionEvent>
 }
 
 type ProjectionRefusal
@@ -219,40 +200,40 @@ type ProjectionRefusal
   | RowScheduleRefused { node: String, cause: String }
   | InFlightUnordered { node: String, cause: String }
 
-fn projection_leaf_path_text(p: LeafPath) -> String {
+fn projection_leaf_path_text(item: String, p: gunbc.roadmap.roadmap_model.LeafPath) -> String {
   join([
-    p.item as String, "#",
-    to_string(nat_to_int(n: p.stage)), "#",
-    to_string(nat_to_int(n: p.piece)), "#",
-    to_string(nat_to_int(n: p.member)),
+    item, "#",
+    to_string(std.integer.nat_to_int(n: p.stage)), "#",
+    to_string(std.integer.nat_to_int(n: p.piece)), "#",
+    to_string(std.integer.nat_to_int(n: p.member)),
   ], "")
 }
 
-fn projection_leaf_from_dated(d: DatedLeaf, critical_path: List<LeafPath>) -> ProjectionLeaf {
-  let path = projection_leaf_path_text(p: d.path)
+fn projection_leaf_from_dated(item: String, d: gunbc.roadmap.roadmap_schedule_calendar.DatedLeaf, critical_path: std.types.List<gunbc.roadmap.roadmap_model.LeafPath>) -> ProjectionLeaf {
+  let path = projection_leaf_path_text(item: item, p: d.path)
   ProjectionLeaf {
     path: path,
-    start_day: date_text(date: d.start_date),
-    finish_day: date_text(date: d.finish_date),
-    on_critical_path: count(filter(critical_path, p => projection_leaf_path_text(p: p) == path)) > 0,
+    start_day: gunbc.roadmap.roadmap_schedule_calendar.date_text(date: d.start_date),
+    finish_day: gunbc.roadmap.roadmap_schedule_calendar.date_text(date: d.finish_date),
+    on_critical_path: count(filter(critical_path, p => p.identity == d.path.identity && projection_leaf_path_text(item: item, p: p) == path)) > 0,
   }
 }
 
-fn projection_leaves_for_item(dated: List<DatedLeaf>, critical_path: List<LeafPath>, item: String) -> List<ProjectionLeaf> {
-  map(filter(dated, d => (d.path.item as String) == item), d => projection_leaf_from_dated(d: d, critical_path: critical_path))
+fn projection_leaves_for_item(dated: std.types.List<gunbc.roadmap.roadmap_schedule_calendar.DatedLeaf>, critical_path: std.types.List<gunbc.roadmap.roadmap_model.LeafPath>, item: String, identity: gunbc.planning.piece.MintedIdentity) -> std.types.List<ProjectionLeaf> {
+  map(filter(dated, d => d.path.identity == identity), d => projection_leaf_from_dated(item: item, d: d, critical_path: critical_path))
 }
 
-fn projection_in_flight_entries(entries: List<LeafInFlightEntry>, item: String) -> List<ProjectionInFlight> {
+fn projection_in_flight_entries(entries: std.types.List<gunbc.roadmap.roadmap_event_log.LeafInFlightEntry>, item: String, identity: gunbc.planning.piece.MintedIdentity) -> std.types.List<ProjectionInFlight> {
   map(
-    filter(entries, e => (e.leaf.item as String) == item),
+    filter(entries, e => e.leaf.identity == identity),
     e => ProjectionInFlight {
-      path: projection_leaf_path_text(p: e.leaf),
-      assignee: event_principal_label(p: e.assignee),
-      return_to: event_principal_label(p: e.return_to),
+      path: projection_leaf_path_text(item: item, p: e.leaf),
+      assignee: gunbc.roadmap.roadmap_event_log.event_principal_label(p: e.assignee),
+      return_to: gunbc.roadmap.roadmap_event_log.event_principal_label(p: e.return_to),
     })
 }
 
-fn projection_kind_is_carried(kind: RoadmapEventKind) -> Bool {
+fn projection_kind_is_carried(kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> Bool {
   match kind {
     Claimed { assignee: _, return_to: _ } => true
     Released => true
@@ -272,27 +253,27 @@ fn projection_kind_is_carried(kind: RoadmapEventKind) -> Bool {
   }
 }
 
-fn projection_events_of(envs: List<RoadmapEventEnvelope>, item: String) -> List<ProjectionEvent> {
+fn projection_events_of(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, identity: gunbc.planning.piece.MintedIdentity) -> std.types.List<ProjectionEvent> {
   map(
-    filter(envs, e => (e.event.node as String) == item && projection_kind_is_carried(kind: e.event.kind)),
+    filter(envs, e => e.event.identity == identity && projection_kind_is_carried(kind: e.event.kind)),
     e => ProjectionEvent {
-      kind: roadmap_event_kind_word(k: e.event.kind),
+      kind: gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: e.event.kind),
       recorded_at: e.event.recorded_at,
     })
 }
 
-fn projection_latest_event_of(envs: List<RoadmapEventEnvelope>, item: String) -> Optional<String> {
-  fold(filter(envs, e => (e.event.node as String) == item), init: Absent,
-    f: fn(_acc, e) { Present { value: roadmap_event_kind_word(k: e.event.kind) } })
+fn projection_latest_event_of(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, identity: gunbc.planning.piece.MintedIdentity) -> std.optional.Optional<String> {
+  fold(filter(envs, e => e.event.identity == identity), init: std.optional.Absent,
+    f: fn(_acc, e) { std.optional.Present { value: gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: e.event.kind) } })
 }
 
-fn projection_acceptance_evidence_of(envs: List<RoadmapEventEnvelope>, item: String) -> Optional<String> {
+fn projection_acceptance_evidence_of(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, identity: gunbc.planning.piece.MintedIdentity) -> std.optional.Optional<String> {
   fold(
-    filter(envs, e => (e.event.node as String) == item),
-    init: Absent,
+    filter(envs, e => e.event.identity == identity),
+    init: std.optional.Absent,
     f: fn(acc, e) {
       match e.event.kind {
-        AcceptanceRecordedEvent { receipt: _, evidence } => Present { value: roadmap_acceptance_pr_evidence_url(evidence: evidence) }
+        AcceptanceRecordedEvent { receipt: _, evidence } => std.optional.Present { value: gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_url(evidence: evidence) }
         Claimed { assignee: _, return_to: _ } => acc
         Released => acc
         Progress { note: _ } => acc
@@ -312,33 +293,34 @@ fn projection_acceptance_evidence_of(envs: List<RoadmapEventEnvelope>, item: Str
 }
 
 type ProjectionRowResult
-  = ProjectionRowBuilt { row: ProjectionRow, day_priors: List<Int> }
+  = ProjectionRowBuilt { row: ProjectionRow, day_priors: std.types.List<Int> }
   | ProjectionRowRefused { refusal: ProjectionRefusal }
 
 fn projection_build_row(
   node: String,
-  bindings: List<PlanPosition>,
-  standings: RoadmapStandings,
-  leaves: List<ProjectionLeaf>,
-  in_flight: List<ProjectionInFlight>,
-  envs: List<RoadmapEventEnvelope>,
-  day_priors: List<Int>,
+  identity: gunbc.planning.piece.MintedIdentity,
+  bindings: std.types.List<gunbc.planning.positions.PlanPosition>,
+  standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings,
+  leaves: std.types.List<ProjectionLeaf>,
+  in_flight: std.types.List<ProjectionInFlight>,
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  day_priors: std.types.List<Int>,
 ) -> ProjectionRowResult {
   match filter(bindings, b => (b.node as String) == node).first() {
-    Absent => ProjectionRowRefused { refusal: UnboundNode { node: node } }
-    Present { value: b } =>
-      match standing_for_node(standings: standings, node_id: node) {
-        Absent => ProjectionRowRefused { refusal: StandingUnobserved { node: node } }
-        Present { value: s } => ProjectionRowBuilt { row: ProjectionRow {
+    std.optional.Absent => ProjectionRowRefused { refusal: UnboundNode { node: node } }
+    std.optional.Present { value: b } =>
+      match gunbc.roadmap.roadmap_event_log.standing_for_node(standings: standings, identity: identity) {
+        std.optional.Absent => ProjectionRowRefused { refusal: StandingUnobserved { node: node } }
+        std.optional.Present { value: s } => ProjectionRowBuilt { row: ProjectionRow {
           node: node,
           intention: b.goal,
           layer: b.depth,
-          item_state: roadmap_node_standing_key(s: s),
+          item_state: gunbc.roadmap.roadmap_event_log.roadmap_node_standing_key(s: s),
           leaves: leaves,
           in_flight: in_flight,
-          latest_event: projection_latest_event_of(envs: envs, item: node),
-          acceptance_evidence: projection_acceptance_evidence_of(envs: envs, item: node),
-          events: projection_events_of(envs: envs, item: node),
+          latest_event: projection_latest_event_of(envs: envs, identity: identity),
+          acceptance_evidence: projection_acceptance_evidence_of(envs: envs, identity: identity),
+          events: projection_events_of(envs: envs, identity: identity),
         }, day_priors: day_priors }
       }
   }
@@ -362,24 +344,24 @@ fn projection_refusal_step(refusal: ProjectionRefusal) -> String {
   }
 }
 
-fn projection_in_flight_refusal_cause(cause: LeafInFlightRefusal) -> String {
+fn projection_in_flight_refusal_cause(cause: gunbc.roadmap.roadmap_event_log.LeafInFlightRefusal) -> String {
   match cause {
-    InFlightClaimGrainUnreadable { line: _, field } => join(["claim grain unreadable at ", field], "")
-    InFlightLineUnreadable { line: _, reason } => join(["unreadable log line: ", reason], "")
-    InFlightEventOfAnotherItem { line: _, event_node, asked: _ } => join(["event of another item: ", event_node as String], "")
-    InFlightLeafOfAnotherItem { line: _, leaf_item, asked: _ } => join(["claimed leaf of another item: ", leaf_item as String], "")
-    InFlightHistoryUnordered {} => "history is not a single causal chain"
+    gunbc.roadmap.roadmap_event_log.InFlightClaimGrainUnreadable { line: _, field } => join(["claim grain unreadable at ", field], "")
+    gunbc.roadmap.roadmap_event_log.InFlightLineUnreadable { line: _, reason } => join(["unreadable log line: ", reason], "")
+    gunbc.roadmap.roadmap_event_log.InFlightEventOfAnotherItem { line: _, event_identity, asked: _ } => join(["event of another item: ", event_identity as String], "")
+    gunbc.roadmap.roadmap_event_log.InFlightLeafOfAnotherItem { line: _, leaf_identity, asked: _ } => join(["claimed leaf of another item: ", leaf_identity as String], "")
+    gunbc.roadmap.roadmap_event_log.InFlightHistoryUnordered {} => "history is not a single causal chain"
   }
 }
 
-fn projection_from_now_refusal(node: String, cause: FromNowCause) -> ProjectionRefusal {
+fn projection_from_now_refusal(node: String, cause: gunbc.roadmap.roadmap_schedule_from_now.FromNowCause) -> ProjectionRefusal {
   match cause {
     InFlightReadRefused { item: _, cause: c } => InFlightUnordered { node: node, cause: projection_in_flight_refusal_cause(cause: c) }
     ScheduleRefused { refusal } => RowScheduleRefused { node: node, cause: projection_schedule_refusal_cause(refusal: refusal) }
   }
 }
 
-fn projection_schedule_refusal_cause(refusal: ScheduleRefusal) -> String {
+fn projection_schedule_refusal_cause(refusal: gunbc.roadmap.roadmap_schedule.ScheduleRefusal) -> String {
   match refusal {
     OverRefusedExpansion { cause: _ } => "over_refused_expansion"
     ConcurrencyCapInvalid { cap: _ } => "concurrency_cap_invalid"
@@ -393,87 +375,87 @@ fn projection_schedule_refusal_cause(refusal: ScheduleRefusal) -> String {
 }
 
 fn roadmap_work_item_projection_document_json(
-  rows: List<ProjectionRow>,
-  refused: List<ProjectionRefusal>,
+  rows: std.types.List<ProjectionRow>,
+  refused: std.types.List<ProjectionRefusal>,
   read_on: String,
   inputs: ProjectionInputs,
-  claims: List<ProjectionItemClaims>,
-) -> JsonValue {
+  claims: std.types.List<ProjectionItemClaims>,
+) -> extdeps.languages.json.emit.JsonValue {
   if count(refused) > 0 {
     match refused.first() {
-      Present { value: r } => roadmap_work_item_projection_timeline_refusal_json(
+      std.optional.Present { value: r } => roadmap_work_item_projection_timeline_refusal_json(
         read_on: read_on, step: projection_refusal_step(refusal: r),
         reason: projection_refusal_reason(refusal: r), claims: claims)
-      Absent => roadmap_work_item_projection_timeline_refusal_json(
+      std.optional.Absent => roadmap_work_item_projection_timeline_refusal_json(
         read_on: read_on, step: "unknown", reason: "refusal list unreadable", claims: claims)
     }
   } else {
-    json_object(members: [
-      json_kv(key: "schema", value: json_string(s: roadmap_work_item_projection_schema)),
-      json_kv(key: "read_on", value: json_string(s: read_on)),
-      json_kv(key: "inputs", value: json_object(members: [
-        json_kv(key: "worker_count", value: json_int(n: inputs.worker_count)),
-        json_kv(key: "day_priors", value: json_array(elements: map(inputs.day_priors, d => json_int(n: d)))),
-        json_kv(key: "assumed_findings_counts", value: json_array(elements: map(inputs.assumed_findings_counts, c => json_int(n: c)))),
+    extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: roadmap_work_item_projection_schema)),
+      extdeps.languages.json.emit.json_kv(key: "read_on", value: extdeps.languages.json.emit.json_string(s: read_on)),
+      extdeps.languages.json.emit.json_kv(key: "inputs", value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "worker_count", value: extdeps.languages.json.emit.json_int(n: inputs.worker_count)),
+        extdeps.languages.json.emit.json_kv(key: "day_priors", value: extdeps.languages.json.emit.json_array(elements: map(inputs.day_priors, d => extdeps.languages.json.emit.json_int(n: d)))),
+        extdeps.languages.json.emit.json_kv(key: "assumed_findings_counts", value: extdeps.languages.json.emit.json_array(elements: map(inputs.assumed_findings_counts, c => extdeps.languages.json.emit.json_int(n: c)))),
       ])),
-      json_kv(key: "rows", value: json_array(elements: map(rows, r => projection_row_json(row: r)))),
-      json_kv(key: "claims", value: json_array(elements: map(claims, c => projection_item_claims_json(item: c)))),
+      extdeps.languages.json.emit.json_kv(key: "rows", value: extdeps.languages.json.emit.json_array(elements: map(rows, r => projection_row_json(row: r)))),
+      extdeps.languages.json.emit.json_kv(key: "claims", value: extdeps.languages.json.emit.json_array(elements: map(claims, c => projection_item_claims_json(item: c)))),
     ])
   }
 }
 
-fn projection_item_claims_json(item: ProjectionItemClaims) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "item", value: json_string(s: item.item)),
-    json_kv(key: "claims", value: json_array(elements: map(item.entries, c => projection_claim_entry_json(entry: c)))),
+fn projection_item_claims_json(item: ProjectionItemClaims) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "item", value: extdeps.languages.json.emit.json_string(s: item.item)),
+    extdeps.languages.json.emit.json_kv(key: "claims", value: extdeps.languages.json.emit.json_array(elements: map(item.entries, c => projection_claim_entry_json(entry: c)))),
   ])
 }
 
-fn projection_claim_entry_json(entry: ProjectionClaimStanding) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "claim", value: json_string(s: entry.claim)),
-    json_kv(key: "standing", value: json_string(s: entry.standing_key)),
-    json_kv(key: "declared_working_days", value: projection_optional_day_count_to_json(n: entry.declared_working_days)),
-    json_kv(key: "elapsed_working_days", value: projection_optional_day_count_to_json(n: entry.elapsed_working_days)),
-    json_kv(key: "replan_criterion", value: json_string(s: entry.replan_criterion)),
-    json_kv(key: "cause", value: projection_optional_text_to_json(o: entry.cause)),
-    json_kv(key: "cause_item", value: projection_optional_text_to_json(o: entry.cause_item)),
-    json_kv(key: "cause_leaf", value: projection_optional_text_to_json(o: entry.cause_leaf)),
-    json_kv(key: "cause_rows", value: projection_optional_day_count_to_json(n: entry.cause_rows)),
-    json_kv(key: "cause_ids", value: json_array(elements: map(entry.cause_ids, i => json_string(s: i)))),
+fn projection_claim_entry_json(entry: ProjectionClaimStanding) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "claim", value: extdeps.languages.json.emit.json_string(s: entry.claim)),
+    extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: entry.standing_key)),
+    extdeps.languages.json.emit.json_kv(key: "declared_working_days", value: projection_optional_day_count_to_json(n: entry.declared_working_days)),
+    extdeps.languages.json.emit.json_kv(key: "elapsed_working_days", value: projection_optional_day_count_to_json(n: entry.elapsed_working_days)),
+    extdeps.languages.json.emit.json_kv(key: "replan_criterion", value: extdeps.languages.json.emit.json_string(s: entry.replan_criterion)),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: projection_optional_text_to_json(o: entry.cause)),
+    extdeps.languages.json.emit.json_kv(key: "cause_item", value: projection_optional_text_to_json(o: entry.cause_item)),
+    extdeps.languages.json.emit.json_kv(key: "cause_leaf", value: projection_optional_text_to_json(o: entry.cause_leaf)),
+    extdeps.languages.json.emit.json_kv(key: "cause_rows", value: projection_optional_day_count_to_json(n: entry.cause_rows)),
+    extdeps.languages.json.emit.json_kv(key: "cause_ids", value: extdeps.languages.json.emit.json_array(elements: map(entry.cause_ids, i => extdeps.languages.json.emit.json_string(s: i)))),
   ])
 }
 
-fn projection_optional_text_to_json(o: Optional<String>) -> JsonValue {
-  match o { Present { value: s } => json_string(s: s) Absent => json_null() }
+fn projection_optional_text_to_json(o: std.optional.Optional<String>) -> extdeps.languages.json.emit.JsonValue {
+  match o { std.optional.Present { value: s } => extdeps.languages.json.emit.json_string(s: s) std.optional.Absent => extdeps.languages.json.emit.json_null() }
 }
 
-fn projection_optional_day_count_to_json(n: Optional<Int>) -> JsonValue {
-  match n { Present { value: days } => json_int(n: days) Absent => json_null() }
+fn projection_optional_day_count_to_json(n: std.optional.Optional<Int>) -> extdeps.languages.json.emit.JsonValue {
+  match n { std.optional.Present { value: days } => extdeps.languages.json.emit.json_int(n: days) std.optional.Absent => extdeps.languages.json.emit.json_null() }
 }
 
-fn projection_row_json(row: ProjectionRow) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "node", value: json_string(s: row.node)),
-    json_kv(key: "intention", value: json_string(s: row.intention)),
-    json_kv(key: "layer", value: json_int(n: row.layer)),
-    json_kv(key: "item_state", value: json_string(s: row.item_state)),
-    json_kv(key: "leaves", value: json_array(elements: map(row.leaves, l => json_object(members: [
-      json_kv(key: "path", value: json_string(s: l.path)),
-      json_kv(key: "start_day", value: json_string(s: l.start_day)),
-      json_kv(key: "finish_day", value: json_string(s: l.finish_day)),
-      json_kv(key: "on_critical_path", value: json_bool(b: l.on_critical_path)),
+fn projection_row_json(row: ProjectionRow) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "node", value: extdeps.languages.json.emit.json_string(s: row.node)),
+    extdeps.languages.json.emit.json_kv(key: "intention", value: extdeps.languages.json.emit.json_string(s: row.intention)),
+    extdeps.languages.json.emit.json_kv(key: "layer", value: extdeps.languages.json.emit.json_int(n: row.layer)),
+    extdeps.languages.json.emit.json_kv(key: "item_state", value: extdeps.languages.json.emit.json_string(s: row.item_state)),
+    extdeps.languages.json.emit.json_kv(key: "leaves", value: extdeps.languages.json.emit.json_array(elements: map(row.leaves, l => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: l.path)),
+      extdeps.languages.json.emit.json_kv(key: "start_day", value: extdeps.languages.json.emit.json_string(s: l.start_day)),
+      extdeps.languages.json.emit.json_kv(key: "finish_day", value: extdeps.languages.json.emit.json_string(s: l.finish_day)),
+      extdeps.languages.json.emit.json_kv(key: "on_critical_path", value: extdeps.languages.json.emit.json_bool(b: l.on_critical_path)),
     ])))),
-    json_kv(key: "in_flight", value: json_array(elements: map(row.in_flight, f => json_object(members: [
-      json_kv(key: "path", value: json_string(s: f.path)),
-      json_kv(key: "assignee", value: json_string(s: f.assignee)),
-      json_kv(key: "return_to", value: json_string(s: f.return_to)),
+    extdeps.languages.json.emit.json_kv(key: "in_flight", value: extdeps.languages.json.emit.json_array(elements: map(row.in_flight, f => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: f.path)),
+      extdeps.languages.json.emit.json_kv(key: "assignee", value: extdeps.languages.json.emit.json_string(s: f.assignee)),
+      extdeps.languages.json.emit.json_kv(key: "return_to", value: extdeps.languages.json.emit.json_string(s: f.return_to)),
     ])))),
-    json_kv(key: "latest_event", value: projection_optional_text_to_json(o: row.latest_event)),
-    json_kv(key: "acceptance_evidence", value: projection_optional_text_to_json(o: row.acceptance_evidence)),
-    json_kv(key: "events", value: json_array(elements: map(row.events, e => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: e.kind)),
-      json_kv(key: "recorded_at", value: json_string(s: e.recorded_at)),
+    extdeps.languages.json.emit.json_kv(key: "latest_event", value: projection_optional_text_to_json(o: row.latest_event)),
+    extdeps.languages.json.emit.json_kv(key: "acceptance_evidence", value: projection_optional_text_to_json(o: row.acceptance_evidence)),
+    extdeps.languages.json.emit.json_kv(key: "events", value: extdeps.languages.json.emit.json_array(elements: map(row.events, e => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: e.kind)),
+      extdeps.languages.json.emit.json_kv(key: "recorded_at", value: extdeps.languages.json.emit.json_string(s: e.recorded_at)),
     ])))),
   ])
 }
@@ -482,83 +464,103 @@ fn roadmap_work_item_projection_timeline_refusal_json(
   read_on: String,
   step: String,
   reason: String,
-  claims: List<ProjectionItemClaims>,
-) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: roadmap_work_item_projection_schema)),
-    json_kv(key: "read_on", value: json_string(s: read_on)),
-    json_kv(key: "refused", value: json_object(members: [
-      json_kv(key: "step", value: json_string(s: step)),
-      json_kv(key: "reason", value: json_string(s: reason)),
+  claims: std.types.List<ProjectionItemClaims>,
+) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: roadmap_work_item_projection_schema)),
+    extdeps.languages.json.emit.json_kv(key: "read_on", value: extdeps.languages.json.emit.json_string(s: read_on)),
+    extdeps.languages.json.emit.json_kv(key: "refused", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "step", value: extdeps.languages.json.emit.json_string(s: step)),
+      extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
     ])),
-    json_kv(key: "claims", value: json_array(elements: map(claims, c => projection_item_claims_json(item: c)))),
+    extdeps.languages.json.emit.json_kv(key: "claims", value: extdeps.languages.json.emit.json_array(elements: map(claims, c => projection_item_claims_json(item: c)))),
   ])
 }
 
-fn roadmap_work_item_projection_refusal_json(read_on: String, step: String, reason: String) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: roadmap_work_item_projection_schema)),
-    json_kv(key: "read_on", value: json_string(s: read_on)),
-    json_kv(key: "refused", value: json_object(members: [
-      json_kv(key: "step", value: json_string(s: step)),
-      json_kv(key: "reason", value: json_string(s: reason)),
+fn roadmap_work_item_projection_refusal_json(read_on: String, step: String, reason: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: roadmap_work_item_projection_schema)),
+    extdeps.languages.json.emit.json_kv(key: "read_on", value: extdeps.languages.json.emit.json_string(s: read_on)),
+    extdeps.languages.json.emit.json_kv(key: "refused", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "step", value: extdeps.languages.json.emit.json_string(s: step)),
+      extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
     ])),
   ])
 }
 
 fn roadmap_projection_row_read(
-  node: RoadmapNodeId,
-  read_date: Iso8601CivilDate,
-  workers: BeltCapacity,
-  findings_count: Nat,
-  standings: RoadmapStandings,
-  envs: List<RoadmapEventEnvelope>,
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  read_date: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+  workers: gunbc.roadmap.roadmap_belt.BeltCapacity,
+  findings_count: std.nat.Nat,
+  standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings,
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
 ) -> ProjectionRowResult {
-  roadmap_projection_row_read_in(pieces: roadmap_decompositions, node: node, read_date: read_date, workers: workers, findings_count: findings_count, standings: standings, envs: envs)
+  roadmap_projection_row_read_in(pieces: gunbc.roadmap.roadmap_decomposition.roadmap_decompositions, node: node, read_date: read_date, workers: workers, findings_count: findings_count, standings: standings, envs: envs)
 }
 
 fn roadmap_projection_row_read_in(
-  pieces: List<WorkDecomposition>,
-  node: RoadmapNodeId,
-  read_date: Iso8601CivilDate,
-  workers: BeltCapacity,
-  findings_count: Nat,
-  standings: RoadmapStandings,
-  envs: List<RoadmapEventEnvelope>,
-  bindings: List<PlanPosition> = plan_positions,
+  pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>,
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  read_date: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+  workers: gunbc.roadmap.roadmap_belt.BeltCapacity,
+  findings_count: std.nat.Nat,
+  standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings,
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  bindings: std.types.List<gunbc.planning.positions.PlanPosition> = gunbc.planning.positions.plan_positions,
 ) -> ProjectionRowResult {
   let node_id = node as String
-  let item_envs = filter(envs, e => (e.event.node as String) == node_id)
-  match roadmap_leaf_in_flight_from_envs(node: node, envs: item_envs) {
-    InFlightRefused { cause } => ProjectionRowRefused { refusal: InFlightUnordered { node: node_id, cause: projection_in_flight_refusal_cause(cause: cause) } }
-    InFlightLeaves { leaves: entries, closed: _, pathless_claims: _, absorbed_claims: _ } =>
-      let in_flight = projection_in_flight_entries(entries: entries, item: node_id)
-      match roadmap_event_causal_chain(envs: item_envs) {
-        Absent => ProjectionRowRefused { refusal: InFlightUnordered { node: node_id, cause: "not a single causal chain" } }
-        Present { value: ordered } =>
-          match filter(decompositions_in(pieces: pieces, node: node), d => match stages_leaf_days(stages: d.stages) {
-            DayEstimateAbsent => false
-            Priced { days: _ } => true
-            Unpriced { families: _ } => true
+  match projection_identity_of(pieces: pieces, node: node) {
+    std.optional.Absent => ProjectionRowRefused { refusal: UnboundNode { node: node_id } }
+    std.optional.Present { value: identity } => roadmap_projection_row_read_of(
+      pieces: pieces, node: node, identity: identity, read_date: read_date, workers: workers, findings_count: findings_count, standings: standings, envs: envs, bindings: bindings)
+  }
+}
+
+fn roadmap_projection_row_read_of(
+  pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>,
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  identity: gunbc.planning.piece.MintedIdentity,
+  read_date: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+  workers: gunbc.roadmap.roadmap_belt.BeltCapacity,
+  findings_count: std.nat.Nat,
+  standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings,
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  bindings: std.types.List<gunbc.planning.positions.PlanPosition>,
+) -> ProjectionRowResult {
+  let node_id = node as String
+  let item_envs = filter(envs, e => e.event.identity == identity)
+  match gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_from_envs(identity: identity, envs: item_envs) {
+    gunbc.roadmap.roadmap_event_log.InFlightRefused { cause } => ProjectionRowRefused { refusal: InFlightUnordered { node: node_id, cause: projection_in_flight_refusal_cause(cause: cause) } }
+    gunbc.roadmap.roadmap_event_log.InFlightLeaves { leaves: entries, closed: _, pathless_claims: _, absorbed_claims: _ } =>
+      let in_flight = projection_in_flight_entries(entries: entries, item: node_id, identity: identity)
+      match gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: item_envs) {
+        std.optional.Absent => ProjectionRowRefused { refusal: InFlightUnordered { node: node_id, cause: "not a single causal chain" } }
+        std.optional.Present { value: ordered } =>
+          match filter(gunbc.roadmap.roadmap_decomposition.decompositions_in(pieces: pieces, node: node), d => match gunbc.roadmap.roadmap_decomposition.stages_leaf_days(stages: d.stages) {
+            gunbc.roadmap.roadmap_decomposition.DayEstimateAbsent => false
+            gunbc.roadmap.roadmap_decomposition.Priced { days: _ } => true
+            gunbc.roadmap.roadmap_decomposition.Unpriced { families: _ } => true
           }).first() {
-            Absent => projection_build_row(
-              node: node_id, bindings: bindings, standings: standings,
-              leaves: [] as List<ProjectionLeaf>, in_flight: in_flight,
-              envs: ordered, day_priors: [] as List<Int>)
-            Present { value: d } => match schedule_from_now(
+            std.optional.Absent => projection_build_row(
+              node: node_id, identity: identity, bindings: bindings, standings: standings,
+              leaves: [] as std.types.List<ProjectionLeaf>, in_flight: in_flight,
+              envs: ordered, day_priors: [] as std.types.List<Int>)
+            std.optional.Present { value: d } => match gunbc.roadmap.roadmap_schedule_from_now.schedule_from_now(
               d: d,
-              e: expand_decomposition(d: d, findings_count: findings_count),
+              e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: d, findings_count: findings_count),
               workers: workers,
               read_on: read_date,
-              logs: [ ItemLog { node: node, lines: map(item_envs, e => roadmap_event_wire_text(env: e)) } ],
+              logs: [ (gunbc.roadmap.roadmap_schedule_from_now.ItemLog { identity: identity, lines: map(item_envs, e => gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: e)) }) ],
             ) {
-              FromNowRefused { cause } => ProjectionRowRefused { refusal: projection_from_now_refusal(node: node_id, cause: cause) }
-              FromNowScheduled { answer: a } => projection_build_row(
-                node: node_id, bindings: bindings, standings: standings,
+              gunbc.roadmap.roadmap_schedule_from_now.FromNowRefused { cause } => ProjectionRowRefused { refusal: projection_from_now_refusal(node: node_id, cause: cause) }
+              gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } => projection_build_row(
+                node: node_id, identity: identity, bindings: bindings, standings: standings,
                 leaves: projection_leaves_for_item(
-                  dated: map(a.schedule.leaves, l => date_leaf(read_date: read_date, leaf: l)),
+                  dated: map(a.schedule.leaves, l => gunbc.roadmap.roadmap_schedule_calendar.date_leaf(read_date: read_date, leaf: l)),
                   critical_path: a.schedule.critical_path,
                   item: node_id,
+                  identity: identity,
                 ),
                 in_flight: in_flight,
                 envs: ordered,
@@ -571,54 +573,64 @@ fn roadmap_projection_row_read_in(
 }
 
 fn roadmap_projection_document_for_read(
-  nodes: List<RoadmapNodeId>,
-  read_on_date: Iso8601CivilDate,
-  workers: BeltCapacity,
-  findings_count: Nat,
-  standings: RoadmapStandings,
-  envs: List<RoadmapEventEnvelope>,
-) -> JsonValue {
-  roadmap_projection_document_for_read_in(pieces: roadmap_decompositions, nodes: nodes, read_on_date: read_on_date, workers: workers, findings_count: findings_count, standings: standings, envs: envs)
+  nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  read_on_date: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+  workers: gunbc.roadmap.roadmap_belt.BeltCapacity,
+  findings_count: std.nat.Nat,
+  standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings,
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+) -> extdeps.languages.json.emit.JsonValue {
+  roadmap_projection_document_for_read_in(pieces: gunbc.roadmap.roadmap_decomposition.roadmap_decompositions, nodes: nodes, read_on_date: read_on_date, workers: workers, findings_count: findings_count, standings: standings, envs: envs)
 }
 
 fn roadmap_projection_document_for_read_in(
-  pieces: List<WorkDecomposition>,
-  nodes: List<RoadmapNodeId>,
-  read_on_date: Iso8601CivilDate,
-  workers: BeltCapacity,
-  findings_count: Nat,
-  standings: RoadmapStandings,
-  envs: List<RoadmapEventEnvelope>,
-) -> JsonValue {
-  let read_on = date_text(date: read_on_date)
-  let pieces_by_node = index_node_rows(rows: pieces, node: p => p.node as String)
-  let events_by_node = index_node_rows(rows: envs, node: e => e.event.node as String)
-  let positions_by_node = index_node_rows(rows: plan_positions, node: p => p.node as String)
-  let standings_by_node = index_standings(standings: standings)
-  let results = map(nodes, n => roadmap_projection_row_read_in(
-    node: n, read_date: read_on_date, workers: workers, findings_count: findings_count,
-    pieces: indexed_node_rows(index: pieces_by_node, node_id: n as String),
-    envs: indexed_node_rows(index: events_by_node, node_id: n as String),
-    bindings: indexed_node_rows(index: positions_by_node, node_id: n as String),
-    standings: indexed_standings_for_node(index: standings_by_node, node_id: n as String),
-  ))
+  pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>,
+  nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  read_on_date: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+  workers: gunbc.roadmap.roadmap_belt.BeltCapacity,
+  findings_count: std.nat.Nat,
+  standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings,
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+) -> extdeps.languages.json.emit.JsonValue {
+  let read_on = gunbc.roadmap.roadmap_schedule_calendar.date_text(date: read_on_date)
+  let pieces_by_node = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: pieces, node: p => p.node as String)
+  let events_by_identity = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: envs, node: e => e.event.identity as String)
+  let positions_by_node = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: gunbc.planning.positions.plan_positions, node: p => p.node as String)
+  let standings_by_identity = gunbc.roadmap.roadmap_observation_index.index_standings(standings: standings)
+  let results = map(nodes, n => {
+    let node_pieces = gunbc.roadmap.roadmap_observation_index.indexed_node_rows(index: pieces_by_node, node_id: n as String)
+    let identities = projection_identities_of(pieces: node_pieces, node: n)
+    roadmap_projection_row_read_in(
+      node: n, read_date: read_on_date, workers: workers, findings_count: findings_count,
+      pieces: node_pieces,
+      envs: flat_map(identities, id => gunbc.roadmap.roadmap_observation_index.indexed_node_rows(index: events_by_identity, node_id: id as String)),
+      bindings: gunbc.roadmap.roadmap_observation_index.indexed_node_rows(index: positions_by_node, node_id: n as String),
+      standings: match identities.first() {
+        std.optional.Present { value: id } => gunbc.roadmap.roadmap_observation_index.indexed_standings_for_node(index: standings_by_identity, identity: id)
+        std.optional.Absent => standings
+      },
+    )
+  })
   let rows = flat_map(results, r => match r {
     ProjectionRowBuilt { row: row, day_priors: _ } => [row]
-    ProjectionRowRefused { refusal: _ } => [] as List<ProjectionRow>
+    ProjectionRowRefused { refusal: _ } => [] as std.types.List<ProjectionRow>
   })
   let refusals = flat_map(results, r => match r {
-    ProjectionRowBuilt { row: _, day_priors: _ } => [] as List<ProjectionRefusal>
+    ProjectionRowBuilt { row: _, day_priors: _ } => [] as std.types.List<ProjectionRefusal>
     ProjectionRowRefused { refusal: refusal } => [refusal]
   })
   let day_priors = flat_map(results, r => match r {
     ProjectionRowBuilt { row: _, day_priors: p } => p
-    ProjectionRowRefused { refusal: _ } => [] as List<Int>
+    ProjectionRowRefused { refusal: _ } => [] as std.types.List<Int>
   })
-  let claims = map(nodes, n => projection_item_claims_in(
-    pieces: indexed_node_rows(index: pieces_by_node, node_id: n as String),
-    envs: indexed_node_rows(index: events_by_node, node_id: n as String),
-    item: n, read_on: read_on_date,
-  ))
+  let claims = map(nodes, n => {
+    let node_pieces = gunbc.roadmap.roadmap_observation_index.indexed_node_rows(index: pieces_by_node, node_id: n as String)
+    projection_item_claims_in(
+      pieces: node_pieces,
+      envs: flat_map(projection_identities_of(pieces: node_pieces, node: n), id => gunbc.roadmap.roadmap_observation_index.indexed_node_rows(index: events_by_identity, node_id: id as String)),
+      item: n, read_on: read_on_date,
+    )
+  })
   roadmap_work_item_projection_document_json(
     rows: rows,
     refused: refusals,
@@ -627,7 +639,7 @@ fn roadmap_projection_document_for_read_in(
     inputs: ProjectionInputs {
       worker_count: workers.max_concurrent,
       day_priors: day_priors,
-      assumed_findings_counts: [nat_to_int(n: findings_count)],
+      assumed_findings_counts: [std.integer.nat_to_int(n: findings_count)],
     },
   )
 }

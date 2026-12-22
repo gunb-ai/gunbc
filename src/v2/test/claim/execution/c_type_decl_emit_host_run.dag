@@ -1,97 +1,69 @@
 module v2.test.claim.execution.c_type_decl_emit_host_run
 
-import v2.std.compilers.semantic_decl_emission { target_semantic_decl_no_documentation, ConformancesTargetDefault }
-import std.occurrence_identity { OccurrenceSynthetic }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.emit_semantic_decl { emit_semantic_type_decl }
-import v2.compiler.emit_host {
-  emit_host_octets_byte_string,
-  run_emit_host,
-  run_host_process,
-  runtime_value_parse
-}
-import v2.compiler.eval { Inputs, inputs_root_only }
-import v2.extdeps.languages.c {
-  c_emit_host_runtime_primitive_type_node,
-  c_type_decl_inject_fault_runtime_row,
-  c_type_decl_target_model
-}
-import std.algebra { Empty }
-import v2.std.diagnostic { Accepted, Rejected, None }
-import v2.std.host_run { HostLogicalRun }
-import v2.std.host_transport {
-  EmitHostRuntimeRow,
-  HostRuntimeRowAbsent,
-  HostRuntimeRowPresent
-}
-import v2.std.node { Atom, Conj, Disj, Edge, Authored, Node, TypeNode, NotADeclaration }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node_query { binder_edge }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn ctd_run_probe_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^c_type_decl_emit_host_run_probe } },
+fn ctd_run_probe_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^c_type_decl_emit_host_run_probe } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn ctd_run_inputs() -> Inputs {
-  inputs_root_only(root: ctd_run_probe_node())
+fn ctd_run_inputs() -> v2.compiler.eval.Inputs {
+  v2.compiler.eval.inputs_root_only(root: ctd_run_probe_node())
 }
 
-fn ctd_empty_conj() -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic }
+fn ctd_empty_conj() -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn ctd_atom_type(name: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: name } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn ctd_atom_type(name: Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn ctd_field_edge(name: Symbol, type_name: Symbol) -> Edge {
-  binder_edge(name: name, type_node: ctd_atom_type(name: type_name))
+fn ctd_field_edge(name: Symbol, type_name: Symbol) -> v2.std.node.Edge {
+  v2.std.node_query.binder_edge(name: name, type_node: ctd_atom_type(name: type_name))
 }
 
-fn ctd_variant_edge(name: Symbol) -> Edge {
-  Edge { label: Authored { name: name }, target: ctd_empty_conj(), declaration: NotADeclaration }
+fn ctd_variant_edge(name: Symbol) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: ctd_empty_conj(), declaration: v2.std.node.NotADeclaration }
 }
 
-fn ctd_point_record() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn ctd_point_record() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       ctd_field_edge(name: ^x, type_name: ^Int),
       ctd_field_edge(name: ^y, type_name: ^Int)
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn ctd_bool_coproduct() -> Node {
-  Node {
-    kind: TypeNode { connective: Disj },
+fn ctd_bool_coproduct() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
     children: [ ctd_variant_edge(name: ^True), ctd_variant_edge(name: ^False) ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn ctd_emit_decl_source() -> Medium<String> {
-  match emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], name: ^Point, params: Empty, node: ctd_point_record(), target: c_type_decl_target_model(), realization_host: c_type_decl_target_model()) {
-    Accepted { value: point, diagnostics: _ } =>
-      match emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], name: ^Bool, params: Empty, node: ctd_bool_coproduct(), target: c_type_decl_target_model(), realization_host: c_type_decl_target_model()) {
-        Accepted { value: bool_decl, diagnostics: _ } =>
-          Medium {
+fn ctd_emit_decl_source() -> extdeps.communication.medium.Medium<String> {
+  match v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [], name: ^Point, params: std.algebra.Empty, node: ctd_point_record(), target: v2.extdeps.languages.c.c_type_decl_target_model(), realization_host: v2.extdeps.languages.c.c_type_decl_target_model()) {
+    v2.std.diagnostic.Accepted { value: point, diagnostics: _ } =>
+      match v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [], name: ^Bool, params: std.algebra.Empty, node: ctd_bool_coproduct(), target: v2.extdeps.languages.c.c_type_decl_target_model(), realization_host: v2.extdeps.languages.c.c_type_decl_target_model()) {
+        v2.std.diagnostic.Accepted { value: bool_decl, diagnostics: _ } =>
+          extdeps.communication.medium.Medium {
             carried: concat(concat(point.carried, bool_decl.carried), "\n"),
-            fidelity: Lossless
+            fidelity: extdeps.communication.medium.Lossless
           }
-        Rejected { diagnostics: _ } =>
-          Medium { carried: "", fidelity: Lossless }
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          extdeps.communication.medium.Medium { carried: "", fidelity: extdeps.communication.medium.Lossless }
       }
-    Rejected { diagnostics: _ } =>
-      Medium { carried: "", fidelity: Lossless }
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      extdeps.communication.medium.Medium { carried: "", fidelity: extdeps.communication.medium.Lossless }
   }
 }
 
@@ -100,46 +72,46 @@ fn ctd_expected_stdout_octets() -> List<Int> {
 }
 
 test fn c_type_decl_emit_host_green_run_holds() -> Bool {
-  match run_emit_host(
-    target: c_type_decl_target_model(),
+  match v2.compiler.emit_host.run_emit_host(
+    target: v2.extdeps.languages.c.c_type_decl_target_model(),
     source: ctd_emit_decl_source(),
     fixture_inputs: ctd_run_inputs()
   ) {
-    Accepted { value: receipt, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
       match receipt.logical_run {
-        Accepted { value: HostLogicalRun { stdout: stdout }, diagnostics: None } =>
-          match runtime_value_parse(target: c_type_decl_target_model(), stdout: stdout) {
-            Accepted { value: _, diagnostics: _ } =>
-              stdout.bytes == emit_host_octets_byte_string(octets: ctd_expected_stdout_octets())
-            Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: v2.std.host_run.HostLogicalRun { stdout: stdout }, diagnostics: v2.std.diagnostic.None } =>
+          match v2.compiler.emit_host.runtime_value_parse(target: v2.extdeps.languages.c.c_type_decl_target_model(), stdout: stdout) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+              stdout.bytes == v2.compiler.emit_host.emit_host_octets_byte_string(octets: ctd_expected_stdout_octets())
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
         _ => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn c_type_decl_emit_host_inject_fault_refuses_holds() -> Bool {
-  match c_type_decl_inject_fault_runtime_row() {
-    HostRuntimeRowAbsent => false
-    HostRuntimeRowPresent { row: row } =>
-      match run_host_process(
+  match v2.extdeps.languages.c.c_type_decl_inject_fault_runtime_row() {
+    v2.std.host_transport.HostRuntimeRowAbsent => false
+    v2.std.host_transport.HostRuntimeRowPresent { row: row } =>
+      match v2.compiler.emit_host.run_host_process(
         row: row,
-        target: c_type_decl_target_model(),
+        target: v2.extdeps.languages.c.c_type_decl_target_model(),
         source: ctd_emit_decl_source(),
         fixture_inputs: ctd_run_inputs()
       ) {
-        Accepted { value: receipt, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
           match receipt.logical_run {
-            Accepted { value: HostLogicalRun { stdout: stdout }, diagnostics: None } =>
-              match runtime_value_parse(target: c_type_decl_target_model(), stdout: stdout) {
-                Rejected { diagnostics: _ } => true
-                Accepted { value: _, diagnostics: _ } =>
-                  stdout.bytes != emit_host_octets_byte_string(octets: ctd_expected_stdout_octets())
+            v2.std.diagnostic.Accepted { value: v2.std.host_run.HostLogicalRun { stdout: stdout }, diagnostics: v2.std.diagnostic.None } =>
+              match v2.compiler.emit_host.runtime_value_parse(target: v2.extdeps.languages.c.c_type_decl_target_model(), stdout: stdout) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => true
+                v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+                  stdout.bytes != v2.compiler.emit_host.emit_host_octets_byte_string(octets: ctd_expected_stdout_octets())
               }
-            Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }

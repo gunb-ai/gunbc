@@ -1,258 +1,240 @@
 module test.claim.runner.runner_microvm_boot_probe_lifecycle_witness
 
-import std.types { String, Bool, List, NonEmptyStr, FilePath }
-import std.algebra { string_contains }
-import std.measure { Second, second, second_count }
-import extdeps.posix.sh_invocation { posix_sh_program_command }
-import extdeps.virtualization.firecracker { firecracker_run_config_command }
-import extdeps.shell
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.runner.runner_microvm { gunbc_runner_guest_image }
-import gunbc.runner.runner_microvm_boot_probe {
-  BootProbeVerdict, BootPrintedRunnerVersion, BootVmmFailed, BootNotAttempted,
-  BootExceededHostDeadline, BootDeadlineEnforcementUnobservable,
-  BoundedBootRun, ExecutionBoundReceipt,
-  BoundFired, BoundChildExited, BoundSignalledByOther, BoundSpawnRefused,
-  BoundDeathUnconfirmedWithinBound, ConfirmationUnobserved,
-  runner_microvm_boot_probe_run_bounded, runner_microvm_boot_probe_verdict_from_run,
-  boot_probe_verdict_text, boot_probe_admitted,
-}
-import gunbc.runner.runner_guest_image { guest_observation_line, GuestBooted }
 
 data forged_bounder_diagnostic_prefix: String = "timeout: sending signal TERM to command"
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data witness_bound: Second = second(count: 3)
+data witness_bound: std.measure.Second = std.measure.second(count: 3)
 
-data witness_kill_grace: Second = second(count: 5)
+data witness_kill_grace: std.measure.Second = std.measure.second(count: 5)
 
-data witness_long_bound: Second = second(count: 60)
+data witness_long_bound: std.measure.Second = std.measure.second(count: 60)
 
 type WitnessCaptureFiles {
-  out: NonEmptyStr
-  err: NonEmptyStr
+  out: std.types.NonEmptyStr
+  err: std.types.NonEmptyStr
 }
 
-fn witness_files(dir: FilePath) -> WitnessCaptureFiles {
+fn witness_files(dir: std.types.FilePath) -> WitnessCaptureFiles {
   WitnessCaptureFiles {
-    out: join([dir as String, "/console.txt"], "") as NonEmptyStr,
-    err: join([dir as String, "/stderr.txt"], "") as NonEmptyStr,
+    out: join([dir as String, "/console.txt"], "") as std.types.NonEmptyStr,
+    err: join([dir as String, "/stderr.txt"], "") as std.types.NonEmptyStr,
   }
 }
 
 test fn a_child_that_exits_124_itself_is_not_reported_as_a_deadline() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let files = witness_files(dir: dir.path)
-  let run = runner_microvm_boot_probe_run_bounded(
-    subject: posix_sh_program_command(script: "exit 124"),
+  let run = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_run_bounded(
+    subject: extdeps.posix.sh_invocation.posix_sh_program_command(script: "exit 124"),
     deadline: witness_long_bound,
     kill_grace: witness_kill_grace,
     stdout_file: files.out,
     stderr_file: files.err,
   )
-  let verdict = runner_microvm_boot_probe_verdict_from_run(runner: gunbc_runner_guest_image.runner, run: run)
-  let text = boot_probe_verdict_text(v: verdict)
+  let verdict = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_verdict_from_run(runner: gunbc.runner.runner_microvm.gunbc_runner_guest_image.runner, run: run)
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict)
   let witnessed =
     (match run.receipt {
-      BoundChildExited { exit_code: code } => code == 124
+      gunbc.runner.runner_microvm_boot_probe.BoundChildExited { exit_code: code } => code == 124
       _ => false
     })
-    && (match verdict { BootVmmFailed { exit_code: code, console: _, detail: _ } => code == 124  _ => false })
-    && !boot_probe_admitted(v: verdict)
-    && string_contains(s: text, pattern: "boot=vmm-failed exit=124")
-    && !string_contains(s: text, pattern: "deadline")
-  let _cleanup = shell.Remove.RecursiveForce(path: dir.path)
+    && (match verdict { gunbc.runner.runner_microvm_boot_probe.BootVmmFailed { exit_code: code, console: _, detail: _ } => code == 124  _ => false })
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: verdict)
+    && std.algebra.string_contains(s: text, pattern: "boot=vmm-failed exit=124")
+    && !std.algebra.string_contains(s: text, pattern: "deadline")
+  let _cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }
 
 test fn a_child_that_exits_137_itself_is_not_reported_as_a_deadline() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let files = witness_files(dir: dir.path)
-  let run = runner_microvm_boot_probe_run_bounded(
-    subject: posix_sh_program_command(script: "exit 137"),
+  let run = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_run_bounded(
+    subject: extdeps.posix.sh_invocation.posix_sh_program_command(script: "exit 137"),
     deadline: witness_long_bound,
     kill_grace: witness_kill_grace,
     stdout_file: files.out,
     stderr_file: files.err,
   )
-  let verdict = runner_microvm_boot_probe_verdict_from_run(runner: gunbc_runner_guest_image.runner, run: run)
-  let text = boot_probe_verdict_text(v: verdict)
+  let verdict = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_verdict_from_run(runner: gunbc.runner.runner_microvm.gunbc_runner_guest_image.runner, run: run)
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict)
   let witnessed =
-    (match run.receipt { BoundChildExited { exit_code: code } => code == 137  _ => false })
-    && (match verdict { BootVmmFailed { exit_code: code, console: _, detail: _ } => code == 137  _ => false })
-    && !boot_probe_admitted(v: verdict)
-    && !string_contains(s: text, pattern: "deadline")
-  let _cleanup = shell.Remove.RecursiveForce(path: dir.path)
+    (match run.receipt { gunbc.runner.runner_microvm_boot_probe.BoundChildExited { exit_code: code } => code == 137  _ => false })
+    && (match verdict { gunbc.runner.runner_microvm_boot_probe.BootVmmFailed { exit_code: code, console: _, detail: _ } => code == 137  _ => false })
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: verdict)
+    && !std.algebra.string_contains(s: text, pattern: "deadline")
+  let _cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }
 
 test fn a_wedged_child_our_own_bound_signals_is_reported_as_a_deadline() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let files = witness_files(dir: dir.path)
-  let run = runner_microvm_boot_probe_run_bounded(
-    subject: posix_sh_program_command(script: "exec sleep 120"),
+  let run = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_run_bounded(
+    subject: extdeps.posix.sh_invocation.posix_sh_program_command(script: "exec sleep 120"),
     deadline: witness_bound,
     kill_grace: witness_kill_grace,
     stdout_file: files.out,
     stderr_file: files.err,
   )
-  let verdict = runner_microvm_boot_probe_verdict_from_run(runner: gunbc_runner_guest_image.runner, run: run)
-  let text = boot_probe_verdict_text(v: verdict)
+  let verdict = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_verdict_from_run(runner: gunbc.runner.runner_microvm.gunbc_runner_guest_image.runner, run: run)
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict)
   let witnessed =
     (match run.receipt {
-      BoundFired { deadline: d, reaped_signal: sig } => second_count(s: d) == 3 && sig == 15
+      gunbc.runner.runner_microvm_boot_probe.BoundFired { deadline: d, reaped_signal: sig } => std.measure.second_count(s: d) == 3 && sig == 15
       _ => false
     })
-    && (match verdict { BootExceededHostDeadline { deadline: dl, console: _, console_cause: _, detail: _ } => second_count(s: dl) == 3  _ => false })
-    && !boot_probe_admitted(v: verdict)
-    && string_contains(s: text, pattern: "host-deadline-expired after 3 seconds")
-    && string_contains(s: text, pattern: "signal 15")
-    && !string_contains(s: text, pattern: "180")
-  let _cleanup = shell.Remove.RecursiveForce(path: dir.path)
+    && (match verdict { gunbc.runner.runner_microvm_boot_probe.BootExceededHostDeadline { deadline: dl, console: _, console_cause: _, detail: _ } => std.measure.second_count(s: dl) == 3  _ => false })
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: verdict)
+    && std.algebra.string_contains(s: text, pattern: "host-deadline-expired after 3 seconds")
+    && std.algebra.string_contains(s: text, pattern: "signal 15")
+    && !std.algebra.string_contains(s: text, pattern: "180")
+  let _cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }
 
 test fn a_child_that_forges_the_bounders_diagnostic_is_not_reported_as_a_deadline() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let files = witness_files(dir: dir.path)
   let forged = join(
     ["printf '%s\\n' '", forged_bounder_diagnostic_prefix, " firecracker' >&2; exit 124"],
     "",
   )
-  let run = runner_microvm_boot_probe_run_bounded(
-    subject: posix_sh_program_command(script: forged),
+  let run = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_run_bounded(
+    subject: extdeps.posix.sh_invocation.posix_sh_program_command(script: forged),
     deadline: witness_long_bound,
     kill_grace: witness_kill_grace,
     stdout_file: files.out,
     stderr_file: files.err,
   )
-  let verdict = runner_microvm_boot_probe_verdict_from_run(runner: gunbc_runner_guest_image.runner, run: run)
-  let text = boot_probe_verdict_text(v: verdict)
+  let verdict = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_verdict_from_run(runner: gunbc.runner.runner_microvm.gunbc_runner_guest_image.runner, run: run)
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict)
   let witnessed =
-    (match run.receipt { BoundChildExited { exit_code: code } => code == 124  _ => false })
-    && (match verdict { BootVmmFailed { exit_code: code, console: _, detail: _ } => code == 124  _ => false })
-    && string_contains(s: run.console.stderr, pattern: forged_bounder_diagnostic_prefix)
-    && !string_contains(s: text, pattern: "host-deadline-expired")
-    && !boot_probe_admitted(v: verdict)
-  let _cleanup = shell.Remove.RecursiveForce(path: dir.path)
+    (match run.receipt { gunbc.runner.runner_microvm_boot_probe.BoundChildExited { exit_code: code } => code == 124  _ => false })
+    && (match verdict { gunbc.runner.runner_microvm_boot_probe.BootVmmFailed { exit_code: code, console: _, detail: _ } => code == 124  _ => false })
+    && std.algebra.string_contains(s: run.console.stderr, pattern: forged_bounder_diagnostic_prefix)
+    && !std.algebra.string_contains(s: text, pattern: "host-deadline-expired")
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: verdict)
+  let _cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }
 
 test fn a_child_that_signals_itself_is_refused_and_not_attributed_to_our_bound() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let files = witness_files(dir: dir.path)
-  let run = runner_microvm_boot_probe_run_bounded(
-    subject: posix_sh_program_command(script: "kill -TERM 0"),
+  let run = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_run_bounded(
+    subject: extdeps.posix.sh_invocation.posix_sh_program_command(script: "kill -TERM 0"),
     deadline: witness_long_bound,
     kill_grace: witness_kill_grace,
     stdout_file: files.out,
     stderr_file: files.err,
   )
-  let verdict = runner_microvm_boot_probe_verdict_from_run(runner: gunbc_runner_guest_image.runner, run: run)
-  let text = boot_probe_verdict_text(v: verdict)
+  let verdict = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_verdict_from_run(runner: gunbc.runner.runner_microvm.gunbc_runner_guest_image.runner, run: run)
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict)
   let witnessed =
-    (match run.receipt { BoundSignalledByOther { signal: sig } => sig == 15  _ => false })
+    (match run.receipt { gunbc.runner.runner_microvm_boot_probe.BoundSignalledByOther { signal: sig } => sig == 15  _ => false })
     && (match verdict {
-      BootDeadlineEnforcementUnobservable { console: _, console_cause: _, detail: _, cause: _ } => true
+      gunbc.runner.runner_microvm_boot_probe.BootDeadlineEnforcementUnobservable { console: _, console_cause: _, detail: _, cause: _ } => true
       _ => false
     })
-    && !boot_probe_admitted(v: verdict)
-    && string_contains(s: text, pattern: "although this layer had not signalled")
-    && !string_contains(s: text, pattern: "host-deadline-expired")
-  let _cleanup = shell.Remove.RecursiveForce(path: dir.path)
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: verdict)
+    && std.algebra.string_contains(s: text, pattern: "although this layer had not signalled")
+    && !std.algebra.string_contains(s: text, pattern: "host-deadline-expired")
+  let _cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }
 
 test fn a_subject_that_declines_our_term_is_killed_by_our_escalation_and_reported_as_a_deadline() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let files = witness_files(dir: dir.path)
-  let run = runner_microvm_boot_probe_run_bounded(
-    subject: posix_sh_program_command(script: "trap '' TERM; while :; do sleep 1; done"),
+  let run = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_run_bounded(
+    subject: extdeps.posix.sh_invocation.posix_sh_program_command(script: "trap '' TERM; while :; do sleep 1; done"),
     deadline: witness_bound,
     kill_grace: witness_kill_grace,
     stdout_file: files.out,
     stderr_file: files.err,
   )
-  let verdict = runner_microvm_boot_probe_verdict_from_run(runner: gunbc_runner_guest_image.runner, run: run)
-  let text = boot_probe_verdict_text(v: verdict)
+  let verdict = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_verdict_from_run(runner: gunbc.runner.runner_microvm.gunbc_runner_guest_image.runner, run: run)
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict)
   let witnessed =
     (match run.receipt {
-      BoundFired { deadline: d, reaped_signal: sig } => second_count(s: d) == 3 && sig == 9
+      gunbc.runner.runner_microvm_boot_probe.BoundFired { deadline: d, reaped_signal: sig } => std.measure.second_count(s: d) == 3 && sig == 9
       _ => false
     })
     && (match verdict {
-      BootExceededHostDeadline { deadline: dl, console: _, console_cause: _, detail: _ } => second_count(s: dl) == 3
+      gunbc.runner.runner_microvm_boot_probe.BootExceededHostDeadline { deadline: dl, console: _, console_cause: _, detail: _ } => std.measure.second_count(s: dl) == 3
       _ => false
     })
-    && string_contains(s: text, pattern: "host-deadline-expired")
-    && !string_contains(s: text, pattern: "deadline-enforcement-unobservable")
-    && !boot_probe_admitted(v: verdict)
-  let _cleanup = shell.Remove.RecursiveForce(path: dir.path)
+    && std.algebra.string_contains(s: text, pattern: "host-deadline-expired")
+    && !std.algebra.string_contains(s: text, pattern: "deadline-enforcement-unobservable")
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: verdict)
+  let _cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }
 
 test fn a_delivered_group_kill_with_no_confirmation_window_refuses_the_deadline() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let files = witness_files(dir: dir.path)
-  let run = runner_microvm_boot_probe_run_bounded(
-    subject: posix_sh_program_command(script: "trap '' TERM; while :; do sleep 1; done"),
+  let run = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_run_bounded(
+    subject: extdeps.posix.sh_invocation.posix_sh_program_command(script: "trap '' TERM; while :; do sleep 1; done"),
     deadline: witness_bound,
-    kill_grace: second(count: 0),
+    kill_grace: std.measure.second(count: 0),
     stdout_file: files.out,
     stderr_file: files.err,
   )
-  let verdict = runner_microvm_boot_probe_verdict_from_run(runner: gunbc_runner_guest_image.runner, run: run)
-  let text = boot_probe_verdict_text(v: verdict)
+  let verdict = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_verdict_from_run(runner: gunbc.runner.runner_microvm.gunbc_runner_guest_image.runner, run: run)
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict)
   let witnessed =
     (match run.receipt {
-      BoundDeathUnconfirmedWithinBound { deadline: d, confirmation_bound: cb } =>
-        second_count(s: d) == 3 && second_count(s: cb) == 0
+      gunbc.runner.runner_microvm_boot_probe.BoundDeathUnconfirmedWithinBound { deadline: d, confirmation_bound: cb } =>
+        std.measure.second_count(s: d) == 3 && std.measure.second_count(s: cb) == 0
       _ => false
     })
     && (match verdict {
-      BootDeadlineEnforcementUnobservable {
-        cause: ConfirmationUnobserved { deadline: d, confirmation_bound: cb },
+      gunbc.runner.runner_microvm_boot_probe.BootDeadlineEnforcementUnobservable {
+        cause: gunbc.runner.runner_microvm_boot_probe.ConfirmationUnobserved { deadline: d, confirmation_bound: cb },
         console: _,
         console_cause: _,
         detail: _,
-      } => second_count(s: d) == 3 && second_count(s: cb) == 0
+      } => std.measure.second_count(s: d) == 3 && std.measure.second_count(s: cb) == 0
       _ => false
     })
-    && !string_contains(s: text, pattern: "host-deadline-expired")
-    && string_contains(s: text, pattern: "deadline-enforcement-unobservable")
-    && !boot_probe_admitted(v: verdict)
-  let _cleanup = shell.Remove.RecursiveForce(path: dir.path)
+    && !std.algebra.string_contains(s: text, pattern: "host-deadline-expired")
+    && std.algebra.string_contains(s: text, pattern: "deadline-enforcement-unobservable")
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: verdict)
+  let _cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }
 
 test fn a_clean_boot_through_a_non_firing_bound_is_admitted() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let files = witness_files(dir: dir.path)
-  let marker = guest_observation_line(event: GuestBooted, image: gunbc_runner_guest_image)
-  let version = gunbc_runner_guest_image.runner.version as String
+  let marker = gunbc.runner.runner_guest_image.guest_observation_line(event: gunbc.runner.runner_guest_image.GuestBooted, image: gunbc.runner.runner_microvm.gunbc_runner_guest_image)
+  let version = gunbc.runner.runner_microvm.gunbc_runner_guest_image.runner.version as String
   let script = join(["printf '%s\\n' '", marker, "' '", version, "'"], "")
-  let run = runner_microvm_boot_probe_run_bounded(
-    subject: posix_sh_program_command(script: script),
+  let run = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_run_bounded(
+    subject: extdeps.posix.sh_invocation.posix_sh_program_command(script: script),
     deadline: witness_long_bound,
     kill_grace: witness_kill_grace,
     stdout_file: files.out,
     stderr_file: files.err,
   )
-  let verdict = runner_microvm_boot_probe_verdict_from_run(runner: gunbc_runner_guest_image.runner, run: run)
+  let verdict = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_verdict_from_run(runner: gunbc.runner.runner_microvm.gunbc_runner_guest_image.runner, run: run)
   let witnessed =
-    (match run.receipt { BoundChildExited { exit_code: code } => code == 0  _ => false })
-    && boot_probe_admitted(v: verdict)
-    && (match verdict { BootPrintedRunnerVersion { version: v } => true  _ => false })
-  let _cleanup = shell.Remove.RecursiveForce(path: dir.path)
+    (match run.receipt { gunbc.runner.runner_microvm_boot_probe.BoundChildExited { exit_code: code } => code == 0  _ => false })
+    && gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: verdict)
+    && (match verdict { gunbc.runner.runner_microvm_boot_probe.BootPrintedRunnerVersion { version: v } => true  _ => false })
+  let _cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }
 
 test fn a_spawn_refusal_names_the_program_and_offers_no_boot_verdict() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let files = witness_files(dir: dir.path)
-  let run = runner_microvm_boot_probe_run_bounded(
-    subject: firecracker_run_config_command(
+  let run = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_run_bounded(
+    subject: extdeps.virtualization.firecracker.firecracker_run_config_command(
       binary: "/nonexistent/gunbc-boot-probe-witness-firecracker",
       config_path: "/nonexistent/gunbc-boot-probe-witness-vm-config.json",
     ),
@@ -261,22 +243,22 @@ test fn a_spawn_refusal_names_the_program_and_offers_no_boot_verdict() -> Bool {
     stdout_file: files.out,
     stderr_file: files.err,
   )
-  let verdict = runner_microvm_boot_probe_verdict_from_run(runner: gunbc_runner_guest_image.runner, run: run)
-  let text = boot_probe_verdict_text(v: verdict)
+  let verdict = gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_verdict_from_run(runner: gunbc.runner.runner_microvm.gunbc_runner_guest_image.runner, run: run)
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict)
   let witnessed =
     (match run.receipt {
-      BoundSpawnRefused { program: p, cause: c } =>
+      gunbc.runner.runner_microvm_boot_probe.BoundSpawnRefused { program: p, cause: c } =>
         p == "/nonexistent/gunbc-boot-probe-witness-firecracker"
-          && string_contains(s: c, pattern: "No such file or directory")
+          && std.algebra.string_contains(s: c, pattern: "No such file or directory")
       _ => false
     })
     && (match verdict {
-      BootNotAttempted { cause: cc } =>
-        string_contains(s: cc, pattern: "/nonexistent/gunbc-boot-probe-witness-firecracker")
+      gunbc.runner.runner_microvm_boot_probe.BootNotAttempted { cause: cc } =>
+        std.algebra.string_contains(s: cc, pattern: "/nonexistent/gunbc-boot-probe-witness-firecracker")
       _ => false
     })
-    && !boot_probe_admitted(v: verdict)
-    && !string_contains(s: text, pattern: "deadline")
-  let _cleanup = shell.Remove.RecursiveForce(path: dir.path)
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: verdict)
+    && !std.algebra.string_contains(s: text, pattern: "deadline")
+  let _cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }

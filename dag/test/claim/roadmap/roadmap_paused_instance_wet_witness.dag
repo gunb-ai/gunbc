@@ -1,234 +1,146 @@
 module test.claim.roadmap.roadmap_paused_instance_wet_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev, InheritStageWorker, InheritStageAcceptanceSource
-}
-import std.types { String, NonEmptyStr, FilePath, List, Int }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure { kibibyte }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.emit { serialize_json }
-import gunbc.deployment_risk { deployment_id, DeploymentId }
-import gunbc.host.host_layout { srv1_host_layout, attempt_unit_spool_answer_dir }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  DeclaredStore,
-  HostDashboardInstance,
-  isolated_dashboard_instance_admitting,
-  DashboardActuating,
-  DashboardGitBundle,
-  dashboard_instance_child,
-  dashboard_inbox_under,
-  dashboard_home_provision_parent_root,
-  belt_max_concurrent_default,
-  dispatch_worker_memory_ceiling,
-  dashboard_instance_spawn_mode,
-}
-import gunbc.roadmap.roadmap_spawn_mode {
-  SpawnMode, Paused, ManualReady, AutomaticReady, StepVerify, StepCapture,
-  WorkStart, OperatorStep, AutomaticAttemptWork, WorkGateStanding, WorkGateVerdict, WorkPassed, WorkWithheldBy, work_gate,
-}
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_order, launch_fixture_clock_at }
-import gunbc.roadmap.roadmap_attempt_exit_spool {
-  attempt_exit_record_observe, AttemptWorkerRole,
-  AttemptExitRecordObservation, AttemptExitRecordFound, AttemptExitRecordNone, AttemptExitRecordUnreadable, AttemptExitRecordWriterUnsubstituted,
-}
-import gunbc.roadmap.roadmap_session_placement { session_unit_wire, session_worker_unit_lifecycle_with_standing, SessionHolderEvidenceRefused }
-import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitAbsent }
-import gunbc.compute.attempt_lifecycle { unit_lifecycle_ended }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeIdentity, RoadmapNodeId, Dispatchable, PrsMerged }
-import gunbc.roadmap.roadmap_status { DerivableLine }
-import gunbc.roadmap.roadmap_execution_contract { gunbc_claim_execution_contract }
-import gunbc.roadmap.roadmap_attempt_continuation { ContinuationPlan, StartInitial, NextAttempt }
-import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key }
-import gunbc.roadmap.roadmap_attempt_identity_store_root {
-  attempt_identity_slots_path, attempt_identity_store, AttemptIdentityStoreReady, AttemptIdentityStoreUnready,
-  attempt_identity_slot_key, attempt_identity_first_standing_for_instance,
-}
-import gunbc.roadmap.roadmap_operator_order {
-  FirstAttemptStanding, FirstAttemptOrdered, FirstAttemptUnminted, FirstAttemptNotObserved,
-  OperatorOrderEvidence, GateClockRead, GateClockNotRead, operator_order_attempt_key,
-}
-import gunbc.durable_exclusive_hold_file_store { observe_file_hold }
-import std.durable_exclusive_hold { HoldSlotAbsent }
-import gunbc.roadmap.roadmap_belt_obligation {
-  BeltObligationEnqueue, BeltObligationWithheld, BeltObligationStarted, BeltObligationHeld, BeltObligationDeferred, BeltObligationEnqueueRefused,
-  BeltInstanceObligationKind, LaunchObligation, ServedObservationObligation,
-}
-import gunbc.roadmap.roadmap_work_gate_read { AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_attempt_obligations_enqueue, belt_instance_obligation_enqueue,
-  belt_discover_for_instance, BeltDiscovery, BeltDiscovered, BeltDiscoveryRefused, BeltDiscoveryWithheld,
-  belt_run_once_in, BeltTickRun, BeltTickRan, BeltTickGated,
-  belt_verify_one_for_instance, BeltVerifyOneResult, VerifyOneVerdictRecorded, VerifyOneAlreadyRecorded, VerifyOneRefused,
-  belt_review_resume_for_instance, BeltReviewResumeResult, BeltReviewResumed, BeltReviewResumeRefused,
-  belt_scm_recapture, BeltRecapture, Recaptured, RecaptureRefused, RecapturePoisoned,
-  belt_spawn_order_key, BeltSpawnKey, BeltSpawnKeyOf, BeltSpawnKeyRefused,
-  belt_operator_step_run_for_instance, BeltOperatorStepRun, OperatorStepRan, OperatorStepIntegrated, OperatorStepRefused,
-  belt_operator_step_start_for_instance, BeltOperatorStepStart, OperatorStepStarted, OperatorStepNotStarted,
-  belt_operator_order_dispatch_for_instance, BeltOperatorOrderDispatch, OrderDispatchRefused, OrderDispatched,
-  belt_operator_policy_report_json,
-  belt_spawn_prepared_for_decision, BeltSpawnPreparation, BeltSpawnPrepared, BeltSpawnPreparationRefused,
-  belt_order_drain_revision_verdict, belt_order_drain_revision_for_instance, BeltOrderDrainRevision,
-  DrainHelperAtServedRevision, DrainHelperRefused,
-  belt_dispatch_result_exemplars, belt_dispatch_status_label,
-}
-import gunbc.roadmap.roadmap_belt_tick_cli { belt_attempt_obligations_pass, belt_order_dispatch_cli_response }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
-import gunbc.roadmap.roadmap_spawn_mode { OperatorOrder }
-import gunbc.roadmap.roadmap_dispatch_actuator { ExecutorDefault, ExecutorVendor }
-import gunbc.roadmap.dispatch_worker_unit_confinement { CodexDispatchProvider }
-import gunbc.live_deploy.release_locus { TreeReceiptObserved, TreeReceiptUnreadable }
-import gunbc.spool_queue { SpoolKind, SpoolRole, SpoolAttemptExit, RoleHandedOff, RoleClaimed, RoleWithheld, spool_open, spool_role_path, spool_queue_list, SpoolListed, SpoolListingUnreadable, spool_declared_roles }
-import gunbc.roadmap.attempt_system_unit_launch {
-  attempt_system_unit_process_claimed, AttemptUnitHandled, AttemptUnitAnswered, AttemptUnitAnswerUnwritten,
-  attempt_system_unit_encode_start, AttemptSystemUnitStartEncoded, AttemptSystemUnitStartUnencodable,
-  AttemptSystemUnitStartRequest, StartDetached, attempt_system_unit_request_entry_name, attempt_system_unit_request_body_path,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data paused_node: String = "paused-wet-node"
 data paused_attempt: String = "paused-wet-node-k1"
 
-fn instance_in_mode(tag: String, mode: SpawnMode) -> HostDashboardInstance {
-  let dir = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_paused_wet_", tag, ".XXXXXX"], "")).path
-  let root = dir as FilePath
-  let layout = srv1_host_layout()
-  isolated_dashboard_instance_admitting(
-    deployment: deployment_id(name: join(["paused-wet-", tag], "") as NonEmptyStr),
-    instance_id: join(["paused-wet-", tag], "") as NonEmptyStr,
-    stage: Dev,
+fn instance_in_mode(tag: String, mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_paused_wet_", tag, ".XXXXXX"], "")).path
+  let root = dir as std.types.FilePath
+  let layout = gunbc.host.host_layout.srv1_host_layout()
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance_admitting(
+    deployment: gunbc.deployment_risk.deployment_id(name: join(["paused-wet-", tag], "") as std.types.NonEmptyStr),
+    instance_id: join(["paused-wet-", tag], "") as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
     layout: layout,
     root: root,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18141,
-    source_seed: DashboardGitBundle {
+    source_seed: gunbc.roadmap.roadmap_dashboard_instance.DashboardGitBundle {
       controller_repo: layout.controller_repo,
-      staged_bundle: dashboard_instance_child(root: dashboard_inbox_under(root: root), child: "source.bundle"),
-      anchor_ref: "refs/heads/main" as NonEmptyStr,
-      history_remote: "origin" as NonEmptyStr,
+      staged_bundle: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_inbox_under(root: root), child: "source.bundle"),
+      anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+      history_remote: "origin" as std.types.NonEmptyStr,
     },
-    actuation: DashboardActuating,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
     actuator_host: layout.host_identity,
-    admitted_revision: InheritStageAcceptanceSource,
-    dispatch_base_ref: "origin/main" as NonEmptyStr,
-    publication_base_branch: "main" as NonEmptyStr,
-    worker: InheritStageWorker,
-    provision_parent_root: dashboard_home_provision_parent_root,
-    belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode_override: Present { value: mode },
-    materialization_store_root: DeclaredStore { root: none },
-    dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.InheritStageAcceptanceSource,
+    dispatch_base_ref: "origin/main" as std.types.NonEmptyStr,
+    publication_base_branch: "main" as std.types.NonEmptyStr,
+    worker: gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker,
+    provision_parent_root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_home_provision_parent_root,
+    belt_max_concurrent: gunbc.roadmap.roadmap_dashboard_instance.belt_max_concurrent_default,
+    belt_spawn_mode_override: std.optional.Present { value: mode },
+    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.DeclaredStore { root: none },
+    dispatch_worker_memory_max: gunbc.roadmap.roadmap_dashboard_instance.dispatch_worker_memory_ceiling,
   )
 }
 
 fn says_withheld(text: String) -> Bool {
-  string_contains(s: text, pattern: "withheld: ")
+  std.algebra.string_contains(s: text, pattern: "withheld: ")
 }
 
-fn enqueue_withheld(e: BeltObligationEnqueue) -> Bool {
+fn enqueue_withheld(e: gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueue) -> Bool {
   match e {
-    BeltObligationWithheld { unit: _, withheld: _ } => true
-    BeltObligationStarted { unit: _ } => false
-    BeltObligationHeld { unit: _ } => false
-    BeltObligationDeferred { unit: _, reason: _ } => false
-    BeltObligationEnqueueRefused { unit: _, reason: _ } => false
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationWithheld { unit: _, withheld: _ } => true
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationStarted { unit: _ } => false
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationHeld { unit: _ } => false
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationDeferred { unit: _, reason: _ } => false
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueueRefused { unit: _, reason: _ } => false
   }
 }
 
 fn root_is_empty(path: String) -> Bool {
-  let l = Filesystem.List(path: path)
+  let l = extdeps.filesystem.filesystem_io.Filesystem.List(path: path)
   l.success && count(l.entries) == 0
 }
 
 test fn a_paused_instance_withholds_every_obligation_enqueue() -> Bool {
-  let i = instance_in_mode(tag: "g2", mode: Paused)
-  enqueue_withheld(e: belt_attempt_obligations_enqueue(instance: i, node_id: paused_node, attempt_key: paused_attempt))
-    && enqueue_withheld(e: belt_instance_obligation_enqueue(instance: i, kind: LaunchObligation))
-    && enqueue_withheld(e: belt_instance_obligation_enqueue(instance: i, kind: ServedObservationObligation))
+  let i = instance_in_mode(tag: "g2", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
+  enqueue_withheld(e: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_obligations_enqueue(instance: i, node_id: paused_node, attempt_key: paused_attempt))
+    && enqueue_withheld(e: gunbc.roadmap.roadmap_belt_actuate.belt_instance_obligation_enqueue(instance: i, kind: gunbc.roadmap.roadmap_belt_obligation.LaunchObligation))
+    && enqueue_withheld(e: gunbc.roadmap.roadmap_belt_actuate.belt_instance_obligation_enqueue(instance: i, kind: gunbc.roadmap.roadmap_belt_obligation.ServedObservationObligation))
 }
 
-fn spool_dir(root: String, role: SpoolRole) -> String {
-  match spool_role_path(store: spool_open(kind: SpoolAttemptExit, instance_root: root), role: role) {
-    Present { value: d } => d
-    Absent => "<the spool declares no directory for this role>"
+fn spool_dir(root: String, role: gunbc.spool_queue.SpoolRole) -> String {
+  match gunbc.spool_queue.spool_role_path(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root), role: role) {
+    std.optional.Present { value: d } => d
+    std.optional.Absent => "<the spool declares no directory for this role>"
   }
 }
 
-fn spool_names(root: String, role: SpoolRole) -> List<String> {
-  match spool_queue_list(store: spool_open(kind: SpoolAttemptExit, instance_root: root), role: role) {
-    SpoolListed { names } => names
-    SpoolListingUnreadable { reason: _ } => ["<unreadable>"]
+fn spool_names(root: String, role: gunbc.spool_queue.SpoolRole) -> std.types.List<String> {
+  match gunbc.spool_queue.spool_queue_list(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root), role: role) {
+    gunbc.spool_queue.SpoolListed { names } => names
+    gunbc.spool_queue.SpoolListingUnreadable { reason: _ } => ["<unreadable>"]
   }
 }
 
 data queued_exit: String = "paused-wet-node+paused-wet-node-k1+worker+0123456789abcdef0123456789abcdef+success+exited+0"
 
 test fn a_paused_attempt_unit_claims_no_exit_record_and_runs_no_step() -> Bool {
-  let i = instance_in_mode(tag: "g3a", mode: Paused)
+  let i = instance_in_mode(tag: "g3a", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
   let root = i.instance_root as String
-  let seeded = shell.Mkdir.Parents(path: join([spool_dir(root: root, role: RoleHandedOff), "/", queued_exit], "") as FilePath).success
-    && shell.Mkdir.Parents(path: spool_dir(root: root, role: RoleClaimed) as FilePath).success
-  let lines = belt_attempt_obligations_pass(instance: i, node_id: paused_node, attempt_key: paused_attempt, passes_left: 1)
+  let seeded = extdeps.shell.shell.Mkdir.Parents(path: join([spool_dir(root: root, role: gunbc.spool_queue.RoleHandedOff), "/", queued_exit], "") as std.types.FilePath).success
+    && extdeps.shell.shell.Mkdir.Parents(path: spool_dir(root: root, role: gunbc.spool_queue.RoleClaimed) as std.types.FilePath).success
+  let lines = gunbc.roadmap.roadmap_belt_tick_cli.belt_attempt_obligations_pass(instance: i, node_id: paused_node, attempt_key: paused_attempt, passes_left: 1)
   seeded
     && count(lines) == 1
     && all(lines, l => says_withheld(text: l))
-    && spool_names(root: root, role: RoleHandedOff) == [queued_exit]
-    && count(spool_names(root: root, role: RoleClaimed)) == 0
+    && spool_names(root: root, role: gunbc.spool_queue.RoleHandedOff) == [queued_exit]
+    && count(spool_names(root: root, role: gunbc.spool_queue.RoleClaimed)) == 0
 }
 
 test fn a_paused_instance_discovers_nothing_and_reads_no_ledger() -> Bool {
-  let i = instance_in_mode(tag: "g3d", mode: Paused)
+  let i = instance_in_mode(tag: "g3d", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
   let before = root_is_empty(path: i.instance_root as String)
-  let withheld = match belt_discover_for_instance(instance: i) {
-    BeltDiscoveryWithheld { withheld: _ } => true
-    BeltDiscovered { owed: _, enqueues: _ } => false
-    BeltDiscoveryRefused { reason: _ } => false
+  let withheld = match gunbc.roadmap.roadmap_belt_actuate.belt_discover_for_instance(instance: i) {
+    gunbc.roadmap.roadmap_belt_actuate.BeltDiscoveryWithheld { withheld: _ } => true
+    gunbc.roadmap.roadmap_belt_actuate.BeltDiscovered { owed: _, enqueues: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltDiscoveryRefused { reason: _ } => false
   }
   withheld && before && root_is_empty(path: i.instance_root as String)
 }
 
 test fn a_paused_launch_tick_reads_writes_and_starts_nothing() -> Bool {
-  let i = instance_in_mode(tag: "g3c", mode: Paused)
-  let gated = match belt_run_once_in(instance: i, spawn_workdir: i.repo_root as String) {
-    BeltTickGated { withheld: _ } => true
-    BeltTickRan { result: _ } => false
+  let i = instance_in_mode(tag: "g3c", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
+  let gated = match gunbc.roadmap.roadmap_belt_actuate.belt_run_once_in(instance: i, spawn_workdir: i.repo_root as String) {
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickGated { withheld: _ } => true
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickRan { result: _ } => false
   }
   gated && root_is_empty(path: i.instance_root as String)
 }
 
 test fn a_paused_instance_refuses_direct_verify_and_resume_routes() -> Bool {
-  let i = instance_in_mode(tag: "g4", mode: Paused)
-  let verify = match belt_verify_one_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt) {
-    VerifyOneRefused { reason } => says_withheld(text: reason)
-    VerifyOneVerdictRecorded { outcome: _ } => false
-    VerifyOneAlreadyRecorded { verdict_key: _, detail: _ } => false
+  let i = instance_in_mode(tag: "g4", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
+  let verify = match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt) {
+    gunbc.roadmap.roadmap_belt_actuate.VerifyOneRefused { reason } => says_withheld(text: reason)
+    gunbc.roadmap.roadmap_belt_actuate.VerifyOneVerdictRecorded { outcome: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.VerifyOneAlreadyRecorded { verdict_key: _, detail: _ } => false
   }
-  let resume = match belt_review_resume_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt) {
-    BeltReviewResumeRefused { node_id: _, attempt_key: _, reason } => says_withheld(text: reason)
-    BeltReviewResumed { node_id: _, attempt_key: _, round: _, report: _ } => false
+  let resume = match gunbc.roadmap.roadmap_belt_actuate.belt_review_resume_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt) {
+    gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumeRefused { node_id: _, attempt_key: _, reason } => says_withheld(text: reason)
+    gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumed { node_id: _, attempt_key: _, round: _, report: _ } => false
   }
   verify && resume && root_is_empty(path: i.instance_root as String)
 }
 
 test fn an_admission_for_one_attempt_does_not_run_a_step_of_another() -> Bool {
-  let i = instance_in_mode(tag: "g4seal", mode: ManualReady)
-  match work_gate_admit_automatic_step(instance: i, node_id: paused_node, attempt_key: paused_attempt) {
-    AttemptStepWithheld { withheld: _ } => false
-    AttemptStepAdmitted { admitted } => {
-      let other = match belt_scm_recapture(instance: i, admitted: admitted, project_key: paused_node, node_id: paused_node, attempt_key: "paused-wet-node-k2") {
-        RecapturePoisoned { detail } => string_contains(s: detail, pattern: "the step's admission was decided for ")
-        RecaptureRefused { detail: _ } => false
-        Recaptured { commit_ordinal: _, repository_path: _ } => false
+  let i = instance_in_mode(tag: "g4seal", mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady)
+  match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: i, node_id: paused_node, attempt_key: paused_attempt) {
+    gunbc.roadmap.roadmap_work_gate_read.AttemptStepWithheld { withheld: _ } => false
+    gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted } => {
+      let other = match gunbc.roadmap.roadmap_belt_actuate.belt_scm_recapture(instance: i, admitted: admitted, project_key: paused_node, node_id: paused_node, attempt_key: "paused-wet-node-k2") {
+        gunbc.roadmap.roadmap_belt_actuate.RecapturePoisoned { detail } => std.algebra.string_contains(s: detail, pattern: "the step's admission was decided for ")
+        gunbc.roadmap.roadmap_belt_actuate.RecaptureRefused { detail: _ } => false
+        gunbc.roadmap.roadmap_belt_actuate.Recaptured { commit_ordinal: _, repository_path: _ } => false
       }
-      let own = match belt_scm_recapture(instance: i, admitted: admitted, project_key: paused_node, node_id: paused_node, attempt_key: paused_attempt) {
-        RecapturePoisoned { detail } => !string_contains(s: detail, pattern: "the step's admission was decided for ")
-        RecaptureRefused { detail } => !string_contains(s: detail, pattern: "the step's admission was decided for ")
-        Recaptured { commit_ordinal: _, repository_path: _ } => true
+      let own = match gunbc.roadmap.roadmap_belt_actuate.belt_scm_recapture(instance: i, admitted: admitted, project_key: paused_node, node_id: paused_node, attempt_key: paused_attempt) {
+        gunbc.roadmap.roadmap_belt_actuate.RecapturePoisoned { detail } => !std.algebra.string_contains(s: detail, pattern: "the step's admission was decided for ")
+        gunbc.roadmap.roadmap_belt_actuate.RecaptureRefused { detail } => !std.algebra.string_contains(s: detail, pattern: "the step's admission was decided for ")
+        gunbc.roadmap.roadmap_belt_actuate.Recaptured { commit_ordinal: _, repository_path: _ } => true
       }
       other && own
     }
@@ -236,89 +148,89 @@ test fn an_admission_for_one_attempt_does_not_run_a_step_of_another() -> Bool {
 }
 
 test fn a_paused_instance_refuses_an_operator_step_with_no_order() -> Bool {
-  let i = instance_in_mode(tag: "step", mode: Paused)
+  let i = instance_in_mode(tag: "step", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
   let head = "1111111111111111111111111111111111111111"
-  let started = match belt_operator_step_start_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt, step: StepVerify, expected_head: head) {
-    OperatorStepNotStarted { reason } => says_withheld(text: reason)
-    OperatorStepStarted { unit: _ } => false
+  let started = match gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_start_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt, step: gunbc.roadmap.roadmap_spawn_mode.StepVerify, expected_head: head) {
+    gunbc.roadmap.roadmap_belt_actuate.OperatorStepNotStarted { reason } => says_withheld(text: reason)
+    gunbc.roadmap.roadmap_belt_actuate.OperatorStepStarted { unit: _ } => false
   }
-  let ran = match belt_operator_step_run_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt, step: StepVerify, expected_head: head) {
-    OperatorStepRefused { reason } => says_withheld(text: reason)
-    OperatorStepRan { step: _, receipt: _ } => false
-    OperatorStepIntegrated { result: _ } => false
+  let ran = match gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_run_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt, step: gunbc.roadmap.roadmap_spawn_mode.StepVerify, expected_head: head) {
+    gunbc.roadmap.roadmap_belt_actuate.OperatorStepRefused { reason } => says_withheld(text: reason)
+    gunbc.roadmap.roadmap_belt_actuate.OperatorStepRan { step: _, receipt: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.OperatorStepIntegrated { result: _ } => false
   }
   started && ran
 }
 
-fn order_node() -> RoadmapNode {
-  RoadmapNode {
-    identity: "rnfx_PAUSEDWETORDER000001" as RoadmapNodeIdentity,
+fn order_node() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: "rnfx_PAUSEDWETORDER000001" as gunbc.planning.piece.MintedIdentity,
     node: paused_node,
-    line: DerivableLine { prs: [1], title: "paused instance order fixture", description: "" },
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: [1], title: "paused instance order fixture", description: "" },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
-    execution: gunbc_claim_execution_contract(
-      entry: "dag/test/claim/roadmap/roadmap_paused_instance_wet_witness.dag" as FilePath,
-      function: "the_orders_mint_claims_the_first_slot_once_and_never_advances" as NonEmptyStr,
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.PrsMerged },
+    execution: gunbc.roadmap.roadmap_execution_contract.gunbc_claim_execution_contract(
+      entry: "dag/test/claim/roadmap/roadmap_paused_instance_wet_witness.dag" as std.types.FilePath,
+      function: "the_orders_mint_claims_the_first_slot_once_and_never_advances" as std.types.NonEmptyStr,
     ),
     owner: "",
     parent: none,
   }
 }
 
-fn slot_absent(i: HostDashboardInstance, ordinal: Int) -> Bool {
-  match observe_file_hold(root: attempt_identity_slots_path(instance: i) as FilePath, key: attempt_identity_slot_key(node_id: paused_node, ordinal: ordinal)) {
-    HoldSlotAbsent => true
+fn slot_absent(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, ordinal: Int) -> Bool {
+  match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: i) as std.types.FilePath, key: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slot_key(node_id: paused_node, ordinal: ordinal)) {
+    std.durable_exclusive_hold.HoldSlotAbsent => true
     _ => false
   }
 }
 
 test fn the_orders_mint_claims_the_first_slot_once_and_never_advances() -> Bool {
-  let i = instance_in_mode(tag: "mint", mode: Paused)
-  let ready = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: i) as FilePath).success
-  let first = match belt_spawn_order_key(instance: i, node: order_node(), probed_at: "2026-12-02T12:00:00Z", decision: StartInitial { reason: "fixture" }, order_id: "order-wet-1" as NonEmptyStr) {
-    BeltSpawnKeyOf { attempt_key } => attempt_key == dispatch_attempt_key(node_id: paused_node as RoadmapNodeId, ordinal: 1)
-    BeltSpawnKeyRefused { detail: _ } => false
+  let i = instance_in_mode(tag: "mint", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
+  let ready = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: i) as std.types.FilePath).success
+  let first = match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_order_key(instance: i, node: order_node(), probed_at: "2026-12-02T12:00:00Z", decision: (gunbc.roadmap.roadmap_attempt_continuation.StartInitial { reason: "fixture" }), order_id: "order-wet-1" as std.types.NonEmptyStr) {
+    gunbc.roadmap.roadmap_belt_actuate.BeltSpawnKeyOf { attempt_key } => attempt_key == gunbc.roadmap.roadmap_attempt_key.dispatch_attempt_key(identity: paused_node as gunbc.planning.piece.MintedIdentity, ordinal: 1)
+    gunbc.roadmap.roadmap_belt_actuate.BeltSpawnKeyRefused { detail: _ } => false
   }
-  let decoded = match attempt_identity_first_standing_for_instance(instance: i, node_id: paused_node) {
-    FirstAttemptOrdered { order_id } => (order_id as String) == "order-wet-1"
+  let decoded = match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_first_standing_for_instance(instance: i, node_id: paused_node) {
+    gunbc.roadmap.roadmap_operator_order.FirstAttemptOrdered { order_id } => (order_id as String) == "order-wet-1"
     _ => false
   }
-  let second = match belt_spawn_order_key(instance: i, node: order_node(), probed_at: "2026-12-02T12:00:01Z", decision: StartInitial { reason: "fixture" }, order_id: "order-wet-1" as NonEmptyStr) {
-    BeltSpawnKeyRefused { detail } => string_contains(s: detail, pattern: "already has a first attempt")
-    BeltSpawnKeyOf { attempt_key: _ } => false
+  let second = match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_order_key(instance: i, node: order_node(), probed_at: "2026-12-02T12:00:01Z", decision: (gunbc.roadmap.roadmap_attempt_continuation.StartInitial { reason: "fixture" }), order_id: "order-wet-1" as std.types.NonEmptyStr) {
+    gunbc.roadmap.roadmap_belt_actuate.BeltSpawnKeyRefused { detail } => std.algebra.string_contains(s: detail, pattern: "already has a first attempt")
+    gunbc.roadmap.roadmap_belt_actuate.BeltSpawnKeyOf { attempt_key: _ } => false
   }
   ready && first && decoded && second && slot_absent(i: i, ordinal: 2)
 }
 
 test fn the_orders_mint_writes_nothing_for_a_decision_other_than_the_first_attempt() -> Bool {
-  let i = instance_in_mode(tag: "mintnext", mode: Paused)
-  let ready = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: i) as FilePath).success
-  let refused = match belt_spawn_order_key(instance: i, node: order_node(), probed_at: "2026-12-02T12:00:00Z", decision: NextAttempt { reason: "fixture", from_branch: "dispatch/x" }, order_id: "order-wet-1" as NonEmptyStr) {
-    BeltSpawnKeyRefused { detail } => string_contains(s: detail, pattern: "starts only a node's first attempt")
-    BeltSpawnKeyOf { attempt_key: _ } => false
+  let i = instance_in_mode(tag: "mintnext", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
+  let ready = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: i) as std.types.FilePath).success
+  let refused = match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_order_key(instance: i, node: order_node(), probed_at: "2026-12-02T12:00:00Z", decision: (gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason: "fixture", from_branch: "dispatch/x" }), order_id: "order-wet-1" as std.types.NonEmptyStr) {
+    gunbc.roadmap.roadmap_belt_actuate.BeltSpawnKeyRefused { detail } => std.algebra.string_contains(s: detail, pattern: "starts only a node's first attempt")
+    gunbc.roadmap.roadmap_belt_actuate.BeltSpawnKeyOf { attempt_key: _ } => false
   }
-  let unminted = match attempt_identity_first_standing_for_instance(instance: i, node_id: paused_node) {
-    FirstAttemptUnminted => true
+  let unminted = match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_first_standing_for_instance(instance: i, node_id: paused_node) {
+    gunbc.roadmap.roadmap_operator_order.FirstAttemptUnminted => true
     _ => false
   }
   ready && refused && unminted && slot_absent(i: i, ordinal: 1)
 }
 
-fn order_preparation_step(p: BeltSpawnPreparation) -> String {
+fn order_preparation_step(p: gunbc.roadmap.roadmap_belt_actuate.BeltSpawnPreparation) -> String {
   match p {
-    BeltSpawnPrepared { prepared: _, preflight: _ } => ""
-    BeltSpawnPreparationRefused { step, detail: _, provider: _ } => step
+    gunbc.roadmap.roadmap_belt_actuate.BeltSpawnPrepared { prepared: _, preflight: _ } => ""
+    gunbc.roadmap.roadmap_belt_actuate.BeltSpawnPreparationRefused { step, detail: _, provider: _ } => step
   }
 }
 
 test fn an_order_refused_at_selection_leaves_its_first_slot_unminted() -> Bool {
-  let i = instance_in_mode(tag: "preselect", mode: Paused)
-  let ready = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: i) as FilePath).success
-  let step = order_preparation_step(p: belt_spawn_prepared_for_decision(
+  let i = instance_in_mode(tag: "preselect", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
+  let ready = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: i) as std.types.FilePath).success
+  let step = order_preparation_step(p: gunbc.roadmap.roadmap_belt_actuate.belt_spawn_prepared_for_decision(
     instance: i, node: order_node(), probed_at: "2026-12-04T02:00:00Z",
-    decision: StartInitial { reason: "fixture" }, executor: ExecutorDefault,
-    cause: OperatorOrder { order_id: "order-wet-1" as NonEmptyStr },
+    decision: gunbc.roadmap.roadmap_attempt_continuation.StartInitial { reason: "fixture" }, executor: gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault,
+    cause: gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: "order-wet-1" as std.types.NonEmptyStr },
   ))
   ready
     && (step == "dispatch-selection" || step == "harness-backend-roster" || step == "order-drain-revision")
@@ -326,12 +238,12 @@ test fn an_order_refused_at_selection_leaves_its_first_slot_unminted() -> Bool {
 }
 
 test fn an_order_with_another_executor_is_refused_before_it_selects_or_mints() -> Bool {
-  let i = instance_in_mode(tag: "orderexec", mode: Paused)
-  let ready = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: i) as FilePath).success
-  let step = order_preparation_step(p: belt_spawn_prepared_for_decision(
+  let i = instance_in_mode(tag: "orderexec", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
+  let ready = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: i) as std.types.FilePath).success
+  let step = order_preparation_step(p: gunbc.roadmap.roadmap_belt_actuate.belt_spawn_prepared_for_decision(
     instance: i, node: order_node(), probed_at: "2026-12-04T02:00:00Z",
-    decision: StartInitial { reason: "fixture" }, executor: ExecutorVendor { provider: CodexDispatchProvider },
-    cause: OperatorOrder { order_id: "order-wet-1" as NonEmptyStr },
+    decision: gunbc.roadmap.roadmap_attempt_continuation.StartInitial { reason: "fixture" }, executor: gunbc.roadmap.roadmap_dispatch_actuator.ExecutorVendor { provider: gunbc.roadmap.dispatch_worker_unit_confinement.CodexDispatchProvider },
+    cause: gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: "order-wet-1" as std.types.NonEmptyStr },
   ))
   ready && step == "order-executor" && slot_absent(i: i, ordinal: 1)
 }
@@ -340,57 +252,57 @@ data served_rev: String = "3ea1d0f7904deeed9ccfd8918e2ed48e1bb02ee2"
 data other_rev: String = "ec888d8d81db9f410bca9aebd9d301889725ebef"
 data fixture_helper_dir: String = "/opt/gunbc/attempt-system-unit-helpers/fixture/3ea1d0f7904deeed9ccfd8918e2ed48e1bb02ee2"
 
-fn drain_refusal_text(v: BeltOrderDrainRevision) -> String {
+fn drain_refusal_text(v: gunbc.roadmap.roadmap_belt_actuate.BeltOrderDrainRevision) -> String {
   match v {
-    DrainHelperAtServedRevision => ""
-    DrainHelperRefused { detail } => detail
+    gunbc.roadmap.roadmap_belt_actuate.DrainHelperAtServedRevision => ""
+    gunbc.roadmap.roadmap_belt_actuate.DrainHelperRefused { detail } => detail
   }
 }
 
 test fn the_drain_revision_check_refuses_a_helper_at_another_revision() -> Bool {
-  let text = drain_refusal_text(v: belt_order_drain_revision_verdict(
+  let text = drain_refusal_text(v: gunbc.roadmap.roadmap_belt_actuate.belt_order_drain_revision_verdict(
     served: served_rev, helper_dir: fixture_helper_dir,
-    receipt: TreeReceiptObserved { revision: other_rev as NonEmptyStr, installed_digest: "abc" as NonEmptyStr },
+    receipt: gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: other_rev as std.types.NonEmptyStr, installed_digest: "abc" as std.types.NonEmptyStr },
   ))
-  string_contains(s: text, pattern: served_rev) && string_contains(s: text, pattern: other_rev)
+  std.algebra.string_contains(s: text, pattern: served_rev) && std.algebra.string_contains(s: text, pattern: other_rev)
 }
 
 test fn the_drain_revision_check_refuses_a_missing_helper() -> Bool {
-  let text = drain_refusal_text(v: belt_order_drain_revision_verdict(
+  let text = drain_refusal_text(v: gunbc.roadmap.roadmap_belt_actuate.belt_order_drain_revision_verdict(
     served: served_rev, helper_dir: fixture_helper_dir,
-    receipt: TreeReceiptUnreadable { detail: "No such file or directory" as NonEmptyStr },
+    receipt: gunbc.live_deploy.release_locus.TreeReceiptUnreadable { detail: "No such file or directory" as std.types.NonEmptyStr },
   ))
-  string_contains(s: text, pattern: fixture_helper_dir) && string_contains(s: text, pattern: "missing")
+  std.algebra.string_contains(s: text, pattern: fixture_helper_dir) && std.algebra.string_contains(s: text, pattern: "missing")
 }
 
 test fn the_drain_revision_check_admits_the_helper_at_the_served_revision() -> Bool {
-  match belt_order_drain_revision_verdict(
+  match gunbc.roadmap.roadmap_belt_actuate.belt_order_drain_revision_verdict(
     served: served_rev, helper_dir: fixture_helper_dir,
-    receipt: TreeReceiptObserved { revision: served_rev as NonEmptyStr, installed_digest: "abc" as NonEmptyStr },
+    receipt: (gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: served_rev as std.types.NonEmptyStr, installed_digest: "abc" as std.types.NonEmptyStr }),
   ) {
-    DrainHelperAtServedRevision => true
-    DrainHelperRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.DrainHelperAtServedRevision => true
+    gunbc.roadmap.roadmap_belt_actuate.DrainHelperRefused { detail: _ } => false
   }
 }
 
 test fn the_drain_revision_check_refuses_when_the_served_revision_is_unreadable() -> Bool {
-  string_contains(s: drain_refusal_text(v: belt_order_drain_revision_for_instance(instance: instance_in_mode(tag: "drainrev", mode: Paused))), pattern: "could not be read")
+  std.algebra.string_contains(s: drain_refusal_text(v: gunbc.roadmap.roadmap_belt_actuate.belt_order_drain_revision_for_instance(instance: instance_in_mode(tag: "drainrev", mode: gunbc.roadmap.roadmap_spawn_mode.Paused))), pattern: "could not be read")
 }
 
 fn cli_exit_for_label(label: String) -> String {
-  let matching = belt_dispatch_result_exemplars() |> filter(r => belt_dispatch_status_label(r: r) == label)
+  let matching = gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_result_exemplars() |> filter(r => gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_status_label(r: r) == label)
   match matching.first() {
-    Absent => "no-exemplar"
-    Present { value: r } =>
-      match belt_order_dispatch_cli_response(outcome: r) {
-        CliWireUnprintable { cause: _ } => "unprintable"
-        CliWirePrintable { bytes, exit } =>
-          if !string_contains(s: bytes, pattern: label) {
+    std.optional.Absent => "no-exemplar"
+    std.optional.Present { value: r } =>
+      match gunbc.roadmap.roadmap_belt_tick_cli.belt_order_dispatch_cli_response(outcome: r) {
+        gunbc.cli_wire.CliWireUnprintable { cause: _ } => "unprintable"
+        gunbc.cli_wire.CliWirePrintable { bytes, exit } =>
+          if !std.algebra.string_contains(s: bytes, pattern: label) {
             "no-json"
           } else {
             match exit {
-              ExitSuccess => "0"
-              ExitFailure { code: _, reason: _ } => "1"
+              std.process.ExitSuccess => "0"
+              std.process.ExitFailure { code: _, reason: _ } => "1"
             }
           }
       }
@@ -404,46 +316,46 @@ test fn the_order_dispatch_cli_exits_zero_while_launch_pending() -> Bool {
 }
 
 test fn an_order_dispatch_naming_no_order_is_refused_before_any_read() -> Bool {
-  let i = instance_in_mode(tag: "orderless", mode: Paused)
-  let refused = match belt_operator_order_dispatch_for_instance(instance: i, order_id: "no-such-order") {
-    OrderDispatchRefused { reason } => string_contains(s: reason, pattern: "no-such-order")
-    OrderDispatched { outcome: _ } => false
+  let i = instance_in_mode(tag: "orderless", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
+  let refused = match gunbc.roadmap.roadmap_belt_actuate.belt_operator_order_dispatch_for_instance(instance: i, order_id: "no-such-order") {
+    gunbc.roadmap.roadmap_belt_actuate.OrderDispatchRefused { reason } => std.algebra.string_contains(s: reason, pattern: "no-such-order")
+    gunbc.roadmap.roadmap_belt_actuate.OrderDispatched { outcome: _ } => false
   }
   refused && root_is_empty(path: i.instance_root as String)
 }
 
 test fn a_paused_instance_answers_a_claimed_unit_request_refused() -> Bool {
-  let i = instance_in_mode(tag: "p5", mode: Paused)
+  let i = instance_in_mode(tag: "p5", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
   let root = i.instance_root as String
-  let entry = attempt_system_unit_request_entry_name(node_id: paused_node, attempt_key: paused_attempt, ordinal: 0)
+  let entry = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_request_entry_name(node_id: paused_node, attempt_key: paused_attempt, ordinal: 0)
   let claimed = join([root, "/claimed-fixture/", entry], "")
-  let made = shell.Mkdir.Parents(path: claimed as FilePath).success && shell.Mkdir.Parents(path: attempt_unit_spool_answer_dir(instance_root: root) as FilePath).success
-  match attempt_system_unit_encode_start(verb: StartDetached, request: AttemptSystemUnitStartRequest {
-    node_id: paused_node, attempt_key: paused_attempt, ordinal: 0, granted: kibibyte(count: 1), inner_argv: ["/bin/false"], nonce: "n1",
-  }) {
-    AttemptSystemUnitStartUnencodable { cause: _ } => false
-    AttemptSystemUnitStartEncoded { body } => {
-      let wrote = Filesystem.Write(path: attempt_system_unit_request_body_path(dir: claimed), content: body).success
-      made && wrote && match attempt_system_unit_process_claimed(instance: i, entry: entry, path: claimed) {
-        AttemptUnitAnswered { refusal } =>
+  let made = extdeps.shell.shell.Mkdir.Parents(path: claimed as std.types.FilePath).success && extdeps.shell.shell.Mkdir.Parents(path: gunbc.host.host_layout.attempt_unit_spool_answer_dir(instance_root: root) as std.types.FilePath).success
+  match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_encode_start(verb: gunbc.roadmap.attempt_system_unit_launch.StartDetached, request: (gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest {
+    node_id: paused_node, attempt_key: paused_attempt, ordinal: 0, granted: std.measure.kibibyte(count: 1), inner_argv: ["/bin/false"], nonce: "n1",
+  })) {
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartUnencodable { cause: _ } => false
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartEncoded { body } => {
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_request_body_path(dir: claimed), content: body).success
+      made && wrote && match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_process_claimed(instance: i, entry: entry, path: claimed) {
+        gunbc.roadmap.attempt_system_unit_launch.AttemptUnitAnswered { refusal } =>
           match refusal {
-            Present { value: why } => says_withheld(text: why)
-            Absent => false
+            std.optional.Present { value: why } => says_withheld(text: why)
+            std.optional.Absent => false
           }
-        AttemptUnitAnswerUnwritten { reason: _ } => false
+        gunbc.roadmap.attempt_system_unit_launch.AttemptUnitAnswerUnwritten { reason: _ } => false
       }
     }
   }
 }
 
 test fn the_policy_report_names_the_mode_and_writes_nothing() -> Bool {
-  let i = instance_in_mode(tag: "report", mode: Paused)
-  let text = serialize_json(v: belt_operator_policy_report_json(instance: i))
-  string_contains(s: text, pattern: "\"spawn_mode\": \"paused\"") && root_is_empty(path: i.instance_root as String)
+  let i = instance_in_mode(tag: "report", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
+  let text = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_operator_policy_report_json(instance: i))
+  std.algebra.string_contains(s: text, pattern: "\"spawn_mode\": \"paused\"") && root_is_empty(path: i.instance_root as String)
 }
 
 fn exit_spool_prepared(root: String) -> Bool {
-  spool_declared_roles(kind: SpoolAttemptExit) |> all(r => shell.Mkdir.Parents(path: spool_dir(root: root, role: r) as FilePath).success)
+  gunbc.spool_queue.spool_declared_roles(kind: gunbc.spool_queue.SpoolAttemptExit) |> all(r => extdeps.shell.shell.Mkdir.Parents(path: spool_dir(root: root, role: r) as std.types.FilePath).success)
 }
 
 fn worker_exit_of(attempt_key: String) -> String {
@@ -451,64 +363,64 @@ fn worker_exit_of(attempt_key: String) -> String {
 }
 
 fn worker_end_found(root: String, attempt_key: String) -> Bool {
-  match attempt_exit_record_observe(instance_root: root, node_id: paused_node, attempt_key: attempt_key, role: AttemptWorkerRole) {
-    AttemptExitRecordFound { record: _ } => true
-    AttemptExitRecordNone => false
-    AttemptExitRecordUnreadable { reason: _ } => false
-    AttemptExitRecordWriterUnsubstituted { entries: _, variables: _ } => false
+  match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_observe(instance_root: root, node_id: paused_node, attempt_key: attempt_key, role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerRole) {
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordFound { record: _ } => true
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordNone => false
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordUnreadable { reason: _ } => false
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordWriterUnsubstituted { entries: _, variables: _ } => false
   }
 }
 
-fn worker_unit_ended(i: HostDashboardInstance, attempt_key: String) -> Bool {
-  match session_unit_wire(node_id: paused_node, attempt_key: attempt_key, ordinal: 0) {
-    Absent => false
-    Present { value: unit } =>
-      unit_lifecycle_ended(u: session_worker_unit_lifecycle_with_standing(
+fn worker_unit_ended(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt_key: String) -> Bool {
+  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: paused_node, attempt_key: attempt_key, ordinal: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: unit } =>
+      gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: gunbc.roadmap.roadmap_session_placement.session_worker_unit_lifecycle_with_standing(
         instance: i,
         unit: unit,
-        loaded: AttemptUnitAbsent,
-        evidence: SessionHolderEvidenceRefused { detail: "fixture: the holder's evidence is not read; the exit record answers" },
+        loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent,
+        evidence: gunbc.roadmap.roadmap_session_placement.SessionHolderEvidenceRefused { detail: "fixture: the holder's evidence is not read; the exit record answers" },
       ))
   }
 }
 
-fn order_admits_capture(i: HostDashboardInstance, attempt_key: String) -> Bool {
-  let order = launch_fixture_order(order_id: "order-capture", instance_id: i.instance_id as String, node_id: paused_node, expires_at: "2026-12-03T00:00:00Z")
-  let standing = WorkGateStanding {
+fn order_admits_capture(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt_key: String) -> Bool {
+  let order = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_order(order_id: "order-capture", instance_id: i.instance_id as String, node_id: paused_node, expires_at: "2026-12-03T00:00:00Z")
+  let standing = gunbc.roadmap.roadmap_spawn_mode.WorkGateStanding {
     instance_id: i.instance_id,
-    orders: OperatorOrderEvidence { orders: [order], clock: GateClockRead { at: launch_fixture_clock_at as NonEmptyStr as Rfc3339Timestamp } },
-    first_attempt: FirstAttemptOrdered { order_id: "order-capture" as NonEmptyStr },
+    orders: gunbc.roadmap.roadmap_operator_order.OperatorOrderEvidence { orders: [order], clock: gunbc.roadmap.roadmap_operator_order.GateClockRead { at: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_clock_at as std.types.NonEmptyStr as extdeps.time.rfc3339.Rfc3339Timestamp } },
+    first_attempt: gunbc.roadmap.roadmap_operator_order.FirstAttemptOrdered { order_id: "order-capture" as std.types.NonEmptyStr },
   }
-  match work_gate(mode: dashboard_instance_spawn_mode(instance: i), work: OperatorStep { node_id: paused_node as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr, step: StepCapture, expected_head: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr }, standing: standing) {
-    WorkPassed => true
-    WorkWithheldBy { withheld: _ } => false
+  match gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_spawn_mode(instance: i), work: (gunbc.roadmap.roadmap_spawn_mode.OperatorStep { node_id: paused_node as std.types.NonEmptyStr, attempt_key: attempt_key as std.types.NonEmptyStr, step: gunbc.roadmap.roadmap_spawn_mode.StepCapture, expected_head: "0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr }), standing: standing) {
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => true
+    gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld: _ } => false
   }
 }
 
 test fn capture_reads_a_withheld_worker_exit_on_a_paused_instance() -> Bool {
-  let i = instance_in_mode(tag: "capture_withheld", mode: Paused)
+  let i = instance_in_mode(tag: "capture_withheld", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
   let root = i.instance_root as String
-  let key = operator_order_attempt_key(node_id: paused_node as NonEmptyStr as RoadmapNodeId)
+  let key = gunbc.roadmap.roadmap_operator_order.operator_order_attempt_key(node_id: paused_node as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity)
   let prepared = exit_spool_prepared(root: root)
   let before = worker_end_found(root: root, attempt_key: key) || worker_unit_ended(i: i, attempt_key: key)
-  let held = shell.Mkdir.Parents(path: join([spool_dir(root: root, role: RoleWithheld), "/", worker_exit_of(attempt_key: key)], "") as FilePath).success
+  let held = extdeps.shell.shell.Mkdir.Parents(path: join([spool_dir(root: root, role: gunbc.spool_queue.RoleWithheld), "/", worker_exit_of(attempt_key: key)], "") as std.types.FilePath).success
   prepared && held && !before
     && order_admits_capture(i: i, attempt_key: key)
     && worker_end_found(root: root, attempt_key: key)
     && worker_unit_ended(i: i, attempt_key: key)
-    && spool_names(root: root, role: RoleWithheld) == [worker_exit_of(attempt_key: key)]
-    && count(spool_names(root: root, role: RoleHandedOff)) == 0
+    && spool_names(root: root, role: gunbc.spool_queue.RoleWithheld) == [worker_exit_of(attempt_key: key)]
+    && count(spool_names(root: root, role: gunbc.spool_queue.RoleHandedOff)) == 0
 }
 
 test fn capture_reads_a_queued_worker_exit_on_an_unpaused_instance() -> Bool {
-  let i = instance_in_mode(tag: "capture_queued", mode: AutomaticReady)
+  let i = instance_in_mode(tag: "capture_queued", mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady)
   let root = i.instance_root as String
-  let key = operator_order_attempt_key(node_id: paused_node as NonEmptyStr as RoadmapNodeId)
+  let key = gunbc.roadmap.roadmap_operator_order.operator_order_attempt_key(node_id: paused_node as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity)
   let prepared = exit_spool_prepared(root: root)
-  let queued = shell.Mkdir.Parents(path: join([spool_dir(root: root, role: RoleHandedOff), "/", worker_exit_of(attempt_key: key)], "") as FilePath).success
-  let admitted = match work_gate(mode: dashboard_instance_spawn_mode(instance: i), work: AutomaticAttemptWork { node_id: paused_node as NonEmptyStr, attempt_key: key as NonEmptyStr }, standing: WorkGateStanding { instance_id: i.instance_id, orders: OperatorOrderEvidence { orders: [], clock: GateClockNotRead }, first_attempt: FirstAttemptNotObserved }) {
-    WorkPassed => true
-    WorkWithheldBy { withheld: _ } => false
+  let queued = extdeps.shell.shell.Mkdir.Parents(path: join([spool_dir(root: root, role: gunbc.spool_queue.RoleHandedOff), "/", worker_exit_of(attempt_key: key)], "") as std.types.FilePath).success
+  let admitted = match gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_spawn_mode(instance: i), work: (gunbc.roadmap.roadmap_spawn_mode.AutomaticAttemptWork { node_id: paused_node as std.types.NonEmptyStr, attempt_key: key as std.types.NonEmptyStr }), standing: (gunbc.roadmap.roadmap_spawn_mode.WorkGateStanding { instance_id: i.instance_id, orders: (gunbc.roadmap.roadmap_operator_order.OperatorOrderEvidence { orders: [], clock: gunbc.roadmap.roadmap_operator_order.GateClockNotRead }), first_attempt: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved })) {
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => true
+    gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld: _ } => false
   }
   prepared && queued && admitted
     && worker_end_found(root: root, attempt_key: key)

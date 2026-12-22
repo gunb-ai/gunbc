@@ -1,64 +1,29 @@
 module gunbc.compute.unit_bounds
 
-import gunbc.gunbc_cli_command { gunbc_command_argv, gunbc_test_command, gunbc_run_command, gunbc_test_batch_command, TestBatchMode }
-import std.types { String, List, NonEmptyStr, Bool, EpochSecs }
-import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnUserManager }
-import extdeps.linux.cgroup_v2_memory {
-  CgroupMemoryLevel, CgroupMemoryLimitValue, CgroupMemoryLimited, CgroupMemoryUnlimited, CgroupMemoryLimitUnparseable,
-  CgroupHardMemoryLimit, CgroupHardLimitBinds, CgroupNoHardLimit, cgroup_tightest_hard_memory_limit,
-}
-import std.algebra { trim, string_contains }
-import std.optional { Present, Absent }
-import std.nat { Nat, nat_min }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.measure { ByteSize, Kibibyte, kibibyte_to_byte_size, byte_size, byte_size_count, Millicore, millicore_count, Second, second, second_count }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.workflow.bash_emit { bash_emit_stmt }
-import v2.std.node { Node }
-import v2.extdeps.languages.bash_build { bash_build_word_lit, bash_build_word_cmdsubst, bash_build_command_with_words }
-import extdeps.posix.sh_invocation { posix_sh_quoted, posix_sh_positional, posix_sh_program_name }
-import extdeps.posix.test_utility { test_program }
-import extdeps.tools.gnu_coreutils { date_utc_epoch_seconds_command }
-import extdeps.systemd.service_exec { ExecCommandLineRendered, ExecCommandLineRefused, exec_words_line_with_environment }
-import extdeps.systemd { SystemdUnitProperty, InaccessiblePathsProperty, MemoryMax, MemoryHigh, MemorySwapMax, SliceProperty, WorkingDirectoryProperty, KillModeProperty, CPUQuota, TasksMax, RuntimeMaxSecProperty, TimeoutStopSecProperty, TimeoutStartSecProperty, ExecConditionProperty }
-import extdeps.exec.command { argv_words }
-import extdeps.systemd.systemd_run {
-  SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReading, SystemdRunCommandReady, SystemdRunCommandRefused,
-  SystemdSummaryPrintingWaitReading,
-  SystemdSetenvBinding, systemd_run_user_scope_command, systemd_run_user_named_scope_command, systemd_run_user_transient_command,
-  systemd_run_user_wait_command,
-}
-import extdeps.systemd.unit_file { KillModeControlGroup, systemd_kill_mode_wire }
-import gunbc.live_deploy.slice_bounds {
-  user_work_slice_unit_name, user_work_slice_memory_swap_max,
-}
-import gunbc.live_deploy.spec { modeled_system_slice_memory_max }
-import gunbc.oomd_install { gunbc_oomd_sessions_slice }
-import gunbc.runner.runner_unit { runner_unit_prefix }
 
-data compute_kill_mode_property: SystemdUnitProperty = KillModeProperty
+data compute_kill_mode_property: extdeps.systemd.SystemdUnitProperty = extdeps.systemd.KillModeProperty
 
 type UnitProcessBounds {
-  cpu_quota: Millicore
-  tasks_max: Nat
+  cpu_quota: std.measure.Millicore
+  tasks_max: std.nat.Nat
 }
 
-fn unit_cpu_quota_percent(m: Millicore) -> Nat {
-  millicore_count(m: m) / 10
+fn unit_cpu_quota_percent(m: std.measure.Millicore) -> std.nat.Nat {
+  std.measure.millicore_count(m: m) / 10
 }
 
-fn user_work_slice_binding_properties() -> List<SystemdRunProperty> {
+fn user_work_slice_binding_properties() -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   [
-    NamedUnitSetting { property: SliceProperty, value: user_work_slice_unit_name },
-    NamedUnitSetting { property: MemorySwapMax, value: to_string(value: byte_size_count(b: user_work_slice_memory_swap_max)) as NonEmptyStr },
+    extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.SliceProperty, value: gunbc.live_deploy.slice_bounds.user_work_slice_unit_name },
+    extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemorySwapMax, value: to_string(value: std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_swap_max)) as std.types.NonEmptyStr },
   ]
 }
 
-fn user_work_run_properties(rest: List<SystemdRunProperty>) -> List<SystemdRunProperty> {
+fn user_work_run_properties(rest: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   concat(user_work_slice_binding_properties(), rest)
 }
 
-data worker_root_equivalent_socket_paths: List<String> = [
+data worker_root_equivalent_socket_paths: std.types.List<String> = [
   "-/var/run/docker.sock",
   "-/run/docker.sock",
   "-/run/containerd/containerd.sock",
@@ -69,40 +34,40 @@ data worker_root_equivalent_socket_paths: List<String> = [
   "-/var/snap/lxd/common/lxd/unix.socket.user",
 ]
 
-fn worker_root_equivalent_socket_denial_properties() -> List<SystemdRunProperty> {
-  [NamedUnitSetting { property: InaccessiblePathsProperty, value: join(worker_root_equivalent_socket_paths, separator: " ") as NonEmptyStr }]
+fn worker_root_equivalent_socket_denial_properties() -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
+  [extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.InaccessiblePathsProperty, value: join(worker_root_equivalent_socket_paths, separator: " ") as std.types.NonEmptyStr }]
 }
 
-data compute_unit_stop_timeout: Second = second(count: 90)
-data compute_unit_start_timeout: Second = second(count: 30)
+data compute_unit_stop_timeout: std.measure.Second = std.measure.second(count: 90)
+data compute_unit_start_timeout: std.measure.Second = std.measure.second(count: 30)
 
 type ComputeUnitLeaseBound {
-  work_deadline: EpochSecs
-  runtime: Second
-  start_by: EpochSecs
-  start_timeout: Second
-  stop_timeout: Second
+  work_deadline: std.types.EpochSecs
+  runtime: std.measure.Second
+  start_by: std.types.EpochSecs
+  start_timeout: std.measure.Second
+  stop_timeout: std.measure.Second
 }
 
-fn compute_unit_lease_margin_of(start_timeout: Second, stop_timeout: Second) -> Nat {
-  2 * second_count(s: start_timeout) + 2 * second_count(s: stop_timeout)
+fn compute_unit_lease_margin_of(start_timeout: std.measure.Second, stop_timeout: std.measure.Second) -> std.nat.Nat {
+  2 * std.measure.second_count(s: start_timeout) + 2 * std.measure.second_count(s: stop_timeout)
 }
 
-fn compute_unit_lease_margin() -> Nat {
+fn compute_unit_lease_margin() -> std.nat.Nat {
   compute_unit_lease_margin_of(start_timeout: compute_unit_start_timeout, stop_timeout: compute_unit_stop_timeout)
 }
 
-fn compute_unit_lease_bound_with(work_deadline: EpochSecs, now: EpochSecs, start_timeout: Second, stop_timeout: Second) -> ComputeUnitLeaseBound? {
-  match checked_int_to_nat(n: work_deadline - now) {
-    Absent => none
-    Present { value: remaining } =>
+fn compute_unit_lease_bound_with(work_deadline: std.types.EpochSecs, now: std.types.EpochSecs, start_timeout: std.measure.Second, stop_timeout: std.measure.Second) -> ComputeUnitLeaseBound? {
+  match std.checked_arithmetic.checked_int_to_nat(n: work_deadline - now) {
+    std.optional.Absent => none
+    std.optional.Present { value: remaining } =>
       if remaining == 0 {
         none
       } else {
-        let window_end = now + second_count(s: start_timeout)
-        Present { value: ComputeUnitLeaseBound {
+        let window_end = now + std.measure.second_count(s: start_timeout)
+        std.optional.Present { value: ComputeUnitLeaseBound {
           work_deadline: work_deadline,
-          runtime: second(count: remaining),
+          runtime: std.measure.second(count: remaining),
           start_by: if window_end < work_deadline { window_end } else { work_deadline },
           start_timeout: start_timeout,
           stop_timeout: stop_timeout,
@@ -111,114 +76,114 @@ fn compute_unit_lease_bound_with(work_deadline: EpochSecs, now: EpochSecs, start
   }
 }
 
-fn compute_unit_lease_bound_at(work_deadline: EpochSecs, now: EpochSecs) -> ComputeUnitLeaseBound? {
+fn compute_unit_lease_bound_at(work_deadline: std.types.EpochSecs, now: std.types.EpochSecs) -> ComputeUnitLeaseBound? {
   compute_unit_lease_bound_with(work_deadline: work_deadline, now: now, start_timeout: compute_unit_start_timeout, stop_timeout: compute_unit_stop_timeout)
 }
 
-data compute_unit_start_guard_variable: NonEmptyStr = "GUNBC_SEAT_START_GUARD" as NonEmptyStr
+data compute_unit_start_guard_variable: std.types.NonEmptyStr = "GUNBC_SEAT_START_GUARD" as std.types.NonEmptyStr
 
-fn compute_unit_start_guard_statement() -> Node {
-  bash_build_command_with_words(words: [
-    bash_build_word_lit(text: test_program().invocation as String),
-    posix_sh_quoted(parts: [bash_build_word_cmdsubst(body: bash_build_command_with_words(words: map(argv_words(command: date_utc_epoch_seconds_command()), w => bash_build_word_lit(text: w))))]),
-    bash_build_word_lit(text: "-lt"),
-    posix_sh_positional(index: "0"),
+fn compute_unit_start_guard_statement() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: extdeps.posix.test_utility.test_program().invocation as String),
+    extdeps.posix.sh_invocation.posix_sh_quoted(parts: [v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: map(extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.date_utc_epoch_seconds_command()), w => v2.extdeps.languages.bash_build.bash_build_word_lit(text: w))))]),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-lt"),
+    extdeps.posix.sh_invocation.posix_sh_positional(index: "0"),
   ])
 }
 
 fn compute_unit_start_guard_program() -> String? {
-  match bash_emit_stmt(stmt: compute_unit_start_guard_statement()) {
-    Accepted { value: program, diagnostics: _ } => Present { value: program }
-    Rejected { diagnostics: _ } => none
+  match v2.workflow.bash_emit.bash_emit_stmt(stmt: compute_unit_start_guard_statement()) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => std.optional.Present { value: program }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => none
   }
 }
 
 type ComputeUnitLeaseProperties
-  = ComputeUnitLeasePropertiesRendered { properties: List<SystemdRunProperty>, setenv: List<SystemdSetenvBinding> }
+  = ComputeUnitLeasePropertiesRendered { properties: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>, setenv: std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> }
   | ComputeUnitLeasePropertiesRefused { cause: String }
 
 fn compute_unit_lease_properties(bound: ComputeUnitLeaseBound) -> ComputeUnitLeaseProperties {
   match compute_unit_start_guard_program() {
-    Absent => ComputeUnitLeasePropertiesRefused { cause: "the seat's start guard program did not emit, so the unit would have no check of its own start deadline" }
-    Present { value: program } =>
-      match exec_words_line_with_environment(
-        words: [posix_sh_program_name as String, "-c", join(["${", compute_unit_start_guard_variable as String, "}"], ""), to_string(value: bound.start_by)],
+    std.optional.Absent => ComputeUnitLeasePropertiesRefused { cause: "the seat's start guard program did not emit, so the unit would have no check of its own start deadline" }
+    std.optional.Present { value: program } =>
+      match extdeps.systemd.service_exec.exec_words_line_with_environment(
+        words: [extdeps.posix.sh_invocation.posix_sh_program_name as String, "-c", join(["${", compute_unit_start_guard_variable as String, "}"], ""), to_string(value: bound.start_by)],
         environment: [compute_unit_start_guard_variable],
       ) {
-        ExecCommandLineRefused { reason } => ComputeUnitLeasePropertiesRefused { cause: join(["the seat's start guard could not be spelled as an ExecCondition= line: ", reason as String], "") }
-        ExecCommandLineRendered { line } => ComputeUnitLeasePropertiesRendered {
+        extdeps.systemd.service_exec.ExecCommandLineRefused { reason } => ComputeUnitLeasePropertiesRefused { cause: join(["the seat's start guard could not be spelled as an ExecCondition= line: ", reason as String], "") }
+        extdeps.systemd.service_exec.ExecCommandLineRendered { line } => ComputeUnitLeasePropertiesRendered {
           properties: [
-            NamedUnitSetting { property: ExecConditionProperty, value: line },
-            NamedUnitSetting { property: TimeoutStartSecProperty, value: to_string(value: second_count(s: bound.start_timeout)) as NonEmptyStr },
-            NamedUnitSetting { property: RuntimeMaxSecProperty, value: to_string(value: second_count(s: bound.runtime)) as NonEmptyStr },
-            NamedUnitSetting { property: TimeoutStopSecProperty, value: to_string(value: second_count(s: bound.stop_timeout)) as NonEmptyStr },
+            extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.ExecConditionProperty, value: line },
+            extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.TimeoutStartSecProperty, value: to_string(value: std.measure.second_count(s: bound.start_timeout)) as std.types.NonEmptyStr },
+            extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.RuntimeMaxSecProperty, value: to_string(value: std.measure.second_count(s: bound.runtime)) as std.types.NonEmptyStr },
+            extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.TimeoutStopSecProperty, value: to_string(value: std.measure.second_count(s: bound.stop_timeout)) as std.types.NonEmptyStr },
           ],
-          setenv: [SystemdSetenvBinding { name: compute_unit_start_guard_variable, value: program as NonEmptyStr }],
+          setenv: [extdeps.systemd.systemd_run.SystemdSetenvBinding { name: compute_unit_start_guard_variable, value: program as std.types.NonEmptyStr }],
         }
       }
   }
 }
 
-fn compute_grant_unit_properties(granted: Kibibyte, working_directory: String, process_bounds: UnitProcessBounds?) -> List<SystemdRunProperty> {
+fn compute_grant_unit_properties(granted: std.measure.Kibibyte, working_directory: String, process_bounds: UnitProcessBounds?) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   concat(
     worker_root_equivalent_socket_denial_properties(),
     concat(
     [
-      NamedUnitSetting { property: MemoryMax, value: to_string(value: byte_size_count(b: kibibyte_to_byte_size(k: granted))) as NonEmptyStr },
-      NamedUnitSetting { property: compute_kill_mode_property, value: compute_kill_mode_value() },
-      NamedUnitSetting { property: WorkingDirectoryProperty, value: working_directory as NonEmptyStr },
+      extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: to_string(value: std.measure.byte_size_count(b: std.measure.kibibyte_to_byte_size(k: granted))) as std.types.NonEmptyStr },
+      extdeps.systemd.systemd_run.NamedUnitSetting { property: compute_kill_mode_property, value: compute_kill_mode_value() },
+      extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.WorkingDirectoryProperty, value: working_directory as std.types.NonEmptyStr },
     ],
     match process_bounds {
-      Absent => []
-      Present { value: b } => [
-        NamedUnitSetting { property: CPUQuota, value: join([to_string(value: unit_cpu_quota_percent(m: b.cpu_quota)), "%"], "") as NonEmptyStr },
-        NamedUnitSetting { property: TasksMax, value: to_string(value: b.tasks_max) as NonEmptyStr },
+      std.optional.Absent => []
+      std.optional.Present { value: b } => [
+        extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.CPUQuota, value: join([to_string(value: unit_cpu_quota_percent(m: b.cpu_quota)), "%"], "") as std.types.NonEmptyStr },
+        extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.TasksMax, value: to_string(value: b.tasks_max) as std.types.NonEmptyStr },
       ]
     },
     ),
   )
 }
 
-fn gunbc_user_work_scope_command(properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdRunCommandReading {
-  systemd_run_user_scope_command(properties: user_work_run_properties(rest: properties), command_argv: command_argv)
+fn gunbc_user_work_scope_command(properties: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>, command_argv: std.types.List<String>) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
+  extdeps.systemd.systemd_run.systemd_run_user_scope_command(properties: user_work_run_properties(rest: properties), command_argv: command_argv)
 }
 
-fn gunbc_user_work_named_scope_command(unit: NonEmptyStr, properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdRunCommandReading {
-  systemd_run_user_named_scope_command(unit: unit, properties: user_work_run_properties(rest: properties), command_argv: command_argv)
+fn gunbc_user_work_named_scope_command(unit: std.types.NonEmptyStr, properties: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>, command_argv: std.types.List<String>) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
+  extdeps.systemd.systemd_run.systemd_run_user_named_scope_command(unit: unit, properties: user_work_run_properties(rest: properties), command_argv: command_argv)
 }
 
-fn gunbc_test_user_work_scope_command(label: String) -> SystemdRunCommandReading {
+fn gunbc_test_user_work_scope_command(label: String) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
   gunbc_user_work_scope_command(
     properties: [],
-    command_argv: gunbc_command_argv(cmd: gunbc_test_command(label: label)),
+    command_argv: gunbc.gunbc_cli_command.gunbc_command_argv(cmd: gunbc.gunbc_cli_command.gunbc_test_command(label: label)),
   )
 }
 
-fn gunbc_run_user_work_scope_command(entry: String, functions: List<String>) -> SystemdRunCommandReading {
+fn gunbc_run_user_work_scope_command(entry: String, functions: std.types.List<String>) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
   gunbc_user_work_scope_command(
     properties: [],
-    command_argv: gunbc_command_argv(cmd: gunbc_run_command(entry: entry, functions: functions)),
+    command_argv: gunbc.gunbc_cli_command.gunbc_command_argv(cmd: gunbc.gunbc_cli_command.gunbc_run_command(entry: entry, functions: functions)),
   )
 }
 
 fn gunbc_test_batch_user_work_scope_command(
-  operands: List<String>,
-  mode: TestBatchMode,
-  source_roots: List<String>
-) -> SystemdRunCommandReading {
+  operands: std.types.List<String>,
+  mode: gunbc.gunbc_cli_command.TestBatchMode,
+  source_roots: std.types.List<String>
+) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
   gunbc_user_work_scope_command(
     properties: [],
-    command_argv: gunbc_command_argv(cmd: gunbc_test_batch_command(
+    command_argv: gunbc.gunbc_cli_command.gunbc_command_argv(cmd: gunbc.gunbc_cli_command.gunbc_test_batch_command(
       operands: operands, mode: mode, source_roots: source_roots
     )),
   )
 }
 
-fn user_work_scope_wrap_prefix_argv() -> List<String> {
+fn user_work_scope_wrap_prefix_argv() -> std.types.List<String> {
   match gunbc_user_work_scope_command(properties: [], command_argv: ["__placeholder__"]) {
-    SystemdRunCommandRefused { cause: _ } => []
-    SystemdRunCommandReady { command } =>
-      filter(argv_words(command: command), w => w != "__placeholder__")
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => []
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command } =>
+      filter(extdeps.exec.command.argv_words(command: command), w => w != "__placeholder__")
   }
 }
 
@@ -236,29 +201,29 @@ type UserWorkScopeCgroupRead
   | CgroupReadFailed
 
 type CgroupBoundObservation
-  = CgroupChainRead { levels: List<CgroupMemoryLevel>, swap_max: List<CgroupMemoryLimitValue> }
+  = CgroupChainRead { levels: std.types.List<extdeps.linux.cgroup_v2_memory.CgroupMemoryLevel>, swap_max: std.types.List<extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitValue> }
   | CgroupChainUnread { detail: String }
 
 type CgroupBound
-  = CgroupBoundedBy { cgroup: String, memory_max: ByteSize }
+  = CgroupBoundedBy { cgroup: String, memory_max: std.measure.ByteSize }
   | CgroupChainUnbounded
   | CgroupChainNotObserved { detail: String }
 
-fn swap_forbidden_on_chain(swap_max: List<CgroupMemoryLimitValue>) -> Bool {
+fn swap_forbidden_on_chain(swap_max: std.types.List<extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitValue>) -> Bool {
   count(filter(swap_max, v => match v {
-    CgroupMemoryLimited { bytes: b } => byte_size_count(b: b) == 0
-    CgroupMemoryUnlimited => false
-    CgroupMemoryLimitUnparseable { body: _ } => false
+    extdeps.linux.cgroup_v2_memory.CgroupMemoryLimited { bytes: b } => std.measure.byte_size_count(b: b) == 0
+    extdeps.linux.cgroup_v2_memory.CgroupMemoryUnlimited => false
+    extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitUnparseable { body: _ } => false
   })) > 0
 }
 
 fn observed_cgroup_bound(observation: CgroupBoundObservation) -> CgroupBound {
   match observation {
     CgroupChainUnread { detail: d } => CgroupChainNotObserved { detail: d }
-    CgroupChainRead { levels: l, swap_max: w } => match cgroup_tightest_hard_memory_limit(levels: l) {
-      CgroupNoHardLimit => CgroupChainUnbounded
-      CgroupHardLimitBinds { dir: d, bytes: b } =>
-        if byte_size_count(b: b) > 0 && swap_forbidden_on_chain(swap_max: w) { CgroupBoundedBy { cgroup: d as String, memory_max: b } } else { CgroupChainUnbounded }
+    CgroupChainRead { levels: l, swap_max: w } => match extdeps.linux.cgroup_v2_memory.cgroup_tightest_hard_memory_limit(levels: l) {
+      extdeps.linux.cgroup_v2_memory.CgroupNoHardLimit => CgroupChainUnbounded
+      extdeps.linux.cgroup_v2_memory.CgroupHardLimitBinds { dir: d, bytes: b } =>
+        if std.measure.byte_size_count(b: b) > 0 && swap_forbidden_on_chain(swap_max: w) { CgroupBoundedBy { cgroup: d as String, memory_max: b } } else { CgroupChainUnbounded }
     }
   }
 }
@@ -275,35 +240,9 @@ type SystemServiceCgroup
   = SystemServiceNamed { unit: String, slice: String }
   | NotSystemService
 
-type UserWorkScopeStanding
-  = AlreadyInSlice
-  | BoundedByObservedCgroup { cgroup: String, memory_max: ByteSize }
-  | RunnerSlotExempt
-  | CiExempt
-  | UnitTestExempt
-  | ExemptSystemUnit { unit: String, slice: String, bound: ByteSize }
-  | UncappedSystemSlice { unit: String, slice: String }
-  | UserSessionAbsent
-  | UserManagerOwed
-  | CgroupUnreadable
-  | UserManagerProbeFailed
-  | UserWorkSliceAbsent
-  | UserWorkSliceUncapped
-  | CallerEnvelopeUnreadable
-  | ExemptBoundedContainer { bytes: ByteSize }
-  | BoundedContainerUncapped
-  | BoundedContainerUnreadable
-  | ExternallyBoundedExecutor { run_id: NonEmptyStr }
-  | OperatorHostWithoutCgroups
-
-type UserWorkScopeStandingEffect
-  = WrapIntoUserWorkSlice
-  | SkipUserWorkScope { standing: UserWorkScopeStanding }
-  | RefuseUserWorkScope { standing: UserWorkScopeStanding }
-
-fn cgroup_path_segments(text: String) -> List<String> {
+fn cgroup_path_segments(text: String) -> std.types.List<String> {
   split(s: text.replace(from: "\n", to: "/"), delimiter: "/")
-    |> map(seg => trim(s: seg))
+    |> map(seg => std.algebra.trim(s: seg))
     |> filter(seg => seg != "")
 }
 
@@ -311,25 +250,25 @@ fn last_cgroup_unit_with_dot_suffix(text: String, suffix: String) -> String? {
   match reverse(cgroup_path_segments(text: text) |> filter(seg => {
     let parts = split(s: seg, delimiter: ".")
     match reverse(parts).first() {
-      Absent => false
-      Present { value: last } => concat(".", last) == suffix && parts.length() >= 2
+      std.optional.Absent => false
+      std.optional.Present { value: last } => concat(".", last) == suffix && parts.length() >= 2
     }
   })).first() {
-    Absent => none
-    Present { value: unit } =>
+    std.optional.Absent => none
+    std.optional.Present { value: unit } =>
       if unit == "" {
         none
       } else {
-        Present { value: unit }
+        std.optional.Present { value: unit }
       }
   }
 }
 
 fn recognized_system_slice(unit: String) -> Bool {
-  (unit == (gunbc_oomd_sessions_slice as String))
-    || match modeled_system_slice_memory_max(unit: unit) {
-      Present { value: _ } => true
-      Absent => false
+  (unit == (gunbc.oomd_install.gunbc_oomd_sessions_slice as String))
+    || match gunbc.live_deploy.spec.modeled_system_slice_memory_max(unit: unit) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }
 }
 
@@ -338,44 +277,44 @@ fn innermost_modeled_capped_slice(text: String) -> String? {
     cgroup_path_segments(text: text)
       |> filter(seg => recognized_system_slice(unit: seg))
   ).first() {
-    Absent => none
-    Present { value: slice } => Present { value: slice }
+    std.optional.Absent => none
+    std.optional.Present { value: slice } => std.optional.Present { value: slice }
   }
 }
 
 fn cgroup_leaf_unit(text: String) -> String {
   match last_cgroup_unit_with_dot_suffix(text: text, suffix: user_work_scope_scope_unit_suffix) {
-    Present { value: unit } => unit
-    Absent => match last_cgroup_unit_with_dot_suffix(text: text, suffix: user_work_scope_service_unit_suffix) {
-      Present { value: unit } => unit
-      Absent => ""
+    std.optional.Present { value: unit } => unit
+    std.optional.Absent => match last_cgroup_unit_with_dot_suffix(text: text, suffix: user_work_scope_service_unit_suffix) {
+      std.optional.Present { value: unit } => unit
+      std.optional.Absent => ""
     }
   }
 }
 
 type RootCgroupMemoryRead
-  = RootMemoryCapped { bytes: ByteSize }
+  = RootMemoryCapped { bytes: std.measure.ByteSize }
   | RootMemoryUnbounded
   | RootMemoryUnreadable
 
-fn live_modeled_slice_standing(unit: String, slice: String, slice_memory: RootCgroupMemoryRead) -> UserWorkScopeStanding {
+fn live_modeled_slice_standing(unit: String, slice: String, slice_memory: RootCgroupMemoryRead) -> gunbc.compute.user_work_standing.UserWorkScopeStanding {
   match slice_memory {
     RootMemoryCapped { bytes } =>
-      if byte_size_count(b: bytes) == 0 {
-        UncappedSystemSlice { unit: unit, slice: slice }
+      if std.measure.byte_size_count(b: bytes) == 0 {
+        gunbc.compute.user_work_standing.UncappedSystemSlice { unit: unit, slice: slice }
       } else {
-        ExemptSystemUnit { unit: unit, slice: slice, bound: bytes }
+        gunbc.compute.user_work_standing.ExemptSystemUnit { unit: unit, slice: slice, bound: bytes }
       }
-    RootMemoryUnbounded => UncappedSystemSlice { unit: unit, slice: slice }
-    RootMemoryUnreadable => UncappedSystemSlice { unit: unit, slice: slice }
+    RootMemoryUnbounded => gunbc.compute.user_work_standing.UncappedSystemSlice { unit: unit, slice: slice }
+    RootMemoryUnreadable => gunbc.compute.user_work_standing.UncappedSystemSlice { unit: unit, slice: slice }
   }
 }
 
-fn modeled_slice_standing_from_cgroup(text: String, slice_memory: RootCgroupMemoryRead) -> UserWorkScopeStanding? {
+fn modeled_slice_standing_from_cgroup(text: String, slice_memory: RootCgroupMemoryRead) -> gunbc.compute.user_work_standing.UserWorkScopeStanding? {
   match innermost_modeled_capped_slice(text: text) {
-    Absent => none
-    Present { value: slice } =>
-      Present {
+    std.optional.Absent => none
+    std.optional.Present { value: slice } =>
+      std.optional.Present {
         value: live_modeled_slice_standing(
           unit: cgroup_leaf_unit(text: text),
           slice: slice,
@@ -386,65 +325,65 @@ fn modeled_slice_standing_from_cgroup(text: String, slice_memory: RootCgroupMemo
 }
 
 fn system_service_unit_from_cgroup(text: String) -> SystemServiceCgroup {
-  if string_contains(s: text, pattern: user_work_scope_user_slice_cgroup_needle) {
+  if std.algebra.string_contains(s: text, pattern: user_work_scope_user_slice_cgroup_needle) {
     NotSystemService
   } else {
     match last_cgroup_unit_with_dot_suffix(text: text, suffix: user_work_scope_service_unit_suffix) {
-      Absent => NotSystemService
-      Present { value: unit } =>
+      std.optional.Absent => NotSystemService
+      std.optional.Present { value: unit } =>
         match last_cgroup_unit_with_dot_suffix(text: text, suffix: user_work_scope_slice_unit_suffix) {
-          Absent => SystemServiceNamed { unit: unit, slice: "" }
-          Present { value: slice } => SystemServiceNamed { unit: unit, slice: slice }
+          std.optional.Absent => SystemServiceNamed { unit: unit, slice: "" }
+          std.optional.Present { value: slice } => SystemServiceNamed { unit: unit, slice: slice }
         }
     }
   }
 }
 
-fn system_unit_standing_from_cgroup(text: String, slice_memory: RootCgroupMemoryRead) -> UserWorkScopeStanding? {
+fn system_unit_standing_from_cgroup(text: String, slice_memory: RootCgroupMemoryRead) -> gunbc.compute.user_work_standing.UserWorkScopeStanding? {
   match system_service_unit_from_cgroup(text: text) {
     NotSystemService => none
     SystemServiceNamed { unit, slice } =>
       if recognized_system_slice(unit: slice) {
-        Present {
+        std.optional.Present {
           value: live_modeled_slice_standing(unit: unit, slice: slice, slice_memory: slice_memory),
         }
       } else {
-        Present { value: UncappedSystemSlice { unit: unit, slice: slice } }
+        std.optional.Present { value: gunbc.compute.user_work_standing.UncappedSystemSlice { unit: unit, slice: slice } }
       }
   }
 }
 
 fn cgroup_text_is_root(text: String) -> Bool {
-  let t = trim(s: text)
+  let t = std.algebra.trim(s: text)
   t == "0::/" || t == "0::"
 }
 
-fn bounded_container_standing(root_memory: RootCgroupMemoryRead) -> UserWorkScopeStanding {
+fn bounded_container_standing(root_memory: RootCgroupMemoryRead) -> gunbc.compute.user_work_standing.UserWorkScopeStanding {
   match root_memory {
     RootMemoryCapped { bytes } =>
-      if byte_size_count(b: bytes) == 0 {
-        BoundedContainerUncapped
+      if std.measure.byte_size_count(b: bytes) == 0 {
+        gunbc.compute.user_work_standing.BoundedContainerUncapped
       } else {
-        ExemptBoundedContainer { bytes: bytes }
+        gunbc.compute.user_work_standing.ExemptBoundedContainer { bytes: bytes }
       }
-    RootMemoryUnbounded => BoundedContainerUncapped
-    RootMemoryUnreadable => BoundedContainerUnreadable
+    RootMemoryUnbounded => gunbc.compute.user_work_standing.BoundedContainerUncapped
+    RootMemoryUnreadable => gunbc.compute.user_work_standing.BoundedContainerUnreadable
   }
 }
 
 type BuildBuddyRunIdRead
-  = BuildBuddyRunIdPresent { id: NonEmptyStr }
+  = BuildBuddyRunIdPresent { id: std.types.NonEmptyStr }
   | BuildBuddyRunIdAbsent
 
-fn namespaced_root_standing(root_memory: RootCgroupMemoryRead, buildbuddy_run_id: BuildBuddyRunIdRead) -> UserWorkScopeStanding {
+fn namespaced_root_standing(root_memory: RootCgroupMemoryRead, buildbuddy_run_id: BuildBuddyRunIdRead) -> gunbc.compute.user_work_standing.UserWorkScopeStanding {
   match bounded_container_standing(root_memory: root_memory) {
-    ExemptBoundedContainer { bytes } => ExemptBoundedContainer { bytes: bytes }
-    BoundedContainerUncapped => BoundedContainerUncapped
-    BoundedContainerUnreadable =>
+    gunbc.compute.user_work_standing.ExemptBoundedContainer { bytes } => gunbc.compute.user_work_standing.ExemptBoundedContainer { bytes: bytes }
+    gunbc.compute.user_work_standing.BoundedContainerUncapped => gunbc.compute.user_work_standing.BoundedContainerUncapped
+    gunbc.compute.user_work_standing.BoundedContainerUnreadable =>
       match buildbuddy_run_id {
-        BuildBuddyRunIdAbsent => BoundedContainerUnreadable
+        BuildBuddyRunIdAbsent => gunbc.compute.user_work_standing.BoundedContainerUnreadable
         BuildBuddyRunIdPresent { id } =>
-          ExternallyBoundedExecutor { run_id: id }
+          gunbc.compute.user_work_standing.ExternallyBoundedExecutor { run_id: id }
       }
     other => other
   }
@@ -463,12 +402,12 @@ fn namespaced_root_without_systemd(cgroup: UserWorkScopeCgroupRead, systemd_mana
 
 type UserWorkHostFacility = HostWithCgroups | HostWithoutCgroups { stdin_terminal: Bool }
 
-fn user_work_host_facility_standing(host: UserWorkHostFacility, github_actions: Bool) -> UserWorkScopeStanding? {
+fn user_work_host_facility_standing(host: UserWorkHostFacility, github_actions: Bool) -> gunbc.compute.user_work_standing.UserWorkScopeStanding? {
   match host {
     HostWithCgroups => none
     HostWithoutCgroups { stdin_terminal } =>
-      if stdin_terminal && !github_actions { Present { value: OperatorHostWithoutCgroups } }
-      else { Present { value: CgroupUnreadable } }
+      if stdin_terminal && !github_actions { std.optional.Present { value: gunbc.compute.user_work_standing.OperatorHostWithoutCgroups } }
+      else { std.optional.Present { value: gunbc.compute.user_work_standing.CgroupUnreadable } }
   }
 }
 
@@ -483,9 +422,9 @@ fn user_work_scope_standing_with_root_memory(
   root_memory: RootCgroupMemoryRead,
   slice_memory: RootCgroupMemoryRead,
   buildbuddy_run_id: BuildBuddyRunIdRead,
-) -> UserWorkScopeStanding {
+) -> gunbc.compute.user_work_standing.UserWorkScopeStanding {
   if unit_test {
-    UnitTestExempt
+    gunbc.compute.user_work_standing.UnitTestExempt
   } else if namespaced_root_without_systemd(cgroup: cgroup, systemd_manager_present: systemd_manager_present) {
     namespaced_root_standing(root_memory: root_memory, buildbuddy_run_id: buildbuddy_run_id)
   } else {
@@ -509,34 +448,34 @@ fn user_work_scope_standing(
   user_manager_reachable: Bool,
   xdg_runtime_dir: Bool,
   slice_memory: RootCgroupMemoryRead,
-) -> UserWorkScopeStanding {
+) -> gunbc.compute.user_work_standing.UserWorkScopeStanding {
   if unit_test {
-    UnitTestExempt
+    gunbc.compute.user_work_standing.UnitTestExempt
   } else if github_actions {
-    CiExempt
+    gunbc.compute.user_work_standing.CiExempt
   } else {
     match cgroup {
-      CgroupReadFailed => CgroupUnreadable
+      CgroupReadFailed => gunbc.compute.user_work_standing.CgroupUnreadable
       CgroupText { text } =>
-        if string_contains(s: text, pattern: user_work_slice_unit_name as String) {
-          AlreadyInSlice
-        } else if string_contains(s: text, pattern: runner_unit_prefix) {
-          RunnerSlotExempt
+        if std.algebra.string_contains(s: text, pattern: gunbc.live_deploy.slice_bounds.user_work_slice_unit_name as String) {
+          gunbc.compute.user_work_standing.AlreadyInSlice
+        } else if std.algebra.string_contains(s: text, pattern: gunbc.runner.runner_unit.runner_unit_prefix) {
+          gunbc.compute.user_work_standing.RunnerSlotExempt
         } else {
           match modeled_slice_standing_from_cgroup(text: text, slice_memory: slice_memory) {
-            Present { value: s } => s
-            Absent => match observed_cgroup_bound(observation: bound) {
-              CgroupBoundedBy { cgroup: g, memory_max: m } => BoundedByObservedCgroup { cgroup: g, memory_max: m }
+            std.optional.Present { value: s } => s
+            std.optional.Absent => match observed_cgroup_bound(observation: bound) {
+              CgroupBoundedBy { cgroup: g, memory_max: m } => gunbc.compute.user_work_standing.BoundedByObservedCgroup { cgroup: g, memory_max: m }
               _ =>
                 match system_unit_standing_from_cgroup(text: text, slice_memory: slice_memory) {
-                  Present { value: s } => s
-                  Absent =>
+                  std.optional.Present { value: s } => s
+                  std.optional.Absent =>
                     if user_manager_reachable {
-                      UserManagerOwed
+                      gunbc.compute.user_work_standing.UserManagerOwed
                     } else if xdg_runtime_dir {
-                      UserManagerProbeFailed
+                      gunbc.compute.user_work_standing.UserManagerProbeFailed
                     } else {
-                      UserSessionAbsent
+                      gunbc.compute.user_work_standing.UserSessionAbsent
                     }
                 }
             }
@@ -546,68 +485,14 @@ fn user_work_scope_standing(
   }
 }
 
-fn user_work_scope_standing_wire(s: UserWorkScopeStanding) -> String {
-  match s {
-    AlreadyInSlice => "AlreadyInSlice"
-    BoundedByObservedCgroup { cgroup: _, memory_max: _ } => "BoundedByObservedCgroup"
-    RunnerSlotExempt => "RunnerSlotExempt"
-    CiExempt => "CiExempt"
-    UnitTestExempt => "UnitTestExempt"
-    ExemptSystemUnit { unit, slice, bound } =>
-      join(["ExemptSystemUnit:", slice, ":", unit, ":", to_string(value: byte_size_count(b: bound))], "")
-    UncappedSystemSlice { unit, slice } => join(["UncappedSystemSlice:", slice, ":", unit], "")
-    UserSessionAbsent => "UserSessionAbsent"
-    UserManagerOwed => "UserManagerOwed"
-    CgroupUnreadable => "CgroupUnreadable"
-    UserManagerProbeFailed => "UserManagerProbeFailed"
-    UserWorkSliceAbsent => "UserWorkSliceAbsent"
-    UserWorkSliceUncapped => "UserWorkSliceUncapped"
-    CallerEnvelopeUnreadable => "CallerEnvelopeUnreadable"
-    ExemptBoundedContainer { bytes } =>
-      join(["ExemptBoundedContainer:", to_string(value: byte_size_count(b: bytes))], "")
-    BoundedContainerUncapped => "BoundedContainerUncapped"
-    BoundedContainerUnreadable => "BoundedContainerUnreadable"
-    ExternallyBoundedExecutor { run_id } => join(["ExternallyBoundedExecutor:", run_id as String], "")
-    OperatorHostWithoutCgroups => "OperatorHostWithoutCgroups:no memory bound on this host"
-  }
-}
-
-fn user_work_scope_standing_effect(s: UserWorkScopeStanding) -> UserWorkScopeStandingEffect {
-  match s {
-    UserManagerOwed => WrapIntoUserWorkSlice
-    AlreadyInSlice => SkipUserWorkScope { standing: AlreadyInSlice }
-    BoundedByObservedCgroup { cgroup: g, memory_max: m } => SkipUserWorkScope { standing: BoundedByObservedCgroup { cgroup: g, memory_max: m } }
-    UnitTestExempt => SkipUserWorkScope { standing: UnitTestExempt }
-    RunnerSlotExempt => SkipUserWorkScope { standing: RunnerSlotExempt }
-    CiExempt => SkipUserWorkScope { standing: CiExempt }
-    ExemptSystemUnit { unit, slice, bound } =>
-      SkipUserWorkScope { standing: ExemptSystemUnit { unit: unit, slice: slice, bound: bound } }
-    UncappedSystemSlice { unit, slice } =>
-      RefuseUserWorkScope { standing: UncappedSystemSlice { unit: unit, slice: slice } }
-    CgroupUnreadable => RefuseUserWorkScope { standing: CgroupUnreadable }
-    UserManagerProbeFailed => RefuseUserWorkScope { standing: UserManagerProbeFailed }
-    UserSessionAbsent => RefuseUserWorkScope { standing: UserSessionAbsent }
-    UserWorkSliceAbsent => RefuseUserWorkScope { standing: UserWorkSliceAbsent }
-    UserWorkSliceUncapped => RefuseUserWorkScope { standing: UserWorkSliceUncapped }
-    CallerEnvelopeUnreadable => RefuseUserWorkScope { standing: CallerEnvelopeUnreadable }
-    ExemptBoundedContainer { bytes } =>
-      SkipUserWorkScope { standing: ExemptBoundedContainer { bytes: bytes } }
-    BoundedContainerUncapped => RefuseUserWorkScope { standing: BoundedContainerUncapped }
-    BoundedContainerUnreadable => RefuseUserWorkScope { standing: BoundedContainerUnreadable }
-    ExternallyBoundedExecutor { run_id } =>
-      SkipUserWorkScope { standing: ExternallyBoundedExecutor { run_id: run_id } }
-    OperatorHostWithoutCgroups => SkipUserWorkScope { standing: OperatorHostWithoutCgroups }
-  }
-}
-
 type MemoryBound
-  = MemoryCapped { bytes: ByteSize }
+  = MemoryCapped { bytes: std.measure.ByteSize }
   | MemoryUnbounded
 
 type UserWorkSliceInstall
   = UserWorkSliceNotInstalled
   | UserWorkSliceUncappedInstall
-  | UserWorkSliceInstalled { memory_max: ByteSize, memory_high: MemoryBound }
+  | UserWorkSliceInstalled { memory_max: std.measure.ByteSize, memory_high: MemoryBound }
 
 type CallerMemoryEnvelope
   = CallerEnvelopeReadFailed
@@ -620,33 +505,33 @@ fn tighter_memory_bound(a: MemoryBound, b: MemoryBound) -> MemoryBound {
       MemoryUnbounded => MemoryCapped { bytes: aa }
       MemoryCapped { bytes: bb } =>
         MemoryCapped {
-          bytes: byte_size(nat_min(a: byte_size_count(b: aa), b: byte_size_count(b: bb))),
+          bytes: std.measure.byte_size(std.nat.nat_min(a: std.measure.byte_size_count(b: aa), b: std.measure.byte_size_count(b: bb))),
         }
     }
   }
 }
 
-fn user_work_wrap_high_property(memory_max: ByteSize, memory_high: MemoryBound) -> List<SystemdRunProperty> {
+fn user_work_wrap_high_property(memory_max: std.measure.ByteSize, memory_high: MemoryBound) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   match memory_high {
     MemoryUnbounded => []
     MemoryCapped { bytes: h } =>
       [
-        NamedUnitSetting {
-          property: MemoryHigh,
-          value: to_string(value: nat_min(a: byte_size_count(b: h), b: byte_size_count(b: memory_max))) as NonEmptyStr,
+        extdeps.systemd.systemd_run.NamedUnitSetting {
+          property: extdeps.systemd.MemoryHigh,
+          value: to_string(value: std.nat.nat_min(a: std.measure.byte_size_count(b: h), b: std.measure.byte_size_count(b: memory_max))) as std.types.NonEmptyStr,
         },
       ]
   }
 }
 
-fn user_work_wrap_envelope_properties(memory_max: ByteSize, memory_high: MemoryBound) -> List<SystemdRunProperty> {
+fn user_work_wrap_envelope_properties(memory_max: std.measure.ByteSize, memory_high: MemoryBound) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   concat(
     user_work_slice_binding_properties(),
     concat(
       [
-        NamedUnitSetting {
-          property: MemoryMax,
-          value: to_string(value: byte_size_count(b: memory_max)) as NonEmptyStr,
+        extdeps.systemd.systemd_run.NamedUnitSetting {
+          property: extdeps.systemd.MemoryMax,
+          value: to_string(value: std.measure.byte_size_count(b: memory_max)) as std.types.NonEmptyStr,
         },
       ],
       user_work_wrap_high_property(memory_max: memory_max, memory_high: memory_high),
@@ -655,21 +540,21 @@ fn user_work_wrap_envelope_properties(memory_max: ByteSize, memory_high: MemoryB
 }
 
 fn user_work_scope_standing_for_wrap(
-  standing: UserWorkScopeStanding,
+  standing: gunbc.compute.user_work_standing.UserWorkScopeStanding,
   slice: UserWorkSliceInstall,
   caller: CallerMemoryEnvelope,
-) -> UserWorkScopeStanding {
+) -> gunbc.compute.user_work_standing.UserWorkScopeStanding {
   match standing {
-    UserManagerOwed => match slice {
-      UserWorkSliceNotInstalled => UserWorkSliceAbsent
-      UserWorkSliceUncappedInstall => UserWorkSliceUncapped
+    gunbc.compute.user_work_standing.UserManagerOwed => match slice {
+      UserWorkSliceNotInstalled => gunbc.compute.user_work_standing.UserWorkSliceAbsent
+      UserWorkSliceUncappedInstall => gunbc.compute.user_work_standing.UserWorkSliceUncapped
       UserWorkSliceInstalled { memory_max, memory_high: _ } =>
-        if byte_size_count(b: memory_max) == 0 {
-          UserWorkSliceUncapped
+        if std.measure.byte_size_count(b: memory_max) == 0 {
+          gunbc.compute.user_work_standing.UserWorkSliceUncapped
         } else {
           match caller {
-            CallerEnvelopeReadFailed => CallerEnvelopeUnreadable
-            CallerEnvelopeObserved { memory_max: _, memory_high: _ } => UserManagerOwed
+            CallerEnvelopeReadFailed => gunbc.compute.user_work_standing.CallerEnvelopeUnreadable
+            CallerEnvelopeObserved { memory_max: _, memory_high: _ } => gunbc.compute.user_work_standing.UserManagerOwed
           }
         }
     }
@@ -677,7 +562,7 @@ fn user_work_scope_standing_for_wrap(
   }
 }
 
-fn user_work_wrap_ready_properties(slice: UserWorkSliceInstall, caller: CallerMemoryEnvelope) -> List<SystemdRunProperty> {
+fn user_work_wrap_ready_properties(slice: UserWorkSliceInstall, caller: CallerMemoryEnvelope) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   match slice {
     UserWorkSliceNotInstalled => []
     UserWorkSliceUncappedInstall => []
@@ -688,7 +573,7 @@ fn user_work_wrap_ready_properties(slice: UserWorkSliceInstall, caller: CallerMe
           match tighter_memory_bound(a: cmax, b: MemoryCapped { bytes: memory_max }) {
             MemoryUnbounded => []
             MemoryCapped { bytes: tmax } =>
-              if byte_size_count(b: tmax) == 0 {
+              if std.measure.byte_size_count(b: tmax) == 0 {
                 []
               } else {
                 user_work_wrap_envelope_properties(
@@ -701,16 +586,16 @@ fn user_work_wrap_ready_properties(slice: UserWorkSliceInstall, caller: CallerMe
   }
 }
 
-data gunbc_user_work_manager_route: UnitLaunchManagerRoute = UnitRunOnUserManager
+data gunbc_user_work_manager_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute = gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnUserManager
 
-fn gunbc_user_work_transient_command(unit: NonEmptyStr, properties: List<SystemdRunProperty>, setenv_bindings: List<SystemdSetenvBinding>, command_argv: List<String>) -> SystemdRunCommandReading {
-  systemd_run_user_transient_command(unit: unit, properties: user_work_run_properties(rest: properties), setenv_bindings: setenv_bindings, command_argv: command_argv)
+fn gunbc_user_work_transient_command(unit: std.types.NonEmptyStr, properties: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>, setenv_bindings: std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding>, command_argv: std.types.List<String>) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
+  extdeps.systemd.systemd_run.systemd_run_user_transient_command(unit: unit, properties: user_work_run_properties(rest: properties), setenv_bindings: setenv_bindings, command_argv: command_argv)
 }
 
-fn gunbc_user_work_wait_command(unit: NonEmptyStr, properties: List<SystemdRunProperty>, setenv_bindings: List<SystemdSetenvBinding>, command_argv: List<String>) -> SystemdSummaryPrintingWaitReading {
-  systemd_run_user_wait_command(unit: unit, properties: user_work_run_properties(rest: properties), setenv_bindings: setenv_bindings, command_argv: command_argv)
+fn gunbc_user_work_wait_command(unit: std.types.NonEmptyStr, properties: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>, setenv_bindings: std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding>, command_argv: std.types.List<String>) -> extdeps.systemd.systemd_run.SystemdSummaryPrintingWaitReading {
+  extdeps.systemd.systemd_run.systemd_run_user_wait_command(unit: unit, properties: user_work_run_properties(rest: properties), setenv_bindings: setenv_bindings, command_argv: command_argv)
 }
 
-fn compute_kill_mode_value() -> NonEmptyStr {
-  systemd_kill_mode_wire(mode: KillModeControlGroup) as NonEmptyStr
+fn compute_kill_mode_value() -> std.types.NonEmptyStr {
+  extdeps.systemd.unit_file.systemd_kill_mode_wire(mode: extdeps.systemd.unit_file.KillModeControlGroup) as std.types.NonEmptyStr
 }

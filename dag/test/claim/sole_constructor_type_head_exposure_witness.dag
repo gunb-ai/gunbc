@@ -1,18 +1,24 @@
 module test.claim.sole_constructor_type_head_exposure_witness
 
-import gunbc.compile_census_probe { blocking_class_census, total_blocking_census, census_verdict, census_exit, CensusVerdict }
-import std.process { ProcessExit }
-import std.types { Int, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn sc_refuses_inhabitance(source: String) -> CensusVerdict {
-  census_verdict(census: blocking_class_census(source: source, wanted_class: "DeclaredTypeNotInhabited"), holds: fn(n) { n >= 1 })
+fn sc_refuses_inhabitance(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    classes: ["DeclaredTypeNotInhabited"],
+    k: 1,
+  )
 }
 
-fn sc_has_zero_blocking(source: String) -> CensusVerdict {
-  census_verdict(census: total_blocking_census(source: source), holds: fn(n) { n == 0 })
+fn sc_has_zero_blocking(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
 }
 
 data sc_sealed_at_payload_red: String = "module probe_sc_sealed_at_payload_red\ntype Inner { v: Int }\ntype Wrapped sole_constructor { root: Inner }\nfn takes_inner(x: Inner) -> Int { x.v }\nfn f(w: Wrapped) -> Int { takes_inner(x: w) }\n"
@@ -27,26 +33,20 @@ data sc_conforming_green: String = "module probe_sc_conforming_green\ntype Inner
 
 data sc_construction_green: String = "module probe_sc_construction_green\ntype Inner { v: Int }\ntype Wrapped sole_constructor { root: Inner }\nfn make(i: Inner) -> Wrapped { Wrapped { root: i } }\nfn f(i: Inner) -> Int { make(i: i).root.v }\n"
 
-test fn sealed_carrier_at_payload_formal_refuses() -> ProcessExit {
-  census_exit(sc_refuses_inhabitance(source: sc_sealed_at_payload_red))
-}
+test data sealed_carrier_at_payload_formal_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  sc_refuses_inhabitance(source: sc_sealed_at_payload_red)
 
-test fn payload_at_sealed_carrier_formal_refuses() -> ProcessExit {
-  census_exit(sc_refuses_inhabitance(source: sc_payload_at_sealed_red))
-}
+test data payload_at_sealed_carrier_formal_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  sc_refuses_inhabitance(source: sc_payload_at_sealed_red)
 
-test fn sealed_carrier_at_kernel_formal_refuses() -> ProcessExit {
-  census_exit(sc_refuses_inhabitance(source: sc_sealed_at_kernel_red))
-}
+test data sealed_carrier_at_kernel_formal_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  sc_refuses_inhabitance(source: sc_sealed_at_kernel_red)
 
-test fn unsealed_twin_still_refuses() -> ProcessExit {
-  census_exit(sc_refuses_inhabitance(source: sc_plain_at_payload_red))
-}
+test data unsealed_twin_still_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  sc_refuses_inhabitance(source: sc_plain_at_payload_red)
 
-test fn conforming_projection_through_sealed_carrier_is_clean() -> ProcessExit {
-  census_exit(sc_has_zero_blocking(source: sc_conforming_green))
-}
+test data conforming_projection_through_sealed_carrier_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  sc_has_zero_blocking(source: sc_conforming_green)
 
-test fn sole_constructor_construction_is_unaffected() -> ProcessExit {
-  census_exit(sc_has_zero_blocking(source: sc_construction_green))
-}
+test data sole_constructor_construction_is_unaffected: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  sc_has_zero_blocking(source: sc_construction_green)

@@ -1,64 +1,25 @@
 module test.claim.roadmap.roadmap_receipt_mismatch_scope_witness
 
-import std.types { String, Bool, List, NonEmptyStr }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNode, RoadmapNodeId, RoadmapEdge,
-  live_receipts_join_declared_nodes, node_criteria_digest,
-  LiveReceiptDeclarationJoin, LiveReceiptsJoinDeclared, LiveReceiptJoinsRetiredNode,
-  LiveReceiptJoinsUndeclaredNode, LiveReceiptJoinsAmbiguousDeclaredNode,
-  section_group,
-}
-import gunbc.roadmap.roadmap_authority {
-  declared_roadmap_nodes,
-  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
-  FrontierSetsProjection, FrontierSetsProjected, FrontierSetsProjectionRefused,
-}
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_event_log { RoadmapEventEnvelope, AcceptanceRecordedEvent, NodeOpen, roadmap_node_standing_key }
-import gunbc.roadmap.roadmap_spawner { spawn_frontier, node_readiness_in_graph }
-import gunbc.roadmap.roadmap_readiness { NodeReadiness, ReadyToDispatch, NotReady, ReadinessGap, GapDependencies, GapAcceptanceReceiptMismatch }
-import gunbc.roadmap.roadmap_launch_admission {
-  LaunchGraphStanding, LaunchGraphProjected, LaunchGraphUnobserved,
-  launch_graph_of_document, launch_graph_of_projection,
-  launch_admission, LaunchAdmission, LaunchAdmitted, LaunchRefused, LaunchNotReady,
-}
-import gunbc.roadmap.roadmap_spawn_mode { Operator, ManualReady }
-import gunbc.roadmap.roadmap_launch_canary {
-  roadmap_launch_canary_child_identity, roadmap_launch_canary_parent_node_id, roadmap_launch_canary_child_node_id,
-  roadmap_launch_canary_edge, roadmap_launch_canary_execution_contract,
-}
-import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_rows, RoadmapStandingsDocumentRow, roadmap_standings_document_json, ServedReleaseIdentity }
-import extdeps.languages.json.emit { JsonValue, JsonString, JsonArray, JsonObject, serialize_json }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import std.content_hash { Fnv1a64Structural }
-import gunbc.roadmap.roadmap_lineage { lineage_lookup }
-import test.claim.roadmap.roadmap_launch_canary_witness { canary_node, canary_parent, canary_doc }
-import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_standing_clear }
-import test.claim.roadmap.roadmap_authority {
-  tnid, tchash, receipt_fixture, scenario_event, scenario_envelopes, scenario_acceptance_kind,
-  scenario_evidence, scenario_frontier, scenario_authority,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn ids_text(ids: List<RoadmapNodeId>) -> List<String> { map(ids, id => id as String) }
+fn ids_text(ids: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> std.types.List<String> { map(ids, id => id as String) }
 
-fn has_id(ids: List<RoadmapNodeId>, id: String) -> Bool { any(ids, x => (x as String) == id) }
+fn has_id(ids: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>, id: String) -> Bool { any(ids, x => (x as String) == id) }
 
-fn declared_one(id: String) -> List<RoadmapNode> {
-  filter(declared_roadmap_nodes(), n => (n.node as String) == id)
+fn declared_one(id: String) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
+  filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), n => (n.node as String) == id)
 }
 
-fn matching_receipt(rn: RoadmapNode) -> List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt> {
-  match node_criteria_digest(rn: rn) {
+fn matching_receipt(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt> {
+  match gunbc.roadmap.roadmap_model.node_criteria_digest(rn: rn) {
     Absent => []
-    Present { value: d } => [receipt_fixture(node: rn.node as String, digest: d)]
+    Present { value: d } => [test.claim.roadmap.roadmap_authority.receipt_fixture(node: rn.node as String, digest: d)]
   }
 }
 
 fn stale_receipt(id: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
-  receipt_fixture(node: id, digest: tchash(s: "0000000000000000"))
+  test.claim.roadmap.roadmap_authority.receipt_fixture(node: id, digest: test.claim.roadmap.roadmap_authority.tchash(s: "0000000000000000"))
 }
 
 test fn the_join_carries_a_mismatched_receipt_per_node() -> Bool {
@@ -68,28 +29,28 @@ test fn the_join_carries_a_mismatched_receipt_per_node() -> Bool {
     Present { value: n } => matching_receipt(rn: n)
   }
   count(nodes) == 2 && count(matched) == 1
-    && (match live_receipts_join_declared_nodes(
+    && (match gunbc.roadmap.roadmap_model.live_receipts_join_declared_nodes(
       receipts: concat(matched, [stale_receipt(id: "v2-self-grounding-frontier")]),
       nodes: nodes,
       retired: [],
     ) {
-      LiveReceiptsJoinDeclared { mismatched } => ids_text(ids: mismatched) == ["v2-self-grounding-frontier"]
-      LiveReceiptJoinsRetiredNode { node: _ } => false
-      LiveReceiptJoinsUndeclaredNode { node: _ } => false
-      LiveReceiptJoinsAmbiguousDeclaredNode { node: _ } => false
+      gunbc.roadmap.roadmap_model.LiveReceiptsJoinDeclared { mismatched } => map(mismatched, identity => identity as String) == [test.claim.roadmap.roadmap_authority.tident(s: "v2-self-grounding-frontier") as String]
+      gunbc.roadmap.roadmap_model.LiveReceiptJoinsRetiredNode { identity: _ } => false
+      gunbc.roadmap.roadmap_model.LiveReceiptJoinsUndeclaredNode { identity: _ } => false
+      gunbc.roadmap.roadmap_model.LiveReceiptJoinsAmbiguousDeclaredNode { identity: _ } => false
     })
 }
 
 test fn the_join_still_refuses_a_receipt_on_an_undeclared_node() -> Bool {
-  match live_receipts_join_declared_nodes(
+  match gunbc.roadmap.roadmap_model.live_receipts_join_declared_nodes(
     receipts: [stale_receipt(id: "v2-self-grounding-frontier"), stale_receipt(id: "no-row-declares-this-node")],
     nodes: declared_one(id: "v2-self-grounding-frontier"),
     retired: [],
   ) {
-    LiveReceiptJoinsUndeclaredNode { node } => (node as String) == "no-row-declares-this-node"
-    LiveReceiptsJoinDeclared { mismatched: _ } => false
-    LiveReceiptJoinsRetiredNode { node: _ } => false
-    LiveReceiptJoinsAmbiguousDeclaredNode { node: _ } => false
+    gunbc.roadmap.roadmap_model.LiveReceiptJoinsUndeclaredNode { identity } => (identity as String) == "no-row-declares-this-node"
+    gunbc.roadmap.roadmap_model.LiveReceiptsJoinDeclared { mismatched: _ } => false
+    gunbc.roadmap.roadmap_model.LiveReceiptJoinsRetiredNode { identity: _ } => false
+    gunbc.roadmap.roadmap_model.LiveReceiptJoinsAmbiguousDeclaredNode { identity: _ } => false
   }
 }
 
@@ -98,19 +59,19 @@ data scenario_mismatched_node: String = "v2-self-grounding-frontier"
 data scenario_dependent_node: String = "v2-translate-underived-refusal"
 
 fn stale_acceptance_kind(id: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
-  AcceptanceRecordedEvent { receipt: stale_receipt(id: id), evidence: scenario_evidence() }
+  gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: stale_receipt(id: id), evidence: test.claim.roadmap.roadmap_authority.scenario_evidence() }
 }
 
-fn mismatch_scenario() -> List<RoadmapEventEnvelope>? {
-  scenario_envelopes(label: tnid(s: "receipt-mismatch-scope"), events: [
-    scenario_event(node: tnid(s: scenario_accepted_node), parent: Absent, kind: scenario_acceptance_kind(id: tnid(s: scenario_accepted_node))),
-    scenario_event(node: tnid(s: scenario_mismatched_node), parent: Absent, kind: stale_acceptance_kind(id: scenario_mismatched_node)),
+fn mismatch_scenario() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>? {
+  test.claim.roadmap.roadmap_authority.scenario_envelopes(label: test.claim.roadmap.roadmap_authority.tnid(s: "receipt-mismatch-scope"), events: [
+    test.claim.roadmap.roadmap_authority.scenario_event(node: test.claim.roadmap.roadmap_authority.tnid(s: scenario_accepted_node), parent: Absent, kind: test.claim.roadmap.roadmap_authority.scenario_acceptance_kind(id: test.claim.roadmap.roadmap_authority.tnid(s: scenario_accepted_node))),
+    test.claim.roadmap.roadmap_authority.scenario_event(node: test.claim.roadmap.roadmap_authority.tnid(s: scenario_mismatched_node), parent: Absent, kind: stale_acceptance_kind(id: scenario_mismatched_node)),
   ])
 }
 
-fn clean_scenario() -> List<RoadmapEventEnvelope>? {
-  scenario_envelopes(label: tnid(s: "receipt-mismatch-scope-clean"), events: [
-    scenario_event(node: tnid(s: scenario_accepted_node), parent: Absent, kind: scenario_acceptance_kind(id: tnid(s: scenario_accepted_node))),
+fn clean_scenario() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>? {
+  test.claim.roadmap.roadmap_authority.scenario_envelopes(label: test.claim.roadmap.roadmap_authority.tnid(s: "receipt-mismatch-scope-clean"), events: [
+    test.claim.roadmap.roadmap_authority.scenario_event(node: test.claim.roadmap.roadmap_authority.tnid(s: scenario_accepted_node), parent: Absent, kind: test.claim.roadmap.roadmap_authority.scenario_acceptance_kind(id: test.claim.roadmap.roadmap_authority.tnid(s: scenario_accepted_node))),
   ])
 }
 
@@ -119,11 +80,11 @@ test fn one_mismatched_receipt_refuses_its_node_and_the_plan_still_projects() ->
     Absent => false
     Present { value: envs } => match clean_scenario() {
       Absent => false
-      Present { value: clean } => match scenario_frontier(envs: envs) {
-        FrontierSetsProjectionRefused { detail: _ } => false
-        FrontierSetsProjected { accepted, withheld, receipt_mismatched } => match scenario_frontier(envs: clean) {
-          FrontierSetsProjectionRefused { detail: _ } => false
-          FrontierSetsProjected { accepted: clean_accepted, withheld: clean_withheld, receipt_mismatched: _ } =>
+      Present { value: clean } => match test.claim.roadmap.roadmap_authority.scenario_frontier(envs: envs) {
+        gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: _ } => false
+        gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted, withheld, receipt_mismatched } => match test.claim.roadmap.roadmap_authority.scenario_frontier(envs: clean) {
+          gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: _ } => false
+          gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted: clean_accepted, withheld: clean_withheld, receipt_mismatched: _ } =>
             ids_text(ids: receipt_mismatched) == [scenario_mismatched_node]
               && !has_id(ids: accepted, id: scenario_mismatched_node)
               && has_id(ids: accepted, id: scenario_accepted_node)
@@ -138,40 +99,40 @@ test fn one_mismatched_receipt_refuses_its_node_and_the_plan_still_projects() ->
 test fn a_clean_log_projects_with_no_receipt_refusal() -> Bool {
   match clean_scenario() {
     Absent => false
-    Present { value: clean } => match scenario_frontier(envs: clean) {
-      FrontierSetsProjectionRefused { detail: _ } => false
-      FrontierSetsProjected { accepted, withheld: _, receipt_mismatched } =>
+    Present { value: clean } => match test.claim.roadmap.roadmap_authority.scenario_frontier(envs: clean) {
+      gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted, withheld: _, receipt_mismatched } =>
         count(receipt_mismatched) == 0 && has_id(ids: accepted, id: scenario_accepted_node)
     }
   }
 }
 
-fn readiness_has_receipt_gap(r: NodeReadiness) -> Bool {
+fn readiness_has_receipt_gap(r: gunbc.roadmap.roadmap_readiness.NodeReadiness) -> Bool {
   match r {
-    ReadyToDispatch => false
-    NotReady { missing } => any(missing, g => match g {
-      GapAcceptanceReceiptMismatch => true
+    gunbc.roadmap.roadmap_readiness.ReadyToDispatch => false
+    gunbc.roadmap.roadmap_readiness.NotReady { missing } => any(missing, g => match g {
+      gunbc.roadmap.roadmap_readiness.GapAcceptanceReceiptMismatch => true
       _ => false
     })
   }
 }
 
-fn readiness_blocked_by(r: NodeReadiness, id: String) -> Bool {
+fn readiness_blocked_by(r: gunbc.roadmap.roadmap_readiness.NodeReadiness, id: String) -> Bool {
   match r {
-    ReadyToDispatch => false
-    NotReady { missing } => any(missing, g => match g {
-      GapDependencies { blockers } => any(blockers, b => b == id)
+    gunbc.roadmap.roadmap_readiness.ReadyToDispatch => false
+    gunbc.roadmap.roadmap_readiness.NotReady { missing } => any(missing, g => match g {
+      gunbc.roadmap.roadmap_readiness.GapDependencies { blockers } => any(blockers, b => b == id)
       _ => false
     })
   }
 }
 
-fn readiness_of(graph: LaunchGraphStanding, id: String) -> NodeReadiness? {
+fn readiness_of(graph: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding, id: String) -> gunbc.roadmap.roadmap_readiness.NodeReadiness? {
   match graph {
-    LaunchGraphUnobserved { detail: _ } => none
-    LaunchGraphProjected { nodes: _, edges: _, readiness } => match lineage_lookup(index: readiness.lineage, id: id) {
+    gunbc.roadmap.roadmap_launch_admission.LaunchGraphUnobserved { detail: _ } => none
+    gunbc.roadmap.roadmap_launch_admission.LaunchGraphProjected { nodes: _, edges: _, readiness } => match gunbc.roadmap.roadmap_lineage.lineage_lookup(index: readiness.lineage, id: id) {
       Absent => none
-      Present { value: n } => Present { value: node_readiness_in_graph(node: n, graph: readiness, merged: []) }
+      Present { value: n } => Present { value: gunbc.roadmap.roadmap_spawner.node_readiness_in_graph(node: n, graph: readiness, merged: []) }
     }
   }
 }
@@ -180,7 +141,7 @@ test fn the_dispatch_gate_refuses_the_mismatched_node_and_holds_its_dependent_on
   match mismatch_scenario() {
     Absent => false
     Present { value: envs } => {
-      let graph = launch_graph_of_projection(proj: scenario_authority(envs: envs))
+      let graph = gunbc.roadmap.roadmap_launch_admission.launch_graph_of_projection(proj: test.claim.roadmap.roadmap_authority.scenario_authority(envs: envs))
       match readiness_of(graph: graph, id: scenario_mismatched_node) {
         Absent => false
         Present { value: own } => match readiness_of(graph: graph, id: scenario_dependent_node) {
@@ -195,99 +156,99 @@ test fn the_dispatch_gate_refuses_the_mismatched_node_and_holds_its_dependent_on
   }
 }
 
-fn parent_id() -> String { roadmap_launch_canary_parent_node_id() as String }
-fn child_id() -> String { roadmap_launch_canary_child_node_id() as String }
+fn parent_id() -> String { gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_node_id() as String }
+fn child_id() -> String { gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id() as String }
 
-fn contracted_child() -> RoadmapNode {
-  canary_node(
-    identity: roadmap_launch_canary_child_identity,
-    id: roadmap_launch_canary_child_node_id(),
-    execution: roadmap_launch_canary_execution_contract(),
+fn contracted_child() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  test.claim.roadmap.roadmap_launch_canary_witness.canary_node(
+    identity: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_identity,
+    id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
+    execution: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract(),
   )
 }
 
-fn canary_pair_doc() -> RoadmapDocument {
-  canary_doc(nodes: [canary_parent(), contracted_child()], edges: [roadmap_launch_canary_edge()])
+fn canary_pair_doc() -> gunbc.roadmap.roadmap_document.RoadmapDocument {
+  test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: [test.claim.roadmap.roadmap_launch_canary_witness.canary_parent(), contracted_child()], edges: [gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_edge()])
 }
 
-fn decide(g: LaunchGraphStanding, node_id: String) -> LaunchAdmission {
-  launch_admission(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), graph: g, merged: [], node_id: node_id, reserved: 0)
+fn decide(g: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding, node_id: String) -> gunbc.roadmap.roadmap_launch_admission.LaunchAdmission {
+  gunbc.roadmap.roadmap_launch_admission.launch_admission(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), graph: g, merged: [], node_id: node_id, reserved: 0)
 }
 
-fn refused_with_receipt_gap(a: LaunchAdmission) -> Bool {
+fn refused_with_receipt_gap(a: gunbc.roadmap.roadmap_launch_admission.LaunchAdmission) -> Bool {
   match a {
-    LaunchAdmitted { identity: _ } => false
-    LaunchRefused { refusal } => match refusal {
-      LaunchNotReady { missing } => any(missing, g => match g { GapAcceptanceReceiptMismatch => true _ => false })
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } => match refusal {
+      gunbc.roadmap.roadmap_launch_admission.LaunchNotReady { missing } => any(missing, g => match g { gunbc.roadmap.roadmap_readiness.GapAcceptanceReceiptMismatch => true _ => false })
       _ => false
     }
   }
 }
 
-fn refused_on_dependency(a: LaunchAdmission, parent: String) -> Bool {
+fn refused_on_dependency(a: gunbc.roadmap.roadmap_launch_admission.LaunchAdmission, parent: String) -> Bool {
   match a {
-    LaunchAdmitted { identity: _ } => false
-    LaunchRefused { refusal } => match refusal {
-      LaunchNotReady { missing } => any(missing, g => match g { GapDependencies { blockers } => any(blockers, b => b == parent) _ => false })
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } => match refusal {
+      gunbc.roadmap.roadmap_launch_admission.LaunchNotReady { missing } => any(missing, g => match g { gunbc.roadmap.roadmap_readiness.GapDependencies { blockers } => any(blockers, b => b == parent) _ => false })
       _ => false
     }
   }
 }
 
-fn admitted(a: LaunchAdmission) -> Bool {
+fn admitted(a: gunbc.roadmap.roadmap_launch_admission.LaunchAdmission) -> Bool {
   match a {
-    LaunchAdmitted { identity: _ } => true
-    LaunchRefused { refusal: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => true
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: _ } => false
   }
 }
 
 test fn the_dispatcher_refuses_a_node_whose_receipt_does_not_match() -> Bool {
   refused_with_receipt_gap(a: decide(
-    g: launch_graph_of_document(doc: canary_pair_doc(), accepted: [], withheld: [], receipt_mismatched: [tnid(s: parent_id())]),
+    g: gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(doc: canary_pair_doc(), accepted: [], withheld: [], receipt_mismatched: [test.claim.roadmap.roadmap_authority.tnid(s: parent_id())]),
     node_id: parent_id()))
     && admitted(a: decide(
-      g: launch_graph_of_document(doc: canary_pair_doc(), accepted: [], withheld: [], receipt_mismatched: []),
+      g: gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(doc: canary_pair_doc(), accepted: [], withheld: [], receipt_mismatched: []),
       node_id: parent_id()))
 }
 
 test fn a_dependent_of_a_mismatched_node_is_not_admitted() -> Bool {
-  let contracted_only = canary_doc(nodes: [canary_parent(), contracted_child()], edges: [roadmap_launch_canary_edge()])
+  let contracted_only = test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: [test.claim.roadmap.roadmap_launch_canary_witness.canary_parent(), contracted_child()], edges: [gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_edge()])
   refused_on_dependency(
-    a: decide(g: launch_graph_of_document(doc: contracted_only, accepted: [], withheld: [], receipt_mismatched: [tnid(s: parent_id())]), node_id: child_id()),
+    a: decide(g: gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(doc: contracted_only, accepted: [], withheld: [], receipt_mismatched: [test.claim.roadmap.roadmap_authority.tnid(s: parent_id())]), node_id: child_id()),
     parent: parent_id())
-    && admitted(a: decide(g: launch_graph_of_document(doc: canary_doc(nodes: [contracted_child()], edges: []), accepted: [], withheld: [tnid(s: parent_id())], receipt_mismatched: []), node_id: child_id()))
+    && admitted(a: decide(g: gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(doc: test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: [contracted_child()], edges: []), accepted: [], withheld: [test.claim.roadmap.roadmap_authority.tnid(s: parent_id())], receipt_mismatched: []), node_id: child_id()))
 }
 
 test fn the_spawner_does_not_list_a_mismatched_node_or_its_dependent_as_ready() -> Bool {
-  let held = spawn_frontier(doc: canary_pair_doc(), merged: [], accepted: [], withheld: [], receipt_mismatched: [tnid(s: parent_id())])
-  let unrelated = spawn_frontier(doc: canary_pair_doc(), merged: [], accepted: [], withheld: [], receipt_mismatched: [tnid(s: child_id())])
+  let held = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: canary_pair_doc(), merged: [], accepted: [], withheld: [], receipt_mismatched: [test.claim.roadmap.roadmap_authority.tnid(s: parent_id())])
+  let unrelated = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: canary_pair_doc(), merged: [], accepted: [], withheld: [], receipt_mismatched: [test.claim.roadmap.roadmap_authority.tnid(s: child_id())])
   !any(held.ready, n => (n.node as String) == parent_id())
     && !any(held.ready, n => (n.node as String) == child_id())
     && any(unrelated.ready, n => (n.node as String) == parent_id())
 }
 
-fn standings_pair() -> List<RoadmapNode> {
-  filter(declared_roadmap_nodes(), n => (n.node as String) == "2-scm-git-upstream-model" || (n.node as String) == "2-scm-mercurial-upstream-model")
+fn standings_pair() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
+  filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), n => (n.node as String) == "2-scm-git-upstream-model" || (n.node as String) == "2-scm-mercurial-upstream-model")
 }
 
-fn plan_with_git_mismatched() -> RoadmapAuthorityProjection {
-  RoadmapAuthorityProjected {
-    doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [RoadmapSection {
+fn plan_with_git_mismatched() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected {
+    doc: gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [gunbc.roadmap.roadmap_document.RoadmapSection {
       title: "witness",
-      elements: [section_group(label: "", nodes: standings_pair(), edges: [])],
+      elements: [gunbc.roadmap.roadmap_model.section_group(label: "", nodes: standings_pair(), edges: [])],
     }] },
     accepted: [],
     withheld: [],
-    receipt_mismatched: [tnid(s: "2-scm-git-upstream-model")],
+    receipt_mismatched: [test.claim.roadmap.roadmap_authority.tnid(s: "2-scm-git-upstream-model")],
   }
 }
 
-fn standings_row(rows: List<RoadmapStandingsDocumentRow>, node: String) -> RoadmapStandingsDocumentRow? {
+fn standings_row(rows: std.types.List<gunbc.roadmap.roadmap_standings_document.RoadmapStandingsDocumentRow>, node: String) -> gunbc.roadmap.roadmap_standings_document.RoadmapStandingsDocumentRow? {
   first(filter(rows, r => r.node == node))
 }
 
 test fn standings_render_the_per_node_acceptance_refusal() -> Bool {
-  let rows = roadmap_standings_document_rows(declared: standings_pair(), rows: [], plan: plan_with_git_mismatched())
+  let rows = gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_rows(declared: standings_pair(), rows: [], plan: plan_with_git_mismatched())
   match standings_row(rows: rows, node: "2-scm-git-upstream-model") {
     Absent => false
     Present { value: git } => match standings_row(rows: rows, node: "2-scm-mercurial-upstream-model") {
@@ -298,37 +259,37 @@ test fn standings_render_the_per_node_acceptance_refusal() -> Bool {
             Present { value: d } => d == "live-receipt-does-not-match-declared-node:2-scm-git-upstream-model"
             Absent => false
           })
-          && hg.standing_key == roadmap_node_standing_key(s: NodeOpen)
+          && hg.standing_key == gunbc.roadmap.roadmap_event_log.roadmap_node_standing_key(s: gunbc.roadmap.roadmap_event_log.NodeOpen)
           && (match hg.acceptance_refusal { Present { value: _ } => false Absent => true })
     }
   }
 }
 
-fn plan_with_nothing_mismatched() -> RoadmapAuthorityProjection {
+fn plan_with_nothing_mismatched() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
   match plan_with_git_mismatched() {
-    RoadmapAuthorityProjectionRefused { detail } => RoadmapAuthorityProjectionRefused { detail: detail }
-    RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched: _ } =>
-      RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: [] }
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail } => gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: detail }
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched: _ } =>
+      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: [] }
   }
 }
 
-fn standings_json(plan: RoadmapAuthorityProjection) -> JsonValue? {
-  match git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") {
+fn standings_json(plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> extdeps.languages.json.emit.JsonValue? {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") {
     Absent => none
-    Present { value: oid } => Present { value: roadmap_standings_document_json(
-      log_head: "10bf77aa512883ad7aeb6e2f2c42dfceab502480" as NonEmptyStr,
+    Present { value: oid } => Present { value: gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_json(
+      log_head: "10bf77aa512883ad7aeb6e2f2c42dfceab502480" as std.types.NonEmptyStr,
       observed_at: "2026-12-07T00:00:00Z",
       declared: standings_pair(),
       rows: [],
       plan: plan,
-      identity: ServedReleaseIdentity { revision: oid, surface: Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as NonEmptyStr } },
+      identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity { revision: oid, surface: std.content_hash.Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as std.types.NonEmptyStr } },
     ) }
   }
 }
 
-fn json_member(v: JsonValue, key: String) -> JsonValue? {
+fn json_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue? {
   match v {
-    JsonObject { members } => match first(filter(members, m => m.key == key)) {
+    extdeps.languages.json.emit.JsonObject { members } => match first(filter(members, m => m.key == key)) {
       Present { value: m } => Present { value: m.value }
       Absent => none
     }
@@ -336,23 +297,23 @@ fn json_member(v: JsonValue, key: String) -> JsonValue? {
   }
 }
 
-fn json_string_is(v: JsonValue?, want: String) -> Bool {
+fn json_string_is(v: extdeps.languages.json.emit.JsonValue?, want: String) -> Bool {
   match v {
-    Present { value: JsonString { value } } => value == want
+    Present { value: extdeps.languages.json.emit.JsonString { value } } => value == want
     _ => false
   }
 }
 
-fn standings_row_json(doc: JsonValue, node: String) -> JsonValue? {
+fn standings_row_json(doc: extdeps.languages.json.emit.JsonValue, node: String) -> extdeps.languages.json.emit.JsonValue? {
   match json_member(v: doc, key: "standings") {
-    Present { value: JsonArray { elements } } => first(filter(elements, e => json_string_is(v: json_member(v: e, key: "node"), want: node)))
+    Present { value: extdeps.languages.json.emit.JsonArray { elements } } => first(filter(elements, e => json_string_is(v: json_member(v: e, key: "node"), want: node)))
     _ => none
   }
 }
 
-fn serialized(v: JsonValue?) -> String {
+fn serialized(v: extdeps.languages.json.emit.JsonValue?) -> String {
   match v {
-    Present { value: x } => serialize_json(v: x)
+    Present { value: x } => extdeps.languages.json.emit.serialize_json(v: x)
     Absent => ""
   }
 }

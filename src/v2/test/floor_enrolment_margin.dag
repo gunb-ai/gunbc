@@ -1,179 +1,140 @@
 module v2.test.floor_enrolment_margin
 
-import std.types { List }
-import v2.workflow.floor_enrolment_margin {
-  floor_enrolment_margin_envelope_permille, floor_enrolment_same_host_spread_permille,
-  floor_enrolment_margin_budget_ms,
-    EnrolmentCostReading, EnrolmentCostMeasured, EnrolmentCostAbsent, EnrolmentNotPlanned,
-  EnrolmentMarginStanding,
-  EnrolmentWithinMargin, EnrolmentOverMargin, EnrolmentCeilingCensored,
-  EnrolmentBoundWithoutCeiling, EnrolmentNotMeasured,
-  EnrolmentOutsideThisRunsExecution, EnrolmentExpensivenessDeclared, EnrolmentRosterGroundStale,
-  EnrolmentDeadBandStale, EnrolmentDeadBandWrongGround, EnrolmentDeadBandWithinRunnerEnvelope,
-  EnrolmentRosterGroundWithinRunnerEnvelope,
-  floor_enrolment_dead_band_envelope_floor_ms_count, floor_enrolment_roster_envelope_floor_ms_count,
-  EnrolmentExpensivenessNotDeclared, EnrolmentExpensivenessIsDeclared,
-  EnrolmentExpensivenessGround, EnrolmentExpensivenessRoster, EnrolmentExpensivenessLongHome, EnrolmentExpensivenessDeadBand,
-  enrolment_expensiveness_declaration,
-  floor_enrolment_margin_budget_ms_count, enrolment_dead_band_observed_identities,
-  EnrolmentPairingHole, EnrolmentPairingHoleNone, EnrolmentPairingHoleDeclared,
-  EnrolmentPairingHoleOutsideExecution, enrolment_unpaired_pairing_hole,
-  enrolment_margin_standing_name,
-  enrolment_margin_standing,
-  enrolment_margin_standing_blocks,
-  enrolment_margin_blocking_cause,
-  EnrolmentMarginBlocker, EnrolmentMarginRow,
-  enrolment_margin_blockers,
-  enrolment_host_speed_calibration,
-}
-import v2.workflow.required_floor { required_floor_per_subject_cpu_line_ms }
-import gunbc.floor_cost_distribution {
-  ClaimCostReading, ObservedCpuReading, RightCensoredCpuReading, CpuLowerBoundWithoutCeiling,
-  implied_clean_run_budget,
-}
-import v2.workflow.floor_enrolment_dead_band { app_attest_verifier_enrolment_dead_band_observed_only, mtcollins1_boot_matrix_enrolment_dead_band_observed_only }
-import v2.std.integer { Int }
-import std.measure { Millisecond, millisecond, millisecond_count, EvalStepCount, eval_step_count }
-import v2.workflow.floor_eval_step_calibration {
-  HostSpeedFactor, HostSpeedCalibrated,
-  host_speed_reference_factor, host_speed_calibration_holds, host_speed_calibration_name,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn observed(cpu_ms: Int) -> EnrolmentCostReading {
-  EnrolmentCostMeasured {
-    reading: ObservedCpuReading {
-      cpu_ms: millisecond(count: cpu_ms),
+fn observed(cpu_ms: Int) -> v2.workflow.floor_enrolment_margin.EnrolmentCostReading {
+  v2.workflow.floor_enrolment_margin.EnrolmentCostMeasured {
+    reading: gunbc.floor_cost_distribution.ObservedCpuReading {
+      cpu_ms: std.measure.millisecond(count: cpu_ms),
       eval_steps: fixture_incidental_steps()
     }
   }
 }
 
-fn fixture_incidental_steps() -> EvalStepCount {
-  eval_step_count(count: 1000)
+fn fixture_incidental_steps() -> std.measure.EvalStepCount {
+  std.measure.eval_step_count(count: 1000)
 }
 
-fn censored(lower_bound_ms: Int, ceiling_ms: Int) -> EnrolmentCostReading {
-  EnrolmentCostMeasured {
-    reading: RightCensoredCpuReading {
-      cpu_lower_bound_ms: millisecond(count: lower_bound_ms),
-      censoring_ceiling_ms: millisecond(count: ceiling_ms),
+fn censored(lower_bound_ms: Int, ceiling_ms: Int) -> v2.workflow.floor_enrolment_margin.EnrolmentCostReading {
+  v2.workflow.floor_enrolment_margin.EnrolmentCostMeasured {
+    reading: gunbc.floor_cost_distribution.RightCensoredCpuReading {
+      cpu_lower_bound_ms: std.measure.millisecond(count: lower_bound_ms),
+      censoring_ceiling_ms: std.measure.millisecond(count: ceiling_ms),
       eval_steps_before_censor: fixture_incidental_steps(),
     }
   }
 }
 
-fn bound_without_ceiling(lower_bound_ms: Int) -> EnrolmentCostReading {
-  EnrolmentCostMeasured {
-    reading: CpuLowerBoundWithoutCeiling {
-      cpu_lower_bound_ms: millisecond(count: lower_bound_ms),
+fn bound_without_ceiling(lower_bound_ms: Int) -> v2.workflow.floor_enrolment_margin.EnrolmentCostReading {
+  v2.workflow.floor_enrolment_margin.EnrolmentCostMeasured {
+    reading: gunbc.floor_cost_distribution.CpuLowerBoundWithoutCeiling {
+      cpu_lower_bound_ms: std.measure.millisecond(count: lower_bound_ms),
       eval_steps_before_censor: fixture_incidental_steps(),
     }
   }
 }
 
-fn standing_of(reading: EnrolmentCostReading) -> EnrolmentMarginStanding {
-  enrolment_margin_standing(
+fn standing_of(reading: v2.workflow.floor_enrolment_margin.EnrolmentCostReading) -> v2.workflow.floor_enrolment_margin.EnrolmentMarginStanding {
+  v2.workflow.floor_enrolment_margin.enrolment_margin_standing(
     reading: reading,
-    factor: host_speed_reference_factor(),
-    budget_ms: floor_enrolment_margin_budget_ms(),
-    per_subject_line_ms: required_floor_per_subject_cpu_line_ms(),
-    declaration: EnrolmentExpensivenessNotDeclared,
+    factor: v2.workflow.floor_eval_step_calibration.host_speed_reference_factor(),
+    budget_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms(),
+    per_subject_line_ms: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms(),
+    declaration: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessNotDeclared,
   )
 }
 
 fn standing_declared(
-  reading: EnrolmentCostReading,
+  reading: v2.workflow.floor_enrolment_margin.EnrolmentCostReading,
   identity: String,
-  ground: EnrolmentExpensivenessGround,
-) -> EnrolmentMarginStanding {
-  enrolment_margin_standing(
+  ground: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessGround,
+) -> v2.workflow.floor_enrolment_margin.EnrolmentMarginStanding {
+  v2.workflow.floor_enrolment_margin.enrolment_margin_standing(
     reading: reading,
-    factor: host_speed_reference_factor(),
-    budget_ms: floor_enrolment_margin_budget_ms(),
-    per_subject_line_ms: required_floor_per_subject_cpu_line_ms(),
-    declaration: EnrolmentExpensivenessIsDeclared {
+    factor: v2.workflow.floor_eval_step_calibration.host_speed_reference_factor(),
+    budget_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms(),
+    per_subject_line_ms: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms(),
+    declaration: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessIsDeclared {
       witness_identity: identity,
       ground: ground,
     },
   )
 }
 
-fn standing_kind(s: EnrolmentMarginStanding) -> String {
+fn standing_kind(s: v2.workflow.floor_enrolment_margin.EnrolmentMarginStanding) -> String {
   match s {
-    EnrolmentWithinMargin { exact_cpu_ms: _, budget_ms: _ } => "within-margin"
-    EnrolmentOverMargin { exact_cpu_ms: _, budget_ms: _ } => "over-margin"
-    EnrolmentCeilingCensored { cpu_lower_bound_ms: _, censoring_ceiling_ms: _ } => "ceiling-censored"
-    EnrolmentBoundWithoutCeiling { cpu_lower_bound_ms: _ } => "bound-without-ceiling"
-    EnrolmentNotMeasured { witness_identity: _, cause: _ } => "not-measured"
-    EnrolmentOutsideThisRunsExecution { witness_identity: _, disposition: _ } => "outside-this-run"
-    EnrolmentExpensivenessDeclared { witness_identity: _, ground: _, reading: _ } => "expensiveness-declared"
-    EnrolmentRosterGroundStale { witness_identity: _, observed_cpu_ms: _, line_ms: _, envelope_floor_ms: _ } => "roster-ground-stale"
-    EnrolmentRosterGroundWithinRunnerEnvelope { witness_identity: _, observed_cpu_ms: _, line_ms: _, envelope_floor_ms: _ } => "roster-ground-within-runner-envelope"
-    EnrolmentDeadBandStale { witness_identity: _, observed_cpu_ms: _, budget_ms: _, envelope_floor_ms: _ } => "dead-band-stale"
-    EnrolmentDeadBandWrongGround { witness_identity: _, observed_cpu_ms: _, line_ms: _ } => "dead-band-wrong-ground"
-    EnrolmentDeadBandWithinRunnerEnvelope { witness_identity: _, observed_cpu_ms: _, budget_ms: _, envelope_floor_ms: _ } => "dead-band-within-runner-envelope"
+    v2.workflow.floor_enrolment_margin.EnrolmentWithinMargin { exact_cpu_ms: _, budget_ms: _ } => "within-margin"
+    v2.workflow.floor_enrolment_margin.EnrolmentOverMargin { exact_cpu_ms: _, budget_ms: _ } => "over-margin"
+    v2.workflow.floor_enrolment_margin.EnrolmentCeilingCensored { cpu_lower_bound_ms: _, censoring_ceiling_ms: _ } => "ceiling-censored"
+    v2.workflow.floor_enrolment_margin.EnrolmentBoundWithoutCeiling { cpu_lower_bound_ms: _ } => "bound-without-ceiling"
+    v2.workflow.floor_enrolment_margin.EnrolmentNotMeasured { witness_identity: _, cause: _ } => "not-measured"
+    v2.workflow.floor_enrolment_margin.EnrolmentOutsideThisRunsExecution { witness_identity: _, disposition: _ } => "outside-this-run"
+    v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessDeclared { witness_identity: _, ground: _, reading: _ } => "expensiveness-declared"
+    v2.workflow.floor_enrolment_margin.EnrolmentRosterGroundStale { witness_identity: _, observed_cpu_ms: _, line_ms: _, envelope_floor_ms: _ } => "roster-ground-stale"
+    v2.workflow.floor_enrolment_margin.EnrolmentRosterGroundWithinRunnerEnvelope { witness_identity: _, observed_cpu_ms: _, line_ms: _, envelope_floor_ms: _ } => "roster-ground-within-runner-envelope"
+    v2.workflow.floor_enrolment_margin.EnrolmentDeadBandStale { witness_identity: _, observed_cpu_ms: _, budget_ms: _, envelope_floor_ms: _ } => "dead-band-stale"
+    v2.workflow.floor_enrolment_margin.EnrolmentDeadBandWrongGround { witness_identity: _, observed_cpu_ms: _, line_ms: _ } => "dead-band-wrong-ground"
+    v2.workflow.floor_enrolment_margin.EnrolmentDeadBandWithinRunnerEnvelope { witness_identity: _, observed_cpu_ms: _, budget_ms: _, envelope_floor_ms: _ } => "dead-band-within-runner-envelope"
   }
 }
 
 test fn the_enrolment_budget_is_strictly_below_the_ceiling() -> Bool {
-  millisecond_count(m: floor_enrolment_margin_budget_ms())
-    < millisecond_count(m: required_floor_per_subject_cpu_line_ms())
+  std.measure.millisecond_count(m: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms())
+    < std.measure.millisecond_count(m: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms())
 }
 
 test fn the_enrolment_budget_is_the_derived_calibrated_residual_figure() -> Bool {
-  floor_enrolment_same_host_spread_permille() == 1130
-    && floor_enrolment_margin_envelope_permille() == 1276
-    && millisecond_count(m: floor_enrolment_margin_budget_ms()) == 391
-    && millisecond_count(
-         m: implied_clean_run_budget(
-              ceiling_ms: required_floor_per_subject_cpu_line_ms(),
-              inflation_permille: floor_enrolment_margin_envelope_permille(),
+  v2.workflow.floor_enrolment_margin.floor_enrolment_same_host_spread_permille() == 1130
+    && v2.workflow.floor_enrolment_margin.floor_enrolment_margin_envelope_permille() == 1276
+    && std.measure.millisecond_count(m: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms()) == 391
+    && std.measure.millisecond_count(
+         m: gunbc.floor_cost_distribution.implied_clean_run_budget(
+              ceiling_ms: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms(),
+              inflation_permille: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_envelope_permille(),
             )
        ) == 391
-    && floor_enrolment_dead_band_envelope_floor_ms_count() == 306
-    && floor_enrolment_roster_envelope_floor_ms_count() == 391
+    && v2.workflow.floor_enrolment_margin.floor_enrolment_dead_band_envelope_floor_ms_count() == 306
+    && v2.workflow.floor_enrolment_margin.floor_enrolment_roster_envelope_floor_ms_count() == 391
 }
 
 test fn a_row_under_the_ceiling_but_over_the_margin_is_refused_at_enrolment() -> Bool {
   let reading = observed(cpu_ms: 450)
-  millisecond_count(m: millisecond(count: 450)) < millisecond_count(m: required_floor_per_subject_cpu_line_ms())
+  std.measure.millisecond_count(m: std.measure.millisecond(count: 450)) < std.measure.millisecond_count(m: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms())
     && standing_kind(s: standing_of(reading: reading)) == "over-margin"
-    && enrolment_margin_standing_blocks(standing: standing_of(reading: reading))
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: standing_of(reading: reading))
 }
 
 test fn an_ordinary_row_well_under_the_margin_is_admitted() -> Bool {
   let s = standing_of(reading: observed(cpu_ms: 1))
   standing_kind(s: s) == "within-margin"
-    && !enrolment_margin_standing_blocks(standing: s)
-    && enrolment_margin_blocking_cause(standing: s) == ""
+    && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: s) == ""
 }
 
 test fn the_margin_boundary_admits_the_budget_and_refuses_one_above_it() -> Bool {
-  standing_kind(s: standing_of(reading: observed(cpu_ms: floor_enrolment_margin_budget_ms_count()))) == "within-margin"
-    && standing_kind(s: standing_of(reading: observed(cpu_ms: floor_enrolment_margin_budget_ms_count() + 1))) == "over-margin"
+  standing_kind(s: standing_of(reading: observed(cpu_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms_count()))) == "within-margin"
+    && standing_kind(s: standing_of(reading: observed(cpu_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms_count() + 1))) == "over-margin"
 }
 
 test fn an_unmeasured_identity_is_refused_and_not_confused_with_a_slow_one() -> Bool {
   let absent = standing_of(
-    reading: EnrolmentCostAbsent {
+    reading: v2.workflow.floor_enrolment_margin.EnrolmentCostAbsent {
       witness_identity: "v2.test.claim.parse.where_refinement_clause_parse.where_refinement_clause_parses_and_is_carried_holds",
       cause: "lane_cancelled_before_measurement",
     }
   )
   let slow = standing_of(reading: observed(cpu_ms: 840))
   standing_kind(s: absent) == "not-measured"
-    && enrolment_margin_standing_blocks(standing: absent)
-    && enrolment_margin_standing_blocks(standing: slow)
-    && enrolment_margin_blocking_cause(standing: absent) != enrolment_margin_blocking_cause(standing: slow)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: absent)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: slow)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: absent) != v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: slow)
 }
 
 test fn an_unmeasured_identity_does_not_classify_as_a_zero_cost_one() -> Bool {
   standing_kind(
     s: standing_of(
-         reading: EnrolmentCostAbsent { witness_identity: "fixture.unmeasured", cause: "no_claim_cost_row" }
+         reading: v2.workflow.floor_enrolment_margin.EnrolmentCostAbsent { witness_identity: "fixture.unmeasured", cause: "no_claim_cost_row" }
        )
   ) != standing_kind(s: standing_of(reading: observed(cpu_ms: 0)))
 }
@@ -181,42 +142,42 @@ test fn an_unmeasured_identity_does_not_classify_as_a_zero_cost_one() -> Bool {
 test fn a_censored_row_blocks_under_its_own_cause() -> Bool {
   let s = standing_of(reading: censored(lower_bound_ms: 514, ceiling_ms: 500))
   standing_kind(s: s) == "ceiling-censored"
-    && enrolment_margin_standing_blocks(standing: s)
-    && enrolment_margin_blocking_cause(standing: s) == "enrolment_censored_at_ceiling"
-    && enrolment_margin_blocking_cause(standing: s) != enrolment_margin_blocking_cause(standing: standing_of(reading: observed(cpu_ms: 450)))
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: s) == "enrolment_censored_at_ceiling"
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: s) != v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: standing_of(reading: observed(cpu_ms: 450)))
 }
 
 test fn a_bound_with_no_ceiling_blocks_under_a_cause_distinct_from_both_neighbours() -> Bool {
   let s = standing_of(reading: bound_without_ceiling(lower_bound_ms: 514))
-  let cens = enrolment_margin_blocking_cause(standing: standing_of(reading: censored(lower_bound_ms: 514, ceiling_ms: 500)))
-  let miss = enrolment_margin_blocking_cause(
-    standing: standing_of(reading: EnrolmentCostAbsent { witness_identity: "fixture.unmeasured", cause: "no_claim_cost_row" })
+  let cens = v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: standing_of(reading: censored(lower_bound_ms: 514, ceiling_ms: 500)))
+  let miss = v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(
+    standing: standing_of(reading: v2.workflow.floor_enrolment_margin.EnrolmentCostAbsent { witness_identity: "fixture.unmeasured", cause: "no_claim_cost_row" })
   )
   standing_kind(s: s) == "bound-without-ceiling"
-    && enrolment_margin_standing_blocks(standing: s)
-    && enrolment_margin_blocking_cause(standing: s) == "enrolment_bound_without_ceiling"
-    && enrolment_margin_blocking_cause(standing: s) != cens
-    && enrolment_margin_blocking_cause(standing: s) != miss
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: s) == "enrolment_bound_without_ceiling"
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: s) != cens
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: s) != miss
 }
 
 test fn the_blocking_causes_are_pairwise_distinct() -> Bool {
-  let over = enrolment_margin_blocking_cause(standing: standing_of(reading: observed(cpu_ms: 450)))
-  let cens = enrolment_margin_blocking_cause(standing: standing_of(reading: censored(lower_bound_ms: 514, ceiling_ms: 500)))
-  let miss = enrolment_margin_blocking_cause(
-    standing: standing_of(reading: EnrolmentCostAbsent { witness_identity: "fixture.unmeasured", cause: "no_claim_cost_row" })
+  let over = v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: standing_of(reading: observed(cpu_ms: 450)))
+  let cens = v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: standing_of(reading: censored(lower_bound_ms: 514, ceiling_ms: 500)))
+  let miss = v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(
+    standing: standing_of(reading: v2.workflow.floor_enrolment_margin.EnrolmentCostAbsent { witness_identity: "fixture.unmeasured", cause: "no_claim_cost_row" })
   )
   (over != cens) && (cens != miss) && (over != miss)
 }
 
 test fn a_change_that_enrols_nothing_blocks_nothing() -> Bool {
-  count(enrolment_margin_blockers(rows: [])) == 0
+  count(v2.workflow.floor_enrolment_margin.enrolment_margin_blockers(rows: [])) == 0
 }
 
 test fn the_fold_reports_only_blocking_rows_with_their_causes() -> Bool {
-  let blockers = enrolment_margin_blockers(rows: [
-    EnrolmentMarginRow { identity: "fixture.cheap", standing: standing_of(reading: observed(cpu_ms: 1)) },
-    EnrolmentMarginRow { identity: "fixture.over", standing: standing_of(reading: observed(cpu_ms: 450)) },
-    EnrolmentMarginRow { identity: "fixture.also_cheap", standing: standing_of(reading: observed(cpu_ms: 2)) },
+  let blockers = v2.workflow.floor_enrolment_margin.enrolment_margin_blockers(rows: [
+    v2.workflow.floor_enrolment_margin.EnrolmentMarginRow { identity: "fixture.cheap", standing: standing_of(reading: observed(cpu_ms: 1)) },
+    v2.workflow.floor_enrolment_margin.EnrolmentMarginRow { identity: "fixture.over", standing: standing_of(reading: observed(cpu_ms: 450)) },
+    v2.workflow.floor_enrolment_margin.EnrolmentMarginRow { identity: "fixture.also_cheap", standing: standing_of(reading: observed(cpu_ms: 2)) },
   ])
   fold(blockers, init: "", f: fn(acc, b) {
     concat(acc, concat(b.identity, concat("=", concat(b.cause, ";"))))
@@ -225,46 +186,46 @@ test fn the_fold_reports_only_blocking_rows_with_their_causes() -> Bool {
 
 test fn an_identity_the_runner_withheld_is_not_refused_by_this_gate() -> Bool {
   let s = standing_of(
-    reading: EnrolmentNotPlanned {
+    reading: v2.workflow.floor_enrolment_margin.EnrolmentNotPlanned {
       witness_identity: "outside.roots.some_witness_holds",
       disposition: "declined_changed_witness_outside_discovery",
     }
   )
   standing_kind(s: s) == "outside-this-run"
-    && !enrolment_margin_standing_blocks(standing: s)
-    && enrolment_margin_standing_name(standing: s) == "outside_this_runs_execution"
+    && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_name(standing: s) == "outside_this_runs_execution"
 }
 
 test fn a_withheld_identity_and_an_unmeasured_planned_one_are_different_standings() -> Bool {
   let withheld = standing_of(
-    reading: EnrolmentNotPlanned {
+    reading: v2.workflow.floor_enrolment_margin.EnrolmentNotPlanned {
       witness_identity: "outside.roots.some_witness_holds",
       disposition: "declined_changed_witness_outside_discovery",
     }
   )
   let unmeasured = standing_of(
-    reading: EnrolmentCostAbsent {
+    reading: v2.workflow.floor_enrolment_margin.EnrolmentCostAbsent {
       witness_identity: "planned.but.untimed_holds",
       cause: "lane_cancelled_before_measurement",
     }
   )
   standing_kind(s: withheld) != standing_kind(s: unmeasured)
-    && !enrolment_margin_standing_blocks(standing: withheld)
-    && enrolment_margin_standing_blocks(standing: unmeasured)
+    && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: withheld)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: unmeasured)
 }
 
 test fn the_fold_omits_withheld_rows_and_keeps_over_margin_ones() -> Bool {
-  let blockers = enrolment_margin_blockers(rows: [
-    EnrolmentMarginRow {
+  let blockers = v2.workflow.floor_enrolment_margin.enrolment_margin_blockers(rows: [
+    v2.workflow.floor_enrolment_margin.EnrolmentMarginRow {
       identity: "outside.roots.withheld",
       standing: standing_of(
-        reading: EnrolmentNotPlanned {
+        reading: v2.workflow.floor_enrolment_margin.EnrolmentNotPlanned {
           witness_identity: "outside.roots.withheld",
           disposition: "declined_changed_witness_outside_discovery",
         }
       )
     },
-    EnrolmentMarginRow { identity: "fixture.over", standing: standing_of(reading: observed(cpu_ms: 450)) },
+    v2.workflow.floor_enrolment_margin.EnrolmentMarginRow { identity: "fixture.over", standing: standing_of(reading: observed(cpu_ms: 450)) },
   ])
   fold(blockers, init: "", f: fn(acc, b) {
     concat(acc, concat(b.identity, concat("=", concat(b.cause, ";"))))
@@ -275,200 +236,200 @@ test fn a_declared_identity_measured_over_the_margin_does_not_block_here() -> Bo
   let s = standing_declared(
     reading: observed(cpu_ms: 450),
     identity: "fixture.declared_over_margin",
-    ground: EnrolmentExpensivenessLongHome,
+    ground: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessLongHome,
   )
   standing_kind(s: s) == "expensiveness-declared"
-    && !enrolment_margin_standing_blocks(standing: s)
-    && enrolment_margin_standing_name(standing: s) == "expensiveness_declared"
+    && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_name(standing: s) == "expensiveness_declared"
 }
 
 test fn an_undeclared_identity_at_450ms_still_refuses_over_the_margin() -> Bool {
   let s = standing_of(reading: observed(cpu_ms: 450))
   standing_kind(s: s) == "over-margin"
-    && enrolment_margin_standing_blocks(standing: s)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
 }
 
 test fn a_declared_identity_the_runner_withheld_stays_outside_this_runs_execution() -> Bool {
   let s = standing_declared(
-    reading: EnrolmentNotPlanned {
+    reading: v2.workflow.floor_enrolment_margin.EnrolmentNotPlanned {
       witness_identity: "outside.roots.declared_holds",
       disposition: "declined_changed_witness_outside_discovery",
     },
     identity: "outside.roots.declared_holds",
-    ground: EnrolmentExpensivenessLongHome,
+    ground: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessLongHome,
   )
   standing_kind(s: s) == "outside-this-run"
-    && !enrolment_margin_standing_blocks(standing: s)
+    && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
 }
 
 test fn a_declared_identity_with_no_measurement_does_not_block_at_enrolment() -> Bool {
   let s = standing_declared(
-    reading: EnrolmentCostAbsent {
+    reading: v2.workflow.floor_enrolment_margin.EnrolmentCostAbsent {
       witness_identity: "fixture.declared_unmeasured",
       cause: "lane_cancelled_before_measurement",
     },
     identity: "fixture.declared_unmeasured",
-    ground: EnrolmentExpensivenessLongHome,
+    ground: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessLongHome,
   )
   standing_kind(s: s) == "expensiveness-declared"
-    && !enrolment_margin_standing_blocks(standing: s)
+    && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
 }
 
 test fn a_declared_identity_censored_at_the_ceiling_does_not_block_at_enrolment() -> Bool {
   let s = standing_declared(
     reading: censored(lower_bound_ms: 500, ceiling_ms: 500),
     identity: "fixture.declared_cpu_censored",
-    ground: EnrolmentExpensivenessLongHome,
+    ground: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessLongHome,
   )
   standing_kind(s: s) == "expensiveness-declared"
-    && !enrolment_margin_standing_blocks(standing: s)
+    && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
 }
 
 test fn a_string_roster_hold_does_not_declare_at_enrolment() -> Bool {
-  match enrolment_expensiveness_declaration(
+  match v2.workflow.floor_enrolment_margin.enrolment_expensiveness_declaration(
     witness_identity: "fixture.tripwire_325",
     typed_admission_holds: false,
     long_home_holds: false,
     dead_band_holds: false,
   ) {
-    EnrolmentExpensivenessNotDeclared => true
-    EnrolmentExpensivenessIsDeclared { witness_identity: _, ground: _ } => false
+    v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessNotDeclared => true
+    v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessIsDeclared { witness_identity: _, ground: _ } => false
   }
 }
 
 test fn a_long_home_declares_at_enrolment_even_when_a_string_roster_line_exists() -> Bool {
-  match enrolment_expensiveness_declaration(
+  match v2.workflow.floor_enrolment_margin.enrolment_expensiveness_declaration(
     witness_identity: "fixture.long_home_and_string",
     typed_admission_holds: false,
     long_home_holds: true,
     dead_band_holds: false,
   ) {
-    EnrolmentExpensivenessNotDeclared => false
-    EnrolmentExpensivenessIsDeclared { witness_identity: _, ground: g } =>
+    v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessNotDeclared => false
+    v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessIsDeclared { witness_identity: _, ground: g } =>
       match g {
-        EnrolmentExpensivenessLongHome => true
-        EnrolmentExpensivenessRoster => false
-        EnrolmentExpensivenessDeadBand => false
+        v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessLongHome => true
+        v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessRoster => false
+        v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessDeadBand => false
       }
   }
 }
 
 test fn typed_admission_is_the_only_roster_ground_at_enrolment() -> Bool {
-  match enrolment_expensiveness_declaration(
+  match v2.workflow.floor_enrolment_margin.enrolment_expensiveness_declaration(
     witness_identity: "fixture.typed_501",
     typed_admission_holds: true,
     long_home_holds: false,
     dead_band_holds: false,
   ) {
-    EnrolmentExpensivenessNotDeclared => false
-    EnrolmentExpensivenessIsDeclared { witness_identity: _, ground: g } =>
+    v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessNotDeclared => false
+    v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessIsDeclared { witness_identity: _, ground: g } =>
       match g {
-        EnrolmentExpensivenessRoster => true
-        EnrolmentExpensivenessLongHome => false
-        EnrolmentExpensivenessDeadBand => false
+        v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessRoster => true
+        v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessLongHome => false
+        v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessDeadBand => false
       }
   }
 }
 
 test fn the_pairing_hole_is_exhaustive_over_standing() -> Bool {
-  match enrolment_unpaired_pairing_hole(
+  match v2.workflow.floor_enrolment_margin.enrolment_unpaired_pairing_hole(
     standing: standing_of(reading: observed(cpu_ms: 1))
   ) {
-    EnrolmentPairingHoleNone =>
-      match enrolment_unpaired_pairing_hole(
+    v2.workflow.floor_enrolment_margin.EnrolmentPairingHoleNone =>
+      match v2.workflow.floor_enrolment_margin.enrolment_unpaired_pairing_hole(
         standing: standing_declared(
           reading: observed(cpu_ms: 450),
           identity: "fixture.declared",
-          ground: EnrolmentExpensivenessLongHome,
+          ground: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessLongHome,
         )
       ) {
-        EnrolmentPairingHoleDeclared =>
-          match enrolment_unpaired_pairing_hole(
+        v2.workflow.floor_enrolment_margin.EnrolmentPairingHoleDeclared =>
+          match v2.workflow.floor_enrolment_margin.enrolment_unpaired_pairing_hole(
             standing: standing_of(
-              reading: EnrolmentNotPlanned {
+              reading: (v2.workflow.floor_enrolment_margin.EnrolmentNotPlanned {
                 witness_identity: "outside.roots.withheld",
                 disposition: "declined_changed_witness_outside_discovery",
-              }
+              })
             )
           ) {
-            EnrolmentPairingHoleOutsideExecution => true
-            EnrolmentPairingHoleNone => false
-            EnrolmentPairingHoleDeclared => false
+            v2.workflow.floor_enrolment_margin.EnrolmentPairingHoleOutsideExecution => true
+            v2.workflow.floor_enrolment_margin.EnrolmentPairingHoleNone => false
+            v2.workflow.floor_enrolment_margin.EnrolmentPairingHoleDeclared => false
           }
-        EnrolmentPairingHoleNone => false
-        EnrolmentPairingHoleOutsideExecution => false
+        v2.workflow.floor_enrolment_margin.EnrolmentPairingHoleNone => false
+        v2.workflow.floor_enrolment_margin.EnrolmentPairingHoleOutsideExecution => false
       }
-    EnrolmentPairingHoleDeclared => false
-    EnrolmentPairingHoleOutsideExecution => false
+    v2.workflow.floor_enrolment_margin.EnrolmentPairingHoleDeclared => false
+    v2.workflow.floor_enrolment_margin.EnrolmentPairingHoleOutsideExecution => false
   }
 }
 
-fn roster_standing(reading: EnrolmentCostReading) -> EnrolmentMarginStanding {
+fn roster_standing(reading: v2.workflow.floor_enrolment_margin.EnrolmentCostReading) -> v2.workflow.floor_enrolment_margin.EnrolmentMarginStanding {
   standing_declared(
     reading: reading,
     identity: "fixture.roster",
-    ground: EnrolmentExpensivenessRoster,
+    ground: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessRoster,
   )
 }
 
 test fn a_roster_admission_over_the_line_stays_declared() -> Bool {
   let s = roster_standing(reading: observed(cpu_ms: 501))
   standing_kind(s: s) == "expensiveness-declared"
-    && !enrolment_margin_standing_blocks(standing: s)
+    && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
 }
 
 test fn a_roster_admission_at_the_envelope_floor_is_stale_and_blocks() -> Bool {
-  let s = roster_standing(reading: observed(cpu_ms: floor_enrolment_roster_envelope_floor_ms_count()))
+  let s = roster_standing(reading: observed(cpu_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_roster_envelope_floor_ms_count()))
   standing_kind(s: s) == "roster-ground-stale"
-    && enrolment_margin_standing_blocks(standing: s)
-    && enrolment_margin_blocking_cause(standing: s) == "enrolment_roster_ground_stale"
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: s) == "enrolment_roster_ground_stale"
 }
 
 test fn a_roster_admission_exactly_at_the_line_is_within_the_runner_envelope() -> Bool {
   let at = roster_standing(reading: observed(cpu_ms: line_count()))
   standing_kind(s: at) == "roster-ground-within-runner-envelope"
-    && !enrolment_margin_standing_blocks(standing: at)
-    && enrolment_margin_blocking_cause(standing: at) == ""
-    && enrolment_margin_standing_name(standing: at) == "roster_ground_within_runner_envelope"
-    && (match enrolment_unpaired_pairing_hole(standing: at) { EnrolmentPairingHoleDeclared => true  _ => false })
+    && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: at)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: at) == ""
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_name(standing: at) == "roster_ground_within_runner_envelope"
+    && (match v2.workflow.floor_enrolment_margin.enrolment_unpaired_pairing_hole(standing: at) { v2.workflow.floor_enrolment_margin.EnrolmentPairingHoleDeclared => true  _ => false })
     && standing_kind(s: roster_standing(reading: observed(cpu_ms: line_count() + 1))) == "expensiveness-declared"
 }
 
 test fn a_roster_admission_just_over_the_envelope_floor_is_within_the_runner_envelope() -> Bool {
   standing_kind(s: roster_standing(reading: observed(cpu_ms: 466))) == "roster-ground-within-runner-envelope"
-    && standing_kind(s: roster_standing(reading: observed(cpu_ms: floor_enrolment_roster_envelope_floor_ms_count() + 1))) == "roster-ground-within-runner-envelope"
+    && standing_kind(s: roster_standing(reading: observed(cpu_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_roster_envelope_floor_ms_count() + 1))) == "roster-ground-within-runner-envelope"
 }
 
 test fn the_roster_envelope_floor_is_derived_from_the_line_and_the_envelope() -> Bool {
-  floor_enrolment_roster_envelope_floor_ms_count() > 0
-    && floor_enrolment_roster_envelope_floor_ms_count() < line_count()
-    && floor_enrolment_roster_envelope_floor_ms_count() == millisecond_count(m: implied_clean_run_budget(ceiling_ms: required_floor_per_subject_cpu_line_ms(), inflation_permille: floor_enrolment_margin_envelope_permille()))
+  v2.workflow.floor_enrolment_margin.floor_enrolment_roster_envelope_floor_ms_count() > 0
+    && v2.workflow.floor_enrolment_margin.floor_enrolment_roster_envelope_floor_ms_count() < line_count()
+    && v2.workflow.floor_enrolment_margin.floor_enrolment_roster_envelope_floor_ms_count() == std.measure.millisecond_count(m: gunbc.floor_cost_distribution.implied_clean_run_budget(ceiling_ms: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms(), inflation_permille: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_envelope_permille()))
 }
 
 test fn the_line_envelope_is_reachable_only_through_a_typed_cost_debt_row() -> Bool {
-  let undeclared = enrolment_margin_standing(
+  let undeclared = v2.workflow.floor_enrolment_margin.enrolment_margin_standing(
     reading: observed(cpu_ms: 466),
-    factor: host_speed_reference_factor(),
-    budget_ms: floor_enrolment_margin_budget_ms(),
-    per_subject_line_ms: required_floor_per_subject_cpu_line_ms(),
-    declaration: EnrolmentExpensivenessNotDeclared,
+    factor: v2.workflow.floor_eval_step_calibration.host_speed_reference_factor(),
+    budget_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms(),
+    per_subject_line_ms: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms(),
+    declaration: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessNotDeclared,
   )
   standing_kind(s: undeclared) == "over-margin"
-    && enrolment_margin_standing_blocks(standing: undeclared)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: undeclared)
     && standing_kind(s: dead_band(reading: observed(cpu_ms: line_count() + 1))) == "dead-band-wrong-ground"
 }
 
 test fn a_roster_admission_with_no_reading_is_not_measured() -> Bool {
-  let absent = EnrolmentCostAbsent {
+  let absent = v2.workflow.floor_enrolment_margin.EnrolmentCostAbsent {
     witness_identity: "fixture.roster",
     cause: "no_claim_cost_row_for_a_planned_identity",
   }
   standing_kind(s: roster_standing(reading: absent)) == "not-measured"
-    && enrolment_margin_standing_blocks(standing: roster_standing(reading: absent))
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: roster_standing(reading: absent))
     && standing_kind(s: standing_declared(
          reading: absent,
          identity: "fixture.long_home",
-         ground: EnrolmentExpensivenessLongHome,
+         ground: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessLongHome,
        )) == "expensiveness-declared"
 }
 
@@ -481,133 +442,133 @@ test fn a_roster_admission_with_a_bound_under_the_line_blocks_on_its_own_arm() -
   let b = roster_standing(reading: bound_without_ceiling(lower_bound_ms: 1))
   let c = roster_standing(reading: censored(lower_bound_ms: 1, ceiling_ms: 1))
   standing_kind(s: b) == "bound-without-ceiling"
-    && enrolment_margin_standing_blocks(standing: b)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: b)
     && standing_kind(s: c) == "ceiling-censored"
-    && enrolment_margin_standing_blocks(standing: c)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: c)
 }
 
-fn dead_band(reading: EnrolmentCostReading) -> EnrolmentMarginStanding {
-  standing_declared(reading: reading, identity: "fixture.dead_band", ground: EnrolmentExpensivenessDeadBand)
+fn dead_band(reading: v2.workflow.floor_enrolment_margin.EnrolmentCostReading) -> v2.workflow.floor_enrolment_margin.EnrolmentMarginStanding {
+  standing_declared(reading: reading, identity: "fixture.dead_band", ground: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessDeadBand)
 }
 
 fn line_count() -> Int {
-  millisecond_count(m: required_floor_per_subject_cpu_line_ms())
+  std.measure.millisecond_count(m: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms())
 }
 
 test fn a_dead_band_reading_just_over_the_margin_is_observed_not_blocking() -> Bool {
-  let s = dead_band(reading: observed(cpu_ms: floor_enrolment_margin_budget_ms_count() + 1))
-  standing_kind(s: s) == "expensiveness-declared" && !enrolment_margin_standing_blocks(standing: s)
+  let s = dead_band(reading: observed(cpu_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms_count() + 1))
+  standing_kind(s: s) == "expensiveness-declared" && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
 }
 
 test fn a_dead_band_reading_at_the_line_is_observed_not_blocking() -> Bool {
   let s = dead_band(reading: observed(cpu_ms: line_count()))
-  standing_kind(s: s) == "expensiveness-declared" && !enrolment_margin_standing_blocks(standing: s)
+  standing_kind(s: s) == "expensiveness-declared" && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
 }
 
 test fn a_dead_band_reading_at_the_margin_is_within_the_runner_envelope() -> Bool {
-  let s = dead_band(reading: observed(cpu_ms: floor_enrolment_margin_budget_ms_count()))
+  let s = dead_band(reading: observed(cpu_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms_count()))
   standing_kind(s: s) == "dead-band-within-runner-envelope"
-    && !enrolment_margin_standing_blocks(standing: s)
-    && enrolment_margin_standing_name(standing: s) == "dead_band_within_runner_envelope"
+    && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_name(standing: s) == "dead_band_within_runner_envelope"
 }
 
 test fn a_dead_band_reading_just_over_the_envelope_floor_is_within_the_runner_envelope() -> Bool {
-  let s = dead_band(reading: observed(cpu_ms: floor_enrolment_dead_band_envelope_floor_ms_count() + 1))
-  standing_kind(s: s) == "dead-band-within-runner-envelope" && !enrolment_margin_standing_blocks(standing: s)
+  let s = dead_band(reading: observed(cpu_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_dead_band_envelope_floor_ms_count() + 1))
+  standing_kind(s: s) == "dead-band-within-runner-envelope" && !v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
 }
 
 test fn a_dead_band_reading_at_the_envelope_floor_is_stale_and_blocks() -> Bool {
-  let s = dead_band(reading: observed(cpu_ms: floor_enrolment_dead_band_envelope_floor_ms_count()))
+  let s = dead_band(reading: observed(cpu_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_dead_band_envelope_floor_ms_count()))
   standing_kind(s: s) == "dead-band-stale"
-    && enrolment_margin_standing_blocks(standing: s)
-    && enrolment_margin_blocking_cause(standing: s) == "enrolment_dead_band_stale"
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: s) == "enrolment_dead_band_stale"
 }
 
 test fn the_envelope_floor_is_strictly_inside_the_margin() -> Bool {
-  floor_enrolment_dead_band_envelope_floor_ms_count() > 0
-    && floor_enrolment_dead_band_envelope_floor_ms_count() < floor_enrolment_margin_budget_ms_count()
+  v2.workflow.floor_enrolment_margin.floor_enrolment_dead_band_envelope_floor_ms_count() > 0
+    && v2.workflow.floor_enrolment_margin.floor_enrolment_dead_band_envelope_floor_ms_count() < v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms_count()
 }
 
 test fn an_undeclared_reading_over_the_margin_still_refuses() -> Bool {
-  let s = enrolment_margin_standing(
-    reading: observed(cpu_ms: floor_enrolment_margin_budget_ms_count() + 1),
-    factor: host_speed_reference_factor(),
-    budget_ms: floor_enrolment_margin_budget_ms(),
-    per_subject_line_ms: required_floor_per_subject_cpu_line_ms(),
-    declaration: EnrolmentExpensivenessNotDeclared,
+  let s = v2.workflow.floor_enrolment_margin.enrolment_margin_standing(
+    reading: observed(cpu_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms_count() + 1),
+    factor: v2.workflow.floor_eval_step_calibration.host_speed_reference_factor(),
+    budget_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms(),
+    per_subject_line_ms: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms(),
+    declaration: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessNotDeclared,
   )
   standing_kind(s: s) == "over-margin"
-    && enrolment_margin_standing_blocks(standing: s)
-    && enrolment_margin_blocking_cause(standing: s) == "enrolment_measured_over_margin"
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: s) == "enrolment_measured_over_margin"
 }
 
 test fn a_dead_band_reading_over_the_line_is_the_wrong_ground_and_blocks() -> Bool {
   let s = dead_band(reading: observed(cpu_ms: line_count() + 1))
   standing_kind(s: s) == "dead-band-wrong-ground"
-    && enrolment_margin_standing_blocks(standing: s)
-    && enrolment_margin_blocking_cause(standing: s) == "enrolment_dead_band_wrong_ground"
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: s)
+    && v2.workflow.floor_enrolment_margin.enrolment_margin_blocking_cause(standing: s) == "enrolment_dead_band_wrong_ground"
 }
 
 test fn a_dead_band_lower_bound_or_absence_still_blocks() -> Bool {
-  let bound = dead_band(reading: bound_without_ceiling(lower_bound_ms: floor_enrolment_margin_budget_ms_count() + 1))
-  let censor = dead_band(reading: censored(lower_bound_ms: floor_enrolment_margin_budget_ms_count() + 1, ceiling_ms: line_count()))
-  let absent = dead_band(reading: EnrolmentCostAbsent { witness_identity: "fixture.dead_band", cause: "no_row" })
-  standing_kind(s: bound) == "bound-without-ceiling" && enrolment_margin_standing_blocks(standing: bound)
-    && standing_kind(s: censor) == "ceiling-censored" && enrolment_margin_standing_blocks(standing: censor)
-    && standing_kind(s: absent) == "not-measured" && enrolment_margin_standing_blocks(standing: absent)
+  let bound = dead_band(reading: bound_without_ceiling(lower_bound_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms_count() + 1))
+  let censor = dead_band(reading: censored(lower_bound_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms_count() + 1, ceiling_ms: line_count()))
+  let absent = dead_band(reading: v2.workflow.floor_enrolment_margin.EnrolmentCostAbsent { witness_identity: "fixture.dead_band", cause: "no_row" })
+  standing_kind(s: bound) == "bound-without-ceiling" && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: bound)
+    && standing_kind(s: censor) == "ceiling-censored" && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: censor)
+    && standing_kind(s: absent) == "not-measured" && v2.workflow.floor_enrolment_margin.enrolment_margin_standing_blocks(standing: absent)
 }
 
 test fn the_dead_band_ground_is_selected_only_by_its_own_authority() -> Bool {
-  let dead = enrolment_expensiveness_declaration(witness_identity: "fixture.dead_band", typed_admission_holds: false, long_home_holds: false, dead_band_holds: true)
-  let typed_first = enrolment_expensiveness_declaration(witness_identity: "fixture.both", typed_admission_holds: true, long_home_holds: false, dead_band_holds: true)
+  let dead = v2.workflow.floor_enrolment_margin.enrolment_expensiveness_declaration(witness_identity: "fixture.dead_band", typed_admission_holds: false, long_home_holds: false, dead_band_holds: true)
+  let typed_first = v2.workflow.floor_enrolment_margin.enrolment_expensiveness_declaration(witness_identity: "fixture.both", typed_admission_holds: true, long_home_holds: false, dead_band_holds: true)
   (match dead {
-    EnrolmentExpensivenessIsDeclared { witness_identity: _, ground: EnrolmentExpensivenessDeadBand } => true
+    v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessIsDeclared { witness_identity: _, ground: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessDeadBand } => true
     _ => false
   }) && (match typed_first {
-    EnrolmentExpensivenessIsDeclared { witness_identity: _, ground: EnrolmentExpensivenessRoster } => true
+    v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessIsDeclared { witness_identity: _, ground: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessRoster } => true
     _ => false
   })
 }
 
 test fn the_dead_band_authority_names_exactly_the_two_app_attest_claims() -> Bool {
-  map(app_attest_verifier_enrolment_dead_band_observed_only(), o => o.identity) == [
+  map(v2.workflow.floor_enrolment_dead_band.app_attest_verifier_enrolment_dead_band_observed_only(), o => o.identity) == [
     "test.claim.app_attest_verifier_witness.the_key_id_step_admits_the_real_key_and_reds_on_another_key_id",
     "test.claim.app_attest_verifier_witness.the_sample_assertion_passes_rp_id_and_refuses_on_absent_extensions",
   ]
-    && enrolment_dead_band_observed_identities() == concat(
-      map(app_attest_verifier_enrolment_dead_band_observed_only(), o => o.identity),
-      map(mtcollins1_boot_matrix_enrolment_dead_band_observed_only(), o => o.identity),
+    && v2.workflow.floor_enrolment_margin.enrolment_dead_band_observed_identities() == concat(
+      map(v2.workflow.floor_enrolment_dead_band.app_attest_verifier_enrolment_dead_band_observed_only(), o => o.identity),
+      map(v2.workflow.floor_enrolment_dead_band.mtcollins1_boot_matrix_enrolment_dead_band_observed_only(), o => o.identity),
     )
 }
 
-fn specimen_reading(cpu_ms: Int, steps: Int) -> EnrolmentCostReading {
-  EnrolmentCostMeasured {
-    reading: ObservedCpuReading { cpu_ms: millisecond(count: cpu_ms), eval_steps: eval_step_count(count: steps) }
+fn specimen_reading(cpu_ms: Int, steps: Int) -> v2.workflow.floor_enrolment_margin.EnrolmentCostReading {
+  v2.workflow.floor_enrolment_margin.EnrolmentCostMeasured {
+    reading: gunbc.floor_cost_distribution.ObservedCpuReading { cpu_ms: std.measure.millisecond(count: cpu_ms), eval_steps: std.measure.eval_step_count(count: steps) }
   }
 }
 
-fn factor_at(specimen_cpu_ms: Int) -> HostSpeedFactor {
-  match enrolment_host_speed_calibration(replicates: [specimen_reading(cpu_ms: specimen_cpu_ms, steps: 55011)]) {
-    HostSpeedCalibrated { specimen_cpu_ms: _, factor: f } => f
-    _ => HostSpeedFactor { factor_permille: 0 }
+fn factor_at(specimen_cpu_ms: Int) -> v2.workflow.floor_eval_step_calibration.HostSpeedFactor {
+  match v2.workflow.floor_enrolment_margin.enrolment_host_speed_calibration(replicates: [specimen_reading(cpu_ms: specimen_cpu_ms, steps: 55011)]) {
+    v2.workflow.floor_eval_step_calibration.HostSpeedCalibrated { specimen_cpu_ms: _, factor: f } => f
+    _ => v2.workflow.floor_eval_step_calibration.HostSpeedFactor { factor_permille: 0 }
   }
 }
 
-fn standing_at(reading: EnrolmentCostReading, factor: HostSpeedFactor) -> EnrolmentMarginStanding {
-  enrolment_margin_standing(
+fn standing_at(reading: v2.workflow.floor_enrolment_margin.EnrolmentCostReading, factor: v2.workflow.floor_eval_step_calibration.HostSpeedFactor) -> v2.workflow.floor_enrolment_margin.EnrolmentMarginStanding {
+  v2.workflow.floor_enrolment_margin.enrolment_margin_standing(
     reading: reading,
     factor: factor,
-    budget_ms: floor_enrolment_margin_budget_ms(),
-    per_subject_line_ms: required_floor_per_subject_cpu_line_ms(),
-    declaration: EnrolmentExpensivenessNotDeclared,
+    budget_ms: v2.workflow.floor_enrolment_margin.floor_enrolment_margin_budget_ms(),
+    per_subject_line_ms: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms(),
+    declaration: v2.workflow.floor_enrolment_margin.EnrolmentExpensivenessNotDeclared,
   )
 }
 
 test fn the_same_claim_gets_the_same_verdict_on_two_runners_of_different_speed() -> Bool {
   let fast = standing_at(reading: observed(cpu_ms: 240), factor: factor_at(specimen_cpu_ms: 76))
   let slow = standing_at(reading: observed(cpu_ms: 426), factor: factor_at(specimen_cpu_ms: 133))
-  let raw_fast = standing_at(reading: observed(cpu_ms: 240), factor: host_speed_reference_factor())
-  let raw_slow = standing_at(reading: observed(cpu_ms: 426), factor: host_speed_reference_factor())
+  let raw_fast = standing_at(reading: observed(cpu_ms: 240), factor: v2.workflow.floor_eval_step_calibration.host_speed_reference_factor())
+  let raw_slow = standing_at(reading: observed(cpu_ms: 426), factor: v2.workflow.floor_eval_step_calibration.host_speed_reference_factor())
   standing_kind(s: fast) == standing_kind(s: slow)
     && standing_kind(s: fast) == "within-margin"
     && standing_kind(s: raw_fast) != standing_kind(s: raw_slow)
@@ -620,39 +581,39 @@ test fn a_genuinely_expensive_native_claim_still_refuses_after_calibration() -> 
 }
 
 test fn a_missing_calibration_refuses_and_never_defaults() -> Bool {
-  let absent = enrolment_host_speed_calibration(replicates: [EnrolmentCostAbsent { witness_identity: "specimen", cause: "no_claim_cost_row" }])
-  let withheld = enrolment_host_speed_calibration(replicates: [EnrolmentNotPlanned { witness_identity: "specimen", disposition: "declined" }])
-  let cut = enrolment_host_speed_calibration(replicates: [censored(lower_bound_ms: 900, ceiling_ms: 1000)])
-  let unbounded = enrolment_host_speed_calibration(replicates: [bound_without_ceiling(lower_bound_ms: 900)])
-  !host_speed_calibration_holds(c: absent) && host_speed_calibration_name(c: absent) == "host_speed_specimen_not_measured"
-    && !host_speed_calibration_holds(c: withheld)
-    && !host_speed_calibration_holds(c: cut) && host_speed_calibration_name(c: cut) == "host_speed_specimen_censored"
-    && !host_speed_calibration_holds(c: unbounded)
+  let absent = v2.workflow.floor_enrolment_margin.enrolment_host_speed_calibration(replicates: [v2.workflow.floor_enrolment_margin.EnrolmentCostAbsent { witness_identity: "specimen", cause: "no_claim_cost_row" }])
+  let withheld = v2.workflow.floor_enrolment_margin.enrolment_host_speed_calibration(replicates: [v2.workflow.floor_enrolment_margin.EnrolmentNotPlanned { witness_identity: "specimen", disposition: "declined" }])
+  let cut = v2.workflow.floor_enrolment_margin.enrolment_host_speed_calibration(replicates: [censored(lower_bound_ms: 900, ceiling_ms: 1000)])
+  let unbounded = v2.workflow.floor_enrolment_margin.enrolment_host_speed_calibration(replicates: [bound_without_ceiling(lower_bound_ms: 900)])
+  !v2.workflow.floor_eval_step_calibration.host_speed_calibration_holds(c: absent) && v2.workflow.floor_eval_step_calibration.host_speed_calibration_name(c: absent) == "host_speed_specimen_not_measured"
+    && !v2.workflow.floor_eval_step_calibration.host_speed_calibration_holds(c: withheld)
+    && !v2.workflow.floor_eval_step_calibration.host_speed_calibration_holds(c: cut) && v2.workflow.floor_eval_step_calibration.host_speed_calibration_name(c: cut) == "host_speed_specimen_censored"
+    && !v2.workflow.floor_eval_step_calibration.host_speed_calibration_holds(c: unbounded)
 }
 
 test fn a_moved_specimen_or_an_implausible_factor_refuses() -> Bool {
-  let moved = enrolment_host_speed_calibration(replicates: [specimen_reading(cpu_ms: 76, steps: 55012)])
-  let too_fast = enrolment_host_speed_calibration(replicates: [specimen_reading(cpu_ms: 20, steps: 55011)])
-  let too_slow = enrolment_host_speed_calibration(replicates: [specimen_reading(cpu_ms: 400, steps: 55011)])
-  let healthy = enrolment_host_speed_calibration(replicates: [specimen_reading(cpu_ms: 76, steps: 55011)])
-  host_speed_calibration_name(c: moved) == "host_speed_specimen_moved"
-    && host_speed_calibration_name(c: too_fast) == "host_speed_factor_out_of_range"
-    && host_speed_calibration_name(c: too_slow) == "host_speed_factor_out_of_range"
-    && host_speed_calibration_holds(c: healthy)
+  let moved = v2.workflow.floor_enrolment_margin.enrolment_host_speed_calibration(replicates: [specimen_reading(cpu_ms: 76, steps: 55012)])
+  let too_fast = v2.workflow.floor_enrolment_margin.enrolment_host_speed_calibration(replicates: [specimen_reading(cpu_ms: 20, steps: 55011)])
+  let too_slow = v2.workflow.floor_enrolment_margin.enrolment_host_speed_calibration(replicates: [specimen_reading(cpu_ms: 400, steps: 55011)])
+  let healthy = v2.workflow.floor_enrolment_margin.enrolment_host_speed_calibration(replicates: [specimen_reading(cpu_ms: 76, steps: 55011)])
+  v2.workflow.floor_eval_step_calibration.host_speed_calibration_name(c: moved) == "host_speed_specimen_moved"
+    && v2.workflow.floor_eval_step_calibration.host_speed_calibration_name(c: too_fast) == "host_speed_factor_out_of_range"
+    && v2.workflow.floor_eval_step_calibration.host_speed_calibration_name(c: too_slow) == "host_speed_factor_out_of_range"
+    && v2.workflow.floor_eval_step_calibration.host_speed_calibration_holds(c: healthy)
     && factor_at(specimen_cpu_ms: 76).factor_permille == 998
 }
 
 test fn the_fastest_replicate_sets_the_factor_and_any_refusing_replicate_refuses() -> Bool {
   let mixed_readings = [specimen_reading(cpu_ms: 133, steps: 55011), specimen_reading(cpu_ms: 76, steps: 55011), specimen_reading(cpu_ms: 90, steps: 55011)]
   let cut_readings = [specimen_reading(cpu_ms: 76, steps: 55011), censored(lower_bound_ms: 900, ceiling_ms: 1000), specimen_reading(cpu_ms: 80, steps: 55011)]
-  let mixed = enrolment_host_speed_calibration(replicates: mixed_readings)
-  let one_cut = enrolment_host_speed_calibration(replicates: cut_readings)
-  let no_readings = enrolment_host_speed_calibration(replicates: [])
+  let mixed = v2.workflow.floor_enrolment_margin.enrolment_host_speed_calibration(replicates: mixed_readings)
+  let one_cut = v2.workflow.floor_enrolment_margin.enrolment_host_speed_calibration(replicates: cut_readings)
+  let no_readings = v2.workflow.floor_enrolment_margin.enrolment_host_speed_calibration(replicates: [])
   let mixed_factor = match mixed {
-    HostSpeedCalibrated { specimen_cpu_ms: _, factor: f } => f.factor_permille
+    v2.workflow.floor_eval_step_calibration.HostSpeedCalibrated { specimen_cpu_ms: _, factor: f } => f.factor_permille
     _ => 0
   }
   mixed_factor == 998
-    && host_speed_calibration_name(c: one_cut) == "host_speed_specimen_censored"
-    && host_speed_calibration_name(c: no_readings) == "host_speed_specimen_not_measured"
+    && v2.workflow.floor_eval_step_calibration.host_speed_calibration_name(c: one_cut) == "host_speed_specimen_censored"
+    && v2.workflow.floor_eval_step_calibration.host_speed_calibration_name(c: no_readings) == "host_speed_specimen_not_measured"
 }

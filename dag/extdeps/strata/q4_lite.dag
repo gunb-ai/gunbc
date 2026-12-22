@@ -1,0 +1,45 @@
+module extdeps.strata.q4_lite
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/Niko1221/Strata/tree/3c18849d1ec6a9d737c05a691b0f339f502da6e5" as std.types.NonEmptyStr
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.strata.q4_lite",
+      decl_name: "StrataQ4LiteLaunch",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [],
+}
+
+type StrataQ4LitePacking
+  = StrataQ4LitePackedS8Copies
+  | StrataQ4LiteNoPack
+
+type StrataQ4LiteDrafter
+  = StrataQ4LiteMtpDrafter { speculative_tokens: std.nat.Nat }
+  | StrataQ4LiteNoDrafter
+
+type StrataQ4LiteBuild {
+  upstream_commit: std.types.NonEmptyStr
+  cuda_arch: std.types.NonEmptyStr
+  deploy_patch_sha256: std.types.NonEmptyStr
+}
+
+type StrataQ4LiteLaunch {
+  build: StrataQ4LiteBuild
+  served_model_name: std.types.NonEmptyStr
+  kv_format: extdeps.strata.serve_flags.StrataKvFormat
+  max_context: std.measure.TokenCount
+  parallel: std.measure.PositiveSlotCount
+  packing: StrataQ4LitePacking
+  drafter: StrataQ4LiteDrafter
+}

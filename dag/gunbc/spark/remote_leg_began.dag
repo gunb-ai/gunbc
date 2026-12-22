@@ -1,7 +1,5 @@
 module gunbc.spark.remote_leg_began
 
-import std.types { String, Bool, List }
-import std.algebra { trim, length }
 
 data remote_leg_began_word: String = "gunbc-privileged-leg-began"
 
@@ -9,28 +7,28 @@ fn remote_leg_began_payload_line() -> String {
   join(["echo ", remote_leg_began_word, "\n"], "")
 }
 
-fn remote_leg_lines(stdout: String) -> List<String> {
-  map(split(s: stdout, delimiter: "\n"), l => trim(s: l))
+fn remote_leg_lines(stdout: String) -> std.types.List<String> {
+  map(split(s: stdout, delimiter: "\n"), l => std.algebra.trim(s: l))
 }
 
 fn remote_leg_reported_began(stdout: String) -> Bool {
-  length(filter(remote_leg_lines(stdout: stdout), l => l == remote_leg_began_word)) > 0
+  std.algebra.length(filter(remote_leg_lines(stdout: stdout), l => l == remote_leg_began_word)) > 0
 }
 
 fn remote_leg_stdout_without_began(stdout: String) -> String {
   let first_line = join([remote_leg_began_word, "\n"], "")
   let inner_line = join(["\n", remote_leg_began_word, "\n"], "")
   let last_line = join(["\n", remote_leg_began_word], "")
-  if starts_with(s: stdout, prefix: first_line) { substring(s: stdout, start: length(first_line), end: length(stdout)) }
+  if starts_with(s: stdout, prefix: first_line) { substring(s: stdout, start: std.algebra.length(first_line), end: std.algebra.length(stdout)) }
   else if stdout == remote_leg_began_word { "" }
   else if string_contains(s: stdout, pattern: inner_line) {
     let parts = split(s: stdout, delimiter: inner_line)
     join([join(parts.take(n: 1), ""), join(skip(xs: parts, n: 1), inner_line)], "\n")
   }
-  else if ends_with(s: stdout, suffix: last_line) { substring(s: stdout, start: 0, end: length(stdout) - length(last_line)) }
+  else if ends_with(s: stdout, suffix: last_line) { substring(s: stdout, start: 0, end: std.algebra.length(stdout) - std.algebra.length(last_line)) }
   else { stdout }
 }
 
 fn remote_stdout_as_one_word(stdout: String) -> String {
-  trim(s: stdout)
+  std.algebra.trim(s: stdout)
 }

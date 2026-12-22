@@ -1,18 +1,14 @@
 module test.claim.access_iam_validation
 
-import std.types { Bool }
-import std.access
-import product.network_topology
-import std.live_tree
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn decision_is_permit(d: std.access.AccessDecision) -> Bool {
-  match d { Permit => true  std.access.Deny { refusal: _ } => false }
+  match d { std.access.Permit => true  std.access.Deny { refusal: _ } => false }
 }
 
 fn decision_is_deny(d: std.access.AccessDecision) -> Bool {
-  match d { std.access.Deny { refusal: _ } => true  Permit => false }
+  match d { std.access.Deny { refusal: _ } => true  std.access.Permit => false }
 }
 
 type IamRequestContext {}
@@ -31,13 +27,13 @@ type S3Action {
 
 fn locality_is_internal(l: product.network_topology.NetworkLocality) -> Bool {
   match l {
-    Internet => false
-    Loopback => true
-    Lan => true
-    WslNat => true
-    WslBridged => true
-    DockerBridge => true
-    TailscaleOverlay => true
+    product.network_topology.Internet => false
+    product.network_topology.Loopback => true
+    product.network_topology.Lan => true
+    product.network_topology.WslNat => true
+    product.network_topology.WslBridged => true
+    product.network_topology.DockerBridge => true
+    product.network_topology.TailscaleOverlay => true
   }
 }
 

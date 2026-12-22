@@ -1,43 +1,21 @@
 module gunbc.roadmap.roadmap_leaf_realized_duration
 
-import std.types { Bool, Int, List, String }
-import std.optional { Present, Absent }
-import std.algebra { empty_map, map_insert, list_push }
-import std.list { first_where }
-import std.integer { nat_to_int }
-import std.measure { Second, second_count }
-import extdeps.units.iso8601_calendar {
-  Iso8601CivilDate, iso8601_civil_from_days, iso8601_floor_div, iso8601_seconds_per_day, iso8601_utc_epoch_seconds,
-}
-import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_model { AtPath, LeafPath, Pathless, RoadmapNodeId }
-import gunbc.roadmap.roadmap_decomposition { Expansion, WorkDecomposition, piece_member_days }
-import gunbc.roadmap.roadmap_event_log {
-  Claimed, NodeAccepted, RoadmapEventDecoded, RoadmapEventEnvelope, RoadmapEventUndecodable,
-  roadmap_acceptance_day, roadmap_event_causal_chain, roadmap_event_decode, roadmap_node_standing,
-  roadmap_standing_is_retired,
-}
-import gunbc.roadmap.roadmap_schedule {
-  NotScheduled, RealizedDays, ScheduleAnswer, ScheduleRefusal, Scheduled, ScheduledLeaf, path_key,
-  schedule, schedule_with_realized,
-}
-import gunbc.roadmap.roadmap_schedule_calendar { date_text, days_between, working_days_between }
 
 fn realized_duration_unit_note() -> String { "working days (Mon-Fri, no holiday calendar)" }
 
 type NoRealizedCause
   = AcceptedWithoutClaim
-  | WorkInFlight { claimed_on: Iso8601CivilDate }
-  | ClaimedAfterAcceptance { claimed_on: Iso8601CivilDate, accepted_on: Iso8601CivilDate }
+  | WorkInFlight { claimed_on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
+  | ClaimedAfterAcceptance { claimed_on: extdeps.units.iso8601_calendar.Iso8601CivilDate, accepted_on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
   | ClaimInstantUnreadable { event: String, recorded_at: String }
 
 type LeafDuration
-  = RealizedFromLog { working_days: Int, claimed_on: Iso8601CivilDate, accepted_on: Iso8601CivilDate }
+  = RealizedFromLog { working_days: Int, claimed_on: extdeps.units.iso8601_calendar.Iso8601CivilDate, accepted_on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
   | PriorFromCarrier { working_days: Int }
   | PriorNamedOutLoud { working_days: Int, cause: NoRealizedCause }
 
 type LeafDurationRow {
-  path: LeafPath
+  path: gunbc.roadmap.roadmap_model.LeafPath
   start_day: Int
   finish_day: Int
   prior: Int?
@@ -45,21 +23,21 @@ type LeafDurationRow {
 }
 
 type RealizedSchedule {
-  answer: ScheduleAnswer
-  rows: List<LeafDurationRow>
+  answer: gunbc.roadmap.roadmap_schedule.ScheduleAnswer
+  rows: std.types.List<LeafDurationRow>
   pathless_claims: Int
   retired_standing_claims: Int
   unreadable_stamp_claims: Int
   accepted: Bool
-  accepted_on: Iso8601CivilDate?
-  unpriced: List<LeafPath>
+  accepted_on: extdeps.units.iso8601_calendar.Iso8601CivilDate?
+  unpriced: std.types.List<gunbc.roadmap.roadmap_model.LeafPath>
 }
 
 type RealizedFoldRefusal
   = UndecodableLine { line_number: Int, reason: String }
   | AcceptanceDayUnreadable { event_id: String, accepted_on: String }
   | ForkedOrDanglingCausalChain
-  | ScheduleRefusedAtRealizedInput { refusal: ScheduleRefusal }
+  | ScheduleRefusedAtRealizedInput { refusal: gunbc.roadmap.roadmap_schedule.ScheduleRefusal }
 
 type RealizedFold
   = Folded { fold: RealizedSchedule }
@@ -67,11 +45,11 @@ type RealizedFold
 
 type FirstClaim {
   key: String
-  path: LeafPath
-  claimed_on: Iso8601CivilDate
+  path: gunbc.roadmap.roadmap_model.LeafPath
+  claimed_on: extdeps.units.iso8601_calendar.Iso8601CivilDate
 }
 
-type DecodedLines = DecodedAll { envs: List<RoadmapEventEnvelope> } | LineRefused { line_number: Int, reason: String }
+type DecodedLines = DecodedAll { envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> } | LineRefused { line_number: Int, reason: String }
 type ClaimStamp
   = StampRead { claim: FirstClaim }
   | PathlessClaim
@@ -79,42 +57,42 @@ type ClaimStamp
   | NotAClaim
   | StampUnreadable { claim: UnreadableClaim }
 type ClaimReading = ClaimsRead {
-  first: List<FirstClaim>, unreadable: List<UnreadableClaim>, pathless: Int, retired: Int
+  first: std.types.List<FirstClaim>, unreadable: std.types.List<UnreadableClaim>, pathless: Int, retired: Int
 } | ClaimReadRefused { refusal: RealizedFoldRefusal }
 
 type UnreadableClaim {
   key: String
-  path: LeafPath
+  path: gunbc.roadmap.roadmap_model.LeafPath
   event: String
   recorded_at: String
 }
-type AcceptanceReading = AcceptanceFound { accepted_on: Iso8601CivilDate } | NoAcceptance | AcceptanceReadRefused { refusal: RealizedFoldRefusal }
+type AcceptanceReading = AcceptanceFound { accepted_on: extdeps.units.iso8601_calendar.Iso8601CivilDate } | NoAcceptance | AcceptanceReadRefused { refusal: RealizedFoldRefusal }
 
-fn realized_duration_fold(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, item: RoadmapNodeId, lines: List<String>) -> RealizedFold {
+fn realized_duration_fold(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, e: gunbc.roadmap.roadmap_decomposition.Expansion, workers: gunbc.roadmap.roadmap_belt.BeltCapacity, item: gunbc.planning.piece.MintedIdentity, lines: std.types.List<String>) -> RealizedFold {
   match decode_all(rest: lines, number: 1, acc: []) {
     LineRefused { line_number: line_number, reason: reason } =>
       Refused { refusal: UndecodableLine { line_number: line_number, reason: reason } }
-    DecodedAll { envs: envs } => match roadmap_event_causal_chain(envs: envs) {
-      Absent => Refused { refusal: ForkedOrDanglingCausalChain }
-      Present { value: chain } => fold_ordered(
+    DecodedAll { envs: envs } => match gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: envs) {
+      std.optional.Absent => Refused { refusal: ForkedOrDanglingCausalChain }
+      std.optional.Present { value: chain } => fold_ordered(
         d: d, e: e, workers: workers, item: item,
         mine: filter(chain, env => names_item(env: env, item: item)))
     }
   }
 }
 
-fn decode_all(rest: List<String>, number: Int, acc: List<RoadmapEventEnvelope>) -> DecodedLines {
+fn decode_all(rest: std.types.List<String>, number: Int, acc: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> DecodedLines {
   match rest.first() {
-    Absent => DecodedAll { envs: acc }
-    Present { value: text } => match roadmap_event_decode(text: text) {
-      RoadmapEventUndecodable { reason: reason } => LineRefused { line_number: number, reason: reason }
-      RoadmapEventDecoded { envelope: envelope } =>
-        decode_all(rest: rest.skip(n: 1), number: number + 1, acc: list_push(acc, item: envelope))
+    std.optional.Absent => DecodedAll { envs: acc }
+    std.optional.Present { value: text } => match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: text) {
+      gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason: reason } => LineRefused { line_number: number, reason: reason }
+      gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope: envelope } =>
+        decode_all(rest: rest.skip(n: 1), number: number + 1, acc: std.algebra.list_push(acc, item: envelope))
     }
   }
 }
 
-fn fold_ordered(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, item: RoadmapNodeId, mine: List<RoadmapEventEnvelope>) -> RealizedFold {
+fn fold_ordered(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, e: gunbc.roadmap.roadmap_decomposition.Expansion, workers: gunbc.roadmap.roadmap_belt.BeltCapacity, item: gunbc.planning.piece.MintedIdentity, mine: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> RealizedFold {
   match read_claims(ordered: mine, seen: [], first: [], unreadable: [], pathless: 0, retired: 0) {
     ClaimReadRefused { refusal: refusal } => Refused { refusal: refusal }
     ClaimsRead { first: first, unreadable: unreadable, pathless: pathless, retired: retired } => match read_acceptance(mine: mine) {
@@ -124,67 +102,67 @@ fn fold_ordered(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, item:
         retired: retired, stamp: none)
       AcceptanceFound { accepted_on: accepted_on } => fold_priced(
         d: d, e: e, workers: workers, item: item, first: first, unreadable: unreadable, pathless: pathless,
-        retired: retired, stamp: Present { value: accepted_on })
+        retired: retired, stamp: std.optional.Present { value: accepted_on })
     }
   }
 }
 
-fn read_claims(ordered: List<RoadmapEventEnvelope>, seen: List<RoadmapEventEnvelope>, first: List<FirstClaim>, unreadable: List<UnreadableClaim>, pathless: Int, retired: Int) -> ClaimReading {
+fn read_claims(ordered: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, seen: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, first: std.types.List<FirstClaim>, unreadable: std.types.List<UnreadableClaim>, pathless: Int, retired: Int) -> ClaimReading {
   match ordered.first() {
-    Absent => ClaimsRead { first: first, unreadable: unreadable, pathless: pathless, retired: retired }
-    Present { value: env } => match claim_stamp(env: env, history: list_push(seen, item: env)) {
+    std.optional.Absent => ClaimsRead { first: first, unreadable: unreadable, pathless: pathless, retired: retired }
+    std.optional.Present { value: env } => match claim_stamp(env: env, history: std.algebra.list_push(seen, item: env)) {
       NotAClaim => read_claims(
-        ordered: ordered.skip(n: 1), seen: list_push(seen, item: env),
+        ordered: ordered.skip(n: 1), seen: std.algebra.list_push(seen, item: env),
         first: first, unreadable: unreadable, pathless: pathless, retired: retired)
       PathlessClaim => read_claims(
-        ordered: ordered.skip(n: 1), seen: list_push(seen, item: env),
+        ordered: ordered.skip(n: 1), seen: std.algebra.list_push(seen, item: env),
         first: first, unreadable: unreadable, pathless: pathless + 1, retired: retired)
       RetiredStandingClaim => read_claims(
-        ordered: ordered.skip(n: 1), seen: list_push(seen, item: env),
+        ordered: ordered.skip(n: 1), seen: std.algebra.list_push(seen, item: env),
         first: first, unreadable: unreadable, pathless: pathless, retired: retired + 1)
       StampUnreadable { claim: claim } =>
         if any(first, c => c.key == claim.key) || any(unreadable, c => c.key == claim.key) {
           read_claims(
-            ordered: ordered.skip(n: 1), seen: list_push(seen, item: env),
+            ordered: ordered.skip(n: 1), seen: std.algebra.list_push(seen, item: env),
             first: first, unreadable: unreadable, pathless: pathless, retired: retired)
         } else {
           read_claims(
-            ordered: ordered.skip(n: 1), seen: list_push(seen, item: env),
-            first: first, unreadable: list_push(unreadable, item: claim), pathless: pathless, retired: retired)
+            ordered: ordered.skip(n: 1), seen: std.algebra.list_push(seen, item: env),
+            first: first, unreadable: std.algebra.list_push(unreadable, item: claim), pathless: pathless, retired: retired)
         }
       StampRead { claim: claim } =>
         if any(first, c => c.key == claim.key) {
           read_claims(
-            ordered: ordered.skip(n: 1), seen: list_push(seen, item: env),
+            ordered: ordered.skip(n: 1), seen: std.algebra.list_push(seen, item: env),
             first: first, unreadable: unreadable, pathless: pathless, retired: retired)
         } else {
           if any(unreadable, c => c.key == claim.key) {
             read_claims(
-              ordered: ordered.skip(n: 1), seen: list_push(seen, item: env),
+              ordered: ordered.skip(n: 1), seen: std.algebra.list_push(seen, item: env),
               first: first, unreadable: unreadable, pathless: pathless, retired: retired)
           } else {
             read_claims(
-              ordered: ordered.skip(n: 1), seen: list_push(seen, item: env),
-              first: list_push(first, item: claim), unreadable: unreadable, pathless: pathless, retired: retired)
+              ordered: ordered.skip(n: 1), seen: std.algebra.list_push(seen, item: env),
+              first: std.algebra.list_push(first, item: claim), unreadable: unreadable, pathless: pathless, retired: retired)
           }
         }
     }
   }
 }
 
-fn claim_stamp(env: RoadmapEventEnvelope, history: List<RoadmapEventEnvelope>) -> ClaimStamp {
+fn claim_stamp(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope, history: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> ClaimStamp {
   match env.event.kind {
-    Claimed { grain: grain } =>
-      if roadmap_standing_is_retired(standing: roadmap_node_standing(envs: history)) {
+    gunbc.roadmap.roadmap_event_log.Claimed { grain: grain } =>
+      if gunbc.roadmap.roadmap_event_log.roadmap_standing_is_retired(standing: gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: history)) {
         RetiredStandingClaim
       } else {
         match grain {
-          Pathless => PathlessClaim
-          AtPath { path: path } => match claim_day(env: env) {
-            Absent => StampUnreadable { claim: UnreadableClaim {
-              key: path_key(p: path), path: path, event: env.id as String, recorded_at: env.event.recorded_at } }
-            Present { value: day } => StampRead { claim: FirstClaim {
-              key: path_key(p: path), path: path, claimed_on: day } }
+          gunbc.roadmap.roadmap_model.Pathless => PathlessClaim
+          gunbc.roadmap.roadmap_model.AtPath { path: path } => match claim_day(env: env) {
+            std.optional.Absent => StampUnreadable { claim: UnreadableClaim {
+              key: gunbc.roadmap.roadmap_schedule.path_key(p: path), path: path, event: env.id as String, recorded_at: env.event.recorded_at } }
+            std.optional.Present { value: day } => StampRead { claim: FirstClaim {
+              key: gunbc.roadmap.roadmap_schedule.path_key(p: path), path: path, claimed_on: day } }
           }
         }
       }
@@ -192,34 +170,34 @@ fn claim_stamp(env: RoadmapEventEnvelope, history: List<RoadmapEventEnvelope>) -
   }
 }
 
-fn claim_day(env: RoadmapEventEnvelope) -> Iso8601CivilDate? {
-  match iso8601_utc_epoch_seconds(text: env.event.recorded_at) {
-    Absent => none
-    Present { value: instant } => civil_of_instant(instant: instant)
+fn claim_day(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope) -> extdeps.units.iso8601_calendar.Iso8601CivilDate? {
+  match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: env.event.recorded_at) {
+    std.optional.Absent => none
+    std.optional.Present { value: instant } => civil_of_instant(instant: instant)
   }
 }
 
-fn civil_of_instant(instant: Second) -> Iso8601CivilDate? {
-  let secs = nat_to_int(n: second_count(s: instant))
-  let days = iso8601_floor_div(a: secs, b: iso8601_seconds_per_day())
-  Present { value: iso8601_civil_from_days(days: days) }
+fn civil_of_instant(instant: std.measure.Second) -> extdeps.units.iso8601_calendar.Iso8601CivilDate? {
+  let secs = std.integer.nat_to_int(n: std.measure.second_count(s: instant))
+  let days = extdeps.units.iso8601_calendar.iso8601_floor_div(a: secs, b: extdeps.units.iso8601_calendar.iso8601_seconds_per_day())
+  std.optional.Present { value: extdeps.units.iso8601_calendar.iso8601_civil_from_days(days: days) }
 }
 
-fn read_acceptance(mine: List<RoadmapEventEnvelope>) -> AcceptanceReading {
-  match roadmap_node_standing(envs: mine) {
-    NodeAccepted { by: _, receipt: receipt } => match roadmap_acceptance_day(text: receipt.accepted_on as String) {
-      Absent => AcceptanceReadRefused { refusal: AcceptanceDayUnreadable {
-        event_id: (receipt.node as String) , accepted_on: receipt.accepted_on as String } }
-      Present { value: day } => AcceptanceFound { accepted_on: day }
+fn read_acceptance(mine: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> AcceptanceReading {
+  match gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: mine) {
+    gunbc.roadmap.roadmap_event_log.NodeAccepted { by: _, receipt: receipt } => match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_day(text: receipt.accepted_on as String) {
+      std.optional.Absent => AcceptanceReadRefused { refusal: AcceptanceDayUnreadable {
+        event_id: (receipt.identity as String) , accepted_on: receipt.accepted_on as String } }
+      std.optional.Present { value: day } => AcceptanceFound { accepted_on: day }
     }
     _ => NoAcceptance
   }
 }
 
-fn fold_priced(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, item: RoadmapNodeId, first: List<FirstClaim>, unreadable: List<UnreadableClaim>, pathless: Int, retired: Int, stamp: Iso8601CivilDate?) -> RealizedFold {
-  match schedule_with_realized(d: d, e: e, workers: workers, realized: realized_input(first: first, stamp: stamp)) {
-    NotScheduled { refusal: refusal } => Refused { refusal: ScheduleRefusedAtRealizedInput { refusal: refusal } }
-    Scheduled { answer: answer } => match build_rows(
+fn fold_priced(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, e: gunbc.roadmap.roadmap_decomposition.Expansion, workers: gunbc.roadmap.roadmap_belt.BeltCapacity, item: gunbc.planning.piece.MintedIdentity, first: std.types.List<FirstClaim>, unreadable: std.types.List<UnreadableClaim>, pathless: Int, retired: Int, stamp: extdeps.units.iso8601_calendar.Iso8601CivilDate?) -> RealizedFold {
+  match gunbc.roadmap.roadmap_schedule.schedule_with_realized(d: d, e: e, workers: workers, realized: realized_input(first: first, stamp: stamp)) {
+    gunbc.roadmap.roadmap_schedule.NotScheduled { refusal: refusal } => Refused { refusal: ScheduleRefusedAtRealizedInput { refusal: refusal } }
+    gunbc.roadmap.roadmap_schedule.Scheduled { answer: answer } => match build_rows(
       d: d, first: first, unreadable: unreadable, stamp: stamp, leaves: answer.leaves, rows: [], unpriced: []) {
       RowBuild { rows: rows, unpriced: unpriced } => Folded { fold: RealizedSchedule {
         answer: answer,
@@ -228,39 +206,39 @@ fn fold_priced(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, item: 
         pathless_claims: pathless,
         retired_standing_claims: retired,
         unreadable_stamp_claims: count(unreadable),
-        accepted: match stamp { Absent => false Present { value: _ } => true },
+        accepted: match stamp { std.optional.Absent => false std.optional.Present { value: _ } => true },
         accepted_on: stamp
       } }
     }
   }
 }
 
-type RowBuild { rows: List<LeafDurationRow>, unpriced: List<LeafPath> }
+type RowBuild { rows: std.types.List<LeafDurationRow>, unpriced: std.types.List<gunbc.roadmap.roadmap_model.LeafPath> }
 
-fn build_rows(d: WorkDecomposition, first: List<FirstClaim>, unreadable: List<UnreadableClaim>, stamp: Iso8601CivilDate?, leaves: List<ScheduledLeaf>, rows: List<LeafDurationRow>, unpriced: List<LeafPath>) -> RowBuild {
+fn build_rows(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, first: std.types.List<FirstClaim>, unreadable: std.types.List<UnreadableClaim>, stamp: extdeps.units.iso8601_calendar.Iso8601CivilDate?, leaves: std.types.List<gunbc.roadmap.roadmap_schedule.ScheduledLeaf>, rows: std.types.List<LeafDurationRow>, unpriced: std.types.List<gunbc.roadmap.roadmap_model.LeafPath>) -> RowBuild {
   match leaves.first() {
-    Absent => RowBuild { rows: rows, unpriced: unpriced }
-    Present { value: hd } => match duration_row(d: d, first: first, unreadable: unreadable, stamp: stamp, leaf_of: hd) {
-      Absent => build_rows(
+    std.optional.Absent => RowBuild { rows: rows, unpriced: unpriced }
+    std.optional.Present { value: hd } => match duration_row(d: d, first: first, unreadable: unreadable, stamp: stamp, leaf_of: hd) {
+      std.optional.Absent => build_rows(
         d: d, first: first, unreadable: unreadable, stamp: stamp, leaves: leaves.skip(n: 1),
-        rows: rows, unpriced: list_push(unpriced, item: hd.path))
-      Present { value: row } => build_rows(
+        rows: rows, unpriced: std.algebra.list_push(unpriced, item: hd.path))
+      std.optional.Present { value: row } => build_rows(
         d: d, first: first, unreadable: unreadable, stamp: stamp, leaves: leaves.skip(n: 1),
-        rows: list_push(rows, item: row), unpriced: unpriced)
+        rows: std.algebra.list_push(rows, item: row), unpriced: unpriced)
     }
   }
 }
 
 type RealizedSpan
   = RealizedSpanFromLog { duration: LeafDuration }
-  | SpanRunsBackwards { claimed_on: Iso8601CivilDate, accepted_on: Iso8601CivilDate }
+  | SpanRunsBackwards { claimed_on: extdeps.units.iso8601_calendar.Iso8601CivilDate, accepted_on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
 
-fn realized_span(claim: FirstClaim, accepted_on: Iso8601CivilDate) -> RealizedSpan {
-  if days_between(from: claim.claimed_on, to: accepted_on) < 0 {
+fn realized_span(claim: FirstClaim, accepted_on: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> RealizedSpan {
+  if gunbc.roadmap.roadmap_schedule_calendar.days_between(from: claim.claimed_on, to: accepted_on) < 0 {
     SpanRunsBackwards { claimed_on: claim.claimed_on, accepted_on: accepted_on }
   } else {
     RealizedSpanFromLog { duration: RealizedFromLog {
-      working_days: working_days_between(start: claim.claimed_on, finish: accepted_on),
+      working_days: gunbc.roadmap.roadmap_schedule_calendar.working_days_between(start: claim.claimed_on, finish: accepted_on),
       claimed_on: claim.claimed_on, accepted_on: accepted_on } }
   }
 }
@@ -269,46 +247,46 @@ fn prior_exhausted(prior: Int, elapsed: Int) -> Bool {
   prior - elapsed <= 0
 }
 
-fn realized_input(first: List<FirstClaim>, stamp: Iso8601CivilDate?) -> RealizedDays {
+fn realized_input(first: std.types.List<FirstClaim>, stamp: extdeps.units.iso8601_calendar.Iso8601CivilDate?) -> gunbc.roadmap.roadmap_schedule.RealizedDays {
   match stamp {
-    Absent => empty_map()
-    Present { value: accepted_on } => realized_input_step(first: first, accepted_on: accepted_on, acc: empty_map())
+    std.optional.Absent => std.algebra.empty_map()
+    std.optional.Present { value: accepted_on } => realized_input_step(first: first, accepted_on: accepted_on, acc: std.algebra.empty_map())
   }
 }
 
-fn realized_input_step(first: List<FirstClaim>, accepted_on: Iso8601CivilDate, acc: RealizedDays) -> RealizedDays {
+fn realized_input_step(first: std.types.List<FirstClaim>, accepted_on: extdeps.units.iso8601_calendar.Iso8601CivilDate, acc: gunbc.roadmap.roadmap_schedule.RealizedDays) -> gunbc.roadmap.roadmap_schedule.RealizedDays {
   match first.first() {
-    Absent => acc
-    Present { value: hd } => match realized_span(claim: hd, accepted_on: accepted_on) {
+    std.optional.Absent => acc
+    std.optional.Present { value: hd } => match realized_span(claim: hd, accepted_on: accepted_on) {
       RealizedSpanFromLog { duration: duration } => realized_input_step(
         first: first.skip(n: 1), accepted_on: accepted_on,
-        acc: map_insert(m: acc, key: hd.key, value: duration_days(duration: duration)))
+        acc: std.algebra.map_insert(m: acc, key: hd.key, value: duration_days(duration: duration)))
       SpanRunsBackwards { claimed_on: _, accepted_on: _ } => realized_input_step(
         first: first.skip(n: 1), accepted_on: accepted_on, acc: acc)
     }
   }
 }
 
-fn duration_row(d: WorkDecomposition, first: List<FirstClaim>, unreadable: List<UnreadableClaim>, stamp: Iso8601CivilDate?, leaf_of: ScheduledLeaf) -> LeafDurationRow? {
-  let prior = piece_member_days(d: d, path: leaf_of.path)
+fn duration_row(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, first: std.types.List<FirstClaim>, unreadable: std.types.List<UnreadableClaim>, stamp: extdeps.units.iso8601_calendar.Iso8601CivilDate?, leaf_of: gunbc.roadmap.roadmap_schedule.ScheduledLeaf) -> LeafDurationRow? {
+  let prior = gunbc.roadmap.roadmap_decomposition.piece_member_days(d: d, path: leaf_of.path)
   match unreadable_claim_for(unreadable: unreadable, path: leaf_of.path) {
-    Present { value: bad } => prior_row(leaf_of: leaf_of, prior: prior,
-      cause: Present { value: ClaimInstantUnreadable { event: bad.event, recorded_at: bad.recorded_at } })
-    Absent => match first_claim_for(first: first, path: leaf_of.path) {
-      Absent => match stamp {
-        Present { value: _ } => prior_row(leaf_of: leaf_of, prior: prior,
-          cause: Present { value: AcceptedWithoutClaim })
-        Absent => prior_row(leaf_of: leaf_of, prior: prior, cause: none)
+    std.optional.Present { value: bad } => prior_row(leaf_of: leaf_of, prior: prior,
+      cause: std.optional.Present { value: ClaimInstantUnreadable { event: bad.event, recorded_at: bad.recorded_at } })
+    std.optional.Absent => match first_claim_for(first: first, path: leaf_of.path) {
+      std.optional.Absent => match stamp {
+        std.optional.Present { value: _ } => prior_row(leaf_of: leaf_of, prior: prior,
+          cause: std.optional.Present { value: AcceptedWithoutClaim })
+        std.optional.Absent => prior_row(leaf_of: leaf_of, prior: prior, cause: none)
       }
-      Present { value: hd } => match stamp {
-        Absent => prior_row(leaf_of: leaf_of, prior: prior,
-          cause: Present { value: WorkInFlight { claimed_on: hd.claimed_on } })
-        Present { value: accepted_on } => match realized_span(claim: hd, accepted_on: accepted_on) {
-          RealizedSpanFromLog { duration: duration } => Present { value: LeafDurationRow {
+      std.optional.Present { value: hd } => match stamp {
+        std.optional.Absent => prior_row(leaf_of: leaf_of, prior: prior,
+          cause: std.optional.Present { value: WorkInFlight { claimed_on: hd.claimed_on } })
+        std.optional.Present { value: accepted_on } => match realized_span(claim: hd, accepted_on: accepted_on) {
+          RealizedSpanFromLog { duration: duration } => std.optional.Present { value: LeafDurationRow {
             path: leaf_of.path, start_day: leaf_of.start_day, finish_day: leaf_of.finish_day, prior: prior,
             duration: duration } }
           SpanRunsBackwards { claimed_on: claimed_on, accepted_on: accepted_on } => prior_row(
-            leaf_of: leaf_of, prior: prior, cause: Present { value: ClaimedAfterAcceptance {
+            leaf_of: leaf_of, prior: prior, cause: std.optional.Present { value: ClaimedAfterAcceptance {
               claimed_on: claimed_on, accepted_on: accepted_on } })
         }
       }
@@ -316,19 +294,19 @@ fn duration_row(d: WorkDecomposition, first: List<FirstClaim>, unreadable: List<
   }
 }
 
-fn unreadable_claim_for(unreadable: List<UnreadableClaim>, path: LeafPath) -> UnreadableClaim? {
-  first_where(unreadable, c => c.key == path_key(p: path))
+fn unreadable_claim_for(unreadable: std.types.List<UnreadableClaim>, path: gunbc.roadmap.roadmap_model.LeafPath) -> UnreadableClaim? {
+  std.list.first_where(unreadable, c => c.key == gunbc.roadmap.roadmap_schedule.path_key(p: path))
 }
 
-fn prior_row(leaf_of: ScheduledLeaf, prior: Int?, cause: NoRealizedCause?) -> LeafDurationRow? {
+fn prior_row(leaf_of: gunbc.roadmap.roadmap_schedule.ScheduledLeaf, prior: Int?, cause: NoRealizedCause?) -> LeafDurationRow? {
   match prior {
-    Absent => none
-    Present { value: days } => Present { value: LeafDurationRow {
+    std.optional.Absent => none
+    std.optional.Present { value: days } => std.optional.Present { value: LeafDurationRow {
       path: leaf_of.path, start_day: leaf_of.start_day, finish_day: leaf_of.finish_day,
       prior: prior,
       duration: match cause {
-        Absent => PriorFromCarrier { working_days: days }
-        Present { value: named_cause } => PriorNamedOutLoud { working_days: days, cause: named_cause }
+        std.optional.Absent => PriorFromCarrier { working_days: days }
+        std.optional.Present { value: named_cause } => PriorNamedOutLoud { working_days: days, cause: named_cause }
       } } }
   }
 }
@@ -341,12 +319,12 @@ fn duration_days(duration: LeafDuration) -> Int {
   }
 }
 
-fn first_claim_for(first: List<FirstClaim>, path: LeafPath) -> FirstClaim? {
-  first_where(first, c => c.key == path_key(p: path))
+fn first_claim_for(first: std.types.List<FirstClaim>, path: gunbc.roadmap.roadmap_model.LeafPath) -> FirstClaim? {
+  std.list.first_where(first, c => c.key == gunbc.roadmap.roadmap_schedule.path_key(p: path))
 }
 
-fn names_item(env: RoadmapEventEnvelope, item: RoadmapNodeId) -> Bool {
-  (env.event.node as String) == (item as String)
+fn names_item(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope, item: gunbc.planning.piece.MintedIdentity) -> Bool {
+  env.event.identity == item
 }
 
 fn realized_schedule_output(fold: RealizedFold) -> String {
@@ -366,39 +344,39 @@ fn realized_schedule_output(fold: RealizedFold) -> String {
   }
 }
 
-fn schedule_diff(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, fold: RealizedSchedule) -> String {
-  match schedule(d: d, e: e, workers: workers) {
-    NotScheduled { refusal: refusal } => join(["no diff is claimed: the scheduler refused the same carriers at the ",
+fn schedule_diff(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, e: gunbc.roadmap.roadmap_decomposition.Expansion, workers: gunbc.roadmap.roadmap_belt.BeltCapacity, fold: RealizedSchedule) -> String {
+  match gunbc.roadmap.roadmap_schedule.schedule(d: d, e: e, workers: workers) {
+    gunbc.roadmap.roadmap_schedule.NotScheduled { refusal: refusal } => join(["no diff is claimed: the scheduler refused the same carriers at the ",
       "prior input (", schedule_refusal_text(refusal: refusal), ")"], "")
-    Scheduled { answer: prior } => join([
+    gunbc.roadmap.roadmap_schedule.Scheduled { answer: prior } => join([
       "critical length ", to_string(prior.critical_length), " -> ", to_string(fold.answer.critical_length),
       " working days; ",
       join(map(prior.leaves, b => diff_leaf(
-        before: b.finish_day - b.start_day, row: row_for(rows: fold.rows, key: path_key(p: b.path)))), "; ")], "")
+        before: b.finish_day - b.start_day, row: row_for(rows: fold.rows, key: gunbc.roadmap.roadmap_schedule.path_key(p: b.path)))), "; ")], "")
   }
 }
 
 fn diff_leaf(before: Int, row: LeafDurationRow?) -> String {
   match row {
-    Absent => "a leaf the realized fold refused a row for: no bar to compare"
-    Present { value: r } =>
+    std.optional.Absent => "a leaf the realized fold refused a row for: no bar to compare"
+    std.optional.Present { value: r } =>
       let after = duration_days(duration: r.duration)
       let words = if after < before {
         join(["shorter by ", to_string(before - after)], "")
       } else {
         if after > before { join(["longer by ", to_string(after - before)], "") } else { "unchanged" }
       }
-      join([path_key(p: r.path), " ", to_string(before), " -> ", to_string(after), " working days (", words,
+      join([gunbc.roadmap.roadmap_schedule.path_key(p: r.path), " ", to_string(before), " -> ", to_string(after), " working days (", words,
         "; ", duration_output(duration: r.duration), ")"], "")
   }
 }
 
-fn row_for(rows: List<LeafDurationRow>, key: String) -> LeafDurationRow? {
-  first_where(rows, r => path_key(p: r.path) == key)
+fn row_for(rows: std.types.List<LeafDurationRow>, key: String) -> LeafDurationRow? {
+  std.list.first_where(rows, r => gunbc.roadmap.roadmap_schedule.path_key(p: r.path) == key)
 }
 
 fn realized_row_output(row: LeafDurationRow) -> String {
-  join([path_key(p: row.path), ": days ", to_string(row.start_day), " to ", to_string(row.finish_day),
+  join([gunbc.roadmap.roadmap_schedule.path_key(p: row.path), ": days ", to_string(row.start_day), " to ", to_string(row.finish_day),
     " | ", duration_output(duration: row.duration), prior_note(row: row),
     " (", realized_duration_unit_note(), ")"], "")
 }
@@ -406,8 +384,8 @@ fn realized_row_output(row: LeafDurationRow) -> String {
 fn prior_note(row: LeafDurationRow) -> String {
   match row.duration {
     RealizedFromLog { working_days: _, claimed_on: _, accepted_on: _ } => match row.prior {
-      Absent => " | no prior declared by the carrier"
-      Present { value: days } => join([" | the prior was ", to_string(days), " working days"], "")
+      std.optional.Absent => " | no prior declared by the carrier"
+      std.optional.Present { value: days } => join([" | the prior was ", to_string(days), " working days"], "")
     }
     _ => ""
   }
@@ -417,7 +395,7 @@ fn duration_output(duration: LeafDuration) -> String {
   match duration {
     RealizedFromLog { working_days: working_days, claimed_on: claimed_on, accepted_on: accepted_on } =>
       join(["realized from the log: ", to_string(working_days), " working days, claimed ",
-        date_text(date: claimed_on), ", accepted ", date_text(date: accepted_on)], "")
+        gunbc.roadmap.roadmap_schedule_calendar.date_text(date: claimed_on), ", accepted ", gunbc.roadmap.roadmap_schedule_calendar.date_text(date: accepted_on)], "")
     PriorFromCarrier { working_days: working_days } =>
       join(["the prior: ", to_string(working_days), " working days, declared by the carrier"], "")
     PriorNamedOutLoud { working_days: working_days, cause: cause } =>
@@ -429,10 +407,10 @@ fn duration_output(duration: LeafDuration) -> String {
 fn cause_text(cause: NoRealizedCause) -> String {
   match cause {
     AcceptedWithoutClaim => "the item's acceptance stands and this leaf was NEVER CLAIMED"
-    WorkInFlight { claimed_on: claimed_on } => join(["the leaf was claimed on ", date_text(date: claimed_on),
+    WorkInFlight { claimed_on: claimed_on } => join(["the leaf was claimed on ", gunbc.roadmap.roadmap_schedule_calendar.date_text(date: claimed_on),
       " and the item is not accepted yet"], "")
     ClaimedAfterAcceptance { claimed_on: claimed_on, accepted_on: accepted_on } => join(["the leaf was claimed on ",
-      date_text(date: claimed_on), ", AFTER the acceptance of ", date_text(date: accepted_on),
+      gunbc.roadmap.roadmap_schedule_calendar.date_text(date: claimed_on), ", AFTER the acceptance of ", gunbc.roadmap.roadmap_schedule_calendar.date_text(date: accepted_on),
       ": the span runs backwards, so no duration is readable from it"], "")
     ClaimInstantUnreadable { event: event, recorded_at: recorded_at } => join(["the claim on this leaf was recorded",
       " by event ", event, " with recorded_at \"", recorded_at, "\", which is not the whole-second UTC instant the",
@@ -457,7 +435,7 @@ fn refusal_output(refusal: RealizedFoldRefusal) -> String {
   }
 }
 
-fn schedule_refusal_text(refusal: ScheduleRefusal) -> String {
+fn schedule_refusal_text(refusal: gunbc.roadmap.roadmap_schedule.ScheduleRefusal) -> String {
   match refusal {
     OverRefusedExpansion { cause: _ } => "the expansion itself was refused upstream, before any leaf was priced",
     ConcurrencyCapInvalid { cap: cap } => join([
@@ -482,8 +460,8 @@ fn schedule_refusal_text(refusal: ScheduleRefusal) -> String {
   }
 }
 
-fn path_list_text(paths: List<LeafPath>) -> String {
-  join(map(paths, p => path_key(p: p)), ", ")
+fn path_list_text(paths: std.types.List<gunbc.roadmap.roadmap_model.LeafPath>) -> String {
+  join(map(paths, p => gunbc.roadmap.roadmap_schedule.path_key(p: p)), ", ")
 }
 
 fn realized_rows(fold: RealizedSchedule) -> Int {

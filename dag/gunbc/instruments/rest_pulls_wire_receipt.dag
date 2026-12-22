@@ -1,33 +1,25 @@
 module gunbc.instruments.rest_pulls_wire_receipt
 
-import extdeps.github.auth { github_rest }
-import std.types { Secret, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.repository { gunbc_repository }
-import extdeps.github.pulls { ListStateOpen }
-import extdeps.transports.rest {
-  RestResult, RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable,
-}
 
-fn list_open_pulls_wire_receipt() -> ProcessExit {
-  let result = github_rest(call: token => github.Pulls.List(
+fn list_open_pulls_wire_receipt() -> std.process.ProcessExit {
+  let result = extdeps.github.auth.github_rest(call: token => extdeps.github.pulls.github.Pulls.List(
     auth_token: token,
-    owner: gunbc_repository.owner,
-    repo: gunbc_repository.name,
-    state: ListStateOpen,
+    owner: gunbc.repository.gunbc_repository.owner,
+    repo: gunbc.repository.gunbc_repository.name,
+    state: extdeps.github.pulls.ListStateOpen,
   ))
   match result {
-    RestAnswered { answer: _ } => ExitSuccess
-    RestRefused { refusal } => match refusal {
-      RestBodyUndecodable { status: _, cause } =>
-        exit_failure(reason: cause as String)
-      RestStatusRefused { status: _, body } =>
-        exit_failure(reason: body)
-      RestTransportRefused { cause } =>
-        exit_failure(reason: cause as String)
-      RestCredentialRefused { refusal: credential_refusal } => {
-        let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-        exit_failure(reason: cause as String)
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => match refusal {
+      extdeps.transports.rest.RestBodyUndecodable { status: _, cause } =>
+        std.process.exit_failure(reason: cause as String)
+      extdeps.transports.rest.RestStatusRefused { status: _, body } =>
+        std.process.exit_failure(reason: body)
+      extdeps.transports.rest.RestTransportRefused { cause } =>
+        std.process.exit_failure(reason: cause as String)
+      extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+        let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
+        std.process.exit_failure(reason: cause as String)
       }
     }
   }

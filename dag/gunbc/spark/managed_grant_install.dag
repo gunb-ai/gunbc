@@ -1,179 +1,73 @@
 module gunbc.spark.managed_grant_install
 
-import std.types { String, NonEmptyStr, List, Bool, FilePath }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.clock_read { clock_now_probed_at, probed_at_word }
-import gunbc.fleet.fleet_ssh_locus {
-  prepare_fleet_ssh_agent_context,
-  FleetSshContextReady,
-  FleetSshContextRefused,
-}
-import gunbc.fleet.fleet_multi_principal_probe {
-  spark_converge_target_selection,
-  SparkConvergeTargetSingle,
-  SparkConvergeTargetAllObserveOnly,
-  SparkConvergeTargetRefused,
-}
-import gunbc.file_access { FileTreeScope }
-import gunbc.remote_operation { PlannedRemoteStep, RemoteOperation, RemoteArgv, RemoteFileBytes }
-import gunbc.typed_remote_file_write {
-  RemoteFileModeOwnerReadWrite,
-  TypedRemoteFileWrite,
-  typed_remote_file_staging_path,
-  typed_remote_file_write_seal,
-  TypedRemoteFileWriteAdmitted,
-  TypedRemoteFileWriteAdmissionRefused,
-}
-import gunbc.fleet.fleet_known_hosts_anchor { portable_remote_words, portable_remote_words_strings }
-import gunbc.spark.managed_access_bootstrap {
-  SparkManagedGrant,
-  spark_managed_grant_wire,
-  spark_managed_executor_login,
-  spark_managed_principal_home,
-  SparkGrantOutcome,
-  GrantEnumerated,
-  GrantAbsent,
-  GrantProbeRefused,
-}
-import gunbc.host.host_effect_realize { run_typed_argv_transport }
-import gunbc.typed_argv_exec {  TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.spark.bootstrap_credential { CredentialMaterializationPending, CredentialMaterialized, SparkCredentialStanding }
-import gunbc.spark.credential_workflow {
-  spark_administrator_password_secret_ref_for,
-  SparkAdministratorCredentialRefFound,
-  SparkAdministratorCredentialHostNotEnrolled,
-}
-import extdeps.cloud.gcp.secret_ref { secret_ref_version_resource }
-import gunbc.spark.grant_privileged_operation {
-  spark_bootstrap_credential_lease,
-
-  run_privileged_step,
-  privileged_step_succeeded,
-  privileged_step_outcome_wire,
-  PrivilegedStepOutcome,
-  CredentialNotEnrolled,
-  CredentialNotMaterialized,
-  CredentialRejected,
-  PrivilegedCommandFailed,
-  PrivilegedCommandSucceeded,
-  AdmittedRootArgv,
-  admitted_root_argv_label,
-  admitted_root_argv_words,
-  GrantSudoersValidation,
-  GrantSudoersInstallation,
-  grant_sudoers_validation_argv,
-  grant_sudoers_installation_argv,
-  run_retired_dropin_removal, ConfirmedGrantInstall, spark_confirmed_installs_of,
-  admit_retired_dropin_removal, retired_dropin_removal_receipts_missing,
-  StageGrantFile, CleanupGrantStaging, stage_grant_file_step, cleanup_grant_staging_argv, cleanup_grant_staging_step,
-  SparkGrantInstallPlan, SparkGrantInstallSteps, SparkGrantInstallRefused, spark_grant_staging_path, spark_grant_install_plan,
-  spark_grant_install_operation_labels, spark_grant_cleanup_standing, spark_grant_install_plan_wire, spark_grant_install_transport, spark_grant_install_target,
-  SparkGrantReadback, GrantReadbackConfirmed, GrantReadbackDisagreed, GrantReadbackNotAttempted,
-  SparkGrantInstallOutcome, SparkGrantInstallAwaitingOperatorCredential, SparkGrantInstallNotAttempted, SparkGrantInstallExecuted,
-  SparkGrantInstallStep, spark_grant_install_execute, spark_grant_install_from_privileged, spark_grant_read_back,
-  spark_grant_install_succeeded, spark_grant_credential_requirement, spark_grant_install_outcome_wire,
-  spark_grant_install_first_failure_cause, spark_grant_install_ci_attempt_raw, spark_grant_probe_outcome,
-}
-import gunbc.spark.managed_grant_reconcile {
-  spark_managed_grants_to_install,
-  spark_managed_grants_withheld,
-  spark_managed_grants_install_unobserved,
-  spark_managed_grants_admitted_on_accepted_risk,
-  SparkGrantInstallAdmission,
-  spark_managed_grant_report,
-  spark_managed_grant_standing_from_outcome,
-  GrantHeld,
-  GrantNotHeld,
-  GrantStandingUnobserved,
-  spark_managed_grant_dropin_name,
-  spark_managed_grant_dropin_path,
-  spark_managed_grant_sudoers_content,
-  SparkInspectDropinShape, InspectDropinShapeUnobserved,
-  spark_sudoers_dropin_listing_argv, spark_inspect_dropin_shape_of_listing,
-  spark_inspect_grants_to_relocate, spark_grant_named_in, spark_retired_dropin_removal_confirmed,
-  SharedInspectDropinShape, PerContainerInspectDropinShape,
-}
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_known_hosts_anchor { FleetSshExecutionContext, SshTarget, SshTargetResolved, SshTargetRefused, ssh_target_refusal_text }
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
-import gunbc.host.host_effect_realize { HostEffectTransport, FleetSsh }
-import gunbc.remote_operation { RemoteStepStanding, RemoteStepUnattempted, RemoteStepCompleted, RemoteStepFailed, remote_step_standing_wire, remote_step_failure_cause }
-import gunbc.spark.remote_step_sequence {
-  run_remote_step_sequence,
-  remote_step_sequence_failed,
-  remote_step_sequence_wire,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_bootstrap_principal_login }
 
 data spark_grant_install_receipt_path: String = "target/spark-grant-install-receipt.txt"
 
 
 type SparkRetiredDropinStanding
   = RetiredDropinAbsent
-  | RetiredDropinRemovalWithheldOnRun { cause: NonEmptyStr }
+  | RetiredDropinRemovalWithheldOnRun { cause: std.types.NonEmptyStr }
   | RetiredDropinRemoved
-  | RetiredDropinRemovalFailed { cause: NonEmptyStr }
+  | RetiredDropinRemovalFailed { cause: std.types.NonEmptyStr }
 
 type SparkGrantInstallRun {
   standing_report: String
   retired_dropin: SparkRetiredDropinStanding
-  outcomes: List<SparkGrantInstallOutcome>
-  withheld: List<SparkGrantInstallAdmission>
-  unobserved: List<SparkGrantInstallAdmission>
-  admitted_on_accepted_risk: List<SparkGrantInstallAdmission>
+  outcomes: std.types.List<gunbc.spark.grant_privileged_operation.SparkGrantInstallOutcome>
+  withheld: std.types.List<gunbc.spark.managed_grant_reconcile.SparkGrantInstallAdmission>
+  unobserved: std.types.List<gunbc.spark.managed_grant_reconcile.SparkGrantInstallAdmission>
+  admitted_on_accepted_risk: std.types.List<gunbc.spark.managed_grant_reconcile.SparkGrantInstallAdmission>
 }
 
-fn spark_inspect_dropin_shape_read(context: FleetSshExecutionContext, host: HostIdentity) -> SparkInspectDropinShape {
-  match spark_grant_install_target(host: host, principal: spark_managed_executor_login as NonEmptyStr) {
-    SshTargetRefused { endpoint: e, refusal: why } => InspectDropinShapeUnobserved { cause: ssh_target_refusal_text(endpoint: e, refusal: why) as NonEmptyStr }
-    SshTargetResolved { target: target } =>
-      match run_typed_argv_transport(
-        argv: spark_sudoers_dropin_listing_argv(),
-        transport: spark_grant_install_transport(context: context, target: target),
+fn spark_inspect_dropin_shape_read(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: product.host_identity.HostIdentity) -> gunbc.spark.managed_grant_reconcile.SparkInspectDropinShape {
+  match gunbc.spark.grant_privileged_operation.spark_grant_install_target(host: host, principal: gunbc.spark.managed_access_bootstrap.spark_managed_executor_login as std.types.NonEmptyStr) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => gunbc.spark.managed_grant_reconcile.InspectDropinShapeUnobserved { cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) as std.types.NonEmptyStr }
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
+      match gunbc.host.host_effect_realize.run_typed_argv_transport(
+        argv: gunbc.spark.managed_grant_reconcile.spark_sudoers_dropin_listing_argv(),
+        transport: gunbc.spark.grant_privileged_operation.spark_grant_install_transport(context: context, target: target),
       ) {
-      TypedArgvExecOverran { deadline: d } => InspectDropinShapeUnobserved { cause: typed_argv_exec_overran_reason(leg_hint: "spark managed grant install", deadline: d) as NonEmptyStr }
-        TypedArgvExecRefused { reason: why } => InspectDropinShapeUnobserved { cause: why as NonEmptyStr }
-        TypedArgvExecConverged { result: r } => spark_inspect_dropin_shape_of_listing(exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr)
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => gunbc.spark.managed_grant_reconcile.InspectDropinShapeUnobserved { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "spark managed grant install", deadline: d) as std.types.NonEmptyStr }
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => gunbc.spark.managed_grant_reconcile.InspectDropinShapeUnobserved { cause: why as std.types.NonEmptyStr }
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => gunbc.spark.managed_grant_reconcile.spark_inspect_dropin_shape_of_listing(exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr)
       }
   }
 }
 
 fn spark_retired_dropin_converge(
-  context: FleetSshExecutionContext,
-  host: HostIdentity,
-  administrator: SparkCredentialStanding,
-  confirmed: List<ConfirmedGrantInstall>,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  host: product.host_identity.HostIdentity,
+  administrator: gunbc.spark.bootstrap_credential.SparkCredentialStanding,
+  confirmed: std.types.List<gunbc.spark.grant_privileged_operation.ConfirmedGrantInstall>,
 ) -> SparkRetiredDropinStanding
 {
   match spark_inspect_dropin_shape_read(context: context, host: host) {
-    PerContainerInspectDropinShape { per_container: _ } => RetiredDropinAbsent
-    InspectDropinShapeUnobserved { cause: c } =>
-      RetiredDropinRemovalWithheldOnRun { cause: join(["the drop-in directory was not read: ", c as String], "") as NonEmptyStr }
-    SharedInspectDropinShape { per_container: _ } =>
-      match admit_retired_dropin_removal(host: host, attempt: spark_grant_install_ci_attempt_raw as NonEmptyStr, confirmed: confirmed) {
+    gunbc.spark.managed_grant_reconcile.PerContainerInspectDropinShape { per_container: _ } => RetiredDropinAbsent
+    gunbc.spark.managed_grant_reconcile.InspectDropinShapeUnobserved { cause: c } =>
+      RetiredDropinRemovalWithheldOnRun { cause: join(["the drop-in directory was not read: ", c as String], "") as std.types.NonEmptyStr }
+    gunbc.spark.managed_grant_reconcile.SharedInspectDropinShape { per_container: _ } =>
+      match gunbc.spark.grant_privileged_operation.admit_retired_dropin_removal(host: host, attempt: gunbc.spark.grant_privileged_operation.spark_grant_install_ci_attempt_raw as std.types.NonEmptyStr, confirmed: confirmed) {
         Absent =>
           RetiredDropinRemovalWithheldOnRun {
             cause: join([
               "removing the shared drop-in would lapse inspect grants this run holds no install receipt for: ",
-              join(map(retired_dropin_removal_receipts_missing(host: host, attempt: spark_grant_install_ci_attempt_raw as NonEmptyStr, confirmed: confirmed), p => p as String), ","),
-            ], "") as NonEmptyStr,
+              join(map(gunbc.spark.grant_privileged_operation.retired_dropin_removal_receipts_missing(host: host, attempt: gunbc.spark.grant_privileged_operation.spark_grant_install_ci_attempt_raw as std.types.NonEmptyStr, confirmed: confirmed), p => p as String), ","),
+            ], "") as std.types.NonEmptyStr,
           }
         Present { value: admission } => {
-          let removed = run_retired_dropin_removal(
+          let removed = gunbc.spark.grant_privileged_operation.run_retired_dropin_removal(
             context: context, admission: admission, administrator: administrator,
-            attempt_identity: spark_grant_install_ci_attempt_raw as NonEmptyStr,
+            attempt_identity: gunbc.spark.grant_privileged_operation.spark_grant_install_ci_attempt_raw as std.types.NonEmptyStr,
           )
-          if !privileged_step_succeeded(outcome: removed) {
-            RetiredDropinRemovalFailed { cause: privileged_step_outcome_wire(outcome: removed) as NonEmptyStr }
-          } else if spark_retired_dropin_removal_confirmed(
-            outcome: spark_grant_probe_outcome(context: context, host: host),
+          if !gunbc.spark.grant_privileged_operation.privileged_step_succeeded(outcome: removed) {
+            RetiredDropinRemovalFailed { cause: gunbc.spark.grant_privileged_operation.privileged_step_outcome_wire(outcome: removed) as std.types.NonEmptyStr }
+          } else if gunbc.spark.managed_grant_reconcile.spark_retired_dropin_removal_confirmed(
+            outcome: gunbc.spark.grant_privileged_operation.spark_grant_probe_outcome(context: context, host: host),
             shape: spark_inspect_dropin_shape_read(context: context, host: host),
           ) {
             RetiredDropinRemoved
           } else {
-            RetiredDropinRemovalFailed { cause: "rm exited 0 but the readback does not show the shared file gone with every inspect grant still held under its own file" as NonEmptyStr }
+            RetiredDropinRemovalFailed { cause: "rm exited 0 but the readback does not show the shared file gone with every inspect grant still held under its own file" as std.types.NonEmptyStr }
           }
         }
       }
@@ -181,38 +75,38 @@ fn spark_retired_dropin_converge(
 }
 
 fn spark_grant_install_host(
-  context: FleetSshExecutionContext,
-  host: HostIdentity,
-  principal: NonEmptyStr,
-  administrator: SparkCredentialStanding,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  host: product.host_identity.HostIdentity,
+  principal: std.types.NonEmptyStr,
+  administrator: gunbc.spark.bootstrap_credential.SparkCredentialStanding,
 ) -> SparkGrantInstallRun
 {
-  let outcome = spark_grant_probe_outcome(context: context, host: host)
-  let missing = spark_managed_grants_to_install(outcome: outcome)
+  let outcome = gunbc.spark.grant_privileged_operation.spark_grant_probe_outcome(context: context, host: host)
+  let missing = gunbc.spark.managed_grant_reconcile.spark_managed_grants_to_install(outcome: outcome)
   let relocate = filter(
-    spark_inspect_grants_to_relocate(outcome: outcome, shape: spark_inspect_dropin_shape_read(context: context, host: host)),
-    g => !spark_grant_named_in(grants: missing, g: g),
+    gunbc.spark.managed_grant_reconcile.spark_inspect_grants_to_relocate(outcome: outcome, shape: spark_inspect_dropin_shape_read(context: context, host: host)),
+    g => !gunbc.spark.managed_grant_reconcile.spark_grant_named_in(grants: missing, g: g),
   )
   let steps = map(concat(missing, relocate), g =>
-    spark_grant_install_execute(
+    gunbc.spark.grant_privileged_operation.spark_grant_install_execute(
       context: context, host: host, principal: principal,
       administrator: administrator, grant: g,
     ))
   let outcomes = map(steps, st => st.outcome)
   SparkGrantInstallRun {
-    standing_report: spark_managed_grant_report(host: host, outcome: outcome),
-    retired_dropin: if fold(outcomes, init: true, f: fn(acc, o) { acc && spark_grant_install_succeeded(outcome: o) }) {
+    standing_report: gunbc.spark.managed_grant_reconcile.spark_managed_grant_report(host: host, outcome: outcome),
+    retired_dropin: if fold(outcomes, init: true, f: fn(acc, o) { acc && gunbc.spark.grant_privileged_operation.spark_grant_install_succeeded(outcome: o) }) {
       spark_retired_dropin_converge(
         context: context, host: host, administrator: administrator,
-        confirmed: spark_confirmed_installs_of(steps: steps),
+        confirmed: gunbc.spark.grant_privileged_operation.spark_confirmed_installs_of(steps: steps),
       )
     } else {
-      RetiredDropinRemovalWithheldOnRun { cause: "a grant install on this run did not succeed, so the shared drop-in is left in place" as NonEmptyStr }
+      RetiredDropinRemovalWithheldOnRun { cause: "a grant install on this run did not succeed, so the shared drop-in is left in place" as std.types.NonEmptyStr }
     },
     outcomes: outcomes,
-    withheld: spark_managed_grants_withheld(outcome: outcome),
-    unobserved: spark_managed_grants_install_unobserved(outcome: outcome),
-    admitted_on_accepted_risk: spark_managed_grants_admitted_on_accepted_risk(outcome: outcome),
+    withheld: gunbc.spark.managed_grant_reconcile.spark_managed_grants_withheld(outcome: outcome),
+    unobserved: gunbc.spark.managed_grant_reconcile.spark_managed_grants_install_unobserved(outcome: outcome),
+    admitted_on_accepted_risk: gunbc.spark.managed_grant_reconcile.spark_managed_grants_admitted_on_accepted_risk(outcome: outcome),
   }
 }
 
@@ -238,16 +132,16 @@ fn spark_grant_install_run_text(run: SparkGrantInstallRun) -> String {
   join(concat(
     concat(
       [run.standing_report],
-      concat(map(run.outcomes, o => spark_grant_install_outcome_wire(outcome: o)), [spark_retired_dropin_standing_wire(standing: run.retired_dropin)]),
+      concat(map(run.outcomes, o => gunbc.spark.grant_privileged_operation.spark_grant_install_outcome_wire(outcome: o)), [spark_retired_dropin_standing_wire(standing: run.retired_dropin)]),
     ),
     map(run.admitted_on_accepted_risk, a => spark_grant_install_outstanding_wire(admission: a)),
   ), "")
 }
 
-fn spark_grant_install_outstanding_wire(admission: SparkGrantInstallAdmission) -> String {
+fn spark_grant_install_outstanding_wire(admission: gunbc.spark.managed_grant_reconcile.SparkGrantInstallAdmission) -> String {
   match admission {
     GrantInstallAdmittedOnAcceptedRisk { grant: g, obligation: o, basis: _ } =>
-      join(["outstanding-after-install grant=", spark_managed_grant_wire(grant: g) as String, " obligation=", o as String, "\n"], "")
+      join(["outstanding-after-install grant=", gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: g) as String, " obligation=", o as String, "\n"], "")
     GrantInstallWithheld { grant: _, obligation: _ } => ""
     GrantInstallAdmitted { grant: _ } => ""
     GrantInstallStandingUnobserved { grant: _, cause: _ } => ""
@@ -261,19 +155,19 @@ fn spark_grant_install_run_leaves_obligation_outstanding(run: SparkGrantInstallR
 
 fn spark_grant_install_run_succeeded(run: SparkGrantInstallRun) -> Bool {
   run.withheld.length() == 0 && run.unobserved.length() == 0 && spark_retired_dropin_converged(standing: run.retired_dropin) && fold(run.outcomes, init: true, f: fn(acc, o) {
-    acc && spark_grant_install_succeeded(outcome: o)
+    acc && gunbc.spark.grant_privileged_operation.spark_grant_install_succeeded(outcome: o)
   })
 }
 
-fn spark_grant_install_cleanup_completed(outcome: SparkGrantInstallOutcome) -> Bool {
+fn spark_grant_install_cleanup_completed(outcome: gunbc.spark.grant_privileged_operation.SparkGrantInstallOutcome) -> Bool {
   match outcome {
-    SparkGrantInstallAwaitingOperatorCredential { host: _, grant: _, principal: _ } => true
-    SparkGrantInstallNotAttempted { host: _, grant: _, cause: _ } => true
-    SparkGrantInstallExecuted { host: _, grant: _, standings: _, privileged: _, readback: _, cleanup: c } =>
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallAwaitingOperatorCredential { host: _, grant: _, principal: _ } => true
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallNotAttempted { host: _, grant: _, cause: _ } => true
+    gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted { host: _, grant: _, standings: _, privileged: _, readback: _, cleanup: c } =>
       match c {
-        RemoteStepCompleted { identity: _, execution: _ } => true
-        RemoteStepFailed { identity: _, execution: _ } => false
-        RemoteStepUnattempted { identity: _ } => false
+        gunbc.remote_operation.RemoteStepCompleted { identity: _, execution: _ } => true
+        gunbc.remote_operation.RemoteStepFailed { identity: _, execution: _ } => false
+        gunbc.remote_operation.RemoteStepUnattempted { identity: _ } => false
       }
   }
 }
@@ -284,19 +178,19 @@ fn spark_grant_install_run_cleanup_completed(run: SparkGrantInstallRun) -> Bool 
   })
 }
 
-fn spark_grant_install_ci_wet() -> ProcessExit
+fn spark_grant_install_ci_wet() -> std.process.ProcessExit
 {
-  match prepare_fleet_ssh_agent_context(attempt_raw: spark_grant_install_ci_attempt_raw) {
-    FleetSshContextRefused { cause: cause } => exit_failure(reason: cause)
-    FleetSshContextReady { context: context, receipt: context_receipt } =>
-      match spark_converge_target_selection(execute_apply: true) {
-        SparkConvergeTargetRefused { reason: why } => exit_failure(reason: why)
-        SparkConvergeTargetAllObserveOnly =>
-          exit_failure(
+  match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: gunbc.spark.grant_privileged_operation.spark_grant_install_ci_attempt_raw) {
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: cause } => std.process.exit_failure(reason: cause)
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: context_receipt } =>
+      match gunbc.fleet.fleet_multi_principal_probe.spark_converge_target_selection(execute_apply: true) {
+        gunbc.fleet.fleet_multi_principal_probe.SparkConvergeTargetRefused { reason: why } => std.process.exit_failure(reason: why)
+        gunbc.fleet.fleet_multi_principal_probe.SparkConvergeTargetAllObserveOnly =>
+          std.process.exit_failure(
             reason: "spark_grant_install_ci_wet: SPARK_CONVERGE_TARGET names no host, and installing sudoers must never fan out across the fleet from an unset variable",
           )
-        SparkConvergeTargetSingle { host: only } => {
-          let now = clock_now_probed_at()
+        gunbc.fleet.fleet_multi_principal_probe.SparkConvergeTargetSingle { host: only } => {
+          let now = gunbc.clock_read.clock_now_probed_at()
           let run = spark_grant_install_host(
             context: context,
             host: only,
@@ -304,32 +198,32 @@ fn spark_grant_install_ci_wet() -> ProcessExit
             administrator: spark_grant_install_administrator_standing(host: only),
           )
           let body = join([
-            "spark_grant_install_ci_wet probed_at=", probed_at_word(reading: now) as String,
+            "spark_grant_install_ci_wet probed_at=", gunbc.clock_read.probed_at_word(reading: now) as String,
             " obligation_outstanding_after_install=", if spark_grant_install_run_leaves_obligation_outstanding(run: run) { "true" } else { "false" }, "\n",
             context_receipt,
             spark_grant_install_run_text(run: run),
           ], "")
-          let w = Filesystem.Write(path: spark_grant_install_receipt_path, content: body)
+          let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: spark_grant_install_receipt_path, content: body)
           if w.success == false {
-            exit_failure(reason: join(["grant install receipt write failed: ", w.error], ""))
+            std.process.exit_failure(reason: join(["grant install receipt write failed: ", w.error], ""))
           } else if spark_grant_install_run_succeeded(run: run) == false
               || spark_grant_install_run_cleanup_completed(run: run) == false {
-            exit_failure(reason: body)
+            std.process.exit_failure(reason: body)
           } else {
-            ExitSuccess
+            std.process.ExitSuccess
           }
         }
       }
   }
 }
 
-fn spark_grant_install_principal() -> NonEmptyStr {
-  fleet_bootstrap_principal_login()
+fn spark_grant_install_principal() -> std.types.NonEmptyStr {
+  gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login()
 }
 
-fn spark_grant_install_administrator_standing(host: HostIdentity) -> SparkCredentialStanding {
-  match spark_administrator_password_secret_ref_for(host: host) {
-    SparkAdministratorCredentialRefFound { ref: r } => CredentialMaterialized { ref: r }
-    SparkAdministratorCredentialHostNotEnrolled { host: _ } => CredentialMaterializationPending
+fn spark_grant_install_administrator_standing(host: product.host_identity.HostIdentity) -> gunbc.spark.bootstrap_credential.SparkCredentialStanding {
+  match gunbc.spark.credential_workflow.spark_administrator_password_secret_ref_for(host: host) {
+    gunbc.spark.credential_workflow.SparkAdministratorCredentialRefFound { ref: r } => gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: r }
+    gunbc.spark.credential_workflow.SparkAdministratorCredentialHostNotEnrolled { host: _ } => gunbc.spark.bootstrap_credential.CredentialMaterializationPending
   }
 }

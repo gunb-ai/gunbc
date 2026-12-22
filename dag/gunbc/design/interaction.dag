@@ -1,14 +1,5 @@
 module gunbc.design.interaction
 
-import gunbc.design.material {
-  TimingToken, respond_fast, reveal_deliberate,
-  scale_transform_wire, travel_scale_transform_wire,
-  rest_scale_per_mille, press_scale_per_mille,
-}
-import gunbc.design.scale { ScaleToken, scale_var, travel_lift, travel_press }
-import gunbc.design.interaction_cause {
-  InteractionCause, PointerApproach, FocusAcquired, PressEngaged, ObservedStateEntered,
-}
 
 data interaction_note: String = "Layer 2 interaction machinery (lifted from gunbc.site.interaction). Verbs x Responses x TimingToken, held as rows. ElementId is a closed enum — coverage_gaps is total by construction (design-register-library.md sect 10 Class 3, A.0)."
 
@@ -81,7 +72,7 @@ type BehaviorRow {
   element: ElementId
   verb: InteractionVerb
   response: Response
-  timing: TimingToken
+  timing: gunbc.design.material.TimingToken
 }
 
 type InteractiveElement {
@@ -126,11 +117,11 @@ fn coverage_complete(elements: List<InteractiveElement>, rows: List<BehaviorRow>
 
 type DetentReach
   = AtRest
-  | ByTrigger { cause: InteractionCause }
+  | ByTrigger { cause: gunbc.design.interaction_cause.InteractionCause }
 
 type DetentTravel
   = NoTravel
-  | Travel { token: ScaleToken }
+  | Travel { token: gunbc.design.scale.ScaleToken }
 
 type Detent {
   state: String
@@ -142,19 +133,19 @@ type Detent {
 
 fn house_pointer_detents(rest_state: String, hover_state: String, pressed_state: String) -> List<Detent> {
   [
-    Detent { state: rest_state, reach: AtRest, travel: NoTravel, scale_per_mille: rest_scale_per_mille, turn_deg: 0 },
+    Detent { state: rest_state, reach: AtRest, travel: NoTravel, scale_per_mille: gunbc.design.material.rest_scale_per_mille, turn_deg: 0 },
     Detent {
       state: hover_state,
-      reach: ByTrigger { cause: PointerApproach },
-      travel: Travel { token: travel_lift },
-      scale_per_mille: rest_scale_per_mille,
+      reach: ByTrigger { cause: gunbc.design.interaction_cause.PointerApproach },
+      travel: Travel { token: gunbc.design.scale.travel_lift },
+      scale_per_mille: gunbc.design.material.rest_scale_per_mille,
       turn_deg: 0,
     },
     Detent {
       state: pressed_state,
-      reach: ByTrigger { cause: PressEngaged },
-      travel: Travel { token: travel_press },
-      scale_per_mille: press_scale_per_mille,
+      reach: ByTrigger { cause: gunbc.design.interaction_cause.PressEngaged },
+      travel: Travel { token: gunbc.design.scale.travel_press },
+      scale_per_mille: gunbc.design.material.press_scale_per_mille,
       turn_deg: 0,
     },
   ]
@@ -177,9 +168,9 @@ type DetentEdgeDefect {
 
 fn detent_transform_wire(d: Detent) -> String {
   let base = match d.travel {
-    NoTravel => scale_transform_wire(per_mille: d.scale_per_mille)
+    NoTravel => gunbc.design.material.scale_transform_wire(per_mille: d.scale_per_mille)
     Travel { token } =>
-      travel_scale_transform_wire(travel_var: scale_var(t: token), per_mille: d.scale_per_mille)
+      gunbc.design.material.travel_scale_transform_wire(travel_var: gunbc.design.scale.scale_var(t: token), per_mille: d.scale_per_mille)
   }
   if d.turn_deg == 0 {
     base

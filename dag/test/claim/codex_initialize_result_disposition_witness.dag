@@ -1,56 +1,10 @@
 module test.claim.codex_initialize_result_disposition_witness
 
-import std.types { Bool, String, Int, NonEmptyStr, FilePath }
-import std.content_hash { as_content_hash_sha512, sha512_hex_digest, Sha512Digest }
-import std.measure { byte_size }
-import gunbc.codex_app_server_press {
-  disposition_from_initialize_result,
-  codex_initialize_result_user_agent_key,
-  parse_account_trip_stdout_for_tests,
-  account_standing_projection,
-  account_standing_summary_from_evidence,
-  outcome_from_standing_receipt,
-  codex_press_outcome_wire_status,
-  CodexAccountStandingReceipt,
-  CodexPressAccountReady,
-  CodexPressLoginRequired,
-  CodexPressRefused,
-  CodexPressUnavailable,
-  ProviderProcessReceipt,
-  ProviderProcessObservationFailed,
-  AccountStandingAuthenticatedRateLimitsReadable,
-  AccountStandingLoginRequired,
-  AccountStandingQuotaReached,
-  AccountStandingInitializeMissing,
-  AccountStandingInitializeUnusable,
-  AccountStandingIncomplete,
-  AccountTripResultOk,
-  AccountTripLoginRequiredSignal,
-  AccountTripQuotaSignal,
-  AccountTripMissing,
-  AccountTripResultUnusable,
-  AccountTripNativeCauseUnknown,
-  AccountTripNativeCauseNumericCode,
-  AccountTripNativeCauseMessageUnreadable,
-}
-import test.claim.codex_app_server_press_witness { fixture_preflight_subject }
-import gunbc.provider_wire_evidence {
-  ProviderWireEvidenceReceipt,
-  PrivateEvidenceRef,
-  ProcessExitObservation,
-}
-import extdeps.languages.json.emit {
-  JsonValue,
-  json_object,
-  json_kv,
-  json_string,
-  json_int,
-}
 
-fn initialize_result_with(value: JsonValue) -> JsonValue {
-  json_object(
+fn initialize_result_with(value: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: codex_initialize_result_user_agent_key as String, value: value),
+      extdeps.languages.json.emit.json_kv(key: extdeps.llm.codex_app_server.codex_initialize_result_user_agent_key as String, value: value),
     ],
   )
 }
@@ -64,105 +18,105 @@ data stdout_no_initialize_frame_at_all: String = "{\"jsonrpc\":\"2.0\",\"id\":9,
 data stdout_real_user_agent: String = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"userAgent\":\"codex-cli/1.2.3\"}}\n"
 
 fn refusal_reason_for_stdout(stdout: String) -> String {
-  match fixture_preflight_subject() {
+  match test.claim.codex_app_server_press_witness.fixture_preflight_subject() {
     Absent => "fixture subject unavailable"
     Present { value: subject } => {
-      let receipt = CodexAccountStandingReceipt {
+      let receipt = gunbc.codex_app_server_press.CodexAccountStandingReceipt {
         subject: subject,
-        standing: account_standing_summary_from_evidence(
-          evidence: parse_account_trip_stdout_for_tests(stdout: stdout),
+        standing: gunbc.codex_app_server_press.account_standing_summary_from_evidence(
+          evidence: gunbc.codex_app_server_press.parse_account_trip_stdout_for_tests(stdout: stdout),
         ),
         wire_evidence: Present {
-          value: ProviderWireEvidenceReceipt {
-            private_ref: PrivateEvidenceRef {
-              root: "/tmp/gunbc-wire-fixture" as FilePath,
-              content_address_hex: fixture_digest_hex as NonEmptyStr,
+          value: gunbc.provider_wire_evidence.ProviderWireEvidenceReceipt {
+            private_ref: gunbc.provider_wire_evidence.PrivateEvidenceRef {
+              root: "/tmp/gunbc-wire-fixture" as std.types.FilePath,
+              content_address_hex: fixture_digest_hex as std.types.NonEmptyStr,
             },
-            content_digest: as_content_hash_sha512(
-              digest: Sha512Digest { hex: fixture_digest_hex },
+            content_digest: std.content_hash.as_content_hash_sha512(
+              digest: std.content_hash.Sha512Digest { hex: fixture_digest_hex },
             ),
-            byte_count: byte_size(count: 0),
-            process_exit: ProcessExitObservation {
+            byte_count: std.measure.byte_size(count: 0),
+            process_exit: gunbc.provider_wire_evidence.ProcessExitObservation {
               success: true,
               exit_code: Present { value: 0 },
             },
             stderr_ref: none,
           },
         },
-        process: ProviderProcessReceipt {
-          exit: ProviderProcessObservationFailed,
+        process: gunbc.codex_app_server_press.ProviderProcessReceipt {
+          exit: gunbc.codex_app_server_press.ProviderProcessObservationFailed,
           wire: none,
         },
       }
-      match outcome_from_standing_receipt(receipt: receipt) {
-        CodexPressRefused { reason, receipt: _ } => reason as String
-        CodexPressAccountReady { receipt: _ } => "account_ready"
-        CodexPressLoginRequired { reason: _, receipt: _ } => "login_required"
-        CodexPressUnavailable { reason: _, process: _ } => "unavailable"
+      match gunbc.codex_app_server_press.outcome_from_standing_receipt(receipt: receipt) {
+        gunbc.codex_app_server_press.CodexPressRefused { reason, receipt: _ } => reason as String
+        gunbc.codex_app_server_press.CodexPressAccountReady { receipt: _ } => "account_ready"
+        gunbc.codex_app_server_press.CodexPressLoginRequired { reason: _, receipt: _ } => "login_required"
+        gunbc.codex_app_server_press.CodexPressUnavailable { reason: _, process: _ } => "unavailable"
       }
     }
   }
 }
 
 test fn a_present_result_with_a_non_string_user_agent_is_unusable_not_missing() -> Bool {
-  match disposition_from_initialize_result(
-    result: initialize_result_with(value: json_int(n: 7)),
+  match gunbc.codex_app_server_press.disposition_from_initialize_result(
+    result: initialize_result_with(value: extdeps.languages.json.emit.json_int(n: 7)),
   ) {
-    AccountTripResultUnusable => true
-    AccountTripMissing => false
-    AccountTripResultOk => false
-    AccountTripLoginRequiredSignal => false
-    AccountTripQuotaSignal => false
-    AccountTripNativeCauseUnknown { message: _ } => false
-    AccountTripNativeCauseNumericCode { code: _ } => false
-    AccountTripNativeCauseMessageUnreadable => false
+    gunbc.codex_app_server_press.AccountTripResultUnusable => true
+    gunbc.codex_app_server_press.AccountTripMissing => false
+    gunbc.codex_app_server_press.AccountTripResultOk => false
+    gunbc.codex_app_server_press.AccountTripLoginRequiredSignal => false
+    gunbc.codex_app_server_press.AccountTripQuotaSignal => false
+    gunbc.codex_app_server_press.AccountTripNativeCauseUnknown { message: _ } => false
+    gunbc.codex_app_server_press.AccountTripNativeCauseNumericCode { code: _ } => false
+    gunbc.codex_app_server_press.AccountTripNativeCauseMessageUnreadable => false
   }
 }
 
 test fn a_real_user_agent_string_is_still_ok() -> Bool {
-  match disposition_from_initialize_result(
-    result: initialize_result_with(value: json_string(s: "codex-cli/1.2.3")),
+  match gunbc.codex_app_server_press.disposition_from_initialize_result(
+    result: initialize_result_with(value: extdeps.languages.json.emit.json_string(s: "codex-cli/1.2.3")),
   ) {
-    AccountTripResultOk => true
-    AccountTripResultUnusable => false
-    AccountTripMissing => false
-    AccountTripLoginRequiredSignal => false
-    AccountTripQuotaSignal => false
-    AccountTripNativeCauseUnknown { message: _ } => false
-    AccountTripNativeCauseNumericCode { code: _ } => false
-    AccountTripNativeCauseMessageUnreadable => false
+    gunbc.codex_app_server_press.AccountTripResultOk => true
+    gunbc.codex_app_server_press.AccountTripResultUnusable => false
+    gunbc.codex_app_server_press.AccountTripMissing => false
+    gunbc.codex_app_server_press.AccountTripLoginRequiredSignal => false
+    gunbc.codex_app_server_press.AccountTripQuotaSignal => false
+    gunbc.codex_app_server_press.AccountTripNativeCauseUnknown { message: _ } => false
+    gunbc.codex_app_server_press.AccountTripNativeCauseNumericCode { code: _ } => false
+    gunbc.codex_app_server_press.AccountTripNativeCauseMessageUnreadable => false
   }
 }
 
 test fn a_malformed_initialize_result_classifies_as_unusable_not_initialize_missing() -> Bool {
-  let evidence = parse_account_trip_stdout_for_tests(
+  let evidence = gunbc.codex_app_server_press.parse_account_trip_stdout_for_tests(
     stdout: stdout_present_but_numeric_user_agent,
   )
   match evidence.classification {
-    AccountStandingInitializeUnusable =>
-      account_standing_projection(classification: evidence.classification)
+    gunbc.codex_app_server_press.AccountStandingInitializeUnusable =>
+      gunbc.codex_app_server_press.account_standing_projection(classification: evidence.classification)
         == "initialize_present_unreadable"
-    AccountStandingInitializeMissing => false
-    AccountStandingAuthenticatedRateLimitsReadable => false
-    AccountStandingLoginRequired => false
-    AccountStandingQuotaReached => false
-    AccountStandingIncomplete => false
+    gunbc.codex_app_server_press.AccountStandingInitializeMissing => false
+    gunbc.codex_app_server_press.AccountStandingAuthenticatedRateLimitsReadable => false
+    gunbc.codex_app_server_press.AccountStandingLoginRequired => false
+    gunbc.codex_app_server_press.AccountStandingQuotaReached => false
+    gunbc.codex_app_server_press.AccountStandingIncomplete => false
   }
 }
 
 test fn an_absent_initialize_frame_still_classifies_as_initialize_missing() -> Bool {
-  let evidence = parse_account_trip_stdout_for_tests(
+  let evidence = gunbc.codex_app_server_press.parse_account_trip_stdout_for_tests(
     stdout: stdout_no_initialize_frame_at_all,
   )
   match evidence.classification {
-    AccountStandingInitializeMissing =>
-      account_standing_projection(classification: evidence.classification)
+    gunbc.codex_app_server_press.AccountStandingInitializeMissing =>
+      gunbc.codex_app_server_press.account_standing_projection(classification: evidence.classification)
         == "initialize_missing"
-    AccountStandingInitializeUnusable => false
-    AccountStandingAuthenticatedRateLimitsReadable => false
-    AccountStandingLoginRequired => false
-    AccountStandingQuotaReached => false
-    AccountStandingIncomplete => false
+    gunbc.codex_app_server_press.AccountStandingInitializeUnusable => false
+    gunbc.codex_app_server_press.AccountStandingAuthenticatedRateLimitsReadable => false
+    gunbc.codex_app_server_press.AccountStandingLoginRequired => false
+    gunbc.codex_app_server_press.AccountStandingQuotaReached => false
+    gunbc.codex_app_server_press.AccountStandingIncomplete => false
   }
 }
 

@@ -1,89 +1,20 @@
 module extdeps.languages.rust.emit
 
-import std.optional { Present, Absent }
-import std.dissolution {
-  DissolutionCondition,
-  unbound_dissolution
-}
 
-import std.emit_model {
-  SimpleMethodSpec
-}
-import std.syntax { BinOp }
-import std.trait_derive_shape {
-  PairCompletionOp,
-  PairCompletionOpNeg,
-  PairCompletionOpAdd,
-  PairCompletionOpSub,
-  PairCompletionOpMul,
-  PairCompletionOpDiv,
-  PairCompletionArm,
-  PairCompletionBody,
-  PairCompletionCanonicalQuotient,
-  PairCompletionComponent,
-  PairCompletionFactor,
-  PairCompletionNeg,
-  PairCompletionNegatedAddend,
-  PairCompletionOpRow,
-  PairCompletionOperand,
-  PairCompletionPos,
-  PairCompletionRhs,
-  PairCompletionSelf,
-  PairCompletionSumOfProducts,
-  PairCompletionTerm,
-  pair_completion_body_uses_rhs,
-  pair_completion_op_rows
-}
-import extdeps.languages.rust.capabilities {
-  RustCapability,
-  nullary_coproduct_derive_traits,
-  payload_coproduct_derive_traits,
-  record_derive_traits_copy,
-  record_derive_traits_heap
-}
-import extdeps.external_authority {
-  ExternalAuthority,
-  ExternalModelScope,
-  ExternalSubjectRef
-}
-import extdeps.uri {
-  Uri,
-  Https
-}
-import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, collection_join_shape, map_lookup, list_flat_map }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.primitive_projection {
-  PrimitiveIdentity,
-  PrimitiveProjection,
-  primitive_identity_slug,
-  primitive_identity_runtime_name,
-  primitive_projection_roster,
-}
-import std.integer { int_to_decimal_string }
-import std.host_seam_realization {
-  HostSeamRealization,
-  AmbiguousProjectionRows,
-  host_seam_first_matching_projection_row,
-  host_seam_matching_row_count,
-  host_seam_primitive_eq,
-  host_seam_select_declaration,
-  NotAHostRealizedSeam,
-  SeamSelected,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/reference/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.languages.rust.emit",
       decl_name: "rust_host_bridge_shapes",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -127,7 +58,7 @@ data rust_machine_word_lowering: MachineWordLowering = {
   template: "v1_rt::machine_word_operate_at::<\{v1_rt::machine_word_row_index(\"\{label\}\")\}, \{bits\}>(\{a\}, \{b\})"
 }
 
-data rust_simple_method_specs: List<SimpleMethodSpec> = [
+data rust_simple_method_specs: List<std.emit_model.SimpleMethodSpec> = [
   { method_name: "count",     template: "(\{recv\}.len() as i64)",                                                                    wraps_result: false },
   { method_name: "join",      template: "\{recv\}.join(&\{arg\})",                                                                    wraps_result: false },
   { method_name: "split",     template: "\{recv\}.split(&\{arg\}).map(|s| s.to_string()).collect::<Vec<_>>()",                         wraps_result: true },
@@ -140,7 +71,7 @@ data rust_simple_method_specs: List<SimpleMethodSpec> = [
   { method_name: "is_empty",  template: "\{recv\}.is_empty()",                                                                       wraps_result: false }
 ]
 
-fn rust_simple_method_spec(method_name: String) -> SimpleMethodSpec? {
+fn rust_simple_method_spec(method_name: String) -> std.emit_model.SimpleMethodSpec? {
   rust_simple_method_specs |> filter(s => s.method_name == method_name) |> first
 }
 
@@ -169,17 +100,17 @@ fn rust_value_binding_candidate(prefix: String, index: Int) -> String {
 }
 
 fn rust_value_binding_name_absent() -> String? {
-  Absent
+  std.optional.Absent
 }
 
 fn rust_value_binding_name_present(candidate: String) -> String? {
-  Present { value: candidate }
+  std.optional.Present { value: candidate }
 }
 
 fn rust_value_binding_choose_unblocked(found: String?, candidate: String, blocked: List<String>) -> String? {
   match found {
-    Present { value: _ } => found
-    Absent => if blocked |> any(local => local == candidate) {
+    std.optional.Present { value: _ } => found
+    std.optional.Absent => if blocked |> any(local => local == candidate) {
       rust_value_binding_name_absent()
     } else {
       rust_value_binding_name_present(candidate: candidate)
@@ -190,19 +121,19 @@ fn rust_value_binding_choose_unblocked(found: String?, candidate: String, blocke
 fn fresh_rust_value_binding_name(blocked: List<String>, prefix: String) -> String? {
   let first_n = enumerate(blocked) |> map(pair => rust_value_binding_candidate(prefix: prefix, index: pair.first))
   let candidates = concat(first_n, [rust_value_binding_candidate(prefix: prefix, index: count(blocked))])
-  fold(candidates, init: Absent, f: fn(found, candidate) {
+  fold(candidates, init: std.optional.Absent, f: fn(found, candidate) {
     rust_value_binding_choose_unblocked(found: found, candidate: candidate, blocked: blocked)
   })
 }
 
-data rust_struct_derives: String = rust_trait_derive_attr_from_traits(record_derive_traits_heap())
+data rust_struct_derives: String = rust_trait_derive_attr_from_traits(extdeps.languages.rust.capabilities.record_derive_traits_heap())
 
-data rust_struct_derives_copy: String = rust_trait_derive_attr_from_traits(record_derive_traits_copy())
-data rust_enum_derives: String = rust_trait_derive_attr_from_traits(payload_coproduct_derive_traits())
+data rust_struct_derives_copy: String = rust_trait_derive_attr_from_traits(extdeps.languages.rust.capabilities.record_derive_traits_copy())
+data rust_enum_derives: String = rust_trait_derive_attr_from_traits(extdeps.languages.rust.capabilities.payload_coproduct_derive_traits())
 
-data rust_enum_derives_copy: String = rust_trait_derive_attr_from_traits(nullary_coproduct_derive_traits())
+data rust_enum_derives_copy: String = rust_trait_derive_attr_from_traits(extdeps.languages.rust.capabilities.nullary_coproduct_derive_traits())
 
-fn rust_trait_derive_spelling(derive_trait: RustCapability) -> String {
+fn rust_trait_derive_spelling(derive_trait: extdeps.languages.rust.capabilities.RustCapability) -> String {
   match derive_trait {
     RustDebug => "Debug"
     RustClone => "Clone"
@@ -223,7 +154,7 @@ fn rust_trait_derive_spelling(derive_trait: RustCapability) -> String {
   }
 }
 
-fn rust_trait_derive_attr_from_traits(traits: List<RustCapability>) -> String {
+fn rust_trait_derive_attr_from_traits(traits: List<extdeps.languages.rust.capabilities.RustCapability>) -> String {
   concat(
     "#[derive(",
     traits |> map(t => rust_trait_derive_spelling(t)) |> join(separator: ", "),
@@ -294,13 +225,13 @@ data rust_visibility: String = "pub "
 
 data rust_refusing_int_target_type: String = "i64"
 
-fn rust_refusing_int_operator_helper(op: BinOp) -> String? {
+fn rust_refusing_int_operator_helper(op: std.syntax.BinOp) -> String? {
   match op {
-    Add => Present { value: "v1_rt::int_add" }
-    Sub => Present { value: "v1_rt::int_sub" }
-    Mul => Present { value: "v1_rt::int_mul" }
-    Div => Present { value: "v1_rt::int_div" }
-    Mod => Present { value: "v1_rt::int_rem" }
+    Add => std.optional.Present { value: "v1_rt::int_add" }
+    Sub => std.optional.Present { value: "v1_rt::int_sub" }
+    Mul => std.optional.Present { value: "v1_rt::int_mul" }
+    Div => std.optional.Present { value: "v1_rt::int_div" }
+    Mod => std.optional.Present { value: "v1_rt::int_rem" }
     Eq => none
     Ne => none
     Lt => none
@@ -316,105 +247,105 @@ fn rust_refusing_int_operator_helper(op: BinOp) -> String? {
 data rust_refusing_int_negation_helper: String = "v1_rt::int_neg"
 
 type RustHostBridgeShape {
-  primitive: PrimitiveIdentity
+  primitive: std.primitive_projection.PrimitiveIdentity
   bridge_name: String
   passes_by_ref: Bool
   wraps_result: Bool
 }
 
 type RustHostSeamBridge {
-  primitive: PrimitiveIdentity
-  declaration: DeclarationRef
+  primitive: std.primitive_projection.PrimitiveIdentity
+  declaration: std.decl_ref.DeclarationRef
   bridge_name: String
   passes_by_ref: Bool
   wraps_result: Bool
 }
 
 data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
-  { primitive: primitive_identity_slug(name: "concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "text_concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "char_at"), bridge_name: "char_at", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "char_at_optional"), bridge_name: "char_at_optional", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "string_length"), bridge_name: "string_length", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "substring"), bridge_name: "substring", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "string_contains"), bridge_name: "string_contains", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "chars"), bridge_name: "chars", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "text_of_chars"), bridge_name: "text_of_chars", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "concat_separated"), bridge_name: "concat_separated", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "machine_word_native_operate"), bridge_name: "machine_word_native_operate", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "scan_string_end"), bridge_name: "scan_string_end", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "json_unescape_checked"), bridge_name: "json_unescape_checked", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "code_point"), bridge_name: "code_point", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "lookup"), bridge_name: "lookup", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "get"), bridge_name: "list_get_optional", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "index_by"), bridge_name: "rc_index_by", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "empty_map"), bridge_name: "rc_empty_map", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "set_insert"), bridge_name: "rc_set_insert", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "set_union"), bridge_name: "rc_set_union", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "set_contains"), bridge_name: "set_contains", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "map_insert"), bridge_name: "rc_map_insert", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "map_merge"), bridge_name: "rc_map_merge", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "list_concat"), bridge_name: "rc_list_concat", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "filesystem_read"), bridge_name: "filesystem_read", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "list_push"), bridge_name: "rc_list_push", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "map_get"), bridge_name: "map_get", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "map_keys"), bridge_name: "map_keys", passes_by_ref: true, wraps_result: true },
-  { primitive: primitive_identity_slug(name: "sorted_map_keys"), bridge_name: "sorted_map_keys", passes_by_ref: true, wraps_result: true },
-  { primitive: primitive_identity_slug(name: "map_values"), bridge_name: "map_values", passes_by_ref: true, wraps_result: true },
-  { primitive: primitive_identity_slug(name: "parse_int"), bridge_name: "parse_int", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "map_contains_key"), bridge_name: "map_contains_key", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "map_has"), bridge_name: "map_has", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "map_is_empty"), bridge_name: "map_is_empty", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "reverse"), bridge_name: "reverse", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "replace"), bridge_name: "replace", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "chars_to_string"), bridge_name: "chars_to_string", passes_by_ref: true, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "record_source_chars_index_lookup"), bridge_name: "record_source_chars_index_lookup", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "record_host_text_chars_conversion"), bridge_name: "record_host_text_chars_conversion", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "resolution_silent_pick_is_enabled"), bridge_name: "resolution_silent_pick_is_enabled", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "name_resolution_policy_is_namespace_only"), bridge_name: "name_resolution_policy_is_namespace_only", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "type_ref_hit_ne_bind_measure_active"), bridge_name: "type_ref_hit_ne_bind_measure_active", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "resolution_silent_pick_record_global_bare_lcp_pick"), bridge_name: "resolution_silent_pick_record_global_bare_lcp_pick", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "resolution_silent_pick_record_global_bare_lcp_tie"), bridge_name: "resolution_silent_pick_record_global_bare_lcp_tie", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "resolution_silent_pick_record_fn_parent_first_hit"), bridge_name: "resolution_silent_pick_record_fn_parent_first_hit", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "append"), bridge_name: "append", passes_by_ref: false, wraps_result: true },
-  { primitive: primitive_identity_slug(name: "contains"), bridge_name: "contains", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "starts_with"), bridge_name: "starts_with", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "ends_with"), bridge_name: "ends_with", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "trim"), bridge_name: "trim", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "atom_identity_hash"), bridge_name: "atom_identity_hash", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "sha256_hex_of_text"), bridge_name: "sha256_hex_of_text", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "hash_combine"), bridge_name: "hash_combine", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "trace_mark"), bridge_name: "trace_mark", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "observed_monotonic_nanos"), bridge_name: "observed_monotonic_nanos", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "observed_thread_cpu_nanos"), bridge_name: "observed_thread_cpu_nanos", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "observed_allocation_available"), bridge_name: "observed_allocation_available", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "observed_allocation_operations"), bridge_name: "observed_allocation_operations", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "observed_allocation_bytes"), bridge_name: "observed_allocation_bytes", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "rc_ptr_eq"), bridge_name: "rc_ptr_eq", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "rc_vec_ptr_eq"), bridge_name: "rc_vec_ptr_eq", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "is_xid_start"), bridge_name: "is_xid_start", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "is_xid_continue"), bridge_name: "is_xid_continue", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "is_emoji_ident"), bridge_name: "is_emoji_ident", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "symbol_lexeme"), bridge_name: "symbol_lexeme", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "symbol_intern_lexeme"), bridge_name: "symbol_intern_lexeme", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "bytes_octets"), bridge_name: "bytes_octets", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "utf8_encode_bytes"), bridge_name: "utf8_encode_bytes", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "octets_bytes"), bridge_name: "octets_bytes", passes_by_ref: false, wraps_result: false },
-  { primitive: primitive_identity_slug(name: "pure_dag_seam_unreachable"), bridge_name: "pure_dag_seam_unreachable", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "text_concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "char_at"), bridge_name: "char_at", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "char_at_optional"), bridge_name: "char_at_optional", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "string_length"), bridge_name: "string_length", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "substring"), bridge_name: "substring", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "string_contains"), bridge_name: "string_contains", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "chars"), bridge_name: "chars", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "text_of_chars"), bridge_name: "text_of_chars", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "concat_separated"), bridge_name: "concat_separated", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "machine_word_native_operate"), bridge_name: "machine_word_native_operate", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "scan_string_end"), bridge_name: "scan_string_end", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "json_unescape_checked"), bridge_name: "json_unescape_checked", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "code_point"), bridge_name: "code_point", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "lookup"), bridge_name: "lookup", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "get"), bridge_name: "list_get_optional", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "index_by"), bridge_name: "rc_index_by", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map"), bridge_name: "rc_empty_map", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "set_insert"), bridge_name: "rc_set_insert", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "set_union"), bridge_name: "rc_set_union", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "set_contains"), bridge_name: "set_contains", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_insert"), bridge_name: "rc_map_insert", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_merge"), bridge_name: "rc_map_merge", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "list_concat"), bridge_name: "rc_list_concat", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "filesystem_read"), bridge_name: "filesystem_read", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "list_push"), bridge_name: "rc_list_push", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_get"), bridge_name: "map_get", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_keys"), bridge_name: "map_keys", passes_by_ref: true, wraps_result: true },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "sorted_map_keys"), bridge_name: "sorted_map_keys", passes_by_ref: true, wraps_result: true },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_values"), bridge_name: "map_values", passes_by_ref: true, wraps_result: true },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "parse_int"), bridge_name: "parse_int", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_contains_key"), bridge_name: "map_contains_key", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_has"), bridge_name: "map_has", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_is_empty"), bridge_name: "map_is_empty", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "reverse"), bridge_name: "reverse", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "replace"), bridge_name: "replace", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "chars_to_string"), bridge_name: "chars_to_string", passes_by_ref: true, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "record_source_chars_index_lookup"), bridge_name: "record_source_chars_index_lookup", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "record_host_text_chars_conversion"), bridge_name: "record_host_text_chars_conversion", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_silent_pick_is_enabled"), bridge_name: "resolution_silent_pick_is_enabled", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "name_resolution_policy_is_namespace_only"), bridge_name: "name_resolution_policy_is_namespace_only", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "type_ref_hit_ne_bind_measure_active"), bridge_name: "type_ref_hit_ne_bind_measure_active", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_silent_pick_record_global_bare_lcp_pick"), bridge_name: "resolution_silent_pick_record_global_bare_lcp_pick", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_silent_pick_record_global_bare_lcp_tie"), bridge_name: "resolution_silent_pick_record_global_bare_lcp_tie", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_silent_pick_record_fn_parent_first_hit"), bridge_name: "resolution_silent_pick_record_fn_parent_first_hit", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "append"), bridge_name: "append", passes_by_ref: false, wraps_result: true },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "contains"), bridge_name: "contains", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "starts_with"), bridge_name: "starts_with", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "ends_with"), bridge_name: "ends_with", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "trim"), bridge_name: "trim", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "atom_identity_hash"), bridge_name: "atom_identity_hash", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "sha256_hex_of_text"), bridge_name: "sha256_hex_of_text", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "hash_combine"), bridge_name: "hash_combine", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "trace_mark"), bridge_name: "trace_mark", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "observed_monotonic_nanos"), bridge_name: "observed_monotonic_nanos", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "observed_thread_cpu_nanos"), bridge_name: "observed_thread_cpu_nanos", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "observed_allocation_available"), bridge_name: "observed_allocation_available", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "observed_allocation_operations"), bridge_name: "observed_allocation_operations", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "observed_allocation_bytes"), bridge_name: "observed_allocation_bytes", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "rc_ptr_eq"), bridge_name: "rc_ptr_eq", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "rc_vec_ptr_eq"), bridge_name: "rc_vec_ptr_eq", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "is_xid_start"), bridge_name: "is_xid_start", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "is_xid_continue"), bridge_name: "is_xid_continue", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "is_emoji_ident"), bridge_name: "is_emoji_ident", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "symbol_lexeme"), bridge_name: "symbol_lexeme", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "symbol_intern_lexeme"), bridge_name: "symbol_intern_lexeme", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "bytes_octets"), bridge_name: "bytes_octets", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "utf8_encode_bytes"), bridge_name: "utf8_encode_bytes", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "octets_bytes"), bridge_name: "octets_bytes", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "pure_dag_seam_unreachable"), bridge_name: "pure_dag_seam_unreachable", passes_by_ref: false, wraps_result: false },
 ]
 
 type RustHostSeamBridgeDecision
   = SeamRealized { bridge: RustHostSeamBridge }
-  | NotAHostSeam { declaration: DeclarationRef }
-  | AmbiguousHostSeam { declaration: DeclarationRef, row_count: Int, host_row_count: Int }
-  | HostSeamRealizationAbsent { declaration: DeclarationRef, primitive: PrimitiveIdentity }
+  | NotAHostSeam { declaration: std.decl_ref.DeclarationRef }
+  | AmbiguousHostSeam { declaration: std.decl_ref.DeclarationRef, row_count: Int, host_row_count: Int }
+  | HostSeamRealizationAbsent { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity }
 
 fn rust_host_seam_bridge_decision(
-  declaration: DeclarationRef,
-  projection_rows: List<PrimitiveProjection>,
+  declaration: std.decl_ref.DeclarationRef,
+  projection_rows: List<std.primitive_projection.PrimitiveProjection>,
 ) -> RustHostSeamBridgeDecision {
-  match host_seam_select_declaration(declaration: declaration, rows: projection_rows) {
-    AmbiguousProjectionRows {
+  match std.host_seam_realization.host_seam_select_declaration(declaration: declaration, rows: projection_rows) {
+    std.host_seam_realization.AmbiguousProjectionRows {
       declaration: refused_declaration,
       row_count: seam_row_count,
       host_row_count: seam_host_row_count
@@ -424,12 +355,12 @@ fn rust_host_seam_bridge_decision(
         row_count: seam_row_count,
         host_row_count: seam_host_row_count,
       }
-    NotAHostRealizedSeam { declaration: unrostered_declaration } =>
+    std.host_seam_realization.NotAHostRealizedSeam { declaration: unrostered_declaration } =>
       NotAHostSeam { declaration: unrostered_declaration }
-    SeamSelected { realization: row } =>
+    std.host_seam_realization.SeamSelected { realization: row } =>
       match rust_host_bridge_by_primitive(primitive: row.primitive) {
-        Absent => HostSeamRealizationAbsent { declaration: row.declaration, primitive: row.primitive }
-        Present { value: shape } => SeamRealized { bridge: RustHostSeamBridge {
+        std.optional.Absent => HostSeamRealizationAbsent { declaration: row.declaration, primitive: row.primitive }
+        std.optional.Present { value: shape } => SeamRealized { bridge: RustHostSeamBridge {
             primitive: row.primitive,
             declaration: row.declaration,
             bridge_name: shape.bridge_name,
@@ -440,21 +371,21 @@ fn rust_host_seam_bridge_decision(
   }
 }
 
-fn rust_host_seam_bridge_selection(declaration: DeclarationRef) -> RustHostSeamBridgeDecision {
-  rust_host_seam_bridge_decision(declaration: declaration, projection_rows: primitive_projection_roster())
+fn rust_host_seam_bridge_selection(declaration: std.decl_ref.DeclarationRef) -> RustHostSeamBridgeDecision {
+  rust_host_seam_bridge_decision(declaration: declaration, projection_rows: std.primitive_projection.primitive_projection_roster())
 }
 
 type RustHostSeamCallShape
-  = CarriesDeclaration { declaration: DeclarationRef }
+  = CarriesDeclaration { declaration: std.decl_ref.DeclarationRef }
   | CarriesNoDeclaration
 
 fn rust_host_seam_call_decision_with_rows(
   call_shape: RustHostSeamCallShape,
-  projection_rows: List<PrimitiveProjection>,
+  projection_rows: List<std.primitive_projection.PrimitiveProjection>,
 ) -> RustHostSeamBridgeDecision? {
   match call_shape {
     CarriesDeclaration { declaration: carried } =>
-      Present { value: rust_host_seam_bridge_decision(declaration: carried, projection_rows: projection_rows) }
+      std.optional.Present { value: rust_host_seam_bridge_decision(declaration: carried, projection_rows: projection_rows) }
     CarriesNoDeclaration => none
   }
 }
@@ -462,38 +393,48 @@ fn rust_host_seam_call_decision_with_rows(
 fn rust_host_seam_call_decision(call_shape: RustHostSeamCallShape) -> RustHostSeamBridgeDecision? {
   match call_shape {
     CarriesDeclaration { declaration: carried } =>
-      Present { value: rust_host_seam_bridge_selection(declaration: carried) }
+      std.optional.Present { value: rust_host_seam_bridge_selection(declaration: carried) }
     CarriesNoDeclaration => none
   }
 }
 
-fn rust_host_seam_bridge_by_declaration(declaration: DeclarationRef) -> RustHostSeamBridge? {
+fn rust_host_seam_bridge_by_declaration(declaration: std.decl_ref.DeclarationRef) -> RustHostSeamBridge? {
   match rust_host_seam_bridge_selection(declaration: declaration) {
-    SeamRealized { bridge: bridge } => Present { value: bridge }
+    SeamRealized { bridge: bridge } => std.optional.Present { value: bridge }
     _ => none
   }
 }
 
 fn rust_host_seam_ambiguity_refusal_message(
-  declaration: DeclarationRef,
+  declaration: std.decl_ref.DeclarationRef,
   row_count: Int,
   host_row_count: Int
 ) -> String {
   concat(concat(concat(concat("ambiguous host seam '", declaration.module_path), "."), declaration.decl_name),
-    concat("' in its declaring module: std.primitive_projection carries ", int_to_decimal_string(value: row_count)),
-    concat(" projection rows for this one declaration (", int_to_decimal_string(value: host_row_count)),
+    concat("' in its declaring module: std.primitive_projection carries ", std.integer.int_to_decimal_string(value: row_count)),
+    concat(" projection rows for this one declaration (", std.integer.int_to_decimal_string(value: host_row_count)),
     concat(" of them HostRealizedSeam), so its realization cannot be selected without picking a winner by list ",
       "order. One declaration projects one primitive identity: delete the extra row. This is a refusal, not a ",
       "realization."))
 }
 
-fn rust_host_seam_missing_realization_refusal_message(declaration: DeclarationRef, primitive: PrimitiveIdentity) -> String {
+fn rust_host_seam_missing_realization_refusal_message(declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity) -> String {
   concat(concat(concat(concat("unrealizable host seam '", declaration.module_path), "."), declaration.decl_name),
-    concat("' projects primitive '", primitive_identity_runtime_name(identity: primitive)),
+    concat("' projects primitive '", std.primitive_projection.primitive_identity_runtime_name(identity: primitive)),
     concat("' with fidelity HostRealizedSeam, but extdeps.languages.rust.emit rust_host_bridge_shapes carries no ",
       "bridge row for that PrimitiveIdentity, so no realization can be produced. Give the identity a bridge row ",
       "here and its body in src/v1/runtime_rust.dag, or lower the row's fidelity. This is a refusal, not a ",
       "realization."))
+}
+
+fn rust_host_seam_unrostered_self_call_refusal_message(declaration: std.decl_ref.DeclarationRef) -> String {
+  concat(concat(concat(concat("unrealized host seam '", declaration.module_path), "."), declaration.decl_name),
+    concat("' in its declaring module: this declaration's whole body is a call to itself, and std.primitive_projection ",
+      "carries no row with fidelity HostRealizedSeam for it, so it is not a host seam and no bridge row in ",
+      "extdeps.languages.rust.emit rust_host_bridge_shapes can realize it. It compiles as a refusal rather than as ",
+      "recursion. Give the declaration a body, or declare its std.primitive_projection row with fidelity ",
+      "HostRealizedSeam and give that identity a bridge row here and its body in src/v1/runtime_rust.dag. ",
+      "This is a refusal, not a realization."))
 }
 
 fn rust_host_seam_definition_refusal(reason: String) -> String {
@@ -504,8 +445,15 @@ fn rust_host_seam_call_refusal(scope_module: String, reason: String) -> String {
   concat(concat(concat("compile_error!(\"EMIT REFUSED: ", scope_module), ": "), concat(reason, "\")"))
 }
 
-fn rust_host_seam_definition_refusal_reason(declaration: DeclarationRef) -> String {
-  match rust_host_seam_bridge_selection(declaration: declaration) {
+fn rust_host_seam_selection_refusal_reason(selection: RustHostSeamBridgeDecision) -> String {
+  match selection {
+    HostSeamRealizationAbsent { declaration: refused_declaration, primitive: refused_primitive } =>
+      rust_host_seam_missing_realization_refusal_message(
+        declaration: refused_declaration,
+        primitive: refused_primitive
+      )
+    NotAHostSeam { declaration: unrostered_declaration } =>
+      rust_host_seam_unrostered_self_call_refusal_message(declaration: unrostered_declaration)
     AmbiguousHostSeam {
       declaration: refused_declaration,
       row_count: seam_row_count,
@@ -516,7 +464,16 @@ fn rust_host_seam_definition_refusal_reason(declaration: DeclarationRef) -> Stri
         row_count: seam_row_count,
         host_row_count: seam_host_row_count
       )
-    _ => ""
+    SeamRealized { bridge: _ } => ""
+  }
+}
+
+fn rust_host_seam_definition_refusal_reason(declaration: std.decl_ref.DeclarationRef) -> String {
+  match rust_seam_bridge_for_declaration(declaration: declaration) {
+    std.optional.Present { value: _ } => ""
+    std.optional.Absent => rust_host_seam_selection_refusal_reason(
+      selection: rust_host_seam_bridge_selection(declaration: declaration)
+    )
   }
 }
 
@@ -538,23 +495,23 @@ fn rust_host_seam_call_refusal_reason(selection: RustHostSeamBridgeDecision) -> 
   }
 }
 
-fn rust_seam_bridge_for_declaration(declaration: DeclarationRef) -> RustHostSeamBridge? {
+fn rust_seam_bridge_for_declaration(declaration: std.decl_ref.DeclarationRef) -> RustHostSeamBridge? {
   rust_seam_bridge_for_declaration_with_rows(
     declaration: declaration,
-    projection_rows: primitive_projection_roster()
+    projection_rows: std.primitive_projection.primitive_projection_roster()
   )
 }
 
 fn rust_seam_bridge_for_declaration_with_rows(
-  declaration: DeclarationRef,
-  projection_rows: List<PrimitiveProjection>
+  declaration: std.decl_ref.DeclarationRef,
+  projection_rows: List<std.primitive_projection.PrimitiveProjection>
 ) -> RustHostSeamBridge? {
-  if host_seam_matching_row_count(rows: projection_rows, declaration: declaration) > 1 {
+  if std.host_seam_realization.host_seam_matching_row_count(rows: projection_rows, declaration: declaration) > 1 {
     none
   } else {
-    match host_seam_first_matching_projection_row(rows: projection_rows, declaration: declaration) {
-      Absent => none
-      Present { value: row } => rust_host_seam_bridge_by_primitive(
+    match std.host_seam_realization.host_seam_first_matching_projection_row(rows: projection_rows, declaration: declaration) {
+      std.optional.Absent => none
+      std.optional.Present { value: row } => rust_host_seam_bridge_by_primitive(
         primitive: row.primitive,
         declaration: row.declaration,
       )
@@ -564,10 +521,10 @@ fn rust_seam_bridge_for_declaration_with_rows(
 
 fn rust_host_seam_call_ambiguity_refusal_reason(
   call_shape: RustHostSeamCallShape,
-  projection_rows: List<PrimitiveProjection>,
+  projection_rows: List<std.primitive_projection.PrimitiveProjection>,
 ) -> String {
   match rust_host_seam_call_decision_with_rows(call_shape: call_shape, projection_rows: projection_rows) {
-    Present {
+    std.optional.Present {
       value: AmbiguousHostSeam {
         declaration: refused_declaration,
         row_count: seam_row_count,
@@ -586,33 +543,33 @@ fn rust_host_seam_call_ambiguity_refusal_reason(
 fn rust_host_seam_call_ambiguity_refusal_reason_for_emission(call_shape: RustHostSeamCallShape) -> String {
   rust_host_seam_call_ambiguity_refusal_reason(
     call_shape: call_shape,
-    projection_rows: primitive_projection_roster()
+    projection_rows: std.primitive_projection.primitive_projection_roster()
   )
 }
 
 fn rust_host_string_op_override_applies_with_rows(
-  declaration: DeclarationRef,
-  projection_rows: List<PrimitiveProjection>,
+  declaration: std.decl_ref.DeclarationRef,
+  projection_rows: List<std.primitive_projection.PrimitiveProjection>,
 ) -> Bool {
-  match host_seam_select_declaration(declaration: declaration, rows: projection_rows) {
-    SeamSelected { realization: selected } =>
-      primitive_identity_runtime_name(identity: selected.primitive) == "string_contains"
+  match std.host_seam_realization.host_seam_select_declaration(declaration: declaration, rows: projection_rows) {
+    std.host_seam_realization.SeamSelected { realization: selected } =>
+      std.primitive_projection.primitive_identity_runtime_name(identity: selected.primitive) == "string_contains"
     _ => false
   }
 }
 
-fn rust_host_string_op_override_applies(declaration: DeclarationRef) -> Bool {
+fn rust_host_string_op_override_applies(declaration: std.decl_ref.DeclarationRef) -> Bool {
   rust_host_string_op_override_applies_with_rows(
     declaration: declaration,
-    projection_rows: primitive_projection_roster()
+    projection_rows: std.primitive_projection.primitive_projection_roster()
   )
 }
 
-fn rust_host_seam_bridge_by_primitive(primitive: PrimitiveIdentity, declaration: DeclarationRef) -> RustHostSeamBridge? {
+fn rust_host_seam_bridge_by_primitive(primitive: std.primitive_projection.PrimitiveIdentity, declaration: std.decl_ref.DeclarationRef) -> RustHostSeamBridge? {
   match rust_host_bridge_by_primitive(primitive: primitive) {
-    Absent => none
-    Present { value: shape } =>
-      Present { value: RustHostSeamBridge {
+    std.optional.Absent => none
+    std.optional.Present { value: shape } =>
+      std.optional.Present { value: RustHostSeamBridge {
         primitive: primitive,
         declaration: declaration,
         bridge_name: shape.bridge_name,
@@ -622,12 +579,12 @@ fn rust_host_seam_bridge_by_primitive(primitive: PrimitiveIdentity, declaration:
   }
 }
 
-fn rust_host_bridge_by_primitive(primitive: PrimitiveIdentity) -> RustHostBridgeShape? {
+fn rust_host_bridge_by_primitive(primitive: std.primitive_projection.PrimitiveIdentity) -> RustHostBridgeShape? {
   rust_host_bridge_shapes
     |> fold(init: none, f: fn(acc, shape) {
       match acc {
-        Present { value: _ } => acc
-        Absent => if host_seam_primitive_eq(left: shape.primitive, right: primitive) { Present { value: shape } } else { acc }
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => if std.host_seam_realization.host_seam_primitive_eq(left: shape.primitive, right: primitive) { std.optional.Present { value: shape } } else { acc }
       }
     })
 }
@@ -636,10 +593,10 @@ fn rust_host_bridge_by_runtime_name(runtime_name: String) -> RustHostBridgeShape
   rust_host_bridge_shapes
     |> fold(init: none, f: fn(acc, shape) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
-          if primitive_identity_runtime_name(identity: shape.primitive) == runtime_name {
-            Present { value: shape }
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          if std.primitive_projection.primitive_identity_runtime_name(identity: shape.primitive) == runtime_name {
+            std.optional.Present { value: shape }
           } else {
             acc
           }
@@ -649,8 +606,8 @@ fn rust_host_bridge_by_runtime_name(runtime_name: String) -> RustHostBridgeShape
 
 fn rust_host_bridge_exists_by_runtime_name(runtime_name: String) -> Bool {
   match rust_host_bridge_by_runtime_name(runtime_name: runtime_name) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
@@ -677,7 +634,7 @@ fn rust_qualified_module_mod_filename(qualified_module: String) -> String {
 }
 
 type RustPairCompletionSpelling {
-  capability_key: PairCompletionOp
+  capability_key: std.trait_derive_shape.PairCompletionOp
   method: String
   trait_path: String
   where_bounds: String
@@ -686,40 +643,40 @@ type RustPairCompletionSpelling {
 data rust_pair_completion_carrier: String = "GroupCompletion"
 
 data rust_pair_completion_spellings: List<RustPairCompletionSpelling> = [
-  { capability_key: PairCompletionOpNeg, method: "neg", trait_path: "std::ops::Neg", where_bounds: "" },
-  { capability_key: PairCompletionOpAdd, method: "add", trait_path: "std::ops::Add", where_bounds: "where M: std::ops::Add<Output = M>," },
-  { capability_key: PairCompletionOpSub, method: "sub", trait_path: "std::ops::Sub", where_bounds: "where M: std::ops::Add<Output = M> + std::ops::Neg<Output = M>," },
-  { capability_key: PairCompletionOpMul, method: "mul", trait_path: "std::ops::Mul", where_bounds: "where M: std::ops::Add<Output = M> + std::ops::Mul<Output = M> + Clone," },
-  { capability_key: PairCompletionOpDiv, method: "div", trait_path: "std::ops::Div", where_bounds: "where M: std::ops::Add<Output = M> + std::ops::Sub<Output = M> + std::ops::Div<Output = M> + Default," }
+  { capability_key: std.trait_derive_shape.PairCompletionOpNeg, method: "neg", trait_path: "std::ops::Neg", where_bounds: "" },
+  { capability_key: std.trait_derive_shape.PairCompletionOpAdd, method: "add", trait_path: "std::ops::Add", where_bounds: "where M: std::ops::Add<Output = M>," },
+  { capability_key: std.trait_derive_shape.PairCompletionOpSub, method: "sub", trait_path: "std::ops::Sub", where_bounds: "where M: std::ops::Add<Output = M> + std::ops::Neg<Output = M>," },
+  { capability_key: std.trait_derive_shape.PairCompletionOpMul, method: "mul", trait_path: "std::ops::Mul", where_bounds: "where M: std::ops::Add<Output = M> + std::ops::Mul<Output = M> + Clone," },
+  { capability_key: std.trait_derive_shape.PairCompletionOpDiv, method: "div", trait_path: "std::ops::Div", where_bounds: "where M: std::ops::Add<Output = M> + std::ops::Sub<Output = M> + std::ops::Div<Output = M> + Default," }
 ]
 
-fn rust_pair_completion_spelling_for(op: PairCompletionOp) -> RustPairCompletionSpelling? {
+fn rust_pair_completion_spelling_for(op: std.trait_derive_shape.PairCompletionOp) -> RustPairCompletionSpelling? {
   rust_pair_completion_spellings
     |> filter(s => s.capability_key == op)
     |> first
 }
 
-fn rust_pair_completion_factor_source(factor: PairCompletionFactor) -> String {
+fn rust_pair_completion_factor_source(factor: std.trait_derive_shape.PairCompletionFactor) -> String {
   concat(
     match factor.operand {
-      PairCompletionSelf => "self"
-      PairCompletionRhs => "rhs"
+      std.trait_derive_shape.PairCompletionSelf => "self"
+      std.trait_derive_shape.PairCompletionRhs => "rhs"
     },
     ".",
     match factor.component {
-      PairCompletionPos => "pos"
-      PairCompletionNeg => "neg"
+      std.trait_derive_shape.PairCompletionPos => "pos"
+      std.trait_derive_shape.PairCompletionNeg => "neg"
     }
   )
 }
 
-fn rust_pair_completion_arm_sources(arm: PairCompletionArm) -> List<String> {
-  list_flat_map(xs: arm.terms, f: term => term.factors |> map(f => rust_pair_completion_factor_source(f)))
+fn rust_pair_completion_arm_sources(arm: std.trait_derive_shape.PairCompletionArm) -> List<String> {
+  std.algebra.list_flat_map(xs: arm.terms, f: term => term.factors |> map(f => rust_pair_completion_factor_source(f)))
 }
 
 fn rust_pair_completion_factor_render(
-  factor: PairCompletionFactor,
-  term: PairCompletionTerm,
+  factor: std.trait_derive_shape.PairCompletionFactor,
+  term: std.trait_derive_shape.PairCompletionTerm,
   later_sources: List<String>
 ) -> String {
   let src = rust_pair_completion_factor_source(factor)
@@ -732,7 +689,7 @@ fn rust_pair_completion_factor_render(
 }
 
 fn rust_pair_completion_term_render(
-  term: PairCompletionTerm,
+  term: std.trait_derive_shape.PairCompletionTerm,
   later_sources: List<String>
 ) -> String {
   term.factors
@@ -741,7 +698,7 @@ fn rust_pair_completion_term_render(
 }
 
 fn rust_pair_completion_arm_render(
-  arm: PairCompletionArm,
+  arm: std.trait_derive_shape.PairCompletionArm,
   later_sources: List<String>
 ) -> String {
   arm.terms
@@ -753,9 +710,9 @@ fn rust_pair_completion_no_later_sources() -> List<String> {
   []
 }
 
-fn rust_pair_completion_body_render(body: PairCompletionBody) -> String {
+fn rust_pair_completion_body_render(body: std.trait_derive_shape.PairCompletionBody) -> String {
   match body {
-    PairCompletionSumOfProducts { pos: pos, neg: neg } =>
+    std.trait_derive_shape.PairCompletionSumOfProducts { pos: pos, neg: neg } =>
       concat(
         "{\n        ", rust_pair_completion_carrier, " {\n",
         "            pos: ",
@@ -768,8 +725,8 @@ fn rust_pair_completion_body_render(body: PairCompletionBody) -> String {
         "        }\n",
         "    }\n"
       )
-    PairCompletionNegatedAddend => "{ self + (-rhs) }\n"
-    PairCompletionCanonicalQuotient =>
+    std.trait_derive_shape.PairCompletionNegatedAddend => "{ self + (-rhs) }\n"
+    std.trait_derive_shape.PairCompletionCanonicalQuotient =>
       concat(
         "{\n",
         "        let q = (self.pos - self.neg) / (rhs.pos - rhs.neg);\n",
@@ -780,9 +737,9 @@ fn rust_pair_completion_body_render(body: PairCompletionBody) -> String {
   }
 }
 
-fn rust_pair_completion_impl_render(row: PairCompletionOpRow, carrier_param_needs_clone: Bool) -> String {
+fn rust_pair_completion_impl_render(row: std.trait_derive_shape.PairCompletionOpRow, carrier_param_needs_clone: Bool) -> String {
   match rust_pair_completion_spelling_for(row.op) {
-    Present { value: spelling } =>
+    std.optional.Present { value: spelling } =>
       concat(
         if carrier_param_needs_clone { "impl<M: Clone> " } else { "impl<M> " },
         spelling.trait_path, " for ", rust_pair_completion_carrier, "<M>",
@@ -793,7 +750,7 @@ fn rust_pair_completion_impl_render(row: PairCompletionOpRow, carrier_param_need
         },
         "    type Output = Self;\n",
         "    fn ", spelling.method,
-        if pair_completion_body_uses_rhs(row.body) {
+        if std.trait_derive_shape.pair_completion_body_uses_rhs(row.body) {
           "(self, rhs: Self) -> Self::Output "
         } else {
           "(self) -> Self::Output "
@@ -801,7 +758,7 @@ fn rust_pair_completion_impl_render(row: PairCompletionOpRow, carrier_param_need
         rust_pair_completion_body_render(row.body),
         "}\n"
       )
-    Absent =>
+    std.optional.Absent =>
       concat(
         "compile_error!(\"gunbc: a pair-completion row carries a capability key with no ",
         "rust_pair_completion_spellings entry. The spelled keys are: ",
@@ -817,12 +774,12 @@ fn rust_supplemental_impls_group_completion(carrier_param_needs_clone: Bool) -> 
     "\n// repr-grounding arm (b): GroupCompletion<M> carrier arithmetic, rendered from the\n",
     "// pair-completion rows in std.trait_derive_shape (Add/Mul/Neg are row data; Sub/Div bodies\n",
     "// remain keyed literals: only Add, Mul and Neg render from the PairCompletionSumOfProducts polynomial arms).\n",
-    pair_completion_op_rows()
+    std.trait_derive_shape.pair_completion_op_rows()
       |> map(row => rust_pair_completion_impl_render(row: row, carrier_param_needs_clone: carrier_param_needs_clone))
       |> join(separator: "")
   )
 }
 
-data rust_pair_completion_dissolve_on: DissolutionCondition = unbound_dissolution(description: "Dissolves when the emitted-target operator surface is selected by the grammar-row inverse in extdeps.languages.rust rather than by this per-op spelling table, at which point trait_path/method/where_bounds become ordinary terminal rows on the Rust target model.")
+data rust_pair_completion_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Dissolves when the emitted-target operator surface is selected by the grammar-row inverse in extdeps.languages.rust rather than by this per-op spelling table, at which point trait_path/method/where_bounds become ordinary terminal rows on the Rust target model.")
 
-data rust_pair_completion_nonpolynomial_body_dissolve_on: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the Sub and Div bodies rendered below. Scope honesty (review 43189): only Add, Mul and Neg are fully row-data — their bodies are rendered from the PairCompletionSumOfProducts polynomial arms, so perturbing a row changes the emission. Sub and Div are NOT polynomials in the four operand components, so today they render as literals keyed by variant name: Sub is a DERIVED op (Add composed")
+data rust_pair_completion_nonpolynomial_body_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: the Sub and Div bodies rendered below. Scope honesty (review 43189): only Add, Mul and Neg are fully row-data — their bodies are rendered from the PairCompletionSumOfProducts polynomial arms, so perturbing a row changes the emission. Sub and Div are NOT polynomials in the four operand components, so today they render as literals keyed by variant name: Sub is a DERIVED op (Add composed")
