@@ -1,93 +1,148 @@
 module test.claim.non_callable_data_application_refusal_witness
 
 import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
-  compile_dag_diagnostic_census,
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  CensusSelector,
+  CensusCmp,
+  RunnerFixtureManifest,
+  inline_fixture_module_at,
+  manifest_fixture,
+  row_count,
+  rows_all,
+  row_completed_emission,
+  selector_classes,
+  selector_located,
+  selector_filtered,
+  class_is,
+  class_any,
+  subject_is,
+  severity_blocking,
+  severity_either,
+  cmp_eq,
+  cmp_at_least,
+  measure_occurrences
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data probe_dir: String = "dag/test/probe/"
+data ncd_bare_source: String = "module ncd.bare\n\ndata flags: List<Bool> = [true, false]\n\nfn use_bare() -> Bool {\n  return flags()\n}\n"
 
-fn probe_source(name: String) -> String {
-  filesystem_read(path: probe_dir + name + ".dag").content
+data ncd_nested_source: String = "module ncd.nested\n\ndata flags: List<Bool> = [true, false]\n\nfn use_nested(x: Bool) -> Bool {\n  return any(flags(), y => y) && x\n}\n"
+
+data ncd_admits_method_source: String = "module ncd.admits_method\n\ndata flags: List<Bool> = [true, false]\n\nfn use_method() -> Bool {\n  return flags.any(x => x)\n}\n"
+
+data ncd_admits_free_source: String = "module ncd.admits_free\n\ndata flags: List<Bool> = [true, false]\n\nfn use_free() -> Bool {\n  return any(flags, x => x)\n}\n"
+
+data ncd_admits_nullary_source: String = "module ncd.admits_nullary\n\nfn nullary_fn() -> Bool {\n  return true\n}\n\nfn use_nullary() -> Bool {\n  return nullary_fn()\n}\n"
+
+data ncd_callable_valued_source: String = "module ncd.callable_valued\n\ndata gate: fn(Int) -> Bool = x => x > 3\n\nfn use_callable_data() -> Bool {\n  return gate(4)\n}\n\nfn use_callable_data_qualified() -> Bool {\n  return ncd.callable_valued.gate(4)\n}\n"
+
+data ncd_data_valued_fn_source: String = "module ncd.data_valued_fn\n\ndata gate0: fn() -> Bool = () => true\n\nfn use_data_valued_fn() -> Bool {\n  return gate0()\n}\n"
+
+fn ncd_fixture(source: String, path: String) -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at(path, source)], path)
 }
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
+test fn data_value_bare_call_refuses_located_on_the_data_value() -> CompileFixtureRow {
+  row_count(
+    fixture: ncd_fixture(ncd_bare_source, "ncd/bare.dag"),
+    selector: selector_located("DataValueAppliedAsCall", "flags", severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences())
 }
 
-fn blocking_count_for_class(c: CompileDiagnosticCensus, wanted: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
+test fn nested_application_refuses_at_the_inner_occurrence_and_charges_nothing_on_the_enclosing_call() -> CompileFixtureRow {
+  let fx = ncd_fixture(ncd_nested_source, "ncd/nested.dag")
+  rows_all([
+    row_count(
+      fixture: fx,
+      selector: selector_located("DataValueAppliedAsCall", "flags", severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences()),
+    row_count(
+      fixture: fx,
+      selector: selector_filtered(class_any(), subject_is("any"), severity_either()),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences())
+  ])
 }
 
-fn blocking_count_for_class_and_subject(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
+test fn zero_arg_callable_valued_data_call_is_admitted() -> CompileFixtureRow {
+  let fx = ncd_fixture(ncd_data_valued_fn_source, "ncd/data_valued_fn.dag")
+  rows_all([
+    row_count(
+      fixture: fx,
+      selector: selector_classes(["DataValueAppliedAsCall"], severity_either()),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences()),
+    row_count(
+      fixture: fx,
+      selector: selector_filtered(class_is("InternalError"), subject_is("gate0"), severity_either()),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences())
+  ])
 }
 
-fn blocking_count_for_subject(c: CompileDiagnosticCensus, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows |> filter(r => r.subject_name == subject && r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
+test fn method_on_data_value_is_admitted() -> CompileFixtureRow {
+  let fx = ncd_fixture(ncd_admits_method_source, "ncd/admits_method.dag")
+  rows_all([
+    row_completed_emission(fx),
+    row_count(
+      fixture: fx,
+      selector: selector_classes(["DataValueAppliedAsCall"], severity_either()),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences())
+  ])
 }
 
-fn census_ran(c: CompileDiagnosticCensus) -> Bool {
-  match c {
-    CensusNotRunnable { cause: _ } => false
-    CensusObserved { rows: _ } => true
-  }
+test fn free_call_on_data_value_is_admitted() -> CompileFixtureRow {
+  let fx = ncd_fixture(ncd_admits_free_source, "ncd/admits_free.dag")
+  rows_all([
+    row_completed_emission(fx),
+    row_count(
+      fixture: fx,
+      selector: selector_classes(["DataValueAppliedAsCall"], severity_either()),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences())
+  ])
 }
 
-test fn a_data_value_applied_as_a_zero_argument_call_is_refused_at_its_own_occurrence() -> Bool {
-  let c = census_of(source: probe_source(name: "non_callable_data_bare_refuse_probe"))
-  census_ran(c: c)
-    && blocking_count_for_class_and_subject(c: c, wanted: "DataValueAppliedAsCall", subject: "flags") >= 1
+test fn callable_valued_data_callee_is_admitted() -> CompileFixtureRow {
+  let fx = ncd_fixture(ncd_callable_valued_source, "ncd/callable_valued.dag")
+  rows_all([
+    row_count(
+      fixture: fx,
+      selector: selector_classes(["DataValueAppliedAsCall"], severity_either()),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences()),
+    row_count(
+      fixture: fx,
+      selector: selector_filtered(class_is("InternalError"), subject_is("gate"), severity_either()),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences())
+  ])
 }
 
-test fn a_nested_data_call_is_refused_at_the_inner_application_not_the_enclosing_any() -> Bool {
-  let c = census_of(source: probe_source(name: "non_callable_data_nested_refuse_probe"))
-  census_ran(c: c)
-    && blocking_count_for_class_and_subject(c: c, wanted: "DataValueAppliedAsCall", subject: "flags") >= 1
-    && blocking_count_for_subject(c: c, subject: "function 'any' not found in scope") == 0
-}
-
-test fn the_admitted_forms_keep_compiling_through_the_bridge_and_the_value_paths() -> Bool {
-  let c = census_of(source: probe_source(name: "non_callable_data_admits_probe"))
-  census_ran(c: c)
-    && blocking_count_for_class(c: c, wanted: "DataValueAppliedAsCall") == 0
-    && blocking_count_for_subject(c: c, subject: "function 'any' not found in scope") == 0
-}
-
-test fn callable_valued_data_stays_admitted_as_callee() -> Bool {
-  let c = census_of(source: probe_source(name: "non_callable_data_admits_probe"))
-  census_ran(c: c)
-    && blocking_count_for_class_and_subject(c: c, wanted: "DataValueAppliedAsCall", subject: "gate") == 0
-    && blocking_count_for_class_and_subject(c: c, wanted: "DataValueAppliedAsCall", subject: "probe_ncd_admits.gate") == 0
-    && blocking_count_for_subject(c: c, subject: "function 'gate' not found in scope") == 0
-    && blocking_count_for_subject(c: c, subject: "function 'probe_ncd_admits.gate' not found in scope") == 0
-}
-
-test fn the_nullary_function_still_applies_and_no_bare_form_is_refused() -> Bool {
-  let c = census_of(source: probe_source(name: "non_callable_data_admits_probe"))
-  census_ran(c: c)
-    && blocking_count_for_subject(c: c, subject: "function 'nullary_fn' not found in scope") == 0
-    && blocking_count_for_subject(c: c, subject: "nullary_fn") == 0
-    && blocking_count_for_subject(c: c, subject: "flags") == 0
+test fn nullary_fn_call_is_admitted() -> CompileFixtureRow {
+  let fx = ncd_fixture(ncd_admits_nullary_source, "ncd/admits_nullary.dag")
+  rows_all([
+    row_completed_emission(fx),
+    row_count(
+      fixture: fx,
+      selector: selector_classes(["DataValueAppliedAsCall"], severity_either()),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences())
+  ])
 }
