@@ -117,7 +117,7 @@ import gunbc.dispatch_attempt_launch {
   prepared_attempt_executor_origin,
   DispatchExecutorOrigin,
 }
-import gunbc.roadmap.roadmap_dispatch_actuator { DispatchExecutorRequest, ExecutorDefault, ExecutorVendor, ExecutorReplay, dispatch_actuator_selection_for_request, DispatchWorkerRun, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, DispatchAttemptSelection, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, prepared_attempt_provider, RecordedAttemptFingerprint, dispatch_tmux_session_scope_for_recorded, filter_dispatch_tmux_sessions, dispatch_node_id_from_session_name, dispatch_review_unit_name, dispatch_review_unit_command, dispatch_audit_unit_name, dispatch_audit_unit_command, dispatch_unit_exec_argv }
+import gunbc.roadmap.roadmap_dispatch_actuator { DispatchExecutorRequest, ExecutorDefault, ExecutorVendor, ExecutorReplay, dispatch_actuator_selection_for_request, DispatchWorkerRun, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, DispatchAttemptSelection, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, prepared_attempt_provider, RecordedAttemptFingerprint, dispatch_tmux_session_scope_for_recorded, filter_dispatch_tmux_sessions, dispatch_session_subject, dispatch_session_entry_refusal_detail, DispatchSessionEntry, DispatchSessionEntriesAddressed, DispatchSessionEntriesRefused, dispatch_session_entries_addressed, dispatch_review_unit_name, dispatch_review_unit_command, dispatch_audit_unit_name, dispatch_audit_unit_command, dispatch_unit_exec_argv }
 import extdeps.systemd.systemd_run {
   systemd_run_option_words_refused_cause_detail, systemd_run_property_assignments,
   SystemdRunPropertyAssignmentsReady, SystemdRunPropertyAssignmentsRefused,
@@ -137,6 +137,7 @@ import gunbc.roadmap.roadmap_belt {
   DesiredMember,
   ObservedMember,
   dispatch_member_key,
+  belt_desired_members,
   belt_reconcile_upsert_count,
 }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label }
@@ -3565,7 +3566,6 @@ fn belt_actuate_teardown_for_instance(
   instance: HostDashboardInstance,
   session_name: String,
 ) -> BeltTeardownOutcome {
-  let node_id = dispatch_node_id_from_session_name(session_name: session_name)
   match belt_dead_attempt_pane_standing(
     panes: belt_attempt_panes_observe_for_instance(instance: instance),
     session_name: session_name,
@@ -3576,12 +3576,19 @@ fn belt_actuate_teardown_for_instance(
         detail: join(["teardown refused; pane evidence unobserved: ", reason], ""),
       }
     BeltDeadAttemptPaneEnded { death } =>
-      belt_preserve_dead_pane_exit_then_reap(
-        instance: instance,
-        session_name: session_name,
-        node_id: node_id,
-        death: death,
-      )
+      match dispatch_session_subject(session_name: session_name) {
+        AttemptSubjectMinted { identity } =>
+          belt_preserve_dead_pane_exit_then_reap(
+            instance: instance,
+            session_name: session_name,
+            node_id: identity,
+            death: death,
+          )
+        AttemptSubjectNotMinted { key: _ } =>
+          TeardownFailed { session_name: session_name, detail: join(["teardown refused: ", dispatch_session_entry_refusal_detail(session_name: session_name)], "") }
+        AttemptSubjectUnaddressable { key: _ } =>
+          TeardownFailed { session_name: session_name, detail: join(["teardown refused: ", dispatch_session_entry_refusal_detail(session_name: session_name)], "") }
+      }
     BeltDeadAttemptPaneLive =>
       belt_reap_session_for_instance(instance: instance, session_name: session_name)
     BeltDeadAttemptPaneAbsent =>
@@ -3645,7 +3652,7 @@ fn belt_spawn_session_uuid(node_id: MintedIdentity, attempt_key: String) -> Stri
 
 fn belt_actuate_spawn_member(instance: HostDashboardInstance, m: DispatchMember, workdir: String, launch: LaunchIdentity) -> BeltSpawnOutcome {
   match m {
-    DesiredMember { node_id: nid, node: node } =>
+    DesiredMember { node } =>
       match clock_now_probed_at() {
         Present { value: probed_at } =>
           belt_actuate_spawn_for_instance(
@@ -3658,7 +3665,7 @@ fn belt_actuate_spawn_member(instance: HostDashboardInstance, m: DispatchMember,
           )
         Absent =>
           SpawnFailed {
-            node_id: nid,
+            node_id: node.identity as String,
             step: "attempt-clock",
             detail: "clock observation refused; an attempt without a stamp would collide with a later one — fail-closed, no unknown-stamped attempts",
             provider: belt_dispatch_spawn_unselected_provider_wire_label(),
@@ -3686,9 +3693,9 @@ fn belt_actuate_teardown_member_for_instance(
         instance: instance,
         session_name: session.session_name,
       )
-    DesiredMember { node_id: nid, node: _ } =>
+    DesiredMember { node: _ } =>
       TeardownFailed {
-        session_name: nid,
+        session_name: dispatch_member_key(m: m),
         detail: "belt teardown expected ObservedMember (carries live session); got DesiredMember — fail-closed, no teardown without an observed session",
       }
   }
@@ -3721,11 +3728,16 @@ fn belt_observe_from_result(
 ) -> BeltObserve {
   match classify_tmux_session_list(exit_ok: success, stdout: stdout, stderr: stderr) {
     TmuxSessionsListed { entries } =>
-      BeltSessionsObserved {
-        live: dispatch_live_sessions_from_entries(
-          entries: entries,
-          selection: dispatch_actuator_selection(sizing_expectation: NoDerivedSizingExpectation),
-        ),
+      match dispatch_session_entries_addressed(entries: entries) {
+        DispatchSessionEntriesRefused { detail } =>
+          ObserveRefused { reason: join(["belt_observe: ", detail, " -- the live session set is not addressable by item identity; fail-closed, no blind spawn/reap"], "") }
+        DispatchSessionEntriesAddressed { sessions } =>
+          BeltSessionsObserved {
+            live: dispatch_live_sessions_from_entries(
+              sessions: sessions,
+              selection: dispatch_actuator_selection(sizing_expectation: NoDerivedSizingExpectation),
+            ),
+          }
       }
     TmuxNoServer { evidence: _ } =>
       BeltSessionsObserved { live: [] }
@@ -4323,10 +4335,6 @@ type BeltLaunchPass {
   teardowns: List<DispatchMember>,
 }
 
-fn belt_tick_desired_candidates(frontier: SpawnFrontier) -> List<DispatchMember> {
-  frontier.ready |> map(n => DesiredMember { node_id: n.node as String, node: n })
-}
-
 fn belt_tick_launch_pass_refused(
   standing: LaunchHostStanding,
   state: SpawnMode,
@@ -4339,7 +4347,7 @@ fn belt_tick_launch_pass_refused(
     reconcile: belt_tick_empty_reconcile(state: state),
     host_refusal: Present { value: host_refusal },
     decisions: belt_tick_admit(
-      candidates: belt_tick_desired_candidates(frontier: frontier),
+      candidates: belt_desired_members(frontier: frontier),
       standing: standing,
       graph: graph,
       merged: merged,
@@ -4513,7 +4521,7 @@ fn belt_tick_admit(
 
 fn belt_launch_member_node_id(m: DispatchMember) -> String {
   match m {
-    DesiredMember { node_id: _, node } => node.node as String
+    DesiredMember { node } => node.node as String
     ObservedMember { node_id, session: _ } => node_id
   }
 }
@@ -5494,10 +5502,10 @@ fn belt_recorded_fingerprint_for_node(
 
 fn belt_recorded_fingerprints_for_entries(
   instance: HostDashboardInstance,
-  entries: List<TmuxLsEntry>,
+  sessions: List<DispatchSessionEntry>,
 ) -> RecordedFingerprintsRead {
   fold(
-    filter_dispatch_tmux_sessions(entries: entries),
+    sessions,
     init: RecordedFingerprintsOk { recorded: [] },
     f: (acc, e) =>
       match acc {
@@ -5505,7 +5513,7 @@ fn belt_recorded_fingerprints_for_entries(
         RecordedFingerprintsOk { recorded } =>
           match belt_recorded_fingerprint_for_node(
             instance: instance,
-            node_id: dispatch_node_id_from_session_name(session_name: e.session_name),
+            node_id: e.node_id,
           ) {
             RecordedFingerprintsUnreadable { reason } => RecordedFingerprintsUnreadable { reason: reason }
             RecordedFingerprintsOk { recorded: mine } => RecordedFingerprintsOk { recorded: concat(recorded, mine) }
@@ -5532,7 +5540,11 @@ fn belt_sessions_observe_for_instance(
         stderr: result.stderr,
       ) {
         TmuxSessionsListed { entries } =>
-          match belt_recorded_fingerprints_for_entries(instance: instance, entries: entries) {
+          match dispatch_session_entries_addressed(entries: entries) {
+            DispatchSessionEntriesRefused { detail } =>
+              ObserveRefused { reason: join(["belt_observe: ", detail, " -- the live session set is not addressable by item identity; fail-closed, no blind spawn/reap"], "") }
+            DispatchSessionEntriesAddressed { sessions } =>
+          match belt_recorded_fingerprints_for_entries(instance: instance, sessions: sessions) {
             RecordedFingerprintsUnreadable { reason } =>
               ObserveRefused { reason: join(["a live dispatch attempt's recorded process fingerprint is unreadable: ", reason], "") }
             RecordedFingerprintsOk { recorded } =>
@@ -5540,7 +5552,7 @@ fn belt_sessions_observe_for_instance(
             BeltAttemptPanesObserved { panes } =>
               BeltSessionsObserved {
                 live: dispatch_live_sessions_with_process(
-                  entries: entries,
+                  sessions: sessions,
                   panes: panes,
                   pane_observation_refusal: "",
                   selection: dispatch_actuator_selection(sizing_expectation: NoDerivedSizingExpectation),
@@ -5550,13 +5562,14 @@ fn belt_sessions_observe_for_instance(
             BeltAttemptPanesRefused { reason } =>
               BeltSessionsObserved {
                 live: dispatch_live_sessions_with_process(
-                  entries: entries,
+                  sessions: sessions,
                   panes: [],
                   pane_observation_refusal: reason,
                   selection: dispatch_actuator_selection(sizing_expectation: NoDerivedSizingExpectation),
                   recorded: recorded,
                 ),
               }
+          }
           }
           }
         TmuxListStdoutRefused { line_number, raw, reason } =>
@@ -11066,26 +11079,41 @@ fn belt_workflow_attempts_from_refs(
 
 fn belt_workflow_attempt_presentation_json(
   progress: WorkflowAttemptProgress,
+  item: BeltItemNamedRead,
 ) -> JsonValue {
   belt_workflow_attempt_presentation_json_with_tick_read(
     progress: progress,
+    item: item,
     tick_read: BeltTickReceiptAbsent,
     obligation_read: BeltAttemptObligationReceiptAbsent,
   )
 }
 
+data belt_attempt_view_revision_refused_member: String = "attempt_view_revision_refused"
+
+fn belt_attempt_view_revision_members(progress: WorkflowAttemptProgress, item: BeltItemNamedRead, stale: Bool) -> List<JsonKeyValue> {
+  match item {
+    BeltItemNamed { node } =>
+      [json_kv(key: build_meter_wire_revision_member, value: json_string(s: attempt_view_revision(item: node as String, progress: progress, stale: stale)))]
+    BeltItemUnnamed { detail } =>
+      [json_kv(key: belt_attempt_view_revision_refused_member, value: json_string(s: detail))]
+  }
+}
+
 fn belt_workflow_attempt_presentation_json_with_tick_read(
   progress: WorkflowAttemptProgress,
+  item: BeltItemNamedRead,
   tick_read: BeltTickReceiptRead,
   obligation_read: BeltAttemptObligationReceiptRead,
   stale_nodes: List<String> = [],
 ) -> JsonValue {
   json_object(members: concat(
-    workflow_attempt_progress_json_members(progress: progress),
+    concat(
+      concat(
+        workflow_attempt_progress_json_members(progress: progress),
+        [json_kv(key: "activity", value: activity_view_json_value(view: activity_view_from_progress(progress: progress)))]),
+      belt_attempt_view_revision_members(progress: progress, item: item, stale: any(stale_nodes, n => n == progress.node_id as String))),
     [
-      json_kv(key: "activity", value: activity_view_json_value(
-          view: activity_view_from_progress(progress: progress))),
-      json_kv(key: build_meter_wire_revision_member, value: json_string(s: attempt_view_revision(progress: progress, stale: any(stale_nodes, n => n == progress.node_id)))),
       json_kv(
         key: "verification_presentation",
         value: json_string(
@@ -11132,6 +11160,7 @@ fn belt_tick_receipt_wire_json_for_instance(
 fn belt_workflow_attempts_json_value_for_instance(
   instance: HostDashboardInstance,
   observed: BeltWorkflowAttempts,
+  items: BeltItemsByIdentity,
   stale_nodes: List<String> = [],
 ) -> JsonValue {
   let tick_read = belt_tick_receipt_read_for_instance(instance: instance)
@@ -11153,6 +11182,7 @@ fn belt_workflow_attempts_json_value_for_instance(
             attempts,
             progress => belt_workflow_attempt_presentation_json_with_tick_read(
               progress: progress,
+              item: belt_item_named(items: items, node_id: progress.node_id),
               tick_read: tick_read,
               obligation_read: belt_attempt_obligation_receipt_read(instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key),
               stale_nodes: stale_nodes,
@@ -11167,11 +11197,13 @@ fn belt_workflow_attempts_json_value_for_instance(
 fn belt_workflow_attempts_observed_json_for_instance(
   instance: HostDashboardInstance,
   observed: BeltWorkflowAttempts,
+  items: BeltItemsByIdentity,
   stale_nodes: List<String> = [],
 ) -> String {
   serialize_json(v: belt_workflow_attempts_json_value_for_instance(
     instance: instance,
     observed: observed,
+    items: items,
     stale_nodes: stale_nodes,
   ))
 }
@@ -11421,7 +11453,7 @@ fn belt_sessions_json_value(o: BeltObserve) -> JsonValue {
         json_kv(key: "sessions", value: json_array(elements: live |> map(sess => {
           let cleanup = dispatch_session_cleanup_for_live_session(sess: sess)
           json_object(members: [
-            json_kv(key: "node_id", value: json_string(s: sess.node_id)),
+            json_kv(key: "node_id", value: json_string(s: sess.node_id as String)),
             json_kv(key: "session_name", value: json_string(s: sess.session_name)),
             json_kv(key: "session_presence", value: json_string(s: "present")),
             json_kv(key: "process_state", value: json_string(
@@ -11749,7 +11781,11 @@ fn belt_items_by_identity_of(nodes: List<RoadmapNode>) -> Map<String, RoadmapNod
 }
 
 fn belt_items_by_identity_for_instance(instance: HostDashboardInstance) -> BeltItemsByIdentity {
-  match roadmap_plan_projection_for_instance(instance: instance) {
+  belt_items_by_identity_of_plan(plan: roadmap_plan_projection_for_instance(instance: instance))
+}
+
+fn belt_items_by_identity_of_plan(plan: RoadmapAuthorityProjection) -> BeltItemsByIdentity {
+  match plan {
     RoadmapAuthorityProjectionRefused { detail: detail } => BeltItemsUnindexed { detail: detail }
     RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } =>
       BeltItemsIndexed { by_identity: belt_items_by_identity_of(nodes: doc_all_nodes(doc: doc)) }
@@ -15718,6 +15754,7 @@ fn belt_publish_project_for_instance_bound(
                                                       match belt_publication_answer_standing(
                                                         instance: instance,
                                                         subject: project_subject,
+                                                        item_name: project_key as NonEmptyStr,
                                                       ) {
                                                         BeltPublicationWithheld { withheld } =>
                                                           PublishDeferred { node_id: node_id, reason: work_withheld_text(w: withheld) }
@@ -15779,10 +15816,10 @@ type BeltPublicationAsk
   = BeltPublicationAsked { standing: PublicationAnswerStanding }
   | BeltPublicationWithheld { withheld: WorkWithheld }
 
-fn belt_publication_answer_standing(instance: HostDashboardInstance, subject: RoadmapPublicationSubject) -> BeltPublicationAsk {
+fn belt_publication_answer_standing(instance: HostDashboardInstance, subject: RoadmapPublicationSubject, item_name: NonEmptyStr) -> BeltPublicationAsk {
   match work_gate_for_instance(instance: instance, work: PublicationRequest { node_id: subject.node_id as NonEmptyStr, attempt_key: subject.attempt_key as NonEmptyStr }) {
     WorkWithheldBy { withheld } => BeltPublicationWithheld { withheld: withheld }
-    WorkPassed => BeltPublicationAsked { standing: publication_answer_standing(instance_root: instance.instance_root as String, subject: subject) }
+    WorkPassed => BeltPublicationAsked { standing: publication_answer_standing(instance_root: instance.instance_root as String, subject: subject, item_name: item_name) }
   }
 }
 
@@ -15869,6 +15906,7 @@ fn belt_publish_attempt_adjudicate(
                 match belt_publication_answer_standing(
                   instance: instance,
                   subject: subject,
+                  item_name: node.node as String as NonEmptyStr,
                 ) {
                   BeltPublicationWithheld { withheld } =>
                     PublishDeferred { node_id: node_id, reason: work_withheld_text(w: withheld) }

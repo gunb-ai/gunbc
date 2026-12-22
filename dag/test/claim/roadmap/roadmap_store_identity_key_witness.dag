@@ -32,7 +32,14 @@ import gunbc.roadmap.roadmap_store_identity_key {
   stored_event_id, stored_event_text, stored_record_path, stored_record_key, records_of_identity,
   migrate_history_to_identity_keys,
 }
-import gunbc.roadmap.roadmap_store_identity_cutover { CutoverPlan, CutoverPlanned, CutoverRefused, cutover_plan_of, cutover_plan_report }
+import gunbc.roadmap.roadmap_store_identity_cutover {
+  CutoverPlan, CutoverPlanned, CutoverRefused, cutover_plan_of, cutover_plan_report,
+  DispatchBranchPlan, DispatchBranchesPlanned, DispatchBranchesRefused, DispatchBranchMove,
+  DispatchBranchDisposition, DispatchBranchRekeyed, DispatchBranchArchivedUnminted,
+  DispatchBranchRefusal, DispatchBranchNameAmbiguous, DispatchBranchUnaddressable, DispatchBranchTargetTaken,
+  dispatch_branch_plan_of,
+}
+import gunbc.roadmap.roadmap_dispatch_actuator { DispatchAttemptBranches, DispatchAttemptBranchesRead, DispatchAttemptBranchesRefused, dispatch_attempt_branches }
 
 data alpha_name: String = "alpha-piece"
 data alpha_renamed: String = "alpha-piece-after-its-rename"
@@ -560,4 +567,114 @@ test fn the_cutover_plan_of_a_rekeyed_store_rekeys_nothing() -> Bool {
 test fn a_refused_cutover_plan_reports_each_cause_and_no_counts() -> Bool {
   let plan = cutover_plan_of(index: index, records: concat(named_history, [stray_record]))
   cutover_plan_report(plan: plan) == join(["verdict=refused\nrefusals=1\nrefusal=name-unknown path=", stray_record.path, " name=", stray_name, "\n"], "")
+}
+
+fn branch_listing(lines: List<String>) -> String {
+  join(map(lines, l => join([l, "\n"], "")), "")
+}
+
+fn branch_moves_in(plan: DispatchBranchPlan) -> List<DispatchBranchMove> {
+  match plan {
+    DispatchBranchesPlanned { kept: _, moves } => moves
+    DispatchBranchesRefused { causes: _ } => []
+  }
+}
+
+fn branch_kept_in(plan: DispatchBranchPlan) -> Int {
+  match plan {
+    DispatchBranchesPlanned { kept, moves: _ } => kept
+    DispatchBranchesRefused { causes: _ } => 0 - 1
+  }
+}
+
+fn branch_moved_to(moves: List<DispatchBranchMove>, from: String, to: String) -> Bool {
+  any(moves, m => m.from == from && m.to == to && match m.disposition {
+    DispatchBranchRekeyed => true
+    DispatchBranchArchivedUnminted { name: _ } => false
+  })
+}
+
+fn branch_archived_to(moves: List<DispatchBranchMove>, from: String, to: String, name: String) -> Bool {
+  any(moves, m => m.from == from && m.to == to && match m.disposition {
+    DispatchBranchRekeyed => false
+    DispatchBranchArchivedUnminted { name: n } => n == name
+  })
+}
+
+fn branch_cause_word(cause: DispatchBranchRefusal) -> String {
+  match cause {
+    DispatchBranchNameAmbiguous { branch: _, name: _, matches: _ } => "name-ambiguous"
+    DispatchBranchUnaddressable { branch: _, key: _ } => "unaddressable"
+    DispatchBranchTargetTaken { branch: _, target: _ } => "target-taken"
+  }
+}
+
+fn branch_plan_refuses_only_with(plan: DispatchBranchPlan, word: String, branch: String) -> Bool {
+  match plan {
+    DispatchBranchesPlanned { kept: _, moves: _ } => false
+    DispatchBranchesRefused { causes } => count(causes) == 1 && all(causes, c => branch_cause_word(cause: c) == word && match c {
+      DispatchBranchNameAmbiguous { branch: b, name: _, matches: _ } => b == branch
+      DispatchBranchUnaddressable { branch: b, key: _ } => b == branch
+      DispatchBranchTargetTaken { branch: b, target: _ } => b == branch
+    })
+  }
+}
+
+data alpha_branch: String = "dispatch/alpha-piece-a0123456789abcdef"
+data beta_contract_branch: String = "dispatch/beta-piece-closing-contract-afeedfacefeedface"
+data gone_branch: String = "dispatch/gone-piece-a1111111111111111"
+data beta_minted_branch: String = "dispatch/rn_FIXTUREBETA00000000000002-a2222222222222222"
+
+test fn name_keyed_dispatch_branches_move_to_identity_keys_that_the_attempt_reader_admits() -> Bool {
+  let plan = dispatch_branch_plan_of(index: index, git_output: branch_listing(lines: [alpha_branch, beta_contract_branch, gone_branch, beta_minted_branch]))
+  let moves = branch_moves_in(plan: plan)
+  let alpha_to = join(["dispatch/", alpha_identity, "-a0123456789abcdef"], "")
+  let beta_to = join(["dispatch/", beta_identity, "-closing-contract-afeedfacefeedface"], "")
+  let gone_to = join(["dispatch/", gone_identity, "-a1111111111111111"], "")
+  let before = dispatch_attempt_branches(git_output: branch_listing(lines: [alpha_branch, beta_contract_branch, gone_branch, beta_minted_branch]))
+  let after = dispatch_attempt_branches(git_output: branch_listing(lines: concat(map(moves, m => m.to), [beta_minted_branch])))
+  let before_refused = match before {
+    DispatchAttemptBranchesRefused { detail: _, refused } => refused == 3
+    DispatchAttemptBranchesRead { attempts: _ } => false
+  }
+  let after_reads_every_attempt = match after {
+    DispatchAttemptBranchesRead { attempts } =>
+      count(attempts) == 4
+        && any(attempts, a => (a.node_id as String) == alpha_identity && a.attempt_key == "0123456789abcdef")
+        && any(attempts, a => (a.node_id as String) == concat(beta_identity, "-closing-contract") && a.attempt_key == "feedfacefeedface")
+        && any(attempts, a => (a.node_id as String) == gone_identity && a.attempt_key == "1111111111111111")
+    DispatchAttemptBranchesRefused { detail: _, refused: _ } => false
+  }
+  count(moves) == 3 && branch_kept_in(plan: plan) == 1
+    && branch_moved_to(moves: moves, from: alpha_branch, to: alpha_to)
+    && branch_moved_to(moves: moves, from: beta_contract_branch, to: beta_to)
+    && branch_moved_to(moves: moves, from: gone_branch, to: gone_to)
+    && before_refused && after_reads_every_attempt
+}
+
+test fn a_dispatch_branch_naming_no_minted_item_is_archived_out_of_the_attempt_namespace() -> Bool {
+  let stray = "dispatch/stray-piece-a3333333333333333"
+  let stray_contract = "dispatch/stray-piece-closing-contract-a4444444444444444"
+  let plan = dispatch_branch_plan_of(index: index, git_output: branch_listing(lines: [alpha_branch, stray, stray_contract]))
+  let moves = branch_moves_in(plan: plan)
+  let after = dispatch_attempt_branches(git_output: branch_listing(lines: map(moves, m => m.to)))
+  count(moves) == 3
+    && branch_moved_to(moves: moves, from: alpha_branch, to: join(["dispatch/", alpha_identity, "-a0123456789abcdef"], ""))
+    && branch_archived_to(moves: moves, from: stray, to: "dispatch-abandoned/stray-piece-a3333333333333333", name: stray_name)
+    && branch_archived_to(moves: moves, from: stray_contract, to: "dispatch-abandoned/stray-piece-closing-contract-a4444444444444444", name: "stray-piece-closing-contract")
+    && match after {
+      DispatchAttemptBranchesRead { attempts } => count(attempts) == 1
+      DispatchAttemptBranchesRefused { detail: _, refused: _ } => false
+    }
+}
+
+test fn an_archive_target_that_already_exists_refuses() -> Bool {
+  let stray = "dispatch/stray-piece-a3333333333333333"
+  let occupied = "dispatch-abandoned/stray-piece-a3333333333333333"
+  branch_plan_refuses_only_with(plan: dispatch_branch_plan_of(index: index, git_output: branch_listing(lines: [stray, occupied])), word: "target-taken", branch: stray)
+}
+
+test fn a_dispatch_branch_whose_identity_target_exists_refuses() -> Bool {
+  let taken = join(["dispatch/", alpha_identity, "-a0123456789abcdef"], "")
+  branch_plan_refuses_only_with(plan: dispatch_branch_plan_of(index: index, git_output: branch_listing(lines: [alpha_branch, taken])), word: "target-taken", branch: alpha_branch)
 }
