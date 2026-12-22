@@ -42,6 +42,8 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   fleet_known_hosts_registry_identity,
 }
 import test.claim.sole_constructor_completeness_audit_probe { violation_count }
+import gunbc.host.gunbc_client_install_run { gunbc_client_install_subjects }
+import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
 import std.content_hash { compare_content_hash, ContentHashEqual, ContentHashDifferent, ContentHashCrossFamilyIncomparable }
 
 fn attempt(raw: String) -> FleetSshAttemptIdentity {
@@ -285,4 +287,17 @@ test fn the_wall_fires_for_an_unadmitted_caller() -> Bool {
 
 test fn the_calibration_module_compiles_without_the_refusal() -> Bool {
   violation_count(source: admitted_shape_calibration_source, wanted: "ConstructorCallAdmissionRefused") == 0
+}
+
+fn w_endpoint_is_pinned(endpoint: String) -> Bool {
+  endpoint != "" && any(known_hosts_file_rows(), k => known_host_row_field(k: k) == endpoint)
+}
+
+test fn every_client_install_subject_is_pinned_at_the_endpoint_the_install_reaches() -> Bool {
+  count(gunbc_client_install_subjects) > 0
+    && fold(gunbc_client_install_subjects, init: true, f: (acc, h) => acc && w_endpoint_is_pinned(endpoint: fleet_probe_endpoint_for(host: h as String)))
+    && match known_hosts_endpoint_conflict(rows: known_hosts_file_rows()) {
+      Absent => true
+      Present { value: _ } => false
+    }
 }
