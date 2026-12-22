@@ -10,6 +10,7 @@ import gunbc.live_deploy.emit { live_deploy_serve_unit_file_over }
 import gunbc.live_deploy.release_locus {
   RevisionBoundAtEmission,
   release_locus_sibling_tree_receipt_path,
+  release_locus_sibling_tree_receipt_staged_path,
   release_locus_tree_receipt_mint,
   InstanceReleaseRecord, instance_release_record, instance_release_current,
   ReleaseReceiptMinted,
@@ -1110,39 +1111,64 @@ fn dashboard_publish_pair_receipt(
           instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
           refusal: ServeBinaryRefusedReceiptSwap { detail: cause as String },
         )
-      ReleaseReceiptMinted { body } => {
-        match dashboard_target_write_create_new(instance: instance, path: destination as FilePath, content: body) {
-          CreateNewWritten => {
-            let readback = dashboard_target_run(
-              instance: instance,
-              program: "/usr/bin/cmp" as FilePath,
-              args: ["-", destination],
-              mode: TargetExecWithStdin { payload: body },
+{
+        let staged = release_locus_sibling_tree_receipt_staged_path(serve_binary: build.install_path)
+        let staged_cleared = dashboard_target_exec(instance: instance, program: "/usr/bin/rm" as FilePath, args: ["-f", staged])
+        if !staged_cleared.success {
+          dashboard_restore_previous_after_refused_install(
+            instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+            refusal: ServeBinaryRefusedReceiptSwap { detail: "the staged receipt path could not be cleared — refusing to tee through a pre-existing entry (fail-closed)" },
+          )
+        } else {
+          let staged_write = dashboard_target_run(
+            instance: instance,
+            program: "/usr/bin/tee" as FilePath,
+            args: [staged],
+            mode: TargetExecWithStdin { payload: body },
+          )
+          let staged_res = dashboard_exec_result_of_ran(ran: staged_write)
+          let staged_is_file = dashboard_target_exec(instance: instance, program: "/usr/bin/test" as FilePath, args: ["-f", staged])
+          let staged_is_link = dashboard_target_exec(instance: instance, program: "/usr/bin/test" as FilePath, args: ["-L", staged])
+          let destination_is_dir = dashboard_target_exec(instance: instance, program: "/usr/bin/test" as FilePath, args: ["-d", destination])
+          if !staged_res.success {
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+              refusal: ServeBinaryRefusedReceiptSwap { detail: "the staged receipt write was refused" },
             )
-            if dashboard_exec_result_of_ran(ran: readback).success {
-              renamed
-            } else {
+          } else if !staged_is_file.success || staged_is_link.success {
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+              refusal: ServeBinaryRefusedReceiptSwap { detail: "the staged receipt is not a regular file — refusing to rename an entry of another kind onto the sibling (fail-closed)" },
+            )
+          } else if destination_is_dir.success {
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+              refusal: ServeBinaryRefusedReceiptSwap { detail: "the receipt destination is a directory — mv would bury the staged file inside it (fail-closed)" },
+            )
+          } else {
+            let swapped = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: ["-T", staged, destination])
+            if !swapped.success {
               dashboard_restore_previous_after_refused_install(
-                instance: instance, build: build, held: held, binary: binary, published: WroteReceiptAtLocus,
-                refusal: ServeBinaryRefusedReceiptSwap { detail: "the replaced sibling receipt did not read back as the minted body (fail-closed: the swap is not credited)" },
+                instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+                refusal: ServeBinaryRefusedReceiptSwap { detail: "the authorized receipt rename was refused" },
               )
+            } else {
+              let readback = dashboard_target_run(
+                instance: instance,
+                program: "/usr/bin/cmp" as FilePath,
+                args: ["-", destination],
+                mode: TargetExecWithStdin { payload: body },
+              )
+              if !dashboard_exec_result_of_ran(ran: readback).success {
+                dashboard_restore_previous_after_refused_install(
+                  instance: instance, build: build, held: held, binary: binary, published: WroteReceiptAtLocus,
+                  refusal: ServeBinaryRefusedReceiptSwap { detail: "the replaced sibling receipt did not read back as the minted body (fail-closed: the swap is not credited)" },
+                )
+              } else {
+                renamed
+              }
             }
           }
-          CreateNewRefused { exit_code, stderr } =>
-            dashboard_restore_previous_after_refused_install(
-              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
-              refusal: ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive no-follow receipt publish refused (exit ", to_string(exit_code), "): ", trim(stderr)], "") },
-            )
-          CreateNewNotDispatched { reason } =>
-            dashboard_restore_previous_after_refused_install(
-              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
-              refusal: ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive no-follow receipt publish could not be dispatched: ", reason], "") },
-            )
-          CreateNewStagingResidue { stage, landed, stderr } =>
-            dashboard_restore_previous_after_refused_install(
-              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
-              refusal: ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive receipt publish left staging residue at ", stage, " (landed: ", if landed { "yes" } else { "no" }, "): ", trim(stderr), " — an operator step is required"], "") },
-            )
         }
       }
     }
