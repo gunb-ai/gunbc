@@ -409,6 +409,24 @@ data nested_alias_mismatching_wrap_string_source: String = "module test.claim.tm
 test data nested_alias_mismatching_instantiation_refuses: CompileFixtureRow =
   refuses_naming_the_produced_instantiation(source: nested_alias_mismatching_wrap_string_source, produced: "Rec<Node(Inner<Node(Wrap<Primitive(String)>)>)>")
 
+data nested_alias_short_type_argument_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Wrap<T> { value: T }\ntype Inner<T> { inner: T }\ntype Node<T> { payload: T }\nfn take_inner_str(r: Inner<Wrap>) -> Int { 0 }\nfn host(x: Inner<Node<Wrap<String>>>) -> Int { take_inner_str(r: x) }\n"
+
+test data nested_alias_short_type_argument_refuses: CompileFixtureRow =
+  let rows: List<CompileFixtureRow> = [
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(nested_alias_short_type_argument_source)),
+      selector: selector_filtered(class_filter: class_is("TypeMismatch"), subject_filter: subject_contains("Inner"), severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+    measure: measure_occurrences()),
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(nested_alias_short_type_argument_source)),
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 1,
+    measure: measure_occurrences())
+  ] in rows_all(rows)
+
 data cross_owner_homonym_a_source: String = "module test.claim.tmp_fn_value_arrow_probe.a\ntype Tag { v: Int }\n"
 
 data cross_owner_homonym_b_source: String = "module test.claim.tmp_fn_value_arrow_probe.b\ntype Tag { v: Int }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\n"
