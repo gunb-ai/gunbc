@@ -1,7 +1,7 @@
 module extdeps.linux.proc_pid_stat
 
 import std.types { Int, List, NonEmptyStr, EpochSecs }
-import std.measure { Hertz, hertz_count }
+import std.measure { Hertz, hertz, hertz_count }
 import std.algebra { trim }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
@@ -115,5 +115,37 @@ fn proc_pid_stat_pid(content: String) -> ProcPidStatPid {
   match parse_int(s: field) {
     Present { value: pid } => if pid > 0 { PidObserved { pid: pid } } else { PidUnparseable { field: field } }
     Absent => PidUnparseable { field: field }
+  }
+}
+
+data proc_pid_stat_major_faults_field_number: Int = 12
+
+data proc_pid_stat_utime_field_number: Int = 14
+
+data proc_pid_stat_clock_ticks_per_second: Hertz = hertz(count: 100)
+
+fn proc_pid_stat_milliseconds_per_tick() -> Int {
+  1000 / hertz_count(h: proc_pid_stat_clock_ticks_per_second())
+}
+
+fn proc_pid_stat_decimal_field(content: String, field_number: Int) -> Int? {
+  match proc_pid_stat_fields_after_comm(content: content) {
+    Absent => none
+    Present { value: fields } => match proc_pid_stat_field_at(fields: fields, index: proc_pid_stat_index_after_comm(field_number: field_number)) {
+      Absent => none
+      Present { value: token } =>
+        if token == "" || !all(token |> chars, cp => cp >= 48 && cp <= 57) { none } else { parse_int(s: token) }
+    }
+  }
+}
+
+fn proc_pid_stat_major_faults(content: String) -> Int? {
+  proc_pid_stat_decimal_field(content: content, field_number: proc_pid_stat_major_faults_field_number())
+}
+
+fn proc_pid_stat_user_cpu_milliseconds(content: String) -> Int? {
+  match proc_pid_stat_decimal_field(content: content, field_number: proc_pid_stat_utime_field_number()) {
+    Absent => none
+    Present { value: ticks } => Present { value: ticks * proc_pid_stat_milliseconds_per_tick() }
   }
 }

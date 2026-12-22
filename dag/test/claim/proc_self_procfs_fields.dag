@@ -1,0 +1,137 @@
+module test.claim.proc_self_procfs_fields
+
+import std.types { Bool, String }
+import std.optional { Present, Absent }
+import extdeps.linux.proc_field_grammar {
+  procfs_kibibyte_field_bytes, procfs_kibibyte_field_value, procfs_kibibyte_token,
+  procfs_machine_memory_total_field_name, procfs_meminfo_total_bytes,
+  procfs_peak_residency_field_name, procfs_residency_field_name,
+  procfs_self_cgroup_leaf_relative_path, procfs_status_memory_field_names,
+  procfs_status_memory_fields, procfs_status_peak_residency_bytes,
+  procfs_status_residency_bytes, procfs_whitespace_fields,
+}
+import extdeps.linux.proc_pid_stat {
+  proc_pid_stat_major_faults, proc_pid_stat_user_cpu_milliseconds,
+}
+
+fn token_or_none(held: String?) -> String {
+  match held {
+    Present { value: t } => t
+    Absent => "absent"
+  }
+}
+
+fn count_or_missing(held: Int?) -> Int {
+  match held {
+    Present { value: n } => n
+    Absent => -1
+  }
+}
+
+test fn the_three_fields_the_residency_gate_reads_are_declared_once() -> Bool {
+  join(procfs_status_memory_field_names(), ",") == "VmRSS,VmHWM,VmSize"
+}
+
+test fn whitespace_splits_on_tabs_and_spaces_alike() -> Bool {
+  join(procfs_whitespace_fields("a\tb  c\t\td"), "|") == "a|b|c|d"
+}
+
+test fn the_key_arrives_with_its_colon_and_the_number_is_the_next_field() -> Bool {
+  token_or_none(procfs_kibibyte_token(content: "VmRSS:\t  216968 kB\n", name: "VmRSS"))
+    == "216968"
+}
+
+test fn a_name_without_its_colon_is_not_the_field() -> Bool {
+  token_or_none(procfs_kibibyte_token(content: "VmRSSX:\t1 kB\nVmRSS:\t 7 kB\n", name: "VmRSS"))
+    == "7"
+    && token_or_none(procfs_kibibyte_token(content: "VmRSSX:\t1 kB\n", name: "VmRSS")) == "absent"
+}
+
+test fn a_token_that_is_not_digits_is_absent_and_never_a_zero() -> Bool {
+  token_or_none(procfs_kibibyte_token(content: "VmHWM:\t  n/a kB\n", name: "VmHWM")) == "absent"
+    && token_or_none(procfs_kibibyte_token(content: "VmHWM:\t kB\n", name: "VmHWM")) == "absent"
+}
+
+test fn the_fold_prints_the_fields_in_declared_order_and_omits_the_absent_one() -> Bool {
+  procfs_status_memory_fields(content: "Name:\tgunbc\nVmSize:\t 10 kB\nVmRSS:\t  216968 kB\nVmHWM:\t  n/a kB\n")
+    == "VmRSS=216968kB VmSize=10kB"
+}
+
+test fn a_body_with_no_memory_line_prints_no_field_at_all() -> Bool {
+  procfs_status_memory_fields(content: "Name:\tgunbc\nUid:\t1000\t1000\t1000\t1000\n") == ""
+    && procfs_status_memory_fields(content: "") == ""
+}
+
+test fn the_value_rule_gives_the_kibibyte_count_and_the_bytes_rule_scales_it() -> Bool {
+  count_or_missing(procfs_kibibyte_field_value(content: "MemTotal:\t 65536 kB\n", name: "MemTotal")) == 65536
+    && count_or_missing(procfs_kibibyte_field_bytes(content: "MemTotal:\t 65536 kB\n", name: "MemTotal"))
+      == 67108864
+}
+
+test fn neither_value_rule_turns_a_non_digit_into_zero() -> Bool {
+  count_or_missing(procfs_kibibyte_field_value(content: "MemTotal:\t n/a kB\n", name: "MemTotal")) == -1
+    && count_or_missing(procfs_kibibyte_field_bytes(content: "MemTotal:\t kB\n", name: "MemTotal")) == -1
+}
+
+test fn a_meminfo_line_is_the_same_shape_as_a_status_line() -> Bool {
+  token_or_none(procfs_kibibyte_token(content: "MemTotal:       129483172 kB\nMemFree:   4 kB\n", name: "MemTotal"))
+    == "129483172"
+}
+
+fn stat_fixture() -> String {
+  "9 (a) b) S 1 9 9 0 -1 4194304 10 0 7 0 25 3 0 0 20 0 1 0 157175744 5844992 256"
+}
+
+test fn major_faults_is_proc_5_field_twelve_counted_after_the_last_paren() -> Bool {
+  count_or_missing(proc_pid_stat_major_faults(stat_fixture())) == 7
+}
+
+test fn utime_is_field_fourteen_and_the_rule_answers_milliseconds() -> Bool {
+  count_or_missing(proc_pid_stat_user_cpu_milliseconds(stat_fixture())) == 250
+}
+
+test fn an_unterminated_comm_field_is_absent_not_a_garbage_reading() -> Bool {
+  count_or_missing(proc_pid_stat_major_faults("9 (unterminated S 1 9 9 0 -1 1 2 3 4 5 6 7 8")) == -1
+    && count_or_missing(proc_pid_stat_user_cpu_milliseconds("no parentheses at all")) == -1
+}
+
+test fn a_stat_field_that_is_not_digits_is_absent_and_never_a_zero() -> Bool {
+  count_or_missing(proc_pid_stat_major_faults("9 (x) S 1 9 9 0 -1 4194304 10 0 n/a 0 25")) == -1
+}
+
+fn leaf_or_none(held: String?) -> String {
+  match held {
+    Present { value: p } => p
+    Absent => "absent"
+  }
+}
+
+test fn the_unified_hierarchy_line_gives_the_leaf_relative_to_the_mount() -> Bool {
+  leaf_or_none(procfs_self_cgroup_leaf_relative_path("0::/user.slice/user-1000.slice/session-3.scope\n1:name=systemd:/user.slice\n"))
+    == "user.slice/user-1000.slice/session-3.scope"
+}
+
+test fn the_root_leaf_is_the_empty_relative_path_and_a_missing_line_is_absent() -> Bool {
+  leaf_or_none(procfs_self_cgroup_leaf_relative_path("0::/\n")) == ""
+    && leaf_or_none(procfs_self_cgroup_leaf_relative_path("1:name=systemd:/x\n")) == "absent"
+}
+
+test fn the_declared_field_names_are_the_ones_the_rules_are_named_for() -> Bool {
+  procfs_residency_field_name() == "VmRSS" && procfs_peak_residency_field_name() == "VmHWM"
+    && procfs_machine_memory_total_field_name() == "MemTotal"
+}
+
+test fn the_residency_rule_reads_the_residency_line_and_not_the_peak_one() -> Bool {
+  count_or_missing(procfs_status_residency_bytes(content: "VmRSS: 4 kB\nVmHWM: 9 kB\n")) == 4096
+    && count_or_missing(procfs_status_peak_residency_bytes(content: "VmRSS: 4 kB\nVmHWM: 9 kB\n")) == 9216
+}
+
+test fn the_meminfo_total_rule_reads_memtotal_and_its_absence_is_never_a_zero() -> Bool {
+  count_or_missing(procfs_meminfo_total_bytes(content: "MemTotal: 1048576 kB\nMemFree: 1 kB\n")) == 1073741824
+    && count_or_missing(procfs_meminfo_total_bytes(content: "MemFree: 1 kB\n")) == -1
+}
+
+test fn the_renderer_prints_the_declared_names_in_declared_order() -> Bool {
+  procfs_status_memory_fields(content: "VmRSS: 4 kB\nVmHWM: 2 kB\nVmSize: 8 kB\n")
+    == "VmRSS=4kB VmHWM=2kB VmSize=8kB"
+}

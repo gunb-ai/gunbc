@@ -1,0 +1,115 @@
+module extdeps.linux.proc_field_grammar
+
+import std.types { String, Int, List, NonEmptyStr }
+import std.algebra { trim }
+import std.optional { Present, Absent }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Https, Uri }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "man7.org/linux/man-pages/man5/proc.5.html"
+  }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.linux.proc_field_grammar",
+      decl_name: "procfs_kibibyte_field_bytes",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data proc_meminfo_path: NonEmptyStr = "/proc/meminfo"
+data proc_self_stat_path: NonEmptyStr = "/proc/self/stat"
+data proc_self_status_path: NonEmptyStr = "/proc/self/status"
+data proc_self_cgroup_path: NonEmptyStr = "/proc/self/cgroup"
+data proc_net_unix_path: NonEmptyStr = "/proc/net/unix"
+data proc_net_tcp_path: NonEmptyStr = "/proc/net/tcp"
+data proc_net_tcp6_path: NonEmptyStr = "/proc/net/tcp6"
+data proc_swaps_path: NonEmptyStr = "/proc/swaps"
+data proc_sys_kernel_hostname_path: NonEmptyStr = "/proc/sys/kernel/hostname"
+data proc_net_pnp_path: NonEmptyStr = "/proc/net/pnp"
+data proc_self_mountinfo_path: NonEmptyStr = "/proc/self/mountinfo"
+data proc_uptime_path: NonEmptyStr = "/proc/uptime"
+
+data procfs_status_memory_field_names: List<NonEmptyStr> = ["VmRSS", "VmHWM", "VmSize"]
+data procfs_residency_field_name: NonEmptyStr = "VmRSS"
+data procfs_peak_residency_field_name: NonEmptyStr = "VmHWM"
+data procfs_machine_memory_total_field_name: NonEmptyStr = "MemTotal"
+
+fn procfs_whitespace_fields(text: String) -> List<String> {
+  flat_map(split(s: text, delimiter: "\t"), piece => filter(split(s: piece, delimiter: " "), word => word != ""))
+}
+
+fn procfs_kibibyte_token(content: String, name: NonEmptyStr) -> String? {
+  let key = concat(name as String, ":")
+  fold(split(s: content, delimiter: "\n"), init: none, f: (acc, line) => match acc {
+    Present { value: _ } => acc
+    Absent => if !starts_with(s: line, prefix: key) { none } else {
+      match procfs_whitespace_fields(substring(s: line, start: string_length(s: key), end: string_length(s: line))) |> first {
+        Absent => none
+        Present { value: token } =>
+          if token == "" || !all(token |> chars, cp => cp >= 48 && cp <= 57) { none } else { Present { value: token } }
+      }
+    }
+  })
+}
+
+fn procfs_kibibyte_field_value(content: String, name: NonEmptyStr) -> Int? {
+  match procfs_kibibyte_token(content: content, name: name) {
+    Absent => none
+    Present { value: digits } => parse_int(s: digits)
+  }
+}
+
+data procfs_bytes_per_kibibyte: Int = 1024
+
+fn procfs_kibibyte_field_bytes(content: String, name: NonEmptyStr) -> Int? {
+  match procfs_kibibyte_field_value(content: content, name: name) {
+    Absent => none
+    Present { value: kib } => if kib < 0 { none } else { Present { value: kib * procfs_bytes_per_kibibyte() } }
+  }
+}
+
+fn procfs_status_residency_bytes(content: String) -> Int? {
+  procfs_kibibyte_field_bytes(content: content, name: procfs_residency_field_name())
+}
+
+fn procfs_status_peak_residency_bytes(content: String) -> Int? {
+  procfs_kibibyte_field_bytes(content: content, name: procfs_peak_residency_field_name())
+}
+
+fn procfs_meminfo_total_bytes(content: String) -> Int? {
+  procfs_kibibyte_field_bytes(content: content, name: procfs_machine_memory_total_field_name())
+}
+
+fn procfs_status_memory_fields(content: String) -> String {
+  join(filter(map(procfs_status_memory_field_names(), name => match procfs_kibibyte_token(content: content, name: name) {
+    Absent => "" as String
+    Present { value: digits } => join([name as String, "=", digits, "kB"], "")
+  }), rendered => rendered != ""), " ")
+}
+
+fn procfs_strip_leading_slashes(path: String) -> String {
+  if starts_with(s: path, prefix: "/") {
+    procfs_strip_leading_slashes(substring(s: path, start: 1, end: string_length(s: path)))
+  } else {
+    path
+  }
+}
+
+fn procfs_self_cgroup_leaf_relative_path(content: String) -> String? {
+  fold(split(s: content, delimiter: "\n"), init: none, f: (acc, line) => match acc {
+    Present { value: _ } => acc
+    Absent => if !starts_with(s: line, prefix: "0::") { none } else {
+      Present { value: procfs_strip_leading_slashes(trim(s: substring(s: line, start: 3, end: string_length(s: line)))) }
+    }
+  })
+}
