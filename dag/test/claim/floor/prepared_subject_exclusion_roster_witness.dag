@@ -12,15 +12,8 @@ fn string_has_prefix(text: String, prefix: String) -> Bool {
   text.length() >= prefix.length() && text.substring(start: 0, end: prefix.length()) == prefix
 }
 
-fn is_duplicated(pattern: String) -> Bool {
-  match std.algebra.list_find_first(xs: roster(), predicate: p => p == pattern) {
-    std.optional.Optional.Present { value: _ } =>
-      match std.algebra.list_find_first(xs: std.algebra.list_tail(xs: roster()), predicate: p => p == pattern) {
-        std.optional.Optional.Present { value: _ } => true
-        std.optional.Optional.Absent => false
-      }
-    std.optional.Optional.Absent => false
-  }
+fn occurrences(pattern: String) -> Int {
+  fold(roster(), init: 0, f: fn(acc, p) { if p == pattern { acc + 1 } else { acc } })
 }
 
 test fn the_patterns_are_the_roster_the_dag_admits_and_never_an_empty_set() -> Bool {
@@ -38,5 +31,5 @@ test fn every_row_is_source_relative_so_the_route_resolves_it_against_the_corpus
 }
 
 test fn no_row_is_listed_twice_so_the_count_cannot_halve_the_exclusions() -> Bool {
-  std.algebra.for_all(xs: roster(), predicate: fn(p) { !is_duplicated(p) })
+  std.algebra.for_all(xs: roster(), predicate: fn(p) { occurrences(pattern: p) == 1 })
 }
