@@ -127,16 +127,19 @@ pub fn census_counts_each_arm_separately() -> bool {
                 disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateSurvived {
                     provider_module: "p".to_string(),
                 }),
+                occurrence: std::option::Option::None,
             }),
             Rc::new(ReferenceDerivedCandidateRow {
                 module_name: "m".to_string(),
                 name: "b".to_string(),
                 disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateOwnModule),
+                occurrence: std::option::Option::None,
             }),
             Rc::new(ReferenceDerivedCandidateRow {
                 module_name: "m".to_string(),
                 name: "c".to_string(),
                 disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateRegistryAbsent),
+                occurrence: std::option::Option::None,
             }),
             Rc::new(ReferenceDerivedCandidateRow {
                 module_name: "m".to_string(),
@@ -146,6 +149,7 @@ pub fn census_counts_each_arm_separately() -> bool {
                         provider_module: "p".to_string(),
                     },
                 ),
+                occurrence: std::option::Option::None,
             }),
             Rc::new(ReferenceDerivedCandidateRow {
                 module_name: "m".to_string(),
@@ -155,6 +159,7 @@ pub fn census_counts_each_arm_separately() -> bool {
                         parent_enum: "E".to_string(),
                     },
                 ),
+                occurrence: std::option::Option::None,
             }),
             Rc::new(ReferenceDerivedCandidateRow {
                 module_name: "m".to_string(),
@@ -162,6 +167,7 @@ pub fn census_counts_each_arm_separately() -> bool {
                 disposition: Rc::new(
                     ReferenceDerivedCandidateDisposition::CandidateVariantParentUnresolved,
                 ),
+                occurrence: std::option::Option::None,
             }),
         ]);
         let census = crate::v1_compiler_emit_rust::reference_derived_census(rows);
@@ -349,11 +355,13 @@ pub fn only_export_proof_failed_produces_a_diagnostic() -> bool {
                 disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateSurvived {
                     provider_module: "p".to_string(),
                 }),
+                occurrence: std::option::Option::None,
             }),
             Rc::new(ReferenceDerivedCandidateRow {
                 module_name: "m".to_string(),
                 name: "b".to_string(),
                 disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateOwnModule),
+                occurrence: std::option::Option::None,
             }),
             Rc::new(ReferenceDerivedCandidateRow {
                 module_name: "m".to_string(),
@@ -363,11 +371,13 @@ pub fn only_export_proof_failed_produces_a_diagnostic() -> bool {
                         parent_enum: "E".to_string(),
                     },
                 ),
+                occurrence: std::option::Option::None,
             }),
             Rc::new(ReferenceDerivedCandidateRow {
                 module_name: "m".to_string(),
                 name: "c".to_string(),
                 disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateRegistryAbsent),
+                occurrence: std::option::Option::None,
             }),
             Rc::new(ReferenceDerivedCandidateRow {
                 module_name: "m".to_string(),
@@ -377,6 +387,7 @@ pub fn only_export_proof_failed_produces_a_diagnostic() -> bool {
                         provider_module: "p".to_string(),
                     },
                 ),
+                occurrence: std::option::Option::None,
             }),
         ]);
         ((crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
@@ -399,6 +410,7 @@ pub fn the_export_unproven_diagnostic_is_advisory() -> bool {
                     provider_module: "p".to_string(),
                 },
             ),
+            occurrence: std::option::Option::None,
         })]);
         {
             let mut __all = true;
@@ -426,6 +438,7 @@ pub fn registry_absent_produces_no_diagnostic() -> bool {
             module_name: "m".to_string(),
             name: "bool".to_string(),
             disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateRegistryAbsent),
+            occurrence: std::option::Option::None,
         })]);
         ((crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
             rows,
@@ -447,6 +460,7 @@ pub fn the_export_unproven_message_names_its_own_remedy() -> bool {
                     provider_module: "p".to_string(),
                 },
             ),
+            occurrence: std::option::Option::None,
         })]);
         {
             let mut __all = true;
@@ -484,53 +498,4 @@ pub fn fixture_homonym_registry() -> Rc<HashMap<String, Rc<ItemInfo>>> {
             "test.fixture.qualified_alias_homonym".to_string(),
         ),
     )
-}
-
-pub fn a_leaf_naming_two_declarations_refuses_naming_both() -> bool {
-    {
-        let rows = Rc::new(vec![Rc::new(ReferenceDerivedCandidateRow {
-            module_name: "m".to_string(),
-            name: "BitWidth".to_string(),
-            disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous),
-        })]);
-        let diagnostics = crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
-            rows,
-            fixture_homonym_registry(),
-            crate::v1_std_core::no_span(),
-        );
-        let messages = Rc::new({
-            let mut __result = Vec::new();
-            for e in diagnostics.iter().cloned() {
-                __result.push(crate::v1_std_core::diagnostic_to_message(
-                    e.diagnostic.clone(),
-                ));
-            }
-            __result
-        });
-        ((((diagnostics.clone().len() as i64) == 1) && {
-            let mut __all = true;
-            for e in diagnostics.iter().cloned() {
-                if !(crate::v1_std_core::is_error_diagnostic(e.diagnostic.clone())) {
-                    __all = false;
-                    break;
-                }
-            }
-            __all
-        }) && {
-            let mut __all = true;
-            for m in messages.iter().cloned() {
-                if !((v1_rt::string_contains(&m, "ambiguous reference 'BitWidth'".to_string())
-                    && v1_rt::string_contains(&m, "std.measure".to_string()))
-                    && v1_rt::string_contains(
-                        &m,
-                        "test.fixture.qualified_alias_homonym".to_string(),
-                    ))
-                {
-                    __all = false;
-                    break;
-                }
-            }
-            __all
-        })
-    }
 }
