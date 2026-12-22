@@ -1,199 +1,178 @@
 module v2.test.std_text.carrier_claims
-import std.optional { Absent, Optional, Present }
 
 
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, length, list_head, skip }
-import v2.std.text {
-  Char,
-  CharAbsent,
-  CharFound,
-  HostStringText,
-  String,
-  host_string_text,
-  host_string_text_value,
-  string_head,
-  string_is_empty,
-  string_replace,
-  string_split
-}
 
-import v2.std.verification {
-  BoolWitness,
-  BoolWitnessClaim,
-  UnifiedTestClaim
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data text_witness_char_a: Char = 1
-data text_witness_char_b: Char = 2
+data text_witness_char_a: std.types.Char = 1
+data text_witness_char_b: std.types.Char = 2
 
 fn text_not(b: Bool) -> Bool {
   b == false
 }
 
-fn text_char_eq(a: Char, b: Char) -> Bool {
+fn text_char_eq(a: std.types.Char, b: std.types.Char) -> Bool {
   a == b
 }
 
-fn text_single(c: Char) -> String {
-  Cons { head: c, tail: Empty }
+fn text_single(c: std.types.Char) -> String {
+  std.algebra.Cons { head: c, tail: std.algebra.Empty }
 }
 
 test fn text_string_freemonoid_carrier_holds() -> Bool {
-  string_is_empty(s: Empty)
-    && text_not(b: string_is_empty(s: text_single(c: text_witness_char_a)))
-    && match string_head(s: text_single(c: text_witness_char_a)) {
-      CharFound { value } => text_char_eq(a: value, b: text_witness_char_a)
-      CharAbsent => false
+  v2.std.text.string_is_empty(s: std.algebra.Empty)
+    && text_not(b: v2.std.text.string_is_empty(s: text_single(c: text_witness_char_a)))
+    && match v2.std.text.string_head(s: text_single(c: text_witness_char_a)) {
+      v2.std.text.CharFound { value } => text_char_eq(a: value, b: text_witness_char_a)
+      v2.std.text.CharAbsent => false
     }
 }
 
 test fn text_host_string_roundtrip_holds() -> Bool {
-  match string_head(
-    s: host_string_text_value(
-      value: host_string_text(text: text_single(c: text_witness_char_a))
+  match v2.std.text.string_head(
+    s: v2.std.text.host_string_text_value(
+      value: v2.std.text.host_string_text(text: text_single(c: text_witness_char_a))
     )
   ) {
-    CharFound { value } =>
+    v2.std.text.CharFound { value } =>
       text_char_eq(a: value, b: text_witness_char_a)
         && text_not(b: text_char_eq(a: value, b: text_witness_char_b))
-    CharAbsent => false
+    v2.std.text.CharAbsent => false
   }
 }
 
 test fn text_host_string_empty_roundtrip_holds() -> Bool {
-  string_is_empty(s: host_string_text_value(value: host_string_text(text: Empty)))
+  v2.std.text.string_is_empty(s: v2.std.text.host_string_text_value(value: v2.std.text.host_string_text(text: std.algebra.Empty)))
 }
 
 test fn text_host_string_field_text_holds() -> Bool {
-  match string_head(
-    s: host_string_text_value(value: HostStringText { text: text_single(c: text_witness_char_b) })
+  match v2.std.text.string_head(
+    s: v2.std.text.host_string_text_value(value: (v2.std.text.HostStringText { text: text_single(c: text_witness_char_b) }))
   ) {
-    CharFound { value } => text_char_eq(a: value, b: text_witness_char_b)
-    CharAbsent => false
+    v2.std.text.CharFound { value } => text_char_eq(a: value, b: text_witness_char_b)
+    v2.std.text.CharAbsent => false
   }
 }
 
-data text_witness_char_d: Char = 3
+data text_witness_char_d: std.types.Char = 3
 
-fn text_delimiter(c: Char) -> FreeSemigroup<Char> {
-  FreeSemigroup { head: c, tail: Empty }
+fn text_delimiter(c: std.types.Char) -> std.algebra.FreeSemigroup<std.types.Char> {
+  std.algebra.FreeSemigroup { head: c, tail: std.algebra.Empty }
 }
 
-fn text_pair(first: Char, second: Char) -> String {
-  Cons { head: first, tail: text_single(c: second) }
+fn text_pair(first: std.types.Char, second: std.types.Char) -> String {
+  std.algebra.Cons { head: first, tail: text_single(c: second) }
 }
 
-fn text_field_at(fields: FreeMonoid<String>, index: Int) -> String {
-  match list_head(xs: skip(xs: fields, n: index)) {
-    Present { value: field } => field
-    Absent => Empty
+fn text_field_at(fields: std.algebra.FreeMonoid<String>, index: Int) -> String {
+  match std.algebra.list_head(xs: std.algebra.skip(xs: fields, n: index)) {
+    std.optional.Present { value: field } => field
+    std.optional.Absent => std.algebra.Empty
   }
 }
 
-fn text_field_is_char(fields: FreeMonoid<String>, index: Int, expected: Char) -> Bool {
-  match string_head(s: text_field_at(fields: fields, index: index)) {
-    CharFound { value } => text_char_eq(a: value, b: expected)
-    CharAbsent => false
+fn text_field_is_char(fields: std.algebra.FreeMonoid<String>, index: Int, expected: std.types.Char) -> Bool {
+  match v2.std.text.string_head(s: text_field_at(fields: fields, index: index)) {
+    v2.std.text.CharFound { value } => text_char_eq(a: value, b: expected)
+    v2.std.text.CharAbsent => false
   }
 }
 
 test fn text_split_without_delimiter_yields_whole_source_holds() -> Bool {
-  let fields = string_split(
+  let fields = v2.std.text.string_split(
     source: text_single(c: text_witness_char_a),
     delimiter: text_delimiter(c: text_witness_char_d)
   )
-  length(xs: fields) == 1
+  std.algebra.length(xs: fields) == 1
     && text_field_is_char(fields: fields, index: 0, expected: text_witness_char_a)
 }
 
 test fn text_split_on_single_char_delimiter_cuts_in_order_holds() -> Bool {
-  let fields = string_split(
-    source: Cons {
+  let fields = v2.std.text.string_split(
+    source: std.algebra.Cons {
       head: text_witness_char_a,
       tail: text_pair(first: text_witness_char_d, second: text_witness_char_b)
     },
     delimiter: text_delimiter(c: text_witness_char_d)
   )
-  length(xs: fields) == 2
+  std.algebra.length(xs: fields) == 2
     && text_field_is_char(fields: fields, index: 0, expected: text_witness_char_a)
     && text_field_is_char(fields: fields, index: 1, expected: text_witness_char_b)
 }
 
 test fn text_split_preserves_empty_fields_holds() -> Bool {
-  let fields = string_split(
+  let fields = v2.std.text.string_split(
     source: text_pair(first: text_witness_char_d, second: text_witness_char_d),
     delimiter: text_delimiter(c: text_witness_char_d)
   )
-  length(xs: fields) == 3
-    && string_is_empty(s: text_field_at(fields: fields, index: 0))
-    && string_is_empty(s: text_field_at(fields: fields, index: 1))
-    && string_is_empty(s: text_field_at(fields: fields, index: 2))
+  std.algebra.length(xs: fields) == 3
+    && v2.std.text.string_is_empty(s: text_field_at(fields: fields, index: 0))
+    && v2.std.text.string_is_empty(s: text_field_at(fields: fields, index: 1))
+    && v2.std.text.string_is_empty(s: text_field_at(fields: fields, index: 2))
 }
 
 test fn text_split_empty_source_is_one_empty_field_holds() -> Bool {
-  let fields = string_split(
-    source: Empty,
+  let fields = v2.std.text.string_split(
+    source: std.algebra.Empty,
     delimiter: text_delimiter(c: text_witness_char_d)
   )
-  length(xs: fields) == 1 && string_is_empty(s: text_field_at(fields: fields, index: 0))
+  std.algebra.length(xs: fields) == 1 && v2.std.text.string_is_empty(s: text_field_at(fields: fields, index: 0))
 }
 
 test fn text_split_matches_multi_char_delimiter_whole_holds() -> Bool {
-  let fields = string_split(
-    source: Cons {
+  let fields = v2.std.text.string_split(
+    source: std.algebra.Cons {
       head: text_witness_char_a,
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: text_witness_char_d,
         tail: text_pair(first: text_witness_char_d, second: text_witness_char_b)
       }
     },
-    delimiter: FreeSemigroup {
+    delimiter: std.algebra.FreeSemigroup {
       head: text_witness_char_d,
       tail: text_single(c: text_witness_char_d)
     }
   )
-  length(xs: fields) == 2
+  std.algebra.length(xs: fields) == 2
     && text_field_is_char(fields: fields, index: 0, expected: text_witness_char_a)
     && text_field_is_char(fields: fields, index: 1, expected: text_witness_char_b)
 }
 
 test fn text_split_partial_delimiter_prefix_does_not_cut_holds() -> Bool {
-  let fields = string_split(
+  let fields = v2.std.text.string_split(
     source: text_pair(first: text_witness_char_a, second: text_witness_char_d),
-    delimiter: FreeSemigroup {
+    delimiter: std.algebra.FreeSemigroup {
       head: text_witness_char_d,
       tail: text_single(c: text_witness_char_d)
     }
   )
-  length(xs: fields) == 1
+  std.algebra.length(xs: fields) == 1
 }
 
 test fn text_replace_substitutes_at_the_occurrence_holds() -> Bool {
-  let out = string_replace(
-    source: Cons {
+  let out = v2.std.text.string_replace(
+    source: std.algebra.Cons {
       head: text_witness_char_a,
       tail: text_pair(first: text_witness_char_d, second: text_witness_char_b)
     },
     needle: text_delimiter(c: text_witness_char_d),
     replacement: text_single(c: text_witness_char_b)
   )
-  length(xs: out) == 3
-    && text_field_is_char(fields: Cons { head: out, tail: Empty }, index: 0, expected: text_witness_char_a)
-    && match string_head(s: skip(xs: out, n: 1)) {
-      CharFound { value } => text_char_eq(a: value, b: text_witness_char_b)
-      CharAbsent => false
+  std.algebra.length(xs: out) == 3
+    && text_field_is_char(fields: std.algebra.Cons { head: out, tail: std.algebra.Empty }, index: 0, expected: text_witness_char_a)
+    && match v2.std.text.string_head(s: std.algebra.skip(xs: out, n: 1)) {
+      v2.std.text.CharFound { value } => text_char_eq(a: value, b: text_witness_char_b)
+      v2.std.text.CharAbsent => false
     }
 }
 
 test fn text_replace_without_occurrence_preserves_source_holds() -> Bool {
-  let out = string_replace(
+  let out = v2.std.text.string_replace(
     source: text_single(c: text_witness_char_a),
     needle: text_delimiter(c: text_witness_char_d),
     replacement: text_single(c: text_witness_char_b)
   )
-  length(xs: out) == 1
-    && text_field_is_char(fields: Cons { head: out, tail: Empty }, index: 0, expected: text_witness_char_a)
+  std.algebra.length(xs: out) == 1
+    && text_field_is_char(fields: std.algebra.Cons { head: out, tail: std.algebra.Empty }, index: 0, expected: text_witness_char_a)
 }

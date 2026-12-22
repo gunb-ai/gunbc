@@ -1,53 +1,43 @@
 module extdeps.tools.pciutils_setpci
 
-import std.types { Int, String }
-import std.algebra { trim }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.numeric.base16 { base16_word_value, int_to_lower_hex }
-import extdeps.pci.identity { PciAddress }
-import extdeps.pci.express_link_control { pcie_link_control_offset, pcie_link_control_link_disable_mask }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man8/setpci.8.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.pciutils_setpci",
       decl_name: "setpci_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn setpci_program() -> ProgramIdentity = uncataloged_program(invocation: "setpci")
+fn setpci_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "setpci")
 
 fn setpci_link_control_register() -> String {
-  concat("CAP_EXP+0x", concat(int_to_lower_hex(n: pcie_link_control_offset), ".w"))
+  concat("CAP_EXP+0x", concat(extdeps.numeric.base16.int_to_lower_hex(n: extdeps.pci.express_link_control.pcie_link_control_offset), ".w"))
 }
 
-fn setpci_link_control_read_command(address: PciAddress) -> ArgvCommand {
-  argv_command(program: setpci_program(), arguments: ["-s", address as String, setpci_link_control_register()])
+fn setpci_link_control_read_command(address: extdeps.pci.identity.PciAddress) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: setpci_program(), arguments: ["-s", address as String, setpci_link_control_register()])
 }
 
-fn setpci_link_disable_set_command(address: PciAddress) -> ArgvCommand {
-  let bit = int_to_lower_hex(n: pcie_link_control_link_disable_mask)
-  argv_command(program: setpci_program(), arguments: [
+fn setpci_link_disable_set_command(address: extdeps.pci.identity.PciAddress) -> extdeps.exec.command.ArgvCommand {
+  let bit = extdeps.numeric.base16.int_to_lower_hex(n: extdeps.pci.express_link_control.pcie_link_control_link_disable_mask)
+  extdeps.exec.command.argv_command(program: setpci_program(), arguments: [
     "-s", address as String,
     concat(setpci_link_control_register(), concat("=", concat(bit, concat(":", bit)))),
   ])
 }
 
 fn setpci_word_reading(stdout: String) -> Int? {
-  base16_word_value(word: trim(s: stdout), max_digits: 4)
+  extdeps.numeric.base16.base16_word_value(word: std.algebra.trim(s: stdout), max_digits: 4)
 }

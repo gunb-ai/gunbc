@@ -1,40 +1,11 @@
 module test.claim.live_deploy.deployed_tree_leg_deadline_witness
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.algebra { string_contains }
-import std.measure { Second, second, second_count }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  FleetLegKind,
-  ProbeLeg,
-  ActuationLeg,
-  RepositoryConvergenceLeg,
-  ProvisioningLeg,
-  fleet_leg_wall_deadline,
-}
-import gunbc.live_deploy.deployed_tree_observation {
-  deployed_tree_incident_leg_command,
-  deployed_tree_leg_overran_cause,
-  deployed_tree_unobservable_text,
-  DeployedTreeUnobservableCause,
-  TreeLegDeadlineExceeded,
-  TreeCommandFailed,
-  TreeLegNotAttempted,
-}
-import gunbc.live_deploy.deployed_tree_report {
-  deployed_tree_standing_line,
-  deployed_tree_standing_is_publication_converged,
-  DeployedTreeStandingUnobserved,
-  DeployedTreeConverged,
-}
 
-import extdeps.exec.command { argv_words, ArgvCommand }
-import extdeps.git { git_in_trusted_repository_head_revision_command }
-import v2.std.text { string_eq }
 test fn the_four_ceiling_are_distinct_and_none_is_zero() -> Bool {
-  let probe = second_count(s: fleet_leg_wall_deadline(kind: ProbeLeg))
-  let actuation = second_count(s: fleet_leg_wall_deadline(kind: ActuationLeg))
-  let repository = second_count(s: fleet_leg_wall_deadline(kind: RepositoryConvergenceLeg))
-  let provisioning = second_count(s: fleet_leg_wall_deadline(kind: ProvisioningLeg))
+  let probe = std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg))
+  let actuation = std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg))
+  let repository = std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.RepositoryConvergenceLeg))
+  let provisioning = std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg))
   (probe == 15 && actuation == 60 && repository == 300 && provisioning == 900)
     && (probe != actuation && probe != repository && probe != provisioning
         && actuation != repository && actuation != provisioning && repository != provisioning)
@@ -42,122 +13,122 @@ test fn the_four_ceiling_are_distinct_and_none_is_zero() -> Bool {
 }
 
 test fn the_incident_leg_is_git_rev_parse_head() -> Bool {
-  let argv = argv_words(command: git_in_trusted_repository_head_revision_command(repo: "repo" as NonEmptyStr))
-  string_contains(s: join(argv, " "), pattern: "rev-parse")
-    && string_contains(s: join(argv, " "), pattern: "HEAD")
-    && string_contains(s: join(argv, " "), pattern: "git")
+  let argv = extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_head_revision_command(repo: "repo" as std.types.NonEmptyStr))
+  std.algebra.string_contains(s: join(argv, " "), pattern: "rev-parse")
+    && std.algebra.string_contains(s: join(argv, " "), pattern: "HEAD")
+    && std.algebra.string_contains(s: join(argv, " "), pattern: "git")
 }
 
 test fn an_overrun_carries_the_leg_the_host_the_argv_and_the_deadline() -> Bool {
   let host = "srv1" as String
-  let argv = argv_words(command: git_in_trusted_repository_head_revision_command(repo: "repo" as NonEmptyStr))
-  let deadline = fleet_leg_wall_deadline(kind: ProbeLeg)
-  let cause = deployed_tree_leg_overran_cause(
+  let argv = extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_head_revision_command(repo: "repo" as std.types.NonEmptyStr))
+  let deadline = gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg)
+  let cause = gunbc.live_deploy.deployed_tree_observation.deployed_tree_leg_overran_cause(
     leg: "revision",
     host: host,
     argv: argv,
     deadline: deadline,
   )
   match cause {
-    TreeLegDeadlineExceeded { leg: l, host: h, argv: a, deadline: d } =>
+    gunbc.live_deploy.deployed_tree_observation.TreeLegDeadlineExceeded { leg: l, host: h, argv: a, deadline: d } =>
       l == "revision" && h == host && join(a, " ") == join(argv, " ")
-        && second_count(s: d) == 15
+        && std.measure.second_count(s: d) == 15
     _ => false
   }
 }
 
 test fn the_receipt_line_names_host_argv_and_deadline() -> Bool {
   let host = "srv1" as String
-  let argv = argv_words(command: git_in_trusted_repository_head_revision_command(repo: "repo" as NonEmptyStr))
-  let cause = deployed_tree_leg_overran_cause(
+  let argv = extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_head_revision_command(repo: "repo" as std.types.NonEmptyStr))
+  let cause = gunbc.live_deploy.deployed_tree_observation.deployed_tree_leg_overran_cause(
     leg: "revision",
     host: host,
     argv: argv,
-    deadline: fleet_leg_wall_deadline(kind: ProbeLeg),
+    deadline: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg),
   )
-  let text = deployed_tree_unobservable_text(cause: cause)
-  string_contains(s: text, pattern: host)
-    && string_contains(s: text, pattern: "rev-parse")
-    && string_contains(s: text, pattern: "15")
+  let text = gunbc.live_deploy.deployed_tree_observation.deployed_tree_unobservable_text(cause: cause)
+  std.algebra.string_contains(s: text, pattern: host)
+    && std.algebra.string_contains(s: text, pattern: "rev-parse")
+    && std.algebra.string_contains(s: text, pattern: "15")
 }
 
 test fn the_deadline_arm_still_writes_its_receipt_line_and_is_not_converged() -> Bool {
-  let cause = deployed_tree_leg_overran_cause(
+  let cause = gunbc.live_deploy.deployed_tree_observation.deployed_tree_leg_overran_cause(
     leg: "revision",
     host: "srv1" as String,
-    argv: argv_words(command: git_in_trusted_repository_head_revision_command(repo: "repo" as NonEmptyStr)),
-    deadline: fleet_leg_wall_deadline(kind: ProbeLeg),
+    argv: extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_head_revision_command(repo: "repo" as std.types.NonEmptyStr)),
+    deadline: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg),
   )
-  let line = deployed_tree_standing_line(standing: DeployedTreeStandingUnobserved { cause: cause })
-  string_contains(s: line, pattern: "UNOBSERVED")
-    && string_contains(s: line, pattern: "rev-parse")
-    && string_contains(s: line, pattern: "15")
-    && !deployed_tree_standing_is_publication_converged(
-      standing: DeployedTreeStandingUnobserved { cause: cause }
+  let line = gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_line(standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeStandingUnobserved { cause: cause })
+  std.algebra.string_contains(s: line, pattern: "UNOBSERVED")
+    && std.algebra.string_contains(s: line, pattern: "rev-parse")
+    && std.algebra.string_contains(s: line, pattern: "15")
+    && !gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_is_publication_converged(
+      standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeStandingUnobserved { cause: cause }
     )
 }
 
 test fn an_overrun_is_not_renders_as_a_command_failure() -> Bool {
-  let overrun = deployed_tree_unobservable_text(
-    cause: deployed_tree_leg_overran_cause(
+  let overrun = gunbc.live_deploy.deployed_tree_observation.deployed_tree_unobservable_text(
+    cause: gunbc.live_deploy.deployed_tree_observation.deployed_tree_leg_overran_cause(
       leg: "revision",
       host: "srv1" as String,
       argv: ["git", "rev-parse", "HEAD"],
-      deadline: fleet_leg_wall_deadline(kind: ProbeLeg),
+      deadline: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg),
     )
   )
-  let failure = deployed_tree_unobservable_text(
-    cause: TreeCommandFailed { leg: "revision", exit_code: 124, stderr: "gone" }
+  let failure = gunbc.live_deploy.deployed_tree_observation.deployed_tree_unobservable_text(
+    cause: gunbc.live_deploy.deployed_tree_observation.TreeCommandFailed { leg: "revision", exit_code: 124, stderr: "gone" }
   )
-  string_contains(s: overrun, pattern: "overran its")
-    && !string_contains(s: overrun, pattern: "ran and failed")
-    && string_contains(s: failure, pattern: "ran and failed")
-    && !string_contains(s: failure, pattern: "overran its")
+  std.algebra.string_contains(s: overrun, pattern: "overran its")
+    && !std.algebra.string_contains(s: overrun, pattern: "ran and failed")
+    && std.algebra.string_contains(s: failure, pattern: "ran and failed")
+    && !std.algebra.string_contains(s: failure, pattern: "overran its")
 }
 
 test fn an_overrun_is_not_a_never_attempted_refusal() -> Bool {
-  let overrun = deployed_tree_unobservable_text(
-    cause: deployed_tree_leg_overran_cause(
+  let overrun = gunbc.live_deploy.deployed_tree_observation.deployed_tree_unobservable_text(
+    cause: gunbc.live_deploy.deployed_tree_observation.deployed_tree_leg_overran_cause(
       leg: "revision",
       host: "srv1" as String,
       argv: ["git", "rev-parse", "HEAD"],
-      deadline: fleet_leg_wall_deadline(kind: ProbeLeg),
+      deadline: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg),
     )
   )
-  let refused = deployed_tree_unobservable_text(
-    cause: TreeLegNotAttempted { leg: "revision", reason: "no context" }
+  let refused = gunbc.live_deploy.deployed_tree_observation.deployed_tree_unobservable_text(
+    cause: gunbc.live_deploy.deployed_tree_observation.TreeLegNotAttempted { leg: "revision", reason: "no context" }
   )
-  !string_contains(s: overrun, pattern: "never attempted")
-    && string_contains(s: refused, pattern: "never attempted")
-    && !string_contains(s: refused, pattern: "overran its")
+  !std.algebra.string_contains(s: overrun, pattern: "never attempted")
+    && std.algebra.string_contains(s: refused, pattern: "never attempted")
+    && !std.algebra.string_contains(s: refused, pattern: "overran its")
 }
 
 test fn a_ceiling_is_never_zero_for_any_declared_kind() -> Bool {
-  second_count(s: fleet_leg_wall_deadline(kind: ProbeLeg)) != 0
-    && second_count(s: fleet_leg_wall_deadline(kind: ActuationLeg)) != 0
-    && second_count(s: fleet_leg_wall_deadline(kind: RepositoryConvergenceLeg)) != 0
-    && second_count(s: fleet_leg_wall_deadline(kind: ProvisioningLeg)) != 0
+  std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg)) != 0
+    && std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg)) != 0
+    && std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.RepositoryConvergenceLeg)) != 0
+    && std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg)) != 0
 }
 
 test fn the_incident_leg_command_is_the_shared_head_revision_command() -> Bool {
-  let from_module = deployed_tree_unobservable_text(
-    cause: deployed_tree_leg_overran_cause(
+  let from_module = gunbc.live_deploy.deployed_tree_observation.deployed_tree_unobservable_text(
+    cause: gunbc.live_deploy.deployed_tree_observation.deployed_tree_leg_overran_cause(
       leg: "revision",
       host: "srv1" as String,
-      argv: argv_words(command: deployed_tree_incident_leg_command(repo: "repo" as NonEmptyStr)),
-      deadline: fleet_leg_wall_deadline(kind: ProbeLeg),
+      argv: extdeps.exec.command.argv_words(command: gunbc.live_deploy.deployed_tree_observation.deployed_tree_incident_leg_command(repo: "repo" as std.types.NonEmptyStr)),
+      deadline: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg),
     )
   )
-  let from_authority = deployed_tree_unobservable_text(
-    cause: deployed_tree_leg_overran_cause(
+  let from_authority = gunbc.live_deploy.deployed_tree_observation.deployed_tree_unobservable_text(
+    cause: gunbc.live_deploy.deployed_tree_observation.deployed_tree_leg_overran_cause(
       leg: "revision",
       host: "srv1" as String,
-      argv: argv_words(command: git_in_trusted_repository_head_revision_command(repo: "repo" as NonEmptyStr)),
-      deadline: fleet_leg_wall_deadline(kind: ProbeLeg),
+      argv: extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_head_revision_command(repo: "repo" as std.types.NonEmptyStr)),
+      deadline: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg),
     )
   )
-  string_eq(a: from_module, b: from_authority)
-    && string_contains(s: from_module, pattern: "rev-parse")
-    && string_contains(s: from_module, pattern: "HEAD")
-    && string_contains(s: from_module, pattern: "15")
+  v2.std.text.string_eq(a: from_module, b: from_authority)
+    && std.algebra.string_contains(s: from_module, pattern: "rev-parse")
+    && std.algebra.string_contains(s: from_module, pattern: "HEAD")
+    && std.algebra.string_contains(s: from_module, pattern: "15")
 }

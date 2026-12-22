@@ -1,27 +1,20 @@
 module test.claim.revision_job_fixture.revision_job_light_claims
 
-import std.types { Bool, String }
-import std.algebra { trim }
-import extdeps.exec.command { LocalExec }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused, ProcessRan, ProcessNotSpawned }
-import extdeps.git { git_hash_object_command }
-import extdeps.rust.cargo_build { cargo_run_release_manifest_offline_command }
-import gunbc.command_runner { run_shell_command_capture, run_shell_command_observe_outcome, classify_process_observation, ExitZeroSucceeds }
 
 data link_smoke_dir: String = "dag/test/claim/revision_job_fixture/link_smoke"
 
 test fn the_guest_toolchain_links_c_into_rust() -> Bool {
-  let hashed = match run_shell_command_observe_outcome(command: git_hash_object_command(repository_dir: ".", path: concat(link_smoke_dir, "/smoke.c")), transport: LocalExec) {
-    ProcessRan { observation: observation } =>
-      match classify_process_observation(policy: ExitZeroSucceeds, observation: observation) {
-        ProcessOutputPresent { text: text } => trim(s: text) == "e012e4200b94e6f1ca8eee16515e389e5ee10f75"
-        ProcessOutputAbsent => false
-        ProcessRefused { exit_code: _, stderr: _ } => false
+  let hashed = match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.git.git_hash_object_command(repository_dir: ".", path: concat(link_smoke_dir, "/smoke.c")), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRan { observation: observation } =>
+      match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: observation) {
+        extdeps.shell.exec.ProcessOutputPresent { text: text } => std.algebra.trim(s: text) == "e012e4200b94e6f1ca8eee16515e389e5ee10f75"
+        extdeps.shell.exec.ProcessOutputAbsent => false
+        extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
       }
-    ProcessNotSpawned { program: _, cause: _ } => false
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
   }
-  let linked = match run_shell_command_capture(command: cargo_run_release_manifest_offline_command(manifest_path: concat(link_smoke_dir, "/Cargo.toml"), target_dir: "/work/link-smoke-target"), transport: LocalExec) {
-    ProcessOutputPresent { text: t } => trim(s: t) == "link-smoke 46"
+  let linked = match gunbc.command_runner.run_shell_command_capture(command: extdeps.rust.cargo_build.cargo_run_release_manifest_offline_command(manifest_path: concat(link_smoke_dir, "/Cargo.toml"), target_dir: "/work/link-smoke-target"), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => std.algebra.trim(s: t) == "link-smoke 46"
     _ => false
   }
   hashed && linked

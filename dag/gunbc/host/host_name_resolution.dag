@@ -1,121 +1,53 @@
 module gunbc.host.host_name_resolution
 
-import std.types { String, Bool, List, Int, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra {
-  Cons,
-  Empty,
-  FreeSemigroup,
-  non_empty_singleton,
-  take_prefix,
-  list_reverse,
-  skip,
-  zip_eq,
-  non_empty_to_list,
-  length
-}
-import std.decl_ref { DeclarationRef, decl_ref, decl_field_ref }
-import std.dissolution { DissolutionCondition, bound_dissolution }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity }
-import gunbc.host.bmc_release_capability_catalog { megarac_committed_hpm_check_identity }
-import gunbc.host.host_primary_network_observed { lan_router_ipv4 }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address, ipv4_address_eq }
-import extdeps.dns.domain_name {
-  DnsLabel,
-  DomainName,
-  HostName,
-  NameQualification,
-  FullyQualified,
-  PartiallyQualified,
-  dns_label_eq,
-  domain_name_eq,
-  host_name_eq,
-}
-import extdeps.dns.resolver {
-  Resolver,
-  ResolvableName,
-  ResolverAnswer,
-  NameResolution,
-  ResolutionCause,
-  Addresses,
-  Resolved,
-  Unresolved,
-  resolvable_name_admit,
-  ResolvableNameAdmitted,
-  ResolvableNameRefused,
-  ResolvableNameRefusal,
-  resolvable_name_labels,
-  resolvable_name_qualification,
-  resolvable_name_label_count,
-  resolvable_host_name,
-  resolve_name,
-  resolution_from_answer,
-}
-import product.host_identity { HostIdentity }
-import extdeps.network.address { IpAddress }
-import extdeps.network.endpoint {
-  parse_network_host,
-  NetworkHostParsed,
-  NetworkHostRefused,
-  NetworkHostParseRefusal,
-  HostByAddress,
-  HostByName,
-}
-import extdeps.uri { Uri, File }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import extdeps.dns.domain_name { host_name_joined_with_zone, domain_name_wire }
-import gunbc.fleet.fleet_reach { srv2_lan_ipv4 }
-import gunbc.fleet.fleet_tailnet { fleet_tailnet_domain }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
-import gunbc.hostname_allocation { fleet_machine_srv2, allocated_canonical_hostname, HostnameAllocation }
 
 type Zone sole_constructor {
-  suffix: DomainName
+  suffix: extdeps.dns.domain_name.DomainName
 }
 
 type ZoneRefusalCause
-  = ConfiguredSpellingIsAnAddress { raw: String, address: IpAddress }
-  | SpellingIsNotAName { raw: String, refusal: NetworkHostParseRefusal }
+  = ConfiguredSpellingIsAnAddress { raw: String, address: extdeps.network.address.IpAddress }
+  | SpellingIsNotAName { raw: String, refusal: extdeps.network.endpoint.NetworkHostParseRefusal }
 
 type ZoneAdmission
   = ZoneAdmitted { zone: Zone }
   | ZoneRefused { raw: String, cause: ZoneRefusalCause }
 
 fn zone_admit(raw: String) -> ZoneAdmission {
-  match parse_network_host(raw: raw) {
-    NetworkHostRefused { refusal: r } => ZoneRefused { raw: raw, cause: SpellingIsNotAName { raw: raw, refusal: r } }
-    NetworkHostParsed { host: h } =>
+  match extdeps.network.endpoint.parse_network_host(raw: raw) {
+    extdeps.network.endpoint.NetworkHostRefused { refusal: r } => ZoneRefused { raw: raw, cause: SpellingIsNotAName { raw: raw, refusal: r } }
+    extdeps.network.endpoint.NetworkHostParsed { host: h } =>
       match h {
-        HostByAddress { address: a } => ZoneRefused {
+        extdeps.network.endpoint.HostByAddress { address: a } => ZoneRefused {
           raw: raw,
           cause: ConfiguredSpellingIsAnAddress { raw: raw, address: a },
         }
-        HostByName { name: n } => ZoneAdmitted { zone: Zone { suffix: n.name } }
+        extdeps.network.endpoint.HostByName { name: n } => ZoneAdmitted { zone: Zone { suffix: n.name } }
       }
   }
 }
 
-fn names_are_the_same_name(a: ResolvableName, b: ResolvableName) -> Bool {
-  host_name_eq(a: resolvable_host_name(name: a), b: resolvable_host_name(name: b))
+fn names_are_the_same_name(a: extdeps.dns.resolver.ResolvableName, b: extdeps.dns.resolver.ResolvableName) -> Bool {
+  extdeps.dns.domain_name.host_name_eq(a: extdeps.dns.resolver.resolvable_host_name(name: a), b: extdeps.dns.resolver.resolvable_host_name(name: b))
 }
 
-fn dns_labels_prefix(xs: List<DnsLabel>, n: Int) -> List<DnsLabel> {
-  take_prefix(xs: xs, n: n)
+fn dns_labels_prefix(xs: std.types.List<extdeps.dns.domain_name.DnsLabel>, n: Int) -> std.types.List<extdeps.dns.domain_name.DnsLabel> {
+  std.algebra.take_prefix(xs: xs, n: n)
 }
 
-fn no_host_part() -> List<DnsLabel>? {
-  Absent
+fn no_host_part() -> std.types.List<extdeps.dns.domain_name.DnsLabel>? {
+  std.optional.Absent
 }
 
-fn host_part_is(labels: List<DnsLabel>) -> List<DnsLabel>? {
-  Present { value: labels }
+fn host_part_is(labels: std.types.List<extdeps.dns.domain_name.DnsLabel>) -> std.types.List<extdeps.dns.domain_name.DnsLabel>? {
+  std.optional.Present { value: labels }
 }
 
-fn host_part_of(name: ResolvableName, zone: Zone) -> List<DnsLabel>? {
-  let name_labels = resolvable_name_labels(name: name)
+fn host_part_of(name: extdeps.dns.resolver.ResolvableName, zone: Zone) -> std.types.List<extdeps.dns.domain_name.DnsLabel>? {
+  let name_labels = extdeps.dns.resolver.resolvable_name_labels(name: name)
   let zone_labels = zone.suffix.labels
-  let name_count = length(xs: name_labels)
-  let zone_count = length(xs: zone_labels)
+  let name_count = std.algebra.length(xs: name_labels)
+  let zone_count = std.algebra.length(xs: zone_labels)
   let host_count =
     if zone_count >= name_count {
       0
@@ -124,10 +56,10 @@ fn host_part_of(name: ResolvableName, zone: Zone) -> List<DnsLabel>? {
     }
   if zone_count >= name_count {
     no_host_part()
-  } else if zip_eq(
-    a: list_reverse(xs: skip(xs: name_labels, n: host_count)),
-    b: list_reverse(xs: zone_labels),
-    eq: dns_label_eq,
+  } else if std.algebra.zip_eq(
+    a: std.algebra.list_reverse(xs: std.algebra.skip(xs: name_labels, n: host_count)),
+    b: std.algebra.list_reverse(xs: zone_labels),
+    eq: extdeps.dns.domain_name.dns_label_eq,
   ) {
     host_part_is(labels: dns_labels_prefix(xs: name_labels, n: host_count))
   } else {
@@ -139,8 +71,8 @@ data lan_zone_wire: String = "mynetworksettings.com"
 
 fn lan_zone_from(zone_wire: String) -> Zone? {
   match zone_admit(raw: zone_wire) {
-    ZoneAdmitted { zone: z } => Present { value: z }
-    ZoneRefused { raw: _ } => Absent
+    ZoneAdmitted { zone: z } => std.optional.Present { value: z }
+    ZoneRefused { raw: _ } => std.optional.Absent
   }
 }
 
@@ -150,8 +82,8 @@ fn lan_zone() -> Zone? {
 
 fn lan_name_space_under(zone_wire: String) -> NameSpace? {
   match lan_zone_from(zone_wire: zone_wire) {
-    Present { value: z } => Present { value: Lan { zone: z } }
-    Absent => Absent
+    std.optional.Present { value: z } => std.optional.Present { value: Lan { zone: z } }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
@@ -159,19 +91,19 @@ fn lan_name_space() -> NameSpace? {
   lan_name_space_under(zone_wire: lan_zone_wire)
 }
 
-fn tailnet_zone_from(domain: NonEmptyStr?) -> Zone? {
+fn tailnet_zone_from(domain: std.types.NonEmptyStr?) -> Zone? {
   match domain {
-    Absent => Absent
-    Present { value: d } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: d } =>
       match zone_admit(raw: d as String) {
-        ZoneAdmitted { zone: z } => Present { value: z }
-        ZoneRefused { raw: _ } => Absent
+        ZoneAdmitted { zone: z } => std.optional.Present { value: z }
+        ZoneRefused { raw: _ } => std.optional.Absent
       }
   }
 }
 
 fn tailnet_zone() -> Zone? {
-  tailnet_zone_from(domain: fleet_tailnet_domain)
+  tailnet_zone_from(domain: gunbc.fleet.fleet_tailnet.fleet_tailnet_domain)
 }
 
 type NameSpace
@@ -185,15 +117,15 @@ fn space_zone(space: NameSpace) -> Zone {
   }
 }
 
-fn tailnet_name_space_under(domain: NonEmptyStr?) -> NameSpace? {
+fn tailnet_name_space_under(domain: std.types.NonEmptyStr?) -> NameSpace? {
   match tailnet_zone_from(domain: domain) {
-    Present { value: z } => Present { value: Tailnet { zone: z } }
-    Absent => Absent
+    std.optional.Present { value: z } => std.optional.Present { value: Tailnet { zone: z } }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
 fn tailnet_name_space() -> NameSpace? {
-  tailnet_name_space_under(domain: fleet_tailnet_domain)
+  tailnet_name_space_under(domain: gunbc.fleet.fleet_tailnet.fleet_tailnet_domain)
 }
 
 type TailnetMembership
@@ -205,98 +137,98 @@ data megarac_bmc_tailnet_membership: TailnetMembership = NotOnTailnet { receipt:
 type ObservationTransport = UdpQuery | TcpQuery
 
 type ObservationCitation sole_constructor {
-  uri: Uri
+  uri: extdeps.uri.Uri
 }
 
 type ObservationReceipt sole_constructor {
-  asked: Ipv4Address
+  asked: extdeps.network.ipv4.Ipv4Address
   transport: ObservationTransport
-  on: Iso8601CivilDate
+  on: extdeps.units.iso8601_calendar.Iso8601CivilDate
   citation: ObservationCitation
 }
 
 data naming_probe_citation: ObservationCitation = ObservationCitation {
-  uri: Uri {
-    scheme: File,
-    locator: "docs/probes/bmc_media_share_naming_2026-10-27.md" as NonEmptyStr,
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.File,
+    locator: "docs/probes/bmc_media_share_naming_2026-10-27.md" as std.types.NonEmptyStr,
   },
 }
 
-data naming_probe_date: Iso8601CivilDate = Iso8601CivilDate { year: 2026, month: 10, day: 27 }
+data naming_probe_date: extdeps.units.iso8601_calendar.Iso8601CivilDate = extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 10, day: 27 }
 
 data lan_probe_receipt: ObservationReceipt = ObservationReceipt {
-  asked: lan_router_ipv4,
+  asked: gunbc.host.host_primary_network_observed.lan_router_ipv4,
   transport: UdpQuery,
   on: naming_probe_date,
   citation: naming_probe_citation,
 }
 
 data bmc_membership_receipt: ObservationReceipt = ObservationReceipt {
-  asked: lan_router_ipv4,
+  asked: gunbc.host.host_primary_network_observed.lan_router_ipv4,
   transport: UdpQuery,
   on: naming_probe_date,
   citation: naming_probe_citation,
 }
 
 type ResolutionObservation {
-  outcome: NameResolution
-  answer: ResolverAnswer
+  outcome: extdeps.dns.resolver.NameResolution
+  answer: extdeps.dns.resolver.ResolverAnswer
   receipt: ObservationReceipt
 }
 
 type HostNameResolution {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   space: NameSpace
-  name: ResolvableName
+  name: extdeps.dns.resolver.ResolvableName
   grounded: ResolutionObservation
 }
 
 type HostNameResolutionAdmission
   = HostNameResolutionAdmitted { resolution: HostNameResolution }
-  | HostNameResolutionRefused { host: HostIdentity, refusal: HostNameResolutionRefusal }
+  | HostNameResolutionRefused { host: product.host_identity.HostIdentity, refusal: HostNameResolutionRefusal }
 
 type HostNameResolutionRefusal
-  = NameOffZone { name: ResolvableName, filed_under: NameSpace }
-  | ReplyDoesNotResolve { cause: ResolutionCause }
+  = NameOffZone { name: extdeps.dns.resolver.ResolvableName, filed_under: NameSpace }
+  | ReplyDoesNotResolve { cause: extdeps.dns.resolver.ResolutionCause }
   | NoReaderForSpace { space: NameSpace }
   | ZoneUnconfigured { zone_spelling: String }
   | TailnetDomainUnconfigured
-  | ConfiguredSpellingIsNotAName { refusal: ResolvableNameRefusal }
+  | ConfiguredSpellingIsNotAName { refusal: extdeps.dns.resolver.ResolvableNameRefusal }
 
 fn host_name_resolution_admit(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   space: NameSpace,
-  name: ResolvableName,
-  answer: ResolverAnswer,
+  name: extdeps.dns.resolver.ResolvableName,
+  answer: extdeps.dns.resolver.ResolverAnswer,
   receipt: ObservationReceipt,
 ) -> HostNameResolutionAdmission {
   let zone = space_zone(space: space)
-  let conclusion = resolution_from_answer(name: name, answer: answer)
+  let conclusion = extdeps.dns.resolver.resolution_from_answer(name: name, answer: answer)
   match host_part_of(name: name, zone: zone) {
-    Absent => HostNameResolutionRefused {
+    std.optional.Absent => HostNameResolutionRefused {
       host: host,
       refusal: NameOffZone { name: name, filed_under: space },
     }
-    Present { value: _ } =>
-      match resolvable_name_qualification(name: name) {
-        FullyQualified =>
+    std.optional.Present { value: _ } =>
+      match extdeps.dns.resolver.resolvable_name_qualification(name: name) {
+        extdeps.dns.domain_name.FullyQualified =>
           host_name_resolution_accept(host: host, space: space, name: name, conclusion: conclusion, answer: answer, receipt: receipt)
-        PartiallyQualified =>
+        extdeps.dns.domain_name.PartiallyQualified =>
           host_name_resolution_accept(host: host, space: space, name: name, conclusion: conclusion, answer: answer, receipt: receipt)
       }
   }
 }
 
 fn host_name_resolution_accept(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   space: NameSpace,
-  name: ResolvableName,
-  conclusion: NameResolution,
-  answer: ResolverAnswer,
+  name: extdeps.dns.resolver.ResolvableName,
+  conclusion: extdeps.dns.resolver.NameResolution,
+  answer: extdeps.dns.resolver.ResolverAnswer,
   receipt: ObservationReceipt,
 ) -> HostNameResolutionAdmission {
   match conclusion {
-    Resolved { name: _, addresses: _ } => HostNameResolutionAdmitted {
+    extdeps.dns.resolver.Resolved { name: _, addresses: _ } => HostNameResolutionAdmitted {
       resolution: HostNameResolution {
         host: host,
         space: space,
@@ -308,7 +240,7 @@ fn host_name_resolution_accept(
         },
       },
     }
-    Unresolved { name: _, cause: c } => HostNameResolutionRefused {
+    extdeps.dns.resolver.Unresolved { name: _, cause: c } => HostNameResolutionRefused {
       host: host,
       refusal: ReplyDoesNotResolve { cause: c },
     }
@@ -316,22 +248,22 @@ fn host_name_resolution_accept(
 }
 
 type ConsumerReach {
-  consumer: NonEmptyStr
-  reaches: List<NameSpace>
-  resolver: Resolver
-  observed: List<ResolutionObservation>
+  consumer: std.types.NonEmptyStr
+  reaches: std.types.List<NameSpace>
+  resolver: extdeps.dns.resolver.Resolver
+  observed: std.types.List<ResolutionObservation>
 }
 
 fn reachable_space_for(reach: ConsumerReach, space: NameSpace) -> NameSpace? {
   first_reached(xs: reach.reaches, space: space)
 }
 
-fn first_reached(xs: List<NameSpace>, space: NameSpace) -> NameSpace? {
+fn first_reached(xs: std.types.List<NameSpace>, space: NameSpace) -> NameSpace? {
   match xs {
-    Empty => Absent
-    Cons { head: candidate, tail: rest } =>
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: candidate, tail: rest } =>
       if same_space(a: candidate, b: space) {
-        Present { value: candidate }
+        std.optional.Present { value: candidate }
       } else {
         first_reached(xs: rest, space: space)
       }
@@ -339,34 +271,34 @@ fn first_reached(xs: List<NameSpace>, space: NameSpace) -> NameSpace? {
 }
 
 fn same_space(a: NameSpace, b: NameSpace) -> Bool {
-  domain_name_eq(a: space_zone(space: a).suffix, b: space_zone(space: b).suffix)
+  extdeps.dns.domain_name.domain_name_eq(a: space_zone(space: a).suffix, b: space_zone(space: b).suffix)
 }
 
-fn observed_names_this(outcome: NameResolution, name: ResolvableName) -> Bool {
+fn observed_names_this(outcome: extdeps.dns.resolver.NameResolution, name: extdeps.dns.resolver.ResolvableName) -> Bool {
   names_are_the_same_name(a: asked_name(outcome: outcome), b: name)
 }
 
-fn asked_name(outcome: NameResolution) -> ResolvableName {
+fn asked_name(outcome: extdeps.dns.resolver.NameResolution) -> extdeps.dns.resolver.ResolvableName {
   match outcome {
-    Resolved { name: n, addresses: _ } => n
-    Unresolved { name: n, cause: _ } => n
+    extdeps.dns.resolver.Resolved { name: n, addresses: _ } => n
+    extdeps.dns.resolver.Unresolved { name: n, cause: _ } => n
   }
 }
 
 type MediaShareAddressStanding
-  = AddressIsNotAName { raw: NonEmptyStr, refusal: ResolvableNameRefusal }
-  | NeedsLanNameSpace { host: HostIdentity, space: NameSpace }
-  | ConsumerFirmwareUnevidenced { consumer: DeclarationRef }
-  | RefusedByConsumerFirmware { host: HostIdentity, name: ResolvableName, firmware: BmcFirmwareReleaseIdentity, minimum_labels: Int }
-  | NamesAnotherHost { host: HostIdentity, share: NonEmptyStr, row: ResolvableName }
-  | ShareNameUnresolved { host: HostIdentity, cause: ResolutionCause }
+  = AddressIsNotAName { raw: std.types.NonEmptyStr, refusal: extdeps.dns.resolver.ResolvableNameRefusal }
+  | NeedsLanNameSpace { host: product.host_identity.HostIdentity, space: NameSpace }
+  | ConsumerFirmwareUnevidenced { consumer: std.decl_ref.DeclarationRef }
+  | RefusedByConsumerFirmware { host: product.host_identity.HostIdentity, name: extdeps.dns.resolver.ResolvableName, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, minimum_labels: Int }
+  | NamesAnotherHost { host: product.host_identity.HostIdentity, share: std.types.NonEmptyStr, row: extdeps.dns.resolver.ResolvableName }
+  | ShareNameUnresolved { host: product.host_identity.HostIdentity, cause: extdeps.dns.resolver.ResolutionCause }
   | AnswerMovedUnderName {
-    host: HostIdentity,
-    name: ResolvableName,
-    cited: List<Ipv4Address>,
-    live: List<Ipv4Address>,
+    host: product.host_identity.HostIdentity,
+    name: extdeps.dns.resolver.ResolvableName,
+    cited: std.types.List<extdeps.network.ipv4.Ipv4Address>,
+    live: std.types.List<extdeps.network.ipv4.Ipv4Address>,
   }
-  | Usable { host: HostIdentity, name: ResolvableName, address: Ipv4Address }
+  | Usable { host: product.host_identity.HostIdentity, name: extdeps.dns.resolver.ResolvableName, address: extdeps.network.ipv4.Ipv4Address }
 
 type MegaRacMediaAddressFieldProbe {
   raw: String
@@ -374,12 +306,12 @@ type MegaRacMediaAddressFieldProbe {
 }
 
 type MegaRacMediaAddressFieldProbeSet {
-  firmware: BmcFirmwareReleaseIdentity?
-  probes: List<MegaRacMediaAddressFieldProbe>
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity?
+  probes: std.types.List<MegaRacMediaAddressFieldProbe>
 }
 
 data megarac_media_address_field_probe_set: MegaRacMediaAddressFieldProbeSet = MegaRacMediaAddressFieldProbeSet {
-  firmware: megarac_committed_hpm_check_identity,
+  firmware: gunbc.host.bmc_release_capability_catalog.megarac_committed_hpm_check_identity,
   probes: [
     MegaRacMediaAddressFieldProbe { raw: "192.168.1.201", accepted: true },
     MegaRacMediaAddressFieldProbe { raw: "192.168.1.188", accepted: true },
@@ -395,54 +327,54 @@ data megarac_media_address_field_probe_set: MegaRacMediaAddressFieldProbeSet = M
 }
 
 type MediaShareConsumerRule {
-  consumer: DeclarationRef
-  member: NonEmptyStr
-  firmware: BmcFirmwareReleaseIdentity?
+  consumer: std.decl_ref.DeclarationRef
+  member: std.types.NonEmptyStr
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity?
   minimum_labels: Int
-  evidence: List<MegaRacMediaAddressFieldProbe>
+  evidence: std.types.List<MegaRacMediaAddressFieldProbe>
 }
 
 data megarac_media_address_rule: MediaShareConsumerRule = MediaShareConsumerRule {
-  consumer: decl_ref(module_path: "extdeps.bmc.megarac", decl_name: "megarac_op_media_config"),
-  member: "cd_remote_server_address" as NonEmptyStr,
+  consumer: std.decl_ref.decl_ref(module_path: "extdeps.bmc.megarac", decl_name: "megarac_op_media_config"),
+  member: "cd_remote_server_address" as std.types.NonEmptyStr,
   firmware: megarac_media_address_field_probe_set.firmware,
   minimum_labels: 2,
   evidence: megarac_media_address_field_probe_set.probes,
 }
 
 fn media_share_address_gate(
-  share_server: NonEmptyStr,
+  share_server: std.types.NonEmptyStr,
   row: HostNameResolution,
   reach: ConsumerReach,
   rule: MediaShareConsumerRule,
-  ask: fn(Ipv4Address, ResolvableName) -> ResolverAnswer,
+  ask: fn(extdeps.network.ipv4.Ipv4Address, extdeps.dns.resolver.ResolvableName) -> extdeps.dns.resolver.ResolverAnswer,
 ) -> MediaShareAddressStanding {
-  match resolvable_name_admit(spelling: share_server as String) {
-    ResolvableNameRefused { refusal: r } => not_a_name_standing(raw: share_server, refusal: r)
-    ResolvableNameAdmitted { name: share_name } =>
+  match extdeps.dns.resolver.resolvable_name_admit(spelling: share_server as String) {
+    extdeps.dns.resolver.ResolvableNameRefused { refusal: r } => not_a_name_standing(raw: share_server, refusal: r)
+    extdeps.dns.resolver.ResolvableNameAdmitted { name: share_name } =>
       match rule.firmware {
-        Absent => ConsumerFirmwareUnevidenced { consumer: rule.consumer }
-        Present { value: read_release } =>
-        if resolvable_name_label_count(name: share_name) < rule.minimum_labels {
+        std.optional.Absent => ConsumerFirmwareUnevidenced { consumer: rule.consumer }
+        std.optional.Present { value: read_release } =>
+        if extdeps.dns.resolver.resolvable_name_label_count(name: share_name) < rule.minimum_labels {
           RefusedByConsumerFirmware { host: row.host, name: share_name, firmware: read_release, minimum_labels: rule.minimum_labels }
         } else if !names_are_the_same_name(a: share_name, b: row.name) {
           NamesAnotherHost { host: row.host, share: share_server, row: row.name }
         } else {
           match reachable_space_for(reach: reach, space: row.space) {
-            Absent => NeedsLanNameSpace { host: row.host, space: row.space }
-            Present { value: _ } =>
-              match resolve_name(name: share_name, resolver: reach.resolver, ask: ask) {
-                Resolved { name: _, addresses: addrs } =>
+            std.optional.Absent => NeedsLanNameSpace { host: row.host, space: row.space }
+            std.optional.Present { value: _ } =>
+              match extdeps.dns.resolver.resolve_name(name: share_name, resolver: reach.resolver, ask: ask) {
+                extdeps.dns.resolver.Resolved { name: _, addresses: addrs } =>
                   match citations_disagree_with_live(name: share_name, reach: reach, row: row, live: addrs) {
-                    Present { value: c } => AnswerMovedUnderName {
+                    std.optional.Present { value: c } => AnswerMovedUnderName {
                       host: row.host,
                       name: share_name,
                       cited: c,
-                      live: non_empty_to_list(xs: addrs),
+                      live: std.algebra.non_empty_to_list(xs: addrs),
                     }
-                    Absent => Usable { host: row.host, name: share_name, address: addrs.head }
+                    std.optional.Absent => Usable { host: row.host, name: share_name, address: addrs.head }
                   }
-                Unresolved { name: _, cause: c } => ShareNameUnresolved { host: row.host, cause: c }
+                extdeps.dns.resolver.Unresolved { name: _, cause: c } => ShareNameUnresolved { host: row.host, cause: c }
               }
           }
         }
@@ -451,23 +383,23 @@ fn media_share_address_gate(
 }
 
 fn first_cited_address_disagreement(
-  name: ResolvableName,
-  citations: List<ResolutionObservation>,
-  live: FreeSemigroup<Ipv4Address>,
-) -> List<Ipv4Address>? {
+  name: extdeps.dns.resolver.ResolvableName,
+  citations: std.types.List<ResolutionObservation>,
+  live: std.algebra.FreeSemigroup<extdeps.network.ipv4.Ipv4Address>,
+) -> std.types.List<extdeps.network.ipv4.Ipv4Address>? {
   match citations {
-    Empty => Absent
-    Cons { head: o, tail: rest } =>
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: o, tail: rest } =>
       if !observed_names_this(outcome: o.outcome, name: name) {
         first_cited_address_disagreement(name: name, citations: rest, live: live)
       } else {
         match o.outcome {
-          Unresolved { name: _, cause: _ } => first_cited_address_disagreement(name: name, citations: rest, live: live)
-          Resolved { name: _, addresses: cited } =>
-            if zip_eq(a: non_empty_to_list(xs: cited), b: non_empty_to_list(xs: live), eq: ipv4_address_eq) {
+          extdeps.dns.resolver.Unresolved { name: _, cause: _ } => first_cited_address_disagreement(name: name, citations: rest, live: live)
+          extdeps.dns.resolver.Resolved { name: _, addresses: cited } =>
+            if std.algebra.zip_eq(a: std.algebra.non_empty_to_list(xs: cited), b: std.algebra.non_empty_to_list(xs: live), eq: extdeps.network.ipv4.ipv4_address_eq) {
               first_cited_address_disagreement(name: name, citations: rest, live: live)
             } else {
-              Present { value: non_empty_to_list(xs: cited) }
+              std.optional.Present { value: std.algebra.non_empty_to_list(xs: cited) }
             }
         }
       }
@@ -475,48 +407,48 @@ fn first_cited_address_disagreement(
 }
 
 fn citations_disagree_with_live(
-  name: ResolvableName,
+  name: extdeps.dns.resolver.ResolvableName,
   reach: ConsumerReach,
   row: HostNameResolution,
-  live: FreeSemigroup<Ipv4Address>,
-) -> List<Ipv4Address>? {
+  live: std.algebra.FreeSemigroup<extdeps.network.ipv4.Ipv4Address>,
+) -> std.types.List<extdeps.network.ipv4.Ipv4Address>? {
   match first_cited_address_disagreement(name: name, citations: [row.grounded], live: live) {
-    Present { value: c } => Present { value: c }
-    Absent => first_cited_address_disagreement(name: name, citations: reach.observed, live: live)
+    std.optional.Present { value: c } => std.optional.Present { value: c }
+    std.optional.Absent => first_cited_address_disagreement(name: name, citations: reach.observed, live: live)
   }
 }
 
-fn not_a_name_standing(raw: NonEmptyStr, refusal: ResolvableNameRefusal) -> MediaShareAddressStanding {
+fn not_a_name_standing(raw: std.types.NonEmptyStr, refusal: extdeps.dns.resolver.ResolvableNameRefusal) -> MediaShareAddressStanding {
   AddressIsNotAName { raw: raw, refusal: refusal }
 }
 
 fn srv2_lan_name_under(zone_wire: String) -> HostNameResolutionAdmission {
   match lan_zone_from(zone_wire: zone_wire) {
-    Absent => HostNameResolutionRefused {
-      host: operator_host_srv2,
+    std.optional.Absent => HostNameResolutionRefused {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
       refusal: ZoneUnconfigured { zone_spelling: zone_wire },
     }
-    Present { value: zone } =>
-      match resolvable_name_admit(spelling: domain_name_wire(name: host_name_joined_with_zone(
-        host: fleet_lan_name(machine: fleet_machine_srv2),
+    std.optional.Present { value: zone } =>
+      match extdeps.dns.resolver.resolvable_name_admit(spelling: extdeps.dns.domain_name.domain_name_wire(name: extdeps.dns.domain_name.host_name_joined_with_zone(
+        host: fleet_lan_name(machine: gunbc.hostname_allocation.fleet_machine_srv2),
         zone: zone.suffix,
       ).name)) {
-        ResolvableNameAdmitted { name: n } =>
+        extdeps.dns.resolver.ResolvableNameAdmitted { name: n } =>
           match lan_name_space_under(zone_wire: zone_wire) {
-            Present { value: space } => host_name_resolution_admit(
-              host: operator_host_srv2,
+            std.optional.Present { value: space } => host_name_resolution_admit(
+              host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
               space: space,
               name: n,
-              answer: Addresses { server: lan_router_ipv4, addresses: non_empty_singleton(item: srv2_lan_ipv4) },
+              answer: extdeps.dns.resolver.Addresses { server: gunbc.host.host_primary_network_observed.lan_router_ipv4, addresses: std.algebra.non_empty_singleton(item: gunbc.fleet.fleet_reach.srv2_lan_ipv4) },
               receipt: lan_probe_receipt,
             )
-            Absent => HostNameResolutionRefused {
-              host: operator_host_srv2,
+            std.optional.Absent => HostNameResolutionRefused {
+              host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
               refusal: ZoneUnconfigured { zone_spelling: zone_wire },
             }
           }
-        ResolvableNameRefused { refusal: r } => HostNameResolutionRefused {
-          host: operator_host_srv2,
+        extdeps.dns.resolver.ResolvableNameRefused { refusal: r } => HostNameResolutionRefused {
+          host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
           refusal: ConfiguredSpellingIsNotAName { refusal: r },
         }
       }
@@ -527,52 +459,52 @@ fn srv2_lan_name() -> HostNameResolutionAdmission {
   srv2_lan_name_under(zone_wire: lan_zone_wire)
 }
 
-fn fleet_lan_name(machine: HostnameAllocation) -> DnsLabel {
-  allocated_canonical_hostname(allocation: machine)
+fn fleet_lan_name(machine: gunbc.hostname_allocation.HostnameAllocation) -> extdeps.dns.domain_name.DnsLabel {
+  gunbc.hostname_allocation.allocated_canonical_hostname(allocation: machine)
 }
 
 type MediaShareNameCutover {
-  row: DeclarationRef
-  paired_write: DeclarationRef
-  paired_caller: DissolutionCondition
-  fires_when: DissolutionCondition
+  row: std.decl_ref.DeclarationRef
+  paired_write: std.decl_ref.DeclarationRef
+  paired_caller: std.dissolution.DissolutionCondition
+  fires_when: std.dissolution.DissolutionCondition
 }
 
 data media_share_name_cutover: MediaShareNameCutover = MediaShareNameCutover {
-  row: decl_field_ref(
+  row: std.decl_ref.decl_field_ref(
     module_path: "gunbc.machine_intake.mtcollins1_boot_run",
     decl_name: "mtcollins1_media_share",
     field_name: "server_address",
   ),
-  paired_write: decl_ref(module_path: "extdeps.bmc.megarac", decl_name: "megarac_op_media_config"),
-  paired_caller: bound_dissolution(
-    decl_ref(
+  paired_write: std.decl_ref.decl_ref(module_path: "extdeps.bmc.megarac", decl_name: "megarac_op_media_config"),
+  paired_caller: std.dissolution.bound_dissolution(
+    std.decl_ref.decl_ref(
       module_path: "gunbc.machine_intake.mtcollins1_boot_run",
       decl_name: "mtcollins1_media_share_address_standing",
     ),
   ),
-  fires_when: bound_dissolution(
-    decl_ref(
+  fires_when: std.dissolution.bound_dissolution(
+    std.decl_ref.decl_ref(
       module_path: "gunbc.machine_intake.mtcollins1_boot_run",
       decl_name: "mtcollins1_media_share_named",
     ),
   ),
 }
 
-fn srv2_tailnet_name_refused_under(domain: NonEmptyStr?) -> HostNameResolutionAdmission {
+fn srv2_tailnet_name_refused_under(domain: std.types.NonEmptyStr?) -> HostNameResolutionAdmission {
   match domain {
-    Absent => HostNameResolutionRefused {
-      host: operator_host_srv2,
+    std.optional.Absent => HostNameResolutionRefused {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
       refusal: TailnetDomainUnconfigured,
     }
-    Present { value: d } =>
+    std.optional.Present { value: d } =>
       match tailnet_name_space_under(domain: domain) {
-        Present { value: space } => HostNameResolutionRefused {
-          host: operator_host_srv2,
+        std.optional.Present { value: space } => HostNameResolutionRefused {
+          host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
           refusal: NoReaderForSpace { space: space },
         }
-        Absent => HostNameResolutionRefused {
-          host: operator_host_srv2,
+        std.optional.Absent => HostNameResolutionRefused {
+          host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
           refusal: ZoneUnconfigured { zone_spelling: d as String },
         }
       }
@@ -580,5 +512,5 @@ fn srv2_tailnet_name_refused_under(domain: NonEmptyStr?) -> HostNameResolutionAd
 }
 
 fn srv2_tailnet_name_refused() -> HostNameResolutionAdmission {
-  srv2_tailnet_name_refused_under(domain: fleet_tailnet_domain)
+  srv2_tailnet_name_refused_under(domain: gunbc.fleet.fleet_tailnet.fleet_tailnet_domain)
 }

@@ -1,73 +1,59 @@
 module v2.test.claim.never_seam_native
 
-import v2.compiler.infer { infer }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Symbol, symbol_lexeme }
-import v2.std.text { String }
-import std.types { List }
 
-data nsn_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data nsn_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^never_seam_native_artifact,
   file_path: "src/v2/pilot/never_seam_native_pilot.dag"
 }
 
-data nsn_std_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data nsn_std_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^never_seam_native_std_artifact,
   file_path: "src/v2/pilot/never_seam_native_std_pilot.dag"
 }
 
-fn nsn_assemble(src: String, subject: List<Symbol>) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: "module std.optional\n\ntype Optional<T>\n  = Absent\n  | Present { value: T }\n", fidelity: Lossless },
+fn nsn_assemble(src: String, subject: std.types.List<v2.std.node.Symbol>) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: "module std.optional\n\ntype Optional<T>\n  = Absent\n  | Present { value: T }\n", fidelity: extdeps.communication.medium.Lossless },
         artifact: nsn_std_artifact,
         compilation_unit: ^never_seam_native_cu,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Cons {
-        head: DagSourceReadWitness {
-          source: Medium { carried: src, fidelity: Lossless },
+      tail: std.algebra.Cons {
+        head: v2.compiler.source_authority.DagSourceReadWitness {
+          source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
           artifact: nsn_artifact,
           compilation_unit: ^never_seam_native_cu,
-          source_root: V2Tree
+          source_root: v2.std.cross_tree.import_model.V2Tree
         },
-        tail: Empty
+        tail: std.algebra.Empty
       }
     },
-    admission: Admission { subject: ResolutionSubject { name: subject }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: subject }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn nsn_reason(src: String, subject: List<Symbol>) -> String {
+fn nsn_reason(src: String, subject: std.types.List<v2.std.node.Symbol>) -> String {
   match nsn_assemble(src: src, subject: subject) {
-    Rejected { diagnostics: d } => concat("assemble:", symbol_lexeme(sym: diagnostics_fatal_reason(d: d)))
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Accepted { value: _, diagnostics: _ } => "ACCEPTED"
-        Rejected { diagnostics: d } => concat("infer:", symbol_lexeme(sym: diagnostics_fatal_reason(d: d)))
+    v2.std.diagnostic.Rejected { diagnostics: d } => concat("assemble:", v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)))
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "ACCEPTED"
+        v2.std.diagnostic.Rejected { diagnostics: d } => concat("infer:", v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)))
       }
   }
 }
 
-fn nsn_home() -> List<Symbol> {
-  Cons { head: ^std, tail: Cons { head: ^error_primitives, tail: Empty } }
+fn nsn_home() -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.Cons { head: ^std, tail: std.algebra.Cons { head: ^error_primitives, tail: std.algebra.Empty } }
 }
 
-fn nsn_p() -> List<Symbol> {
-  Cons { head: ^p, tail: Empty }
+fn nsn_p() -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.Cons { head: ^p, tail: std.algebra.Empty }
 }
 
 fn nsn_reason_with_float(src: String) -> String {

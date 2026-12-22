@@ -1,16 +1,9 @@
 module extdeps.programmable_logic.ice40.supply
 
-import std.types { String, Bool, NonEmptyStr, List }
-import std.integer { Int }
-import std.nat { Nat }
-import std.measure { Millivolt, millivolt, millivolt_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.latticesemi.com/-/media/LatticeSemi/Documents/DataSheets/iCE/FPGA-DS-02029-4-3-iCE40-LP-HX-Family-Data-Sheet.ashx?document_id=49312"
   }
 }
@@ -23,7 +16,7 @@ type Ice40SupplyRail
   | NvcmProgrammingSupply
   | FastProgrammingSupply
 
-fn supply_rail_symbol(r: Ice40SupplyRail) -> NonEmptyStr {
+fn supply_rail_symbol(r: Ice40SupplyRail) -> std.types.NonEmptyStr {
   match r {
     CoreSupply => "VCC"
     PllSupply => "VCCPLL"
@@ -49,7 +42,7 @@ fn supply_rails_equal(a: Ice40SupplyRail, b: Ice40SupplyRail) -> Bool {
   supply_rail_tag(r: a) == supply_rail_tag(r: b)
 }
 
-data all_supply_rails: List<Ice40SupplyRail> = [
+data all_supply_rails: std.types.List<Ice40SupplyRail> = [
   CoreSupply,
   PllSupply,
   BankIoSupply,
@@ -64,7 +57,7 @@ type Ice40ConfigurationMode
   | NvcmConfiguration
   | NvcmProgramming
 
-fn configuration_mode_name(m: Ice40ConfigurationMode) -> NonEmptyStr {
+fn configuration_mode_name(m: Ice40ConfigurationMode) -> std.types.NonEmptyStr {
   match m {
     SlaveSpiConfiguration => "slave SPI configuration"
     MasterSpiConfiguration => "master SPI configuration"
@@ -86,7 +79,7 @@ fn configuration_modes_equal(a: Ice40ConfigurationMode, b: Ice40ConfigurationMod
   configuration_mode_tag(m: a) == configuration_mode_tag(m: b)
 }
 
-data all_configuration_modes: List<Ice40ConfigurationMode> = [
+data all_configuration_modes: std.types.List<Ice40ConfigurationMode> = [
   SlaveSpiConfiguration,
   MasterSpiConfiguration,
   NvcmConfiguration,
@@ -94,24 +87,24 @@ data all_configuration_modes: List<Ice40ConfigurationMode> = [
 ]
 
 type RailRequirement
-  = OperatingWindow { minimum: Millivolt, maximum: Millivolt }
+  = OperatingWindow { minimum: std.measure.Millivolt, maximum: std.measure.Millivolt }
   | MustBeLeftUnconnected
 
-fn requirement_admits(r: RailRequirement, v: Millivolt) -> Bool {
+fn requirement_admits(r: RailRequirement, v: std.measure.Millivolt) -> Bool {
   match r {
     MustBeLeftUnconnected => false
     OperatingWindow { minimum: lo, maximum: hi } =>
-      millivolt_count(v: v) >= millivolt_count(v: lo)
-        && millivolt_count(v: v) <= millivolt_count(v: hi)
+      std.measure.millivolt_count(v: v) >= std.measure.millivolt_count(v: lo)
+        && std.measure.millivolt_count(v: v) <= std.measure.millivolt_count(v: hi)
   }
 }
 
 fn rail_requirement(r: Ice40SupplyRail) -> RailRequirement? {
   match r {
-    CoreSupply => Present { value: OperatingWindow { minimum: millivolt(count: 1140), maximum: millivolt(count: 1260) } }
-    PllSupply => Present { value: OperatingWindow { minimum: millivolt(count: 1140), maximum: millivolt(count: 1260) } }
-    BankIoSupply => Present { value: OperatingWindow { minimum: millivolt(count: 1710), maximum: millivolt(count: 3460) } }
-    ConfigurationBankSupply => Present { value: OperatingWindow { minimum: millivolt(count: 1710), maximum: millivolt(count: 3460) } }
+    CoreSupply => Present { value: OperatingWindow { minimum: std.measure.millivolt(count: 1140), maximum: std.measure.millivolt(count: 1260) } }
+    PllSupply => Present { value: OperatingWindow { minimum: std.measure.millivolt(count: 1140), maximum: std.measure.millivolt(count: 1260) } }
+    BankIoSupply => Present { value: OperatingWindow { minimum: std.measure.millivolt(count: 1710), maximum: std.measure.millivolt(count: 3460) } }
+    ConfigurationBankSupply => Present { value: OperatingWindow { minimum: std.measure.millivolt(count: 1710), maximum: std.measure.millivolt(count: 3460) } }
     FastProgrammingSupply => Present { value: MustBeLeftUnconnected }
     NvcmProgrammingSupply => none
   }
@@ -119,42 +112,42 @@ fn rail_requirement(r: Ice40SupplyRail) -> RailRequirement? {
 
 fn nvcm_supply_requirement(m: Ice40ConfigurationMode) -> RailRequirement {
   match m {
-    SlaveSpiConfiguration => OperatingWindow { minimum: millivolt(count: 1710), maximum: millivolt(count: 3460) }
-    MasterSpiConfiguration => OperatingWindow { minimum: millivolt(count: 2300), maximum: millivolt(count: 3460) }
-    NvcmConfiguration => OperatingWindow { minimum: millivolt(count: 2300), maximum: millivolt(count: 3460) }
-    NvcmProgramming => OperatingWindow { minimum: millivolt(count: 2300), maximum: millivolt(count: 3000) }
+    SlaveSpiConfiguration => OperatingWindow { minimum: std.measure.millivolt(count: 1710), maximum: std.measure.millivolt(count: 3460) }
+    MasterSpiConfiguration => OperatingWindow { minimum: std.measure.millivolt(count: 2300), maximum: std.measure.millivolt(count: 3460) }
+    NvcmConfiguration => OperatingWindow { minimum: std.measure.millivolt(count: 2300), maximum: std.measure.millivolt(count: 3460) }
+    NvcmProgramming => OperatingWindow { minimum: std.measure.millivolt(count: 2300), maximum: std.measure.millivolt(count: 3000) }
   }
 }
 
 type Ice40IoStandardSupply {
-  standard_name: NonEmptyStr
-  minimum: Millivolt
-  typical: Millivolt
-  maximum: Millivolt
+  standard_name: std.types.NonEmptyStr
+  minimum: std.measure.Millivolt
+  typical: std.measure.Millivolt
+  maximum: std.measure.Millivolt
 }
 
 data ice40_lvcmos33_supply: Ice40IoStandardSupply = Ice40IoStandardSupply {
   standard_name: "LVCMOS 3.3",
-  minimum: millivolt(count: 3140),
-  typical: millivolt(count: 3300),
-  maximum: millivolt(count: 3460),
+  minimum: std.measure.millivolt(count: 3140),
+  typical: std.measure.millivolt(count: 3300),
+  maximum: std.measure.millivolt(count: 3460),
 }
 
 data ice40_lvcmos25_supply: Ice40IoStandardSupply = Ice40IoStandardSupply {
   standard_name: "LVCMOS 2.5",
-  minimum: millivolt(count: 2370),
-  typical: millivolt(count: 2500),
-  maximum: millivolt(count: 2620),
+  minimum: std.measure.millivolt(count: 2370),
+  typical: std.measure.millivolt(count: 2500),
+  maximum: std.measure.millivolt(count: 2620),
 }
 
 data ice40_lvcmos18_supply: Ice40IoStandardSupply = Ice40IoStandardSupply {
   standard_name: "LVCMOS 1.8",
-  minimum: millivolt(count: 1710),
-  typical: millivolt(count: 1800),
-  maximum: millivolt(count: 1890),
+  minimum: std.measure.millivolt(count: 1710),
+  typical: std.measure.millivolt(count: 1800),
+  maximum: std.measure.millivolt(count: 1890),
 }
 
-data ice40_io_standard_supplies: List<Ice40IoStandardSupply> = [
+data ice40_io_standard_supplies: std.types.List<Ice40IoStandardSupply> = [
   ice40_lvcmos33_supply,
   ice40_lvcmos25_supply,
   ice40_lvcmos18_supply,
@@ -165,22 +158,22 @@ type Ice40InterRailConstraint
   | UnusedBankSupplyGoesToCore { bank_rail: Ice40SupplyRail, core_rail: Ice40SupplyRail }
   | PinLeftUnconnected { rail: Ice40SupplyRail }
 
-data ice40_inter_rail_constraints: List<Ice40InterRailConstraint> = [
+data ice40_inter_rail_constraints: std.types.List<Ice40InterRailConstraint> = [
   LikeVoltageRailsShareOneSupply { left: BankIoSupply, right: ConfigurationBankSupply },
   UnusedBankSupplyGoesToCore { bank_rail: BankIoSupply, core_rail: CoreSupply },
   PinLeftUnconnected { rail: FastProgrammingSupply },
 ]
 
-data ice40_supply_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data ice40_supply_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.programmable_logic.ice40.supply",
       decl_name: "ice40_inter_rail_constraints",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data extdeps_model_scope: ExternalModelScope = ice40_supply_model_scope
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = ice40_supply_model_scope

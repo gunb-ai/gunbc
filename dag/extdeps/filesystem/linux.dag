@@ -1,44 +1,37 @@
 module extdeps.filesystem.linux
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import std.algebra { trim }
 
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, CitedToAuthority, cited_figure_read_obligation, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Https, Uri, uri_https }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "docs.kernel.org/filesystems/overlayfs.html",
   },
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.filesystem.linux",
       decl_name: "LinuxMemoryOnlyFilesystemRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data linux_rename_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data linux_rename_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "man7.org/linux/man-pages/man2/rename.2.html",
   },
 }
 
-data linux_sync_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data linux_sync_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "man7.org/linux/man-pages/man2/sync.2.html",
   },
 }
@@ -48,7 +41,7 @@ type LinuxFilesystemKind
   | LinuxSquashFs
   | LinuxJffs2
   | LinuxMemoryOnlyFs { filesystem: LinuxMemoryOnlyFilesystem }
-  | OtherLinuxFilesystem { mount_type: NonEmptyStr }
+  | OtherLinuxFilesystem { mount_type: std.types.NonEmptyStr }
 
 type LinuxMemoryOnlyFilesystem
   = LinuxTmpfs
@@ -71,22 +64,22 @@ type LinuxMemoryOnlyFilesystem
   | LinuxBinfmtMisc
 
 type LinuxMountObservation {
-  source: NonEmptyStr
-  target: NonEmptyStr
+  source: std.types.NonEmptyStr
+  target: std.types.NonEmptyStr
   filesystem: LinuxFilesystemKind
 }
 
 type LinuxOverlayObservation {
   merged_mount: LinuxMountObservation
-  lower_directory: NonEmptyStr
-  upper_directory: NonEmptyStr
+  lower_directory: std.types.NonEmptyStr
+  upper_directory: std.types.NonEmptyStr
   lower_backing_mount: LinuxMountObservation
   upper_backing_mount: LinuxMountObservation
 }
 
 type LinuxProcMountRow {
   mount: LinuxMountObservation
-  options: List<String>
+  options: std.types.List<String>
   dump_frequency: Int
   fsck_pass: Int
 }
@@ -102,7 +95,7 @@ type LinuxProcMountLineParse
   | LinuxProcMountLineRefused { cause: LinuxProcMountLineRefusal }
 
 type LinuxProcMountsParse
-  = LinuxProcMountsParsed { rows: List<LinuxProcMountRow> }
+  = LinuxProcMountsParsed { rows: std.types.List<LinuxProcMountRow> }
   | LinuxProcMountsRefused {
       line_number: Int,
       cause: LinuxProcMountLineRefusal,
@@ -117,10 +110,10 @@ type LinuxOverlayParseRefusal
   | LinuxOverlayRootIsNotOverlay
   | LinuxOverlayLowerDirectoryMissing
   | LinuxOverlayUpperDirectoryMissing
-  | LinuxOverlayMultipleLowerDirectoriesUnsupported { wire: NonEmptyStr }
-  | LinuxOverlayDirectoryNotAbsolute { path: NonEmptyStr }
-  | LinuxOverlayLowerBackingMountMissing { directory: NonEmptyStr }
-  | LinuxOverlayUpperBackingMountMissing { directory: NonEmptyStr }
+  | LinuxOverlayMultipleLowerDirectoriesUnsupported { wire: std.types.NonEmptyStr }
+  | LinuxOverlayDirectoryNotAbsolute { path: std.types.NonEmptyStr }
+  | LinuxOverlayLowerBackingMountMissing { directory: std.types.NonEmptyStr }
+  | LinuxOverlayUpperBackingMountMissing { directory: std.types.NonEmptyStr }
 
 type LinuxOverlayParse
   = LinuxOverlayParsed { observation: LinuxOverlayObservation }
@@ -146,12 +139,12 @@ type LinuxFilePublicationProtocol
 data linux_synchronized_rename_replace_publication: LinuxFilePublicationProtocol = LinuxSynchronizedRenameReplacePublication
 
 type LinuxMemoryOnlyFilesystemRow {
-  mount_type: NonEmptyStr
-  standing: CitedFigureStanding
+  mount_type: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn linux_memory_only_cited(locator: NonEmptyStr) -> CitedFigureStanding {
-  CitedToAuthority { authority: ExternalAuthority { uri: uri_https(locator: locator) } }
+fn linux_memory_only_cited(locator: std.types.NonEmptyStr) -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.CitedToAuthority { authority: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.uri_https(locator: locator) } }
 }
 
 fn linux_memory_only_filesystem_row(filesystem: LinuxMemoryOnlyFilesystem) -> LinuxMemoryOnlyFilesystemRow {
@@ -177,17 +170,17 @@ fn linux_memory_only_filesystem_row(filesystem: LinuxMemoryOnlyFilesystem) -> Li
   }
 }
 
-data linux_memory_only_filesystems: List<LinuxMemoryOnlyFilesystem> = [
+data linux_memory_only_filesystems: std.types.List<LinuxMemoryOnlyFilesystem> = [
   LinuxTmpfs, LinuxRamfs, LinuxRootfs, LinuxProcFs, LinuxSysfs, LinuxDevtmpfs, LinuxDevpts, LinuxCgroupV1, LinuxCgroupV2,
   LinuxMqueue, LinuxSecurityfs, LinuxDebugfs, LinuxTracefs, LinuxConfigfs, LinuxFusectl, LinuxBpfFs, LinuxHugetlbfs,
   LinuxBinfmtMisc,
 ]
 
-fn linux_filesystem_mount_type(kind: LinuxFilesystemKind) -> NonEmptyStr {
+fn linux_filesystem_mount_type(kind: LinuxFilesystemKind) -> std.types.NonEmptyStr {
   match kind {
-    LinuxOverlayFs => "overlay" as NonEmptyStr
-    LinuxSquashFs => "squashfs" as NonEmptyStr
-    LinuxJffs2 => "jffs2" as NonEmptyStr
+    LinuxOverlayFs => "overlay" as std.types.NonEmptyStr
+    LinuxSquashFs => "squashfs" as std.types.NonEmptyStr
+    LinuxJffs2 => "jffs2" as std.types.NonEmptyStr
     LinuxMemoryOnlyFs { filesystem: f } => linux_memory_only_filesystem_row(filesystem: f).mount_type
     OtherLinuxFilesystem { mount_type: t } => t
   }
@@ -196,14 +189,14 @@ fn linux_filesystem_mount_type(kind: LinuxFilesystemKind) -> NonEmptyStr {
 type LinuxFilesystemPersistence
   = LinuxFilesystemKeepsNothing { filesystem: LinuxMemoryOnlyFilesystem }
   | LinuxFilesystemMayPersist
-  | LinuxFilesystemPersistenceUncited { filesystem: LinuxMemoryOnlyFilesystem, read_obligation: NonEmptyStr }
+  | LinuxFilesystemPersistenceUncited { filesystem: LinuxMemoryOnlyFilesystem, read_obligation: std.types.NonEmptyStr }
 
 fn linux_filesystem_persistence(kind: LinuxFilesystemKind) -> LinuxFilesystemPersistence {
   match kind {
     LinuxMemoryOnlyFs { filesystem: f } =>
-      match cited_figure_read_obligation(standing: linux_memory_only_filesystem_row(filesystem: f).standing) {
-        Absent => LinuxFilesystemKeepsNothing { filesystem: f }
-        Present { value: o } => LinuxFilesystemPersistenceUncited { filesystem: f, read_obligation: o }
+      match extdeps.external_authority.cited_figure_read_obligation(standing: linux_memory_only_filesystem_row(filesystem: f).standing) {
+        std.optional.Absent => LinuxFilesystemKeepsNothing { filesystem: f }
+        std.optional.Present { value: o } => LinuxFilesystemPersistenceUncited { filesystem: f, read_obligation: o }
       }
     LinuxOverlayFs => LinuxFilesystemMayPersist
     LinuxSquashFs => LinuxFilesystemMayPersist
@@ -213,16 +206,16 @@ fn linux_filesystem_persistence(kind: LinuxFilesystemKind) -> LinuxFilesystemPer
 }
 
 fn linux_filesystem_kind_from_mount_type(
-  mount_type: NonEmptyStr,
+  mount_type: std.types.NonEmptyStr,
 ) -> LinuxFilesystemKind {
   match linux_memory_only_filesystems |> filter(f => linux_memory_only_filesystem_row(filesystem: f).mount_type == mount_type) |> first {
-    Present { value: f } => LinuxMemoryOnlyFs { filesystem: f }
-    Absent => linux_filesystem_kind_from_other_mount_type(mount_type: mount_type)
+    std.optional.Present { value: f } => LinuxMemoryOnlyFs { filesystem: f }
+    std.optional.Absent => linux_filesystem_kind_from_other_mount_type(mount_type: mount_type)
   }
 }
 
 fn linux_filesystem_kind_from_other_mount_type(
-  mount_type: NonEmptyStr,
+  mount_type: std.types.NonEmptyStr,
 ) -> LinuxFilesystemKind {
   if mount_type == "overlay" {
     LinuxOverlayFs
@@ -235,10 +228,10 @@ fn linux_filesystem_kind_from_other_mount_type(
   }
 }
 
-fn linux_nonempty_whitespace_tokens(raw: String) -> List<NonEmptyStr> {
-  split(s: trim(raw), delimiter: " ")
-    |> filter(token => trim(token) != "")
-    |> map(token => trim(token) as NonEmptyStr)
+fn linux_nonempty_whitespace_tokens(raw: String) -> std.types.List<std.types.NonEmptyStr> {
+  split(s: std.algebra.trim(raw), delimiter: " ")
+    |> filter(token => std.algebra.trim(token) != "")
+    |> map(token => std.algebra.trim(token) as std.types.NonEmptyStr)
 }
 
 fn linux_proc_mount_unescape(field: String) -> String {
@@ -257,10 +250,10 @@ fn linux_proc_mount_unescape(field: String) -> String {
   )
 }
 
-fn linux_proc_mount_field(fields: List<NonEmptyStr>, index: Int) -> String {
+fn linux_proc_mount_field(fields: std.types.List<std.types.NonEmptyStr>, index: Int) -> String {
   match fields.skip(n: index).first() {
-    Present { value: field } => field as String
-    Absent => ""
+    std.optional.Present { value: field } => field as String
+    std.optional.Absent => ""
   }
 }
 
@@ -285,21 +278,21 @@ fn linux_proc_mount_row_from_line(line: String) -> LinuxProcMountLineParse {
       LinuxProcMountLineRefused { cause: LinuxProcMountEmptyRequiredField }
     } else {
       match parse_int(s: linux_proc_mount_field(fields: fields, index: 4)) {
-        Absent =>
+        std.optional.Absent =>
           LinuxProcMountLineRefused {
             cause: LinuxProcMountInvalidDumpFrequency {
               wire: linux_proc_mount_field(fields: fields, index: 4),
             },
           }
-        Present { value: dump_frequency } =>
+        std.optional.Present { value: dump_frequency } =>
           match parse_int(s: linux_proc_mount_field(fields: fields, index: 5)) {
-            Absent =>
+            std.optional.Absent =>
               LinuxProcMountLineRefused {
                 cause: LinuxProcMountInvalidFsckPass {
                   wire: linux_proc_mount_field(fields: fields, index: 5),
                 },
               }
-            Present { value: fsck_pass } =>
+            std.optional.Present { value: fsck_pass } =>
               if dump_frequency < 0 {
                 LinuxProcMountLineRefused {
                   cause: LinuxProcMountInvalidDumpFrequency {
@@ -316,16 +309,16 @@ fn linux_proc_mount_row_from_line(line: String) -> LinuxProcMountLineParse {
                 LinuxProcMountLineParsed {
                   row: LinuxProcMountRow {
                     mount: LinuxMountObservation {
-                      source: source as NonEmptyStr,
-                      target: target as NonEmptyStr,
+                      source: source as std.types.NonEmptyStr,
+                      target: target as std.types.NonEmptyStr,
                       filesystem: linux_filesystem_kind_from_mount_type(
-                        mount_type: mount_type as NonEmptyStr,
+                        mount_type: mount_type as std.types.NonEmptyStr,
                       ),
                     },
                     options: split(s: raw_options, delimiter: ",")
-                      |> filter(option => trim(option) != "")
+                      |> filter(option => std.algebra.trim(option) != "")
                       |> map(option =>
-                        linux_proc_mount_unescape(field: trim(option))
+                        linux_proc_mount_unescape(field: std.algebra.trim(option))
                       ),
                     dump_frequency: dump_frequency,
                     fsck_pass: fsck_pass,
@@ -358,7 +351,7 @@ fn linux_proc_mounts_parse(proc_mounts: String) -> LinuxProcMountsParse {
             parse: acc.parse,
           }
         LinuxProcMountsParsed { rows: rows } =>
-          if trim(line) == "" {
+          if std.algebra.trim(line) == "" {
             LinuxProcMountsParseFold {
               line_number: acc.line_number + 1,
               parse: acc.parse,
@@ -388,12 +381,12 @@ fn linux_proc_mounts_parse(proc_mounts: String) -> LinuxProcMountsParse {
 }
 
 fn linux_proc_mount_is_read_only(row: LinuxProcMountRow) -> Bool {
-  row.options |> any(option => trim(option) == "ro")
+  row.options |> any(option => std.algebra.trim(option) == "ro")
 }
 
 fn linux_proc_mount_row_for_target(
-  rows: List<LinuxProcMountRow>,
-  target: NonEmptyStr,
+  rows: std.types.List<LinuxProcMountRow>,
+  target: std.types.NonEmptyStr,
 ) -> LinuxProcMountRow? {
   rows
     |> filter(row => row.mount.target == target)
@@ -401,8 +394,8 @@ fn linux_proc_mount_row_for_target(
 }
 
 fn linux_mount_target_contains_directory(
-  target: NonEmptyStr,
-  directory: NonEmptyStr,
+  target: std.types.NonEmptyStr,
+  directory: std.types.NonEmptyStr,
 ) -> Bool {
   if target == "/" {
     starts_with(s: directory as String, prefix: "/")
@@ -428,10 +421,10 @@ fn linux_more_specific_backing_mount(
   candidate: LinuxProcMountRow,
 ) -> LinuxProcMountRow? {
   match current {
-    Absent => Present { value: candidate }
-    Present { value: selected } =>
+    std.optional.Absent => std.optional.Present { value: candidate }
+    std.optional.Present { value: selected } =>
       if string_length(s: candidate.mount.target as String) > string_length(s: selected.mount.target as String) {
-        Present { value: candidate }
+        std.optional.Present { value: candidate }
       } else {
         current
       }
@@ -439,9 +432,9 @@ fn linux_more_specific_backing_mount(
 }
 
 fn linux_proc_mount_backing_row(
-  rows: List<LinuxProcMountRow>,
-  directory: NonEmptyStr,
-  excluded_target: NonEmptyStr,
+  rows: std.types.List<LinuxProcMountRow>,
+  directory: std.types.NonEmptyStr,
+  excluded_target: std.types.NonEmptyStr,
 ) -> LinuxProcMountRow? {
   fold(
     rows,
@@ -464,15 +457,15 @@ fn linux_proc_mount_backing_row(
 
 fn linux_mount_option_value(
   row: LinuxProcMountRow,
-  name: NonEmptyStr,
-) -> NonEmptyStr? {
+  name: std.types.NonEmptyStr,
+) -> std.types.NonEmptyStr? {
   fold(
     row.options,
     init: none,
     f: (selected, option) =>
       match selected {
-        Present { value: _ } => selected
-        Absent =>
+        std.optional.Present { value: _ } => selected
+        std.optional.Absent =>
           if starts_with(s: option, prefix: name as String)
             && string_length(s: option) > string_length(s: name as String) + 1
             && substring(
@@ -480,12 +473,12 @@ fn linux_mount_option_value(
               start: string_length(s: name as String),
               end: string_length(s: name as String) + 1,
             ) == "=" {
-            Present {
+            std.optional.Present {
               value: substring(
                 s: option,
                 start: string_length(s: name as String) + 1,
                 end: string_length(s: option),
-              ) as NonEmptyStr,
+              ) as std.types.NonEmptyStr,
             }
           } else {
             none
@@ -495,21 +488,21 @@ fn linux_mount_option_value(
 }
 
 fn linux_overlay_observation_from_rows(
-  rows: List<LinuxProcMountRow>,
+  rows: std.types.List<LinuxProcMountRow>,
 ) -> LinuxOverlayParse {
   match linux_proc_mount_row_for_target(
     rows: rows,
     target: "/",
   ) {
-    Absent => LinuxOverlayRefused { cause: LinuxOverlayRootMountMissing }
-    Present { value: root } =>
+    std.optional.Absent => LinuxOverlayRefused { cause: LinuxOverlayRootMountMissing }
+    std.optional.Present { value: root } =>
       if !(root.mount.filesystem == LinuxOverlayFs) {
         LinuxOverlayRefused { cause: LinuxOverlayRootIsNotOverlay }
       } else {
         match linux_mount_option_value(row: root, name: "lowerdir") {
-          Absent =>
+          std.optional.Absent =>
             LinuxOverlayRefused { cause: LinuxOverlayLowerDirectoryMissing }
-          Present { value: lower } =>
+          std.optional.Present { value: lower } =>
             if string_contains(s: lower as String, pattern: ":") {
               LinuxOverlayRefused {
                 cause: LinuxOverlayMultipleLowerDirectoriesUnsupported {
@@ -522,11 +515,11 @@ fn linux_overlay_observation_from_rows(
               }
             } else {
               match linux_mount_option_value(row: root, name: "upperdir") {
-                Absent =>
+                std.optional.Absent =>
                   LinuxOverlayRefused {
                     cause: LinuxOverlayUpperDirectoryMissing,
                   }
-                Present { value: upper } =>
+                std.optional.Present { value: upper } =>
                   if !starts_with(s: upper as String, prefix: "/") {
                     LinuxOverlayRefused {
                       cause: LinuxOverlayDirectoryNotAbsolute { path: upper },
@@ -537,25 +530,25 @@ fn linux_overlay_observation_from_rows(
                       directory: lower,
                       excluded_target: root.mount.target,
                     ) {
-                      Absent =>
+                      std.optional.Absent =>
                         LinuxOverlayRefused {
                           cause: LinuxOverlayLowerBackingMountMissing {
                             directory: lower,
                           },
                         }
-                      Present { value: lower_row } =>
+                      std.optional.Present { value: lower_row } =>
                         match linux_proc_mount_backing_row(
                           rows: rows,
                           directory: upper,
                           excluded_target: root.mount.target,
                         ) {
-                          Absent =>
+                          std.optional.Absent =>
                             LinuxOverlayRefused {
                               cause: LinuxOverlayUpperBackingMountMissing {
                                 directory: upper,
                               },
                             }
-                          Present { value: upper_row } =>
+                          std.optional.Present { value: upper_row } =>
                             LinuxOverlayParsed {
                               observation: LinuxOverlayObservation {
                                 merged_mount: root.mount,
@@ -611,4 +604,4 @@ fn linux_overlay_observation_is_flash_backed(
     )
 }
 
-data linux_proc_mounts_parser_dissolve_on: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: a cited proc_mounts grammar row set lands in the shared grammar substrate with forward ingest and escape decoding. linux_proc_mount_row_from_line then becomes that grammar forward fold, and the same rows own any later serialization; until then this parser is the declared six-field Linux wire scaffold, fail-closed through LinuxProcMountLineRefusal rather than a second typed represent")
+data linux_proc_mounts_parser_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: a cited proc_mounts grammar row set lands in the shared grammar substrate with forward ingest and escape decoding. linux_proc_mount_row_from_line then becomes that grammar forward fold, and the same rows own any later serialization; until then this parser is the declared six-field Linux wire scaffold, fail-closed through LinuxProcMountLineRefusal rather than a second typed represent")

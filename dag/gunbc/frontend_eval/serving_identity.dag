@@ -1,20 +1,16 @@
 module gunbc.frontend_eval.serving_identity
 
-import std.types { String, Bool, Int, NonEmptyStr, Port }
-import std.decl_ref { DeclarationRef }
-import product.host_identity { HostIdentity }
-import gunbc.spark.vllm_observed { VllmModelsRouteReadback, VllmModelsEntryCreated, VllmSelfReportedVersion }
 
 type ObservedServing {
-  host: HostIdentity
-  port: Port
-  models: VllmModelsRouteReadback
-  read_at: VllmModelsEntryCreated
-  version: VllmSelfReportedVersion
+  host: product.host_identity.HostIdentity
+  port: std.types.Port
+  models: gunbc.spark.vllm_observed.VllmModelsRouteReadback
+  read_at: gunbc.spark.vllm_observed.VllmModelsEntryCreated
+  version: gunbc.spark.vllm_observed.VllmSelfReportedVersion
 }
 
 type RuntimeProvenance
-  = RuntimeDeclaredBy { desired: DeclarationRef }
+  = RuntimeDeclaredBy { desired: std.decl_ref.DeclarationRef }
   | RuntimeUnobserved
 
 type RealizedServing {
@@ -22,10 +18,10 @@ type RealizedServing {
   runtime: RuntimeProvenance
 }
 
-fn realized_serving_identity(s: RealizedServing) -> NonEmptyStr {
+fn realized_serving_identity(s: RealizedServing) -> std.types.NonEmptyStr {
   join([
     s.observed.host as String, ":", to_string(value: s.observed.port),
     "/", s.observed.version.version_string as String,
     "/", s.observed.models.served_model_id as String,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }

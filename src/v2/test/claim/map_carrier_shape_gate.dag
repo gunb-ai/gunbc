@@ -1,115 +1,94 @@
 module v2.test.claim.map_carrier_shape_gate
 
-import std.live_tree { LiveTreeDisposition }
-import std.decl_ref { decl_ref }
-import std.primitive_identity {
-  declaration_and_primitive_are_one_authority_in,
-  primitive_identity_surface_symbols,
-  primitive_projection_for_declaration_in,
-}
-import std.primitive_projection {
-  DeclarationPrimitiveUndisposed,
-  DeclarationProjectsNoPrimitive,
-  DeclarationProjectsPrimitive,
-  DivergentProjection,
-  HostRealizedSeam,
-  ModeledProjection,
-  primitive_lookup,
-  primitive_map_insert,
-}
-import std.types { Int, Map }
-import std.algebra { empty_map, map_insert, map_lookup }
-import std.optional { Absent, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn native_map_after_insert() -> Optional<String> {
-  let m = empty_map()
-  map_lookup(m: map_insert(m, "k", "v"), key: "k")
+  let m = std.algebra.empty_map()
+  std.algebra.map_lookup(m: std.algebra.map_insert(m, "k", "v"), key: "k")
 }
 
-fn insert_from(m: Map<Int, Int>, i: Int, n: Int) -> Map<Int, Int> {
+fn insert_from(m: std.types.Map<Int, Int>, i: Int, n: Int) -> std.types.Map<Int, Int> {
   if i >= n {
     m
   } else {
-    insert_from(m: map_insert(m, i, i), i: i + 1, n: n)
+    insert_from(m: std.algebra.map_insert(m, i, i), i: i + 1, n: n)
   }
 }
 
 fn first_key_survives_later_inserts(n: Int) -> Bool {
-  match map_lookup(m: insert_from(m: empty_map(), i: 0, n: n), key: 0) {
-    Present { value: v } => v == 0
-    Absent => false
+  match std.algebra.map_lookup(m: insert_from(m: std.algebra.empty_map(), i: 0, n: n), key: 0) {
+    std.optional.Present { value: v } => v == 0
+    std.optional.Absent => false
   }
 }
 
 test fn native_map_reaches_map_insert() -> Bool {
   match native_map_after_insert() {
-    Present { value: v } => v == "v"
-    Absent => false
+    std.optional.Present { value: v } => v == "v"
+    std.optional.Absent => false
   }
 }
 
 test fn map_insert_delegate_is_host_realized_seam() -> Bool {
-  declaration_and_primitive_are_one_authority_in(
-    declaration: decl_ref(module_path: "std.algebra", decl_name: "map_insert_primitive_delegate"),
-    primitive: primitive_map_insert,
-    surface_symbols: primitive_identity_surface_symbols(),
+  std.primitive_identity.declaration_and_primitive_are_one_authority_in(
+    declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "map_insert_primitive_delegate"),
+    primitive: std.primitive_projection.primitive_map_insert,
+    surface_symbols: std.primitive_identity.primitive_identity_surface_symbols(),
   )
-    && match primitive_projection_for_declaration_in(
-      declaration: decl_ref(module_path: "std.algebra", decl_name: "map_insert_primitive_delegate"),
-      surface_symbols: primitive_identity_surface_symbols(),
+    && match std.primitive_identity.primitive_projection_for_declaration_in(
+      declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "map_insert_primitive_delegate"),
+      surface_symbols: std.primitive_identity.primitive_identity_surface_symbols(),
     ) {
-      DeclarationProjectsNoPrimitive => false
-      DeclarationPrimitiveUndisposed { authored_symbol: _ } => false
-      DeclarationProjectsPrimitive { identity: _, fidelity: fidelity } =>
+      std.primitive_projection.DeclarationProjectsNoPrimitive => false
+      std.primitive_projection.DeclarationPrimitiveUndisposed { authored_symbol: _ } => false
+      std.primitive_projection.DeclarationProjectsPrimitive { identity: _, fidelity: fidelity } =>
         match fidelity {
-          HostRealizedSeam => true
-          ModeledProjection => false
-          DivergentProjection { divergence: _ } => false
+          std.primitive_projection.HostRealizedSeam => true
+          std.primitive_projection.ModeledProjection => false
+          std.primitive_projection.DivergentProjection { divergence: _ } => false
         }
     }
 }
 
 test fn map_lookup_delegate_is_host_realized_seam() -> Bool {
-  declaration_and_primitive_are_one_authority_in(
-    declaration: decl_ref(module_path: "std.algebra", decl_name: "map_lookup_primitive_delegate"),
-    primitive: primitive_lookup,
-    surface_symbols: primitive_identity_surface_symbols(),
+  std.primitive_identity.declaration_and_primitive_are_one_authority_in(
+    declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "map_lookup_primitive_delegate"),
+    primitive: std.primitive_projection.primitive_lookup,
+    surface_symbols: std.primitive_identity.primitive_identity_surface_symbols(),
   )
-    && match primitive_projection_for_declaration_in(
-      declaration: decl_ref(module_path: "std.algebra", decl_name: "map_lookup_primitive_delegate"),
-      surface_symbols: primitive_identity_surface_symbols(),
+    && match std.primitive_identity.primitive_projection_for_declaration_in(
+      declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "map_lookup_primitive_delegate"),
+      surface_symbols: std.primitive_identity.primitive_identity_surface_symbols(),
     ) {
-      DeclarationProjectsNoPrimitive => false
-      DeclarationPrimitiveUndisposed { authored_symbol: _ } => false
-      DeclarationProjectsPrimitive { identity: _, fidelity: fidelity } =>
+      std.primitive_projection.DeclarationProjectsNoPrimitive => false
+      std.primitive_projection.DeclarationPrimitiveUndisposed { authored_symbol: _ } => false
+      std.primitive_projection.DeclarationProjectsPrimitive { identity: _, fidelity: fidelity } =>
         match fidelity {
-          HostRealizedSeam => true
-          ModeledProjection => false
-          DivergentProjection { divergence: _ } => false
+          std.primitive_projection.HostRealizedSeam => true
+          std.primitive_projection.ModeledProjection => false
+          std.primitive_projection.DivergentProjection { divergence: _ } => false
         }
     }
 }
 
 test fn map_insert_surface_is_modeled_projection_of_the_insert_primitive() -> Bool {
-  declaration_and_primitive_are_one_authority_in(
-    declaration: decl_ref(module_path: "std.algebra", decl_name: "map_insert"),
-    primitive: primitive_map_insert,
-    surface_symbols: primitive_identity_surface_symbols(),
+  std.primitive_identity.declaration_and_primitive_are_one_authority_in(
+    declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "map_insert"),
+    primitive: std.primitive_projection.primitive_map_insert,
+    surface_symbols: std.primitive_identity.primitive_identity_surface_symbols(),
   )
-    && match primitive_projection_for_declaration_in(
-      declaration: decl_ref(module_path: "std.algebra", decl_name: "map_insert"),
-      surface_symbols: primitive_identity_surface_symbols(),
+    && match std.primitive_identity.primitive_projection_for_declaration_in(
+      declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "map_insert"),
+      surface_symbols: std.primitive_identity.primitive_identity_surface_symbols(),
     ) {
-      DeclarationProjectsNoPrimitive => false
-      DeclarationPrimitiveUndisposed { authored_symbol: _ } => false
-      DeclarationProjectsPrimitive { identity: _, fidelity: fidelity } =>
+      std.primitive_projection.DeclarationProjectsNoPrimitive => false
+      std.primitive_projection.DeclarationPrimitiveUndisposed { authored_symbol: _ } => false
+      std.primitive_projection.DeclarationProjectsPrimitive { identity: _, fidelity: fidelity } =>
         match fidelity {
-          HostRealizedSeam => false
-          ModeledProjection => true
-          DivergentProjection { divergence: _ } => false
+          std.primitive_projection.HostRealizedSeam => false
+          std.primitive_projection.ModeledProjection => true
+          std.primitive_projection.DivergentProjection { divergence: _ } => false
         }
     }
 }

@@ -1,15 +1,5 @@
 module v2.std.node_minimal
 
-import std.types { List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import v2.std.node {
-  Connective,
-  Edge,
-  Node,
-  NodeKind,
-  Symbol,
-}
 
 type NodeSupersetField
   = NsfName
@@ -35,7 +25,7 @@ fn node_superset_field_count() -> Int {
   count(all_node_superset_fields)
 }
 
-data all_node_superset_fields: List<NodeSupersetField> = [
+data all_node_superset_fields: std.types.List<NodeSupersetField> = [
   NsfName,
   NsfIdent,
   NsfSpan,
@@ -73,7 +63,7 @@ type InferenceSlot
   | InferencePresent { slot: std.integer.UInt32 }
 
 type MatchPatternSlot {
-  tag: Symbol
+  tag: v2.std.node.Symbol
 }
 
 type SurfaceExprTag
@@ -109,7 +99,7 @@ type NamedProvenance {
   span: SpanRef
   ident_span: SpanRef
   ident: IdentRef
-  name: Symbol
+  name: v2.std.node.Symbol
 }
 
 type SurfaceDeclRole
@@ -134,33 +124,33 @@ type ReturnCardinalitySlot
 
 type TypeAnnotationSlot
   = TypeAnnotationAbsent
-  | TypeAnnotationPresent { annotation: Edge }
+  | TypeAnnotationPresent { annotation: v2.std.node.Edge }
 
 type TransportSlot
   = TransportAbsent
-  | TransportPresent { transport: Edge }
+  | TransportPresent { transport: v2.std.node.Edge }
 
 type SurfaceDeclPayload
-  = SdpChildrenOnly { children: List<Edge> }
-  | SdpWithParams { params: List<Edge>, children: List<Edge> }
-  | SdpWithBody { body: Edge, children: List<Edge> }
-  | SdpWithUses { uses: List<Edge>, children: List<Edge> }
+  = SdpChildrenOnly { children: std.types.List<v2.std.node.Edge> }
+  | SdpWithParams { params: std.types.List<v2.std.node.Edge>, children: std.types.List<v2.std.node.Edge> }
+  | SdpWithBody { body: v2.std.node.Edge, children: std.types.List<v2.std.node.Edge> }
+  | SdpWithUses { uses: std.types.List<v2.std.node.Edge>, children: std.types.List<v2.std.node.Edge> }
   | SdpFnItem {
-      params: List<Edge>
-      body: Edge
-      children: List<Edge>
-      uses: List<Edge>
+      params: std.types.List<v2.std.node.Edge>
+      body: v2.std.node.Edge
+      children: std.types.List<v2.std.node.Edge>
+      uses: std.types.List<v2.std.node.Edge>
       return_cardinality: ReturnCardinalitySlot
       descent: FnItemDescentFlags
     }
   | SdpTypedMember {
       type_annotation: TypeAnnotationSlot
-      properties: List<Edge>
-      children: List<Edge>
+      properties: std.types.List<v2.std.node.Edge>
+      children: std.types.List<v2.std.node.Edge>
     }
   | SdpServiceOp {
       transport: TransportSlot
-      children: List<Edge>
+      children: std.types.List<v2.std.node.Edge>
     }
 
 type MinimalNodeKind
@@ -173,8 +163,8 @@ type MinimalNodeKind
 
 type MinimalResolvedNode
   = MrnSubstrateGraph {
-      kind: NodeKind
-      children: List<Edge>
+      kind: v2.std.node.NodeKind
+      children: std.types.List<v2.std.node.Edge>
       occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity
     }
   | MrnSurfaceExprLeaf {
@@ -185,15 +175,15 @@ type MinimalResolvedNode
   | MrnSurfaceExprParent {
       expr: SurfaceExprTag
       provenance: SurfaceProvenance
-      children: List<Edge>
+      children: std.types.List<v2.std.node.Edge>
       inference: InferenceSlot
     }
   | MrnSurfaceConnective {
-      connective: Connective
+      connective: v2.std.node.Connective
       provenance: SurfaceProvenance
-      children: List<Edge>
-      params: List<Edge>
-      uses: List<Edge>
+      children: std.types.List<v2.std.node.Edge>
+      params: std.types.List<v2.std.node.Edge>
+      uses: std.types.List<v2.std.node.Edge>
       inference: InferenceSlot
     }
   | MrnSurfaceNamedDecl {
@@ -205,7 +195,7 @@ type MinimalResolvedNode
   | MrnSurfaceMatchArm {
       pattern: MatchPatternSlot
       provenance: SurfaceProvenance
-      children: List<Edge>
+      children: std.types.List<v2.std.node.Edge>
     }
 
 fn minimal_node_kind_of(node: MinimalResolvedNode) -> MinimalNodeKind {
@@ -219,7 +209,7 @@ fn minimal_node_kind_of(node: MinimalResolvedNode) -> MinimalNodeKind {
   }
 }
 
-fn minimal_node_kind_placed_fields(kind: MinimalNodeKind) -> List<NodeSupersetField> {
+fn minimal_node_kind_placed_fields(kind: MinimalNodeKind) -> std.types.List<NodeSupersetField> {
   match kind {
     MnkSubstrateGraph => []
     MnkSurfaceExprLeaf => [NsfSpan, NsfIdent, NsfExprData]
@@ -247,13 +237,13 @@ fn minimal_node_kind_live_field_count(kind: MinimalNodeKind) -> Int {
 }
 
 fn list_contains_node_superset_field(
-  xs: List<NodeSupersetField>,
+  xs: std.types.List<NodeSupersetField>,
   field: NodeSupersetField
 ) -> Bool {
   xs |> any(f => f == field)
 }
 
-fn dedup_node_superset_fields(xs: List<NodeSupersetField>) -> List<NodeSupersetField> {
+fn dedup_node_superset_fields(xs: std.types.List<NodeSupersetField>) -> std.types.List<NodeSupersetField> {
   fold(xs, init: [], f: fn(acc, field) {
     if list_contains_node_superset_field(xs: acc, field: field) {
       acc
@@ -264,13 +254,13 @@ fn dedup_node_superset_fields(xs: List<NodeSupersetField>) -> List<NodeSupersetF
 }
 
 fn concat_node_superset_field_lists(
-  left: List<NodeSupersetField>,
-  right: List<NodeSupersetField>
-) -> List<NodeSupersetField> {
+  left: std.types.List<NodeSupersetField>,
+  right: std.types.List<NodeSupersetField>
+) -> std.types.List<NodeSupersetField> {
   concat(left, right)
 }
 
-fn minimal_kind_placed_fields_union() -> List<NodeSupersetField> {
+fn minimal_kind_placed_fields_union() -> std.types.List<NodeSupersetField> {
   dedup_node_superset_fields(
     xs: concat_node_superset_field_lists(
       left: concat_node_superset_field_lists(
@@ -291,21 +281,21 @@ fn minimal_kind_placed_fields_union() -> List<NodeSupersetField> {
   )
 }
 
-data minimal_kind_owed_placement: List<NodeSupersetField> = [
+data minimal_kind_owed_placement: std.types.List<NodeSupersetField> = [
   NsfTransport,
   NsfProperties,
   NsfTypeAnnotation
 ]
 
-data minimal_kind_migrated_to_facts: List<NodeSupersetField> = [
+data minimal_kind_migrated_to_facts: std.types.List<NodeSupersetField> = [
   NsfInferred,
   NsfIsSelfRecursive,
   NsfHasNonTailSelfCall
 ]
 
 fn node_superset_field_lists_disjoint(
-  left: List<NodeSupersetField>,
-  right: List<NodeSupersetField>
+  left: std.types.List<NodeSupersetField>,
+  right: std.types.List<NodeSupersetField>
 ) -> Bool {
   fold(left, init: true, f: fn(acc, field) {
     if acc {
@@ -317,16 +307,16 @@ fn node_superset_field_lists_disjoint(
 }
 
 fn node_superset_field_three_way_disjoint(
-  placed: List<NodeSupersetField>,
-  owed: List<NodeSupersetField>,
-  migrated: List<NodeSupersetField>
+  placed: std.types.List<NodeSupersetField>,
+  owed: std.types.List<NodeSupersetField>,
+  migrated: std.types.List<NodeSupersetField>
 ) -> Bool {
   node_superset_field_lists_disjoint(left: placed, right: owed)
     && node_superset_field_lists_disjoint(left: placed, right: migrated)
     && node_superset_field_lists_disjoint(left: owed, right: migrated)
 }
 
-fn minimal_kind_partition_field_union() -> List<NodeSupersetField> {
+fn minimal_kind_partition_field_union() -> std.types.List<NodeSupersetField> {
   dedup_node_superset_fields(
     xs: concat_node_superset_field_lists(
       left: concat_node_superset_field_lists(
@@ -373,7 +363,7 @@ fn minimal_node_superset_field_unused_by_kind(
   )
 }
 
-fn minimal_substrate_node_from_v2(node: Node) -> MinimalResolvedNode {
+fn minimal_substrate_node_from_v2(node: v2.std.node.Node) -> MinimalResolvedNode {
   MrnSubstrateGraph {
     kind: node.kind,
     children: node.children,
@@ -392,11 +382,11 @@ fn minimal_expr_leaf_example() -> MinimalResolvedNode {
   }
 }
 
-data node_minimal_representation_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data node_minimal_representation_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.std.node",
     decl_name: "Node",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }

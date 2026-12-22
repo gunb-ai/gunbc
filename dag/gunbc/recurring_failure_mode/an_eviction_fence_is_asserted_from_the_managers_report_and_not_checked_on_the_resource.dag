@@ -1,20 +1,15 @@
 module gunbc.recurring_failure_mode.an_eviction_fence_is_asserted_from_the_managers_report_and_not_checked_on_the_resource
 
-import std.types { NonEmptyStr }
-import std.decl_ref { decl_ref }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data an_eviction_fence_is_asserted_from_the_managers_report_and_not_checked_on_the_resource: RecurringFailureMode = RecurringFailureMode {
-  identity: "an_eviction_fence_is_asserted_from_the_managers_report_and_not_checked_on_the_resource" as NonEmptyStr,
+data an_eviction_fence_is_asserted_from_the_managers_report_and_not_checked_on_the_resource: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "an_eviction_fence_is_asserted_from_the_managers_report_and_not_checked_on_the_resource" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundOnRung { rung: Mitigatable },
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: MechanicallyPreventable,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "either of two, each sufficient for the manager's stop to stop abandoning a populated cgroup or for the release to stop relying on it: (a) every fleet host's service manager carries systemd 8783355fd984 (Ubuntu noble SRU of it, or systemd 255.8 or later), so the SIGKILL pass no longer refuses a non-leader thread and the manager's wait is real again; or (b) the release law reads the unit's cgroup at the expiry and refuses to free a charge whose cgroup is still populated, so the fence is re-checked on the resource rather than derived",
     },
   },
@@ -40,10 +35,10 @@ data an_eviction_fence_is_asserted_from_the_managers_report_and_not_checked_on_t
   ],
 
   evidence: [
-    decl_ref(module_path: "gunbc.compute.host_capacity", decl_name: "compute_build_release_law"),
-    decl_ref(module_path: "gunbc.compute.unit_bounds", decl_name: "compute_unit_stop_timeout"),
-    decl_ref(module_path: "test.claim.compute.compute_seat_lease_unit_wet_witness", decl_name: "a_tree_on_the_threads_only_kill_path_is_gone_from_its_cgroup_by_the_ledger_expiry"),
-    decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_drop_producer_lease_after"),
-    decl_ref(module_path: "test.claim.compute.attempt_discharge_wet_witness", decl_name: "a_still_populated_unit_keeps_its_producer_lease_held"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.host_capacity", decl_name: "compute_build_release_law"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.unit_bounds", decl_name: "compute_unit_stop_timeout"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.compute_seat_lease_unit_wet_witness", decl_name: "a_tree_on_the_threads_only_kill_path_is_gone_from_its_cgroup_by_the_ledger_expiry"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_drop_producer_lease_after"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.attempt_discharge_wet_witness", decl_name: "a_still_populated_unit_keeps_its_producer_lease_held"),
   ],
 }

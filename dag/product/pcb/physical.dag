@@ -1,40 +1,13 @@
 module product.pcb.physical
 
-import std.types { String, Bool, NonEmptyStr, List }
-import std.integer { Int }
-import std.nat { Nat }
-import std.measure { Micrometer, Micro, micrometer, micrometer_count }
-import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity, coordinate_frame_identity_eq }
-import std.affine_space { Point2, point2, signed_frame_component_count }
-import std.spatial_frame {
-  FrameRegistered,
-  FrameRegistrationRefused,
-  FrameRegistrationRefusal,
-  SpatialFrameRegistry,
-  empty_frame_registry,
-  frame_length_scale,
-  register_frame,
-  registry_with,
-  scales_agree,
-}
-import std.orthogonal_geometry {
-  AxisAlignedRectangle2,
-  OrthogonalConstruction,
-  OrthogonalReady,
-  OrthogonalRefused,
-  axis_aligned_rectangle2,
-  rectangle2_contains_rectangle,
-  rectangle2_overlaps,
-}
-import extdeps.programmable_logic.ice40.subject { Ice40Package }
 
 type PackageBodyEnvelope {
-  package_designator: NonEmptyStr
-  body_width: Micrometer
-  body_height: Micrometer
+  package_designator: std.types.NonEmptyStr
+  body_width: std.measure.Micrometer
+  body_height: std.measure.Micrometer
 }
 
-fn body_envelope_of_ice40_package(p: Ice40Package) -> PackageBodyEnvelope {
+fn body_envelope_of_ice40_package(p: extdeps.programmable_logic.ice40.subject.Ice40Package) -> PackageBodyEnvelope {
   PackageBodyEnvelope {
     package_designator: p.designator,
     body_width: p.body_width,
@@ -43,30 +16,30 @@ fn body_envelope_of_ice40_package(p: Ice40Package) -> PackageBodyEnvelope {
 }
 
 type ComponentPlacement {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   body_envelope: PackageBodyEnvelope
-  origin: Point2
+  origin: std.affine_space.Point2
 }
 
 type BoardPhysicalArticle {
-  frame: CoordinateFrameIdentity
-  outline: AxisAlignedRectangle2
-  placements: List<ComponentPlacement>
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  outline: std.orthogonal_geometry.AxisAlignedRectangle2
+  placements: std.types.List<ComponentPlacement>
 }
 
 type PhysicalRefusal
-  = BoardFrameUnregistered { frame: CoordinateFrameIdentity }
-  | BoardFrameRegistrationRefused { cause: FrameRegistrationRefusal }
-  | BoardFrameIsNotSubMillimetre { frame: CoordinateFrameIdentity }
-  | PlacementFrameDiffersFromBoard { placement: NonEmptyStr }
-  | PlacementExtentNotPositive { placement: NonEmptyStr }
-  | PlacementNotWithinOutline { placement: NonEmptyStr }
-  | PlacementsOverlap { first: NonEmptyStr, second: NonEmptyStr }
-  | PlacementIdentityRepeated { placement: NonEmptyStr }
+  = BoardFrameUnregistered { frame: std.coordinate_frame.CoordinateFrameIdentity }
+  | BoardFrameRegistrationRefused { cause: std.spatial_frame.FrameRegistrationRefusal }
+  | BoardFrameIsNotSubMillimetre { frame: std.coordinate_frame.CoordinateFrameIdentity }
+  | PlacementFrameDiffersFromBoard { placement: std.types.NonEmptyStr }
+  | PlacementExtentNotPositive { placement: std.types.NonEmptyStr }
+  | PlacementNotWithinOutline { placement: std.types.NonEmptyStr }
+  | PlacementsOverlap { first: std.types.NonEmptyStr, second: std.types.NonEmptyStr }
+  | PlacementIdentityRepeated { placement: std.types.NonEmptyStr }
 
 type PhysicalRefusalSet {
   first: PhysicalRefusal
-  rest: List<PhysicalRefusal>
+  rest: std.types.List<PhysicalRefusal>
 }
 
 type PhysicalAdmission
@@ -80,62 +53,62 @@ fn push_physical_refusal(acc: PhysicalRefusalSet?, r: PhysicalRefusal) -> Physic
   }
 }
 
-fn physical_refusal_count(s: PhysicalRefusalSet) -> Nat {
+fn physical_refusal_count(s: PhysicalRefusalSet) -> std.nat.Nat {
   1 + fold(s.rest, init: 0, f: fn(acc, _r) { acc + 1 })
 }
 
-fn placement_extent(p: ComponentPlacement) -> OrthogonalConstruction<AxisAlignedRectangle2> {
-  axis_aligned_rectangle2(
+fn placement_extent(p: ComponentPlacement) -> std.orthogonal_geometry.OrthogonalConstruction<std.orthogonal_geometry.AxisAlignedRectangle2> {
+  std.orthogonal_geometry.axis_aligned_rectangle2(
     min: p.origin,
-    max: point2(
+    max: std.affine_space.point2(
       frame: p.origin.frame,
-      x: signed_frame_component_count(c: p.origin.x) + micrometer_count(m: p.body_envelope.body_width),
-      y: signed_frame_component_count(c: p.origin.y) + micrometer_count(m: p.body_envelope.body_height)
+      x: std.affine_space.signed_frame_component_count(c: p.origin.x) + std.measure.micrometer_count(m: p.body_envelope.body_width),
+      y: std.affine_space.signed_frame_component_count(c: p.origin.y) + std.measure.micrometer_count(m: p.body_envelope.body_height)
     )
   )
 }
 
-fn frame_is_sub_millimetre(registry: SpatialFrameRegistry, frame: CoordinateFrameIdentity) -> Bool {
-  match frame_length_scale(r: registry, identity: frame) {
+fn frame_is_sub_millimetre(registry: std.spatial_frame.SpatialFrameRegistry, frame: std.coordinate_frame.CoordinateFrameIdentity) -> Bool {
+  match std.spatial_frame.frame_length_scale(r: registry, identity: frame) {
     Absent => false
-    Present { value: s } => scales_agree(a: s, b: Micro)
+    Present { value: s } => std.spatial_frame.scales_agree(a: s, b: std.measure.Micro)
   }
 }
 
-fn identity_occurrences(ps: List<ComponentPlacement>, id: NonEmptyStr) -> Nat {
+fn identity_occurrences(ps: std.types.List<ComponentPlacement>, id: std.types.NonEmptyStr) -> std.nat.Nat {
   fold(ps, init: 0, f: fn(acc, p) { if (p.identity as String) == (id as String) { acc + 1 } else { acc } })
 }
 
-fn seen_identity(seen: List<NonEmptyStr>, id: NonEmptyStr) -> Bool {
+fn seen_identity(seen: std.types.List<std.types.NonEmptyStr>, id: std.types.NonEmptyStr) -> Bool {
   fold(seen, init: false, f: fn(acc, k) { acc || (k as String) == (id as String) })
 }
 
 type PlacementScan {
-  seen: List<NonEmptyStr>
-  causes: List<PhysicalRefusal>
+  seen: std.types.List<std.types.NonEmptyStr>
+  causes: std.types.List<PhysicalRefusal>
 }
 
 fn placement_refusals(
-  registry: SpatialFrameRegistry,
+  registry: std.spatial_frame.SpatialFrameRegistry,
   article: BoardPhysicalArticle
-) -> List<PhysicalRefusal> {
+) -> std.types.List<PhysicalRefusal> {
   let scanned = fold(article.placements, init: PlacementScan { seen: [], causes: [] }, f: fn(acc, p) {
     let repeated = if identity_occurrences(ps: article.placements, id: p.identity) > 1 && !seen_identity(seen: acc.seen, id: p.identity) {
       [PlacementIdentityRepeated { placement: p.identity }]
     } else {
       []
     }
-    let same_frame = coordinate_frame_identity_eq(a: p.origin.frame, b: article.frame)
+    let same_frame = std.coordinate_frame.coordinate_frame_identity_eq(a: p.origin.frame, b: article.frame)
     let frame_cause = if same_frame { [] } else { [PlacementFrameDiffersFromBoard { placement: p.identity }] }
     let geometry_causes = if !same_frame {
       []
     } else {
       match placement_extent(p: p) {
-        OrthogonalRefused { cause: _ } => [PlacementExtentNotPositive { placement: p.identity }]
-        OrthogonalReady { value: rect } =>
-          match rectangle2_contains_rectangle(outer: article.outline, inner: rect) {
-            OrthogonalRefused { cause: _ } => [PlacementNotWithinOutline { placement: p.identity }]
-            OrthogonalReady { value: inside } =>
+        std.orthogonal_geometry.OrthogonalRefused { cause: _ } => [PlacementExtentNotPositive { placement: p.identity }]
+        std.orthogonal_geometry.OrthogonalReady { value: rect } =>
+          match std.orthogonal_geometry.rectangle2_contains_rectangle(outer: article.outline, inner: rect) {
+            std.orthogonal_geometry.OrthogonalRefused { cause: _ } => [PlacementNotWithinOutline { placement: p.identity }]
+            std.orthogonal_geometry.OrthogonalReady { value: inside } =>
               if inside { [] } else { [PlacementNotWithinOutline { placement: p.identity }] }
           }
       }
@@ -149,23 +122,23 @@ fn placement_refusals(
 }
 
 type OverlapScan {
-  index: Nat
-  out: List<PhysicalRefusal>
+  index: std.nat.Nat
+  out: std.types.List<PhysicalRefusal>
 }
 
-fn overlap_refusals(article: BoardPhysicalArticle) -> List<PhysicalRefusal> {
+fn overlap_refusals(article: BoardPhysicalArticle) -> std.types.List<PhysicalRefusal> {
   let outer = fold(article.placements, init: OverlapScan { index: 0, out: [] }, f: fn(acc, a) {
     let inner = fold(article.placements, init: OverlapScan { index: 0, out: [] }, f: fn(bacc, b) {
       let hits = if bacc.index > acc.index {
         match placement_extent(p: a) {
-          OrthogonalRefused { cause: _ } => []
-          OrthogonalReady { value: ra } =>
+          std.orthogonal_geometry.OrthogonalRefused { cause: _ } => []
+          std.orthogonal_geometry.OrthogonalReady { value: ra } =>
             match placement_extent(p: b) {
-              OrthogonalRefused { cause: _ } => []
-              OrthogonalReady { value: rb } =>
-                match rectangle2_overlaps(a: ra, b: rb) {
-                  OrthogonalRefused { cause: _ } => []
-                  OrthogonalReady { value: hit } =>
+              std.orthogonal_geometry.OrthogonalRefused { cause: _ } => []
+              std.orthogonal_geometry.OrthogonalReady { value: rb } =>
+                match std.orthogonal_geometry.rectangle2_overlaps(a: ra, b: rb) {
+                  std.orthogonal_geometry.OrthogonalRefused { cause: _ } => []
+                  std.orthogonal_geometry.OrthogonalReady { value: hit } =>
                     if hit { [PlacementsOverlap { first: a.identity, second: b.identity }] } else { [] }
                 }
             }
@@ -180,8 +153,8 @@ fn overlap_refusals(article: BoardPhysicalArticle) -> List<PhysicalRefusal> {
   outer.out
 }
 
-fn physical_causes(registry: SpatialFrameRegistry, article: BoardPhysicalArticle) -> List<PhysicalRefusal> {
-  let frame_causes = match frame_length_scale(r: registry, identity: article.frame) {
+fn physical_causes(registry: std.spatial_frame.SpatialFrameRegistry, article: BoardPhysicalArticle) -> std.types.List<PhysicalRefusal> {
+  let frame_causes = match std.spatial_frame.frame_length_scale(r: registry, identity: article.frame) {
     Absent => [BoardFrameUnregistered { frame: article.frame }]
     Present { value: _ } =>
       if frame_is_sub_millimetre(registry: registry, frame: article.frame) {
@@ -196,7 +169,7 @@ fn physical_causes(registry: SpatialFrameRegistry, article: BoardPhysicalArticle
   )
 }
 
-fn admit_body_envelopes(registry: SpatialFrameRegistry, article: BoardPhysicalArticle) -> PhysicalAdmission {
+fn admit_body_envelopes(registry: std.spatial_frame.SpatialFrameRegistry, article: BoardPhysicalArticle) -> PhysicalAdmission {
   match fold(physical_causes(registry: registry, article: article), init: none, f: fn(acc, c) {
     push_physical_refusal(acc: acc, r: c)
   }) {

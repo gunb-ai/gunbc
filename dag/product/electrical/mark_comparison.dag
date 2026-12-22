@@ -1,48 +1,17 @@
 module product.electrical.mark_comparison
 
-import std.types { List, NonEmptyStr, String, Char, char_eq }
-import std.algebra { Cons, Empty, is_empty }
-import std.coercion { unicode_scalar_unfold }
-import std.nat { Nat, Zero, Succ, nat_to_decimal_string }
-import v2.std.text { string_join }
-import extdeps.electronic_component.types {
-  Complete,
-  ElectronicComponentRow,
-  FixedGlyphs,
-  ListedOnly,
-  MarkDescribedNotStructured,
-  MarkLine,
-  MarkSegment,
-  MarkStructured,
-  PublishedMark,
-  VariableField
-}
-import product.electrical.photograph { BoardSightings }
-import product.electrical.identification {
-  ComponentIdentification,
-  GlyphReduction,
-  MarkingCandidate,
-  MarkingReading,
-  MarkingReadingSet,
-  ReducedLine,
-  Reduced,
-  ReductionUnavailable,
-  identify_by_marking,
-  reduced_content,
-  scalar_of
-}
 
 type MarkUndecidableCause
   = NoPublishedMark
-  | PublishedMarkDescribed { why: NonEmptyStr }
+  | PublishedMarkDescribed { why: std.types.NonEmptyStr }
   | ListedOnlyCannotCertifyWholeMark
   | ReadingCoversFewerLines
   | UnreadGlyphAtFixedPosition
-  | ReductionRefused { why: NonEmptyStr }
+  | ReductionRefused { why: std.types.NonEmptyStr }
 
 type MarkComparison
   = Matches
-  | Differs { place: NonEmptyStr }
+  | Differs { place: std.types.NonEmptyStr }
   | Undecidable { cause: MarkUndecidableCause }
 
 type LineVerdict
@@ -79,28 +48,28 @@ fn either(a: LineVerdict, b: LineVerdict) -> LineVerdict {
   }
 }
 
-fn fixed_chars(t: NonEmptyStr) -> List<Char> {
+fn fixed_chars(t: std.types.NonEmptyStr) -> std.types.List<std.types.Char> {
   let host = t as String
-  unicode_scalar_unfold(s: host)
+  std.coercion.unicode_scalar_unfold(s: host)
 }
 
-fn glyph_verdict(got: Char, want: Char, unread: Char) -> LineVerdict {
-  if char_eq(a: got, b: unread) {
+fn glyph_verdict(got: std.types.Char, want: std.types.Char, unread: std.types.Char) -> LineVerdict {
+  if std.types.char_eq(a: got, b: unread) {
     LineMaybe
-  } else if char_eq(a: got, b: want) {
+  } else if std.types.char_eq(a: got, b: want) {
     LineYes
   } else {
     LineNo
   }
 }
 
-fn match_segments(segs: List<MarkSegment>, got: List<Char>, unread: Char) -> LineVerdict {
+fn match_segments(segs: std.types.List<extdeps.electronic_component.types.MarkSegment>, got: std.types.List<std.types.Char>, unread: std.types.Char) -> LineVerdict {
   match segs {
-    Empty => if is_empty(xs: got) { LineYes } else { LineNo }
-    Cons { head: s, tail: rest } =>
+    std.algebra.Empty => if std.algebra.is_empty(xs: got) { LineYes } else { LineNo }
+    std.algebra.Cons { head: s, tail: rest } =>
       match s {
-        FixedGlyphs { text: t } => match_fixed(want: fixed_chars(t: t), got: got, rest: rest, unread: unread)
-        VariableField { legend: _, width: w } =>
+        extdeps.electronic_component.types.FixedGlyphs { text: t } => match_fixed(want: fixed_chars(t: t), got: got, rest: rest, unread: unread)
+        extdeps.electronic_component.types.VariableField { legend: _, width: w } =>
           match w {
             Present { value: n } => skip_exact(n: n, got: got, rest: rest, unread: unread)
             Absent => skip_some(got: got, rest: rest, unread: unread)
@@ -109,13 +78,13 @@ fn match_segments(segs: List<MarkSegment>, got: List<Char>, unread: Char) -> Lin
   }
 }
 
-fn match_fixed(want: List<Char>, got: List<Char>, rest: List<MarkSegment>, unread: Char) -> LineVerdict {
+fn match_fixed(want: std.types.List<std.types.Char>, got: std.types.List<std.types.Char>, rest: std.types.List<extdeps.electronic_component.types.MarkSegment>, unread: std.types.Char) -> LineVerdict {
   match want {
-    Empty => match_segments(segs: rest, got: got, unread: unread)
-    Cons { head: w, tail: wt } =>
+    std.algebra.Empty => match_segments(segs: rest, got: got, unread: unread)
+    std.algebra.Cons { head: w, tail: wt } =>
       match got {
-        Empty => LineNo
-        Cons { head: g, tail: gt } =>
+        std.algebra.Empty => LineNo
+        std.algebra.Cons { head: g, tail: gt } =>
           both(
             a: glyph_verdict(got: g, want: w, unread: unread),
             b: match_fixed(want: wt, got: gt, rest: rest, unread: unread)
@@ -124,21 +93,21 @@ fn match_fixed(want: List<Char>, got: List<Char>, rest: List<MarkSegment>, unrea
   }
 }
 
-fn skip_exact(n: Nat, got: List<Char>, rest: List<MarkSegment>, unread: Char) -> LineVerdict {
+fn skip_exact(n: std.nat.Nat, got: std.types.List<std.types.Char>, rest: std.types.List<extdeps.electronic_component.types.MarkSegment>, unread: std.types.Char) -> LineVerdict {
   match n {
-    Zero => match_segments(segs: rest, got: got, unread: unread)
-    Succ { prev: p } =>
+    std.nat.Zero => match_segments(segs: rest, got: got, unread: unread)
+    std.nat.Succ { prev: p } =>
       match got {
-        Empty => LineNo
-        Cons { head: _, tail: gt } => skip_exact(n: p, got: gt, rest: rest, unread: unread)
+        std.algebra.Empty => LineNo
+        std.algebra.Cons { head: _, tail: gt } => skip_exact(n: p, got: gt, rest: rest, unread: unread)
       }
   }
 }
 
-fn skip_some(got: List<Char>, rest: List<MarkSegment>, unread: Char) -> LineVerdict {
+fn skip_some(got: std.types.List<std.types.Char>, rest: std.types.List<extdeps.electronic_component.types.MarkSegment>, unread: std.types.Char) -> LineVerdict {
   match got {
-    Empty => LineNo
-    Cons { head: _, tail: gt } =>
+    std.algebra.Empty => LineNo
+    std.algebra.Cons { head: _, tail: gt } =>
       either(
         a: match_segments(segs: rest, got: gt, unread: unread),
         b: skip_some(got: gt, rest: rest, unread: unread)
@@ -146,28 +115,28 @@ fn skip_some(got: List<Char>, rest: List<MarkSegment>, unread: Char) -> LineVerd
   }
 }
 
-fn count_relation(mark: List<MarkLine>, read: List<ReducedLine>) -> LineCount {
+fn count_relation(mark: std.types.List<extdeps.electronic_component.types.MarkLine>, read: std.types.List<product.electrical.identification.ReducedLine>) -> LineCount {
   match mark {
-    Empty => if is_empty(xs: read) { SameLineCount } else { ReadingHasMore }
-    Cons { head: _, tail: m } =>
+    std.algebra.Empty => if std.algebra.is_empty(xs: read) { SameLineCount } else { ReadingHasMore }
+    std.algebra.Cons { head: _, tail: m } =>
       match read {
-        Empty => ReadingHasFewer
-        Cons { head: _, tail: r } => count_relation(mark: m, read: r)
+        std.algebra.Empty => ReadingHasFewer
+        std.algebra.Cons { head: _, tail: r } => count_relation(mark: m, read: r)
       }
   }
 }
 
-fn line_number_text(i: Nat) -> NonEmptyStr {
-  string_join(fields: ["line ", nat_to_decimal_string(value: i)], separator: "") as NonEmptyStr
+fn line_number_text(i: std.nat.Nat) -> std.types.NonEmptyStr {
+  v2.std.text.string_join(fields: ["line ", std.nat.nat_to_decimal_string(value: i)], separator: "") as std.types.NonEmptyStr
 }
 
-fn compare_lines(mark: List<MarkLine>, read: List<ReducedLine>, unread: Char, index: Nat) -> MarkComparison {
+fn compare_lines(mark: std.types.List<extdeps.electronic_component.types.MarkLine>, read: std.types.List<product.electrical.identification.ReducedLine>, unread: std.types.Char, index: std.nat.Nat) -> MarkComparison {
   match mark {
-    Empty => Matches
-    Cons { head: ml, tail: mt } =>
+    std.algebra.Empty => Matches
+    std.algebra.Cons { head: ml, tail: mt } =>
       match read {
-        Empty => Matches
-        Cons { head: rl, tail: rt } => line_then_rest(
+        std.algebra.Empty => Matches
+        std.algebra.Cons { head: rl, tail: rt } => line_then_rest(
           here: match_segments(segs: ml.segments, got: rl.glyphs, unread: unread),
           mark: mt,
           read: rt,
@@ -178,12 +147,12 @@ fn compare_lines(mark: List<MarkLine>, read: List<ReducedLine>, unread: Char, in
   }
 }
 
-fn line_then_rest(here: LineVerdict, mark: List<MarkLine>, read: List<ReducedLine>, unread: Char, index: Nat) -> MarkComparison {
+fn line_then_rest(here: LineVerdict, mark: std.types.List<extdeps.electronic_component.types.MarkLine>, read: std.types.List<product.electrical.identification.ReducedLine>, unread: std.types.Char, index: std.nat.Nat) -> MarkComparison {
   match here {
     LineNo => Differs { place: line_number_text(i: index) }
-    LineYes => compare_lines(mark: mark, read: read, unread: unread, index: Succ { prev: index })
+    LineYes => compare_lines(mark: mark, read: read, unread: unread, index: std.nat.Succ { prev: index })
     LineMaybe =>
-      match compare_lines(mark: mark, read: read, unread: unread, index: Succ { prev: index }) {
+      match compare_lines(mark: mark, read: read, unread: unread, index: (std.nat.Succ { prev: index })) {
         Differs { place: p } => Differs { place: p }
         Matches => Undecidable { cause: UnreadGlyphAtFixedPosition }
         Undecidable { cause: c } => Undecidable { cause: c }
@@ -191,8 +160,8 @@ fn line_then_rest(here: LineVerdict, mark: List<MarkLine>, read: List<ReducedLin
   }
 }
 
-fn compare_reduced(lines: List<MarkLine>, read: List<ReducedLine>) -> MarkComparison {
-  match scalar_of(one: "?") {
+fn compare_reduced(lines: std.types.List<extdeps.electronic_component.types.MarkLine>, read: std.types.List<product.electrical.identification.ReducedLine>) -> MarkComparison {
+  match product.electrical.identification.scalar_of(one: "?") {
     Absent => Undecidable { cause: ReductionRefused { why: "no scalar could be obtained for the unread-glyph mark" } }
     Present { value: unread } =>
       match count_relation(mark: lines, read: read) {
@@ -203,56 +172,56 @@ fn compare_reduced(lines: List<MarkLine>, read: List<ReducedLine>) -> MarkCompar
   }
 }
 
-fn compare_reading_to_mark(mark: PublishedMark, reading: MarkingReading) -> MarkComparison {
+fn compare_reading_to_mark(mark: extdeps.electronic_component.types.PublishedMark, reading: product.electrical.identification.MarkingReading) -> MarkComparison {
   match mark {
-    MarkDescribedNotStructured { text: _, why: w } => Undecidable { cause: PublishedMarkDescribed { why: w } }
-    MarkStructured { lines: ls, coverage: cov } =>
+    extdeps.electronic_component.types.MarkDescribedNotStructured { text: _, why: w } => Undecidable { cause: PublishedMarkDescribed { why: w } }
+    extdeps.electronic_component.types.MarkStructured { lines: ls, coverage: cov } =>
       match cov {
-        ListedOnly => Undecidable { cause: ListedOnlyCannotCertifyWholeMark }
-        Complete =>
-          match reduced_content(c: reading.content) {
-            ReductionUnavailable { why: w } => Undecidable { cause: ReductionRefused { why: w } }
-            Reduced { lines: read } => compare_reduced(lines: ls, read: read)
+        extdeps.electronic_component.types.ListedOnly => Undecidable { cause: ListedOnlyCannotCertifyWholeMark }
+        extdeps.electronic_component.types.Complete =>
+          match product.electrical.identification.reduced_content(c: reading.content) {
+            product.electrical.identification.ReductionUnavailable { why: w } => Undecidable { cause: ReductionRefused { why: w } }
+            product.electrical.identification.Reduced { lines: read } => compare_reduced(lines: ls, read: read)
           }
       }
   }
 }
 
-fn compare_reading_to_row(row: ElectronicComponentRow, reading: MarkingReading) -> MarkComparison {
+fn compare_reading_to_row(row: extdeps.electronic_component.types.ElectronicComponentRow, reading: product.electrical.identification.MarkingReading) -> MarkComparison {
   match row.top_marking {
     Absent => Undecidable { cause: NoPublishedMark }
     Present { value: m } => compare_reading_to_mark(mark: m, reading: reading)
   }
 }
 
-fn cause_text(c: MarkUndecidableCause) -> NonEmptyStr {
+fn cause_text(c: MarkUndecidableCause) -> std.types.NonEmptyStr {
   match c {
-    NoPublishedMark => string_join(fields: ["the row publishes no top marking"], separator: "") as NonEmptyStr
-    PublishedMarkDescribed { why: w } => string_join(fields: ["the published mark is described, not structured: ", w as String], separator: "") as NonEmptyStr
-    ListedOnlyCannotCertifyWholeMark => string_join(fields: ["the row lists only some of the published marking, so agreeing listed lines cannot certify the whole mark"], separator: "") as NonEmptyStr
-    ReadingCoversFewerLines => string_join(fields: ["the reading transcribes fewer lines than the published mark has (silence, not dissent)"], separator: "") as NonEmptyStr
-    UnreadGlyphAtFixedPosition => string_join(fields: ["a glyph at a fixed position is unread (?)"], separator: "") as NonEmptyStr
-    ReductionRefused { why: w } => string_join(fields: ["the reading could not be reduced: ", w as String], separator: "") as NonEmptyStr
+    NoPublishedMark => v2.std.text.string_join(fields: ["the row publishes no top marking"], separator: "") as std.types.NonEmptyStr
+    PublishedMarkDescribed { why: w } => v2.std.text.string_join(fields: ["the published mark is described, not structured: ", w as String], separator: "") as std.types.NonEmptyStr
+    ListedOnlyCannotCertifyWholeMark => v2.std.text.string_join(fields: ["the row lists only some of the published marking, so agreeing listed lines cannot certify the whole mark"], separator: "") as std.types.NonEmptyStr
+    ReadingCoversFewerLines => v2.std.text.string_join(fields: ["the reading transcribes fewer lines than the published mark has (silence, not dissent)"], separator: "") as std.types.NonEmptyStr
+    UnreadGlyphAtFixedPosition => v2.std.text.string_join(fields: ["a glyph at a fixed position is unread (?)"], separator: "") as std.types.NonEmptyStr
+    ReductionRefused { why: w } => v2.std.text.string_join(fields: ["the reading could not be reduced: ", w as String], separator: "") as std.types.NonEmptyStr
   }
 }
 
 fn identify_by_published_mark(
-  roster: BoardSightings,
-  row: ElectronicComponentRow,
-  readings: MarkingReadingSet,
-  discriminator: NonEmptyStr
-) -> ComponentIdentification {
+  roster: product.electrical.photograph.BoardSightings,
+  row: extdeps.electronic_component.types.ElectronicComponentRow,
+  readings: product.electrical.identification.MarkingReadingSet,
+  discriminator: std.types.NonEmptyStr
+) -> product.electrical.identification.ComponentIdentification {
   match compare_reading_to_row(row: row, reading: readings.relied_on) {
-    Matches => identify_by_marking(roster: roster, row: row, readings: readings, discriminator: discriminator)
-    Differs { place: p } => MarkingCandidate {
+    Matches => product.electrical.identification.identify_by_marking(roster: roster, row: row, readings: readings, discriminator: discriminator)
+    Differs { place: p } => product.electrical.identification.MarkingCandidate {
       row: row,
       marking: readings.relied_on,
-      discriminator: string_join(fields: ["differs from the published mark at ", p as String, ". ", discriminator as String], separator: "") as NonEmptyStr
+      discriminator: v2.std.text.string_join(fields: ["differs from the published mark at ", p as String, ". ", discriminator as String], separator: "") as std.types.NonEmptyStr
     }
-    Undecidable { cause: c } => MarkingCandidate {
+    Undecidable { cause: c } => product.electrical.identification.MarkingCandidate {
       row: row,
       marking: readings.relied_on,
-      discriminator: string_join(fields: ["undecidable against the published mark: ", cause_text(c: c) as String, ". ", discriminator as String], separator: "") as NonEmptyStr
+      discriminator: v2.std.text.string_join(fields: ["undecidable against the published mark: ", cause_text(c: c) as String, ". ", discriminator as String], separator: "") as std.types.NonEmptyStr
     }
   }
 }

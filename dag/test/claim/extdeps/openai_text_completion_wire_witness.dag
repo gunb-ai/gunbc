@@ -1,17 +1,10 @@
 module test.claim.extdeps.openai_text_completion_wire_witness
 
-import std.optional { Absent, Present }
-import std.roster_frontier { frontier_rows_well_formed }
-import extdeps.llm.openai {
-  openai_text_completion_object,
-  openai_chat_completion_chunk_object_wire,
-  openai_text_completion_wire_frontier_rows
-}
 
 fn builds_a_carrier(value: String) -> Int {
-  match openai_text_completion_object(s: value) {
-    Present { value: _ } => 1
-    Absent => 0
+  match extdeps.llm.openai.openai_text_completion_object(s: value) {
+    std.optional.Present { value: _ } => 1
+    std.optional.Absent => 0
   }
 }
 
@@ -21,9 +14,9 @@ test fn the_documented_object_value_builds_the_carrier() -> Bool {
 
 test fn another_endpoints_object_value_is_refused() -> Bool {
   if builds_a_carrier(value: "chat.completion") == 0
-    && builds_a_carrier(value: openai_chat_completion_chunk_object_wire) == 0 { true } else { false }
+    && builds_a_carrier(value: extdeps.llm.openai.openai_chat_completion_chunk_object_wire) == 0 { true } else { false }
 }
 
 test fn the_declared_frontier_rows_are_well_formed() -> Bool {
-  frontier_rows_well_formed(rows: openai_text_completion_wire_frontier_rows)
+  std.roster_frontier.frontier_rows_well_formed(rows: extdeps.llm.openai.openai_text_completion_wire_frontier_rows)
 }

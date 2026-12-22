@@ -1,133 +1,110 @@
 module gunbc.gitignore_emit
 
-import std.types { String, List, Bool }
-import std.filesystem { path_basename }
-import std.workspace_artifact {
-  WorkspaceFootprint, WorkspaceArtifact, FootprintProvenance,
-  footprint_display, ignore_reason_label
-}
-import gunbc.repo_workspace { repo_workspace_footprints }
-import gunbc.workspace_repository_materialisation {
-  WorkspaceMaterialisation, workspace_materialisations, untracked_materialisations,
-  materialisation_ignore_reason
-}
-import gunbc.generated_artifact { GeneratedArtifact, artifact_is_committed, artifact_path }
-import gunbc.generated_artifact_registry { generated_artifact_registry }
-import std.languages { gitignore_format }
-import std.layout {
-  Doc, DocEmpty, DocConcat,
-  LayoutProtocol,
-  doc_concat, doc_line_of, doc_blank,
-  render
-}
-import std.render { config_comment_prefix }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { GitignoreArtifact }
 
-data gitignore_protocol: LayoutProtocol = LayoutProtocol { indent_unit: "" }
+data gitignore_protocol: std.layout.LayoutProtocol = std.layout.LayoutProtocol { indent_unit: "" }
 
-fn gitignore_comment_line(text: String) -> Doc {
-  let prefix = config_comment_prefix(format: gitignore_format)
+fn gitignore_comment_line(text: String) -> std.layout.Doc {
+  let prefix = std.render.config_comment_prefix(format: std.languages.gitignore_format)
   let line = if text == "" { prefix } else { concat(concat(prefix, " "), text) }
-  doc_line_of(text: line)
+  std.layout.doc_line_of(text: line)
 }
 
-fn gitignore_section_header(title: String) -> Doc {
+fn gitignore_section_header(title: String) -> std.layout.Doc {
   gitignore_comment_line(text: concat("--- ", concat(title, " ---")))
 }
 
-fn artifact_doc(a: WorkspaceArtifact) -> Doc {
-  let annotation = concat(ignore_reason_label(r: a.reason), concat(" — ", a.meaning))
-  doc_concat(parts: [
+fn artifact_doc(a: std.workspace_artifact.WorkspaceArtifact) -> std.layout.Doc {
+  let annotation = concat(std.workspace_artifact.ignore_reason_label(r: a.reason), concat(" — ", a.meaning))
+  std.layout.doc_concat(parts: [
     gitignore_comment_line(text: annotation),
-    doc_line_of(text: a.pattern)
+    std.layout.doc_line_of(text: a.pattern)
   ])
 }
 
-fn footprint_doc(f: WorkspaceFootprint) -> Doc {
-  let header = gitignore_section_header(title: footprint_display(p: f.provenance))
-  doc_concat(parts: append([header], items: map(f.artifacts, a => artifact_doc(a: a))))
+fn footprint_doc(f: std.workspace_artifact.WorkspaceFootprint) -> std.layout.Doc {
+  let header = gitignore_section_header(title: std.workspace_artifact.footprint_display(p: f.provenance))
+  std.layout.doc_concat(parts: append([header], items: map(f.artifacts, a => artifact_doc(a: a))))
 }
 
-fn gitignore_header_doc() -> Doc {
-  doc_concat(parts: [
+fn gitignore_header_doc() -> std.layout.Doc {
+  std.layout.doc_concat(parts: [
     gitignore_comment_line(text: "gunbc .gitignore — generated via gunbc.gitignore_emit from gunbc.repo_workspace, gunbc.workspace_repository_materialisation and gunbc.generated_artifact — do not hand-edit."),
     gitignore_comment_line(text: ""),
     gitignore_comment_line(text: "THREE ARMS, each with its own producer and its own reason for being untracked."),
     gitignore_comment_line(text: "1. Workspace footprints, from gunbc.repo_workspace: an extdeps product's own declaration or a repo tool's, each artifact carrying its meaning and a typed std.workspace_artifact IgnoreReason."),
     gitignore_comment_line(text: "2. Material from a repository that is not world-readable, from gunbc.workspace_repository_materialisation joined with each source repository's visibility in gunbc.repository: the pattern is the row's root-anchored prefix and the reason text is DERIVED from that visibility, never authored per row."),
     gitignore_comment_line(text: "3. Generated artifacts, derived from gunbc.generated_artifact commit policy."),
-    doc_blank()
+    std.layout.doc_blank()
   ])
 }
 
-fn footprints_doc(footprints: List<WorkspaceFootprint>) -> Doc {
-  let empty_docs: List<Doc> = []
-  doc_concat(parts: fold(footprints, init: empty_docs, f: fn(acc, f) {
+fn footprints_doc(footprints: std.types.List<std.workspace_artifact.WorkspaceFootprint>) -> std.layout.Doc {
+  let empty_docs: std.types.List<std.layout.Doc> = []
+  std.layout.doc_concat(parts: fold(footprints, init: empty_docs, f: fn(acc, f) {
     let fd = footprint_doc(f: f)
-    if count(acc) == 0 { [fd] } else { append(acc, items: [doc_blank(), fd]) }
+    if count(acc) == 0 { [fd] } else { append(acc, items: [std.layout.doc_blank(), fd]) }
   }))
 }
 
 fn expected_gitignore() -> String {
-  let body = doc_concat(parts: [
+  let body = std.layout.doc_concat(parts: [
     gitignore_header_doc(),
-    footprints_doc(footprints: repo_workspace_footprints()),
-    doc_blank(),
+    footprints_doc(footprints: gunbc.repo_workspace.repo_workspace_footprints()),
+    std.layout.doc_blank(),
     non_world_readable_section_doc(),
-    doc_blank(),
+    std.layout.doc_blank(),
     generated_artifacts_section_doc()
   ])
-  render(doc: body, proto: gitignore_protocol)
+  std.layout.render(doc: body, proto: gitignore_protocol)
 }
 
 fn gitignore_drifted(committed: String) -> Bool {
   !(committed == expected_gitignore())
 }
 
-fn footprint_patterns(f: WorkspaceFootprint) -> List<String> {
+fn footprint_patterns(f: std.workspace_artifact.WorkspaceFootprint) -> std.types.List<String> {
   map(f.artifacts, a => a.pattern)
 }
 
-fn ignore_patterns() -> List<String> {
-  let tool_patterns = fold(repo_workspace_footprints(), init: [], f: fn(acc, f) { concat(acc, footprint_patterns(f: f)) })
+fn ignore_patterns() -> std.types.List<String> {
+  let tool_patterns = fold(gunbc.repo_workspace.repo_workspace_footprints(), init: [], f: fn(acc, f) { concat(acc, footprint_patterns(f: f)) })
   let with_private = concat(tool_patterns, map(non_world_readable_materialisations(), m => materialisation_ignore_pattern(m: m)))
   concat(with_private, map(non_committed_artifacts(), a => generated_artifact_ignore_pattern(a: a)))
 }
 
-fn generated_artifact_ignore_pattern(a: GeneratedArtifact) -> String {
-  concat("/", artifact_path(a: a))
+fn generated_artifact_ignore_pattern(a: gunbc.generated_artifact.GeneratedArtifact) -> String {
+  concat("/", gunbc.generated_artifact.artifact_path(a: a))
 }
 
-fn non_committed_artifacts() -> List<GeneratedArtifact> {
-  filter(generated_artifact_registry, a => !artifact_is_committed(a: a))
+fn non_committed_artifacts() -> std.types.List<gunbc.generated_artifact.GeneratedArtifact> {
+  filter(gunbc.generated_artifact_registry.generated_artifact_registry, a => !gunbc.generated_artifact.artifact_is_committed(a: a))
 }
 
-fn non_world_readable_materialisations() -> List<WorkspaceMaterialisation> {
-  untracked_materialisations(all: workspace_materialisations())
+fn non_world_readable_materialisations() -> std.types.List<gunbc.workspace_repository_materialisation.WorkspaceMaterialisation> {
+  gunbc.workspace_repository_materialisation.untracked_materialisations(all: gunbc.workspace_repository_materialisation.workspace_materialisations())
 }
 
-fn materialisation_ignore_pattern(m: WorkspaceMaterialisation) -> String {
+fn materialisation_ignore_pattern(m: gunbc.workspace_repository_materialisation.WorkspaceMaterialisation) -> String {
   concat("/", m.prefix)
 }
 
-fn materialisation_doc(m: WorkspaceMaterialisation) -> Doc {
-  doc_concat(parts: [
-    gitignore_comment_line(text: materialisation_ignore_reason(m: m)),
-    doc_line_of(text: materialisation_ignore_pattern(m: m))
+fn materialisation_doc(m: gunbc.workspace_repository_materialisation.WorkspaceMaterialisation) -> std.layout.Doc {
+  std.layout.doc_concat(parts: [
+    gitignore_comment_line(text: gunbc.workspace_repository_materialisation.materialisation_ignore_reason(m: m)),
+    std.layout.doc_line_of(text: materialisation_ignore_pattern(m: m))
   ])
 }
 
-fn non_world_readable_section_doc() -> Doc {
+fn non_world_readable_section_doc() -> std.layout.Doc {
   let header = gitignore_section_header(title: "Material from a repository that is not world-readable (derived from gunbc.workspace_repository_materialisation and each source repository's visibility)")
-  doc_concat(parts: append([header], items: map(non_world_readable_materialisations(), m => materialisation_doc(m: m))))
+  std.layout.doc_concat(parts: append([header], items: map(non_world_readable_materialisations(), m => materialisation_doc(m: m))))
 }
 
-fn generated_artifacts_section_doc() -> Doc {
+fn generated_artifacts_section_doc() -> std.layout.Doc {
   let header = gitignore_section_header(title: "Generated artifacts (gitignored-by-default, derived from generated_artifact_registry)")
   let rationale = gitignore_comment_line(text: "Regenerable; not committed. Session-loaded authority stays committed: DESIGN.md.")
-  let pattern_docs = map(non_committed_artifacts(), a => doc_line_of(text: generated_artifact_ignore_pattern(a: a)))
-  doc_concat(parts: append([header, rationale], items: pattern_docs))
+  let pattern_docs = map(non_committed_artifacts(), a => std.layout.doc_line_of(text: generated_artifact_ignore_pattern(a: a)))
+  std.layout.doc_concat(parts: append([header, rationale], items: pattern_docs))
 }
 
 fn without_prefix(s: String, prefix: String) -> String {
@@ -180,7 +157,7 @@ fn pattern_matches(pattern: String, path: String) -> Bool {
     let anchored = without_prefix(s: pattern, prefix: "/")
     path == anchored || starts_with(path, prefix: concat(anchored, "/"))
   } else {
-    path == pattern || path_basename(path: path) == pattern || ends_with(s: path, suffix: concat("/", pattern))
+    path == pattern || std.filesystem.path_basename(path: path) == pattern || ends_with(s: path, suffix: concat("/", pattern))
   }
 }
 
@@ -188,13 +165,13 @@ fn path_is_ignored(path: String) -> Bool {
   any(ignore_patterns(), p => pattern_matches(pattern: p, path: path))
 }
 
-fn gitignore_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_gitignore() }
+fn gitignore_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_gitignore() }
 }
 
-data gitignore_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: GitignoreArtifact,
+data gitignore_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.GitignoreArtifact,
   generate: gitignore_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

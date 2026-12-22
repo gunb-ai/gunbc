@@ -6,7 +6,8 @@ use crate::v1_compiler_infer_types::TextJudgment::{TextJudgedIn, TextNotAsked};
 use crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedInVariantFieldSummary;
 pub use crate::v1_compiler_infer_types::{
     for_each_element_type_node, node_is_element_collection, node_is_keyed_collection,
-    node_type_equals, normalize_access_type_node, resolved_type, TextJudgment, TextNotAskedReason,
+    node_type_equals, normalize_access_type_node, reground_dotted_container_head, resolved_type,
+    TextJudgment, TextNotAskedReason,
 };
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
@@ -95,6 +96,25 @@ pub fn keyed_collection_parts(
     }
 }
 
+pub fn ordered_collection_access(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let head = crate::v1_compiler_infer_types::reground_dotted_container_head(
+            n.clone(),
+            source_indices.clone(),
+        );
+        (crate::std_types::is_ordered_element_collection(crate::v1_std_core::authored_name_at(
+            source_indices.clone(),
+            head,
+        )) && crate::v1_compiler_infer_types::node_is_element_collection(
+            n.clone(),
+            source_indices.clone(),
+        ))
+    }
+}
+
 pub fn check_index_access_node(
     base_type: Rc<Node>,
     index_type: Rc<Node>,
@@ -175,15 +195,8 @@ pub fn check_index_access_node(
                             )
                         }
                     } else {
-                        if ((crate::std_types::is_ordered_element_collection(
-                            crate::v1_std_core::authored_name_at(
-                                source_indices.clone(),
-                                normed.clone(),
-                            ),
-                        ) && crate::v1_compiler_infer_types::node_is_element_collection(
-                            normed.clone(),
-                            source_indices.clone(),
-                        )) && index_is_int.clone())
+                        if (ordered_collection_access(normed.clone(), source_indices.clone())
+                            && index_is_int.clone())
                         {
                             {
                                 let elem =
@@ -233,12 +246,7 @@ pub fn check_slice_access_node(
             source_indices.clone(),
             text.clone(),
         );
-        let base_is_list = (crate::std_types::is_ordered_element_collection(
-            crate::v1_std_core::authored_name_at(source_indices.clone(), normed_base.clone()),
-        ) && crate::v1_compiler_infer_types::node_is_element_collection(
-            normed_base.clone(),
-            source_indices.clone(),
-        ));
+        let base_is_list = ordered_collection_access(normed_base.clone(), source_indices.clone());
         let base_diags = if (base_is_string.clone() || base_is_list.clone()) {
             Rc::new(vec![])
         } else {

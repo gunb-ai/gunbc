@@ -1,49 +1,33 @@
 module test.claim.process_lifecycle_wet_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import extdeps.posix.process
-import extdeps.posix.signal
-import extdeps.posix.process { signal_target_pid }
-import extdeps.http.client
-import extdeps.tools.sleep
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import std.algebra { list_at_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.emit_host_transport {
-  node_http_serve_port_seed,
-  node_http_await_ready,
-  node_http_await_reaped
-}
-import std.host_text { chars }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data process_lifecycle_witness_server_source: String = "const http=require('http');const server=http.createServer((req,res)=>\{res.writeHead(200,\{'content-type':'text/plain'\});res.end('process-lifecycle-witness');\});server.listen(Number(process.env.PORT),process.env.HOST||'127.0.0.1',()=>\{console.log('witness listening');\});"
 
 data process_lifecycle_witness_stalled_server_source: String = "const net=require('net');const s=net.createServer((c)=>\{c.on('data',()=>\{\});c.on('error',()=>\{\});\});s.listen(Number(process.env.PORT),process.env.HOST||'127.0.0.1',()=>\{console.log('stalled listening');\});"
 
 test fn start_refused_missing_binary_witness() -> Bool {
-  let refused = posix.Process.StartDetached(
-    program: "gunbc-no-such-binary-for-start-refusal-witness" as NonEmptyStr,
-    arguments: [] as List<String>,
-    stdout_file: "/dev/null" as NonEmptyStr,
-    stderr_file: "/dev/null" as NonEmptyStr
+  let refused = extdeps.posix.process.posix.Process.StartDetached(
+    program: "gunbc-no-such-binary-for-start-refusal-witness" as std.types.NonEmptyStr,
+    arguments: [] as std.types.List<String>,
+    stdout_file: "/dev/null" as std.types.NonEmptyStr,
+    stderr_file: "/dev/null" as std.types.NonEmptyStr
   )
   match refused.spawn {
-    SpawnRefused { program: refused_program, cause: cause } =>
+    extdeps.posix.process.SpawnRefused { program: refused_program, cause: cause } =>
       refused_program == "gunbc-no-such-binary-for-start-refusal-witness" && length(cause |> chars) > 0
-    Spawned { pid: _ } => false
+    extdeps.posix.process.Spawned { pid: _ } => false
   }
 }
 
 test fn readiness_timeout_witness() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let seeded = match node_http_serve_port_seed(workdir: dir.path) {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let seeded = match gunbc.instruments.emit_host_transport.node_http_serve_port_seed(workdir: dir.path) {
     Absent => false
     Present { value: port } => {
-      let readiness = node_http_await_ready(
-        url: concat("http://127.0.0.1:", to_string(port), "/") as NonEmptyStr,
+      let readiness = gunbc.instruments.emit_host_transport.node_http_await_ready(
+        url: concat("http://127.0.0.1:", to_string(port), "/") as std.types.NonEmptyStr,
         attempts_left: 3,
         attempts_used: 0,
         last_status: "",
@@ -56,40 +40,40 @@ test fn readiness_timeout_witness() -> Bool {
       }
     }
   }
-  let _cleanup = shell.Remove.RecursiveForce(path: dir.path)
+  let _cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   seeded
 }
 
 test fn kill_confirmed_by_reap_witness() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let witnessed = match node_http_serve_port_seed(workdir: dir.path) {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let witnessed = match gunbc.instruments.emit_host_transport.node_http_serve_port_seed(workdir: dir.path) {
     Absent => false
     Present { value: port } => {
-      let server_js = Filesystem.Write(
+      let server_js = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: concat(dir.path, "/server.js"),
         content: process_lifecycle_witness_server_source
       )
-      let spawn = posix.Process.StartDetached(
-        program: "env" as NonEmptyStr,
+      let spawn = extdeps.posix.process.posix.Process.StartDetached(
+        program: "env" as std.types.NonEmptyStr,
         arguments: ["-C", dir.path, "HOST=127.0.0.1", concat("PORT=", to_string(port)), "node", concat(dir.path, "/server.js")],
-        stdout_file: concat(dir.path, "/server.stdout.log") as NonEmptyStr,
-        stderr_file: concat(dir.path, "/server.stderr.log") as NonEmptyStr
+        stdout_file: concat(dir.path, "/server.stdout.log") as std.types.NonEmptyStr,
+        stderr_file: concat(dir.path, "/server.stderr.log") as std.types.NonEmptyStr
       )
       match spawn.spawn {
-        Spawned { pid: pid } => {
-          let readiness = node_http_await_ready(
-            url: concat("http://127.0.0.1:", to_string(port), "/") as NonEmptyStr,
+        extdeps.posix.process.Spawned { pid: pid } => {
+          let readiness = gunbc.instruments.emit_host_transport.node_http_await_ready(
+            url: concat("http://127.0.0.1:", to_string(port), "/") as std.types.NonEmptyStr,
             attempts_left: 40,
             attempts_used: 0,
             last_status: "",
             last_exit_code: 0
           )
-          let kill_sent = match signal_target_pid(pid: pid) {
-            Present { value: target } => posix.Signal.TerminateProcess(target: target).success
+          let kill_sent = match extdeps.posix.process.signal_target_pid(pid: pid) {
+            Present { value: target } => extdeps.posix.signal.posix.Signal.TerminateProcess(target: target).success
             Absent => false
           }
-          let reap_code = node_http_await_reaped(pid: pid, attempts_left: 20)
-          let cleanup = shell.Remove.RecursiveForce(path: dir.path)
+          let reap_code = gunbc.instruments.emit_host_transport.node_http_await_reaped(pid: pid, attempts_left: 20)
+          let cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
           server_js.success && cleanup.success
             && (match readiness {
               ServeReady => true
@@ -100,53 +84,53 @@ test fn kill_confirmed_by_reap_witness() -> Bool {
               Absent => false
               Present { value: outcome } =>
                 match outcome {
-                  Signaled { signal: signal } => signal == 15
-                  StillRunning => false
-                  Exited { code: _ } => false
-                  ReapRefused { cause: _ } => false
+                  extdeps.posix.process.Signaled { signal: signal } => signal == 15
+                  extdeps.posix.process.StillRunning => false
+                  extdeps.posix.process.Exited { code: _ } => false
+                  extdeps.posix.process.ReapRefused { cause: _ } => false
                 }
             })
         }
-        SpawnRefused { program: _, cause: _ } => false
+        extdeps.posix.process.SpawnRefused { program: _, cause: _ } => false
       }
     }
   }
-  let _ensure_dir_gone = shell.Remove.RecursiveForce(path: dir.path)
+  let _ensure_dir_gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   witnessed
 }
 
 test fn readiness_stalled_listener_witness() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let bounded = match node_http_serve_port_seed(workdir: dir.path) {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let bounded = match gunbc.instruments.emit_host_transport.node_http_serve_port_seed(workdir: dir.path) {
     Absent => false
     Present { value: port } => {
-      let stalled_js = Filesystem.Write(
+      let stalled_js = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: concat(dir.path, "/stalled.js"),
         content: process_lifecycle_witness_stalled_server_source
       )
-      let spawn = posix.Process.StartDetached(
-        program: "env" as NonEmptyStr,
+      let spawn = extdeps.posix.process.posix.Process.StartDetached(
+        program: "env" as std.types.NonEmptyStr,
         arguments: ["-C", dir.path, "HOST=127.0.0.1", concat("PORT=", to_string(port)), "node", concat(dir.path, "/stalled.js")],
-        stdout_file: concat(dir.path, "/stalled.stdout.log") as NonEmptyStr,
-        stderr_file: concat(dir.path, "/stalled.stderr.log") as NonEmptyStr
+        stdout_file: concat(dir.path, "/stalled.stdout.log") as std.types.NonEmptyStr,
+        stderr_file: concat(dir.path, "/stalled.stderr.log") as std.types.NonEmptyStr
       )
       match stalled_js.success {
         true =>
           match spawn.spawn {
-            Spawned { pid: pid } => {
-              let readiness = node_http_await_ready(
-                url: concat("http://127.0.0.1:", to_string(port), "/") as NonEmptyStr,
+            extdeps.posix.process.Spawned { pid: pid } => {
+              let readiness = gunbc.instruments.emit_host_transport.node_http_await_ready(
+                url: concat("http://127.0.0.1:", to_string(port), "/") as std.types.NonEmptyStr,
                 attempts_left: 3,
                 attempts_used: 0,
                 last_status: "",
                 last_exit_code: 0
               )
-              let kill_sent = match signal_target_pid(pid: pid) {
-            Present { value: target } => posix.Signal.TerminateProcess(target: target).success
+              let kill_sent = match extdeps.posix.process.signal_target_pid(pid: pid) {
+            Present { value: target } => extdeps.posix.signal.posix.Signal.TerminateProcess(target: target).success
             Absent => false
           }
-              let reaped = node_http_await_reaped(pid: pid, attempts_left: 20)
-              let cleanup = shell.Remove.RecursiveForce(path: dir.path)
+              let reaped = gunbc.instruments.emit_host_transport.node_http_await_reaped(pid: pid, attempts_left: 20)
+              let cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
               cleanup.success && kill_sent
                 && (match readiness {
                   ServeReady => false
@@ -157,19 +141,19 @@ test fn readiness_stalled_listener_witness() -> Bool {
                   Absent => false
                   Present { value: outcome } =>
                     match outcome {
-                      Signaled { signal: signal } => signal == 15
-                      StillRunning => false
-                      Exited { code: _ } => false
-                      ReapRefused { cause: _ } => false
+                      extdeps.posix.process.Signaled { signal: signal } => signal == 15
+                      extdeps.posix.process.StillRunning => false
+                      extdeps.posix.process.Exited { code: _ } => false
+                      extdeps.posix.process.ReapRefused { cause: _ } => false
                     }
                 })
             }
-            SpawnRefused { program: _, cause: _ } => false
+            extdeps.posix.process.SpawnRefused { program: _, cause: _ } => false
           }
         false => false
       }
     }
   }
-  let _ensure_dir_gone = shell.Remove.RecursiveForce(path: dir.path)
+  let _ensure_dir_gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   bounded
 }

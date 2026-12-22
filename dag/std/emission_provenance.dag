@@ -1,31 +1,28 @@
 module std.emission_provenance
 
-import std.algebra { FreeMonoid, FreeSemigroup, Cons, Empty }
-import std.decl_ref { DeclarationRef }
-import std.types { NonEmptyStr, String }
 
 type EmissionContribution
-  = EmissionAuthoredFragment { origin: DeclarationRef, source: String }
+  = EmissionAuthoredFragment { origin: std.decl_ref.DeclarationRef, source: String }
   | EmissionSourceComposition {
-      origin: DeclarationRef
-      parts: FreeMonoid<EmissionContribution>
+      origin: std.decl_ref.DeclarationRef
+      parts: std.algebra.FreeMonoid<EmissionContribution>
     }
   | EmissionUnobservedFragment {
-      producer: DeclarationRef
-      cause: NonEmptyStr
+      producer: std.decl_ref.DeclarationRef
+      cause: std.types.NonEmptyStr
       source: String
     }
 
 type EmissionOriginGap {
-  producer: DeclarationRef
-  cause: NonEmptyStr
+  producer: std.decl_ref.DeclarationRef
+  cause: std.types.NonEmptyStr
 }
 
 type EmissionOriginRead
-  = EmissionOriginsObserved { origins: FreeMonoid<DeclarationRef> }
+  = EmissionOriginsObserved { origins: std.algebra.FreeMonoid<std.decl_ref.DeclarationRef> }
   | EmissionOriginsIncomplete {
-      observed: FreeMonoid<DeclarationRef>
-      missing: FreeSemigroup<EmissionOriginGap>
+      observed: std.algebra.FreeMonoid<std.decl_ref.DeclarationRef>
+      missing: std.algebra.FreeSemigroup<EmissionOriginGap>
     }
 
 type EmissionContributionRead {
@@ -42,13 +39,13 @@ fn emission_append_operations_compose<R>(left: EmissionAppendOperation<R>, right
 }
 
 fn emission_contribution_fold_parts<R>(
-  parts: FreeMonoid<EmissionContribution>,
+  parts: std.algebra.FreeMonoid<EmissionContribution>,
   acc: EmissionAppendOperation<R>,
   read: fn(EmissionContribution) -> EmissionAppendOperation<R>
 ) -> EmissionAppendOperation<R> {
   match parts {
-    Empty => acc
-    Cons { head: part, tail: rest } =>
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: part, tail: rest } =>
       emission_contribution_fold_parts(
         parts: rest,
         acc: emission_append_operations_compose(
@@ -73,7 +70,7 @@ fn emission_contribution_fold<R>(
   }
 }
 
-fn emission_origin_append_observed(observation: EmissionOriginRead, origin: DeclarationRef) -> EmissionOriginRead {
+fn emission_origin_append_observed(observation: EmissionOriginRead, origin: std.decl_ref.DeclarationRef) -> EmissionOriginRead {
   match observation {
     EmissionOriginsObserved { origins } => EmissionOriginsObserved { origins: origins.append(origin) }
     EmissionOriginsIncomplete { observed, missing } =>
@@ -84,30 +81,30 @@ fn emission_origin_append_observed(observation: EmissionOriginRead, origin: Decl
 fn emission_origin_append_missing(observation: EmissionOriginRead, gap: EmissionOriginGap) -> EmissionOriginRead {
   match observation {
     EmissionOriginsObserved { origins } => EmissionOriginsIncomplete {
-      observed: origins, missing: FreeSemigroup { head: gap, tail: [] }
+      observed: origins, missing: std.algebra.FreeSemigroup { head: gap, tail: [] }
     }
     EmissionOriginsIncomplete { observed, missing } => EmissionOriginsIncomplete {
-      observed: observed, missing: FreeSemigroup { head: missing.head, tail: missing.tail.append(gap) }
+      observed: observed, missing: std.algebra.FreeSemigroup { head: missing.head, tail: missing.tail.append(gap) }
     }
   }
 }
 
 type EmissionContributionFragments {
-  source: FreeMonoid<String>
+  source: std.algebra.FreeMonoid<String>
   origins: EmissionOriginRead
 }
 
-fn emission_source_identity(fragments: FreeMonoid<String>) -> FreeMonoid<String> { fragments }
+fn emission_source_identity(fragments: std.algebra.FreeMonoid<String>) -> std.algebra.FreeMonoid<String> { fragments }
 
-fn emission_source_appended(fragments: FreeMonoid<String>, source: String) -> FreeMonoid<String> {
+fn emission_source_appended(fragments: std.algebra.FreeMonoid<String>, source: String) -> std.algebra.FreeMonoid<String> {
   fragments.append(source)
 }
 
-fn emission_source_fragment(source: String) -> EmissionAppendOperation<FreeMonoid<String>> {
+fn emission_source_fragment(source: String) -> EmissionAppendOperation<std.algebra.FreeMonoid<String>> {
   EmissionAppendOperation { apply: fn(fragments) { emission_source_appended(fragments: fragments, source: source) } }
 }
 
-fn emission_source_read_layer(contribution: EmissionContribution) -> EmissionAppendOperation<FreeMonoid<String>> {
+fn emission_source_read_layer(contribution: EmissionContribution) -> EmissionAppendOperation<std.algebra.FreeMonoid<String>> {
   match contribution {
     EmissionAuthoredFragment { origin: _, source } => emission_source_fragment(source: source)
     EmissionSourceComposition { origin: _, parts: _ } => EmissionAppendOperation { apply: emission_source_identity }
@@ -115,11 +112,11 @@ fn emission_source_read_layer(contribution: EmissionContribution) -> EmissionApp
   }
 }
 
-fn emission_origin_observed_operation(origin: DeclarationRef) -> EmissionAppendOperation<EmissionOriginRead> {
+fn emission_origin_observed_operation(origin: std.decl_ref.DeclarationRef) -> EmissionAppendOperation<EmissionOriginRead> {
   EmissionAppendOperation { apply: fn(observation) { emission_origin_append_observed(observation: observation, origin: origin) } }
 }
 
-fn emission_origin_missing_operation(producer: DeclarationRef, cause: NonEmptyStr) -> EmissionAppendOperation<EmissionOriginRead> {
+fn emission_origin_missing_operation(producer: std.decl_ref.DeclarationRef, cause: std.types.NonEmptyStr) -> EmissionAppendOperation<EmissionOriginRead> {
   EmissionAppendOperation { apply: fn(observation) {
     emission_origin_append_missing(observation: observation, gap: EmissionOriginGap { producer: producer, cause: cause })
   } }
@@ -149,9 +146,9 @@ fn emission_apply_fragments(
 }
 
 fn emission_apply_source_fragments(
-  operation: EmissionAppendOperation<FreeMonoid<String>>,
-  state: FreeMonoid<String>
-) -> FreeMonoid<String> {
+  operation: EmissionAppendOperation<std.algebra.FreeMonoid<String>>,
+  state: std.algebra.FreeMonoid<String>
+) -> std.algebra.FreeMonoid<String> {
   operation.apply(state)
 }
 
@@ -181,7 +178,7 @@ fn emission_contribution_origins(contribution: EmissionContribution) -> Emission
   emission_apply_origin_read(operation: operation, state: EmissionOriginsObserved { origins: [] })
 }
 
-fn emission_contribution_unobserved(contribution: EmissionContribution) -> FreeMonoid<DeclarationRef> {
+fn emission_contribution_unobserved(contribution: EmissionContribution) -> std.algebra.FreeMonoid<std.decl_ref.DeclarationRef> {
   match emission_contribution_origins(contribution: contribution) {
     EmissionOriginsObserved { origins: _ } => []
     EmissionOriginsIncomplete { observed: _, missing } =>

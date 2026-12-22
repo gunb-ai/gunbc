@@ -1,73 +1,48 @@
 module gunbc.fabric.fabric_object_r2
 
-import std.types { String, NonEmptyStr, Bool, FilePath }
-import std.delivery { Answered, ProvenNotSent, Uncertain, Delivery, Readback, ObservedFinished, ReadbackUnavailable, settled_by_answer, proven_not_sent, uncertain, settle_by_readback }
-import std.optional { Present, Absent }
-import std.durable_compare_and_set { CasGenerationPublicationRefused }
-import std.fabric_storage {
-  FabricObject, FabricObjectRef, fabric_object_addressed,
-  fabric_object_preimage, fabric_object_ref_wire, fabric_object_decode, fabric_object_verified, fabric_storage_fault_wire,
-  FabricObjectVerified, FabricObjectVerificationFailed,
-  FabricObjectGet, FabricObjectFetched, FabricObjectGetRefused,
-  FabricStorageFault, FabricStoreUnreachable, FabricStoreRefused, FabricObjectMissing, FabricObjectCorrupt, FabricReplyUndecodable,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import gunbc.auth.access_token_source { AccessTokenSource }
-import gunbc.cloudflare.r2_origin { BucketPurpose }
-import gunbc.cloudflare.r2_staged_transfer {
-  WriteCredentialCustody, WriteCredentialShredded,
-  R2PutVerdict, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutStoreRefused, r2_put_verdict_needs_readback,
-  R2FetchStaged, R2FetchObjectAbsent, R2FetchStoreRefused, R2FetchTransportUnanswered, R2FetchLocalFailure,
-  R2StagingNotCreated, r2_release_staging, r2_put_staged_file, r2_fetch_into_staging,
-}
-import gunbc.fabric.fabric_storage_r2_head { R2HeadStagingCustody, r2_head_staging_of, r2_head_staging_join }
-import gunbc.fabric.fabric_blob_r2 {
-  FabricBlobReadDirection, FabricBlobWriteDirection, FabricBlobTargetReady, FabricBlobTargetRefused, resolve_fabric_blob_target,
-}
 
-data fabric_object_r2_prefix: NonEmptyStr = "objects/"
+data fabric_object_r2_prefix: std.types.NonEmptyStr = "objects/"
 
-fn fabric_object_r2_key(object: FabricObjectRef) -> NonEmptyStr {
-  concat(fabric_object_r2_prefix as String, fabric_object_ref_wire(object: object) as String) as NonEmptyStr
+fn fabric_object_r2_key(object: std.fabric_storage.FabricObjectRef) -> std.types.NonEmptyStr {
+  concat(fabric_object_r2_prefix as String, std.fabric_storage.fabric_object_ref_wire(object: object) as String) as std.types.NonEmptyStr
 }
 
 type FabricObjectR2Get {
-  get: FabricObjectGet
-  staging: R2HeadStagingCustody
+  get: std.fabric_storage.FabricObjectGet
+  staging: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody
 }
 
-fn fabric_object_r2_read_of(object: FabricObjectRef, preimage: String?) -> FabricObjectGet {
+fn fabric_object_r2_read_of(object: std.fabric_storage.FabricObjectRef, preimage: String?) -> std.fabric_storage.FabricObjectGet {
   match preimage {
-    Absent => FabricObjectGetRefused { fault: FabricStoreUnreachable { detail: concat("the staged object could not be read: ", fabric_object_ref_wire(object: object) as String) as NonEmptyStr } }
-    Present { value: text } =>
-      match fabric_object_decode(preimage: text) {
-        Absent => FabricObjectGetRefused { fault: FabricReplyUndecodable { detail: concat("the stored bytes are not a fabric object preimage: ", fabric_object_ref_wire(object: object) as String) as NonEmptyStr } }
-        Present { value: content } =>
-          match fabric_object_verified(asked: object, content: content) {
-            FabricObjectVerificationFailed { fault: f } => FabricObjectGetRefused { fault: f }
-            FabricObjectVerified { stored: st } => FabricObjectFetched { stored: st }
+    std.optional.Absent => std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: concat("the staged object could not be read: ", std.fabric_storage.fabric_object_ref_wire(object: object) as String) as std.types.NonEmptyStr } }
+    std.optional.Present { value: text } =>
+      match std.fabric_storage.fabric_object_decode(preimage: text) {
+        std.optional.Absent => std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricReplyUndecodable { detail: concat("the stored bytes are not a fabric object preimage: ", std.fabric_storage.fabric_object_ref_wire(object: object) as String) as std.types.NonEmptyStr } }
+        std.optional.Present { value: content } =>
+          match std.fabric_storage.fabric_object_verified(asked: object, content: content) {
+            std.fabric_storage.FabricObjectVerificationFailed { fault: f } => std.fabric_storage.FabricObjectGetRefused { fault: f }
+            std.fabric_storage.FabricObjectVerified { stored: st } => std.fabric_storage.FabricObjectFetched { stored: st }
           }
       }
   }
 }
 
-fn get_fabric_object_r2(object: FabricObjectRef, purpose: BucketPurpose, token_source: AccessTokenSource) -> FabricObjectR2Get {
-  match resolve_fabric_blob_target(direction: FabricBlobReadDirection, key: fabric_object_r2_key(object: object), purpose: purpose) {
-    FabricBlobTargetRefused { cause: c } =>
-      FabricObjectR2Get { get: FabricObjectGetRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } }, staging: r2_head_staging_of(custody: R2StagingNotCreated) }
-    FabricBlobTargetReady { target: target } =>
-      match r2_fetch_into_staging(target: target, token_source: token_source) {
-        R2FetchObjectAbsent { staging: s } => FabricObjectR2Get { get: FabricObjectGetRefused { fault: FabricObjectMissing { object: object } }, staging: r2_head_staging_of(custody: s) }
-        R2FetchStoreRefused { cause: c, staging: s } => FabricObjectR2Get { get: FabricObjectGetRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } }, staging: r2_head_staging_of(custody: s) }
-        R2FetchTransportUnanswered { cause: c, staging: s } => FabricObjectR2Get { get: FabricObjectGetRefused { fault: FabricStoreUnreachable { detail: c } }, staging: r2_head_staging_of(custody: s) }
-        R2FetchLocalFailure { cause: c, staging: s } => FabricObjectR2Get { get: FabricObjectGetRefused { fault: FabricStoreUnreachable { detail: concat("the object could not be staged locally: ", c as String) as NonEmptyStr } }, staging: r2_head_staging_of(custody: s) }
-        R2FetchStaged { staged_path: p, staging_dir: d, tag: _ } => {
-          let read = Filesystem.Read(path: p as String)
-          let released = r2_release_staging(dir: d)
+fn get_fabric_object_r2(object: std.fabric_storage.FabricObjectRef, purpose: gunbc.cloudflare.r2_origin.BucketPurpose, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> FabricObjectR2Get {
+  match gunbc.fabric.fabric_blob_r2.resolve_fabric_blob_target(direction: gunbc.fabric.fabric_blob_r2.FabricBlobReadDirection, key: fabric_object_r2_key(object: object), purpose: purpose) {
+    gunbc.fabric.fabric_blob_r2.FabricBlobTargetRefused { cause: c } =>
+      FabricObjectR2Get { get: std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: c } } }, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated) }
+    gunbc.fabric.fabric_blob_r2.FabricBlobTargetReady { target: target } =>
+      match gunbc.cloudflare.r2_staged_transfer.r2_fetch_into_staging(target: target, token_source: token_source) {
+        gunbc.cloudflare.r2_staged_transfer.R2FetchObjectAbsent { staging: s } => FabricObjectR2Get { get: std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricObjectMissing { object: object } }, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: s) }
+        gunbc.cloudflare.r2_staged_transfer.R2FetchStoreRefused { cause: c, staging: s } => FabricObjectR2Get { get: std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: c } } }, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: s) }
+        gunbc.cloudflare.r2_staged_transfer.R2FetchTransportUnanswered { cause: c, staging: s } => FabricObjectR2Get { get: std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: c } }, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: s) }
+        gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: c, staging: s } => FabricObjectR2Get { get: std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: concat("the object could not be staged locally: ", c as String) as std.types.NonEmptyStr } }, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: s) }
+        gunbc.cloudflare.r2_staged_transfer.R2FetchStaged { staged_path: p, staging_dir: d, tag: _ } => {
+          let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: p as String)
+          let released = gunbc.cloudflare.r2_staged_transfer.r2_release_staging(dir: d)
           FabricObjectR2Get {
-            get: fabric_object_r2_read_of(object: object, preimage: if read.success { Present { value: read.content } } else { none }),
-            staging: r2_head_staging_of(custody: released),
+            get: fabric_object_r2_read_of(object: object, preimage: if read.success { std.optional.Present { value: read.content } } else { none }),
+            staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: released),
           }
         }
       }
@@ -75,107 +50,107 @@ fn get_fabric_object_r2(object: FabricObjectRef, purpose: BucketPurpose, token_s
 }
 
 type FabricObjectR2Answer
-  = FabricObjectR2Stored { object: FabricObjectRef }
-  | FabricObjectR2PresentVerified { object: FabricObjectRef }
-  | FabricObjectR2AlreadyPresent { object: FabricObjectRef, verification: FabricObjectR2Verification }
-  | FabricObjectR2OccupiedByOther { object: FabricObjectRef, fault: FabricStorageFault }
-  | FabricObjectR2TargetRefused { fault: FabricStorageFault }
+  = FabricObjectR2Stored { object: std.fabric_storage.FabricObjectRef }
+  | FabricObjectR2PresentVerified { object: std.fabric_storage.FabricObjectRef }
+  | FabricObjectR2AlreadyPresent { object: std.fabric_storage.FabricObjectRef, verification: FabricObjectR2Verification }
+  | FabricObjectR2OccupiedByOther { object: std.fabric_storage.FabricObjectRef, fault: std.fabric_storage.FabricStorageFault }
+  | FabricObjectR2TargetRefused { fault: std.fabric_storage.FabricStorageFault }
 
 type FabricObjectR2Verification
-  = FabricObjectR2Verified { object: FabricObjectRef }
-  | FabricObjectR2Foreign { object: FabricObjectRef, detail: NonEmptyStr }
-  | FabricObjectR2VerificationUnresolved { object: FabricObjectRef, cause: NonEmptyStr }
+  = FabricObjectR2Verified { object: std.fabric_storage.FabricObjectRef }
+  | FabricObjectR2Foreign { object: std.fabric_storage.FabricObjectRef, detail: std.types.NonEmptyStr }
+  | FabricObjectR2VerificationUnresolved { object: std.fabric_storage.FabricObjectRef, cause: std.types.NonEmptyStr }
 
 type FabricObjectR2Unanswered {
-  object: FabricObjectRef
-  cause: NonEmptyStr
+  object: std.fabric_storage.FabricObjectRef
+  cause: std.types.NonEmptyStr
 }
 
 type FabricObjectR2PutVerdict
-  = FabricObjectR2PreconditionRefused { object: FabricObjectRef, cause: NonEmptyStr }
-  | FabricObjectR2PutStep { delivery: Delivery<FabricObjectR2Answer, FabricObjectR2Unanswered> }
+  = FabricObjectR2PreconditionRefused { object: std.fabric_storage.FabricObjectRef, cause: std.types.NonEmptyStr }
+  | FabricObjectR2PutStep { delivery: std.delivery.Delivery<FabricObjectR2Answer, FabricObjectR2Unanswered> }
 
 type FabricObjectR2Put {
   verdict: FabricObjectR2PutVerdict
-  credential: WriteCredentialCustody
-  staging: R2HeadStagingCustody
+  credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody
+  staging: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody
 }
 
-fn fabric_object_r2_content_verification(object: FabricObject, readback: FabricObjectGet?, cause: NonEmptyStr) -> FabricObjectR2Verification {
-  let addressed = fabric_object_addressed(object: object)
+fn fabric_object_r2_content_verification(object: std.fabric_storage.FabricObject, readback: std.fabric_storage.FabricObjectGet?, cause: std.types.NonEmptyStr) -> FabricObjectR2Verification {
+  let addressed = std.fabric_storage.fabric_object_addressed(object: object)
   match readback {
-    Absent => FabricObjectR2VerificationUnresolved { object: addressed.ref, cause: join([cause as String, "; no readback was taken"], "") as NonEmptyStr }
-    Present { value: FabricObjectGetRefused { fault: FabricObjectCorrupt { object: o, detail: d } } } =>
-      FabricObjectR2Foreign { object: addressed.ref, detail: join(["the occupant is corrupt: ", fabric_storage_fault_wire(fault: FabricObjectCorrupt { object: o, detail: d })], "") as NonEmptyStr }
-    Present { value: FabricObjectGetRefused { fault: f } } =>
-      FabricObjectR2VerificationUnresolved { object: addressed.ref, cause: join([cause as String, "; the content readback did not resolve: ", fabric_storage_fault_wire(fault: f)], "") as NonEmptyStr }
-    Present { value: FabricObjectFetched { stored: st } } =>
-      if (fabric_object_preimage(object: st.content) as String) == (fabric_object_preimage(object: object) as String) {
+    std.optional.Absent => FabricObjectR2VerificationUnresolved { object: addressed.ref, cause: join([cause as String, "; no readback was taken"], "") as std.types.NonEmptyStr }
+    std.optional.Present { value: std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricObjectCorrupt { object: o, detail: d } } } =>
+      FabricObjectR2Foreign { object: addressed.ref, detail: join(["the occupant is corrupt: ", std.fabric_storage.fabric_storage_fault_wire(fault: std.fabric_storage.FabricObjectCorrupt { object: o, detail: d })], "") as std.types.NonEmptyStr }
+    std.optional.Present { value: std.fabric_storage.FabricObjectGetRefused { fault: f } } =>
+      FabricObjectR2VerificationUnresolved { object: addressed.ref, cause: join([cause as String, "; the content readback did not resolve: ", std.fabric_storage.fabric_storage_fault_wire(fault: f)], "") as std.types.NonEmptyStr }
+    std.optional.Present { value: std.fabric_storage.FabricObjectFetched { stored: st } } =>
+      if (std.fabric_storage.fabric_object_preimage(object: st.content) as String) == (std.fabric_storage.fabric_object_preimage(object: object) as String) {
         FabricObjectR2Verified { object: addressed.ref }
       } else {
-        FabricObjectR2Foreign { object: addressed.ref, detail: "the key holds an object whose preimage differs from the one put (a structural-locator collision)" as NonEmptyStr }
+        FabricObjectR2Foreign { object: addressed.ref, detail: "the key holds an object whose preimage differs from the one put (a structural-locator collision)" as std.types.NonEmptyStr }
       }
   }
 }
 
-fn fabric_object_r2_readback_of(object: FabricObject, readback: FabricObjectGet?, cause: NonEmptyStr) -> Readback<FabricObjectR2Answer, FabricObjectR2Unanswered> {
-  let addressed = fabric_object_addressed(object: object)
+fn fabric_object_r2_readback_of(object: std.fabric_storage.FabricObject, readback: std.fabric_storage.FabricObjectGet?, cause: std.types.NonEmptyStr) -> std.delivery.Readback<FabricObjectR2Answer, FabricObjectR2Unanswered> {
+  let addressed = std.fabric_storage.fabric_object_addressed(object: object)
   match readback {
-    Absent => ReadbackUnavailable { cause: FabricObjectR2Unanswered { object: addressed.ref, cause: join([cause as String, "; no readback was taken"], "") as NonEmptyStr } }
-    Present { value: FabricObjectGetRefused { fault: FabricObjectCorrupt { object: o, detail: d } } } =>
-      ObservedFinished { answer: FabricObjectR2OccupiedByOther { object: addressed.ref, fault: FabricObjectCorrupt { object: o, detail: d } } }
-    Present { value: FabricObjectGetRefused { fault: f } } =>
-      ReadbackUnavailable { cause: FabricObjectR2Unanswered { object: addressed.ref, cause: join([cause as String, "; the readback did not resolve: ", fabric_storage_fault_wire(fault: f)], "") as NonEmptyStr } }
-    Present { value: FabricObjectFetched { stored: st } } =>
-      if (fabric_object_preimage(object: st.content) as String) == (fabric_object_preimage(object: object) as String) {
-        ObservedFinished { answer: FabricObjectR2PresentVerified { object: addressed.ref } }
+    std.optional.Absent => std.delivery.ReadbackUnavailable { cause: FabricObjectR2Unanswered { object: addressed.ref, cause: join([cause as String, "; no readback was taken"], "") as std.types.NonEmptyStr } }
+    std.optional.Present { value: std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricObjectCorrupt { object: o, detail: d } } } =>
+      std.delivery.ObservedFinished { answer: FabricObjectR2OccupiedByOther { object: addressed.ref, fault: std.fabric_storage.FabricObjectCorrupt { object: o, detail: d } } }
+    std.optional.Present { value: std.fabric_storage.FabricObjectGetRefused { fault: f } } =>
+      std.delivery.ReadbackUnavailable { cause: FabricObjectR2Unanswered { object: addressed.ref, cause: join([cause as String, "; the readback did not resolve: ", std.fabric_storage.fabric_storage_fault_wire(fault: f)], "") as std.types.NonEmptyStr } }
+    std.optional.Present { value: std.fabric_storage.FabricObjectFetched { stored: st } } =>
+      if (std.fabric_storage.fabric_object_preimage(object: st.content) as String) == (std.fabric_storage.fabric_object_preimage(object: object) as String) {
+        std.delivery.ObservedFinished { answer: FabricObjectR2PresentVerified { object: addressed.ref } }
       } else {
-        ObservedFinished { answer: FabricObjectR2OccupiedByOther { object: addressed.ref, fault: FabricObjectCorrupt { object: addressed.ref, detail: "the key holds an object whose preimage differs from the one put (a structural-locator collision)" } } }
+        std.delivery.ObservedFinished { answer: FabricObjectR2OccupiedByOther { object: addressed.ref, fault: std.fabric_storage.FabricObjectCorrupt { object: addressed.ref, detail: "the key holds an object whose preimage differs from the one put (a structural-locator collision)" } } }
       }
   }
 }
 
-fn fabric_object_r2_put_verdict(object: FabricObject, verdict: R2PutVerdict, readback: FabricObjectGet?) -> FabricObjectR2PutVerdict {
-  let addressed = fabric_object_addressed(object: object)
+fn fabric_object_r2_put_verdict(object: std.fabric_storage.FabricObject, verdict: gunbc.cloudflare.r2_staged_transfer.R2PutVerdict, readback: std.fabric_storage.FabricObjectGet?) -> FabricObjectR2PutVerdict {
+  let addressed = std.fabric_storage.fabric_object_addressed(object: object)
   FabricObjectR2PutStep { delivery: match verdict {
-    Answered { answer: R2ObjectStored { tag: _ }, running: _ } => settled_by_answer(answer: FabricObjectR2Stored { object: addressed.ref })
-    Answered { answer: R2ObjectAlreadyPresent, running: _ } => settled_by_answer(answer: FabricObjectR2AlreadyPresent { object: addressed.ref, verification: fabric_object_r2_content_verification(object: object, readback: readback, cause: "the create-only put found the key occupied") })
-    Answered { answer: R2ObjectTagMoved, running: _ } => settled_by_answer(answer: FabricObjectR2TargetRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "the store answered an If-Match failure to a create-only object put" } } })
-    Answered { answer: R2PutStoreRefused { cause: c }, running: _ } => settled_by_answer(answer: FabricObjectR2TargetRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } })
-    ProvenNotSent { cause: c } => proven_not_sent(cause: FabricObjectR2Unanswered { object: addressed.ref, cause: c })
-    Uncertain { cause: c } => settle_by_readback(d: uncertain(cause: FabricObjectR2Unanswered { object: addressed.ref, cause: c }) as Delivery<FabricObjectR2Answer, FabricObjectR2Unanswered>, rb: fabric_object_r2_readback_of(object: object, readback: readback, cause: c))
+    std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectStored { tag: _ }, running: _ } => std.delivery.settled_by_answer(answer: FabricObjectR2Stored { object: addressed.ref })
+    std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectAlreadyPresent, running: _ } => std.delivery.settled_by_answer(answer: FabricObjectR2AlreadyPresent { object: addressed.ref, verification: fabric_object_r2_content_verification(object: object, readback: readback, cause: "the create-only put found the key occupied") })
+    std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectTagMoved, running: _ } => std.delivery.settled_by_answer(answer: FabricObjectR2TargetRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "the store answered an If-Match failure to a create-only object put" } } })
+    std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2PutStoreRefused { cause: c }, running: _ } => std.delivery.settled_by_answer(answer: FabricObjectR2TargetRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: c } } })
+    std.delivery.ProvenNotSent { cause: c } => std.delivery.proven_not_sent(cause: FabricObjectR2Unanswered { object: addressed.ref, cause: c })
+    std.delivery.Uncertain { cause: c } => std.delivery.settle_by_readback(d: std.delivery.uncertain(cause: FabricObjectR2Unanswered { object: addressed.ref, cause: c }) as std.delivery.Delivery<FabricObjectR2Answer, FabricObjectR2Unanswered>, rb: fabric_object_r2_readback_of(object: object, readback: readback, cause: c))
   } }
 }
 
-fn fabric_object_r2_needs_readback(verdict: R2PutVerdict) -> Bool {
-  r2_put_verdict_needs_readback(verdict: verdict)
+fn fabric_object_r2_needs_readback(verdict: gunbc.cloudflare.r2_staged_transfer.R2PutVerdict) -> Bool {
+  gunbc.cloudflare.r2_staged_transfer.r2_put_verdict_needs_readback(verdict: verdict)
 }
 
-fn fabric_object_r2_unput(object: FabricObject, cause: NonEmptyStr, staging: R2HeadStagingCustody) -> FabricObjectR2Put {
-  let addressed = fabric_object_addressed(object: object)
-  FabricObjectR2Put { verdict: FabricObjectR2PreconditionRefused { object: addressed.ref, cause: cause }, credential: WriteCredentialShredded, staging: staging }
+fn fabric_object_r2_unput(object: std.fabric_storage.FabricObject, cause: std.types.NonEmptyStr, staging: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody) -> FabricObjectR2Put {
+  let addressed = std.fabric_storage.fabric_object_addressed(object: object)
+  FabricObjectR2Put { verdict: FabricObjectR2PreconditionRefused { object: addressed.ref, cause: cause }, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded, staging: staging }
 }
 
-fn put_fabric_object_r2(object: FabricObject, purpose: BucketPurpose, token_source: AccessTokenSource) -> FabricObjectR2Put {
-  let addressed = fabric_object_addressed(object: object)
-  match resolve_fabric_blob_target(direction: FabricBlobWriteDirection, key: fabric_object_r2_key(object: addressed.ref), purpose: purpose) {
-    FabricBlobTargetRefused { cause: c } => fabric_object_r2_unput(object: object, cause: c, staging: r2_head_staging_of(custody: R2StagingNotCreated))
-    FabricBlobTargetReady { target: target } => {
-      let staging = shell.Mktemp.Dir()
+fn put_fabric_object_r2(object: std.fabric_storage.FabricObject, purpose: gunbc.cloudflare.r2_origin.BucketPurpose, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> FabricObjectR2Put {
+  let addressed = std.fabric_storage.fabric_object_addressed(object: object)
+  match gunbc.fabric.fabric_blob_r2.resolve_fabric_blob_target(direction: gunbc.fabric.fabric_blob_r2.FabricBlobWriteDirection, key: fabric_object_r2_key(object: addressed.ref), purpose: purpose) {
+    gunbc.fabric.fabric_blob_r2.FabricBlobTargetRefused { cause: c } => fabric_object_r2_unput(object: object, cause: c, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated))
+    gunbc.fabric.fabric_blob_r2.FabricBlobTargetReady { target: target } => {
+      let staging = extdeps.shell.shell.Mktemp.Dir()
       if staging.success == false {
-        fabric_object_r2_unput(object: object, cause: "no private directory could be minted to stage the object; nothing was put", staging: r2_head_staging_of(custody: R2StagingNotCreated))
+        fabric_object_r2_unput(object: object, cause: "no private directory could be minted to stage the object; nothing was put", staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated))
       } else {
-        let dir = staging.path as NonEmptyStr
+        let dir = staging.path as std.types.NonEmptyStr
         let path = join([dir as String, "/object"], "")
-        let w = Filesystem.Write(path: path, content: fabric_object_preimage(object: object) as String)
+        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: std.fabric_storage.fabric_object_preimage(object: object) as String)
         if w.success == false {
-          fabric_object_r2_unput(object: object, cause: concat("the object could not be staged: ", w.error) as NonEmptyStr, staging: r2_head_staging_of(custody: r2_release_staging(dir: dir)))
+          fabric_object_r2_unput(object: object, cause: concat("the object could not be staged: ", w.error) as std.types.NonEmptyStr, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.r2_release_staging(dir: dir)))
         } else {
-          let put = r2_put_staged_file(target: target, local_path: path as FilePath, token_source: token_source)
-          let staged = r2_head_staging_of(custody: r2_release_staging(dir: dir))
+          let put = gunbc.cloudflare.r2_staged_transfer.r2_put_staged_file(target: target, local_path: path as std.types.FilePath, token_source: token_source)
+          let staged = gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.r2_release_staging(dir: dir))
           if fabric_object_r2_needs_readback(verdict: put.verdict) {
             let back = get_fabric_object_r2(object: addressed.ref, purpose: purpose, token_source: token_source)
-            FabricObjectR2Put { verdict: fabric_object_r2_put_verdict(object: object, verdict: put.verdict, readback: Present { value: back.get }), credential: put.credential, staging: r2_head_staging_join(a: staged, b: back.staging) }
+            FabricObjectR2Put { verdict: fabric_object_r2_put_verdict(object: object, verdict: put.verdict, readback: std.optional.Present { value: back.get }), credential: put.credential, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_join(a: staged, b: back.staging) }
           } else {
             FabricObjectR2Put { verdict: fabric_object_r2_put_verdict(object: object, verdict: put.verdict, readback: none), credential: put.credential, staging: staged }
           }

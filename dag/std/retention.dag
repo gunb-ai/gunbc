@@ -1,16 +1,13 @@
 module std.retention
 
-import std.types { Bool, Int }
-import std.decl_ref { DeclarationRef }
-import std.measure { ByteSize, Second }
 
 type CapacityValue<T>
   = ExactLimit { value: T }
-  | RuntimeDerivedLimit { authority: DeclarationRef }
+  | RuntimeDerivedLimit { authority: std.decl_ref.DeclarationRef }
   | EffectiveLimitUnobserved
 
 type CapacityLimit
-  = ByteCapacity { limit: CapacityValue<ByteSize> }
+  = ByteCapacity { limit: CapacityValue<std.measure.ByteSize> }
   | EntryCountCapacity { limit: CapacityValue<Int> }
 
 type ReplacementStrategy = LeastRecentlyUsed | ProviderNativeReplacement
@@ -29,8 +26,8 @@ type ReleasePolicy
   = ReleasedAtOwnerScopeExit
   | ReleasedNever
   | ReleasedManually
-  | ReleasedAfterInterval { after_write: Second }
-  | ReleasedAfterIdle { idle: Second }
+  | ReleasedAfterInterval { after_write: std.measure.Second }
+  | ReleasedAfterIdle { idle: std.measure.Second }
 
 type Retention {
   release_policy: ReleasePolicy

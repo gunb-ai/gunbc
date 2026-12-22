@@ -1,146 +1,78 @@
 module test.claim.v1_complexity_capability_census_witness
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
-import gunbc.v1.v1_complexity_capability_census {
-  ComplexityCapabilityId,
-  ComplexityCapabilityDisposition,
-  CapabilityWorkKind,
-  NoWorkOwed,
-  IntegrationWork,
-  MigrationWork,
-  RetirementWork,
-  CostProgramRole,
-  RoleMigrationAuthority,
-  RoleAsymptoticProjection,
-  RoleRealizationAccounts,
-  RoleLegacyOracle,
-  CostMigrationDestination,
-  MigrateToV2LensCost,
-  MigrateToV2LensComplexity,
-  MigrateToStdRealizationSchedule,
-  CapabilityFactProducer,
-  FactsFromCostLens,
-  FactsFromV2Parser,
-  FactsFromSharedSubstrate,
-  ParityPhase,
-  ParityC1ExpressionAuthority,
-  ParityC4Interprocedural,
-  CapabilityRetirementTrigger,
-  RetiresWhenReplacementExecutes,
-  RetiresWithSeedDeletion,
-  V1ComplexityInventoryRow,
-  V1ComplexityInventoryItem,
-  SemanticCapabilityItem,
-  LegacyHazardItem,
-  LegacyRealizationItem,
-  V1ComplexityResidueId,
-  SummaryEvictionHazard,
-  ParserProgressV1WalkerRealization,
-  CompleteInV2,
-  IntegrationOwed,
-  MigrationOwed,
-  SupersededByBetterModel,
-  RetirementOwed,
-  Retired,
-  ParserProgressFactProduction,
-  InterproceduralSummaryMemo,
-  CallGraphAndScc,
-  AsymptoticClassAndDominance,
-  v1_complexity_inventory_roster,
-  capability_work_kind,
-  capability_work_owed,
-  capability_cited_carrier,
-  capability_work_count,
-  cost_program_role_module_path,
-  cost_migration_destination_module_path,
-  inventory_item_key,
-  inventory_row_is_semantic_capability,
-  inventory_semantic_capability_count,
-  inventory_residue_count,
-  inventory_identity_keys,
-  inventory_identity_keys_distinct,
-  keys_are_distinct,
-  call_graph_and_scc,
-  summary_eviction,
-  parser_progress_v1_walker,
-  parser_progress_fact_production,
-  asymptotic_class_and_dominance,
-}
 
 data witness_note: String = "FAST-LANE structural hygiene for the C0(b1) v1 complexity INVENTORY. Exact DeclarationRef resolution against live decl_facts is deliberately NOT here — it costs a full witness-layer decl_facts scan and would breach the 5s fast-lane budget, the same reason test.claim.cited_symbol_resolution_witness_test keeps its resolution census in the long lane. That census is this roster's companion in test.claim.long.v1_complexity_capability_census_resolution. What this file proves is what is cheap and structural: every arm lands in exactly one work-state, EVERY arm has a controlled fixture including the ones no row inhabits, and routing metadata is drawn from typed vocabularies. The vacuity control moved to the long-lane companion with the lens imports it needed — see closure_cost_note."
 
-fn fixture_complete() -> V1ComplexityInventoryRow {
-  V1ComplexityInventoryRow {
-    item: SemanticCapabilityItem { capability: AsymptoticClassAndDominance },
-    v1_carrier: decl_ref(module_path: "v1.compiler.complexity", decl_name: "classify_complexity"),
-    disposition: CompleteInV2 {
-      carrier: decl_ref(module_path: "v2.lens.cost", decl_name: "asymptotic_class_of_cost"),
-      note: "fixture" as NonEmptyStr
+fn fixture_complete() -> gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow {
+  gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow {
+    item: gunbc.v1.v1_complexity_capability_census.SemanticCapabilityItem { capability: gunbc.v1.v1_complexity_capability_census.AsymptoticClassAndDominance },
+    v1_carrier: std.decl_ref.decl_ref(module_path: "v1.compiler.complexity", decl_name: "classify_complexity"),
+    disposition: gunbc.v1.v1_complexity_capability_census.CompleteInV2 {
+      carrier: std.decl_ref.decl_ref(module_path: "v2.lens.cost", decl_name: "asymptotic_class_of_cost"),
+      note: "fixture" as std.types.NonEmptyStr
     }
   }
 }
 
-fn fixture_integration() -> V1ComplexityInventoryRow {
-  V1ComplexityInventoryRow {
-    item: SemanticCapabilityItem { capability: CallGraphAndScc },
-    v1_carrier: decl_ref(module_path: "v1.compiler.complexity", decl_name: "build_scc_index"),
-    disposition: IntegrationOwed {
-      substrate_carrier: decl_ref(module_path: "std.graph", decl_name: "graph_multi_node_scc_members"),
-      phase: ParityC4Interprocedural,
-      note: "fixture" as NonEmptyStr
+fn fixture_integration() -> gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow {
+  gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow {
+    item: gunbc.v1.v1_complexity_capability_census.SemanticCapabilityItem { capability: gunbc.v1.v1_complexity_capability_census.CallGraphAndScc },
+    v1_carrier: std.decl_ref.decl_ref(module_path: "v1.compiler.complexity", decl_name: "build_scc_index"),
+    disposition: gunbc.v1.v1_complexity_capability_census.IntegrationOwed {
+      substrate_carrier: std.decl_ref.decl_ref(module_path: "std.graph", decl_name: "graph_multi_node_scc_members"),
+      phase: gunbc.v1.v1_complexity_capability_census.ParityC4Interprocedural,
+      note: "fixture" as std.types.NonEmptyStr
     }
   }
 }
 
-fn fixture_migration() -> V1ComplexityInventoryRow {
-  V1ComplexityInventoryRow {
-    item: LegacyHazardItem { hazard: SummaryEvictionHazard, of_capability: InterproceduralSummaryMemo },
-    v1_carrier: decl_ref(module_path: "v1.compiler.complexity", decl_name: "evict_summary"),
-    disposition: MigrationOwed {
-      destination: MigrateToV2LensCost,
-      producer: FactsFromCostLens,
-      phase: ParityC1ExpressionAuthority,
-      note: "fixture" as NonEmptyStr
+fn fixture_migration() -> gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow {
+  gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow {
+    item: gunbc.v1.v1_complexity_capability_census.LegacyHazardItem { hazard: gunbc.v1.v1_complexity_capability_census.SummaryEvictionHazard, of_capability: gunbc.v1.v1_complexity_capability_census.InterproceduralSummaryMemo },
+    v1_carrier: std.decl_ref.decl_ref(module_path: "v1.compiler.complexity", decl_name: "evict_summary"),
+    disposition: gunbc.v1.v1_complexity_capability_census.MigrationOwed {
+      destination: gunbc.v1.v1_complexity_capability_census.MigrateToV2LensCost,
+      producer: gunbc.v1.v1_complexity_capability_census.FactsFromCostLens,
+      phase: gunbc.v1.v1_complexity_capability_census.ParityC1ExpressionAuthority,
+      note: "fixture" as std.types.NonEmptyStr
     }
   }
 }
 
-fn fixture_superseded() -> V1ComplexityInventoryRow {
-  V1ComplexityInventoryRow {
-    item: SemanticCapabilityItem { capability: ParserProgressFactProduction },
-    v1_carrier: decl_ref(module_path: "v1.compiler.complexity", decl_name: "collect_parser_progress_edges"),
-    disposition: SupersededByBetterModel {
-      superseded_by: decl_ref(module_path: "std.termination", decl_name: "DescentEvidence"),
-      note: "fixture — uninhabited by the roster, proven here so the arm is not green-by-vacancy" as NonEmptyStr
+fn fixture_superseded() -> gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow {
+  gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow {
+    item: gunbc.v1.v1_complexity_capability_census.SemanticCapabilityItem { capability: gunbc.v1.v1_complexity_capability_census.ParserProgressFactProduction },
+    v1_carrier: std.decl_ref.decl_ref(module_path: "v1.compiler.complexity", decl_name: "collect_parser_progress_edges"),
+    disposition: gunbc.v1.v1_complexity_capability_census.SupersededByBetterModel {
+      superseded_by: std.decl_ref.decl_ref(module_path: "std.termination", decl_name: "DescentEvidence"),
+      note: "fixture — uninhabited by the roster, proven here so the arm is not green-by-vacancy" as std.types.NonEmptyStr
     }
   }
 }
 
-fn fixture_retirement_owed() -> V1ComplexityInventoryRow {
-  V1ComplexityInventoryRow {
-    item: LegacyRealizationItem { realization: ParserProgressV1WalkerRealization, of_capability: ParserProgressFactProduction },
-    v1_carrier: decl_ref(module_path: "v1.compiler.complexity", decl_name: "parser_state_expr_progress"),
-    disposition: RetirementOwed {
-      trigger: RetiresWhenReplacementExecutes { replacement: ParserProgressFactProduction },
-      note: "fixture" as NonEmptyStr
+fn fixture_retirement_owed() -> gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow {
+  gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow {
+    item: gunbc.v1.v1_complexity_capability_census.LegacyRealizationItem { realization: gunbc.v1.v1_complexity_capability_census.ParserProgressV1WalkerRealization, of_capability: gunbc.v1.v1_complexity_capability_census.ParserProgressFactProduction },
+    v1_carrier: std.decl_ref.decl_ref(module_path: "v1.compiler.complexity", decl_name: "parser_state_expr_progress"),
+    disposition: gunbc.v1.v1_complexity_capability_census.RetirementOwed {
+      trigger: gunbc.v1.v1_complexity_capability_census.RetiresWhenReplacementExecutes { replacement: gunbc.v1.v1_complexity_capability_census.ParserProgressFactProduction },
+      note: "fixture" as std.types.NonEmptyStr
     }
   }
 }
 
-fn fixture_retired() -> V1ComplexityInventoryRow {
-  V1ComplexityInventoryRow {
-    item: LegacyRealizationItem { realization: ParserProgressV1WalkerRealization, of_capability: ParserProgressFactProduction },
-    v1_carrier: decl_ref(module_path: "v1.compiler.complexity", decl_name: "parser_state_expr_progress"),
-    disposition: Retired {
-      reason: "fixture — uninhabited by the roster, proven here so the arm is not green-by-vacancy" as NonEmptyStr
+fn fixture_retired() -> gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow {
+  gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow {
+    item: gunbc.v1.v1_complexity_capability_census.LegacyRealizationItem { realization: gunbc.v1.v1_complexity_capability_census.ParserProgressV1WalkerRealization, of_capability: gunbc.v1.v1_complexity_capability_census.ParserProgressFactProduction },
+    v1_carrier: std.decl_ref.decl_ref(module_path: "v1.compiler.complexity", decl_name: "parser_state_expr_progress"),
+    disposition: gunbc.v1.v1_complexity_capability_census.Retired {
+      reason: "fixture — uninhabited by the roster, proven here so the arm is not green-by-vacancy" as std.types.NonEmptyStr
     }
   }
 }
 
-fn all_disposition_fixtures() -> List<V1ComplexityInventoryRow> {
+fn all_disposition_fixtures() -> std.types.List<gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow> {
   [
     fixture_complete(),
     fixture_integration(),
@@ -151,72 +83,72 @@ fn all_disposition_fixtures() -> List<V1ComplexityInventoryRow> {
   ]
 }
 
-fn fixture_kind_present(kind: CapabilityWorkKind) -> Bool {
+fn fixture_kind_present(kind: gunbc.v1.v1_complexity_capability_census.CapabilityWorkKind) -> Bool {
   fold(all_disposition_fixtures(), init: false, f: (acc, c) =>
-    acc || capability_work_kind(c: c) == kind)
+    acc || gunbc.v1.v1_complexity_capability_census.capability_work_kind(c: c) == kind)
 }
 
 test fn w_fixture_set_covers_every_work_kind() -> Bool {
-  fixture_kind_present(kind: NoWorkOwed) &&
-  fixture_kind_present(kind: IntegrationWork) &&
-  fixture_kind_present(kind: MigrationWork) &&
-  fixture_kind_present(kind: RetirementWork) &&
+  fixture_kind_present(kind: gunbc.v1.v1_complexity_capability_census.NoWorkOwed) &&
+  fixture_kind_present(kind: gunbc.v1.v1_complexity_capability_census.IntegrationWork) &&
+  fixture_kind_present(kind: gunbc.v1.v1_complexity_capability_census.MigrationWork) &&
+  fixture_kind_present(kind: gunbc.v1.v1_complexity_capability_census.RetirementWork) &&
   length(xs: all_disposition_fixtures()) == 6
 }
 
 test fn w_every_disposition_arm_has_a_fixture_and_one_work_kind() -> Bool {
-  capability_work_kind(c: fixture_complete()) == NoWorkOwed &&
-  capability_work_kind(c: fixture_superseded()) == NoWorkOwed &&
-  capability_work_kind(c: fixture_retired()) == NoWorkOwed &&
-  capability_work_kind(c: fixture_integration()) == IntegrationWork &&
-  capability_work_kind(c: fixture_migration()) == MigrationWork &&
-  capability_work_kind(c: fixture_retirement_owed()) == RetirementWork
+  gunbc.v1.v1_complexity_capability_census.capability_work_kind(c: fixture_complete()) == gunbc.v1.v1_complexity_capability_census.NoWorkOwed &&
+  gunbc.v1.v1_complexity_capability_census.capability_work_kind(c: fixture_superseded()) == gunbc.v1.v1_complexity_capability_census.NoWorkOwed &&
+  gunbc.v1.v1_complexity_capability_census.capability_work_kind(c: fixture_retired()) == gunbc.v1.v1_complexity_capability_census.NoWorkOwed &&
+  gunbc.v1.v1_complexity_capability_census.capability_work_kind(c: fixture_integration()) == gunbc.v1.v1_complexity_capability_census.IntegrationWork &&
+  gunbc.v1.v1_complexity_capability_census.capability_work_kind(c: fixture_migration()) == gunbc.v1.v1_complexity_capability_census.MigrationWork &&
+  gunbc.v1.v1_complexity_capability_census.capability_work_kind(c: fixture_retirement_owed()) == gunbc.v1.v1_complexity_capability_census.RetirementWork
 }
 
 test fn w_work_owed_partitions_every_fixture_arm() -> Bool {
-  !capability_work_owed(c: fixture_complete()) &&
-  !capability_work_owed(c: fixture_superseded()) &&
-  !capability_work_owed(c: fixture_retired()) &&
-  capability_work_owed(c: fixture_integration()) &&
-  capability_work_owed(c: fixture_migration()) &&
-  capability_work_owed(c: fixture_retirement_owed())
+  !gunbc.v1.v1_complexity_capability_census.capability_work_owed(c: fixture_complete()) &&
+  !gunbc.v1.v1_complexity_capability_census.capability_work_owed(c: fixture_superseded()) &&
+  !gunbc.v1.v1_complexity_capability_census.capability_work_owed(c: fixture_retired()) &&
+  gunbc.v1.v1_complexity_capability_census.capability_work_owed(c: fixture_integration()) &&
+  gunbc.v1.v1_complexity_capability_census.capability_work_owed(c: fixture_migration()) &&
+  gunbc.v1.v1_complexity_capability_census.capability_work_owed(c: fixture_retirement_owed())
 }
 
 test fn w_integration_owed_is_not_discharged() -> Bool {
-  capability_work_owed(c: call_graph_and_scc) &&
-  capability_work_kind(c: call_graph_and_scc) == IntegrationWork &&
-  capability_work_kind(c: call_graph_and_scc) != NoWorkOwed
+  gunbc.v1.v1_complexity_capability_census.capability_work_owed(c: gunbc.v1.v1_complexity_capability_census.call_graph_and_scc) &&
+  gunbc.v1.v1_complexity_capability_census.capability_work_kind(c: gunbc.v1.v1_complexity_capability_census.call_graph_and_scc) == gunbc.v1.v1_complexity_capability_census.IntegrationWork &&
+  gunbc.v1.v1_complexity_capability_census.capability_work_kind(c: gunbc.v1.v1_complexity_capability_census.call_graph_and_scc) != gunbc.v1.v1_complexity_capability_census.NoWorkOwed
 }
 
 test fn w_parser_progress_ruling_is_modeled_as_two_rows() -> Bool {
-  capability_work_kind(c: parser_progress_fact_production) == MigrationWork &&
-  capability_work_kind(c: parser_progress_v1_walker) == RetirementWork &&
-  capability_work_owed(c: parser_progress_v1_walker) &&
-  match parser_progress_v1_walker.disposition {
-    RetirementOwed { trigger: t, note: _ } =>
+  gunbc.v1.v1_complexity_capability_census.capability_work_kind(c: gunbc.v1.v1_complexity_capability_census.parser_progress_fact_production) == gunbc.v1.v1_complexity_capability_census.MigrationWork &&
+  gunbc.v1.v1_complexity_capability_census.capability_work_kind(c: gunbc.v1.v1_complexity_capability_census.parser_progress_v1_walker) == gunbc.v1.v1_complexity_capability_census.RetirementWork &&
+  gunbc.v1.v1_complexity_capability_census.capability_work_owed(c: gunbc.v1.v1_complexity_capability_census.parser_progress_v1_walker) &&
+  match gunbc.v1.v1_complexity_capability_census.parser_progress_v1_walker.disposition {
+    gunbc.v1.v1_complexity_capability_census.RetirementOwed { trigger: t, note: _ } =>
       match t {
-        RetiresWhenReplacementExecutes { replacement: r } => r == ParserProgressFactProduction
-        RetiresWithSeedDeletion => false
+        gunbc.v1.v1_complexity_capability_census.RetiresWhenReplacementExecutes { replacement: r } => r == gunbc.v1.v1_complexity_capability_census.ParserProgressFactProduction
+        gunbc.v1.v1_complexity_capability_census.RetiresWithSeedDeletion => false
       }
     _ => false
   }
 }
 
 test fn w_every_roster_row_lands_in_exactly_one_work_kind() -> Bool {
-  fold(v1_complexity_inventory_roster, init: true, f: (acc, c) =>
-    let k = capability_work_kind(c: c)
+  fold(gunbc.v1.v1_complexity_capability_census.v1_complexity_inventory_roster, init: true, f: (acc, c) =>
+    let k = gunbc.v1.v1_complexity_capability_census.capability_work_kind(c: c)
     acc && (
-      (k == NoWorkOwed && !capability_work_owed(c: c)) ||
-      (k != NoWorkOwed && capability_work_owed(c: c))
+      (k == gunbc.v1.v1_complexity_capability_census.NoWorkOwed && !gunbc.v1.v1_complexity_capability_census.capability_work_owed(c: c)) ||
+      (k != gunbc.v1.v1_complexity_capability_census.NoWorkOwed && gunbc.v1.v1_complexity_capability_census.capability_work_owed(c: c))
     ))
 }
 
 test fn w_work_kind_counts_exhaust_the_roster() -> Bool {
-  let n = length(xs: v1_complexity_inventory_roster)
-  let none_owed = capability_work_count(rows: v1_complexity_inventory_roster, kind: NoWorkOwed)
-  let integration = capability_work_count(rows: v1_complexity_inventory_roster, kind: IntegrationWork)
-  let migration = capability_work_count(rows: v1_complexity_inventory_roster, kind: MigrationWork)
-  let retirement = capability_work_count(rows: v1_complexity_inventory_roster, kind: RetirementWork)
+  let n = length(xs: gunbc.v1.v1_complexity_capability_census.v1_complexity_inventory_roster)
+  let none_owed = gunbc.v1.v1_complexity_capability_census.capability_work_count(rows: gunbc.v1.v1_complexity_capability_census.v1_complexity_inventory_roster, kind: gunbc.v1.v1_complexity_capability_census.NoWorkOwed)
+  let integration = gunbc.v1.v1_complexity_capability_census.capability_work_count(rows: gunbc.v1.v1_complexity_capability_census.v1_complexity_inventory_roster, kind: gunbc.v1.v1_complexity_capability_census.IntegrationWork)
+  let migration = gunbc.v1.v1_complexity_capability_census.capability_work_count(rows: gunbc.v1.v1_complexity_capability_census.v1_complexity_inventory_roster, kind: gunbc.v1.v1_complexity_capability_census.MigrationWork)
+  let retirement = gunbc.v1.v1_complexity_capability_census.capability_work_count(rows: gunbc.v1.v1_complexity_capability_census.v1_complexity_inventory_roster, kind: gunbc.v1.v1_complexity_capability_census.RetirementWork)
   none_owed + integration + migration + retirement == n &&
   integration > 0 &&
   migration > 0 &&
@@ -224,82 +156,82 @@ test fn w_work_kind_counts_exhaust_the_roster() -> Bool {
 }
 
 test fn w_role_and_destination_are_separate_axes() -> Bool {
-  cost_program_role_module_path(r: RoleMigrationAuthority) == "v2.lens.cost" &&
-  cost_program_role_module_path(r: RoleAsymptoticProjection) == "v2.lens.complexity" &&
-  cost_program_role_module_path(r: RoleRealizationAccounts) == "std.realization_schedule" &&
-  cost_program_role_module_path(r: RoleLegacyOracle) == "v1.compiler.complexity" &&
-  cost_migration_destination_module_path(d: MigrateToV2LensCost) == "v2.lens.cost" &&
-  cost_migration_destination_module_path(d: MigrateToV2LensComplexity) == "v2.lens.complexity" &&
-  cost_migration_destination_module_path(d: MigrateToStdRealizationSchedule) == "std.realization_schedule" &&
-  !fold([MigrateToV2LensCost, MigrateToV2LensComplexity, MigrateToStdRealizationSchedule], init: false, f: (acc, d) =>
-    acc || cost_migration_destination_module_path(d: d) == "v1.compiler.complexity")
+  gunbc.v1.v1_complexity_capability_census.cost_program_role_module_path(r: gunbc.v1.v1_complexity_capability_census.RoleMigrationAuthority) == "v2.lens.cost" &&
+  gunbc.v1.v1_complexity_capability_census.cost_program_role_module_path(r: gunbc.v1.v1_complexity_capability_census.RoleAsymptoticProjection) == "v2.lens.complexity" &&
+  gunbc.v1.v1_complexity_capability_census.cost_program_role_module_path(r: gunbc.v1.v1_complexity_capability_census.RoleRealizationAccounts) == "std.realization_schedule" &&
+  gunbc.v1.v1_complexity_capability_census.cost_program_role_module_path(r: gunbc.v1.v1_complexity_capability_census.RoleLegacyOracle) == "v1.compiler.complexity" &&
+  gunbc.v1.v1_complexity_capability_census.cost_migration_destination_module_path(d: gunbc.v1.v1_complexity_capability_census.MigrateToV2LensCost) == "v2.lens.cost" &&
+  gunbc.v1.v1_complexity_capability_census.cost_migration_destination_module_path(d: gunbc.v1.v1_complexity_capability_census.MigrateToV2LensComplexity) == "v2.lens.complexity" &&
+  gunbc.v1.v1_complexity_capability_census.cost_migration_destination_module_path(d: gunbc.v1.v1_complexity_capability_census.MigrateToStdRealizationSchedule) == "std.realization_schedule" &&
+  !fold([gunbc.v1.v1_complexity_capability_census.MigrateToV2LensCost, gunbc.v1.v1_complexity_capability_census.MigrateToV2LensComplexity, gunbc.v1.v1_complexity_capability_census.MigrateToStdRealizationSchedule], init: false, f: (acc, d) =>
+    acc || gunbc.v1.v1_complexity_capability_census.cost_migration_destination_module_path(d: d) == "v1.compiler.complexity")
 }
 
 test fn w_parser_progress_producer_differs_from_its_destination() -> Bool {
-  match parser_progress_fact_production.disposition {
-    MigrationOwed { destination: d, producer: p, phase: _, note: _ } =>
-      d == MigrateToV2LensCost && p == FactsFromV2Parser && p != FactsFromCostLens
+  match gunbc.v1.v1_complexity_capability_census.parser_progress_fact_production.disposition {
+    gunbc.v1.v1_complexity_capability_census.MigrationOwed { destination: d, producer: p, phase: _, note: _ } =>
+      d == gunbc.v1.v1_complexity_capability_census.MigrateToV2LensCost && p == gunbc.v1.v1_complexity_capability_census.FactsFromV2Parser && p != gunbc.v1.v1_complexity_capability_census.FactsFromCostLens
     _ => false
   }
 }
 
 test fn w_legacy_residues_are_not_semantic_capabilities() -> Bool {
-  let rows = length(xs: v1_complexity_inventory_roster)
-  let semantic = inventory_semantic_capability_count()
-  let residues = inventory_residue_count()
+  let rows = length(xs: gunbc.v1.v1_complexity_capability_census.v1_complexity_inventory_roster)
+  let semantic = gunbc.v1.v1_complexity_capability_census.inventory_semantic_capability_count()
+  let residues = gunbc.v1.v1_complexity_capability_census.inventory_residue_count()
   semantic < rows &&
   semantic + residues == rows &&
-  !inventory_row_is_semantic_capability(row: summary_eviction) &&
-  !inventory_row_is_semantic_capability(row: parser_progress_v1_walker) &&
-  (match summary_eviction.item {
-    LegacyHazardItem { hazard: h, of_capability: c } => h == SummaryEvictionHazard && c == InterproceduralSummaryMemo
+  !gunbc.v1.v1_complexity_capability_census.inventory_row_is_semantic_capability(row: gunbc.v1.v1_complexity_capability_census.summary_eviction) &&
+  !gunbc.v1.v1_complexity_capability_census.inventory_row_is_semantic_capability(row: gunbc.v1.v1_complexity_capability_census.parser_progress_v1_walker) &&
+  (match gunbc.v1.v1_complexity_capability_census.summary_eviction.item {
+    gunbc.v1.v1_complexity_capability_census.LegacyHazardItem { hazard: h, of_capability: c } => h == gunbc.v1.v1_complexity_capability_census.SummaryEvictionHazard && c == gunbc.v1.v1_complexity_capability_census.InterproceduralSummaryMemo
     _ => false
   }) &&
-  (match parser_progress_v1_walker.item {
-    LegacyRealizationItem { realization: r, of_capability: c } => r == ParserProgressV1WalkerRealization && c == ParserProgressFactProduction
+  (match gunbc.v1.v1_complexity_capability_census.parser_progress_v1_walker.item {
+    gunbc.v1.v1_complexity_capability_census.LegacyRealizationItem { realization: r, of_capability: c } => r == gunbc.v1.v1_complexity_capability_census.ParserProgressV1WalkerRealization && c == gunbc.v1.v1_complexity_capability_census.ParserProgressFactProduction
     _ => false
   })
 }
 
 test fn w_roster_identities_are_distinct() -> Bool {
-  inventory_identity_keys_distinct() &&
-  length(xs: inventory_identity_keys()) == length(xs: v1_complexity_inventory_roster)
+  gunbc.v1.v1_complexity_capability_census.inventory_identity_keys_distinct() &&
+  length(xs: gunbc.v1.v1_complexity_capability_census.inventory_identity_keys()) == length(xs: gunbc.v1.v1_complexity_capability_census.v1_complexity_inventory_roster)
 }
 
 test fn w_distinctness_fold_reds_on_a_planted_duplicate() -> Bool {
   let planted = [
-    inventory_item_key(item: SemanticCapabilityItem { capability: CallGraphAndScc }),
-    inventory_item_key(item: SemanticCapabilityItem { capability: AsymptoticClassAndDominance }),
-    inventory_item_key(item: SemanticCapabilityItem { capability: CallGraphAndScc })
+    gunbc.v1.v1_complexity_capability_census.inventory_item_key(item: gunbc.v1.v1_complexity_capability_census.SemanticCapabilityItem { capability: gunbc.v1.v1_complexity_capability_census.CallGraphAndScc }),
+    gunbc.v1.v1_complexity_capability_census.inventory_item_key(item: gunbc.v1.v1_complexity_capability_census.SemanticCapabilityItem { capability: gunbc.v1.v1_complexity_capability_census.AsymptoticClassAndDominance }),
+    gunbc.v1.v1_complexity_capability_census.inventory_item_key(item: gunbc.v1.v1_complexity_capability_census.SemanticCapabilityItem { capability: gunbc.v1.v1_complexity_capability_census.CallGraphAndScc })
   ]
   let dup_free = [
-    inventory_item_key(item: SemanticCapabilityItem { capability: CallGraphAndScc }),
-    inventory_item_key(item: SemanticCapabilityItem { capability: AsymptoticClassAndDominance })
+    gunbc.v1.v1_complexity_capability_census.inventory_item_key(item: gunbc.v1.v1_complexity_capability_census.SemanticCapabilityItem { capability: gunbc.v1.v1_complexity_capability_census.CallGraphAndScc }),
+    gunbc.v1.v1_complexity_capability_census.inventory_item_key(item: gunbc.v1.v1_complexity_capability_census.SemanticCapabilityItem { capability: gunbc.v1.v1_complexity_capability_census.AsymptoticClassAndDominance })
   ]
-  !keys_are_distinct(keys: planted) &&
-  keys_are_distinct(keys: dup_free) &&
-  inventory_item_key(item: LegacyHazardItem { hazard: SummaryEvictionHazard, of_capability: InterproceduralSummaryMemo }) !=
-    inventory_item_key(item: LegacyHazardItem { hazard: SummaryEvictionHazard, of_capability: CallGraphAndScc })
+  !gunbc.v1.v1_complexity_capability_census.keys_are_distinct(keys: planted) &&
+  gunbc.v1.v1_complexity_capability_census.keys_are_distinct(keys: dup_free) &&
+  gunbc.v1.v1_complexity_capability_census.inventory_item_key(item: gunbc.v1.v1_complexity_capability_census.LegacyHazardItem { hazard: gunbc.v1.v1_complexity_capability_census.SummaryEvictionHazard, of_capability: gunbc.v1.v1_complexity_capability_census.InterproceduralSummaryMemo }) !=
+    gunbc.v1.v1_complexity_capability_census.inventory_item_key(item: gunbc.v1.v1_complexity_capability_census.LegacyHazardItem { hazard: gunbc.v1.v1_complexity_capability_census.SummaryEvictionHazard, of_capability: gunbc.v1.v1_complexity_capability_census.CallGraphAndScc })
 }
 
 test fn w_every_v1_carrier_targets_the_seed_module() -> Bool {
-  fold(v1_complexity_inventory_roster, init: true, f: (acc, c) =>
+  fold(gunbc.v1.v1_complexity_capability_census.v1_complexity_inventory_roster, init: true, f: (acc, c) =>
     acc && (c.v1_carrier.module_path as String) == "v1.compiler.complexity")
 }
 
 test fn w_cited_carrier_absence_is_structural_not_a_lookup_failure() -> Bool {
-  match capability_cited_carrier(c: fixture_retired()) {
+  match gunbc.v1.v1_complexity_capability_census.capability_cited_carrier(c: fixture_retired()) {
     Present { value: _ } => false
     Absent => true
   } &&
-  match capability_cited_carrier(c: fixture_retirement_owed()) {
+  match gunbc.v1.v1_complexity_capability_census.capability_cited_carrier(c: fixture_retirement_owed()) {
     Present { value: _ } => false
     Absent => true
   } &&
-  match capability_cited_carrier(c: asymptotic_class_and_dominance) {
+  match gunbc.v1.v1_complexity_capability_census.capability_cited_carrier(c: gunbc.v1.v1_complexity_capability_census.asymptotic_class_and_dominance) {
     Present { value: r } => (r.module_path as String) == "v2.lens.cost"
     Absent => false
   }
 }
 
-data w_retirement_is_owed_until_replacement_dissolve_on: DissolutionCondition = unbound_dissolution(description: "the replacement for the v1 walker realization EXECUTES; retirement is owed, not due, because retiring before the replacement executes deletes a live capability, so the trigger is the replacement running green and not the migration row being authored")
+data w_retirement_is_owed_until_replacement_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "the replacement for the v1 walker realization EXECUTES; retirement is owed, not due, because retiring before the replacement executes deletes a live capability, so the trigger is the replacement running green and not the migration row being authored")

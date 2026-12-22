@@ -1,70 +1,45 @@
 module test.claim.roadmap.roadmap_frontier_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId,
-  RoadmapNode, RoadmapEdge,
-  PrsMerged,
-  WorkItemDispatch, NotDispatchable, Dispatchable,
-  SectionElement, Group, SectionGroup,
-  AdmittedRoot,
-}
-import gunbc.roadmap.roadmap_status { DerivableLine }
-import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
-import gunbc.roadmap.roadmap_launch_canary { roadmap_launch_canary_execution_contract }
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_spawner { spawn_frontier, next_spawnable, SpawnFrontier }
-import gunbc.roadmap.roadmap_page { workspace_markup, daily_row_activity, daily_row_rounds, page_launch_context }
-import gunbc.site.document { site_header }
-import gunbc.roadmap.roadmap_presentation {
-  DailyWorkspaceView, WorkBandEntry, BandRow, BandFamily, BandProject,
-  work_row_view, daily_workspace_view, observation_impact_view }
-import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
-import gunbc.roadmap.roadmap_spawner { doc_all_nodes, doc_all_edges }
-import gunbc.roadmap.roadmap_authority { authored_merged_prs }
-import test.claim.roadmap.roadmap_authority_subtree_fixture { fx_authority_subtree_daily_page }
-import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn roadmap_frontier_nid(s: String) -> RoadmapNodeId { s }
+fn roadmap_frontier_nid(s: String) -> gunbc.roadmap.roadmap_model.RoadmapNodeId { s }
 
-fn sized_derivable(id: String, prs: List<Int>, title: String) -> RoadmapNode {
-  RoadmapNode {
-    identity: "rnfx_JAGJGPTHTYSG1GEDN9BA" as MintedIdentity,
+fn sized_derivable(id: String, prs: List<Int>, title: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: "rnfx_JAGJGPTHTYSG1GEDN9BA" as gunbc.planning.piece.MintedIdentity,
     node: roadmap_frontier_nid(s: id),
-    line: DerivableLine { prs: prs, title: title, description: "" },
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: prs, title: title, description: "" },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
-    execution: roadmap_launch_canary_execution_contract(),
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.PrsMerged },
+    execution: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract(),
     owner: "",
-    parent: Present { value: AdmittedRoot },
+    parent: Present { value: gunbc.roadmap.roadmap_model.AdmittedRoot },
   }
 }
 
-fn undispatchable_derivable(id: String, prs: List<Int>, title: String) -> RoadmapNode {
-  RoadmapNode {
-    identity: "rnfx_CMY81J4ZCKAVZFQEAEFV" as MintedIdentity,
+fn undispatchable_derivable(id: String, prs: List<Int>, title: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: "rnfx_CMY81J4ZCKAVZFQEAEFV" as gunbc.planning.piece.MintedIdentity,
     node: roadmap_frontier_nid(s: id),
-    line: DerivableLine { prs: prs, title: title, description: "" },
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: prs, title: title, description: "" },
     carriers: [],
-    dispatch: NotDispatchable,
-    execution: ExecutionContractUnspecified,
+    dispatch: gunbc.roadmap.roadmap_model.NotDispatchable,
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: "",
     parent: none,
   }
 }
 
-fn fixture_section(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> RoadmapSection {
-  RoadmapSection {
+fn fixture_section(nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> gunbc.roadmap.roadmap_document.RoadmapSection {
+  gunbc.roadmap.roadmap_document.RoadmapSection {
     title: "Test",
-    elements: [Group { group: SectionGroup { label: "test", nodes: nodes, edges: edges } }],
+    elements: [gunbc.roadmap.roadmap_model.Group { group: gunbc.roadmap.roadmap_model.SectionGroup { label: "test", nodes: nodes, edges: edges } }],
   }
 }
 
-fn fixture_doc(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> RoadmapDocument {
-  RoadmapDocument {
+fn fixture_doc(nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> gunbc.roadmap.roadmap_document.RoadmapDocument {
+  gunbc.roadmap.roadmap_document.RoadmapDocument {
     preamble: [],
     lead_lanes: [],
     sections: [fixture_section(nodes: nodes, edges: edges)],
@@ -74,10 +49,10 @@ fn fixture_doc(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> RoadmapDoc
 test fn witness_ready_matches_next_spawnable() -> Bool {
   let node_a = sized_derivable(id: "parent-active", prs: [100], title: "Parent")
   let node_b = sized_derivable(id: "child-ready", prs: [200], title: "Child Ready")
-  let edges: List<RoadmapEdge> = []
+  let edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge> = []
   let doc = fixture_doc(nodes: [node_a, node_b], edges: edges)
-  let frontier = spawn_frontier(doc: doc, merged: [100], accepted: [], withheld: [], receipt_mismatched: [])
-  let spawnable = next_spawnable(doc: doc, merged: [100], accepted: [], withheld: [], receipt_mismatched: [])
+  let frontier = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: doc, merged: [100], accepted: [], withheld: [], receipt_mismatched: [])
+  let spawnable = gunbc.roadmap.roadmap_spawner.next_spawnable(doc: doc, merged: [100], accepted: [], withheld: [], receipt_mismatched: [])
   count(frontier.ready) == count(spawnable)
     && any(frontier.ready, n => n.node == roadmap_frontier_nid(s: "child-ready"))
 }
@@ -85,9 +60,9 @@ test fn witness_ready_matches_next_spawnable() -> Bool {
 test fn witness_upcoming_is_blocked_sized_node() -> Bool {
   let node_a = sized_derivable(id: "parent-open", prs: [100], title: "Parent Open")
   let node_b = sized_derivable(id: "child-blocked", prs: [200], title: "Child Blocked")
-  let edges = [RoadmapEdge { child: roadmap_frontier_nid(s: "child-blocked"), parent: roadmap_frontier_nid(s: "parent-open") }]
+  let edges = [gunbc.roadmap.roadmap_model.RoadmapEdge { child: roadmap_frontier_nid(s: "child-blocked"), parent: roadmap_frontier_nid(s: "parent-open") }]
   let doc = fixture_doc(nodes: [node_a, node_b], edges: edges)
-  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
+  let frontier = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
   any(frontier.upcoming, n => n.node == roadmap_frontier_nid(s: "child-blocked"))
     && !any(frontier.ready, n => n.node == roadmap_frontier_nid(s: "child-blocked"))
 }
@@ -95,7 +70,7 @@ test fn witness_upcoming_is_blocked_sized_node() -> Bool {
 test fn witness_merged_unsigned_node_stays_ready_for_acceptance() -> Bool {
   let node = sized_derivable(id: "review-node", prs: [999], title: "Review Node")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let frontier = spawn_frontier(doc: doc, merged: [999], accepted: [], withheld: [], receipt_mismatched: [])
+  let frontier = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: doc, merged: [999], accepted: [], withheld: [], receipt_mismatched: [])
   any(frontier.ready, n => n.node == roadmap_frontier_nid(s: "review-node"))
     && !any(frontier.upcoming, n => n.node == roadmap_frontier_nid(s: "review-node"))
 }
@@ -103,8 +78,8 @@ test fn witness_merged_unsigned_node_stays_ready_for_acceptance() -> Bool {
 test fn witness_merged_unsigned_parent_does_not_unblock_child() -> Bool {
   let parent = sized_derivable(id: "review-parent", prs: [999], title: "Review Parent")
   let child = sized_derivable(id: "after-review", prs: [1000], title: "After Review")
-  let edge = RoadmapEdge { child: child.node, parent: parent.node }
-  let frontier = spawn_frontier(
+  let edge = gunbc.roadmap.roadmap_model.RoadmapEdge { child: child.node, parent: parent.node }
+  let frontier = gunbc.roadmap.roadmap_spawner.spawn_frontier(
     doc: fixture_doc(nodes: [parent, child], edges: [edge]),
     merged: [999], accepted: [], withheld: [], receipt_mismatched: [])
   any(frontier.ready, n => n.node == parent.node)
@@ -115,12 +90,12 @@ test fn witness_merged_unsigned_parent_does_not_unblock_child() -> Bool {
 test fn witness_withdrawn_parent_leaves_the_child_ready() -> Bool {
   let parent = sized_derivable(id: "closing-parent", prs: [700], title: "Closing Parent")
   let child = sized_derivable(id: "after-close", prs: [701], title: "After Close")
-  let edge = RoadmapEdge { child: child.node, parent: parent.node }
+  let edge = gunbc.roadmap.roadmap_model.RoadmapEdge { child: child.node, parent: parent.node }
   let doc = fixture_doc(nodes: [parent, child], edges: [edge])
-  let while_open = spawn_frontier(
+  let while_open = gunbc.roadmap.roadmap_spawner.spawn_frontier(
     doc: doc, merged: [700], accepted: [], withheld: [], receipt_mismatched: [],
   )
-  let after_the_log = spawn_frontier(
+  let after_the_log = gunbc.roadmap.roadmap_spawner.spawn_frontier(
     doc: doc, merged: [700], accepted: [], withheld: [parent.node], receipt_mismatched: [],
   )
   any(while_open.upcoming, n => n.node == child.node)
@@ -132,7 +107,7 @@ test fn witness_withdrawn_parent_leaves_the_child_ready() -> Bool {
 test fn witness_unsized_excluded_from_frontier() -> Bool {
   let node = undispatchable_derivable(id: "unsized-open", prs: [], title: "NotDispatchable")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
+  let frontier = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
   count(frontier.ready) == 0
     && count(frontier.upcoming) == 0
 }
@@ -141,9 +116,9 @@ test fn witness_buckets_are_disjoint() -> Bool {
   let node_a = sized_derivable(id: "a-open", prs: [100], title: "A")
   let node_b = sized_derivable(id: "b-blocked", prs: [200], title: "B")
   let node_c = sized_derivable(id: "c-alone", prs: [300], title: "C")
-  let edges = [RoadmapEdge { child: roadmap_frontier_nid(s: "b-blocked"), parent: roadmap_frontier_nid(s: "a-open") }]
+  let edges = [gunbc.roadmap.roadmap_model.RoadmapEdge { child: roadmap_frontier_nid(s: "b-blocked"), parent: roadmap_frontier_nid(s: "a-open") }]
   let doc = fixture_doc(nodes: [node_a, node_b, node_c], edges: edges)
-  let frontier = spawn_frontier(doc: doc, merged: [300], accepted: [], withheld: [], receipt_mismatched: [])
+  let frontier = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: doc, merged: [300], accepted: [], withheld: [], receipt_mismatched: [])
   any(frontier.ready, n => n.node == roadmap_frontier_nid(s: "a-open"))
     && any(frontier.ready, n => n.node == roadmap_frontier_nid(s: "c-alone"))
     && any(frontier.upcoming, n => n.node == roadmap_frontier_nid(s: "b-blocked"))
@@ -153,42 +128,42 @@ test fn witness_buckets_are_disjoint() -> Bool {
 }
 
 fn fixture_workspace_view(
-  doc: RoadmapDocument,
+  doc: gunbc.roadmap.roadmap_document.RoadmapDocument,
   merged: List<Int>,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-) -> DailyWorkspaceView {
-  let nodes = doc_all_nodes(doc: doc)
-  let edges = doc_all_edges(doc: doc)
-  let ctx = page_launch_context(
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+) -> gunbc.roadmap.roadmap_presentation.DailyWorkspaceView {
+  let nodes = gunbc.roadmap.roadmap_spawner.doc_all_nodes(doc: doc)
+  let edges = gunbc.roadmap.roadmap_spawner.doc_all_edges(doc: doc)
+  let ctx = gunbc.roadmap.roadmap_page.page_launch_context(
     doc: doc, merged: merged, accepted: accepted, withheld: withheld, receipt_mismatched: [],
-    launch: launch_host_unobserved_static_render())
-  let rows = map(nodes, rn => work_row_view(
+    launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render())
+  let rows = map(nodes, rn => gunbc.roadmap.roadmap_presentation.work_row_view(
     rn: rn, nodes: nodes, edges: edges, merged: merged,
-    activity: daily_row_activity(node_id: rn.node as String, attempts: [], attempts_refused: none),
-    rounds: daily_row_rounds(node_id: rn.node as String, attempts: [], attempts_refused: none),
+    activity: gunbc.roadmap.roadmap_page.daily_row_activity(node_id: rn.node as String, attempts: [], attempts_refused: none),
+    rounds: gunbc.roadmap.roadmap_page.daily_row_rounds(node_id: rn.node as String, attempts: [], attempts_refused: none),
     worker_alive: false, standing: none, launch: ctx, attempt_stale: false, profiles: [],
     accepted: accepted, withheld: withheld, receipt_mismatched: []))
-  daily_workspace_view(rows: rows, edges: edges, program: none, observation: observation_impact_view(workflow_refused: none), families: [], members: [], memberships: [])
+  gunbc.roadmap.roadmap_presentation.daily_workspace_view(rows: rows, program: none, observation: gunbc.roadmap.roadmap_presentation.observation_impact_view(workflow_refused: none), families: [], members: [])
 }
 
 fn workspace_band_html(
-  doc: RoadmapDocument,
+  doc: gunbc.roadmap.roadmap_document.RoadmapDocument,
   merged: List<Int>,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
 ) -> String {
-  match try_serialize_html_source(node: workspace_markup(ws: fixture_workspace_view(
-      doc: doc, merged: merged, accepted: accepted, withheld: withheld), edges: doc_all_edges(doc: doc), memberships: [])) {
-    EmitOk { html: h } => h
-    EmitRejected { reason: _ } => ""
+  match extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.workspace_markup(ws: fixture_workspace_view(
+      doc: doc, merged: merged, accepted: accepted, withheld: withheld), edges: gunbc.roadmap.roadmap_spawner.doc_all_edges(doc: doc))) {
+    extdeps.languages.html.EmitOk { html: h } => h
+    extdeps.languages.html.EmitRejected { reason: _ } => ""
   }
 }
 
 fn daily_workspace_header_html() -> String {
-  match try_serialize_html_source(node: site_header(page: "daily workspace")) {
-    EmitOk { html: h } => h
-    EmitRejected { reason: _ } => ""
+  match extdeps.languages.html.try_serialize_html_source(node: gunbc.site.document.site_header(page: "daily workspace")) {
+    extdeps.languages.html.EmitOk { html: h } => h
+    extdeps.languages.html.EmitRejected { reason: _ } => ""
   }
 }
 
@@ -217,54 +192,53 @@ test fn witness_page_places_ready_node_in_ready_bucket() -> Bool {
     && !string_contains(s: h, pattern: "class=\"status status-open\"")
 }
 
-fn band_row_ids(e: WorkBandEntry) -> List<String> {
+fn band_row_ids(e: gunbc.roadmap.roadmap_presentation.WorkBandEntry) -> List<String> {
   match e {
-    BandRow { row: r } => [r.node_id]
-    BandFamily { family: f } => map(f.rows, r => r.node_id)
-    BandProject { project: p } => append([p.row.node_id], items: map(p.chain, r => r.node_id))
+    gunbc.roadmap.roadmap_presentation.BandRow { row: r } => [r.node_id]
+    gunbc.roadmap.roadmap_presentation.BandFamily { family: f } => map(f.rows, r => r.node_id)
   }
 }
 
-fn band_has(entries: List<WorkBandEntry>, id: String) -> Bool {
+fn band_has(entries: List<gunbc.roadmap.roadmap_presentation.WorkBandEntry>, id: String) -> Bool {
   any(entries, e => any(band_row_ids(e), k => k == id))
 }
 
-fn page_pair_doc() -> RoadmapDocument {
+fn page_pair_doc() -> gunbc.roadmap.roadmap_document.RoadmapDocument {
   fixture_doc(
     nodes: [
       sized_derivable(id: "page-parent", prs: [700], title: "Page Parent"),
       sized_derivable(id: "page-child", prs: [701], title: "Page Child"),
     ],
-    edges: [RoadmapEdge { child: roadmap_frontier_nid(s: "page-child"), parent: roadmap_frontier_nid(s: "page-parent") }],
+    edges: [gunbc.roadmap.roadmap_model.RoadmapEdge { child: roadmap_frontier_nid(s: "page-child"), parent: roadmap_frontier_nid(s: "page-parent") }],
   )
 }
 
 fn page_pair_merged() -> List<Int> { [700] }
 
-fn page_pair_parent_accepted() -> List<RoadmapNodeId> {
+fn page_pair_parent_accepted() -> List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
   map(
-    filter(doc_all_nodes(doc: page_pair_doc()), n => n.node == roadmap_frontier_nid(s: "page-parent")),
+    filter(gunbc.roadmap.roadmap_spawner.doc_all_nodes(doc: page_pair_doc()), n => n.node == roadmap_frontier_nid(s: "page-parent")),
     n => n.node,
   )
 }
 
-fn page_pair_view(accepted: List<RoadmapNodeId>) -> DailyWorkspaceView {
+fn page_pair_view(accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> gunbc.roadmap.roadmap_presentation.DailyWorkspaceView {
   fixture_workspace_view(
     doc: page_pair_doc(), merged: page_pair_merged(), accepted: accepted, withheld: [],
   )
 }
 
-fn page_pair_frontier(accepted: List<RoadmapNodeId>) -> SpawnFrontier {
-  spawn_frontier(
+fn page_pair_frontier(accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> gunbc.roadmap.roadmap_spawner.SpawnFrontier {
+  gunbc.roadmap.roadmap_spawner.spawn_frontier(
     doc: page_pair_doc(), merged: page_pair_merged(), accepted: accepted, withheld: [], receipt_mismatched: [],
   )
 }
 
-fn frontier_ready_has(f: SpawnFrontier, id: String) -> Bool {
+fn frontier_ready_has(f: gunbc.roadmap.roadmap_spawner.SpawnFrontier, id: String) -> Bool {
   any(f.ready, n => n.node == roadmap_frontier_nid(s: id))
 }
 
-fn frontier_upcoming_has(f: SpawnFrontier, id: String) -> Bool {
+fn frontier_upcoming_has(f: gunbc.roadmap.roadmap_spawner.SpawnFrontier, id: String) -> Bool {
   any(f.upcoming, n => n.node == roadmap_frontier_nid(s: id))
 }
 
@@ -309,7 +283,7 @@ test fn witness_a_merged_row_is_in_review_for_the_page_and_ready_to_the_frontier
   let ws = fixture_workspace_view(
     doc: page_pair_doc(), merged: [700, 701], accepted: accepted, withheld: [],
   )
-  let f = spawn_frontier(doc: page_pair_doc(), merged: [700, 701], accepted: accepted, withheld: [], receipt_mismatched: [])
+  let f = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: page_pair_doc(), merged: [700, 701], accepted: accepted, withheld: [], receipt_mismatched: [])
   any(f.ready, n => n.node == roadmap_frontier_nid(s: "page-child"))
     && !band_has(entries: ws.ready, id: "page-child")
     && band_has(entries: ws.not_ready, id: "page-child")

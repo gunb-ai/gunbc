@@ -1,201 +1,157 @@
 module gunbc.rust_function_type_selection
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.interval { degenerate_interval }
-import std.pareto { AxisGap, AxisReading, HigherIsBetter, LowerIsBetter, ParetoEntry, SelectionAxis }
-import std.decision {
-  ChoiceDomain,
-  ConstraintSatisfied,
-  CausalModelEstablished,
-  DecisionAssessment,
-  DecisionConstraint,
-  DecisionRegion,
-  DecisionSubject,
-  DecisionVariable,
-  ContextParameter,
-  HardConstraint, NonMoneyConstraint,
-  ObjectiveMeasure,
-  ObjectiveTerm,
-  ParameterBound,
-  PhysicalModelEstablished,
-  PreferSurvivor,
-  RealizationSelectionResult,
-  RelationOtherwiseEstablished,
-  SelectionPolicy,
-  UniqueSurvivorRequired,
-  VariesAlong,
-  VendorDocumentedCoupling,
-  select_realization,
-}
-import extdeps.external_authority { CitedToAuthority }
-import v2.std.compilers.target_model { FunctionTypeAtFnBoundReturn, FunctionTypeAtItemReturn, FunctionTypePosition }
-import extdeps.languages.rust.function_type_forms {
-  RustBoxDynFnForm,
-  RustFnBoundReturn,
-  RustFnItemReturn,
-  RustFunctionTypeForm,
-  RustFunctionTypeFormFacts,
-  RustFunctionTypePosition,
-  RustImplFnForm,
-  rust_function_type_form_admitted,
-  rust_function_type_form_facts,
-  rust_reference_closure_types,
-  rust_reference_trait_object,
-  rustc_error_e0562,
-}
 
 data rust_fn_type_selection_module: String = "gunbc.rust_function_type_selection"
 
-data rust_fn_type_impl_trait: DeclarationRef = decl_ref(module_path: rust_fn_type_selection_module, decl_name: "rust_fn_type_impl_trait")
-data rust_fn_type_boxed_trait_object: DeclarationRef = decl_ref(module_path: rust_fn_type_selection_module, decl_name: "rust_fn_type_boxed_trait_object")
+data rust_fn_type_impl_trait: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: rust_fn_type_selection_module, decl_name: "rust_fn_type_impl_trait")
+data rust_fn_type_boxed_trait_object: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: rust_fn_type_selection_module, decl_name: "rust_fn_type_boxed_trait_object")
 
-data ax_admitted_at_position: DeclarationRef = decl_ref(module_path: rust_fn_type_selection_module, decl_name: "ax_admitted_at_position")
-data ax_heap_allocations_per_value: DeclarationRef = decl_ref(module_path: rust_fn_type_selection_module, decl_name: "ax_heap_allocations_per_value")
-data ax_dynamic_dispatch_per_call: DeclarationRef = decl_ref(module_path: rust_fn_type_selection_module, decl_name: "ax_dynamic_dispatch_per_call")
-data ax_type_nameable: DeclarationRef = decl_ref(module_path: rust_fn_type_selection_module, decl_name: "ax_type_nameable")
+data ax_admitted_at_position: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: rust_fn_type_selection_module, decl_name: "ax_admitted_at_position")
+data ax_heap_allocations_per_value: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: rust_fn_type_selection_module, decl_name: "ax_heap_allocations_per_value")
+data ax_dynamic_dispatch_per_call: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: rust_fn_type_selection_module, decl_name: "ax_dynamic_dispatch_per_call")
+data ax_type_nameable: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: rust_fn_type_selection_module, decl_name: "ax_type_nameable")
 
-data rust_fn_type_axes: List<SelectionAxis> = [
-  SelectionAxis { identity: ax_admitted_at_position, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_heap_allocations_per_value, goal: LowerIsBetter },
-  SelectionAxis { identity: ax_dynamic_dispatch_per_call, goal: LowerIsBetter },
-  SelectionAxis { identity: ax_type_nameable, goal: HigherIsBetter },
+data rust_fn_type_axes: std.types.List<std.pareto.SelectionAxis> = [
+  std.pareto.SelectionAxis { identity: ax_admitted_at_position, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_heap_allocations_per_value, goal: std.pareto.LowerIsBetter },
+  std.pareto.SelectionAxis { identity: ax_dynamic_dispatch_per_call, goal: std.pareto.LowerIsBetter },
+  std.pareto.SelectionAxis { identity: ax_type_nameable, goal: std.pareto.HigherIsBetter },
 ]
 
-data rust_fn_type_e0562: DeclarationRef = decl_ref(module_path: rust_fn_type_selection_module, decl_name: "rust_fn_type_e0562")
-data rust_fn_type_constraints_authority: DeclarationRef = decl_ref(module_path: rust_fn_type_selection_module, decl_name: "rust_fn_type_constraints")
+data rust_fn_type_e0562: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: rust_fn_type_selection_module, decl_name: "rust_fn_type_e0562")
+data rust_fn_type_constraints_authority: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: rust_fn_type_selection_module, decl_name: "rust_fn_type_constraints")
 
-data rust_fn_type_constraints: List<HardConstraint> = [
-  HardConstraint { identity: rust_fn_type_e0562, axis: ax_admitted_at_position, bound_micro: 1000000, denomination: NonMoneyConstraint },
+data rust_fn_type_constraints: std.types.List<std.decision.HardConstraint> = [
+  std.decision.HardConstraint { identity: rust_fn_type_e0562, axis: ax_admitted_at_position, bound_micro: 1000000, denomination: std.decision.NonMoneyConstraint },
 ]
 
-data rust_fn_type_evidence_snapshot: DeclarationRef = decl_ref(module_path: "extdeps.languages.rust.function_type_forms", decl_name: "rust_function_type_form_facts")
+data rust_fn_type_evidence_snapshot: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.languages.rust.function_type_forms", decl_name: "rust_function_type_form_facts")
 
 fn bool_micro(b: Bool) -> Int {
   if b { 1000000 } else { 0 }
 }
 
-fn form_identity(form: RustFunctionTypeForm) -> DeclarationRef {
+fn form_identity(form: extdeps.languages.rust.function_type_forms.RustFunctionTypeForm) -> std.decl_ref.DeclarationRef {
   match form {
-    RustImplFnForm => rust_fn_type_impl_trait
-    RustBoxDynFnForm => rust_fn_type_boxed_trait_object
+    extdeps.languages.rust.function_type_forms.RustImplFnForm => rust_fn_type_impl_trait
+    extdeps.languages.rust.function_type_forms.RustBoxDynFnForm => rust_fn_type_boxed_trait_object
   }
 }
 
-fn form_label(form: RustFunctionTypeForm) -> NonEmptyStr {
+fn form_label(form: extdeps.languages.rust.function_type_forms.RustFunctionTypeForm) -> std.types.NonEmptyStr {
   match form {
-    RustImplFnForm => "impl Fn(..) -> R" as NonEmptyStr
-    RustBoxDynFnForm => "Box<dyn Fn(..) -> R>" as NonEmptyStr
+    extdeps.languages.rust.function_type_forms.RustImplFnForm => "impl Fn(..) -> R" as std.types.NonEmptyStr
+    extdeps.languages.rust.function_type_forms.RustBoxDynFnForm => "Box<dyn Fn(..) -> R>" as std.types.NonEmptyStr
   }
 }
 
-fn form_entry(facts: RustFunctionTypeFormFacts, position: RustFunctionTypePosition) -> ParetoEntry {
-  let no_gaps: List<AxisGap> = []
-  ParetoEntry {
+fn form_entry(facts: extdeps.languages.rust.function_type_forms.RustFunctionTypeFormFacts, position: extdeps.languages.rust.function_type_forms.RustFunctionTypePosition) -> std.pareto.ParetoEntry {
+  let no_gaps: std.types.List<std.pareto.AxisGap> = []
+  std.pareto.ParetoEntry {
     identity: form_identity(form: facts.form),
     display_label: form_label(form: facts.form),
     readings: [
-      AxisReading { axis: ax_admitted_at_position, interval_micro: degenerate_interval(point: bool_micro(b: rust_function_type_form_admitted(facts: facts, position: position))) },
-      AxisReading { axis: ax_heap_allocations_per_value, interval_micro: degenerate_interval(point: facts.heap_allocations_per_value * 1000000) },
-      AxisReading { axis: ax_dynamic_dispatch_per_call, interval_micro: degenerate_interval(point: facts.dynamic_dispatch_per_call * 1000000) },
-      AxisReading { axis: ax_type_nameable, interval_micro: degenerate_interval(point: bool_micro(b: facts.type_is_nameable)) },
+      std.pareto.AxisReading { axis: ax_admitted_at_position, interval_micro: std.interval.degenerate_interval(point: bool_micro(b: extdeps.languages.rust.function_type_forms.rust_function_type_form_admitted(facts: facts, position: position))) },
+      std.pareto.AxisReading { axis: ax_heap_allocations_per_value, interval_micro: std.interval.degenerate_interval(point: facts.heap_allocations_per_value * 1000000) },
+      std.pareto.AxisReading { axis: ax_dynamic_dispatch_per_call, interval_micro: std.interval.degenerate_interval(point: facts.dynamic_dispatch_per_call * 1000000) },
+      std.pareto.AxisReading { axis: ax_type_nameable, interval_micro: std.interval.degenerate_interval(point: bool_micro(b: facts.type_is_nameable)) },
     ],
     missing_inputs: no_gaps,
   }
 }
 
-fn rust_fn_type_field(position: RustFunctionTypePosition) -> List<ParetoEntry> {
-  map(rust_function_type_form_facts, f => form_entry(facts: f, position: position))
+fn rust_fn_type_field(position: extdeps.languages.rust.function_type_forms.RustFunctionTypePosition) -> std.types.List<std.pareto.ParetoEntry> {
+  map(extdeps.languages.rust.function_type_forms.rust_function_type_form_facts, f => form_entry(facts: f, position: position))
 }
 
-fn position_key(position: RustFunctionTypePosition) -> String {
+fn position_key(position: extdeps.languages.rust.function_type_forms.RustFunctionTypePosition) -> String {
   match position {
-    RustFnItemReturn => "item_return"
-    RustFnBoundReturn => "fn_bound_return"
+    extdeps.languages.rust.function_type_forms.RustFnItemReturn => "item_return"
+    extdeps.languages.rust.function_type_forms.RustFnBoundReturn => "fn_bound_return"
   }
 }
 
-fn position_ref(position: RustFunctionTypePosition, prefix: String) -> DeclarationRef {
-  decl_ref(module_path: rust_fn_type_selection_module, decl_name: prefix + "_" + position_key(position: position))
+fn position_ref(position: extdeps.languages.rust.function_type_forms.RustFunctionTypePosition, prefix: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: rust_fn_type_selection_module, decl_name: prefix + "_" + position_key(position: position))
 }
 
-fn rust_fn_type_subject_identity(position: RustFunctionTypePosition) -> DeclarationRef {
+fn rust_fn_type_subject_identity(position: extdeps.languages.rust.function_type_forms.RustFunctionTypePosition) -> std.decl_ref.DeclarationRef {
   position_ref(position: position, prefix: "rust_fn_type_subject")
 }
 
-fn rust_fn_type_field_identity(position: RustFunctionTypePosition) -> DeclarationRef {
+fn rust_fn_type_field_identity(position: extdeps.languages.rust.function_type_forms.RustFunctionTypePosition) -> std.decl_ref.DeclarationRef {
   position_ref(position: position, prefix: "rust_fn_type_field")
 }
 
-fn rust_fn_type_policy(position: RustFunctionTypePosition) -> SelectionPolicy {
+fn rust_fn_type_policy(position: extdeps.languages.rust.function_type_forms.RustFunctionTypePosition) -> std.decision.SelectionPolicy {
   match position {
-    RustFnItemReturn =>
-      PreferSurvivor { identity: position_ref(position: position, prefix: "rust_fn_type_policy"), preferred: rust_fn_type_impl_trait }
-    RustFnBoundReturn =>
-      UniqueSurvivorRequired { identity: position_ref(position: position, prefix: "rust_fn_type_policy") }
+    extdeps.languages.rust.function_type_forms.RustFnItemReturn =>
+      std.decision.PreferSurvivor { identity: position_ref(position: position, prefix: "rust_fn_type_policy"), preferred: rust_fn_type_impl_trait }
+    extdeps.languages.rust.function_type_forms.RustFnBoundReturn =>
+      std.decision.UniqueSurvivorRequired { identity: position_ref(position: position, prefix: "rust_fn_type_policy") }
   }
 }
 
-fn rust_fn_type_policy_identity(position: RustFunctionTypePosition) -> DeclarationRef {
+fn rust_fn_type_policy_identity(position: extdeps.languages.rust.function_type_forms.RustFunctionTypePosition) -> std.decl_ref.DeclarationRef {
   position_ref(position: position, prefix: "rust_fn_type_policy")
 }
 
-fn rust_fn_type_assessment(position: RustFunctionTypePosition) -> DecisionAssessment {
+fn rust_fn_type_assessment(position: extdeps.languages.rust.function_type_forms.RustFunctionTypePosition) -> std.decision.DecisionAssessment {
   let subject_id = rust_fn_type_subject_identity(position: position)
   let var_id = position_ref(position: position, prefix: "rust_fn_type_variable")
   let term_id = position_ref(position: position, prefix: "rust_fn_type_call_cost_term")
   let param_id = position_ref(position: position, prefix: "rust_fn_type_position_parameter")
-  DecisionAssessment {
-    subject: DecisionSubject {
+  std.decision.DecisionAssessment {
+    subject: std.decision.DecisionSubject {
       identity: subject_id,
-      question: "which Rust form realizes a returned closure at this position" as NonEmptyStr,
-      parameters: [ContextParameter { identity: param_id }],
-      constraints: [DecisionConstraint { identity: rust_fn_type_e0562 }],
-      objective: ObjectiveMeasure {
+      question: "which Rust form realizes a returned closure at this position" as std.types.NonEmptyStr,
+      parameters: [std.decision.ContextParameter { identity: param_id }],
+      constraints: [std.decision.DecisionConstraint { identity: rust_fn_type_e0562 }],
+      objective: std.decision.ObjectiveMeasure {
         identity: position_ref(position: position, prefix: "rust_fn_type_objective"),
-        goal: LowerIsBetter,
-        terms: [ObjectiveTerm { identity: term_id, ground: CitedToAuthority { authority: rust_reference_trait_object } }],
+        goal: std.pareto.LowerIsBetter,
+        terms: [std.decision.ObjectiveTerm { identity: term_id, ground: extdeps.external_authority.CitedToAuthority { authority: extdeps.languages.rust.function_type_forms.rust_reference_trait_object } }],
       },
-      choice_domain: ChoiceDomain {
+      choice_domain: std.decision.ChoiceDomain {
         identity: position_ref(position: position, prefix: "rust_fn_type_choice_domain"),
-        variables: [DecisionVariable { identity: var_id }],
+        variables: [std.decision.DecisionVariable { identity: var_id }],
       },
     },
     sensitivities: [
-      VariesAlong {
+      std.decision.VariesAlong {
         term: term_id,
         variable: var_id,
-        region: DecisionRegion { identity: position_ref(position: position, prefix: "rust_fn_type_region") },
-        relation: RelationOtherwiseEstablished { note: "a trait object adds one allocation and a vtable call; an opaque impl type adds neither" as NonEmptyStr },
-        coupling: CitedToAuthority { authority: rust_reference_trait_object },
+        region: std.decision.DecisionRegion { identity: position_ref(position: position, prefix: "rust_fn_type_region") },
+        relation: std.decision.RelationOtherwiseEstablished { note: "a trait object adds one allocation and a vtable call; an opaque impl type adds neither" as std.types.NonEmptyStr },
+        coupling: extdeps.external_authority.CitedToAuthority { authority: extdeps.languages.rust.function_type_forms.rust_reference_trait_object },
       },
     ],
     constraints: [
-      ConstraintSatisfied { constraint: rust_fn_type_e0562, evidence: "E0562 applied to the field as the admissibility hard constraint" as NonEmptyStr },
+      std.decision.ConstraintSatisfied { constraint: rust_fn_type_e0562, evidence: "E0562 applied to the field as the admissibility hard constraint" as std.types.NonEmptyStr },
     ],
     parameters: [
-      ParameterBound { parameter: param_id, evidence: ("position " + position_key(position: position)) as NonEmptyStr },
+      std.decision.ParameterBound { parameter: param_id, evidence: ("position " + position_key(position: position)) as std.types.NonEmptyStr },
     ],
     selected_candidate: Absent,
     term_drops: [],
-    physical_model: PhysicalModelEstablished { terms: [term_id] },
-    causal_model: CausalModelEstablished {
+    physical_model: std.decision.PhysicalModelEstablished { terms: [term_id] },
+    causal_model: std.decision.CausalModelEstablished {
       couplings: [
-        VendorDocumentedCoupling { authority: rust_reference_closure_types, term: term_id, variable: var_id, subject: subject_id },
+        std.decision.VendorDocumentedCoupling { authority: extdeps.languages.rust.function_type_forms.rust_reference_closure_types, term: term_id, variable: var_id, subject: subject_id },
       ],
     },
   }
 }
 
-fn target_function_type_position(position: RustFunctionTypePosition) -> FunctionTypePosition {
+fn target_function_type_position(position: extdeps.languages.rust.function_type_forms.RustFunctionTypePosition) -> v2.std.compilers.target_model.FunctionTypePosition {
   match position {
-    RustFnItemReturn => FunctionTypeAtItemReturn
-    RustFnBoundReturn => FunctionTypeAtFnBoundReturn
+    extdeps.languages.rust.function_type_forms.RustFnItemReturn => v2.std.compilers.target_model.FunctionTypeAtItemReturn
+    extdeps.languages.rust.function_type_forms.RustFnBoundReturn => v2.std.compilers.target_model.FunctionTypeAtFnBoundReturn
   }
 }
 
-fn select_rust_function_type(position: RustFunctionTypePosition) -> RealizationSelectionResult<ParetoEntry> {
-  select_realization(
+fn select_rust_function_type(position: extdeps.languages.rust.function_type_forms.RustFunctionTypePosition) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
+  std.decision.select_realization(
     assessment: rust_fn_type_assessment(position: position),
     candidate_field_identity: rust_fn_type_field_identity(position: position),
     field: rust_fn_type_field(position: position),
@@ -207,20 +163,20 @@ fn select_rust_function_type(position: RustFunctionTypePosition) -> RealizationS
   )
 }
 
-fn select_rust_function_type_with_withheld_nameability(position: RustFunctionTypePosition) -> RealizationSelectionResult<ParetoEntry> {
+fn select_rust_function_type_with_withheld_nameability(position: extdeps.languages.rust.function_type_forms.RustFunctionTypePosition) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
   let field = map(rust_fn_type_field(position: position), e =>
-    if declaration_ref_eq(a: e.identity, b: rust_fn_type_impl_trait) {
-      ParetoEntry {
+    if std.decl_ref.declaration_ref_eq(a: e.identity, b: rust_fn_type_impl_trait) {
+      std.pareto.ParetoEntry {
         identity: e.identity,
         display_label: e.display_label,
-        readings: filter(e.readings, r => !declaration_ref_eq(a: r.axis, b: ax_type_nameable)),
-        missing_inputs: [AxisGap { axis: ax_type_nameable, cause: "nameability withheld by the claim" as NonEmptyStr }],
+        readings: filter(e.readings, r => !std.decl_ref.declaration_ref_eq(a: r.axis, b: ax_type_nameable)),
+        missing_inputs: [std.pareto.AxisGap { axis: ax_type_nameable, cause: "nameability withheld by the claim" as std.types.NonEmptyStr }],
       }
     } else {
       e
     }
   )
-  select_realization(
+  std.decision.select_realization(
     assessment: rust_fn_type_assessment(position: position),
     candidate_field_identity: rust_fn_type_field_identity(position: position),
     field: field,

@@ -1,38 +1,26 @@
 module extdeps.languages.simd.kernel
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.communication.medium { Medium, Lossless }
-import std.types { NonEmptyStr, Int, List, Float }
-import std.error_primitives { pure_dag_seam_unreachable_int, pure_dag_seam_unreachable_float }
-import std.numerical_contract {
-  FmaContractionPolicy,
-  FmaContractionRefused,
-  FmaContractionPermitted,
-}
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "gcc.gnu.org/onlinedocs/gcc/Vector-Extensions.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.languages.simd.kernel",
       decl_name: "SimdKernelEmitSurface",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data simd_kernel_target_medium_name: NonEmptyStr = "simd-contiguous-loop"
+data simd_kernel_target_medium_name: std.types.NonEmptyStr = "simd-contiguous-loop"
 
 type SimdKernelBufferLayout
   = ContiguousSoa
@@ -43,10 +31,10 @@ type SimdKernelEmitSurface {
   buffer_layout: SimdKernelBufferLayout
 }
 
-fn simd_kernel_medium(surface: SimdKernelEmitSurface) -> Medium<SimdKernelEmitSurface> {
-  Medium {
+fn simd_kernel_medium(surface: SimdKernelEmitSurface) -> extdeps.communication.medium.Medium<SimdKernelEmitSurface> {
+  extdeps.communication.medium.Medium {
     carried: surface
-    fidelity: Lossless
+    fidelity: extdeps.communication.medium.Lossless
   }
 }
 
@@ -69,7 +57,7 @@ data elemwise_mul_wire_op_code: Int = 1
 data elemwise_add_wire_op_code: Int = 2
 data elemwise_relu_wire_op_code: Int = 3
 
-data relu_mul_add_wire_op_codes: List<Int> = [
+data relu_mul_add_wire_op_codes: std.types.List<Int> = [
   elemwise_mul_wire_op_code,
   elemwise_add_wire_op_code,
   elemwise_relu_wire_op_code,
@@ -98,38 +86,38 @@ fn witness_relu_mul_add_wire_op_codes_are_locked_triplet() -> Bool {
 }
 
 fn contiguous_loop_elementwise_kernel(
-  op_codes: List<Int>,
-  a: List<Int>,
-  b: List<Int>,
-  c: List<Int>
-) -> List<Int> {
-  [pure_dag_seam_unreachable_int()]
+  op_codes: std.types.List<Int>,
+  a: std.types.List<Int>,
+  b: std.types.List<Int>,
+  c: std.types.List<Int>
+) -> std.types.List<Int> {
+  [std.error_primitives.pure_dag_seam_unreachable_int()]
 }
 
 fn contiguous_loop_elementwise_float_kernel(
-  op_codes: List<Int>,
-  fma_contraction_policy: FmaContractionPolicy,
-  a: List<Float>,
-  b: List<Float>,
-  c: List<Float>
-) -> List<Float> {
-  [pure_dag_seam_unreachable_float()]
+  op_codes: std.types.List<Int>,
+  fma_contraction_policy: std.numerical_contract.FmaContractionPolicy,
+  a: std.types.List<Float>,
+  b: std.types.List<Float>,
+  c: std.types.List<Float>
+) -> std.types.List<Float> {
+  [std.error_primitives.pure_dag_seam_unreachable_float()]
 }
 
-data simd_kernel_int_execution_host_realization_marker: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data simd_kernel_int_execution_host_realization_marker: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "extdeps.languages.simd.kernel",
     decl_name: "contiguous_loop_elementwise_kernel",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data simd_kernel_float_execution_host_realization_marker: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data simd_kernel_float_execution_host_realization_marker: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "extdeps.languages.simd.kernel",
     decl_name: "contiguous_loop_elementwise_float_kernel",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }

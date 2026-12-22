@@ -1,121 +1,93 @@
 module test.claim.host.host_boot_attempt_admission_wet_witness
 
-import extdeps.shell
-import std.types { Bool, NonEmptyStr, String, FilePath }
-import std.optional { Present }
-import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, Fence }
-import gunbc.durable_exclusive_hold_file_store {
-  FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost, FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
-  FileHoldReleasePlanned, FileHoldReleaseNotEligible, FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable, FileHoldReleaseKeyNotSlotAddressable,
-  file_hold_acquire, file_hold_release_assess, file_hold_release_commit,
-}
-import gunbc.fleet.fleet_intent_network { operator_host_mtcollins1 }
-import gunbc.host_state_root { HostStateTree, host_state_tree, host_state_tree_path, isolated_host_state_tree }
-import gunbc.provisioning.install_media_store { install_media_store_path }
-import gunbc.host.host_boot_attempt_admission {
-  BootAttemptSlotStore, BootAttemptStoreReading, BootAttemptStoreReady, BootAttemptStoreUnready,
-  boot_attempt_store, boot_attempt_slot_path,
-}
-import gunbc.host.managed_host_unit_hold { unit_hold_store_path, unit_hold_store, UnitHoldStoreReading, UnitHoldStoreReady, UnitHoldStoreUnready }
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_stdin_digest_via_shell }
-import extdeps.crypto.hash { Digest }
-import gunbc.host.host_boot_attempt_admission {
-  SlotConsumption, SlotConsumed, SlotRefused,
-  AttemptReceiptRefusal, AttemptAlreadyConsumed, ReceiptHostHasNoRoute, ReceiptExecutorForAnotherHost, ReceiptExecutorNotOnStoreHost, ReceiptHostUnbound, ReceiptNonceMissing,
-  ReceiptNonceNotSlotSafe, ReceiptHostNotSlotSafe, ReceiptPathOutsideReceipts, ReceiptFileUnreadable, ReceiptNotJson,
-  ReceiptNotTracked, ReceiptNotRegularFile, ReceiptDigestUnavailable, ReceiptCpusNotTheExpectedSockets, ReceiptDimmUnknownSlot, ReceiptDimmOnWrongSocket, ReceiptDimmSlotOmitted,
-  ReceiptSchemaMismatch, ReceiptFieldUnreadable, ReceiptTimeUnreadable, ReceiptSubjectMismatch, ReceiptAttemptMismatch, ReceiptPlanMismatch,
-  ReceiptOrderingViolated, AttemptSlotKeyNotAddressable, AttemptSlotPreconditionIncoherent, AttemptSlotStoreRefused,
-  consume_attempt_slot, attempt_slot_key,
-}
 
-fn consumed(c: SlotConsumption) -> Bool {
+fn consumed(c: gunbc.host.host_boot_attempt_admission.SlotConsumption) -> Bool {
   match c {
-    SlotConsumed { slot: _ } => true
-    SlotRefused { cause: _ } => false
+    gunbc.host.host_boot_attempt_admission.SlotConsumed { slot: _ } => true
+    gunbc.host.host_boot_attempt_admission.SlotRefused { cause: _ } => false
   }
 }
 
-fn already_consumed(c: SlotConsumption) -> Bool {
+fn already_consumed(c: gunbc.host.host_boot_attempt_admission.SlotConsumption) -> Bool {
   match c {
-    SlotConsumed { slot: _ } => false
-    SlotRefused { cause: r } => refused_as_consumed(cause: r)
+    gunbc.host.host_boot_attempt_admission.SlotConsumed { slot: _ } => false
+    gunbc.host.host_boot_attempt_admission.SlotRefused { cause: r } => refused_as_consumed(cause: r)
   }
 }
 
-fn refused_as_consumed(cause: AttemptReceiptRefusal) -> Bool {
+fn refused_as_consumed(cause: gunbc.host.host_boot_attempt_admission.AttemptReceiptRefusal) -> Bool {
   match cause {
-    AttemptAlreadyConsumed { slot: _, consumed_by: _ } => true
-    ReceiptHostHasNoRoute { host: _ } => false
-    ReceiptExecutorForAnotherHost { executor_host: _, bound: _ } => false
-    ReceiptExecutorNotOnStoreHost { reason: _ } => false
+    gunbc.host.host_boot_attempt_admission.AttemptAlreadyConsumed { slot: _, consumed_by: _ } => true
+    gunbc.host.host_boot_attempt_admission.ReceiptHostHasNoRoute { host: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptExecutorForAnotherHost { executor_host: _, bound: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptExecutorNotOnStoreHost { reason: _ } => false
     ReceiptAttemptStoreUnready { detail: _ } => false
-    ReceiptHostUnbound { detail: _ } => false
-    ReceiptNonceMissing { variable: _, detail: _ } => false
-    ReceiptNonceNotSlotSafe { nonce: _ } => false
-    ReceiptHostNotSlotSafe { host: _ } => false
-    ReceiptPathOutsideReceipts { path: _ } => false
-    ReceiptNotTracked { path: _, commit: _ } => false
-    ReceiptNotRegularFile { path: _, mode: _, kind: _ } => false
-    ReceiptDigestUnavailable { path: _, reason: _ } => false
-    ReceiptCpusNotTheExpectedSockets { expected: _, recorded: _ } => false
-    ReceiptDimmUnknownSlot { label: _ } => false
-    ReceiptDimmOnWrongSocket { label: _, recorded: _, roster: _ } => false
-    ReceiptDimmSlotOmitted { label: _ } => false
-    ReceiptFileUnreadable { path: _, detail: _ } => false
-    ReceiptNotJson { path: _, detail: _ } => false
-    ReceiptSchemaMismatch { observed: _ } => false
-    ReceiptFieldUnreadable { field: _, cause: _ } => false
-    ReceiptTimeUnreadable { field: _, rendering: _ } => false
-    ReceiptSubjectMismatch { receipt: _, bound: _ } => false
-    ReceiptAttemptMismatch { receipt: _, dispatched: _ } => false
-    ReceiptPlanMismatch { field: _, plan: _, inspection: _ } => false
-    ReceiptOrderingViolated { fixed_at: _, completed_at: _ } => false
-    AttemptSlotKeyNotAddressable { slot: _ } => false
-    AttemptSlotPreconditionIncoherent { slot: _ } => false
-    AttemptSlotStoreRefused { slot: _, cause: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptHostUnbound { detail: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptNonceMissing { variable: _, detail: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptNonceNotSlotSafe { nonce: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptHostNotSlotSafe { host: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptPathOutsideReceipts { path: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptNotTracked { path: _, commit: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptNotRegularFile { path: _, mode: _, kind: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptDigestUnavailable { path: _, reason: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptCpusNotTheExpectedSockets { expected: _, recorded: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptDimmUnknownSlot { label: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptDimmOnWrongSocket { label: _, recorded: _, roster: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptDimmSlotOmitted { label: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptFileUnreadable { path: _, detail: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptNotJson { path: _, detail: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptSchemaMismatch { observed: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptFieldUnreadable { field: _, cause: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptTimeUnreadable { field: _, rendering: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptSubjectMismatch { receipt: _, bound: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptAttemptMismatch { receipt: _, dispatched: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptPlanMismatch { field: _, plan: _, inspection: _ } => false
+    gunbc.host.host_boot_attempt_admission.ReceiptOrderingViolated { fixed_at: _, completed_at: _ } => false
+    gunbc.host.host_boot_attempt_admission.AttemptSlotKeyNotAddressable { slot: _ } => false
+    gunbc.host.host_boot_attempt_admission.AttemptSlotPreconditionIncoherent { slot: _ } => false
+    gunbc.host.host_boot_attempt_admission.AttemptSlotStoreRefused { slot: _, cause: _ } => false
   }
 }
 
-fn hold_taken_and_released(root: NonEmptyStr) -> Bool {
-  let owner = "boot-run:wet-witness" as DurableHoldOwnerRef
-  match file_hold_acquire(root: root, slot_key: operator_host_mtcollins1 as NonEmptyStr, requested_owner: owner) {
-    FileHoldAcquired { slot_key: k, owner: o, generation: g, acquisition_fence: fence } =>
-      match file_hold_release_assess(root: root, slot_key: k, owner: o, presented: fence, released_by: "boot-run:wet-witness" as DurableHoldReleaseRef) {
-        FileHoldReleasePlanned { plan: p } =>
-          match file_hold_release_commit(plan: p) {
-            FileHoldReleased { slot_key: _, generation: _ } => true
-            FileHoldReleaseLost { slot_key: _ } => false
-            FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => false
-            FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => false
+fn hold_taken_and_released(root: std.types.NonEmptyStr) -> Bool {
+  let owner = "boot-run:wet-witness" as std.durable_exclusive_hold.DurableHoldOwnerRef
+  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as std.types.NonEmptyStr, requested_owner: owner) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: k, owner: o, generation: g, acquisition_fence: fence } =>
+      match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: root, slot_key: k, owner: o, presented: fence, released_by: "boot-run:wet-witness" as std.durable_exclusive_hold.DurableHoldReleaseRef) {
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: p } =>
+          match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: p) {
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => true
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: _ } => false
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => false
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => false
           }
-        FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
       }
-    FileHoldOccupied { slot_key: _, holder: _, generation: _ } => false
-    FileHoldAcquireLost { slot_key: _ } => false
-    FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => false
-    FileHoldSlotUndecodable { slot_key: _, generation: _, detail: _ } => false
-    FileHoldKeyNotSlotAddressable { slot_key: _ } => false
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: _, generation: _ } => false
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => false
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => false
+    gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: _ } => false
+    gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } => false
   }
 }
 
-fn attempt_slot_controls(tree: HostStateTree) -> Bool {
-  match boot_attempt_store(tree: tree) {
-    BootAttemptStoreUnready { detail: _ } => false
-    BootAttemptStoreReady { store: s } => {
-      let made = shell.Mkdir.Parents(path: unit_hold_store_path(tree: tree) as FilePath)
+fn attempt_slot_controls(tree: gunbc.host_state_root.HostStateTree) -> Bool {
+  match gunbc.host.host_boot_attempt_admission.boot_attempt_store(tree: tree) {
+    gunbc.host.host_boot_attempt_admission.BootAttemptStoreUnready { detail: _ } => false
+    gunbc.host.host_boot_attempt_admission.BootAttemptStoreReady { store: s } => {
+      let made = extdeps.shell.shell.Mkdir.Parents(path: gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: tree) as std.types.FilePath)
       if made.success {
-        match unit_hold_store(tree: tree) {
-          UnitHoldStoreUnready { detail: _ } => false
-          UnitHoldStoreReady { store: h } => {
-            let a = attempt_slot_key(host: operator_host_mtcollins1, nonce: "nonce-a")
-            let b = attempt_slot_key(host: operator_host_mtcollins1, nonce: "nonce-b")
-            let first_a = consumed(c: consume_attempt_slot(store: s, key: a, payload: "consumed by receipt-a"))
-            let repeated_a = already_consumed(c: consume_attempt_slot(store: s, key: a, payload: "consumed by receipt-a"))
-            let then_b = consumed(c: consume_attempt_slot(store: s, key: b, payload: "consumed by receipt-b"))
-            let a_after_b = already_consumed(c: consume_attempt_slot(store: s, key: a, payload: "consumed by receipt-a"))
+        match gunbc.host.managed_host_unit_hold.unit_hold_store(tree: tree) {
+          gunbc.host.managed_host_unit_hold.UnitHoldStoreUnready { detail: _ } => false
+          gunbc.host.managed_host_unit_hold.UnitHoldStoreReady { store: h } => {
+            let a = gunbc.host.host_boot_attempt_admission.attempt_slot_key(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, nonce: "nonce-a")
+            let b = gunbc.host.host_boot_attempt_admission.attempt_slot_key(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, nonce: "nonce-b")
+            let first_a = consumed(c: gunbc.host.host_boot_attempt_admission.consume_attempt_slot(store: s, key: a, payload: "consumed by receipt-a"))
+            let repeated_a = already_consumed(c: gunbc.host.host_boot_attempt_admission.consume_attempt_slot(store: s, key: a, payload: "consumed by receipt-a"))
+            let then_b = consumed(c: gunbc.host.host_boot_attempt_admission.consume_attempt_slot(store: s, key: b, payload: "consumed by receipt-b"))
+            let a_after_b = already_consumed(c: gunbc.host.host_boot_attempt_admission.consume_attempt_slot(store: s, key: a, payload: "consumed by receipt-a"))
             let released = hold_taken_and_released(root: h.root)
-            let a_after_release = already_consumed(c: consume_attempt_slot(store: s, key: a, payload: "consumed by receipt-a"))
+            let a_after_release = already_consumed(c: gunbc.host.host_boot_attempt_admission.consume_attempt_slot(store: s, key: a, payload: "consumed by receipt-a"))
             first_a && repeated_a && then_b && a_after_b && released && a_after_release
           }
         }
@@ -125,46 +97,46 @@ fn attempt_slot_controls(tree: HostStateTree) -> Bool {
 }
 
 test fn an_attempt_slot_admits_each_nonce_once_across_later_attempts_and_hold_releases_by_real_execution() -> Bool {
-  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_boot_attempt.XXXXXX").path
-  let tree = isolated_host_state_tree(dir: root_path as NonEmptyStr)
-  let made = shell.Mkdir.Parents(path: boot_attempt_slot_path(tree: tree) as FilePath)
+  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_boot_attempt.XXXXXX").path
+  let tree = gunbc.host_state_root.isolated_host_state_tree(dir: root_path as std.types.NonEmptyStr)
+  let made = extdeps.shell.shell.Mkdir.Parents(path: gunbc.host.host_boot_attempt_admission.boot_attempt_slot_path(tree: tree) as std.types.FilePath)
   let held = made.success && attempt_slot_controls(tree: tree)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   held && removed.success
 }
 
-fn digest_of(content: String) -> Digest? {
-  match sha256sum_stdin_digest_via_shell(content: content) {
-    Sha256FileDigest { digest: d } => Present { value: d }
-    Sha256FileDigestUnavailable { path: _, reason: _ } => none
+fn digest_of(content: String) -> extdeps.crypto.hash.Digest? {
+  match extdeps.tools.sha256sum.sha256sum_stdin_digest_via_shell(content: content) {
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: d } => std.optional.Present { value: d }
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => none
   }
 }
 
 test fn one_changed_byte_changes_the_receipt_digest_by_real_execution() -> Bool {
   match digest_of(content: "{\"schema\":\"gunbc.boot_attempt_receipt.v1\"}") {
     Absent => false
-    Present { value: a } =>
+    std.optional.Present { value: a } =>
       match digest_of(content: "{\"schema\":\"gunbc.boot_attempt_receipt.v2\"}") {
         Absent => false
-        Present { value: b } =>
+        std.optional.Present { value: b } =>
           match digest_of(content: "{\"schema\":\"gunbc.boot_attempt_receipt.v1\"}") {
             Absent => false
-            Present { value: a2 } => (a.hex as String) != (b.hex as String) && (a.hex as String) == (a2.hex as String)
+            std.optional.Present { value: a2 } => (a.hex as String) != (b.hex as String) && (a.hex as String) == (a2.hex as String)
           }
       }
   }
 }
 
-fn under(root: NonEmptyStr, route: NonEmptyStr) -> Bool {
+fn under(root: std.types.NonEmptyStr, route: std.types.NonEmptyStr) -> Bool {
   let r = root as String
   let s = route as String
   s.length() > r.length() && s.substring(start: 0, end: r.length()) == r && s.substring(start: r.length(), end: r.length() + 1) == "/"
 }
 
 test fn the_production_host_state_tree_derivation_carries_every_c_host_store_route() -> Bool {
-  let tree = host_state_tree()
-  let root = host_state_tree_path(tree: tree)
-  under(root: root, route: boot_attempt_slot_path(tree: tree))
-    && under(root: root, route: unit_hold_store_path(tree: tree))
-    && under(root: root, route: install_media_store_path(tree: tree))
+  let tree = gunbc.host_state_root.host_state_tree()
+  let root = gunbc.host_state_root.host_state_tree_path(tree: tree)
+  under(root: root, route: gunbc.host.host_boot_attempt_admission.boot_attempt_slot_path(tree: tree))
+    && under(root: root, route: gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: tree))
+    && under(root: root, route: gunbc.provisioning.install_media_store.install_media_store_path(tree: tree))
 }

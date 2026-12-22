@@ -1,94 +1,34 @@
 module test.claim.runner.runner_microvm_lifecycle_witness
 
-import gunbc.runner.runner_microvm_cell_readiness { GitHubRunnerWorkload }
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
-import product.fabric.sanitation { CellId, CellReadiness, CellReady, CellQuarantined, cell_is_ready, cell_readiness_line }
-import gunbc.runner.runner_microvm { gunbc_runner_guest_image }
-import gunbc.runner.runner_microvm_attempt {
-  MicroVmAttempt, MicroVmAttemptResult, MicroVmAttemptAccepted, microvm_attempt,
-  runner_microvm_attempt_dir, runner_microvm_attempt_jail_base,
-  runner_microvm_attempt_unit_name,
-}
-import gunbc.fabric.fabric_cell_converge { fabric_cell_slice_name }
-import std.nat { Nat }
-import std.content_hash { Sha256Digest, Sha256DigestHex }
-import gunbc.runner.runner_microvm_network {
-  BoundSlotNetworkReadback, slot_network_readback, slot_network_subject, SlotNetworkSubject,
-  slot_network_sanitation_subject, SanitationSubjectResult, SanitationSubjectAdmitted, SanitationSubjectRefused,
-  SlotNetworkReadings, TapReading, TapIpv6Reading, SlotResidueReading, HostResidueReading, RulesetReading,
-  TapPresentUnheld, TapHeld, TapIpv6Disabled, ResidueAbsent, RulesetListed,
-  ConvergedSlot, ConvergedSlotNetwork, ConvergeGeneration, HelperStanding, HelperSurfaceCounted, AutoAssignmentAbsentFromKernel,
-  runner_slot_network, runner_slot_host_cidr,
-  host_residue_readback, ruleset_readback, ExpectationTableEmptyFact, different_generation,
-  SlotNetworkReadback, SlotNetworkConfirmed, SlotNetworkRefuted, SlotNetworkUnobservable,
-}
-import gunbc.runner.runner_microvm_lifecycle_realize { unreadable_slot_network_readings }
-import gunbc.runner.runner_attempt_launch { GroundClear, GroundOccupied }
-import gunbc.runner.runner_microvm_cell_readiness {
-  CellReadinessRecord, CellAttemptInFlight, CellSettled,
-  CellReadinessStoreRead, StoreRead, StoreUnreadable, StoreRootOwned, StoreNotRootOwned,
-  CellIncarnationAdmission, CellIncarnationAdmitted, CellRecoveryRequired, CellWithdrawn,
-  HostWithdrawn, HostStoreUnreadable, HostStoreNotRootOwned, HostStoreAmbiguous, HostStoreRecordIncoherent,
-  CellNeverSettled, CellQuarantinedAt, CellGenerationMismatch,
-  CellReadinessWrite, WriteAttemptStarted, WriteReadbackSettled, WriteUnattributedResidue,
-  CellReadinessWriteResult, WriteAccepted, WriteRefusedStale, WriteRefusedWouldLoosenQuarantine,
-  WriteRefusedAttemptMismatch, WriteRefusedAttemptAlreadyRecorded, WriteRefusedNotAdmitted,
-  WriteRefusedRecoveryOwed, WriteUnattributedResidue,
-  cell_incarnation_admission, apply_cell_readiness_write,
-  InFlightAttempt, CellBoundAttempt, AttemptBoundToCell, bind_attempt_to_cell,
-}
-import gunbc.runner.runner_microvm_lifecycle {
-  AttemptIdentity,
-  ControllerStart, StartAttempt, StartRecovery, StartQuarantineUnattributedResidue, StartRefused, StartBindingRefused, controller_start,
-  CellBinding, CellBindingRefusedCell,
-  BringUpPhase, AttemptPrepared, VmmStarted, GuestBooted, RunnerListening, SlotServing,
-  BringUpEvent, BringUpTransition, BringUpAdvanced, BringUpRefusedForeignIncarnation,
-  BringUpRefusedOutOfOrder, advance_bring_up,
-  TerminalTrigger, VmmExited, RunnerExited, ControllerLost, ResourcesFoundOnRecovery, StopRequested,
-  UnitExitStatusReading, ExitStatusRead, ExitStatusUnread,
-  StopAdmission, StopAdmitted, StopRefusedStaleIncarnation, stop_request_admission,
-  TeardownStop, StoppedGracefully, StoppedByForce, ForceStopBoundExceeded, ForceStopOutcomeUnobservable,
-  StopFoundAlreadyQuiescent, ForceNotAsked,
-  CgroupSubtreeReadback, CgroupSubtreeEmpty, CgroupSubtreePopulated, CgroupSubtreeReadFailed,
-  ResourceReadback, ResourceAbsent, ResourcePresent,
-  SubjectSlotNetwork,
-  ObservedTeardown, ObservedStop, ObservedCgroup, ObservedPath, TeardownSettlement,
-  TeardownReadbackBinding, TeardownReadbackBound, TeardownReadbackForeignSubject, TeardownSubject,
-  TeardownReadbackSubjectUnobservable, UnitAttemptBindingReading, UnitAttemptBindingRead, UnitAttemptBindingUnread,
-  SubjectInvocation, attempt_teardown_readback, settle_teardown,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data witness_slot: RunnerSlotIdentity = RunnerSlotIdentity { host: operator_host_srv2, slot_index: 4 }
+data witness_slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slot_index: 4 }
 
-data cell: CellId = runner_slot_storage_key(slot: witness_slot) as CellId
+data cell: product.fabric.sanitation.CellId = gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: witness_slot) as product.fabric.sanitation.CellId
 
-data other_slot: RunnerSlotIdentity = RunnerSlotIdentity { host: operator_host_srv2, slot_index: 5 }
+data other_slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slot_index: 5 }
 
-data other_cell: CellId = runner_slot_storage_key(slot: other_slot) as CellId
+data other_cell: product.fabric.sanitation.CellId = gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: other_slot) as product.fabric.sanitation.CellId
 
-fn identity(generation: Int, invocation: String) -> AttemptIdentity? {
+fn identity(generation: Int, invocation: String) -> gunbc.runner.runner_microvm_lifecycle.AttemptIdentity? {
   identity_on(slot: witness_slot, generation: generation, invocation: invocation)
 }
 
-fn witness_credential_device_path(attempt: MicroVmAttempt) -> String {
-  join([runner_microvm_attempt_jail_base(attempt: attempt), "/firecracker/w/root/jit.bin"], "")
+fn witness_credential_device_path(attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt) -> String {
+  join([gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_jail_base(attempt: attempt), "/firecracker/w/root/jit.bin"], "")
 }
 
-fn identity_on(slot: RunnerSlotIdentity, generation: Int, invocation: String) -> AttemptIdentity? {
-  match microvm_attempt(slot: slot, attempt_id: join(["w-", to_string(generation)], "")) {
-    MicroVmAttemptAccepted { attempt: a } =>
+fn identity_on(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, generation: Int, invocation: String) -> gunbc.runner.runner_microvm_lifecycle.AttemptIdentity? {
+  match gunbc.runner.runner_microvm_attempt_identity.microvm_attempt(slot: slot, attempt_id: join(["w-", to_string(generation)], "")) {
+    gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt: a } =>
       Present {
-        value: AttemptIdentity {
+        value: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity {
           attempt: a,
           allocation_generation: generation,
-          invocation_id: invocation as NonEmptyStr,
-          workload: GitHubRunnerWorkload { registration_id: "reg-1" as NonEmptyStr },
+          invocation_id: invocation as std.types.NonEmptyStr,
+          workload: gunbc.runner.runner_microvm_cell_readiness.GitHubRunnerWorkload { registration_id: "reg-1" as std.types.NonEmptyStr },
           credential_device_path: witness_credential_device_path(attempt: a),
 
         },
@@ -98,61 +38,61 @@ fn identity_on(slot: RunnerSlotIdentity, generation: Int, invocation: String) ->
 }
 
 type HostFacts {
-  stop: TeardownStop
-  cgroup: CgroupSubtreeReadback
-  mounts: ResourceReadback
-  network: BoundSlotNetworkReadback
-  attempt_storage: ResourceReadback
-  credential_disk: ResourceReadback
+  stop: gunbc.runner.runner_microvm_lifecycle.TeardownStop
+  cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadback
+  mounts: gunbc.runner.runner_microvm_lifecycle.ResourceReadback
+  network: gunbc.runner.runner_microvm_network.BoundSlotNetworkReadback
+  attempt_storage: gunbc.runner.runner_microvm_lifecycle.ResourceReadback
+  credential_disk: gunbc.runner.runner_microvm_lifecycle.ResourceReadback
 }
 
-data converged_generation: ConvergeGeneration = "run-7" as ConvergeGeneration
+data converged_generation: gunbc.runner.runner_microvm_network.ConvergeGeneration = "run-7" as gunbc.runner.runner_microvm_network.ConvergeGeneration
 
-data converged_digest: Sha256Digest = Sha256Digest {
-  hex: "1111111111111111111111111111111111111111111111111111111111111111" as Sha256DigestHex,
+data converged_digest: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "1111111111111111111111111111111111111111111111111111111111111111" as std.content_hash.Sha256DigestHex,
 }
 
-fn converged_slot_row(slot: RunnerSlotIdentity) -> ConvergedSlot {
-  let net = runner_slot_network(slot: slot)
-  ConvergedSlot {
-    subject: slot_network_subject(slot: slot),
-    host_address_cidr: runner_slot_host_cidr(net: net) as NonEmptyStr,
-    guest_route: join([runner_slot_host_cidr(net: net), " dev ", net.tap_device as String], "") as NonEmptyStr,
-    tap_ipv6: TapIpv6Disabled,
+fn converged_slot_row(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> gunbc.runner.runner_microvm_network.ConvergedSlot {
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot)
+  gunbc.runner.runner_microvm_network.ConvergedSlot {
+    subject: gunbc.runner.runner_microvm_network.slot_network_subject(slot: slot),
+    host_address_cidr: gunbc.runner.runner_microvm_network.runner_slot_host_cidr(net: net) as std.types.NonEmptyStr,
+    guest_route: join([gunbc.runner.runner_microvm_network.runner_slot_host_cidr(net: net), " dev ", net.tap_device as String], "") as std.types.NonEmptyStr,
+    tap_ipv6: gunbc.runner.runner_microvm_network.TapIpv6Disabled,
   }
 }
 
-fn witness_receipt() -> ConvergedSlotNetwork {
-  ConvergedSlotNetwork {
-    host: operator_host_srv2,
+fn witness_receipt() -> gunbc.runner.runner_microvm_network.ConvergedSlotNetwork {
+  gunbc.runner.runner_microvm_network.ConvergedSlotNetwork {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
     generation: converged_generation,
     slots: [converged_slot_row(slot: witness_slot), converged_slot_row(slot: other_slot)],
-    helpers: HelperStanding {
-      auto_assignment: AutoAssignmentAbsentFromKernel { kernel_release: "6.8.0-138-generic" as NonEmptyStr },
-      nft_ct_helper_statements: HelperSurfaceCounted { count: 0 },
-      xtables_ct_helper_targets: HelperSurfaceCounted { count: 0 },
-      userspace_helpers: HelperSurfaceCounted { count: 0 },
-      expectations_at_generation: HelperSurfaceCounted { count: 0 },
+    helpers: gunbc.runner.runner_microvm_network.HelperStanding {
+      auto_assignment: gunbc.runner.runner_microvm_network.AutoAssignmentAbsentFromKernel { kernel_release: "6.8.0-138-generic" as std.types.NonEmptyStr },
+      nft_ct_helper_statements: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+      xtables_ct_helper_targets: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+      userspace_helpers: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+      expectations_at_generation: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
     },
     nft_digest: converged_digest,
   }
 }
 
-fn quiet_readings(slot: RunnerSlotIdentity) -> SlotNetworkReadings {
-  SlotNetworkReadings {
-    tap: TapReading { subject: slot_network_subject(slot: slot), observation: TapPresentUnheld },
-    tap_ipv6: TapIpv6Reading { subject: slot_network_subject(slot: slot), observation: TapIpv6Disabled },
-    guest_originated_conntrack: SlotResidueReading { subject: slot_network_subject(slot: slot), observation: ResidueAbsent },
-    guest_destined_conntrack: SlotResidueReading { subject: slot_network_subject(slot: slot), observation: ResidueAbsent },
-    guest_neighbour: SlotResidueReading { subject: slot_network_subject(slot: slot), observation: ResidueAbsent },
-    expectations: HostResidueReading { host: operator_host_srv2, generation: converged_generation, observation: ResidueAbsent },
-    ruleset: RulesetReading { host: operator_host_srv2, generation: converged_generation, observation: RulesetListed { digest: converged_digest } },
+fn quiet_readings(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+  gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+    tap: gunbc.runner.runner_microvm_network.TapReading { subject: gunbc.runner.runner_microvm_network.slot_network_subject(slot: slot), observation: gunbc.runner.runner_microvm_network.TapPresentUnheld },
+    tap_ipv6: gunbc.runner.runner_microvm_network.TapIpv6Reading { subject: gunbc.runner.runner_microvm_network.slot_network_subject(slot: slot), observation: gunbc.runner.runner_microvm_network.TapIpv6Disabled },
+    guest_originated_conntrack: gunbc.runner.runner_microvm_network.SlotResidueReading { subject: gunbc.runner.runner_microvm_network.slot_network_subject(slot: slot), observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
+    guest_destined_conntrack: gunbc.runner.runner_microvm_network.SlotResidueReading { subject: gunbc.runner.runner_microvm_network.slot_network_subject(slot: slot), observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
+    guest_neighbour: gunbc.runner.runner_microvm_network.SlotResidueReading { subject: gunbc.runner.runner_microvm_network.slot_network_subject(slot: slot), observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
+    expectations: gunbc.runner.runner_microvm_network.HostResidueReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
+    ruleset: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: converged_digest } },
   }
 }
 
-fn held_tap_readings(slot: RunnerSlotIdentity) -> SlotNetworkReadings {
-  SlotNetworkReadings {
-    tap: TapReading { subject: slot_network_subject(slot: slot), observation: TapHeld { holders: 1 } },
+fn held_tap_readings(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+  gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+    tap: gunbc.runner.runner_microvm_network.TapReading { subject: gunbc.runner.runner_microvm_network.slot_network_subject(slot: slot), observation: gunbc.runner.runner_microvm_network.TapHeld { holders: 1 } },
     tap_ipv6: quiet_readings(slot: slot).tap_ipv6,
     guest_originated_conntrack: quiet_readings(slot: slot).guest_originated_conntrack,
     guest_destined_conntrack: quiet_readings(slot: slot).guest_destined_conntrack,
@@ -162,37 +102,37 @@ fn held_tap_readings(slot: RunnerSlotIdentity) -> SlotNetworkReadings {
   }
 }
 
-fn network_readback(slot: RunnerSlotIdentity, readings: SlotNetworkReadings) -> BoundSlotNetworkReadback? {
-  match slot_network_sanitation_subject(slot: slot, receipt: witness_receipt()) {
-    SanitationSubjectAdmitted { subject: s } => Present { value: slot_network_readback(s: s, readings: readings) }
-    SanitationSubjectRefused { refusal: _ } => none
+fn network_readback(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, readings: gunbc.runner.runner_microvm_network.SlotNetworkReadings) -> gunbc.runner.runner_microvm_network.BoundSlotNetworkReadback? {
+  match gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: slot, receipt: witness_receipt()) {
+    gunbc.runner.runner_microvm_network.SanitationSubjectAdmitted { subject: s } => Present { value: gunbc.runner.runner_microvm_network.slot_network_readback(s: s, readings: readings) }
+    gunbc.runner.runner_microvm_network.SanitationSubjectRefused { refusal: _ } => none
   }
 }
 
-fn clean_host(stop: TeardownStop, cgroup: CgroupSubtreeReadback) -> HostFacts? {
+fn clean_host(stop: gunbc.runner.runner_microvm_lifecycle.TeardownStop, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadback) -> HostFacts? {
   match quiet_network() {
     Absent => none
     Present { value: n } => Present { value: clean_host_with(stop: stop, cgroup: cgroup, network: n) }
   }
 }
 
-fn clean_host_with(stop: TeardownStop, cgroup: CgroupSubtreeReadback, network: BoundSlotNetworkReadback) -> HostFacts {
+fn clean_host_with(stop: gunbc.runner.runner_microvm_lifecycle.TeardownStop, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadback, network: gunbc.runner.runner_microvm_network.BoundSlotNetworkReadback) -> HostFacts {
   HostFacts {
     stop: stop,
     cgroup: cgroup,
-    mounts: ResourceAbsent,
+    mounts: gunbc.runner.runner_microvm_lifecycle.ResourceAbsent,
     network: network,
-    attempt_storage: ResourceAbsent,
-    credential_disk: ResourceAbsent,
+    attempt_storage: gunbc.runner.runner_microvm_lifecycle.ResourceAbsent,
+    credential_disk: gunbc.runner.runner_microvm_lifecycle.ResourceAbsent,
   }
 }
 
-fn quiet_network() -> BoundSlotNetworkReadback? {
+fn quiet_network() -> gunbc.runner.runner_microvm_network.BoundSlotNetworkReadback? {
   network_readback(slot: witness_slot, readings: quiet_readings(slot: witness_slot))
 }
 
-fn in_flight(id: AttemptIdentity) -> InFlightAttempt {
-  InFlightAttempt {
+fn in_flight(id: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity) -> gunbc.runner.runner_microvm_cell_readiness.InFlightAttempt {
+  gunbc.runner.runner_microvm_cell_readiness.InFlightAttempt {
     attempt: id.attempt,
     invocation_id: id.invocation_id,
     workload: id.workload,
@@ -200,52 +140,52 @@ fn in_flight(id: AttemptIdentity) -> InFlightAttempt {
   }
 }
 
-fn bound_of(id: AttemptIdentity) -> CellBoundAttempt? {
-  match bind_attempt_to_cell(cell: runner_slot_storage_key(slot: id.attempt.slot) as CellId, generation: id.allocation_generation, attempt: in_flight(id: id)) {
-    AttemptBoundToCell { bound: b } => Present { value: b }
+fn bound_of(id: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity) -> gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt? {
+  match gunbc.runner.runner_microvm_cell_readiness.bind_attempt_to_cell(cell: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: id.attempt.slot) as product.fabric.sanitation.CellId, generation: id.allocation_generation, attempt: in_flight(id: id)) {
+    gunbc.runner.runner_microvm_cell_readiness.AttemptBoundToCell { bound: b } => Present { value: b }
     _ => none
   }
 }
 
-fn observed_for(id: AttemptIdentity, facts: HostFacts) -> ObservedTeardown {
-  ObservedTeardown {
+fn observed_for(id: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, facts: HostFacts) -> gunbc.runner.runner_microvm_lifecycle.ObservedTeardown {
+  gunbc.runner.runner_microvm_lifecycle.ObservedTeardown {
     host: id.attempt.slot.host as String,
     generation: id.allocation_generation,
-    stop: ObservedStop { unit: runner_microvm_attempt_unit_name(attempt: id.attempt), attempt_binding: UnitAttemptBindingRead { attempt_token: id.invocation_id }, outcome: facts.stop },
-    cgroup: ObservedCgroup { root: fabric_cell_slice_name(slot: id.attempt.slot) as NonEmptyStr, readback: facts.cgroup },
-    mounts: ObservedPath { path: runner_microvm_attempt_jail_base(attempt: id.attempt), readback: facts.mounts },
-    attempt_storage: ObservedPath { path: runner_microvm_attempt_dir(attempt: id.attempt), readback: facts.attempt_storage },
-    credential_disk: ObservedPath { path: id.credential_device_path, readback: facts.credential_disk },
+    stop: gunbc.runner.runner_microvm_lifecycle.ObservedStop { unit: gunbc.runner.runner_microvm_attempt_identity.runner_microvm_attempt_unit_name(attempt: id.attempt), attempt_binding: gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingRead { attempt_token: id.invocation_id }, outcome: facts.stop },
+    cgroup: gunbc.runner.runner_microvm_lifecycle.ObservedCgroup { root: gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: id.attempt.slot) as std.types.NonEmptyStr, readback: facts.cgroup },
+    mounts: gunbc.runner.runner_microvm_lifecycle.ObservedPath { path: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_jail_base(attempt: id.attempt), readback: facts.mounts },
+    attempt_storage: gunbc.runner.runner_microvm_lifecycle.ObservedPath { path: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_dir(attempt: id.attempt), readback: facts.attempt_storage },
+    credential_disk: gunbc.runner.runner_microvm_lifecycle.ObservedPath { path: id.credential_device_path, readback: facts.credential_disk },
     network: facts.network,
   }
 }
 
-fn settle(id: AttemptIdentity, trigger: TerminalTrigger, facts: HostFacts?) -> TeardownSettlement? {
+fn settle(id: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, trigger: gunbc.runner.runner_microvm_lifecycle.TerminalTrigger, facts: HostFacts?) -> gunbc.runner.runner_microvm_lifecycle.TeardownSettlement? {
   match facts {
     Absent => none
     Present { value: f } => settle_facts(id: id, trigger: trigger, facts: f)
   }
 }
 
-fn settle_facts(id: AttemptIdentity, trigger: TerminalTrigger, facts: HostFacts) -> TeardownSettlement? {
+fn settle_facts(id: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, trigger: gunbc.runner.runner_microvm_lifecycle.TerminalTrigger, facts: HostFacts) -> gunbc.runner.runner_microvm_lifecycle.TeardownSettlement? {
   match bound_of(id: id) {
     Absent => none
     Present { value: b } =>
-      match attempt_teardown_readback(bound: b, observed: observed_for(id: id, facts: facts)) {
-        TeardownReadbackBound { readback: r } => Present { value: settle_teardown(readback: r, trigger: trigger) }
+      match gunbc.runner.runner_microvm_lifecycle.attempt_teardown_readback(bound: b, observed: observed_for(id: id, facts: facts)) {
+        gunbc.runner.runner_microvm_lifecycle.TeardownReadbackBound { readback: r } => Present { value: gunbc.runner.runner_microvm_lifecycle.settle_teardown(readback: r, trigger: trigger) }
         _ => none
       }
   }
 }
 
-fn teardown_binding(bound: CellBoundAttempt, id: AttemptIdentity, facts: HostFacts?) -> TeardownReadbackBinding {
+fn teardown_binding(bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt, id: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, facts: HostFacts?) -> gunbc.runner.runner_microvm_lifecycle.TeardownReadbackBinding {
   match facts {
-    Absent => TeardownReadbackForeignSubject { subject: SubjectSlotNetwork, expected: "a readable fixture", observed: "no subject" }
-    Present { value: f } => attempt_teardown_readback(bound: bound, observed: observed_for(id: id, facts: f))
+    Absent => gunbc.runner.runner_microvm_lifecycle.TeardownReadbackForeignSubject { subject: gunbc.runner.runner_microvm_lifecycle.SubjectSlotNetwork, expected: "a readable fixture", observed: "no subject" }
+    Present { value: f } => gunbc.runner.runner_microvm_lifecycle.attempt_teardown_readback(bound: bound, observed: observed_for(id: id, facts: f))
   }
 }
 
-fn readiness_after(trigger: TerminalTrigger, host: HostFacts?) -> CellReadiness? {
+fn readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.TerminalTrigger, host: HostFacts?) -> product.fabric.sanitation.CellReadiness? {
   match identity(generation: 1, invocation: "inv-a") {
     Absent => none
     Present { value: id } =>
@@ -256,46 +196,46 @@ fn readiness_after(trigger: TerminalTrigger, host: HostFacts?) -> CellReadiness?
   }
 }
 
-fn is_quarantined(r: CellReadiness?) -> Bool {
+fn is_quarantined(r: product.fabric.sanitation.CellReadiness?) -> Bool {
   match r {
-    Present { value: CellQuarantined { cell: _, unproven: _ } } => true
+    Present { value: product.fabric.sanitation.CellQuarantined { cell: _, unproven: _ } } => true
     _ => false
   }
 }
 
-fn is_ready(r: CellReadiness?) -> Bool {
+fn is_ready(r: product.fabric.sanitation.CellReadiness?) -> Bool {
   match r {
-    Present { value: CellReady { cell: _ } } => true
+    Present { value: product.fabric.sanitation.CellReady { cell: _ } } => true
     _ => false
   }
 }
 
 test fn a_clean_host_readback_returns_the_cell() -> Bool {
-  is_ready(r: readiness_after(trigger: RunnerExited { exit_code: 0 }, host: clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty)))
+  is_ready(r: readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.RunnerExited { exit_code: 0 }, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty)))
 }
 
 test fn a_sigterm_ignoring_child_is_force_stopped_and_the_cell_returns_only_on_an_empty_readback() -> Bool {
-  is_ready(r: readiness_after(trigger: StopRequested, host: clean_host(stop: StoppedByForce, cgroup: CgroupSubtreeEmpty)))
-    && is_quarantined(r: readiness_after(trigger: StopRequested, host: clean_host(stop: StoppedByForce, cgroup: CgroupSubtreePopulated { pids: [4242], cgroups: ["srv2-04.slice" as NonEmptyStr] })))
+  is_ready(r: readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedByForce, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty)))
+    && is_quarantined(r: readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedByForce, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreePopulated { pids: [4242], cgroups: ["srv2-04.slice" as std.types.NonEmptyStr] })))
 }
 
 test fn a_double_forked_survivor_in_a_child_cgroup_quarantines() -> Bool {
   is_quarantined(r: readiness_after(
-    trigger: VmmExited { status: ExitStatusRead { exit_code: 0 } },
-    host: clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreePopulated { pids: [5151], cgroups: ["srv2-04.slice/escape.scope" as NonEmptyStr] }),
+    trigger: gunbc.runner.runner_microvm_lifecycle.VmmExited { status: gunbc.runner.runner_microvm_lifecycle.ExitStatusRead { exit_code: 0 } },
+    host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreePopulated { pids: [5151], cgroups: ["srv2-04.slice/escape.scope" as std.types.NonEmptyStr] }),
   ))
 }
 
 test fn an_unkillable_task_quarantines_even_if_the_listing_later_reads_empty() -> Bool {
-  is_quarantined(r: readiness_after(trigger: StopRequested, host: clean_host(stop: ForceStopBoundExceeded { survivors: [777] }, cgroup: CgroupSubtreeEmpty)))
+  is_quarantined(r: readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.ForceStopBoundExceeded { survivors: [777] }, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty)))
 }
 
 test fn a_force_whose_result_could_not_be_read_is_unobservable_and_names_no_pids() -> Bool {
-  let unreadable: CellReadiness? = readiness_after(
-    trigger: StopRequested,
+  let unreadable: product.fabric.sanitation.CellReadiness? = readiness_after(
+    trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested,
     host: clean_host(
-      stop: ForceStopOutcomeUnobservable { reason: "the cell's cgroup subtree could not be read after the bounded force-stop: EIO" as NonEmptyStr },
-      cgroup: CgroupSubtreeEmpty,
+      stop: gunbc.runner.runner_microvm_lifecycle.ForceStopOutcomeUnobservable { reason: "the cell's cgroup subtree could not be read after the bounded force-stop: EIO" as std.types.NonEmptyStr },
+      cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty,
     ),
   )
   is_quarantined(r: unreadable)
@@ -304,23 +244,23 @@ test fn a_force_whose_result_could_not_be_read_is_unobservable_and_names_no_pids
 }
 
 test fn an_exceeded_bound_still_refutes_and_still_names_its_pids() -> Bool {
-  let exceeded: CellReadiness? = readiness_after(trigger: StopRequested, host: clean_host(stop: ForceStopBoundExceeded { survivors: [777] }, cgroup: CgroupSubtreeEmpty))
+  let exceeded: product.fabric.sanitation.CellReadiness? = readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.ForceStopBoundExceeded { survivors: [777] }, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty))
   is_quarantined(r: exceeded)
     && unproven_mentions(r: exceeded, needle: "pids 777 survived the bounded force-stop")
     && !unproven_mentions(r: exceeded, needle: "no-surviving-processes: unobservable")
 }
 
 test fn an_exceeded_bound_with_no_nameable_pid_says_so() -> Bool {
-  let unnamed: CellReadiness? = readiness_after(trigger: StopRequested, host: clean_host(stop: ForceStopBoundExceeded { survivors: [] }, cgroup: CgroupSubtreeEmpty))
+  let unnamed: product.fabric.sanitation.CellReadiness? = readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.ForceStopBoundExceeded { survivors: [] }, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty))
   is_quarantined(r: unnamed)
     && unproven_mentions(r: unnamed, needle: "none could be named")
     && !unproven_mentions(r: unnamed, needle: "pids  survived")
 }
 
-fn unproven_mentions(r: CellReadiness?, needle: String) -> Bool {
+fn unproven_mentions(r: product.fabric.sanitation.CellReadiness?, needle: String) -> Bool {
   match r {
     Absent => false
-    Present { value: readiness } => string_contains(s: cell_readiness_line(readiness: readiness), pattern: needle)
+    Present { value: readiness } => string_contains(s: product.fabric.sanitation.cell_readiness_line(readiness: readiness), pattern: needle)
   }
 }
 
@@ -331,17 +271,17 @@ test fn an_unreadable_unit_invocation_refuses_as_unobservable_and_a_foreign_one_
       match bound_of(id: id) {
         Absent => false
         Present { value: b } => {
-          let clean = clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty)
-          let unread = match binding_with_invocation(bound: b, id: id, facts: clean, reading: UnitAttemptBindingUnread { reason: "the unit carries no assignment" as NonEmptyStr }) {
-            TeardownReadbackSubjectUnobservable { subject: SubjectInvocation, reason: _ } => true
+          let clean = clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty)
+          let unread = match binding_with_invocation(bound: b, id: id, facts: clean, reading: (gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingUnread { reason: "the unit carries no assignment" as std.types.NonEmptyStr })) {
+            gunbc.runner.runner_microvm_lifecycle.TeardownReadbackSubjectUnobservable { subject: gunbc.runner.runner_microvm_lifecycle.SubjectInvocation, reason: _ } => true
             _ => false
           }
-          let foreign = match binding_with_invocation(bound: b, id: id, facts: clean, reading: UnitAttemptBindingRead { attempt_token: "inv-somebody-else" as NonEmptyStr }) {
-            TeardownReadbackForeignSubject { subject: SubjectInvocation, expected: _, observed: _ } => true
+          let foreign = match binding_with_invocation(bound: b, id: id, facts: clean, reading: (gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingRead { attempt_token: "inv-somebody-else" as std.types.NonEmptyStr })) {
+            gunbc.runner.runner_microvm_lifecycle.TeardownReadbackForeignSubject { subject: gunbc.runner.runner_microvm_lifecycle.SubjectInvocation, expected: _, observed: _ } => true
             _ => false
           }
           let own = match teardown_binding(bound: b, id: id, facts: clean) {
-            TeardownReadbackBound { readback: _ } => true
+            gunbc.runner.runner_microvm_lifecycle.TeardownReadbackBound { readback: _ } => true
             _ => false
           }
           unread && foreign && own
@@ -360,10 +300,10 @@ test fn an_unreadable_unit_invocation_settles_nothing() -> Bool {
           match binding_with_invocation(
             bound: b,
             id: id,
-            facts: clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty),
-            reading: UnitAttemptBindingUnread { reason: "the unit's Environment could not be read" as NonEmptyStr },
+            facts: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty),
+            reading: (gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingUnread { reason: "the unit's Environment could not be read" as std.types.NonEmptyStr }),
           ) {
-            TeardownReadbackBound { readback: _ } => false
+            gunbc.runner.runner_microvm_lifecycle.TeardownReadbackBound { readback: _ } => false
             _ => true
           }
       }
@@ -371,24 +311,24 @@ test fn an_unreadable_unit_invocation_settles_nothing() -> Bool {
 }
 
 fn binding_with_invocation(
-  bound: CellBoundAttempt,
-  id: AttemptIdentity,
+  bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt,
+  id: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity,
   facts: HostFacts?,
-  reading: UnitAttemptBindingReading,
-) -> TeardownReadbackBinding {
+  reading: gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingReading,
+) -> gunbc.runner.runner_microvm_lifecycle.TeardownReadbackBinding {
   match facts {
-    Absent => TeardownReadbackForeignSubject { subject: SubjectSlotNetwork, expected: "a readable fixture", observed: "no subject" }
+    Absent => gunbc.runner.runner_microvm_lifecycle.TeardownReadbackForeignSubject { subject: gunbc.runner.runner_microvm_lifecycle.SubjectSlotNetwork, expected: "a readable fixture", observed: "no subject" }
     Present { value: f } =>
-      attempt_teardown_readback(bound: bound, observed: observed_with_invocation(id: id, facts: f, reading: reading))
+      gunbc.runner.runner_microvm_lifecycle.attempt_teardown_readback(bound: bound, observed: observed_with_invocation(id: id, facts: f, reading: reading))
   }
 }
 
-fn observed_with_invocation(id: AttemptIdentity, facts: HostFacts, reading: UnitAttemptBindingReading) -> ObservedTeardown {
+fn observed_with_invocation(id: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, facts: HostFacts, reading: gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingReading) -> gunbc.runner.runner_microvm_lifecycle.ObservedTeardown {
   let base = observed_for(id: id, facts: facts)
-  ObservedTeardown {
+  gunbc.runner.runner_microvm_lifecycle.ObservedTeardown {
     host: base.host,
     generation: base.generation,
-    stop: ObservedStop { unit: base.stop.unit, attempt_binding: reading, outcome: base.stop.outcome },
+    stop: gunbc.runner.runner_microvm_lifecycle.ObservedStop { unit: base.stop.unit, attempt_binding: reading, outcome: base.stop.outcome },
     cgroup: base.cgroup,
     mounts: base.mounts,
     attempt_storage: base.attempt_storage,
@@ -407,19 +347,19 @@ test fn an_unreadable_unit_invocation_leaves_the_cell_owing_recovery() -> Bool {
           let refused = match binding_with_invocation(
             bound: b,
             id: id,
-            facts: clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty),
-            reading: UnitAttemptBindingUnread { reason: "the unit's Environment could not be read" as NonEmptyStr },
+            facts: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty),
+            reading: (gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingUnread { reason: "the unit's Environment could not be read" as std.types.NonEmptyStr }),
           ) {
-            TeardownReadbackBound { readback: _ } => false
+            gunbc.runner.runner_microvm_lifecycle.TeardownReadbackBound { readback: _ } => false
             _ => true
           }
-          let in_flight = [CellAttemptInFlight { cell: cell, generation: 1, attempt: in_flight(id: id) }]
-          let owes_recovery = match cell_incarnation_admission(
-            store: StoreRead { ownership: StoreRootOwned, records: in_flight },
+          let in_flight = [gunbc.runner.runner_microvm_cell_readiness.CellAttemptInFlight { cell: cell, generation: 1, attempt: in_flight(id: id) }]
+          let owes_recovery = match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(
+            store: (gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: in_flight }),
             cell: cell,
             allocation_generation: 2,
           ) {
-            CellRecoveryRequired { bound: _ } => true
+            gunbc.runner.runner_microvm_cell_readiness.CellRecoveryRequired { bound: _ } => true
             _ => false
           }
           refused && owes_recovery
@@ -429,10 +369,10 @@ test fn an_unreadable_unit_invocation_leaves_the_cell_owing_recovery() -> Bool {
 }
 
 test fn the_already_quiescent_and_force_not_asked_arms_defer_to_the_cgroup() -> Bool {
-  let quiescent_clean = readiness_after(trigger: StopRequested, host: clean_host(stop: StopFoundAlreadyQuiescent, cgroup: CgroupSubtreeEmpty))
-  let quiescent_dirty = readiness_after(trigger: StopRequested, host: clean_host(stop: StopFoundAlreadyQuiescent, cgroup: CgroupSubtreePopulated { pids: [4242], cgroups: ["srv2-04.slice" as NonEmptyStr] }))
-  let not_asked_clean = readiness_after(trigger: StopRequested, host: clean_host(stop: ForceNotAsked { reason: "writing cgroup.kill failed: EACCES" as NonEmptyStr }, cgroup: CgroupSubtreeEmpty))
-  let not_asked_dirty = readiness_after(trigger: StopRequested, host: clean_host(stop: ForceNotAsked { reason: "writing cgroup.kill failed: EACCES" as NonEmptyStr }, cgroup: CgroupSubtreePopulated { pids: [5151], cgroups: ["srv2-04.slice" as NonEmptyStr] }))
+  let quiescent_clean = readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StopFoundAlreadyQuiescent, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty))
+  let quiescent_dirty = readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StopFoundAlreadyQuiescent, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreePopulated { pids: [4242], cgroups: ["srv2-04.slice" as std.types.NonEmptyStr] }))
+  let not_asked_clean = readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.ForceNotAsked { reason: "writing cgroup.kill failed: EACCES" as std.types.NonEmptyStr }, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty))
+  let not_asked_dirty = readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.ForceNotAsked { reason: "writing cgroup.kill failed: EACCES" as std.types.NonEmptyStr }, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreePopulated { pids: [5151], cgroups: ["srv2-04.slice" as std.types.NonEmptyStr] }))
   is_ready(r: quiescent_clean)
     && is_quarantined(r: quiescent_dirty)
     && is_ready(r: not_asked_clean)
@@ -440,31 +380,31 @@ test fn the_already_quiescent_and_force_not_asked_arms_defer_to_the_cgroup() -> 
 }
 
 test fn an_exceeded_bound_refutes_where_the_deferring_arms_do_not() -> Bool {
-  is_quarantined(r: readiness_after(trigger: StopRequested, host: clean_host(stop: ForceStopBoundExceeded { survivors: [777] }, cgroup: CgroupSubtreeEmpty)))
-    && is_ready(r: readiness_after(trigger: StopRequested, host: clean_host(stop: ForceNotAsked { reason: "writing cgroup.kill failed: EACCES" as NonEmptyStr }, cgroup: CgroupSubtreeEmpty)))
-    && is_ready(r: readiness_after(trigger: StopRequested, host: clean_host(stop: StopFoundAlreadyQuiescent, cgroup: CgroupSubtreeEmpty)))
+  is_quarantined(r: readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.ForceStopBoundExceeded { survivors: [777] }, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty)))
+    && is_ready(r: readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.ForceNotAsked { reason: "writing cgroup.kill failed: EACCES" as std.types.NonEmptyStr }, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty)))
+    && is_ready(r: readiness_after(trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StopFoundAlreadyQuiescent, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty)))
 }
 
 test fn a_failed_cgroup_read_quarantines_and_is_never_released_at_its_generation() -> Bool {
   match identity(generation: 1, invocation: "inv-a") {
     Absent => false
     Present { value: id } =>
-      match settle(id: id, trigger: ControllerLost, facts: clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreeReadFailed { reason: "cgroup.procs: EIO" as NonEmptyStr })) {
+      match settle(id: id, trigger: gunbc.runner.runner_microvm_lifecycle.ControllerLost, facts: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: (gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadFailed { reason: "cgroup.procs: EIO" as std.types.NonEmptyStr }))) {
         Absent => false
         Present { value: failed } =>
-          match settle(id: id, trigger: ControllerLost, facts: clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty)) {
+          match settle(id: id, trigger: gunbc.runner.runner_microvm_lifecycle.ControllerLost, facts: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty)) {
             Absent => false
             Present { value: clean } => {
-              let started = [CellAttemptInFlight { cell: cell, generation: 1, attempt: in_flight(id: id) }]
-              match apply_cell_readiness_write(records: started, write: failed.record) {
-                WriteAccepted { records: after_failed } =>
-                  !cell_is_ready(readiness: failed.readiness)
-                    && match apply_cell_readiness_write(records: after_failed, write: clean.record) {
-                      WriteRefusedWouldLoosenQuarantine { cell: _, generation: _ } => true
+              let started = [gunbc.runner.runner_microvm_cell_readiness.CellAttemptInFlight { cell: cell, generation: 1, attempt: in_flight(id: id) }]
+              match gunbc.runner.runner_microvm_cell_readiness.apply_cell_readiness_write(records: started, write: failed.record) {
+                gunbc.runner.runner_microvm_cell_readiness.WriteAccepted { records: after_failed } =>
+                  !product.fabric.sanitation.cell_is_ready(readiness: failed.readiness)
+                    && match gunbc.runner.runner_microvm_cell_readiness.apply_cell_readiness_write(records: after_failed, write: clean.record) {
+                      gunbc.runner.runner_microvm_cell_readiness.WriteRefusedWouldLoosenQuarantine { cell: _, generation: _ } => true
                       _ => false
                     }
-                    && match cell_incarnation_admission(store: StoreRead { ownership: StoreRootOwned, records: after_failed }, cell: cell, allocation_generation: 2) {
-                      CellWithdrawn { cell: _, withdrawal: CellQuarantinedAt { generation: _, unproven: _ } } => true
+                    && match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: (gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: after_failed }), cell: cell, allocation_generation: 2) {
+                      gunbc.runner.runner_microvm_cell_readiness.CellWithdrawn { cell: _, withdrawal: gunbc.runner.runner_microvm_cell_readiness.CellQuarantinedAt { generation: _, unproven: _ } } => true
                       _ => false
                     }
                 _ => false
@@ -477,8 +417,8 @@ test fn a_failed_cgroup_read_quarantines_and_is_never_released_at_its_generation
 
 test fn a_successful_job_that_leaves_a_background_process_quarantines() -> Bool {
   is_quarantined(r: readiness_after(
-    trigger: RunnerExited { exit_code: 0 },
-    host: clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreePopulated { pids: [9001], cgroups: ["srv2-04.slice" as NonEmptyStr] }),
+    trigger: gunbc.runner.runner_microvm_lifecycle.RunnerExited { exit_code: 0 },
+    host: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreePopulated { pids: [9001], cgroups: ["srv2-04.slice" as std.types.NonEmptyStr] }),
   ))
 }
 
@@ -487,8 +427,8 @@ test fn a_held_slot_tap_quarantines_a_cell_with_no_processes() -> Bool {
     Absent => false
     Present { value: held } =>
       is_quarantined(r: readiness_after(
-        trigger: RunnerExited { exit_code: 0 },
-        host: Present { value: clean_host_with(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty, network: held) },
+        trigger: gunbc.runner.runner_microvm_lifecycle.RunnerExited { exit_code: 0 },
+        host: Present { value: clean_host_with(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty, network: held) },
       ))
   }
 }
@@ -500,12 +440,12 @@ test fn a_stale_incarnation_stop_is_refused() -> Bool {
       match identity(generation: 1, invocation: "inv-a") {
         Absent => false
         Present { value: stale } =>
-          match stop_request_admission(live: live, requested: stale) {
-            StopRefusedStaleIncarnation { live_generation: 2, requested_generation: 1 } => true
+          match gunbc.runner.runner_microvm_lifecycle.stop_request_admission(live: live, requested: stale) {
+            gunbc.runner.runner_microvm_lifecycle.StopRefusedStaleIncarnation { live_generation: 2, requested_generation: 1 } => true
             _ => false
           }
-            && match stop_request_admission(live: live, requested: live) {
-              StopAdmitted { trigger: StopRequested } => true
+            && match gunbc.runner.runner_microvm_lifecycle.stop_request_admission(live: live, requested: live) {
+              gunbc.runner.runner_microvm_lifecycle.StopAdmitted { trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested } => true
               _ => false
             }
       }
@@ -513,15 +453,15 @@ test fn a_stale_incarnation_stop_is_refused() -> Bool {
 }
 
 test fn a_stale_readback_cannot_clear_a_newer_quarantine() -> Bool {
-  let newer = [CellSettled { cell: cell, generation: 2, readiness: CellQuarantined { cell: cell, unproven: [] } }]
+  let newer = [gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: cell, generation: 2, readiness: product.fabric.sanitation.CellQuarantined { cell: cell, unproven: [] } }]
   match identity(generation: 1, invocation: "inv-old") {
     Absent => false
     Present { value: old } =>
-      match settle(id: old, trigger: StopRequested, facts: clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty)) {
+      match settle(id: old, trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, facts: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty)) {
         Absent => false
         Present { value: st } =>
-          match apply_cell_readiness_write(records: newer, write: st.record) {
-            WriteRefusedStale { cell: _, stored: 2, offered: 1 } => true
+          match gunbc.runner.runner_microvm_cell_readiness.apply_cell_readiness_write(records: newer, write: st.record) {
+            gunbc.runner.runner_microvm_cell_readiness.WriteRefusedStale { cell: _, stored: 2, offered: 1 } => true
             _ => false
           }
       }
@@ -529,33 +469,33 @@ test fn a_stale_readback_cannot_clear_a_newer_quarantine() -> Bool {
 }
 
 test fn an_unreadable_or_foreign_owned_store_withdraws_the_host() -> Bool {
-  let ready = [CellSettled { cell: cell, generation: 0, readiness: CellReady { cell: cell } }]
-  let admits = match cell_incarnation_admission(store: StoreRead { ownership: StoreRootOwned, records: ready }, cell: cell, allocation_generation: 1) {
-    CellIncarnationAdmitted { cell: _, generation: 1 } => true
+  let ready = [gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: cell, generation: 0, readiness: product.fabric.sanitation.CellReady { cell: cell } }]
+  let admits = match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: (gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: ready }), cell: cell, allocation_generation: 1) {
+    gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmitted { cell: _, generation: 1 } => true
     _ => false
   }
-  let unreadable = match cell_incarnation_admission(store: StoreUnreadable { reason: "EACCES" as NonEmptyStr }, cell: cell, allocation_generation: 1) {
-    HostWithdrawn { withdrawal: HostStoreUnreadable { reason: _ } } => true
+  let unreadable = match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: (gunbc.runner.runner_microvm_cell_readiness.StoreUnreadable { reason: "EACCES" as std.types.NonEmptyStr }), cell: cell, allocation_generation: 1) {
+    gunbc.runner.runner_microvm_cell_readiness.HostWithdrawn { withdrawal: gunbc.runner.runner_microvm_cell_readiness.HostStoreUnreadable { reason: _ } } => true
     _ => false
   }
-  let foreign = match cell_incarnation_admission(store: StoreRead { ownership: StoreNotRootOwned { owner_uid: 1000, mode: "0666" as NonEmptyStr }, records: ready }, cell: cell, allocation_generation: 1) {
-    HostWithdrawn { withdrawal: HostStoreNotRootOwned { owner_uid: 1000, mode: _ } } => true
+  let foreign = match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: (gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: (gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: 1000, mode: "0666" as std.types.NonEmptyStr }), records: ready }), cell: cell, allocation_generation: 1) {
+    gunbc.runner.runner_microvm_cell_readiness.HostWithdrawn { withdrawal: gunbc.runner.runner_microvm_cell_readiness.HostStoreNotRootOwned { owner_uid: 1000, mode: _ } } => true
     _ => false
   }
-  let ambiguous = match cell_incarnation_admission(store: StoreRead { ownership: StoreRootOwned, records: concat(ready, ready) }, cell: cell, allocation_generation: 1) {
-    HostWithdrawn { withdrawal: HostStoreAmbiguous { cell: _ } } => true
+  let ambiguous = match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: (gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: concat(ready, ready) }), cell: cell, allocation_generation: 1) {
+    gunbc.runner.runner_microvm_cell_readiness.HostWithdrawn { withdrawal: gunbc.runner.runner_microvm_cell_readiness.HostStoreAmbiguous { cell: _ } } => true
     _ => false
   }
   admits && unreadable && foreign && ambiguous
 }
 
 test fn a_never_settled_or_skipped_generation_withdraws_the_cell() -> Bool {
-  let never = match cell_incarnation_admission(store: StoreRead { ownership: StoreRootOwned, records: [] }, cell: cell, allocation_generation: 1) {
-    CellWithdrawn { cell: _, withdrawal: CellNeverSettled } => true
+  let never = match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: (gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: [] }), cell: cell, allocation_generation: 1) {
+    gunbc.runner.runner_microvm_cell_readiness.CellWithdrawn { cell: _, withdrawal: gunbc.runner.runner_microvm_cell_readiness.CellNeverSettled } => true
     _ => false
   }
-  let skipped = match cell_incarnation_admission(store: StoreRead { ownership: StoreRootOwned, records: [CellSettled { cell: cell, generation: 0, readiness: CellReady { cell: cell } }] }, cell: cell, allocation_generation: 3) {
-    CellWithdrawn { cell: _, withdrawal: CellGenerationMismatch { settled: 0, allocated: 3 } } => true
+  let skipped = match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: (gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: [(gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: cell, generation: 0, readiness: (product.fabric.sanitation.CellReady { cell: cell }) })] }), cell: cell, allocation_generation: 3) {
+    gunbc.runner.runner_microvm_cell_readiness.CellWithdrawn { cell: _, withdrawal: gunbc.runner.runner_microvm_cell_readiness.CellGenerationMismatch { settled: 0, allocated: 3 } } => true
     _ => false
   }
   never && skipped
@@ -568,20 +508,20 @@ test fn boot_recovery_settles_the_lost_attempt_before_the_next_admission() -> Bo
       match identity(generation: 1, invocation: "inv-lost") {
         Absent => false
         Present { value: lost_id } => {
-          let lost = [CellAttemptInFlight { cell: cell, generation: 1, attempt: in_flight(id: lost_id) }]
-          let admission = cell_incarnation_admission(store: StoreRead { ownership: StoreRootOwned, records: lost }, cell: cell, allocation_generation: 2)
-          match controller_start(admission: admission, ground: GroundClear, identity: next) {
-            StartRecovery { bound: b, trigger: ControllerLost } =>
-              match teardown_binding(bound: b, id: lost_id, facts: clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty)) {
-                TeardownReadbackBound { readback: r } =>
-                  match apply_cell_readiness_write(records: lost, write: settle_teardown(readback: r, trigger: ControllerLost).record) {
-                    WriteAccepted { records: settled } =>
-                      match controller_start(
-                        admission: cell_incarnation_admission(store: StoreRead { ownership: StoreRootOwned, records: settled }, cell: cell, allocation_generation: 2),
-                        ground: GroundClear,
+          let lost = [gunbc.runner.runner_microvm_cell_readiness.CellAttemptInFlight { cell: cell, generation: 1, attempt: in_flight(id: lost_id) }]
+          let admission = gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: lost }, cell: cell, allocation_generation: 2)
+          match gunbc.runner.runner_microvm_lifecycle.controller_start(admission: admission, ground: gunbc.runner.runner_attempt_launch.GroundClear, identity: next) {
+            gunbc.runner.runner_microvm_lifecycle.StartRecovery { bound: b, trigger: gunbc.runner.runner_microvm_lifecycle.ControllerLost } =>
+              match teardown_binding(bound: b, id: lost_id, facts: clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty)) {
+                gunbc.runner.runner_microvm_lifecycle.TeardownReadbackBound { readback: r } =>
+                  match gunbc.runner.runner_microvm_cell_readiness.apply_cell_readiness_write(records: lost, write: gunbc.runner.runner_microvm_lifecycle.settle_teardown(readback: r, trigger: gunbc.runner.runner_microvm_lifecycle.ControllerLost).record) {
+                    gunbc.runner.runner_microvm_cell_readiness.WriteAccepted { records: settled } =>
+                      match gunbc.runner.runner_microvm_lifecycle.controller_start(
+                        admission: gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: (gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: settled }), cell: cell, allocation_generation: 2),
+                        ground: gunbc.runner.runner_attempt_launch.GroundClear,
                         identity: next,
                       ) {
-                        StartAttempt { bound: _, record: _ } => true
+                        gunbc.runner.runner_microvm_lifecycle.StartAttempt { bound: _, record: _ } => true
                         _ => false
                       }
                     _ => false
@@ -599,15 +539,15 @@ test fn unattributed_residue_quarantines_at_the_admitted_generation_without_an_i
   match identity(generation: 1, invocation: "inv-first") {
     Absent => false
     Present { value: id } =>
-      match controller_start(admission: CellIncarnationAdmitted { cell: cell, generation: 1 }, ground: GroundOccupied, identity: id) {
-        StartQuarantineUnattributedResidue { trigger: ResourcesFoundOnRecovery, record: w } =>
+      match gunbc.runner.runner_microvm_lifecycle.controller_start(admission: (gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmitted { cell: cell, generation: 1 }), ground: gunbc.runner.runner_attempt_launch.GroundOccupied, identity: id) {
+        gunbc.runner.runner_microvm_lifecycle.StartQuarantineUnattributedResidue { trigger: gunbc.runner.runner_microvm_lifecycle.ResourcesFoundOnRecovery, record: w } =>
           match w {
-            WriteUnattributedResidue { cell: _, generation: g } =>
+            gunbc.runner.runner_microvm_cell_readiness.WriteUnattributedResidue { cell: _, generation: g } =>
               g == 1
-                && match apply_cell_readiness_write(records: [CellSettled { cell: cell, generation: 0, readiness: CellReady { cell: cell } }], write: w) {
-                  WriteAccepted { records: after } =>
-                    match cell_incarnation_admission(store: StoreRead { ownership: StoreRootOwned, records: after }, cell: cell, allocation_generation: 2) {
-                      CellWithdrawn { cell: _, withdrawal: CellQuarantinedAt { generation: q, unproven: u } } => q == 1 && (u |> count) == 6
+                && match gunbc.runner.runner_microvm_cell_readiness.apply_cell_readiness_write(records: [(gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: cell, generation: 0, readiness: (product.fabric.sanitation.CellReady { cell: cell }) })], write: w) {
+                  gunbc.runner.runner_microvm_cell_readiness.WriteAccepted { records: after } =>
+                    match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: (gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: after }), cell: cell, allocation_generation: 2) {
+                      gunbc.runner.runner_microvm_cell_readiness.CellWithdrawn { cell: _, withdrawal: gunbc.runner.runner_microvm_cell_readiness.CellQuarantinedAt { generation: q, unproven: u } } => q == 1 && (u |> count) == 6
                       _ => false
                     }
                   _ => false
@@ -620,15 +560,15 @@ test fn unattributed_residue_quarantines_at_the_admitted_generation_without_an_i
 }
 
 test fn the_store_refuses_to_record_a_start_over_a_quarantine() -> Bool {
-  let q = [CellSettled { cell: cell, generation: 1, readiness: CellQuarantined { cell: cell, unproven: [] } }]
+  let q = [gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: cell, generation: 1, readiness: product.fabric.sanitation.CellQuarantined { cell: cell, unproven: [] } }]
   match identity(generation: 2, invocation: "inv-x") {
     Absent => false
     Present { value: id } =>
       match bound_of(id: id) {
         Absent => false
         Present { value: b } =>
-          match apply_cell_readiness_write(records: q, write: WriteAttemptStarted { bound: b }) {
-            WriteRefusedNotAdmitted { cell: _, admission: CellWithdrawn { cell: _, withdrawal: CellQuarantinedAt { generation: 1, unproven: _ } } } => true
+          match gunbc.runner.runner_microvm_cell_readiness.apply_cell_readiness_write(records: q, write: (gunbc.runner.runner_microvm_cell_readiness.WriteAttemptStarted { bound: b })) {
+            gunbc.runner.runner_microvm_cell_readiness.WriteRefusedNotAdmitted { cell: _, admission: gunbc.runner.runner_microvm_cell_readiness.CellWithdrawn { cell: _, withdrawal: gunbc.runner.runner_microvm_cell_readiness.CellQuarantinedAt { generation: 1, unproven: _ } } } => true
             _ => false
           }
       }
@@ -642,19 +582,19 @@ test fn bring_up_refuses_a_skipped_phase_and_a_foreign_incarnation() -> Bool {
       match identity(generation: 0, invocation: "inv-z") {
         Absent => false
         Present { value: foreign } => {
-          let steps = match advance_bring_up(live: live, at: AttemptPrepared, event: BringUpEvent { identity: live, reached: VmmStarted }) {
-            BringUpAdvanced { phase: VmmStarted } => true
+          let steps = match gunbc.runner.runner_microvm_lifecycle.advance_bring_up(live: live, at: gunbc.runner.runner_microvm_lifecycle.AttemptPrepared, event: (gunbc.runner.runner_microvm_lifecycle.BringUpEvent { identity: live, reached: gunbc.runner.runner_microvm_lifecycle.VmmStarted })) {
+            gunbc.runner.runner_microvm_lifecycle.BringUpAdvanced { phase: gunbc.runner.runner_microvm_lifecycle.VmmStarted } => true
             _ => false
-          } && match advance_bring_up(live: live, at: RunnerListening, event: BringUpEvent { identity: live, reached: SlotServing }) {
-            BringUpAdvanced { phase: SlotServing } => true
-            _ => false
-          }
-          let skip = match advance_bring_up(live: live, at: VmmStarted, event: BringUpEvent { identity: live, reached: RunnerListening }) {
-            BringUpRefusedOutOfOrder { from: VmmStarted, to: RunnerListening } => true
+          } && match gunbc.runner.runner_microvm_lifecycle.advance_bring_up(live: live, at: gunbc.runner.runner_microvm_lifecycle.RunnerListening, event: (gunbc.runner.runner_microvm_lifecycle.BringUpEvent { identity: live, reached: gunbc.runner.runner_microvm_lifecycle.SlotServing })) {
+            gunbc.runner.runner_microvm_lifecycle.BringUpAdvanced { phase: gunbc.runner.runner_microvm_lifecycle.SlotServing } => true
             _ => false
           }
-          let other = match advance_bring_up(live: live, at: AttemptPrepared, event: BringUpEvent { identity: foreign, reached: VmmStarted }) {
-            BringUpRefusedForeignIncarnation => true
+          let skip = match gunbc.runner.runner_microvm_lifecycle.advance_bring_up(live: live, at: gunbc.runner.runner_microvm_lifecycle.VmmStarted, event: (gunbc.runner.runner_microvm_lifecycle.BringUpEvent { identity: live, reached: gunbc.runner.runner_microvm_lifecycle.RunnerListening })) {
+            gunbc.runner.runner_microvm_lifecycle.BringUpRefusedOutOfOrder { from: gunbc.runner.runner_microvm_lifecycle.VmmStarted, to: gunbc.runner.runner_microvm_lifecycle.RunnerListening } => true
+            _ => false
+          }
+          let other = match gunbc.runner.runner_microvm_lifecycle.advance_bring_up(live: live, at: gunbc.runner.runner_microvm_lifecycle.AttemptPrepared, event: (gunbc.runner.runner_microvm_lifecycle.BringUpEvent { identity: foreign, reached: gunbc.runner.runner_microvm_lifecycle.VmmStarted })) {
+            gunbc.runner.runner_microvm_lifecycle.BringUpRefusedForeignIncarnation => true
             _ => false
           }
           steps && skip && other
@@ -667,16 +607,16 @@ test fn an_admission_for_one_cell_does_not_start_an_identity_of_another() -> Boo
   match identity(generation: 1, invocation: "inv-a") {
     Absent => false
     Present { value: id } => {
-      let clear = match controller_start(admission: CellIncarnationAdmitted { cell: other_cell, generation: 1 }, ground: GroundClear, identity: id) {
-        StartBindingRefused { binding: CellBindingRefusedCell { admitted: _, identity_cell: _ } } => true
+      let clear = match gunbc.runner.runner_microvm_lifecycle.controller_start(admission: (gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmitted { cell: other_cell, generation: 1 }), ground: gunbc.runner.runner_attempt_launch.GroundClear, identity: id) {
+        gunbc.runner.runner_microvm_lifecycle.StartBindingRefused { binding: gunbc.runner.runner_microvm_lifecycle.CellBindingRefusedCell { admitted: _, identity_cell: _ } } => true
         _ => false
       }
-      let occupied = match controller_start(admission: CellIncarnationAdmitted { cell: other_cell, generation: 1 }, ground: GroundOccupied, identity: id) {
-        StartBindingRefused { binding: CellBindingRefusedCell { admitted: _, identity_cell: _ } } => true
+      let occupied = match gunbc.runner.runner_microvm_lifecycle.controller_start(admission: (gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmitted { cell: other_cell, generation: 1 }), ground: gunbc.runner.runner_attempt_launch.GroundOccupied, identity: id) {
+        gunbc.runner.runner_microvm_lifecycle.StartBindingRefused { binding: gunbc.runner.runner_microvm_lifecycle.CellBindingRefusedCell { admitted: _, identity_cell: _ } } => true
         _ => false
       }
-      let own = match controller_start(admission: CellIncarnationAdmitted { cell: cell, generation: 1 }, ground: GroundClear, identity: id) {
-        StartAttempt { bound: _, record: _ } => true
+      let own = match gunbc.runner.runner_microvm_lifecycle.controller_start(admission: (gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmitted { cell: cell, generation: 1 }), ground: gunbc.runner.runner_attempt_launch.GroundClear, identity: id) {
+        gunbc.runner.runner_microvm_lifecycle.StartAttempt { bound: _, record: _ } => true
         _ => false
       }
       clear && occupied && own
@@ -685,22 +625,22 @@ test fn an_admission_for_one_cell_does_not_start_an_identity_of_another() -> Boo
 }
 
 test fn a_defect_in_another_cells_records_withdraws_this_cell() -> Bool {
-  let mine = CellSettled { cell: cell, generation: 0, readiness: CellReady { cell: cell } }
-  let theirs = CellSettled { cell: other_cell, generation: 3, readiness: CellReady { cell: other_cell } }
-  let duplicate = match cell_incarnation_admission(store: StoreRead { ownership: StoreRootOwned, records: [mine, theirs, theirs] }, cell: cell, allocation_generation: 1) {
-    HostWithdrawn { withdrawal: HostStoreAmbiguous { cell: c } } => (c as String) == (other_cell as String)
+  let mine = gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: cell, generation: 0, readiness: product.fabric.sanitation.CellReady { cell: cell } }
+  let theirs = gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: other_cell, generation: 3, readiness: product.fabric.sanitation.CellReady { cell: other_cell } }
+  let duplicate = match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: (gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: [mine, theirs, theirs] }), cell: cell, allocation_generation: 1) {
+    gunbc.runner.runner_microvm_cell_readiness.HostWithdrawn { withdrawal: gunbc.runner.runner_microvm_cell_readiness.HostStoreAmbiguous { cell: c } } => (c as String) == (other_cell as String)
     _ => false
   }
-  let incoherent = match cell_incarnation_admission(
-    store: StoreRead { ownership: StoreRootOwned, records: [mine, CellSettled { cell: other_cell, generation: 3, readiness: CellReady { cell: cell } }] },
+  let incoherent = match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(
+    store: (gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: [mine, (gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: other_cell, generation: 3, readiness: (product.fabric.sanitation.CellReady { cell: cell }) })] }),
     cell: cell,
     allocation_generation: 1,
   ) {
-    HostWithdrawn { withdrawal: HostStoreRecordIncoherent { record_cell: _, named_cell: _ } } => true
+    gunbc.runner.runner_microvm_cell_readiness.HostWithdrawn { withdrawal: gunbc.runner.runner_microvm_cell_readiness.HostStoreRecordIncoherent { record_cell: _, named_cell: _ } } => true
     _ => false
   }
-  let sound = match cell_incarnation_admission(store: StoreRead { ownership: StoreRootOwned, records: [mine, theirs] }, cell: cell, allocation_generation: 1) {
-    CellIncarnationAdmitted { cell: _, generation: _ } => true
+  let sound = match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: (gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: [mine, theirs] }), cell: cell, allocation_generation: 1) {
+    gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmitted { cell: _, generation: _ } => true
     _ => false
   }
   duplicate && incoherent && sound
@@ -713,18 +653,18 @@ test fn a_recovery_record_carrying_another_cells_attempt_never_recovers() -> Boo
       match identity(generation: 2, invocation: "inv-next") {
         Absent => false
         Present { value: next } => {
-          let admission = cell_incarnation_admission(
-            store: StoreRead { ownership: StoreRootOwned, records: [CellAttemptInFlight { cell: cell, generation: 1, attempt: in_flight(id: foreign) }] },
+          let admission = gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(
+            store: gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: [gunbc.runner.runner_microvm_cell_readiness.CellAttemptInFlight { cell: cell, generation: 1, attempt: in_flight(id: foreign) }] },
             cell: cell,
             allocation_generation: 2,
           )
           let incoherent = match admission {
-            HostWithdrawn { withdrawal: HostStoreRecordIncoherent { record_cell: rc, named_cell: nc } } =>
+            gunbc.runner.runner_microvm_cell_readiness.HostWithdrawn { withdrawal: gunbc.runner.runner_microvm_cell_readiness.HostStoreRecordIncoherent { record_cell: rc, named_cell: nc } } =>
               (rc as String) == (cell as String) && (nc as String) == (other_cell as String)
             _ => false
           }
-          let no_recovery = match controller_start(admission: admission, ground: GroundClear, identity: next) {
-            StartRecovery { bound: _, trigger: _ } => false
+          let no_recovery = match gunbc.runner.runner_microvm_lifecycle.controller_start(admission: admission, ground: gunbc.runner.runner_attempt_launch.GroundClear, identity: next) {
+            gunbc.runner.runner_microvm_lifecycle.StartRecovery { bound: _, trigger: _ } => false
             _ => true
           }
           incoherent && no_recovery
@@ -749,17 +689,17 @@ test fn a_clean_readback_of_one_attempt_cannot_settle_another() -> Bool {
                   match bound_of(id: a) {
                     Absent => false
                     Present { value: bound_a } => {
-                      let clean = clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty)
+                      let clean = clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty)
                       let cross_cell = match teardown_binding(bound: bound_b, id: a, facts: clean) {
-                        TeardownReadbackForeignSubject { subject: _, expected: _, observed: _ } => true
+                        gunbc.runner.runner_microvm_lifecycle.TeardownReadbackForeignSubject { subject: _, expected: _, observed: _ } => true
                         _ => false
                       }
                       let cross_incarnation = match teardown_binding(bound: bound_a, id: a_other_incarnation, facts: clean) {
-                        TeardownReadbackForeignSubject { subject: SubjectInvocation, expected: _, observed: _ } => true
+                        gunbc.runner.runner_microvm_lifecycle.TeardownReadbackForeignSubject { subject: gunbc.runner.runner_microvm_lifecycle.SubjectInvocation, expected: _, observed: _ } => true
                         _ => false
                       }
                       let own = match teardown_binding(bound: bound_a, id: a, facts: clean) {
-                        TeardownReadbackBound { readback: _ } => true
+                        gunbc.runner.runner_microvm_lifecycle.TeardownReadbackBound { readback: _ } => true
                         _ => false
                       }
                       cross_cell && cross_incarnation && own
@@ -778,24 +718,24 @@ test fn an_in_flight_record_is_discharged_only_by_its_own_attempts_settlement() 
       match identity(generation: 2, invocation: "inv-later") {
         Absent => false
         Present { value: later } => {
-          let owed = [CellAttemptInFlight { cell: cell, generation: 1, attempt: in_flight(id: lost) }]
-          let clean = clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty)
-          let later_refused = match settle(id: later, trigger: StopRequested, facts: clean) {
+          let owed = [gunbc.runner.runner_microvm_cell_readiness.CellAttemptInFlight { cell: cell, generation: 1, attempt: in_flight(id: lost) }]
+          let clean = clean_host(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty)
+          let later_refused = match settle(id: later, trigger: gunbc.runner.runner_microvm_lifecycle.StopRequested, facts: clean) {
             Present { value: st } =>
-              match apply_cell_readiness_write(records: owed, write: st.record) {
-                WriteRefusedRecoveryOwed { cell: _, in_flight_generation: 1, in_flight_attempt: _ } => true
+              match gunbc.runner.runner_microvm_cell_readiness.apply_cell_readiness_write(records: owed, write: st.record) {
+                gunbc.runner.runner_microvm_cell_readiness.WriteRefusedRecoveryOwed { cell: _, in_flight_generation: 1, in_flight_attempt: _ } => true
                 _ => false
               }
             Absent => false
           }
-          let residue_refused = match apply_cell_readiness_write(records: owed, write: WriteUnattributedResidue { cell: cell, generation: 2 }) {
-            WriteRefusedRecoveryOwed { cell: _, in_flight_generation: 1, in_flight_attempt: _ } => true
+          let residue_refused = match gunbc.runner.runner_microvm_cell_readiness.apply_cell_readiness_write(records: owed, write: (gunbc.runner.runner_microvm_cell_readiness.WriteUnattributedResidue { cell: cell, generation: 2 })) {
+            gunbc.runner.runner_microvm_cell_readiness.WriteRefusedRecoveryOwed { cell: _, in_flight_generation: 1, in_flight_attempt: _ } => true
             _ => false
           }
-          let own_accepted = match settle(id: lost, trigger: ControllerLost, facts: clean) {
+          let own_accepted = match settle(id: lost, trigger: gunbc.runner.runner_microvm_lifecycle.ControllerLost, facts: clean) {
             Present { value: st } =>
-              match apply_cell_readiness_write(records: owed, write: st.record) {
-                WriteAccepted { records: _ } => true
+              match gunbc.runner.runner_microvm_cell_readiness.apply_cell_readiness_write(records: owed, write: st.record) {
+                gunbc.runner.runner_microvm_cell_readiness.WriteAccepted { records: _ } => true
                 _ => false
               }
             Absent => false
@@ -819,18 +759,18 @@ test fn a_slot_network_readback_for_another_slot_cannot_settle_this_attempt() ->
               match quiet_network() {
                 Absent => false
                 Present { value: own } => {
-                  let refused = match attempt_teardown_readback(
+                  let refused = match gunbc.runner.runner_microvm_lifecycle.attempt_teardown_readback(
                     bound: b,
-                    observed: observed_for(id: id, facts: clean_host_with(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty, network: foreign)),
+                    observed: observed_for(id: id, facts: clean_host_with(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty, network: foreign)),
                   ) {
-                    TeardownReadbackForeignSubject { subject: SubjectSlotNetwork, expected: _, observed: _ } => true
+                    gunbc.runner.runner_microvm_lifecycle.TeardownReadbackForeignSubject { subject: gunbc.runner.runner_microvm_lifecycle.SubjectSlotNetwork, expected: _, observed: _ } => true
                     _ => false
                   }
-                  let bound_own = match attempt_teardown_readback(
+                  let bound_own = match gunbc.runner.runner_microvm_lifecycle.attempt_teardown_readback(
                     bound: b,
-                    observed: observed_for(id: id, facts: clean_host_with(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty, network: own)),
+                    observed: observed_for(id: id, facts: clean_host_with(stop: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully, cgroup: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty, network: own)),
                   ) {
-                    TeardownReadbackBound { readback: _ } => true
+                    gunbc.runner.runner_microvm_lifecycle.TeardownReadbackBound { readback: _ } => true
                     _ => false
                   }
                   refused && bound_own
@@ -842,29 +782,29 @@ test fn a_slot_network_readback_for_another_slot_cannot_settle_this_attempt() ->
 }
 
 test fn the_host_grain_readings_carry_the_receipts_generation_not_a_literal() -> Bool {
-  match slot_network_sanitation_subject(slot: witness_slot, receipt: witness_receipt()) {
-    SanitationSubjectAdmitted { subject: s } =>
-      let r = unreadable_slot_network_readings(s: s, after: StoppedGracefully)
+  match gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: witness_slot, receipt: witness_receipt()) {
+    gunbc.runner.runner_microvm_network.SanitationSubjectAdmitted { subject: s } =>
+      let r = gunbc.runner.runner_microvm_lifecycle_realize.unreadable_slot_network_readings(s: s, after: gunbc.runner.runner_microvm_lifecycle.StoppedGracefully)
       r.expectations.generation == converged_generation
         && r.ruleset.generation == converged_generation
-        && cause_of(readback: host_residue_readback(s: s, fact: ExpectationTableEmptyFact, r: r.expectations)) == "host-cannot-read"
-        && cause_of(readback: ruleset_readback(s: s, r: r.ruleset)) == "host-cannot-read"
-    SanitationSubjectRefused { refusal: _ } => false
+        && cause_of(readback: gunbc.runner.runner_microvm_network.host_residue_readback(s: s, fact: gunbc.runner.runner_microvm_network.ExpectationTableEmptyFact, r: r.expectations)) == "host-cannot-read"
+        && cause_of(readback: gunbc.runner.runner_microvm_network.ruleset_readback(s: s, r: r.ruleset)) == "host-cannot-read"
+    gunbc.runner.runner_microvm_network.SanitationSubjectRefused { refusal: _ } => false
   }
 }
 
-fn cause_of(readback: SlotNetworkReadback) -> String {
+fn cause_of(readback: gunbc.runner.runner_microvm_network.SlotNetworkReadback) -> String {
   match readback {
-    SlotNetworkConfirmed => "confirmed"
-    SlotNetworkRefuted { fact: _, detail: _ } => "refuted"
-    SlotNetworkUnobservable { fact: _, reason: why } =>
+    gunbc.runner.runner_microvm_network.SlotNetworkConfirmed => "confirmed"
+    gunbc.runner.runner_microvm_network.SlotNetworkRefuted { fact: _, detail: _ } => "refuted"
+    gunbc.runner.runner_microvm_network.SlotNetworkUnobservable { fact: _, reason: why } =>
       if (why as String) == stale_generation_reason() { "stale-generation" } else { "host-cannot-read" }
   }
 }
 
 fn stale_generation_reason() -> String {
-  match different_generation(fact: ExpectationTableEmptyFact) {
-    SlotNetworkUnobservable { fact: _, reason: why } => why as String
+  match gunbc.runner.runner_microvm_network.different_generation(fact: gunbc.runner.runner_microvm_network.ExpectationTableEmptyFact) {
+    gunbc.runner.runner_microvm_network.SlotNetworkUnobservable { fact: _, reason: why } => why as String
     _ => ""
   }
 }

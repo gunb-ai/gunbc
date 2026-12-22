@@ -1,72 +1,54 @@
 module test.claim.interpreter_replacement_cut_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.algebra { length }
-import gunbc.replacement_cut {
-  ConsumerDisposition, RetainSameContract, RetainChangedContract, ReplacedByY,
-  EvidenceOnly, Retire, Undecided,
-  HigherBoundaryAnswer, OutermostBoundary, DescendedFromRefusedCut, DescentParentUnauthored,
-  LegacyConsumerSurveyRow, LegacyReplacementSurvey,
-  CutRegistration, RegisteredExactCut, RegisteredCutRemeasureRequired,
-  CoverageClaim, Covered, CoverageOpen,
-  EvidenceDisposition, ReenrollAgainstY, ReplaceEvidence, RetireEvidence, EvidenceUndecided,
-  ExternalXAnswer, ExternalXRoles, NoExternalOracleRequired,
-  ExternalXRole, BootstrapProducer, ExternalDifferentialOracle, MechanicalCorpusRewriter, HistoricalMeasurementSource,
-}
-import gunbc.interpreter_replacement_cut {
-  interpreter_replacement_survey,
-  interpreter_cut_registration,
-  interpreter_cut_why_not_higher,
-}
 
-fn label_present(rows: List<LegacyConsumerSurveyRow>, name: String) -> Bool {
+fn label_present(rows: std.types.List<gunbc.replacement_cut.LegacyConsumerSurveyRow>, name: String) -> Bool {
   fold(rows, init: false, f: fn(acc, r) { acc || (r.consumer_label as String) == name })
 }
 
-fn is_retire(d: ConsumerDisposition) -> Bool {
+fn is_retire(d: gunbc.replacement_cut.ConsumerDisposition) -> Bool {
   match d {
-    Retire { reason: _ } => true
-    RetainSameContract { justification: _, coverage: _ } => false
-    RetainChangedContract { terminal_contract: _, justification: _, coverage: _ } => false
-    ReplacedByY { new_authority: _ } => false
-    EvidenceOnly { surviving_claim: _, reenrolled_witness: _ } => false
-    Undecided => false
+    gunbc.replacement_cut.Retire { reason: _ } => true
+    gunbc.replacement_cut.RetainSameContract { justification: _, coverage: _ } => false
+    gunbc.replacement_cut.RetainChangedContract { terminal_contract: _, justification: _, coverage: _ } => false
+    gunbc.replacement_cut.ReplacedByY { new_authority: _ } => false
+    gunbc.replacement_cut.EvidenceOnly { surviving_claim: _, reenrolled_witness: _ } => false
+    gunbc.replacement_cut.Undecided => false
   }
 }
 
-fn is_undecided(d: ConsumerDisposition) -> Bool {
+fn is_undecided(d: gunbc.replacement_cut.ConsumerDisposition) -> Bool {
   match d {
-    Undecided => true
-    Retire { reason: _ } => false
-    RetainSameContract { justification: _, coverage: _ } => false
-    RetainChangedContract { terminal_contract: _, justification: _, coverage: _ } => false
-    ReplacedByY { new_authority: _ } => false
-    EvidenceOnly { surviving_claim: _, reenrolled_witness: _ } => false
+    gunbc.replacement_cut.Undecided => true
+    gunbc.replacement_cut.Retire { reason: _ } => false
+    gunbc.replacement_cut.RetainSameContract { justification: _, coverage: _ } => false
+    gunbc.replacement_cut.RetainChangedContract { terminal_contract: _, justification: _, coverage: _ } => false
+    gunbc.replacement_cut.ReplacedByY { new_authority: _ } => false
+    gunbc.replacement_cut.EvidenceOnly { surviving_claim: _, reenrolled_witness: _ } => false
   }
 }
 
-fn count_rows(rows: List<LegacyConsumerSurveyRow>, p: fn(ConsumerDisposition) -> Bool) -> Int {
+fn count_rows(rows: std.types.List<gunbc.replacement_cut.LegacyConsumerSurveyRow>, p: fn(gunbc.replacement_cut.ConsumerDisposition) -> Bool) -> Int {
   fold(rows, init: 0, f: fn(acc, r) { if p(r.disposition) { acc + 1 } else { acc } })
 }
 
 test fn the_survey_keeps_its_measured_revision() -> Bool {
-  (interpreter_replacement_survey().measured_revision as String) == "7f5fa6a94ec1"
+  (gunbc.interpreter_replacement_cut.interpreter_replacement_survey().measured_revision as String) == "7f5fa6a94ec1"
 }
 
 test fn the_survey_states_its_coarser_grain() -> Bool {
-  let lim = interpreter_replacement_survey().limitation as String
+  let lim = gunbc.interpreter_replacement_cut.interpreter_replacement_survey().limitation as String
   contains(lim, "ONE ROW PER CONSUMING MODULE OR BINARY")
 }
 
 test fn the_survey_keeps_its_ten_measured_consumer_rows() -> Bool {
-  let s = interpreter_replacement_survey()
-  length(xs: s.consumer_rows) == 10
+  let s = gunbc.interpreter_replacement_cut.interpreter_replacement_survey()
+  std.algebra.length(xs: s.consumer_rows) == 10
     && count_rows(rows: s.consumer_rows, p: is_retire) == 5
     && count_rows(rows: s.consumer_rows, p: is_undecided) == 1
 }
 
 test fn the_four_host_rust_labels_are_still_recorded() -> Bool {
-  let rows = interpreter_replacement_survey().consumer_rows
+  let rows = gunbc.interpreter_replacement_cut.interpreter_replacement_survey().consumer_rows
   label_present(rows: rows, name: "v1_compiler.cli_run")
     && label_present(rows: rows, name: "v1_compiler.coproduct_reflection")
     && label_present(rows: rows, name: "v1_compiler.pre_push")
@@ -74,74 +56,74 @@ test fn the_four_host_rust_labels_are_still_recorded() -> Bool {
 }
 
 test fn descent_names_a_boundary_and_carries_no_cut_id() -> Bool {
-  match interpreter_cut_why_not_higher() {
-    DescentParentUnauthored { intended_parent_boundary: b, basis: _ } =>
+  match gunbc.interpreter_replacement_cut.interpreter_cut_why_not_higher() {
+    gunbc.replacement_cut.DescentParentUnauthored { intended_parent_boundary: b, basis: _ } =>
       (b as String) != ""
-    OutermostBoundary => false
-    DescendedFromRefusedCut { parent_cut: _, refusal_summary: _ } => false
+    gunbc.replacement_cut.OutermostBoundary => false
+    gunbc.replacement_cut.DescendedFromRefusedCut { parent_cut: _, refusal_summary: _ } => false
   }
 }
 
-fn registration_is_remeasure_required(r: CutRegistration) -> Bool {
+fn registration_is_remeasure_required(r: gunbc.replacement_cut.CutRegistration) -> Bool {
   match r {
-    RegisteredCutRemeasureRequired { identity: _, prior_survey: _, reason: _ } => true
-    RegisteredExactCut { cut: _ } => false
+    gunbc.replacement_cut.RegisteredCutRemeasureRequired { identity: _, prior_survey: _, reason: _ } => true
+    gunbc.replacement_cut.RegisteredExactCut { cut: _ } => false
   }
 }
 
 test fn the_interpreter_registration_is_a_remeasurement_obligation() -> Bool {
-  registration_is_remeasure_required(r: interpreter_cut_registration())
+  registration_is_remeasure_required(r: gunbc.interpreter_replacement_cut.interpreter_cut_registration())
 }
 
 test fn the_registration_keeps_the_identity_visible_for_parent_resolution() -> Bool {
-  match interpreter_cut_registration() {
-    RegisteredCutRemeasureRequired { identity: i, prior_survey: _, reason: _ } =>
+  match gunbc.interpreter_replacement_cut.interpreter_cut_registration() {
+    gunbc.replacement_cut.RegisteredCutRemeasureRequired { identity: i, prior_survey: _, reason: _ } =>
       (i as String) == "cut-v1-interpreter"
-    RegisteredExactCut { cut: _ } => false
+    gunbc.replacement_cut.RegisteredExactCut { cut: _ } => false
   }
 }
 
 test fn the_registration_states_why_remeasurement_is_required() -> Bool {
-  match interpreter_cut_registration() {
-    RegisteredCutRemeasureRequired { identity: _, prior_survey: _, reason: r } =>
+  match gunbc.interpreter_replacement_cut.interpreter_cut_registration() {
+    gunbc.replacement_cut.RegisteredCutRemeasureRequired { identity: _, prior_survey: _, reason: r } =>
       (r as String) != ""
-    RegisteredExactCut { cut: _ } => false
+    gunbc.replacement_cut.RegisteredExactCut { cut: _ } => false
   }
 }
 
-fn evidence_key_of(e: EvidenceDisposition) -> String {
+fn evidence_key_of(e: gunbc.replacement_cut.EvidenceDisposition) -> String {
   match e {
-    ReenrollAgainstY { evidence: w, surviving_claim: _ } => w as String
-    ReplaceEvidence { old_evidence: w, new_evidence: _ } => w as String
-    RetireEvidence { evidence: w, retired_subject: _, retirement_reason: _ } => w as String
-    EvidenceUndecided { evidence: w } => w as String
+    gunbc.replacement_cut.ReenrollAgainstY { evidence: w, surviving_claim: _ } => w as String
+    gunbc.replacement_cut.ReplaceEvidence { old_evidence: w, new_evidence: _ } => w as String
+    gunbc.replacement_cut.RetireEvidence { evidence: w, retired_subject: _, retirement_reason: _ } => w as String
+    gunbc.replacement_cut.EvidenceUndecided { evidence: w } => w as String
   }
 }
 
-fn evidence_named(rows: List<EvidenceDisposition>, name: String) -> Bool {
+fn evidence_named(rows: std.types.List<gunbc.replacement_cut.EvidenceDisposition>, name: String) -> Bool {
   fold(rows, init: false, f: fn(acc, e) { acc || evidence_key_of(e: e) == name })
 }
 
-fn role_is_differential_oracle(r: ExternalXRole) -> Bool {
+fn role_is_differential_oracle(r: gunbc.replacement_cut.ExternalXRole) -> Bool {
   match r {
-    ExternalDifferentialOracle => true
-    BootstrapProducer => false
-    MechanicalCorpusRewriter => false
-    HistoricalMeasurementSource => false
+    gunbc.replacement_cut.ExternalDifferentialOracle => true
+    gunbc.replacement_cut.BootstrapProducer => false
+    gunbc.replacement_cut.MechanicalCorpusRewriter => false
+    gunbc.replacement_cut.HistoricalMeasurementSource => false
   }
 }
 
-fn role_is_historical_source(r: ExternalXRole) -> Bool {
+fn role_is_historical_source(r: gunbc.replacement_cut.ExternalXRole) -> Bool {
   match r {
-    HistoricalMeasurementSource => true
-    BootstrapProducer => false
-    ExternalDifferentialOracle => false
-    MechanicalCorpusRewriter => false
+    gunbc.replacement_cut.HistoricalMeasurementSource => true
+    gunbc.replacement_cut.BootstrapProducer => false
+    gunbc.replacement_cut.ExternalDifferentialOracle => false
+    gunbc.replacement_cut.MechanicalCorpusRewriter => false
   }
 }
 
 test fn the_survey_keeps_its_contract_fields() -> Bool {
-  let s = interpreter_replacement_survey()
+  let s = gunbc.interpreter_replacement_cut.interpreter_replacement_survey()
   (s.old_root_consumer as String) == "v1 .dag evaluation entry"
     && contains(s.subject as String, "every .dag subject executed by the v1 tree-walking interpreter")
     && contains(s.contract as String, "or refuse with a typed located diagnostic")
@@ -149,30 +131,30 @@ test fn the_survey_keeps_its_contract_fields() -> Bool {
 }
 
 test fn the_survey_keeps_its_covered_region_labels() -> Bool {
-  let labels = interpreter_replacement_survey().covered_region_labels
-  length(xs: labels) == 4
+  let labels = gunbc.interpreter_replacement_cut.interpreter_replacement_survey().covered_region_labels
+  std.algebra.length(xs: labels) == 4
     && fold(labels, init: false, f: fn(acc, l) { acc || (l as String) == "v1_compiler.v1_interpreter" })
 }
 
 test fn the_survey_keeps_the_operator_external_x_grant() -> Bool {
-  match interpreter_replacement_survey().external_x {
-    ExternalXRoles { roles: rs } =>
-      length(xs: rs) == 2
+  match gunbc.interpreter_replacement_cut.interpreter_replacement_survey().external_x {
+    gunbc.replacement_cut.ExternalXRoles { roles: rs } =>
+      std.algebra.length(xs: rs) == 2
         && fold(rs, init: false, f: fn(acc, r) { acc || role_is_differential_oracle(r: r) })
         && fold(rs, init: false, f: fn(acc, r) { acc || role_is_historical_source(r: r) })
-    NoExternalOracleRequired { justification: _ } => false
+    gunbc.replacement_cut.NoExternalOracleRequired { justification: _ } => false
   }
 }
 
 test fn the_survey_keeps_both_evidence_rows() -> Bool {
-  let rows = interpreter_replacement_survey().evidence_rows
-  length(xs: rows) == 2
+  let rows = gunbc.interpreter_replacement_cut.interpreter_replacement_survey().evidence_rows
+  std.algebra.length(xs: rows) == 2
     && evidence_named(rows: rows, name: "cross_representation_equality guard witness")
     && evidence_named(rows: rows, name: "interpreter_dispatch_bijection_real_roster_red")
 }
 
 test fn the_survey_keeps_its_remaining_consumer_labels() -> Bool {
-  let rows = interpreter_replacement_survey().consumer_rows
+  let rows = gunbc.interpreter_replacement_cut.interpreter_replacement_survey().consumer_rows
   label_present(rows: rows, name: "gunbc.v1.v1_interpreter_primitive_surface")
     && label_present(rows: rows, name: "gunbc.v1.v1_interpreter_dispatch_emit")
     && label_present(rows: rows, name: "gunbc.stage0.required-ci")
@@ -183,7 +165,7 @@ test fn the_survey_keeps_its_remaining_consumer_labels() -> Bool {
 
 type OrderedProbe { index: Int, ok: Bool }
 
-fn nth_label_is(labels: List<NonEmptyStr>, index: Int, name: String) -> Bool {
+fn nth_label_is(labels: std.types.List<std.types.NonEmptyStr>, index: Int, name: String) -> Bool {
   let r = fold(
     labels,
     init: OrderedProbe { index: 0, ok: false },
@@ -198,63 +180,63 @@ fn nth_label_is(labels: List<NonEmptyStr>, index: Int, name: String) -> Bool {
 }
 
 fn row_disposition_matches(
-  rows: List<LegacyConsumerSurveyRow>,
+  rows: std.types.List<gunbc.replacement_cut.LegacyConsumerSurveyRow>,
   name: String,
-  p: fn(ConsumerDisposition) -> Bool,
+  p: fn(gunbc.replacement_cut.ConsumerDisposition) -> Bool,
 ) -> Bool {
   fold(rows, init: false, f: fn(acc, r) { acc || ((r.consumer_label as String) == name && p(r.disposition)) })
 }
 
-fn coverage_is_open(c: CoverageClaim) -> Bool {
+fn coverage_is_open(c: gunbc.replacement_cut.CoverageClaim) -> Bool {
   match c {
-    CoverageOpen => true
-    Covered { by: _ } => false
+    gunbc.replacement_cut.CoverageOpen => true
+    gunbc.replacement_cut.Covered { by: _ } => false
   }
 }
 
-fn retained_same_contract_with(justification: String) -> fn(ConsumerDisposition) -> Bool {
+fn retained_same_contract_with(justification: String) -> fn(gunbc.replacement_cut.ConsumerDisposition) -> Bool {
   fn(d) {
     match d {
-      RetainSameContract { justification: j, coverage: c } =>
+      gunbc.replacement_cut.RetainSameContract { justification: j, coverage: c } =>
         (j as String) == justification && coverage_is_open(c: c)
-      Retire { reason: _ } => false
-      RetainChangedContract { terminal_contract: _, justification: _, coverage: _ } => false
-      ReplacedByY { new_authority: _ } => false
-      EvidenceOnly { surviving_claim: _, reenrolled_witness: _ } => false
-      Undecided => false
+      gunbc.replacement_cut.Retire { reason: _ } => false
+      gunbc.replacement_cut.RetainChangedContract { terminal_contract: _, justification: _, coverage: _ } => false
+      gunbc.replacement_cut.ReplacedByY { new_authority: _ } => false
+      gunbc.replacement_cut.EvidenceOnly { surviving_claim: _, reenrolled_witness: _ } => false
+      gunbc.replacement_cut.Undecided => false
     }
   }
 }
 
-fn retired_because(reason: String) -> fn(ConsumerDisposition) -> Bool {
+fn retired_because(reason: String) -> fn(gunbc.replacement_cut.ConsumerDisposition) -> Bool {
   fn(d) {
     match d {
-      Retire { reason: r } => (r as String) == reason
-      RetainSameContract { justification: _, coverage: _ } => false
-      RetainChangedContract { terminal_contract: _, justification: _, coverage: _ } => false
-      ReplacedByY { new_authority: _ } => false
-      EvidenceOnly { surviving_claim: _, reenrolled_witness: _ } => false
-      Undecided => false
+      gunbc.replacement_cut.Retire { reason: r } => (r as String) == reason
+      gunbc.replacement_cut.RetainSameContract { justification: _, coverage: _ } => false
+      gunbc.replacement_cut.RetainChangedContract { terminal_contract: _, justification: _, coverage: _ } => false
+      gunbc.replacement_cut.ReplacedByY { new_authority: _ } => false
+      gunbc.replacement_cut.EvidenceOnly { surviving_claim: _, reenrolled_witness: _ } => false
+      gunbc.replacement_cut.Undecided => false
     }
   }
 }
 
-fn replaced_by(authority: String) -> fn(ConsumerDisposition) -> Bool {
+fn replaced_by(authority: String) -> fn(gunbc.replacement_cut.ConsumerDisposition) -> Bool {
   fn(d) {
     match d {
-      ReplacedByY { new_authority: a } => (a as String) == authority
-      Retire { reason: _ } => false
-      RetainSameContract { justification: _, coverage: _ } => false
-      RetainChangedContract { terminal_contract: _, justification: _, coverage: _ } => false
-      EvidenceOnly { surviving_claim: _, reenrolled_witness: _ } => false
-      Undecided => false
+      gunbc.replacement_cut.ReplacedByY { new_authority: a } => (a as String) == authority
+      gunbc.replacement_cut.Retire { reason: _ } => false
+      gunbc.replacement_cut.RetainSameContract { justification: _, coverage: _ } => false
+      gunbc.replacement_cut.RetainChangedContract { terminal_contract: _, justification: _, coverage: _ } => false
+      gunbc.replacement_cut.EvidenceOnly { surviving_claim: _, reenrolled_witness: _ } => false
+      gunbc.replacement_cut.Undecided => false
     }
   }
 }
 
 test fn the_region_labels_are_pinned_in_order() -> Bool {
-  let labels = interpreter_replacement_survey().covered_region_labels
-  length(xs: labels) == 4
+  let labels = gunbc.interpreter_replacement_cut.interpreter_replacement_survey().covered_region_labels
+  std.algebra.length(xs: labels) == 4
     && nth_label_is(labels: labels, index: 0, name: "v1_compiler.v1_interpreter")
     && nth_label_is(labels: labels, index: 1, name: "v1_compiler.v1_interpreter_dispatch_generated")
     && nth_label_is(labels: labels, index: 2, name: "gunbc.v1.v1_interpreter_primitive_surface")
@@ -262,7 +244,7 @@ test fn the_region_labels_are_pinned_in_order() -> Bool {
 }
 
 test fn the_contract_fields_are_pinned_exactly() -> Bool {
-  let s = interpreter_replacement_survey()
+  let s = gunbc.interpreter_replacement_cut.interpreter_replacement_survey()
   (s.old_root_consumer as String) == "v1 .dag evaluation entry"
     && (s.subject as String) == "every .dag subject executed by the v1 tree-walking interpreter: enrolled witnesses, plan evaluation, and lens execution"
     && (s.contract as String) == "evaluate a resolved .dag declaration to a value, or refuse with a typed located diagnostic; no fabricated plausible output"
@@ -270,43 +252,43 @@ test fn the_contract_fields_are_pinned_exactly() -> Bool {
 }
 
 test fn the_descent_basis_is_pinned_exactly() -> Bool {
-  match interpreter_cut_why_not_higher() {
-    DescentParentUnauthored { intended_parent_boundary: b, basis: basis } =>
+  match gunbc.interpreter_replacement_cut.interpreter_cut_why_not_higher() {
+    gunbc.replacement_cut.DescentParentUnauthored { intended_parent_boundary: b, basis: basis } =>
       (b as String) == "the engine cut through the v1 driver region"
         && (basis as String) == "no cut is authored at that boundary by any lane: the cli_run lane's ruled scope is the driver verbs and it places this region explicitly outside its own, so both lanes descend from one unauthored parent"
-    OutermostBoundary => false
-    DescendedFromRefusedCut { parent_cut: _, refusal_summary: _ } => false
+    gunbc.replacement_cut.OutermostBoundary => false
+    gunbc.replacement_cut.DescendedFromRefusedCut { parent_cut: _, refusal_summary: _ } => false
   }
 }
 
 test fn the_evidence_rows_are_pinned_by_variant_and_payload() -> Bool {
-  let rows = interpreter_replacement_survey().evidence_rows
-  length(xs: rows) == 2
+  let rows = gunbc.interpreter_replacement_cut.interpreter_replacement_survey().evidence_rows
+  std.algebra.length(xs: rows) == 2
     && fold(rows, init: false, f: fn(acc, e) {
          acc || match e {
-           ReenrollAgainstY { evidence: w, surviving_claim: sc } =>
+           gunbc.replacement_cut.ReenrollAgainstY { evidence: w, surviving_claim: sc } =>
              (w as String) == "cross_representation_equality guard witness"
                && (sc as String) == "a cross-representation equality straddle refuses rather than answering false"
-           ReplaceEvidence { old_evidence: _, new_evidence: _ } => false
-           RetireEvidence { evidence: _, retired_subject: _, retirement_reason: _ } => false
-           EvidenceUndecided { evidence: _ } => false
+           gunbc.replacement_cut.ReplaceEvidence { old_evidence: _, new_evidence: _ } => false
+           gunbc.replacement_cut.RetireEvidence { evidence: _, retired_subject: _, retirement_reason: _ } => false
+           gunbc.replacement_cut.EvidenceUndecided { evidence: _ } => false
          }
        })
     && fold(rows, init: false, f: fn(acc, e) {
          acc || match e {
-           RetireEvidence { evidence: w, retired_subject: rs, retirement_reason: rr } =>
+           gunbc.replacement_cut.RetireEvidence { evidence: w, retired_subject: rs, retirement_reason: rr } =>
              (w as String) == "interpreter_dispatch_bijection_real_roster_red"
                && (rs as String) == "bijection between X's dispatch arms and its declared roster"
                && (rr as String) == "the bijection's two sides both leave with X"
-           ReenrollAgainstY { evidence: _, surviving_claim: _ } => false
-           ReplaceEvidence { old_evidence: _, new_evidence: _ } => false
-           EvidenceUndecided { evidence: _ } => false
+           gunbc.replacement_cut.ReenrollAgainstY { evidence: _, surviving_claim: _ } => false
+           gunbc.replacement_cut.ReplaceEvidence { old_evidence: _, new_evidence: _ } => false
+           gunbc.replacement_cut.EvidenceUndecided { evidence: _ } => false
          }
        })
 }
 
 test fn the_surviving_rows_carry_their_exact_dispositions() -> Bool {
-  let rows = interpreter_replacement_survey().consumer_rows
+  let rows = gunbc.interpreter_replacement_cut.interpreter_replacement_survey().consumer_rows
   row_disposition_matches(
     rows: rows,
     name: "gunbc.stage0.required-ci",
@@ -331,11 +313,11 @@ test fn the_surviving_rows_carry_their_exact_dispositions() -> Bool {
 }
 
 test fn the_limitation_is_pinned_exactly() -> Bool {
-  (interpreter_replacement_survey().limitation as String) == "GRAIN: ONE ROW PER CONSUMING MODULE OR BINARY, TEN OF 125 FILES. Not a complete consumer census: an omitted consumer is undetectable at this grain, and the 1350 line-hits behind the sample measure ENTANGLEMENT (how much code reaches X) rather than surviving OBLIGATIONS. Four of the ten labels -- v1_compiler.cli_run, v1_compiler.coproduct_reflection, v1_compiler.pre_push, v1_compiler.v1_interpreter_dispatch_generated -- name host Rust compilation units and not .dag modules, so at exact grain they are Rust ITEMS projected through gunbc.rust_item_host_observation item_declaration_ref, and one label may expand into many item relations or into none. v1_interpreter_dispatch_generated additionally appears BOTH as a consumer and as a covered-region member, which at exact grain is very likely a region member that was never an inbound boundary crossing at all."
+  (gunbc.interpreter_replacement_cut.interpreter_replacement_survey().limitation as String) == "GRAIN: ONE ROW PER CONSUMING MODULE OR BINARY, TEN OF 125 FILES. Not a complete consumer census: an omitted consumer is undetectable at this grain, and the 1350 line-hits behind the sample measure ENTANGLEMENT (how much code reaches X) rather than surviving OBLIGATIONS. Four of the ten labels -- v1_compiler.cli_run, v1_compiler.coproduct_reflection, v1_compiler.pre_push, v1_compiler.v1_interpreter_dispatch_generated -- name host Rust compilation units and not .dag modules, so at exact grain they are Rust ITEMS projected through gunbc.rust_item_host_observation item_declaration_ref, and one label may expand into many item relations or into none. v1_interpreter_dispatch_generated additionally appears BOTH as a consumer and as a covered-region member, which at exact grain is very likely a region member that was never an inbound boundary crossing at all."
 }
 
 test fn the_five_retire_reasons_are_pinned_and_keep_their_two_classes_apart() -> Bool {
-  let rows = interpreter_replacement_survey().consumer_rows
+  let rows = gunbc.interpreter_replacement_cut.interpreter_replacement_survey().consumer_rows
   row_disposition_matches(
     rows: rows,
     name: "gunbc.v1.v1_interpreter_primitive_surface",

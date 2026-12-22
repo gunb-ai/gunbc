@@ -1,20 +1,16 @@
 module extdeps.standards.rfc_1950
 
-import std.types { Int, List }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.standards.rfc_1951 { rfc_1951_fixed_stream }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc1950#section-2.2"
   }
 }
 
 data rfc_1950_adler_base: Int = 65521
 
-data rfc_1950_header: List<Int> = [120, 1]
+data rfc_1950_header: std.types.List<Int> = [120, 1]
 
 type Rfc1950AdlerSums {
   s1: Int
@@ -26,12 +22,12 @@ fn rfc_1950_adler_step(st: Rfc1950AdlerSums, o: Int) -> Rfc1950AdlerSums {
   Rfc1950AdlerSums { s1: s1, s2: (st.s2 + s1) % rfc_1950_adler_base }
 }
 
-fn rfc_1950_adler32(octets: List<Int>) -> Int {
+fn rfc_1950_adler32(octets: std.types.List<Int>) -> Int {
   let sums = fold(octets, init: Rfc1950AdlerSums { s1: 1, s2: 0 }, f: (st, o) => rfc_1950_adler_step(st: st, o: o))
   sums.s2 * 65536 + sums.s1
 }
 
-fn rfc_1950_push_word32_be(out: List<Int>, v: Int) -> List<Int> {
+fn rfc_1950_push_word32_be(out: std.types.List<Int>, v: Int) -> std.types.List<Int> {
   out
     |> list_push(v / 16777216)
     |> list_push((v / 65536) % 256)
@@ -39,6 +35,6 @@ fn rfc_1950_push_word32_be(out: List<Int>, v: Int) -> List<Int> {
     |> list_push(v % 256)
 }
 
-fn rfc_1950_fixed_stream(octets: List<Int>) -> List<Int> {
-  rfc_1950_push_word32_be(out: concat(rfc_1950_header, rfc_1951_fixed_stream(octets: octets)), v: rfc_1950_adler32(octets: octets))
+fn rfc_1950_fixed_stream(octets: std.types.List<Int>) -> std.types.List<Int> {
+  rfc_1950_push_word32_be(out: concat(rfc_1950_header, extdeps.standards.rfc_1951.rfc_1951_fixed_stream(octets: octets)), v: rfc_1950_adler32(octets: octets))
 }

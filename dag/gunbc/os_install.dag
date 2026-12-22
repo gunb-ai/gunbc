@@ -1,86 +1,28 @@
 module gunbc.os_install
 
-import std.types { NonEmptyStr, List }
-import std.os.types { OperatingSystemProduct, UbuntuOs, NobleNumbat2404Lts }
-import extdeps.toolchain.types { Architecture, Aarch64 }
-import extdeps.uri { Uri, Https }
-import extdeps.provisioning.network_boot {
-  NetworkBootChain,
-  UefiHttpBoot,
-  DhcpBootDirection,
-  NativeDhcpBootOptions,
-  ProxyDhcp,
-}
-import extdeps.os.ubuntu_autoinstall {
-  UbuntuAutoinstallPayload,
-  CloudInitUserEntry,
-  UserDataOnly,
-  BashLoginShell,
-  NoCloudNet,
-  NoCloudLocal,
-  AutoinstallStoragePolicy,
-  StoragePolicyAbsent,
-  StoragePolicyDirectLayout,
-  InstallerChoosesDisk,
-  AutoinstallSshServer,
-}
-import std.optional { Present }
-import gunbc.fleet.fleet_intent_network { operator_lan_segment }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.fleet.fleet_ssh_access { fleet_authorized_keys }
-import product.host_identity { HostIdentity }
-import product.network_topology { NetworkSegment }
-import extdeps.bmc.types {
-  RedfishBootSourceOverrideTarget,
-  RedfishBootSourceOverrideEnabled,
-  BootOverrideOnce,
-  RedfishResetType,
-  ResetForceRestart,
-}
-import gunbc.boot_artifact_delivery {
-  BootDeliveryPlanAdmitted,
-  BootDeliveryPlanIncoherence,
-  BootDeliveryPlanIncoherent,
-  BootDeliveryPlanned,
-  BootDeliveryRefusalCause,
-  BootDeliveryRefused,
-  BootDeliverySolution,
-  BootFromNetworkPxe,
-  admit_boot_delivery_plan,
-  redfish_boot_target_of_control,
-}
-import gunbc.os_install_arm {
-  OsInstallArm,
-  OsInstallArmNetworkBoot,
-  OsInstallArmRefusal,
-  OsInstallArmNotRealizable,
-  OsInstallArmVirtualMediaIso,
-  os_install_arm_of,
-}
-import gunbc.fleet.fleet_boot_delivery_solution { srv3_boot_delivery_solution }
 
 type NetworkBootDelivery {
-  chain: NetworkBootChain
-  autoinstall: UbuntuAutoinstallPayload
+  chain: extdeps.provisioning.network_boot.NetworkBootChain
+  autoinstall: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload
 }
 
 type OsInstallDelivery
   = NetworkBoot { delivery: NetworkBootDelivery }
-  | VirtualMediaIso { autoinstall: UbuntuAutoinstallPayload }
+  | VirtualMediaIso { autoinstall: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload }
 
 type OsInstallDeliveryStanding
   = OsInstallDeliveryRealizable { delivery: OsInstallDelivery }
-  | OsInstallDeliveryArmNotRealizable { refusal: OsInstallArmRefusal }
+  | OsInstallDeliveryArmNotRealizable { refusal: gunbc.os_install_arm.OsInstallArmRefusal }
 
 fn os_install_delivery_for(
-  arm: OsInstallArm,
-  pxe_chain: NetworkBootChain,
-  autoinstall: UbuntuAutoinstallPayload,
+  arm: gunbc.os_install_arm.OsInstallArm,
+  pxe_chain: extdeps.provisioning.network_boot.NetworkBootChain,
+  autoinstall: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload,
 ) -> OsInstallDeliveryStanding {
   match arm {
-    OsInstallArmVirtualMediaIso =>
+    gunbc.os_install_arm.OsInstallArmVirtualMediaIso =>
       OsInstallDeliveryRealizable { delivery: VirtualMediaIso { autoinstall: autoinstall } }
-    OsInstallArmNetworkBoot =>
+    gunbc.os_install_arm.OsInstallArmNetworkBoot =>
       OsInstallDeliveryRealizable {
         delivery: NetworkBoot {
           delivery: NetworkBootDelivery {
@@ -89,7 +31,7 @@ fn os_install_delivery_for(
           },
         },
       }
-    OsInstallArmNotRealizable { refusal: x } => OsInstallDeliveryArmNotRealizable { refusal: x }
+    gunbc.os_install_arm.OsInstallArmNotRealizable { refusal: x } => OsInstallDeliveryArmNotRealizable { refusal: x }
   }
 }
 
@@ -98,25 +40,25 @@ type LanInstallInfraSurvey {
   dedicated_install_server_present: Bool
 }
 
-fn survey_implied_dhcp_direction(survey: LanInstallInfraSurvey) -> DhcpBootDirection {
+fn survey_implied_dhcp_direction(survey: LanInstallInfraSurvey) -> extdeps.provisioning.network_boot.DhcpBootDirection {
   if survey.existing_dhcp_configurable {
-    NativeDhcpBootOptions
+    extdeps.provisioning.network_boot.NativeDhcpBootOptions
   } else {
-    ProxyDhcp
+    extdeps.provisioning.network_boot.ProxyDhcp
   }
 }
 
 type Srv3OsInstallPlan {
-  os_target: OperatingSystemProduct
-  host_architecture: Architecture
+  os_target: std.os.types.OperatingSystemProduct
+  host_architecture: extdeps.toolchain.types.Architecture
   lan_survey: LanInstallInfraSurvey
   delivery: OsInstallDelivery
-  bmc_boot_target: RedfishBootSourceOverrideTarget
-  bmc_boot_enabled: RedfishBootSourceOverrideEnabled
-  post_stage_reset: RedfishResetType
+  bmc_boot_target: extdeps.bmc.types.RedfishBootSourceOverrideTarget
+  bmc_boot_enabled: extdeps.bmc.types.RedfishBootSourceOverrideEnabled
+  post_stage_reset: extdeps.bmc.types.RedfishResetType
 }
 
-fn srv3_os_install_plan_autoinstall(plan: Srv3OsInstallPlan) -> UbuntuAutoinstallPayload {
+fn srv3_os_install_plan_autoinstall(plan: Srv3OsInstallPlan) -> extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
   match plan.delivery {
     NetworkBoot { delivery: d } => d.autoinstall
     VirtualMediaIso { autoinstall: a } => a
@@ -124,46 +66,46 @@ fn srv3_os_install_plan_autoinstall(plan: Srv3OsInstallPlan) -> UbuntuAutoinstal
 }
 
 type OsInstallPlanRefusal
-  = OsInstallPlanBootDeliveryRefused { cause: BootDeliveryRefusalCause }
-  | OsInstallPlanBootDeliveryPlanIncoherent { cause: BootDeliveryPlanIncoherence }
-  | OsInstallPlanArmNotRealizable { refusal: OsInstallArmRefusal }
+  = OsInstallPlanBootDeliveryRefused { cause: gunbc.boot_artifact_delivery.BootDeliveryRefusalCause }
+  | OsInstallPlanBootDeliveryPlanIncoherent { cause: gunbc.boot_artifact_delivery.BootDeliveryPlanIncoherence }
+  | OsInstallPlanArmNotRealizable { refusal: gunbc.os_install_arm.OsInstallArmRefusal }
 
 type Srv3OsInstallPlanStanding
   = OsInstallPlanReady { plan: Srv3OsInstallPlan }
   | OsInstallPlanRefused { cause: OsInstallPlanRefusal }
 
 fn srv3_os_install_plan_standing_for(
-  solution: BootDeliverySolution,
-  autoinstall: UbuntuAutoinstallPayload,
+  solution: gunbc.boot_artifact_delivery.BootDeliverySolution,
+  autoinstall: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload,
 ) -> Srv3OsInstallPlanStanding {
   match solution {
-    BootDeliveryPlanned { plan: unadmitted } =>
-      match admit_boot_delivery_plan(plan: unadmitted) {
-        BootDeliveryPlanIncoherent { cause: x } =>
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: unadmitted } =>
+      match gunbc.boot_artifact_delivery.admit_boot_delivery_plan(plan: unadmitted) {
+        gunbc.boot_artifact_delivery.BootDeliveryPlanIncoherent { cause: x } =>
           OsInstallPlanRefused { cause: OsInstallPlanBootDeliveryPlanIncoherent { cause: x } }
-        BootDeliveryPlanAdmitted { plan: p } =>
+        gunbc.boot_artifact_delivery.BootDeliveryPlanAdmitted { plan: p } =>
           match os_install_delivery_for(
-            arm: os_install_arm_of(delivery: p.delivery),
+            arm: gunbc.os_install_arm.os_install_arm_of(delivery: p.delivery),
             pxe_chain: srv3_pxe_network_boot_chain,
             autoinstall: autoinstall,
           ) {
             OsInstallDeliveryRealizable { delivery: d } =>
               OsInstallPlanReady {
                 plan: Srv3OsInstallPlan {
-                  os_target: UbuntuOs { distro: NobleNumbat2404Lts },
-                  host_architecture: Aarch64,
+                  os_target: std.os.types.UbuntuOs { distro: std.os.types.NobleNumbat2404Lts },
+                  host_architecture: extdeps.toolchain.types.Aarch64,
                   lan_survey: srv3_lan_install_survey,
                   delivery: d,
-                  bmc_boot_target: redfish_boot_target_of_control(control: p.boot_control),
-                  bmc_boot_enabled: BootOverrideOnce,
-                  post_stage_reset: ResetForceRestart,
+                  bmc_boot_target: gunbc.boot_artifact_delivery.redfish_boot_target_of_control(control: p.boot_control),
+                  bmc_boot_enabled: extdeps.bmc.types.BootOverrideOnce,
+                  post_stage_reset: extdeps.bmc.types.ResetForceRestart,
                 },
               }
             OsInstallDeliveryArmNotRealizable { refusal: x } =>
               OsInstallPlanRefused { cause: OsInstallPlanArmNotRealizable { refusal: x } }
           }
       }
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       OsInstallPlanRefused { cause: OsInstallPlanBootDeliveryRefused { cause: c } }
   }
 }
@@ -173,79 +115,79 @@ data srv3_lan_install_survey: LanInstallInfraSurvey = LanInstallInfraSurvey {
   dedicated_install_server_present: false,
 }
 
-data srv3_pxe_network_boot_chain: NetworkBootChain = NetworkBootChain {
-  boot_mode: UefiHttpBoot,
+data srv3_pxe_network_boot_chain: extdeps.provisioning.network_boot.NetworkBootChain = extdeps.provisioning.network_boot.NetworkBootChain {
+  boot_mode: extdeps.provisioning.network_boot.UefiHttpBoot,
   dhcp_direction: survey_implied_dhcp_direction(survey: srv3_lan_install_survey),
-  image_http_root: Uri {
-    scheme: Https,
+  image_http_root: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "install.srv3.lan/ubuntu-24.04/",
   },
 }
 
 
-data srv_fleet_key_only_install_account: List<CloudInitUserEntry> = [
-  CloudInitUserEntry {
-    name: "ubuntu" as NonEmptyStr,
-    ssh_authorized_keys: fleet_authorized_keys,
+data srv_fleet_key_only_install_account: std.types.List<extdeps.os.ubuntu_autoinstall.CloudInitUserEntry> = [
+  extdeps.os.ubuntu_autoinstall.CloudInitUserEntry {
+    name: "ubuntu" as std.types.NonEmptyStr,
+    ssh_authorized_keys: gunbc.fleet.fleet_ssh_access.fleet_authorized_keys,
     lock_passwd: true,
-    shell: BashLoginShell,
+    shell: extdeps.os.ubuntu_autoinstall.BashLoginShell,
   },
 ]
 
-data srv3_ubuntu_autoinstall: UbuntuAutoinstallPayload = UbuntuAutoinstallPayload {
+data srv3_ubuntu_autoinstall: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
   autoinstall_version: 1,
-  delivery: NoCloudNet {
-    seed_url: Uri {
-      scheme: Https,
+  delivery: extdeps.os.ubuntu_autoinstall.NoCloudNet {
+    seed_url: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https,
       locator: "install.srv3.lan/ubuntu-24.04/autoinstall/",
     },
   },
   fully_automated: true,
-  target_distribution: NobleNumbat2404Lts,
-  identity_posture: UserDataOnly { users: srv_fleet_key_only_install_account },
+  target_distribution: std.os.types.NobleNumbat2404Lts,
+  identity_posture: extdeps.os.ubuntu_autoinstall.UserDataOnly { users: srv_fleet_key_only_install_account },
   locale: "en_US.UTF-8",
   keyboard_layout: "us",
-  ssh: Present { value: AutoinstallSshServer { authorized_keys: fleet_authorized_keys, password_auth: false } },
-  storage_policy: StoragePolicyAbsent,
+  ssh: std.optional.Present { value: extdeps.os.ubuntu_autoinstall.AutoinstallSshServer { authorized_keys: gunbc.fleet.fleet_ssh_access.fleet_authorized_keys, password_auth: false } },
+  storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyAbsent,
 }
 
-data srv3_ubuntu_autoinstall_on_iso: UbuntuAutoinstallPayload = UbuntuAutoinstallPayload {
+data srv3_ubuntu_autoinstall_on_iso: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
   autoinstall_version: 1,
-  delivery: NoCloudLocal,
+  delivery: extdeps.os.ubuntu_autoinstall.NoCloudLocal,
   fully_automated: true,
-  target_distribution: NobleNumbat2404Lts,
-  identity_posture: UserDataOnly { users: srv_fleet_key_only_install_account },
+  target_distribution: std.os.types.NobleNumbat2404Lts,
+  identity_posture: extdeps.os.ubuntu_autoinstall.UserDataOnly { users: srv_fleet_key_only_install_account },
   locale: "en_US.UTF-8",
   keyboard_layout: "us",
-  ssh: Present { value: AutoinstallSshServer { authorized_keys: fleet_authorized_keys, password_auth: false } },
-  storage_policy: StoragePolicyDirectLayout { target: InstallerChoosesDisk },
+  ssh: std.optional.Present { value: extdeps.os.ubuntu_autoinstall.AutoinstallSshServer { authorized_keys: gunbc.fleet.fleet_ssh_access.fleet_authorized_keys, password_auth: false } },
+  storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
 }
 
-data srv4_ubuntu_autoinstall_on_iso: UbuntuAutoinstallPayload = UbuntuAutoinstallPayload {
+data srv4_ubuntu_autoinstall_on_iso: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
   autoinstall_version: 1,
-  delivery: NoCloudLocal,
+  delivery: extdeps.os.ubuntu_autoinstall.NoCloudLocal,
   fully_automated: true,
-  target_distribution: NobleNumbat2404Lts,
-  identity_posture: UserDataOnly { users: srv_fleet_key_only_install_account },
+  target_distribution: std.os.types.NobleNumbat2404Lts,
+  identity_posture: extdeps.os.ubuntu_autoinstall.UserDataOnly { users: srv_fleet_key_only_install_account },
   locale: "en_US.UTF-8",
   keyboard_layout: "us",
-  ssh: Present { value: AutoinstallSshServer { authorized_keys: fleet_authorized_keys, password_auth: false } },
-  storage_policy: StoragePolicyDirectLayout { target: InstallerChoosesDisk },
+  ssh: std.optional.Present { value: extdeps.os.ubuntu_autoinstall.AutoinstallSshServer { authorized_keys: gunbc.fleet.fleet_ssh_access.fleet_authorized_keys, password_auth: false } },
+  storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
 }
 
 data srv3_os_install_plan_standing: Srv3OsInstallPlanStanding = srv3_os_install_plan_standing_for(
-  solution: srv3_boot_delivery_solution,
+  solution: gunbc.fleet.fleet_boot_delivery_solution.srv3_boot_delivery_solution,
   autoinstall: srv3_ubuntu_autoinstall
 )
 
 data srv3_seeded_os_install_plan_standing: Srv3OsInstallPlanStanding = srv3_os_install_plan_standing_for(
-  solution: srv3_boot_delivery_solution,
+  solution: gunbc.fleet.fleet_boot_delivery_solution.srv3_boot_delivery_solution,
   autoinstall: srv3_ubuntu_autoinstall_on_iso
 )
 
 data srv3_pxe_os_install_plan: Srv3OsInstallPlan = Srv3OsInstallPlan {
-  os_target: UbuntuOs { distro: NobleNumbat2404Lts },
-  host_architecture: Aarch64,
+  os_target: std.os.types.UbuntuOs { distro: std.os.types.NobleNumbat2404Lts },
+  host_architecture: extdeps.toolchain.types.Aarch64,
   lan_survey: srv3_lan_install_survey,
   delivery: NetworkBoot {
     delivery: NetworkBootDelivery {
@@ -253,19 +195,19 @@ data srv3_pxe_os_install_plan: Srv3OsInstallPlan = Srv3OsInstallPlan {
       autoinstall: srv3_ubuntu_autoinstall,
     },
   },
-  bmc_boot_target: redfish_boot_target_of_control(control: BootFromNetworkPxe),
-  bmc_boot_enabled: BootOverrideOnce,
-  post_stage_reset: ResetForceRestart,
+  bmc_boot_target: gunbc.boot_artifact_delivery.redfish_boot_target_of_control(control: gunbc.boot_artifact_delivery.BootFromNetworkPxe),
+  bmc_boot_enabled: extdeps.bmc.types.BootOverrideOnce,
+  post_stage_reset: extdeps.bmc.types.ResetForceRestart,
 }
 
 type HostAutoinstall {
-  host: HostIdentity
-  payload: UbuntuAutoinstallPayload
+  host: product.host_identity.HostIdentity
+  payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload
 }
 
 data srv3_autoinstall_spec: HostAutoinstall = HostAutoinstall {
-  host: operator_host_srv3,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
   payload: srv3_ubuntu_autoinstall,
 }
 
-data fleet_autoinstall_specs: List<HostAutoinstall> = [srv3_autoinstall_spec]
+data fleet_autoinstall_specs: std.types.List<HostAutoinstall> = [srv3_autoinstall_spec]

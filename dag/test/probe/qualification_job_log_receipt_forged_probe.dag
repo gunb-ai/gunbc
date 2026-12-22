@@ -1,25 +1,14 @@
 module test.probe.qualification_job_log_receipt_forged_probe
 
-import std.content_hash { content_hash_atom }
-import std.types { List }
-import std.resources { Network }
-import gunbc.github_effect_perform { ControllerInstallationToken }
-import gunbc.runner.runner_host_unit_slot { HostUnitSlot }
-import gunbc.runner.runner_qualification_dispatch {
-  CollectedQualificationRun, QualificationJobLogReceipt,
-  JobLogInstrumentStanding, AttemptJobLog, job_log_standing,
-  QualificationCollectOutcome, collect_qualification_instruments_under,
-}
-import gunbc.runner.runner_qualification_subject_readings { SubjectStepReading }
 
-fn forged_receipt(c: CollectedQualificationRun, h: HostUnitSlot, rd: List<SubjectStepReading>) -> QualificationJobLogReceipt {
-  QualificationJobLogReceipt { collected: c, slot: h, log_code_points: 1, log_digest: content_hash_atom(value: "invented"), readings: rd }
+fn forged_receipt(c: gunbc.runner.runner_qualification_dispatch.CollectedQualificationRun, h: gunbc.runner.runner_host_unit_slot.HostUnitSlot, rd: std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading>) -> gunbc.runner.runner_qualification_dispatch.QualificationJobLogReceipt {
+  gunbc.runner.runner_qualification_dispatch.QualificationJobLogReceipt { collected: c, slot: h, log_code_points: 1, log_digest: std.content_hash.content_hash_atom(value: "invented"), readings: rd }
 }
 
-fn sneaked_receipt(c: CollectedQualificationRun, h: HostUnitSlot, l: AttemptJobLog) -> JobLogInstrumentStanding {
-  job_log_standing(collected: c, slot: h, log: l)
+fn sneaked_receipt(c: gunbc.runner.runner_qualification_dispatch.CollectedQualificationRun, h: gunbc.runner.runner_host_unit_slot.HostUnitSlot, l: gunbc.runner.runner_qualification_dispatch.AttemptJobLog) -> gunbc.runner.runner_qualification_dispatch.JobLogInstrumentStanding {
+  gunbc.runner.runner_qualification_dispatch.job_log_standing(collected: c, slot: h, log: l)
 }
 
-fn reads_past_the_plan(c: CollectedQualificationRun, t: ControllerInstallationToken) -> QualificationCollectOutcome uses net: Network {
-  collect_qualification_instruments_under(collected: c, token: t)
+fn reads_past_the_plan(c: gunbc.runner.runner_qualification_dispatch.CollectedQualificationRun, t: gunbc.github_effect_perform.ControllerInstallationToken) -> gunbc.runner.runner_qualification_dispatch.QualificationCollectOutcome uses net: Network {
+  gunbc.runner.runner_qualification_dispatch.collect_qualification_instruments_under(collected: c, token: t)
 }

@@ -1,18 +1,5 @@
 module std.orthogonal_geometry
 
-import std.types { Bool, NonEmptyStr, List }
-import std.integer { Int }
-import std.nat { Nat }
-import std.measure { Millimeter, millimeter }
-import std.checked_arithmetic { IntegerOverflow }
-import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity_eq }
-import std.spatial_frame { FrameExtent, SpatialFrameRegistry, extent_in_frame }
-import std.affine_space { Point2, Point3, point2, point3, SignedFrameComponent, signed_frame_component, signed_frame_component_count }
-import std.euclidean_geometry {
-  AxisDirection3, PositiveX, NegativeX, PositiveY, NegativeY, PositiveZ, NegativeZ,
-  axis_direction_axis, axis_direction_is_negative, axis_direction_of,
-  Axis3, Axis3X, Axis3Y, Axis3Z, axis3_index, axis3_eq,
-}
 
 type Axis2
   = Axis2X
@@ -21,16 +8,16 @@ type Axis2
 type OrthogonalRefusal
   = SegmentEndpointsCoincide
   | SegmentNotAxisAligned
-  | ExtentNotPositive { axis: Axis3 }
-  | OrthogonalFrameMismatch { expected: CoordinateFrameIdentity, observed: CoordinateFrameIdentity }
+  | ExtentNotPositive { axis: std.euclidean_geometry.Axis3 }
+  | OrthogonalFrameMismatch { expected: std.coordinate_frame.CoordinateFrameIdentity, observed: std.coordinate_frame.CoordinateFrameIdentity }
   | LoopTooFewVertices { supplied: Int }
   | LoopEdgeNotAxisAligned
   | LoopEdgesNotPerpendicular
   | LoopSelfIntersects
-  | MillimetreFrameRequiredForMetric { frame: CoordinateFrameIdentity }
+  | MillimetreFrameRequiredForMetric { frame: std.coordinate_frame.CoordinateFrameIdentity }
   | RotationAxesParallel
   | BoundingBoxHasNoPoints
-  | ShellArithmeticRefused { cause: IntegerOverflow }
+  | ShellArithmeticRefused { cause: std.checked_arithmetic.IntegerOverflow }
   | SpacesInterpenetrate
 
 type OrthogonalConstruction<T>
@@ -39,49 +26,49 @@ type OrthogonalConstruction<T>
 
 
 type OrthogonalRotation3 sole_constructor {
-  x_image: AxisDirection3
-  y_image: AxisDirection3
+  x_image: std.euclidean_geometry.AxisDirection3
+  y_image: std.euclidean_geometry.AxisDirection3
 }
 
-fn perpendicular_axis_cross(a: AxisDirection3, b: AxisDirection3) -> AxisDirection3 {
-  let ia = axis3_index(a: axis_direction_axis(d: a))
-  let ib = axis3_index(a: axis_direction_axis(d: b))
+fn perpendicular_axis_cross(a: std.euclidean_geometry.AxisDirection3, b: std.euclidean_geometry.AxisDirection3) -> std.euclidean_geometry.AxisDirection3 {
+  let ia = std.euclidean_geometry.axis3_index(a: std.euclidean_geometry.axis_direction_axis(d: a))
+  let ib = std.euclidean_geometry.axis3_index(a: std.euclidean_geometry.axis_direction_axis(d: b))
   let third = 3 - ia - ib
   let cyclic = ((ib - ia) + 3) % 3 == 1
-  let operand_signs_disagree = axis_direction_is_negative(d: a) != axis_direction_is_negative(d: b)
-  let third_axis = if third == 0 { Axis3X } else { if third == 1 { Axis3Y } else { Axis3Z } }
-  axis_direction_of(axis: third_axis, negative: operand_signs_disagree == cyclic)
+  let operand_signs_disagree = std.euclidean_geometry.axis_direction_is_negative(d: a) != std.euclidean_geometry.axis_direction_is_negative(d: b)
+  let third_axis = if third == 0 { std.euclidean_geometry.Axis3X } else { if third == 1 { std.euclidean_geometry.Axis3Y } else { std.euclidean_geometry.Axis3Z } }
+  std.euclidean_geometry.axis_direction_of(axis: third_axis, negative: operand_signs_disagree == cyclic)
 }
 
-fn orthogonal_rotation3(x_image: AxisDirection3, y_image: AxisDirection3) -> OrthogonalConstruction<OrthogonalRotation3> {
-  if axis3_eq(a: axis_direction_axis(d: x_image), b: axis_direction_axis(d: y_image)) {
+fn orthogonal_rotation3(x_image: std.euclidean_geometry.AxisDirection3, y_image: std.euclidean_geometry.AxisDirection3) -> OrthogonalConstruction<OrthogonalRotation3> {
+  if std.euclidean_geometry.axis3_eq(a: std.euclidean_geometry.axis_direction_axis(d: x_image), b: std.euclidean_geometry.axis_direction_axis(d: y_image)) {
     OrthogonalRefused { cause: RotationAxesParallel }
   } else {
     OrthogonalReady { value: OrthogonalRotation3 { x_image: x_image, y_image: y_image } }
   }
 }
 
-fn rotation_x_image(r: OrthogonalRotation3) -> AxisDirection3 { r.x_image }
+fn rotation_x_image(r: OrthogonalRotation3) -> std.euclidean_geometry.AxisDirection3 { r.x_image }
 
-fn rotation_y_image(r: OrthogonalRotation3) -> AxisDirection3 { r.y_image }
+fn rotation_y_image(r: OrthogonalRotation3) -> std.euclidean_geometry.AxisDirection3 { r.y_image }
 
-fn rotation_z_image(r: OrthogonalRotation3) -> AxisDirection3 {
+fn rotation_z_image(r: OrthogonalRotation3) -> std.euclidean_geometry.AxisDirection3 {
   perpendicular_axis_cross(a: r.x_image, b: r.y_image)
 }
 
 type AxisAlignedSegment2 sole_constructor {
-  frame: CoordinateFrameIdentity
-  start: Point2
-  end: Point2
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  start: std.affine_space.Point2
+  end: std.affine_space.Point2
   axis: Axis2
 }
 
-fn axis_aligned_segment2(start: Point2, end: Point2) -> OrthogonalConstruction<AxisAlignedSegment2> {
-  if !coordinate_frame_identity_eq(a: start.frame, b: end.frame) {
+fn axis_aligned_segment2(start: std.affine_space.Point2, end: std.affine_space.Point2) -> OrthogonalConstruction<AxisAlignedSegment2> {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: start.frame, b: end.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: start.frame, observed: end.frame } }
   } else {
-    let dx = signed_frame_component_count(c: end.x) - signed_frame_component_count(c: start.x)
-    let dy = signed_frame_component_count(c: end.y) - signed_frame_component_count(c: start.y)
+    let dx = std.affine_space.signed_frame_component_count(c: end.x) - std.affine_space.signed_frame_component_count(c: start.x)
+    let dy = std.affine_space.signed_frame_component_count(c: end.y) - std.affine_space.signed_frame_component_count(c: start.y)
     if (dx == 0 && dy == 0) {
       OrthogonalRefused { cause: SegmentEndpointsCoincide }
     } else if (dx != 0 && dy != 0) {
@@ -97,46 +84,46 @@ fn axis_aligned_segment2(start: Point2, end: Point2) -> OrthogonalConstruction<A
   }
 }
 
-fn segment2_start(s: AxisAlignedSegment2) -> Point2 { s.start }
-fn segment2_end(s: AxisAlignedSegment2) -> Point2 { s.end }
+fn segment2_start(s: AxisAlignedSegment2) -> std.affine_space.Point2 { s.start }
+fn segment2_end(s: AxisAlignedSegment2) -> std.affine_space.Point2 { s.end }
 fn segment2_axis(s: AxisAlignedSegment2) -> Axis2 { s.axis }
-fn segment2_frame(s: AxisAlignedSegment2) -> CoordinateFrameIdentity { s.frame }
+fn segment2_frame(s: AxisAlignedSegment2) -> std.coordinate_frame.CoordinateFrameIdentity { s.frame }
 
-fn segment2_extent(registry: SpatialFrameRegistry, s: AxisAlignedSegment2) -> FrameExtent {
-  let dx = signed_frame_component_count(c: s.end.x) - signed_frame_component_count(c: s.start.x)
-  let dy = signed_frame_component_count(c: s.end.y) - signed_frame_component_count(c: s.start.y)
+fn segment2_extent(registry: std.spatial_frame.SpatialFrameRegistry, s: AxisAlignedSegment2) -> std.spatial_frame.FrameExtent {
+  let dx = std.affine_space.signed_frame_component_count(c: s.end.x) - std.affine_space.signed_frame_component_count(c: s.start.x)
+  let dy = std.affine_space.signed_frame_component_count(c: s.end.y) - std.affine_space.signed_frame_component_count(c: s.start.y)
   let d = dx + dy
-  extent_in_frame(registry: registry, identity: s.frame, count: if d < 0 { 0 - d } else { d })
+  std.spatial_frame.extent_in_frame(registry: registry, identity: s.frame, count: if d < 0 { 0 - d } else { d })
 }
 
 type AxisAlignedRectangle2 sole_constructor {
-  frame: CoordinateFrameIdentity
-  min: Point2
-  max: Point2
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  min: std.affine_space.Point2
+  max: std.affine_space.Point2
 }
 
-fn axis_aligned_rectangle2(min: Point2, max: Point2) -> OrthogonalConstruction<AxisAlignedRectangle2> {
-  if !coordinate_frame_identity_eq(a: min.frame, b: max.frame) {
+fn axis_aligned_rectangle2(min: std.affine_space.Point2, max: std.affine_space.Point2) -> OrthogonalConstruction<AxisAlignedRectangle2> {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: min.frame, b: max.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: min.frame, observed: max.frame } }
-  } else if signed_frame_component_count(c: max.x) <= signed_frame_component_count(c: min.x) {
-    OrthogonalRefused { cause: ExtentNotPositive { axis: Axis3X } }
-  } else if signed_frame_component_count(c: max.y) <= signed_frame_component_count(c: min.y) {
-    OrthogonalRefused { cause: ExtentNotPositive { axis: Axis3Y } }
+  } else if std.affine_space.signed_frame_component_count(c: max.x) <= std.affine_space.signed_frame_component_count(c: min.x) {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } }
+  } else if std.affine_space.signed_frame_component_count(c: max.y) <= std.affine_space.signed_frame_component_count(c: min.y) {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Y } }
   } else {
     OrthogonalReady { value: AxisAlignedRectangle2 { frame: min.frame, min: min, max: max } }
   }
 }
 
-fn rectangle2_contains_point(r: AxisAlignedRectangle2, p: Point2) -> Bool {
-  coordinate_frame_identity_eq(a: r.frame, b: p.frame)
-    && signed_frame_component_count(c: p.x) >= signed_frame_component_count(c: r.min.x)
-    && signed_frame_component_count(c: p.x) <= signed_frame_component_count(c: r.max.x)
-    && signed_frame_component_count(c: p.y) >= signed_frame_component_count(c: r.min.y)
-    && signed_frame_component_count(c: p.y) <= signed_frame_component_count(c: r.max.y)
+fn rectangle2_contains_point(r: AxisAlignedRectangle2, p: std.affine_space.Point2) -> Bool {
+  std.coordinate_frame.coordinate_frame_identity_eq(a: r.frame, b: p.frame)
+    && std.affine_space.signed_frame_component_count(c: p.x) >= std.affine_space.signed_frame_component_count(c: r.min.x)
+    && std.affine_space.signed_frame_component_count(c: p.x) <= std.affine_space.signed_frame_component_count(c: r.max.x)
+    && std.affine_space.signed_frame_component_count(c: p.y) >= std.affine_space.signed_frame_component_count(c: r.min.y)
+    && std.affine_space.signed_frame_component_count(c: p.y) <= std.affine_space.signed_frame_component_count(c: r.max.y)
 }
 
 fn rectangle2_contains_rectangle(outer: AxisAlignedRectangle2, inner: AxisAlignedRectangle2) -> OrthogonalConstruction<Bool> {
-  if !coordinate_frame_identity_eq(a: outer.frame, b: inner.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: outer.frame, b: inner.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: outer.frame, observed: inner.frame } }
   } else {
     OrthogonalReady {
@@ -146,163 +133,163 @@ fn rectangle2_contains_rectangle(outer: AxisAlignedRectangle2, inner: AxisAligne
 }
 
 fn rectangle2_overlaps(a: AxisAlignedRectangle2, b: AxisAlignedRectangle2) -> OrthogonalConstruction<Bool> {
-  if !coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: a.frame, observed: b.frame } }
   } else {
-    let overlaps_x = signed_frame_component_count(c: a.min.x) < signed_frame_component_count(c: b.max.x)
-      && signed_frame_component_count(c: b.min.x) < signed_frame_component_count(c: a.max.x)
-    let overlaps_y = signed_frame_component_count(c: a.min.y) < signed_frame_component_count(c: b.max.y)
-      && signed_frame_component_count(c: b.min.y) < signed_frame_component_count(c: a.max.y)
+    let overlaps_x = std.affine_space.signed_frame_component_count(c: a.min.x) < std.affine_space.signed_frame_component_count(c: b.max.x)
+      && std.affine_space.signed_frame_component_count(c: b.min.x) < std.affine_space.signed_frame_component_count(c: a.max.x)
+    let overlaps_y = std.affine_space.signed_frame_component_count(c: a.min.y) < std.affine_space.signed_frame_component_count(c: b.max.y)
+      && std.affine_space.signed_frame_component_count(c: b.min.y) < std.affine_space.signed_frame_component_count(c: a.max.y)
     OrthogonalReady { value: overlaps_x && overlaps_y }
   }
 }
 
-fn rectangle2_min(r: AxisAlignedRectangle2) -> Point2 { r.min }
-fn rectangle2_max(r: AxisAlignedRectangle2) -> Point2 { r.max }
-fn rectangle2_frame(r: AxisAlignedRectangle2) -> CoordinateFrameIdentity { r.frame }
+fn rectangle2_min(r: AxisAlignedRectangle2) -> std.affine_space.Point2 { r.min }
+fn rectangle2_max(r: AxisAlignedRectangle2) -> std.affine_space.Point2 { r.max }
+fn rectangle2_frame(r: AxisAlignedRectangle2) -> std.coordinate_frame.CoordinateFrameIdentity { r.frame }
 
-fn rectangle2_width(registry: SpatialFrameRegistry, r: AxisAlignedRectangle2) -> FrameExtent {
-  extent_in_frame(
+fn rectangle2_width(registry: std.spatial_frame.SpatialFrameRegistry, r: AxisAlignedRectangle2) -> std.spatial_frame.FrameExtent {
+  std.spatial_frame.extent_in_frame(
     registry: registry,
     identity: r.frame,
-    count: signed_frame_component_count(c: r.max.x) - signed_frame_component_count(c: r.min.x)
+    count: std.affine_space.signed_frame_component_count(c: r.max.x) - std.affine_space.signed_frame_component_count(c: r.min.x)
   )
 }
 
-fn rectangle2_height(registry: SpatialFrameRegistry, r: AxisAlignedRectangle2) -> FrameExtent {
-  extent_in_frame(
+fn rectangle2_height(registry: std.spatial_frame.SpatialFrameRegistry, r: AxisAlignedRectangle2) -> std.spatial_frame.FrameExtent {
+  std.spatial_frame.extent_in_frame(
     registry: registry,
     identity: r.frame,
-    count: signed_frame_component_count(c: r.max.y) - signed_frame_component_count(c: r.min.y)
+    count: std.affine_space.signed_frame_component_count(c: r.max.y) - std.affine_space.signed_frame_component_count(c: r.min.y)
   )
 }
 
 type Plane3 sole_constructor {
-  frame: CoordinateFrameIdentity
-  normal_axis: Axis3
-  offset: SignedFrameComponent
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  normal_axis: std.euclidean_geometry.Axis3
+  offset: std.affine_space.SignedFrameComponent
 }
 
-fn plane3(frame: CoordinateFrameIdentity, normal_axis: Axis3, offset: Int) -> Plane3 {
-  Plane3 { frame: frame, normal_axis: normal_axis, offset: signed_frame_component(count: offset) }
+fn plane3(frame: std.coordinate_frame.CoordinateFrameIdentity, normal_axis: std.euclidean_geometry.Axis3, offset: Int) -> Plane3 {
+  Plane3 { frame: frame, normal_axis: normal_axis, offset: std.affine_space.signed_frame_component(count: offset) }
 }
 
-fn plane3_frame(p: Plane3) -> CoordinateFrameIdentity { p.frame }
-fn plane3_normal_axis(p: Plane3) -> Axis3 { p.normal_axis }
-fn plane3_offset(p: Plane3) -> SignedFrameComponent { p.offset }
+fn plane3_frame(p: Plane3) -> std.coordinate_frame.CoordinateFrameIdentity { p.frame }
+fn plane3_normal_axis(p: Plane3) -> std.euclidean_geometry.Axis3 { p.normal_axis }
+fn plane3_offset(p: Plane3) -> std.affine_space.SignedFrameComponent { p.offset }
 
-fn point3_component_on_axis(p: Point3, axis: Axis3) -> Int {
+fn point3_component_on_axis(p: std.affine_space.Point3, axis: std.euclidean_geometry.Axis3) -> Int {
   match axis {
-    Axis3X => signed_frame_component_count(c: p.x)
-    Axis3Y => signed_frame_component_count(c: p.y)
-    Axis3Z => signed_frame_component_count(c: p.z)
+    std.euclidean_geometry.Axis3X => std.affine_space.signed_frame_component_count(c: p.x)
+    std.euclidean_geometry.Axis3Y => std.affine_space.signed_frame_component_count(c: p.y)
+    std.euclidean_geometry.Axis3Z => std.affine_space.signed_frame_component_count(c: p.z)
   }
 }
 
-fn plane3_contains_point(plane: Plane3, p: Point3) -> Bool {
-  coordinate_frame_identity_eq(a: plane.frame, b: p.frame)
-    && point3_component_on_axis(p: p, axis: plane.normal_axis) == signed_frame_component_count(c: plane.offset)
+fn plane3_contains_point(plane: Plane3, p: std.affine_space.Point3) -> Bool {
+  std.coordinate_frame.coordinate_frame_identity_eq(a: plane.frame, b: p.frame)
+    && point3_component_on_axis(p: p, axis: plane.normal_axis) == std.affine_space.signed_frame_component_count(c: plane.offset)
 }
 
 type AxisAlignedBox3 sole_constructor {
-  frame: CoordinateFrameIdentity
-  min: Point3
-  max: Point3
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  min: std.affine_space.Point3
+  max: std.affine_space.Point3
 }
 
-fn axis_aligned_box3(min: Point3, max: Point3) -> OrthogonalConstruction<AxisAlignedBox3> {
-  if !coordinate_frame_identity_eq(a: min.frame, b: max.frame) {
+fn axis_aligned_box3(min: std.affine_space.Point3, max: std.affine_space.Point3) -> OrthogonalConstruction<AxisAlignedBox3> {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: min.frame, b: max.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: min.frame, observed: max.frame } }
-  } else if signed_frame_component_count(c: max.x) <= signed_frame_component_count(c: min.x) {
-    OrthogonalRefused { cause: ExtentNotPositive { axis: Axis3X } }
-  } else if signed_frame_component_count(c: max.y) <= signed_frame_component_count(c: min.y) {
-    OrthogonalRefused { cause: ExtentNotPositive { axis: Axis3Y } }
-  } else if signed_frame_component_count(c: max.z) <= signed_frame_component_count(c: min.z) {
-    OrthogonalRefused { cause: ExtentNotPositive { axis: Axis3Z } }
+  } else if std.affine_space.signed_frame_component_count(c: max.x) <= std.affine_space.signed_frame_component_count(c: min.x) {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } }
+  } else if std.affine_space.signed_frame_component_count(c: max.y) <= std.affine_space.signed_frame_component_count(c: min.y) {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Y } }
+  } else if std.affine_space.signed_frame_component_count(c: max.z) <= std.affine_space.signed_frame_component_count(c: min.z) {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Z } }
   } else {
     OrthogonalReady { value: AxisAlignedBox3 { frame: min.frame, min: min, max: max } }
   }
 }
 
-fn box3_min(b: AxisAlignedBox3) -> Point3 { b.min }
-fn box3_max(b: AxisAlignedBox3) -> Point3 { b.max }
-fn box3_frame(b: AxisAlignedBox3) -> CoordinateFrameIdentity { b.frame }
+fn box3_min(b: AxisAlignedBox3) -> std.affine_space.Point3 { b.min }
+fn box3_max(b: AxisAlignedBox3) -> std.affine_space.Point3 { b.max }
+fn box3_frame(b: AxisAlignedBox3) -> std.coordinate_frame.CoordinateFrameIdentity { b.frame }
 
-fn box3_contains_point(b: AxisAlignedBox3, p: Point3) -> Bool {
-  coordinate_frame_identity_eq(a: b.frame, b: p.frame)
-    && signed_frame_component_count(c: p.x) >= signed_frame_component_count(c: b.min.x)
-    && signed_frame_component_count(c: p.x) <= signed_frame_component_count(c: b.max.x)
-    && signed_frame_component_count(c: p.y) >= signed_frame_component_count(c: b.min.y)
-    && signed_frame_component_count(c: p.y) <= signed_frame_component_count(c: b.max.y)
-    && signed_frame_component_count(c: p.z) >= signed_frame_component_count(c: b.min.z)
-    && signed_frame_component_count(c: p.z) <= signed_frame_component_count(c: b.max.z)
+fn box3_contains_point(b: AxisAlignedBox3, p: std.affine_space.Point3) -> Bool {
+  std.coordinate_frame.coordinate_frame_identity_eq(a: b.frame, b: p.frame)
+    && std.affine_space.signed_frame_component_count(c: p.x) >= std.affine_space.signed_frame_component_count(c: b.min.x)
+    && std.affine_space.signed_frame_component_count(c: p.x) <= std.affine_space.signed_frame_component_count(c: b.max.x)
+    && std.affine_space.signed_frame_component_count(c: p.y) >= std.affine_space.signed_frame_component_count(c: b.min.y)
+    && std.affine_space.signed_frame_component_count(c: p.y) <= std.affine_space.signed_frame_component_count(c: b.max.y)
+    && std.affine_space.signed_frame_component_count(c: p.z) >= std.affine_space.signed_frame_component_count(c: b.min.z)
+    && std.affine_space.signed_frame_component_count(c: p.z) <= std.affine_space.signed_frame_component_count(c: b.max.z)
 }
 
 fn box3_overlaps(a: AxisAlignedBox3, b: AxisAlignedBox3) -> OrthogonalConstruction<Bool> {
-  if !coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: a.frame, observed: b.frame } }
   } else {
-    let overlaps_x = signed_frame_component_count(c: a.min.x) < signed_frame_component_count(c: b.max.x)
-      && signed_frame_component_count(c: b.min.x) < signed_frame_component_count(c: a.max.x)
-    let overlaps_y = signed_frame_component_count(c: a.min.y) < signed_frame_component_count(c: b.max.y)
-      && signed_frame_component_count(c: b.min.y) < signed_frame_component_count(c: a.max.y)
-    let overlaps_z = signed_frame_component_count(c: a.min.z) < signed_frame_component_count(c: b.max.z)
-      && signed_frame_component_count(c: b.min.z) < signed_frame_component_count(c: a.max.z)
+    let overlaps_x = std.affine_space.signed_frame_component_count(c: a.min.x) < std.affine_space.signed_frame_component_count(c: b.max.x)
+      && std.affine_space.signed_frame_component_count(c: b.min.x) < std.affine_space.signed_frame_component_count(c: a.max.x)
+    let overlaps_y = std.affine_space.signed_frame_component_count(c: a.min.y) < std.affine_space.signed_frame_component_count(c: b.max.y)
+      && std.affine_space.signed_frame_component_count(c: b.min.y) < std.affine_space.signed_frame_component_count(c: a.max.y)
+    let overlaps_z = std.affine_space.signed_frame_component_count(c: a.min.z) < std.affine_space.signed_frame_component_count(c: b.max.z)
+      && std.affine_space.signed_frame_component_count(c: b.min.z) < std.affine_space.signed_frame_component_count(c: a.max.z)
     OrthogonalReady { value: overlaps_x && overlaps_y && overlaps_z }
   }
 }
 
 type BoundingBox3 sole_constructor {
-  frame: CoordinateFrameIdentity
-  min: Point3
-  max: Point3
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  min: std.affine_space.Point3
+  max: std.affine_space.Point3
 }
 
 
-fn bounding_box3(points: List<Point3>) -> OrthogonalConstruction<BoundingBox3> {
+fn bounding_box3(points: std.types.List<std.affine_space.Point3>) -> OrthogonalConstruction<BoundingBox3> {
   match points |> first {
     Absent => OrthogonalRefused { cause: BoundingBoxHasNoPoints }
     Present { value: head } =>
       let frame_mismatch = fold(points, init: none, f: (acc, p) =>
         match acc {
           Present { value: _ } => acc
-          Absent => if coordinate_frame_identity_eq(a: head.frame, b: p.frame) { none } else { Present { value: p.frame } }
+          Absent => if std.coordinate_frame.coordinate_frame_identity_eq(a: head.frame, b: p.frame) { none } else { Present { value: p.frame } }
         })
       match frame_mismatch {
         Present { value: other } =>
           OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: head.frame, observed: other } }
         Absent =>
-          let lo_x = fold(points, init: signed_frame_component_count(c: head.x), f: (acc, p) => std.realization_width.int_min(a: acc, b: signed_frame_component_count(c: p.x)))
-          let lo_y = fold(points, init: signed_frame_component_count(c: head.y), f: (acc, p) => std.realization_width.int_min(a: acc, b: signed_frame_component_count(c: p.y)))
-          let lo_z = fold(points, init: signed_frame_component_count(c: head.z), f: (acc, p) => std.realization_width.int_min(a: acc, b: signed_frame_component_count(c: p.z)))
-          let hi_x = fold(points, init: signed_frame_component_count(c: head.x), f: (acc, p) => std.realization_width.int_max(a: acc, b: signed_frame_component_count(c: p.x)))
-          let hi_y = fold(points, init: signed_frame_component_count(c: head.y), f: (acc, p) => std.realization_width.int_max(a: acc, b: signed_frame_component_count(c: p.y)))
-          let hi_z = fold(points, init: signed_frame_component_count(c: head.z), f: (acc, p) => std.realization_width.int_max(a: acc, b: signed_frame_component_count(c: p.z)))
+          let lo_x = fold(points, init: std.affine_space.signed_frame_component_count(c: head.x), f: (acc, p) => std.realization_width.int_min(a: acc, b: std.affine_space.signed_frame_component_count(c: p.x)))
+          let lo_y = fold(points, init: std.affine_space.signed_frame_component_count(c: head.y), f: (acc, p) => std.realization_width.int_min(a: acc, b: std.affine_space.signed_frame_component_count(c: p.y)))
+          let lo_z = fold(points, init: std.affine_space.signed_frame_component_count(c: head.z), f: (acc, p) => std.realization_width.int_min(a: acc, b: std.affine_space.signed_frame_component_count(c: p.z)))
+          let hi_x = fold(points, init: std.affine_space.signed_frame_component_count(c: head.x), f: (acc, p) => std.realization_width.int_max(a: acc, b: std.affine_space.signed_frame_component_count(c: p.x)))
+          let hi_y = fold(points, init: std.affine_space.signed_frame_component_count(c: head.y), f: (acc, p) => std.realization_width.int_max(a: acc, b: std.affine_space.signed_frame_component_count(c: p.y)))
+          let hi_z = fold(points, init: std.affine_space.signed_frame_component_count(c: head.z), f: (acc, p) => std.realization_width.int_max(a: acc, b: std.affine_space.signed_frame_component_count(c: p.z)))
           OrthogonalReady { value: BoundingBox3 {
             frame: head.frame,
-            min: point3(frame: head.frame, x: lo_x, y: lo_y, z: lo_z),
-            max: point3(frame: head.frame, x: hi_x, y: hi_y, z: hi_z),
+            min: std.affine_space.point3(frame: head.frame, x: lo_x, y: lo_y, z: lo_z),
+            max: std.affine_space.point3(frame: head.frame, x: hi_x, y: hi_y, z: hi_z),
           } }
       }
   }
 }
 
-fn bounding_box3_min(b: BoundingBox3) -> Point3 { b.min }
-fn bounding_box3_max(b: BoundingBox3) -> Point3 { b.max }
+fn bounding_box3_min(b: BoundingBox3) -> std.affine_space.Point3 { b.min }
+fn bounding_box3_max(b: BoundingBox3) -> std.affine_space.Point3 { b.max }
 
 type OrthogonalLoop2 sole_constructor {
-  frame: CoordinateFrameIdentity
-  vertices: List<Point2>
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  vertices: std.types.List<std.affine_space.Point2>
 }
 
-fn point2_x(p: Point2) -> Int { signed_frame_component_count(c: p.x) }
-fn point2_y(p: Point2) -> Int { signed_frame_component_count(c: p.y) }
+fn point2_x(p: std.affine_space.Point2) -> Int { std.affine_space.signed_frame_component_count(c: p.x) }
+fn point2_y(p: std.affine_space.Point2) -> Int { std.affine_space.signed_frame_component_count(c: p.y) }
 
-fn point2_same_position(a: Point2, b: Point2) -> Bool {
+fn point2_same_position(a: std.affine_space.Point2, b: std.affine_space.Point2) -> Bool {
   point2_x(p: a) == point2_x(p: b) && point2_y(p: a) == point2_y(p: b)
 }
 
-fn loop_edge_axis(a: Point2, b: Point2) -> Axis2? {
+fn loop_edge_axis(a: std.affine_space.Point2, b: std.affine_space.Point2) -> Axis2? {
   let dx = point2_x(p: b) - point2_x(p: a)
   let dy = point2_y(p: b) - point2_y(p: a)
   if dx != 0 && dy == 0 {
@@ -326,7 +313,7 @@ fn ranges_overlap(a_lo: Int, a_hi: Int, b_lo: Int, b_hi: Int) -> Bool {
     && std.realization_width.int_min(a: b_lo, b: b_hi) <= std.realization_width.int_max(a: a_lo, b: a_hi)
 }
 
-fn segments_touch(a1: Point2, a2: Point2, b1: Point2, b2: Point2) -> Bool {
+fn segments_touch(a1: std.affine_space.Point2, a2: std.affine_space.Point2, b1: std.affine_space.Point2, b2: std.affine_space.Point2) -> Bool {
   ranges_overlap(a_lo: point2_x(p: a1), a_hi: point2_x(p: a2), b_lo: point2_x(p: b1), b_hi: point2_x(p: b2))
     && ranges_overlap(a_lo: point2_y(p: a1), a_hi: point2_y(p: a2), b_lo: point2_y(p: b1), b_hi: point2_y(p: b2))
 }
@@ -335,7 +322,7 @@ fn edges_are_adjacent(i: Int, j: Int, n: Int) -> Bool {
   i == j || ((i + 1) % n) == j || ((j + 1) % n) == i
 }
 
-fn any_repeated_vertex(vertices: List<Point2>) -> Bool {
+fn any_repeated_vertex(vertices: std.types.List<std.affine_space.Point2>) -> Bool {
   fold(vertices |> enumerate, init: false, f: (acc, pair) =>
     if acc {
       true
@@ -345,7 +332,7 @@ fn any_repeated_vertex(vertices: List<Point2>) -> Bool {
     })
 }
 
-fn any_nonadjacent_edges_touch(edges: List<LoopEdge>, n: Int) -> Bool {
+fn any_nonadjacent_edges_touch(edges: std.types.List<LoopEdge>, n: Int) -> Bool {
   fold(edges |> enumerate, init: false, f: (acc, a_pair) =>
     if acc {
       true
@@ -362,16 +349,16 @@ fn any_nonadjacent_edges_touch(edges: List<LoopEdge>, n: Int) -> Bool {
 }
 
 type LoopEdge {
-  start: Point2
-  end: Point2
+  start: std.affine_space.Point2
+  end: std.affine_space.Point2
 }
 
 type LoopEdgeAccum {
-  edges: List<LoopEdge>
-  prev: Point2?
+  edges: std.types.List<LoopEdge>
+  prev: std.affine_space.Point2?
 }
 
-fn loop_edges(vertices: List<Point2>) -> List<LoopEdge> {
+fn loop_edges(vertices: std.types.List<std.affine_space.Point2>) -> std.types.List<LoopEdge> {
   match vertices |> first {
     Absent => []
     Present { value: head } =>
@@ -392,7 +379,7 @@ fn loop_edge_axis_of(e: LoopEdge) -> Axis2? {
   loop_edge_axis(a: e.start, b: e.end)
 }
 
-fn any_edge_unaligned(edges: List<LoopEdge>) -> Bool {
+fn any_edge_unaligned(edges: std.types.List<LoopEdge>) -> Bool {
   fold(edges, init: false, f: (acc, e) => acc || loop_edge_axis_of(e: e) == none)
 }
 
@@ -413,7 +400,7 @@ fn axis2_opt_parallel(a: Axis2?, b: Axis2?) -> Bool {
   }
 }
 
-fn any_adjacent_edges_parallel(edges: List<LoopEdge>) -> Bool {
+fn any_adjacent_edges_parallel(edges: std.types.List<LoopEdge>) -> Bool {
   let acc = fold(edges, init: AxisPassAccum { parallel_found: false, first_axis: none, prev_axis: none }, f: (a, e) =>
     let this_axis = loop_edge_axis_of(e: e)
     match a.prev_axis {
@@ -428,7 +415,7 @@ fn any_adjacent_edges_parallel(edges: List<LoopEdge>) -> Bool {
   acc.parallel_found || axis2_opt_parallel(a: acc.prev_axis, b: acc.first_axis)
 }
 
-fn orthogonal_loop2(vertices: List<Point2>) -> OrthogonalConstruction<OrthogonalLoop2> {
+fn orthogonal_loop2(vertices: std.types.List<std.affine_space.Point2>) -> OrthogonalConstruction<OrthogonalLoop2> {
   let n = vertices |> count
   if n < 4 {
     OrthogonalRefused { cause: LoopTooFewVertices { supplied: n } }
@@ -439,7 +426,7 @@ fn orthogonal_loop2(vertices: List<Point2>) -> OrthogonalConstruction<Orthogonal
         let frame_mismatch = fold(vertices, init: none, f: (acc, p) =>
           match acc {
             Present { value: _ } => acc
-            Absent => if coordinate_frame_identity_eq(a: head.frame, b: p.frame) { none } else { Present { value: p.frame } }
+            Absent => if std.coordinate_frame.coordinate_frame_identity_eq(a: head.frame, b: p.frame) { none } else { Present { value: p.frame } }
           })
         match frame_mismatch {
           Present { value: other } =>
@@ -462,8 +449,35 @@ fn orthogonal_loop2(vertices: List<Point2>) -> OrthogonalConstruction<Orthogonal
   }
 }
 
-fn loop2_vertices(l: OrthogonalLoop2) -> List<Point2> { l.vertices }
-fn loop2_frame(l: OrthogonalLoop2) -> CoordinateFrameIdentity { l.frame }
+fn loop2_vertices(l: OrthogonalLoop2) -> std.types.List<std.affine_space.Point2> { l.vertices }
+fn loop2_frame(l: OrthogonalLoop2) -> std.coordinate_frame.CoordinateFrameIdentity { l.frame }
+
+fn ray_crosses_edge(e: LoopEdge, p: std.affine_space.Point2) -> Bool {
+  let x = point2_x(p: e.start)
+  let y_lo = std.realization_width.int_min(a: point2_y(p: e.start), b: point2_y(p: e.end))
+  let y_hi = std.realization_width.int_max(a: point2_y(p: e.start), b: point2_y(p: e.end))
+  x == point2_x(p: e.end) && x > point2_x(p: p) && point2_y(p: p) >= y_lo && point2_y(p: p) < y_hi
+}
+
+fn loop2_contains_point(l: OrthogonalLoop2, p: std.affine_space.Point2) -> Bool {
+  std.coordinate_frame.coordinate_frame_identity_eq(a: l.frame, b: p.frame)
+    && count(filter(loop_edges(vertices: l.vertices), e => ray_crosses_edge(e: e, p: p))) % 2 == 1
+}
+
+fn edge_enters_open_box(e: LoopEdge, min: std.affine_space.Point2, max: std.affine_space.Point2) -> Bool {
+  let ex_lo = std.realization_width.int_min(a: point2_x(p: e.start), b: point2_x(p: e.end))
+  let ex_hi = std.realization_width.int_max(a: point2_x(p: e.start), b: point2_x(p: e.end))
+  let ey_lo = std.realization_width.int_min(a: point2_y(p: e.start), b: point2_y(p: e.end))
+  let ey_hi = std.realization_width.int_max(a: point2_y(p: e.start), b: point2_y(p: e.end))
+  ex_lo < point2_x(p: max) && ex_hi > point2_x(p: min) && ey_lo < point2_y(p: max) && ey_hi > point2_y(p: min)
+}
+
+fn loop2_contains_box(l: OrthogonalLoop2, min: std.affine_space.Point2, max: std.affine_space.Point2) -> Bool {
+  let corners = [min, std.affine_space.point2(frame: min.frame, x: point2_x(p: max), y: point2_y(p: min)), max, std.affine_space.point2(frame: min.frame, x: point2_x(p: min), y: point2_y(p: max))]
+  point2_x(p: min) <= point2_x(p: max) && point2_y(p: min) <= point2_y(p: max)
+    && all(corners, c => loop2_contains_point(l: l, p: c))
+    && !any(loop_edges(vertices: l.vertices), e => edge_enters_open_box(e: e, min: min, max: max))
+}
 
 type AxisAlignedSurface3 sole_constructor {
   plane: Plane3
@@ -472,43 +486,43 @@ type AxisAlignedSurface3 sole_constructor {
 
 fn axis_aligned_surface3(offset: Int, extent: AxisAlignedRectangle2) -> AxisAlignedSurface3 {
   AxisAlignedSurface3 {
-    plane: plane3(frame: rectangle2_frame(r: extent), normal_axis: Axis3Z, offset: offset),
+    plane: plane3(frame: rectangle2_frame(r: extent), normal_axis: std.euclidean_geometry.Axis3Z, offset: offset),
     extent: extent,
   }
 }
 
 fn surface3_plane(s: AxisAlignedSurface3) -> Plane3 { s.plane }
 fn surface3_extent(s: AxisAlignedSurface3) -> AxisAlignedRectangle2 { s.extent }
-fn surface3_frame(s: AxisAlignedSurface3) -> CoordinateFrameIdentity { s.plane.frame }
+fn surface3_frame(s: AxisAlignedSurface3) -> std.coordinate_frame.CoordinateFrameIdentity { s.plane.frame }
 
 type OrthogonalPrism3 sole_constructor {
   footprint: OrthogonalLoop2
-  low: SignedFrameComponent
-  high: SignedFrameComponent
+  low: std.affine_space.SignedFrameComponent
+  high: std.affine_space.SignedFrameComponent
 }
 
 fn orthogonal_prism3(footprint: OrthogonalLoop2, low: Int, high: Int) -> OrthogonalConstruction<OrthogonalPrism3> {
   if high <= low {
-    OrthogonalRefused { cause: ExtentNotPositive { axis: Axis3Z } }
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Z } }
   } else {
     OrthogonalReady { value: OrthogonalPrism3 {
       footprint: footprint,
-      low: signed_frame_component(count: low),
-      high: signed_frame_component(count: high),
+      low: std.affine_space.signed_frame_component(count: low),
+      high: std.affine_space.signed_frame_component(count: high),
     } }
   }
 }
 
 fn prism3_footprint(p: OrthogonalPrism3) -> OrthogonalLoop2 { p.footprint }
-fn prism3_frame(p: OrthogonalPrism3) -> CoordinateFrameIdentity { p.footprint.frame }
+fn prism3_frame(p: OrthogonalPrism3) -> std.coordinate_frame.CoordinateFrameIdentity { p.footprint.frame }
 
-fn prism3_low(p: OrthogonalPrism3) -> SignedFrameComponent { p.low }
-fn prism3_high(p: OrthogonalPrism3) -> SignedFrameComponent { p.high }
+fn prism3_low(p: OrthogonalPrism3) -> std.affine_space.SignedFrameComponent { p.low }
+fn prism3_high(p: OrthogonalPrism3) -> std.affine_space.SignedFrameComponent { p.high }
 
-fn prism3_height(registry: SpatialFrameRegistry, p: OrthogonalPrism3) -> FrameExtent {
-  extent_in_frame(
+fn prism3_height(registry: std.spatial_frame.SpatialFrameRegistry, p: OrthogonalPrism3) -> std.spatial_frame.FrameExtent {
+  std.spatial_frame.extent_in_frame(
     registry: registry,
     identity: p.footprint.frame,
-    count: signed_frame_component_count(c: p.high) - signed_frame_component_count(c: p.low)
+    count: std.affine_space.signed_frame_component_count(c: p.high) - std.affine_space.signed_frame_component_count(c: p.low)
   )
 }

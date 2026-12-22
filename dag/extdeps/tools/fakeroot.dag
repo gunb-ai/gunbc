@@ -1,34 +1,28 @@
 module extdeps.tools.fakeroot
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { String, List }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "manpages.debian.org/bookworm/fakeroot/fakeroot.1.en.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.fakeroot",
       decl_name: "fakeroot_command",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn fakeroot_program() -> ProgramIdentity = uncataloged_program(invocation: "fakeroot")
+fn fakeroot_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "fakeroot")
 
-fn fakeroot_command(command: List<String>) -> ArgvCommand {
-  argv_command(program: fakeroot_program(), arguments: ["--"] + command)
+fn fakeroot_command(command: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: fakeroot_program(), arguments: ["--"] + command)
 }

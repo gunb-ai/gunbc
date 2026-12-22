@@ -1383,10 +1383,14 @@ pub fn lookup_binding_after_global_bare(env: Rc<TypeEnv>, name: String) -> Optio
     if global_bare_blocked_by_listed_import_requirement(env.clone(), name.clone()) {
         std::option::Option::None
     } else {
-        match global_bare_lookup(env.clone(), name.clone()) {
-            Some(binding) => Some(binding.clone()),
-            std::option::Option::None => {
-                lookup_qualified_module_projection(env.clone(), name.clone())
+        if global_bare_is_ambiguous(env.clone(), name.clone()) {
+            std::option::Option::None
+        } else {
+            match global_bare_lookup(env.clone(), name.clone()) {
+                Some(binding) => Some(binding.clone()),
+                std::option::Option::None => {
+                    lookup_qualified_module_projection(env.clone(), name.clone())
+                }
             }
         }
     }
@@ -1410,7 +1414,7 @@ pub fn qualified_projection_decl_node(
             __result
         });
         let excluded = param_names.iter().cloned().fold(
-            v1_rt::rc_map_insert(v1_rt::rc_empty_map::<String, bool>(), n.name.clone(), true),
+            v1_rt::rc_empty_map::<String, bool>(),
             |acc: Rc<HashMap<String, bool>>, nm: String| {
                 v1_rt::rc_map_insert(acc, nm.clone(), true)
             },
@@ -3895,15 +3899,28 @@ pub struct ParameterizedAlias {
     pub rhs: Rc<Node>,
 }
 
+pub fn type_declaration_has_implicit_self_leaf(decl: Rc<Node>) -> bool {
+    match decl.inferred.clone().as_deref().cloned() {
+        Some(crate::v1_std_core::InferredNode::Resolved { node: rhs, .. }) => {
+            ((((decl.ident_span.clone() != std::option::Option::None)
+                && (rhs.ident_span.clone() == decl.ident_span.clone()))
+                && (rhs.connective.clone() == Connective::NoConnective))
+                && ((rhs.children.clone().len() as i64) == 0))
+        }
+        _ => false,
+    }
+}
+
 pub fn parameterized_alias_rhs(
     pre: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<ParameterizedAlias>> {
-    if (((((pre.connective.clone() != Connective::NoConnective)
+    if ((((((pre.connective.clone() != Connective::NoConnective)
         || ((pre.params.clone().len() as i64) == 0))
         || (pre.type_annotation.clone() != std::option::Option::None))
         || ((pre.children.clone().len() as i64) > 0))
         || (pre.return_cardinality.clone() != Cardinality::Required))
+        || type_declaration_has_implicit_self_leaf(pre.clone()))
     {
         std::option::Option::None
     } else {

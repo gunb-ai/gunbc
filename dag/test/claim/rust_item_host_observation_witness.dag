@@ -1,62 +1,9 @@
 module test.claim.rust_item_host_observation_witness
 
-import gunbc.rust_item_host_observation {
-  RustObservedTree,
-  HunkRangeParsed,
-  HunkRangeRefused,
-  ItemDeclarationRefProjected,
-  ItemDeclarationRefRefused,
-  ItemDeclarationRefUncitable,
-  LineRange,
-  LiveHandRustObserved,
-  RustFileChangeInput,
-  RustItemChangeObserved,
-  RustItemChangeHostRefused,
-  RustItemChangeScanRefused,
-  RustItemChangeUnattributed,
-  RustModulePathProjected,
-  RustModulePathRefused,
-  RustReferenceRow,
-  RustReferenceObservation,
-  RustReferencesObserved,
-  RustReferenceHostRefused,
-  item_declaration_ref,
-  observe_live_hand_rust,
-  observe_rust_item_change,
-  observe_rust_references,
-  parse_hunk_header,
-  rust_module_path_for_repo_path,
-  rust_source_namespace_rows
-}
-import gunbc.rust_item_identity { RustItemIdentity, rust_item_identity_key }
-import gunbc.seed_growth_admission {
-  SeedGrowthAdmissionComplete,
-  SeedGrowthAdmissionRefused,
-  seed_growth_admit_change
-}
-import gunbc.capability_origin {
-  AuthorizedTemporarySeedBridge,
-  CapabilityIntroducedInModelEpoch,
-  CapabilityPresentOnBase,
-  ExistingCapabilityMigration,
-  AdmissionEvidence,
-  AuthorityHoldsInModelEpoch,
-  AuthoredAgainstModelContract,
-  GeneratedByRealization,
-  ModelEpochSubject,
-  ModelOnlyContentIdentity,
-  RealizationMutationRefused,
-  RealizationMutationUnnoticed,
-  no_admission_evidence
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { length, list_map }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data planted_observed_tree: RustObservedTree = RustObservedTree { revision: "0000000000000000000000000000000000000001", tree: "0000000000000000000000000000000000000002" }
+data planted_observed_tree: gunbc.rust_item_host_observation.RustObservedTree = gunbc.rust_item_host_observation.RustObservedTree { revision: "0000000000000000000000000000000000000001", tree: "0000000000000000000000000000000000000002" }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data cli_run_path: String = "src/v1/stage0/src/cli_run.rs"
 
@@ -74,9 +21,9 @@ data head_with_thread_local_addition: String = "use std::cell::RefCell;\n\npub f
 
 data head_with_unreadable_region: String = "use std::fmt;\n\npub fn existing_helper() -> u32 {\n    1\n}\n\n{\n    1\n}\n"
 
-fn added_change(head_content: String, new_ranges: List<LineRange>) -> List<RustFileChangeInput> {
+fn added_change(head_content: String, new_ranges: std.types.List<gunbc.rust_item_host_observation.LineRange>) -> std.types.List<gunbc.rust_item_host_observation.RustFileChangeInput> {
   [
-    RustFileChangeInput {
+    gunbc.rust_item_host_observation.RustFileChangeInput {
       repo_path: cli_run_path,
       base_content: base_cli_run,
       head_content: head_content,
@@ -88,52 +35,52 @@ fn added_change(head_content: String, new_ranges: List<LineRange>) -> List<RustF
   ]
 }
 
-fn live_of(head_content: String) -> LiveHandRustObserved {
-  observe_live_hand_rust(
+fn live_of(head_content: String) -> gunbc.rust_item_host_observation.LiveHandRustObserved {
+  gunbc.rust_item_host_observation.observe_live_hand_rust(
     sources: added_change(head_content: head_content, new_ranges: []),
     generated_repo_paths: []
   )
 }
 
 test fn hunk_header_with_elided_count_means_one_line() -> Bool {
-  match parse_hunk_header(header: "@@ -20,0 +21 @@ fn helper() -> bool { true }") {
-    HunkRangeParsed { old_range: old_range, new_range: new_range } =>
+  match gunbc.rust_item_host_observation.parse_hunk_header(header: "@@ -20,0 +21 @@ fn helper() -> bool { true }") {
+    gunbc.rust_item_host_observation.HunkRangeParsed { old_range: old_range, new_range: new_range } =>
       new_range.start == 21 && new_range.count == 1 && old_range.start == 20 && old_range.count == 0
-    HunkRangeRefused { header: _, detail: _ } => false
+    gunbc.rust_item_host_observation.HunkRangeRefused { header: _, detail: _ } => false
   }
 }
 
 test fn an_undecodable_hunk_header_refuses_rather_than_yielding_no_range() -> Bool {
-  match parse_hunk_header(header: "@@ not a range at all @@") {
-    HunkRangeRefused { header: _, detail: _ } => true
-    HunkRangeParsed { old_range: _, new_range: _ } => false
+  match gunbc.rust_item_host_observation.parse_hunk_header(header: "@@ not a range at all @@") {
+    gunbc.rust_item_host_observation.HunkRangeRefused { header: _, detail: _ } => true
+    gunbc.rust_item_host_observation.HunkRangeParsed { old_range: _, new_range: _ } => false
   }
 }
 
 test fn the_bin_subtree_does_not_inherit_the_library_namespace() -> Bool {
-  match rust_module_path_for_repo_path(repo_path: "src/v1/stage0/src/bin/claim_batch.rs") {
-    RustModulePathProjected { module_path: path } => path == "v1_compiler.bin.claim_batch"
-    RustModulePathRefused { repo_path: _, detail: _ } => false
+  match gunbc.rust_item_host_observation.rust_module_path_for_repo_path(repo_path: "src/v1/stage0/src/bin/claim_batch.rs") {
+    gunbc.rust_item_host_observation.RustModulePathProjected { module_path: path } => path == "v1_compiler.bin.claim_batch"
+    gunbc.rust_item_host_observation.RustModulePathRefused { repo_path: _, detail: _ } => false
   }
 }
 
 test fn a_path_no_namespace_row_claims_refuses_rather_than_acquiring_one() -> Bool {
-  match rust_module_path_for_repo_path(repo_path: "src/v2/somewhere/else.rs") {
-    RustModulePathRefused { repo_path: _, detail: _ } => true
-    RustModulePathProjected { module_path: _ } => false
+  match gunbc.rust_item_host_observation.rust_module_path_for_repo_path(repo_path: "src/v2/somewhere/else.rs") {
+    gunbc.rust_item_host_observation.RustModulePathRefused { repo_path: _, detail: _ } => true
+    gunbc.rust_item_host_observation.RustModulePathProjected { module_path: _ } => false
   }
 }
 
 test fn a_nested_source_path_keeps_its_directory_as_a_namespace_segment() -> Bool {
-  match rust_module_path_for_repo_path(repo_path: "src/v1/stage0/src/cli_run/bare_reference_scanner.rs") {
-    RustModulePathProjected { module_path: path } => path == "v1_compiler.cli_run.bare_reference_scanner"
-    RustModulePathRefused { repo_path: _, detail: _ } => false
+  match gunbc.rust_item_host_observation.rust_module_path_for_repo_path(repo_path: "src/v1/stage0/src/cli_run/bare_reference_scanner.rs") {
+    gunbc.rust_item_host_observation.RustModulePathProjected { module_path: path } => path == "v1_compiler.cli_run.bare_reference_scanner"
+    gunbc.rust_item_host_observation.RustModulePathRefused { repo_path: _, detail: _ } => false
   }
 }
 
 test fn an_impl_method_is_reported_uncitable_rather_than_dropped_or_forced() -> Bool {
-  match item_declaration_ref(
-    item: RustItemIdentity {
+  match gunbc.rust_item_host_observation.item_declaration_ref(
+    item: (gunbc.rust_item_identity.RustItemIdentity {
       repo_path: cli_run_path,
       kind: RustImplMethod,
       name: "fmt",
@@ -141,137 +88,137 @@ test fn an_impl_method_is_reported_uncitable_rather_than_dropped_or_forced() -> 
       enclosing_module: "",
       start_line: 10,
       loc: 3
-    }
+    })
   ) {
-    ItemDeclarationRefUncitable { item_key: _, detail: _ } => true
-    ItemDeclarationRefProjected { ref: _ } => false
-    ItemDeclarationRefRefused { item_key: _, detail: _ } => false
+    gunbc.rust_item_host_observation.ItemDeclarationRefUncitable { item_key: _, detail: _ } => true
+    gunbc.rust_item_host_observation.ItemDeclarationRefProjected { ref: _ } => false
+    gunbc.rust_item_host_observation.ItemDeclarationRefRefused { item_key: _, detail: _ } => false
   }
 }
 
-fn change_of(head_content: String, new_ranges: List<LineRange>) -> RustItemChangeObserved {
-  observe_rust_item_change(
+fn change_of(head_content: String, new_ranges: std.types.List<gunbc.rust_item_host_observation.LineRange>) -> gunbc.rust_item_host_observation.RustItemChangeObserved {
+  gunbc.rust_item_host_observation.observe_rust_item_change(
     generated_repo_paths: [],
     inputs: added_change(head_content: head_content, new_ranges: new_ranges)
   )
 }
 
 test fn an_added_item_is_reported_added_and_an_untouched_item_is_not_modified() -> Bool {
-  match change_of(head_content: head_with_unjustified_addition, new_ranges: [LineRange { start: 6, count: 4 }]) {
-    RustItemChangeObserved {
+  match change_of(head_content: head_with_unjustified_addition, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 6, count: 4 })]) {
+    gunbc.rust_item_host_observation.RustItemChangeObserved {
       added_hand_items: added,
       modified_hand_items: modified,
       deleted_hand_items: deleted,
       generated_changes: generated
     } =>
-      length(xs: added) == 1
-        && length(xs: modified) == 0
-        && length(xs: deleted) == 0
-        && length(xs: generated) == 0
-    RustItemChangeUnattributed { repo_path: _, line: _, detail: _ } => false
-    RustItemChangeScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustItemChangeHostRefused { detail: _ } => false
+      std.algebra.length(xs: added) == 1
+        && std.algebra.length(xs: modified) == 0
+        && std.algebra.length(xs: deleted) == 0
+        && std.algebra.length(xs: generated) == 0
+    gunbc.rust_item_host_observation.RustItemChangeUnattributed { repo_path: _, line: _, detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeHostRefused { detail: _ } => false
   }
 }
 
 test fn a_body_edit_inside_an_existing_item_is_reported_modified() -> Bool {
-  match change_of(head_content: head_with_modified_existing_item, new_ranges: [LineRange { start: 4, count: 1 }]) {
-    RustItemChangeObserved {
+  match change_of(head_content: head_with_modified_existing_item, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 4, count: 1 })]) {
+    gunbc.rust_item_host_observation.RustItemChangeObserved {
       added_hand_items: added,
       modified_hand_items: modified,
       deleted_hand_items: deleted,
       generated_changes: _
     } =>
-      length(xs: added) == 0
-        && length(xs: deleted) == 0
+      std.algebra.length(xs: added) == 0
+        && std.algebra.length(xs: deleted) == 0
         && any(
-          xs: list_map(xs: modified, f: fn(i) { rust_item_identity_key(item: i) }),
+          xs: std.algebra.list_map(xs: modified, f: fn(i) { gunbc.rust_item_identity.rust_item_identity_key(item: i) }),
           predicate: fn(k) { k == "src/v1/stage0/src/cli_run.rs::fn::existing_helper" }
         )
-    RustItemChangeUnattributed { repo_path: _, line: _, detail: _ } => false
-    RustItemChangeScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustItemChangeHostRefused { detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeUnattributed { repo_path: _, line: _, detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeHostRefused { detail: _ } => false
   }
 }
 
 test fn a_changed_region_the_reader_cannot_attribute_refuses() -> Bool {
-  match change_of(head_content: head_with_unreadable_region, new_ranges: [LineRange { start: 7, count: 3 }]) {
-    RustItemChangeScanRefused { repo_path: path, line: _, line_text: _, detail: _ } => path == cli_run_path
-    RustItemChangeObserved {
+  match change_of(head_content: head_with_unreadable_region, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 7, count: 3 })]) {
+    gunbc.rust_item_host_observation.RustItemChangeScanRefused { repo_path: path, line: _, line_text: _, detail: _ } => path == cli_run_path
+    gunbc.rust_item_host_observation.RustItemChangeObserved {
       added_hand_items: _,
       modified_hand_items: _,
       deleted_hand_items: _,
       generated_changes: _
     } => false
-    RustItemChangeUnattributed { repo_path: _, line: _, detail: _ } => false
-    RustItemChangeHostRefused { detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeUnattributed { repo_path: _, line: _, detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeHostRefused { detail: _ } => false
   }
 }
 
 test fn a_change_inside_a_macro_block_refuses_rather_than_reporting_no_item() -> Bool {
-  match change_of(head_content: head_with_macro_block_addition, new_ranges: [LineRange { start: 8, count: 1 }]) {
-    RustItemChangeUnattributed { repo_path: path, line: line, detail: detail } =>
+  match change_of(head_content: head_with_macro_block_addition, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 8, count: 1 })]) {
+    gunbc.rust_item_host_observation.RustItemChangeUnattributed { repo_path: path, line: line, detail: detail } =>
       path == cli_run_path
         && line == 8
         && string_contains(s: detail, pattern: "inside a `macro_rules!` block")
-    RustItemChangeObserved {
+    gunbc.rust_item_host_observation.RustItemChangeObserved {
       added_hand_items: _,
       modified_hand_items: _,
       deleted_hand_items: _,
       generated_changes: _
     } => false
-    RustItemChangeScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustItemChangeHostRefused { detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeHostRefused { detail: _ } => false
   }
 }
 
 test fn a_static_added_inside_thread_local_is_reported_added_by_name() -> Bool {
-  match change_of(head_content: head_with_thread_local_addition, new_ranges: [LineRange { start: 7, count: 3 }]) {
-    RustItemChangeObserved {
+  match change_of(head_content: head_with_thread_local_addition, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 7, count: 3 })]) {
+    gunbc.rust_item_host_observation.RustItemChangeObserved {
       added_hand_items: added,
       modified_hand_items: modified,
       deleted_hand_items: _,
       generated_changes: _
     } =>
-      length(xs: modified) == 0
-        && length(xs: added) == 1
+      std.algebra.length(xs: modified) == 0
+        && std.algebra.length(xs: added) == 1
         && any(
-          xs: list_map(xs: added, f: fn(i) { rust_item_identity_key(item: i) }),
+          xs: std.algebra.list_map(xs: added, f: fn(i) { gunbc.rust_item_identity.rust_item_identity_key(item: i) }),
           predicate: fn(k) { k == "src/v1/stage0/src/cli_run.rs::static::COUNTER" }
         )
-    RustItemChangeUnattributed { repo_path: _, line: _, detail: _ } => false
-    RustItemChangeScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustItemChangeHostRefused { detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeUnattributed { repo_path: _, line: _, detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeHostRefused { detail: _ } => false
   }
 }
 
 test fn a_generated_path_change_is_classified_and_never_scanned_for_items() -> Bool {
-  match observe_rust_item_change(
+  match gunbc.rust_item_host_observation.observe_rust_item_change(
     generated_repo_paths: [cli_run_path],
-    inputs: added_change(head_content: head_with_unreadable_region, new_ranges: [LineRange { start: 7, count: 3 }])
+    inputs: added_change(head_content: head_with_unreadable_region, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 7, count: 3 })])
   ) {
-    RustItemChangeObserved {
+    gunbc.rust_item_host_observation.RustItemChangeObserved {
       added_hand_items: added,
       modified_hand_items: _,
       deleted_hand_items: _,
       generated_changes: generated
-    } => length(xs: added) == 0 && length(xs: generated) == 1
-    RustItemChangeUnattributed { repo_path: _, line: _, detail: _ } => false
-    RustItemChangeScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustItemChangeHostRefused { detail: _ } => false
+    } => std.algebra.length(xs: added) == 0 && std.algebra.length(xs: generated) == 1
+    gunbc.rust_item_host_observation.RustItemChangeUnattributed { repo_path: _, line: _, detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_host_observation.RustItemChangeHostRefused { detail: _ } => false
   }
 }
 
 test fn an_unjustified_addition_refuses_and_names_the_item() -> Bool {
-  match seed_growth_admit_change(
-    change: change_of(head_content: head_with_unjustified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
+  match gunbc.seed_growth_admission.seed_growth_admit_change(
+    change: change_of(head_content: head_with_unjustified_addition, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 6, count: 4 })]),
     live: live_of(head_content: head_with_unjustified_addition),
     bridges: [],
-    evidence: no_admission_evidence()
+    evidence: gunbc.capability_origin.no_admission_evidence()
   ) {
-    SeedGrowthAdmissionRefused { unjustified_additions: unjustified, detail: _ } =>
+    gunbc.seed_growth_admission.SeedGrowthAdmissionRefused { unjustified_additions: unjustified, detail: _ } =>
       any(xs: unjustified, predicate: fn(k) { string_contains(s: k, pattern: "totally_unjustified_probe") })
-    SeedGrowthAdmissionComplete {
+    gunbc.seed_growth_admission.SeedGrowthAdmissionComplete {
       justified_items: _,
       modified_items_requiring_disposition: _,
       stale_justifications: _,
@@ -281,35 +228,35 @@ test fn an_unjustified_addition_refuses_and_names_the_item() -> Bool {
   }
 }
 
-data justified_addition_item: DeclarationRef = DeclarationRef {
-  module_path: "v1_compiler.cli_run" as NonEmptyStr,
-  decl_name: "classify_cli_wire" as NonEmptyStr,
-  field: WholeDeclaration
+data justified_addition_item: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
+  module_path: "v1_compiler.cli_run" as std.types.NonEmptyStr,
+  decl_name: "classify_cli_wire" as std.types.NonEmptyStr,
+  field: std.decl_ref.WholeDeclaration
 }
 
-data justified_addition_authority: DeclarationRef = DeclarationRef {
-  module_path: "gunbc.cli_wire_host_admission" as NonEmptyStr,
-  decl_name: "cli_wire_host_seed_growth_justification" as NonEmptyStr,
-  field: WholeDeclaration
+data justified_addition_authority: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
+  module_path: "gunbc.cli_wire_host_admission" as std.types.NonEmptyStr,
+  decl_name: "cli_wire_host_seed_growth_justification" as std.types.NonEmptyStr,
+  field: std.decl_ref.WholeDeclaration
 }
 
-data justified_addition_bridge: AuthorizedTemporarySeedBridge = AuthorizedTemporarySeedBridge {
+data justified_addition_bridge: gunbc.capability_origin.AuthorizedTemporarySeedBridge = gunbc.capability_origin.AuthorizedTemporarySeedBridge {
   item: justified_addition_item,
   dag_authority: justified_addition_authority,
-  origin: CapabilityPresentOnBase { authority: justified_addition_authority },
+  origin: gunbc.capability_origin.CapabilityPresentOnBase { authority: justified_addition_authority },
   realization_role: "classify a returned value as a CLI wire response",
   owning_lane: "loyal-ram-883",
   deletion_trigger: "the interpreter publishes a modeled projection of a returned value against a declared type",
   current_boundary: "matches the host value representation field by field"
 }
 
-data retro_modeled_addition_bridge: AuthorizedTemporarySeedBridge = AuthorizedTemporarySeedBridge {
+data retro_modeled_addition_bridge: gunbc.capability_origin.AuthorizedTemporarySeedBridge = gunbc.capability_origin.AuthorizedTemporarySeedBridge {
   item: justified_addition_item,
   dag_authority: justified_addition_authority,
-  origin: CapabilityIntroducedInModelEpoch {
+  origin: gunbc.capability_origin.CapabilityIntroducedInModelEpoch {
     authority: justified_addition_authority,
-    model_epoch: ModelOnlyContentIdentity { content_hash: "e1-model-only-fixture" },
-    ground: ExistingCapabilityMigration {
+    model_epoch: gunbc.capability_origin.ModelOnlyContentIdentity { content_hash: "e1-model-only-fixture" },
+    ground: gunbc.capability_origin.ExistingCapabilityMigration {
       predecessor: justified_addition_authority,
       preserved_contract: justified_addition_authority
     }
@@ -321,15 +268,15 @@ data retro_modeled_addition_bridge: AuthorizedTemporarySeedBridge = AuthorizedTe
 }
 
 test fn a_capability_modeled_in_the_same_change_refuses_until_a_probe_runs() -> Bool {
-  match seed_growth_admit_change(
-    change: change_of(head_content: head_with_justified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
+  match gunbc.seed_growth_admission.seed_growth_admit_change(
+    change: change_of(head_content: head_with_justified_addition, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 6, count: 4 })]),
     live: live_of(head_content: head_with_justified_addition),
     bridges: [retro_modeled_addition_bridge],
-    evidence: no_admission_evidence()
+    evidence: gunbc.capability_origin.no_admission_evidence()
   ) {
-    SeedGrowthAdmissionRefused { unjustified_additions: refusals, detail: _ } =>
+    gunbc.seed_growth_admission.SeedGrowthAdmissionRefused { unjustified_additions: refusals, detail: _ } =>
       any(xs: refusals, predicate: fn(k) { string_contains(s: k, pattern: "origin test did not execute") })
-    SeedGrowthAdmissionComplete {
+    gunbc.seed_growth_admission.SeedGrowthAdmissionComplete {
       justified_items: _,
       modified_items_requiring_disposition: _,
       stale_justifications: _,
@@ -340,15 +287,15 @@ test fn a_capability_modeled_in_the_same_change_refuses_until_a_probe_runs() -> 
 }
 
 test fn a_roster_named_addition_still_refuses_when_no_bridge_states_its_origin() -> Bool {
-  match seed_growth_admit_change(
-    change: change_of(head_content: head_with_justified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
+  match gunbc.seed_growth_admission.seed_growth_admit_change(
+    change: change_of(head_content: head_with_justified_addition, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 6, count: 4 })]),
     live: live_of(head_content: head_with_justified_addition),
     bridges: [],
-    evidence: no_admission_evidence()
+    evidence: gunbc.capability_origin.no_admission_evidence()
   ) {
-    SeedGrowthAdmissionRefused { unjustified_additions: refusals, detail: _ } =>
+    gunbc.seed_growth_admission.SeedGrowthAdmissionRefused { unjustified_additions: refusals, detail: _ } =>
       any(xs: refusals, predicate: fn(k) { string_contains(s: k, pattern: "no AuthorizedTemporarySeedBridge") })
-    SeedGrowthAdmissionComplete {
+    gunbc.seed_growth_admission.SeedGrowthAdmissionComplete {
       justified_items: _,
       modified_items_requiring_disposition: _,
       stale_justifications: _,
@@ -358,45 +305,45 @@ test fn a_roster_named_addition_still_refuses_when_no_bridge_states_its_origin()
   }
 }
 
-data model_epoch_fixture: ModelEpochSubject = ModelEpochSubject {
+data model_epoch_fixture: gunbc.capability_origin.ModelEpochSubject = gunbc.capability_origin.ModelEpochSubject {
   base_revision: "base-rev",
   head_revision: "head-rev",
-  epoch_ref: ModelOnlyContentIdentity { content_hash: "e1-model-only-fixture" },
+  epoch_ref: gunbc.capability_origin.ModelOnlyContentIdentity { content_hash: "e1-model-only-fixture" },
   excluded_hand_item_keys: []
 }
 
-data conforming_evidence: AdmissionEvidence = AdmissionEvidence {
+data conforming_evidence: gunbc.capability_origin.AdmissionEvidence = gunbc.capability_origin.AdmissionEvidence {
   observed_base_revision: "base-rev",
   observed_head_revision: "head-rev",
   model_epoch_probes: [],
   conformance_probes: [
-    RealizationMutationRefused {
+    gunbc.capability_origin.RealizationMutationRefused {
       authority: justified_addition_authority,
       epoch: model_epoch_fixture,
-      fixture_provenance: AuthoredAgainstModelContract { contract: justified_addition_authority }
+      fixture_provenance: gunbc.capability_origin.AuthoredAgainstModelContract { contract: justified_addition_authority }
     }
   ]
 }
 
-data realization_derived_evidence: AdmissionEvidence = AdmissionEvidence {
+data realization_derived_evidence: gunbc.capability_origin.AdmissionEvidence = gunbc.capability_origin.AdmissionEvidence {
   observed_base_revision: "base-rev",
   observed_head_revision: "head-rev",
   model_epoch_probes: [],
   conformance_probes: [
-    RealizationMutationRefused {
+    gunbc.capability_origin.RealizationMutationRefused {
       authority: justified_addition_authority,
       epoch: model_epoch_fixture,
-      fixture_provenance: GeneratedByRealization { detail: "expected outputs captured from the new host function" }
+      fixture_provenance: gunbc.capability_origin.GeneratedByRealization { detail: "expected outputs captured from the new host function" }
     }
   ]
 }
 
-data unconstrained_evidence: AdmissionEvidence = AdmissionEvidence {
+data unconstrained_evidence: gunbc.capability_origin.AdmissionEvidence = gunbc.capability_origin.AdmissionEvidence {
   observed_base_revision: "base-rev",
   observed_head_revision: "head-rev",
   model_epoch_probes: [],
   conformance_probes: [
-    RealizationMutationUnnoticed {
+    gunbc.capability_origin.RealizationMutationUnnoticed {
       authority: justified_addition_authority,
       epoch: model_epoch_fixture,
       detail: "every predicted observation stayed green under a mutated realization"
@@ -404,39 +351,39 @@ data unconstrained_evidence: AdmissionEvidence = AdmissionEvidence {
   ]
 }
 
-data expired_epoch_evidence: AdmissionEvidence = AdmissionEvidence {
+data expired_epoch_evidence: gunbc.capability_origin.AdmissionEvidence = gunbc.capability_origin.AdmissionEvidence {
   observed_base_revision: "base-rev",
   observed_head_revision: "head-rev",
   model_epoch_probes: [
-    AuthorityHoldsInModelEpoch {
+    gunbc.capability_origin.AuthorityHoldsInModelEpoch {
       authority: justified_addition_authority,
-      epoch: ModelEpochSubject {
+      epoch: gunbc.capability_origin.ModelEpochSubject {
         base_revision: "some-other-base",
         head_revision: "head-rev",
-        epoch_ref: ModelOnlyContentIdentity { content_hash: "e1-model-only-fixture" },
+        epoch_ref: gunbc.capability_origin.ModelOnlyContentIdentity { content_hash: "e1-model-only-fixture" },
         excluded_hand_item_keys: []
       }
     }
   ],
   conformance_probes: [
-    RealizationMutationRefused {
+    gunbc.capability_origin.RealizationMutationRefused {
       authority: justified_addition_authority,
       epoch: model_epoch_fixture,
-      fixture_provenance: AuthoredAgainstModelContract { contract: justified_addition_authority }
+      fixture_provenance: gunbc.capability_origin.AuthoredAgainstModelContract { contract: justified_addition_authority }
     }
   ]
 }
 
 test fn conformance_fixtures_generated_by_the_realization_refuse_despite_a_red_mutation() -> Bool {
-  match seed_growth_admit_change(
-    change: change_of(head_content: head_with_justified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
+  match gunbc.seed_growth_admission.seed_growth_admit_change(
+    change: change_of(head_content: head_with_justified_addition, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 6, count: 4 })]),
     live: live_of(head_content: head_with_justified_addition),
     bridges: [justified_addition_bridge],
     evidence: realization_derived_evidence
   ) {
-    SeedGrowthAdmissionRefused { unjustified_additions: refusals, detail: _ } =>
+    gunbc.seed_growth_admission.SeedGrowthAdmissionRefused { unjustified_additions: refusals, detail: _ } =>
       any(xs: refusals, predicate: fn(k) { string_contains(s: k, pattern: "generated by the realization") })
-    SeedGrowthAdmissionComplete {
+    gunbc.seed_growth_admission.SeedGrowthAdmissionComplete {
       justified_items: _,
       modified_items_requiring_disposition: _,
       stale_justifications: _,
@@ -447,15 +394,15 @@ test fn conformance_fixtures_generated_by_the_realization_refuse_despite_a_red_m
 }
 
 test fn a_realization_mutation_no_evidence_noticed_refuses() -> Bool {
-  match seed_growth_admit_change(
-    change: change_of(head_content: head_with_justified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
+  match gunbc.seed_growth_admission.seed_growth_admit_change(
+    change: change_of(head_content: head_with_justified_addition, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 6, count: 4 })]),
     live: live_of(head_content: head_with_justified_addition),
     bridges: [justified_addition_bridge],
     evidence: unconstrained_evidence
   ) {
-    SeedGrowthAdmissionRefused { unjustified_additions: refusals, detail: _ } =>
+    gunbc.seed_growth_admission.SeedGrowthAdmissionRefused { unjustified_additions: refusals, detail: _ } =>
       any(xs: refusals, predicate: fn(k) { string_contains(s: k, pattern: "does not constrain") })
-    SeedGrowthAdmissionComplete {
+    gunbc.seed_growth_admission.SeedGrowthAdmissionComplete {
       justified_items: _,
       modified_items_requiring_disposition: _,
       stale_justifications: _,
@@ -466,15 +413,15 @@ test fn a_realization_mutation_no_evidence_noticed_refuses() -> Bool {
 }
 
 test fn a_probe_taken_against_another_base_expires_rather_than_admitting() -> Bool {
-  match seed_growth_admit_change(
-    change: change_of(head_content: head_with_justified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
+  match gunbc.seed_growth_admission.seed_growth_admit_change(
+    change: change_of(head_content: head_with_justified_addition, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 6, count: 4 })]),
     live: live_of(head_content: head_with_justified_addition),
     bridges: [retro_modeled_addition_bridge],
     evidence: expired_epoch_evidence
   ) {
-    SeedGrowthAdmissionRefused { unjustified_additions: refusals, detail: _ } =>
+    gunbc.seed_growth_admission.SeedGrowthAdmissionRefused { unjustified_additions: refusals, detail: _ } =>
       any(xs: refusals, predicate: fn(k) { string_contains(s: k, pattern: "epoch has expired") })
-    SeedGrowthAdmissionComplete {
+    gunbc.seed_growth_admission.SeedGrowthAdmissionComplete {
       justified_items: _,
       modified_items_requiring_disposition: _,
       stale_justifications: _,
@@ -485,31 +432,31 @@ test fn a_probe_taken_against_another_base_expires_rather_than_admitting() -> Bo
 }
 
 test fn an_addition_the_roster_already_names_is_admitted() -> Bool {
-  match seed_growth_admit_change(
-    change: change_of(head_content: head_with_justified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
+  match gunbc.seed_growth_admission.seed_growth_admit_change(
+    change: change_of(head_content: head_with_justified_addition, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 6, count: 4 })]),
     live: live_of(head_content: head_with_justified_addition),
     bridges: [justified_addition_bridge],
     evidence: conforming_evidence
   ) {
-    SeedGrowthAdmissionComplete {
+    gunbc.seed_growth_admission.SeedGrowthAdmissionComplete {
       justified_items: justified,
       modified_items_requiring_disposition: _,
       stale_justifications: _,
       duplicate_justifications: duplicates,
       uncitable_items: _
-    } => length(xs: justified) == 1 && length(xs: duplicates) == 0
-    SeedGrowthAdmissionRefused { unjustified_additions: _, detail: _ } => false
+    } => std.algebra.length(xs: justified) == 1 && std.algebra.length(xs: duplicates) == 0
+    gunbc.seed_growth_admission.SeedGrowthAdmissionRefused { unjustified_additions: _, detail: _ } => false
   }
 }
 
 test fn a_modified_item_is_reported_by_name_for_disposition() -> Bool {
-  match seed_growth_admit_change(
-    change: change_of(head_content: head_with_modified_existing_item, new_ranges: [LineRange { start: 4, count: 1 }]),
+  match gunbc.seed_growth_admission.seed_growth_admit_change(
+    change: change_of(head_content: head_with_modified_existing_item, new_ranges: [(gunbc.rust_item_host_observation.LineRange { start: 4, count: 1 })]),
     live: live_of(head_content: head_with_modified_existing_item),
     bridges: [],
-    evidence: no_admission_evidence()
+    evidence: gunbc.capability_origin.no_admission_evidence()
   ) {
-    SeedGrowthAdmissionComplete {
+    gunbc.seed_growth_admission.SeedGrowthAdmissionComplete {
       justified_items: _,
       modified_items_requiring_disposition: modified,
       stale_justifications: _,
@@ -520,38 +467,38 @@ test fn a_modified_item_is_reported_by_name_for_disposition() -> Bool {
         xs: modified,
         predicate: fn(k) { k == "src/v1/stage0/src/cli_run.rs::fn::existing_helper" }
       )
-    SeedGrowthAdmissionRefused { unjustified_additions: _, detail: _ } => false
+    gunbc.seed_growth_admission.SeedGrowthAdmissionRefused { unjustified_additions: _, detail: _ } => false
   }
 }
 
 test fn seed_growth_deletions_offset_nothing() -> Bool {
-  let with_deletion = observe_rust_item_change(
+  let with_deletion = gunbc.rust_item_host_observation.observe_rust_item_change(
     generated_repo_paths: [],
     inputs: [
-      RustFileChangeInput {
+      gunbc.rust_item_host_observation.RustFileChangeInput {
         repo_path: cli_run_path,
         base_content: base_cli_run,
         head_content: head_with_unjustified_addition,
         present_at_base: true,
         present_at_head: true,
         old_ranges: [],
-        new_ranges: [LineRange { start: 6, count: 4 }]
+        new_ranges: [gunbc.rust_item_host_observation.LineRange { start: 6, count: 4 }]
       },
-      RustFileChangeInput {
+      gunbc.rust_item_host_observation.RustFileChangeInput {
         repo_path: "src/v1/stage0/src/departing.rs",
         base_content: "pub fn departing_helper() -> u32 {\n    1\n}\n",
         head_content: "",
         present_at_base: true,
         present_at_head: false,
-        old_ranges: [LineRange { start: 1, count: 3 }],
+        old_ranges: [gunbc.rust_item_host_observation.LineRange { start: 1, count: 3 }],
         new_ranges: []
       }
     ]
   )
-  match seed_growth_admit_change(change: with_deletion, live: live_of(head_content: head_with_unjustified_addition), bridges: [], evidence: no_admission_evidence()) {
-    SeedGrowthAdmissionRefused { unjustified_additions: unjustified, detail: _ } =>
+  match gunbc.seed_growth_admission.seed_growth_admit_change(change: with_deletion, live: live_of(head_content: head_with_unjustified_addition), bridges: [], evidence: gunbc.capability_origin.no_admission_evidence()) {
+    gunbc.seed_growth_admission.SeedGrowthAdmissionRefused { unjustified_additions: unjustified, detail: _ } =>
       any(xs: unjustified, predicate: fn(k) { string_contains(s: k, pattern: "totally_unjustified_probe") })
-    SeedGrowthAdmissionComplete {
+    gunbc.seed_growth_admission.SeedGrowthAdmissionComplete {
       justified_items: _,
       modified_items_requiring_disposition: _,
       stale_justifications: _,
@@ -562,15 +509,15 @@ test fn seed_growth_deletions_offset_nothing() -> Bool {
 }
 
 test fn an_unobservable_change_cannot_produce_a_complete_verdict() -> Bool {
-  match seed_growth_admit_change(
+  match gunbc.seed_growth_admission.seed_growth_admit_change(
     bridges: [],
-    evidence: no_admission_evidence(),
-    change: RustItemChangeHostRefused { detail: "git refused" },
+    evidence: gunbc.capability_origin.no_admission_evidence(),
+    change: (gunbc.rust_item_host_observation.RustItemChangeHostRefused { detail: "git refused" }),
     live: live_of(head_content: base_cli_run)
   ) {
-    SeedGrowthAdmissionRefused { unjustified_additions: _, detail: detail } =>
+    gunbc.seed_growth_admission.SeedGrowthAdmissionRefused { unjustified_additions: _, detail: detail } =>
       string_contains(s: detail, pattern: "not observed")
-    SeedGrowthAdmissionComplete {
+    gunbc.seed_growth_admission.SeedGrowthAdmissionComplete {
       justified_items: _,
       modified_items_requiring_disposition: _,
       stale_justifications: _,
@@ -580,16 +527,16 @@ test fn an_unobservable_change_cannot_produce_a_complete_verdict() -> Bool {
   }
 }
 
-fn reference_source(path: String, content: String) -> RustFileChangeInput {
-  RustFileChangeInput {
+fn reference_source(path: String, content: String) -> gunbc.rust_item_host_observation.RustFileChangeInput {
+  gunbc.rust_item_host_observation.RustFileChangeInput {
     repo_path: path, base_content: "", head_content: content,
     present_at_base: false, present_at_head: true, old_ranges: [], new_ranges: []
   }
 }
 
-data reference_tokens: List<String> = ["v1_rt"]
+data reference_tokens: std.types.List<String> = ["v1_rt"]
 
-fn reference_sources() -> List<RustFileChangeInput> {
+fn reference_sources() -> std.types.List<gunbc.rust_item_host_observation.RustFileChangeInput> {
   [
     reference_source(path: "dag/gunbc/instruments/planted_use_shims/lib.rs", content: "#![allow(dead_code)]\npub use v1_compiler::v1_rt;\n"),
     reference_source(path: "dag/gunbc/instruments/planted_fn_shims/lib.rs", content: "pub fn bridge() -> u32 {\n    v1_rt::answer()\n}\n"),
@@ -602,26 +549,26 @@ fn reference_sources() -> List<RustFileChangeInput> {
   ]
 }
 
-fn reference_observation() -> RustReferenceObservation {
-  observe_rust_references(observed_at: planted_observed_tree, sources: reference_sources(), generated_repo_paths: [], tokens: reference_tokens, rows: rust_source_namespace_rows)
+fn reference_observation() -> gunbc.rust_item_host_observation.RustReferenceObservation {
+  gunbc.rust_item_host_observation.observe_rust_references(observed_at: planted_observed_tree, sources: reference_sources(), generated_repo_paths: [], tokens: reference_tokens, rows: gunbc.rust_item_host_observation.rust_source_namespace_rows)
 }
 
-fn reference_rows() -> List<RustReferenceRow> {
+fn reference_rows() -> std.types.List<gunbc.rust_item_host_observation.RustReferenceRow> {
   match reference_observation() {
-    RustReferencesObserved { observed_at: _, rows: rs, unattributed: _, unscannable: _ } => rs
-    RustReferenceHostRefused { detail: _ } => []
+    gunbc.rust_item_host_observation.RustReferencesObserved { observed_at: _, rows: rs, unattributed: _, unscannable: _ } => rs
+    gunbc.rust_item_host_observation.RustReferenceHostRefused { detail: _ } => []
   }
 }
 
-fn reference_row_for(path: String) -> List<RustReferenceRow> {
+fn reference_row_for(path: String) -> std.types.List<gunbc.rust_item_host_observation.RustReferenceRow> {
   reference_rows() |> filter(r => (r.item.repo_path as String) == path)
 }
 
 fn reference_row_projects_to(path: String, module_path: String, decl_name: String) -> Bool {
   reference_row_for(path: path) |> any(r => match r.projection {
-    ItemDeclarationRefProjected { ref: x } => (x.module_path as String) == module_path && (x.decl_name as String) == decl_name
-    ItemDeclarationRefUncitable { item_key: _, detail: _ } => false
-    ItemDeclarationRefRefused { item_key: _, detail: _ } => false
+    gunbc.rust_item_host_observation.ItemDeclarationRefProjected { ref: x } => (x.module_path as String) == module_path && (x.decl_name as String) == decl_name
+    gunbc.rust_item_host_observation.ItemDeclarationRefUncitable { item_key: _, detail: _ } => false
+    gunbc.rust_item_host_observation.ItemDeclarationRefRefused { item_key: _, detail: _ } => false
   })
 }
 
@@ -638,8 +585,8 @@ test fn a_reference_inside_an_item_lands_on_that_item() -> Bool {
 
 test fn a_reference_inside_a_macro_block_is_a_located_unattributed_row_not_a_dropped_line() -> Bool {
   match reference_observation() {
-    RustReferenceHostRefused { detail: _ } => false
-    RustReferencesObserved { observed_at: _, rows: _, unattributed: u, unscannable: un } =>
+    gunbc.rust_item_host_observation.RustReferenceHostRefused { detail: _ } => false
+    gunbc.rust_item_host_observation.RustReferencesObserved { observed_at: _, rows: _, unattributed: u, unscannable: un } =>
       count(un) == 0
         && count(u) == 1
         && (u |> all(x => x.repo_path == "dag/gunbc/instruments/planted_macro_shims/lib.rs" && x.line == 4 && x.token == "v1_rt"))
@@ -664,24 +611,24 @@ test fn a_token_in_a_trailing_comment_is_counted_and_attributed_to_its_item() ->
 test fn a_token_inside_a_comment_line_is_not_a_reference() -> Bool {
   count(reference_row_for(path: "dag/gunbc/instruments/planted_comment_shims/lib.rs")) == 0
     && match reference_observation() {
-         RustReferencesObserved { rows: _, unattributed: u, unscannable: _ } =>
+         gunbc.rust_item_host_observation.RustReferencesObserved { rows: _, unattributed: u, unscannable: _ } =>
            !(u |> any(x => x.repo_path == "dag/gunbc/instruments/planted_comment_shims/lib.rs"))
-         RustReferenceHostRefused { detail: _ } => false
+         gunbc.rust_item_host_observation.RustReferenceHostRefused { detail: _ } => false
        }
 }
 
 test fn a_reference_under_an_unclaimed_tree_refuses_at_the_projection_rather_than_being_skipped() -> Bool {
   count(reference_row_for(path: "fixtures/planted_unclaimed/lib.rs")) == 1
     && (reference_row_for(path: "fixtures/planted_unclaimed/lib.rs") |> all(r => match r.projection {
-         ItemDeclarationRefRefused { item_key: _, detail: _ } => true
-         ItemDeclarationRefProjected { ref: _ } => false
-         ItemDeclarationRefUncitable { item_key: _, detail: _ } => false
+         gunbc.rust_item_host_observation.ItemDeclarationRefRefused { item_key: _, detail: _ } => true
+         gunbc.rust_item_host_observation.ItemDeclarationRefProjected { ref: _ } => false
+         gunbc.rust_item_host_observation.ItemDeclarationRefUncitable { item_key: _, detail: _ } => false
        }))
 }
 
 test fn the_reference_population_is_empty_under_an_empty_token_list() -> Bool {
-  match observe_rust_references(observed_at: planted_observed_tree, sources: reference_sources(), generated_repo_paths: [], tokens: [], rows: rust_source_namespace_rows) {
-    RustReferencesObserved { observed_at: _, rows: rs, unattributed: u, unscannable: un } => count(rs) == 0 && count(u) == 0 && count(un) == 0
-    RustReferenceHostRefused { detail: _ } => false
+  match gunbc.rust_item_host_observation.observe_rust_references(observed_at: planted_observed_tree, sources: reference_sources(), generated_repo_paths: [], tokens: [], rows: gunbc.rust_item_host_observation.rust_source_namespace_rows) {
+    gunbc.rust_item_host_observation.RustReferencesObserved { observed_at: _, rows: rs, unattributed: u, unscannable: un } => count(rs) == 0 && count(u) == 0 && count(un) == 0
+    gunbc.rust_item_host_observation.RustReferenceHostRefused { detail: _ } => false
   }
 }

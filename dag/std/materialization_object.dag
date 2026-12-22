@@ -1,100 +1,52 @@
 module std.materialization_object
 
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.content_hash {
-  ContentHash,
-  parse_content_hash,
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_from_structural_digest,
-  fnv1a64_structural_hex_digest,
-  sha256_hex_digest,
-  sha512_hex_digest,
-  as_content_hash_cryptographic,
-  as_content_hash_sha512,
-  serialize_content_hash,
-  Sha256Digest, sha256_hex_digest,
-}
-import std.cache_identity { ArtifactKindId, CacheInterfaceId }
-import std.judgment_contract { ComputedContent, ExactByteContent }
-import std.algebra { empty_map, map_insert, map_lookup }
-import std.measure { ByteSize, byte_size, measure_count }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.materialization_provider {
-  ArtifactRequest,
-  ArtifactOutputId,
-  CarriedOutput,
-  MaterializedArtifact,
-  ArtifactManifest,
-  ManifestDecode, ManifestDecoded, ManifestKindUndeclared, ManifestPartUndeclared, ManifestPartRepeated,
-  RequestArtifactBinding, BindingOk, BindingKindMismatch, BindingWrongArtifact, BindingWrongContent,
-  BindingIncomplete,
-  ProviderLookup,
-  RealizationReceipt, RealizationDisposition,
-  RealizationServed, RealizationCommitted, RealizationConvergedOnPriorCommit,
-  EvaluationIdentity, EvaluationResultBinding, EvaluationResultConsistent, EvaluationContentConflict,
-  EvaluationResultHashFamilyIncomparable, EvaluationResultUnverifiable, ResultContentIdentity,
-  EvaluationStoreAddress,
-  evaluation_store_address, evaluation_store_address_digest, AddressedRequest, addressed_request, RequestAddressed, RequestAddressRefused,
-  evaluation_store_address_preimage,
-  request_key, request_kind, request_judgment_contract,
-  length_prefixed_encode, result_content_identity,
-  provider_serve_persisted,
-  observed_evaluation_preimage_from_object, ObservedEvaluationPreimage,
-  Admitted, IdentityComponentsRefused,
-  HashFamily, KeyingScope,
-  evaluation_result_binding_outcome,
-  artifact_manifest, artifact_from_manifest, artifact_content_digest, artifact_kind, artifact_carried_outputs,
-  carried_outputs_digest, request_artifact_binding, request_artifact_binding_at, lookup_fold,
-  provider_lookup_outcome_tag,
-}
 
 type ArtifactPayload {
-  id: ArtifactOutputId
+  id: std.judgment_contract.ArtifactOutputId
   content: String
 }
 
-fn payload_part(payload: ArtifactPayload) -> CarriedOutput {
-  CarriedOutput {
+fn payload_part(payload: ArtifactPayload) -> std.materialization_provider.CarriedOutput {
+  std.materialization_provider.CarriedOutput {
     id: payload.id,
-    digest: content_hash_atom(value: concat("materialization_payload:", payload.content) as NonEmptyStr),
-    bytes: byte_size(count: bytes_octets(b: utf8_encode_bytes(s: payload.content)) |> count())
+    digest: std.content_hash.content_hash_atom(value: concat("materialization_payload:", payload.content) as std.types.NonEmptyStr),
+    bytes: std.measure.byte_size(count: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: payload.content)) |> count())
   }
 }
 
-fn payload_for(payloads: List<ArtifactPayload>, id: ArtifactOutputId) -> ArtifactPayload? {
+fn payload_for(payloads: std.types.List<ArtifactPayload>, id: std.judgment_contract.ArtifactOutputId) -> ArtifactPayload? {
   payloads |> filter(p => p.id == id) |> first()
 }
 
 type ArtifactBlobPart {
-  id: ArtifactOutputId
-  digest: Sha256Digest
-  size: ByteSize
+  id: std.judgment_contract.ArtifactOutputId
+  digest: std.content_hash.Sha256Digest
+  size: std.measure.ByteSize
 }
 
 fn blob_part_reference(b: ArtifactBlobPart) -> String {
-  join([concat("sha256:", b.digest.hex as String), concat("size:", to_string(measure_count(m: b.size)))], " ")
+  join([concat("sha256:", b.digest.hex as String), concat("size:", to_string(std.measure.measure_count(m: b.size)))], " ")
 }
 
 fn blob_part_payload(b: ArtifactBlobPart) -> ArtifactPayload {
   ArtifactPayload { id: b.id, content: blob_part_reference(b: b) }
 }
 
-fn blob_part_for(blobs: List<ArtifactBlobPart>, id: ArtifactOutputId) -> ArtifactBlobPart? {
+fn blob_part_for(blobs: std.types.List<ArtifactBlobPart>, id: std.judgment_contract.ArtifactOutputId) -> ArtifactBlobPart? {
   blobs |> filter(b => b.id == id) |> first()
 }
 
 data store_object_format_version: String = "v3"
 data store_object_magic: String = concat("gunbc-materialization-object ", store_object_format_version)
 
-fn store_object_name(address: EvaluationStoreAddress) -> String {
+fn store_object_name(address: std.materialization_provider.EvaluationStoreAddress) -> String {
   concat(
-    concat(serialize_content_hash(hash: evaluation_store_address_digest(address: address)) as String, ".materialization."),
+    concat(std.content_hash.serialize_content_hash(hash: std.materialization_provider.evaluation_store_address_digest(address: address)) as String, ".materialization."),
     store_object_format_version
   )
 }
 
-fn result_content_canonical(parts: List<CarriedOutput>, payloads: List<ArtifactPayload>) -> NonEmptyStr {
+fn result_content_canonical(parts: std.types.List<std.materialization_provider.CarriedOutput>, payloads: std.types.List<ArtifactPayload>) -> std.types.NonEmptyStr {
   let body = parts |> fold(
     init: "",
     f: (acc, o) => {
@@ -104,19 +56,19 @@ fn result_content_canonical(parts: List<CarriedOutput>, payloads: List<ArtifactP
       }
       concat(
         concat(
-          concat(acc, length_prefixed_encode(s: o.id as String)),
-          concat(length_prefixed_encode(s: o.digest.digest as String), length_prefixed_encode(s: to_string(measure_count(m: o.bytes))))
+          concat(acc, std.judgment_contract.length_prefixed_encode(s: o.id as String)),
+          concat(std.judgment_contract.length_prefixed_encode(s: o.digest.digest as String), std.judgment_contract.length_prefixed_encode(s: to_string(std.measure.measure_count(m: o.bytes))))
         ),
-        length_prefixed_encode(s: payload)
+        std.judgment_contract.length_prefixed_encode(s: payload)
       )
     }
   )
-  concat(concat(length_prefixed_encode(s: "result"), length_prefixed_encode(s: to_string(parts |> count()))), body) as NonEmptyStr
+  concat(concat(std.judgment_contract.length_prefixed_encode(s: "result"), std.judgment_contract.length_prefixed_encode(s: to_string(parts |> count()))), body) as std.types.NonEmptyStr
 }
 
-fn result_content_identity_from_payloads(parts: List<CarriedOutput>, payloads: List<ArtifactPayload>) -> ResultContentIdentity {
-  result_content_identity(
-    bucket: carried_outputs_digest(outputs: parts),
+fn result_content_identity_from_payloads(parts: std.types.List<std.materialization_provider.CarriedOutput>, payloads: std.types.List<ArtifactPayload>) -> std.materialization_provider.ResultContentIdentity {
+  std.materialization_provider.result_content_identity(
+    bucket: std.materialization_provider.carried_outputs_digest(outputs: parts),
     canonical_preimage: result_content_canonical(parts: parts, payloads: payloads)
   )
 }
@@ -129,22 +81,22 @@ fn percent_decode_payload(s: String) -> String {
   replace(replace(replace(s, "%0A", "\n"), "%20", " "), "%25", "%")
 }
 
-fn store_object_part_line(o: CarriedOutput) -> String {
-  join(["part", o.id as String, o.digest.digest as String, to_string(measure_count(m: o.bytes))], " ")
+fn store_object_part_line(o: std.materialization_provider.CarriedOutput) -> String {
+  join(["part", o.id as String, o.digest.digest as String, to_string(std.measure.measure_count(m: o.bytes))], " ")
 }
 
 fn store_object_blob_line(b: ArtifactBlobPart) -> String {
-  join(["blob", b.id as String, b.digest.hex as String, to_string(measure_count(m: b.size))], " ")
+  join(["blob", b.id as String, b.digest.hex as String, to_string(std.measure.measure_count(m: b.size))], " ")
 }
 
-fn store_object_body_line(id: ArtifactOutputId, payloads: List<ArtifactPayload>, blobs: List<ArtifactBlobPart>) -> String {
+fn store_object_body_line(id: std.judgment_contract.ArtifactOutputId, payloads: std.types.List<ArtifactPayload>, blobs: std.types.List<ArtifactBlobPart>) -> String {
   match blob_part_for(blobs: blobs, id: id) {
     Present { value: b } => store_object_blob_line(b: b)
     Absent => store_object_payload_line(id: id, payloads: payloads)
   }
 }
 
-fn store_object_payload_line(id: ArtifactOutputId, payloads: List<ArtifactPayload>) -> String {
+fn store_object_payload_line(id: std.judgment_contract.ArtifactOutputId, payloads: std.types.List<ArtifactPayload>) -> String {
   match payload_for(payloads: payloads, id: id) {
     Present { value: p } => join(["payload", id as String, percent_encode_payload(s: p.content)], " ")
     Absent => join(["payload", id as String], " ")
@@ -152,16 +104,16 @@ fn store_object_payload_line(id: ArtifactOutputId, payloads: List<ArtifactPayloa
 }
 
 fn encode_store_object(
-  manifest: ArtifactManifest,
-  payloads: List<ArtifactPayload>,
-  blobs: List<ArtifactBlobPart>,
-  evaluation_preimage: NonEmptyStr,
-  result_preimage: NonEmptyStr
+  manifest: std.materialization_provider.ArtifactManifest,
+  payloads: std.types.List<ArtifactPayload>,
+  blobs: std.types.List<ArtifactBlobPart>,
+  evaluation_preimage: std.types.NonEmptyStr,
+  result_preimage: std.types.NonEmptyStr
 ) -> String {
   let header = [
     store_object_magic,
     join(["kind", manifest.kind as String], " "),
-    join(["request_key", serialize_content_hash(hash: manifest.request_key) as String], " "),
+    join(["request_key", std.content_hash.serialize_content_hash(hash: manifest.request_key) as String], " "),
     join(["evaluation_preimage", percent_encode_payload(s: evaluation_preimage as String)], " "),
     join(["result_preimage", percent_encode_payload(s: result_preimage as String)], " "),
   ]
@@ -171,7 +123,7 @@ fn encode_store_object(
 }
 
 type StoreObjectLine
-  = StorePartLine { part: CarriedOutput }
+  = StorePartLine { part: std.materialization_provider.CarriedOutput }
   | StorePayloadLine { payload: ArtifactPayload }
   | StoreBlobLine { blob: ArtifactBlobPart }
   | StoreEndLine
@@ -196,7 +148,7 @@ fn store_object_line(line: String) -> StoreObjectLine {
                 Absent => ""
               }
               StorePayloadLine {
-                payload: ArtifactPayload { id: id as ArtifactOutputId, content: percent_decode_payload(s: body) }
+                payload: ArtifactPayload { id: id as std.judgment_contract.ArtifactOutputId, content: percent_decode_payload(s: body) }
               }
             }
         }
@@ -207,7 +159,7 @@ fn store_object_line(line: String) -> StoreObjectLine {
             match get(xs: words, index: 2) {
               Absent => StoreMalformedLine { line: line }
               Present { value: hex } =>
-                match sha256_hex_digest(hex: hex) {
+                match std.content_hash.sha256_hex_digest(hex: hex) {
                   Absent => StoreMalformedLine { line: line }
                   Present { value: digest } =>
                     match get(xs: words, index: 3) {
@@ -217,7 +169,7 @@ fn store_object_line(line: String) -> StoreObjectLine {
                           Absent => StoreMalformedLine { line: line }
                           Present { value: size } =>
                             if id == "" || size < 0 { StoreMalformedLine { line: line } }
-                            else { StoreBlobLine { blob: ArtifactBlobPart { id: id as ArtifactOutputId, digest: digest, size: byte_size(count: size) } } }
+                            else { StoreBlobLine { blob: ArtifactBlobPart { id: id as std.judgment_contract.ArtifactOutputId, digest: digest, size: std.measure.byte_size(count: size) } } }
                         }
                     }
                 }
@@ -230,7 +182,7 @@ fn store_object_line(line: String) -> StoreObjectLine {
             match get(xs: words, index: 2) {
               Absent => StoreMalformedLine { line: line }
               Present { value: hex } =>
-                match fnv1a64_structural_hex_digest(hex: hex) {
+                match std.content_hash.fnv1a64_structural_hex_digest(hex: hex) {
                   Absent => StoreMalformedLine { line: line }
                   Present { value: digest } =>
                     match get(xs: words, index: 3) {
@@ -242,7 +194,7 @@ fn store_object_line(line: String) -> StoreObjectLine {
                             if id == "" || size < 0 { StoreMalformedLine { line: line } }
                             else {
                               StorePartLine {
-                                part: CarriedOutput { id: id as ArtifactOutputId, digest: digest, bytes: byte_size(count: size) }
+                                part: std.materialization_provider.CarriedOutput { id: id as std.judgment_contract.ArtifactOutputId, digest: digest, bytes: std.measure.byte_size(count: size) }
                               }
                             }
                         }
@@ -258,15 +210,15 @@ fn store_object_line(line: String) -> StoreObjectLine {
 
 type StoreObjectDecode
   = StoreObjectDecoded {
-      manifest: ArtifactManifest,
-      payloads: List<ArtifactPayload>,
-      blobs: List<ArtifactBlobPart>,
-      evaluation_preimage: ObservedEvaluationPreimage,
-      result_preimage: NonEmptyStr
+      manifest: std.materialization_provider.ArtifactManifest,
+      payloads: std.types.List<ArtifactPayload>,
+      blobs: std.types.List<ArtifactBlobPart>,
+      evaluation_preimage: std.materialization_provider.ObservedEvaluationPreimage,
+      result_preimage: std.types.NonEmptyStr
     }
   | StoreObjectMalformed { cause: String }
 
-fn store_object_header_value(lines: List<String>, index: Int, tag: String) -> String? {
+fn store_object_header_value(lines: std.types.List<String>, index: Int, tag: String) -> String? {
   match get(xs: lines, index: index) {
     Absent => none
     Present { value: line } =>
@@ -281,13 +233,13 @@ fn store_object_header_value(lines: List<String>, index: Int, tag: String) -> St
   }
 }
 
-fn store_object_body_lines(lines: List<String>) -> List<StoreObjectLine> {
+fn store_object_body_lines(lines: std.types.List<String>) -> std.types.List<StoreObjectLine> {
   lines |> skip(n: 5) |> map(l => store_object_line(line: l))
 }
 
 fn store_object_line_fold<T>(
   l: StoreObjectLine,
-  part: fn(CarriedOutput) -> T,
+  part: fn(std.materialization_provider.CarriedOutput) -> T,
   payload: fn(ArtifactPayload) -> T,
   blob: fn(ArtifactBlobPart) -> T,
   end: T,
@@ -310,18 +262,18 @@ fn store_object_line_is_end(l: StoreObjectLine) -> Bool {
   store_object_line_fold(l: l, part: p => false, payload: p => false, blob: b => false, end: true, malformed: t => false)
 }
 
-fn store_object_first_malformed(body: List<StoreObjectLine>) -> String? {
+fn store_object_first_malformed(body: std.types.List<StoreObjectLine>) -> String? {
   match body |> filter(l => match store_object_line_malformed_text(l: l) { Present { value: _ } => true, Absent => false }) |> first() {
     Present { value: l } => store_object_line_malformed_text(l: l)
     Absent => none
   }
 }
 
-fn store_object_end_count(body: List<StoreObjectLine>) -> Int {
+fn store_object_end_count(body: std.types.List<StoreObjectLine>) -> Int {
   body |> filter(l => store_object_line_is_end(l: l)) |> count()
 }
 
-fn store_object_last_is_end(body: List<StoreObjectLine>) -> Bool {
+fn store_object_last_is_end(body: std.types.List<StoreObjectLine>) -> Bool {
   let n = body |> count()
   if n == 0 { false } else {
     match get(xs: body, index: n - 1) {
@@ -331,15 +283,15 @@ fn store_object_last_is_end(body: List<StoreObjectLine>) -> Bool {
   }
 }
 
-fn store_object_parts(body: List<StoreObjectLine>) -> List<CarriedOutput> {
+fn store_object_parts(body: std.types.List<StoreObjectLine>) -> std.types.List<std.materialization_provider.CarriedOutput> {
   body |> flat_map(l => store_object_line_fold(l: l, part: p => [p], payload: p => [], blob: b => [], end: [], malformed: t => []))
 }
 
-fn store_object_payloads(body: List<StoreObjectLine>) -> List<ArtifactPayload> {
+fn store_object_payloads(body: std.types.List<StoreObjectLine>) -> std.types.List<ArtifactPayload> {
   body |> flat_map(l => store_object_line_fold(l: l, part: p => [], payload: p => [p], blob: b => [blob_part_payload(b: b)], end: [], malformed: t => []))
 }
 
-fn store_object_blobs(body: List<StoreObjectLine>) -> List<ArtifactBlobPart> {
+fn store_object_blobs(body: std.types.List<StoreObjectLine>) -> std.types.List<ArtifactBlobPart> {
   body |> flat_map(l => store_object_line_fold(l: l, part: p => [], payload: p => [], blob: b => [b], end: [], malformed: t => []))
 }
 
@@ -358,7 +310,7 @@ fn decode_store_object(content: String) -> StoreObjectDecode {
             match store_object_header_value(lines: lines, index: 2, tag: "request_key") {
               Absent => StoreObjectMalformed { cause: "line 3 is not a `request_key <key>` header" }
               Present { value: key_text } =>
-                match parse_content_hash(wire: key_text) {
+                match std.content_hash.parse_content_hash(wire: key_text) {
                   Absent => StoreObjectMalformed { cause: concat("the recorded request key is not a ContentHash wire form: ", key_text) }
                   Present { value: key } =>
                     match store_object_header_value(lines: lines, index: 3, tag: "evaluation_preimage") {
@@ -372,17 +324,17 @@ fn decode_store_object(content: String) -> StoreObjectDecode {
                       Absent =>
                         if store_object_end_count(body: body) == 1 && store_object_last_is_end(body: body) {
                           StoreObjectDecoded {
-                            manifest: ArtifactManifest {
-                              kind: kind as ArtifactKindId,
+                            manifest: std.materialization_provider.ArtifactManifest {
+                              kind: kind as std.cache_identity.ArtifactKindId,
                               request_key: key,
                               parts: store_object_parts(body: body)
                             },
                             payloads: store_object_payloads(body: body),
                             blobs: store_object_blobs(body: body),
-                            evaluation_preimage: observed_evaluation_preimage_from_object(
-                              encoded: percent_decode_payload(s: preimage_text) as NonEmptyStr
+                            evaluation_preimage: std.materialization_provider.observed_evaluation_preimage_from_object(
+                              encoded: percent_decode_payload(s: preimage_text) as std.types.NonEmptyStr
                             ),
-                            result_preimage: percent_decode_payload(s: result_text) as NonEmptyStr
+                            result_preimage: percent_decode_payload(s: result_text) as std.types.NonEmptyStr
                           }
                         } else {
                           StoreObjectMalformed { cause: "the object is truncated: it does not end with exactly one `end` line" }
@@ -418,24 +370,24 @@ type StoreObjectPublish
   | StoreObjectPublishRefused { fault: StoreFault }
 
 type OpenedMaterializationStore {
-  provider: CacheInterfaceId
-  instance: ContentHash
+  provider: std.cache_identity.CacheInterfaceId
+  instance: std.content_hash.ContentHash
 }
 
 type StoreOutputContentRefusal
-  = StoreRequiredBytePartMissing { part: ArtifactOutputId }
-  | StoreRequiredBytePartDifferent { part: ArtifactOutputId, expected: Sha256Digest, found: Sha256Digest }
+  = StoreRequiredBytePartMissing { part: std.judgment_contract.ArtifactOutputId }
+  | StoreRequiredBytePartDifferent { part: std.judgment_contract.ArtifactOutputId, expected: std.content_hash.Sha256Digest, found: std.content_hash.Sha256Digest }
 
-fn store_output_content_refusal(req: ArtifactRequest, blobs: List<ArtifactBlobPart>) -> StoreOutputContentRefusal? {
-  let by_id: Map<String, ArtifactBlobPart> = fold(blobs, init: empty_map(), f: (m, b) => map_insert(m, b.id as String, b))
+fn store_output_content_refusal(req: std.materialization_provider.ArtifactRequest, blobs: std.types.List<ArtifactBlobPart>) -> StoreOutputContentRefusal? {
+  let by_id: Map<String, ArtifactBlobPart> = fold(blobs, init: std.algebra.empty_map(), f: (m, b) => std.algebra.map_insert(m, b.id as String, b))
   let initial: StoreOutputContentRefusal? = none
-  request_judgment_contract(req: req).result.required_persisted_outputs |> fold(
+  std.materialization_provider.request_judgment_contract(req: req).result.required_persisted_outputs |> fold(
     init: initial,
     f: (prior, obligation) => match prior {
       Present { value: _ } => prior
       Absent => match obligation.content {
-        ComputedContent => none
-        ExactByteContent { digest: expected } => match map_lookup(by_id, obligation.id as String) {
+        std.judgment_contract.ComputedContent => none
+        std.judgment_contract.ExactByteContent { digest: expected } => match std.algebra.map_lookup(by_id, obligation.id as String) {
           Absent => Present { value: StoreRequiredBytePartMissing { part: obligation.id } }
           Present { value: b } => if b.digest == expected { none } else {
             Present { value: StoreRequiredBytePartDifferent { part: obligation.id, expected: expected, found: b.digest } }
@@ -450,47 +402,47 @@ type StoreLookupRefusal
   = StoreLookupOutputContentRefused { cause: StoreOutputContentRefusal }
   | StoreLookupObjectUnavailable { fault: StoreFault }
   | StoreLookupObjectMalformed { cause: String }
-  | StoreLookupManifestUninterpretable { decode: ManifestDecode }
-  | StoreLookupPayloadMissing { part: ArtifactOutputId }
-  | StoreLookupPayloadUndeclared { part: ArtifactOutputId }
-  | StoreLookupPayloadRepeated { part: ArtifactOutputId }
-  | StoreLookupContractRefused { lookup: ProviderLookup }
-  | StoreLookupEvaluationPreimageMismatch { expected: NonEmptyStr, found: NonEmptyStr }
-  | StoreLookupAddressRefused { components: List<RefusedIdentityComponent>, scope: KeyingScope }
+  | StoreLookupManifestUninterpretable { decode: std.materialization_provider.ManifestDecode }
+  | StoreLookupPayloadMissing { part: std.judgment_contract.ArtifactOutputId }
+  | StoreLookupPayloadUndeclared { part: std.judgment_contract.ArtifactOutputId }
+  | StoreLookupPayloadRepeated { part: std.judgment_contract.ArtifactOutputId }
+  | StoreLookupContractRefused { lookup: std.materialization_provider.ProviderLookup }
+  | StoreLookupEvaluationPreimageMismatch { expected: std.types.NonEmptyStr, found: std.types.NonEmptyStr }
+  | StoreLookupAddressRefused { components: std.types.List<RefusedIdentityComponent>, scope: std.materialization_provider.KeyingScope }
 
 type StoreLookup
   = StoreLookupHit {
-      artifact: MaterializedArtifact,
-      payloads: List<ArtifactPayload>,
-      blobs: List<ArtifactBlobPart>,
-      receipt: RealizationReceipt,
-      evaluation_identity: EvaluationIdentity
+      artifact: std.materialization_provider.MaterializedArtifact,
+      payloads: std.types.List<ArtifactPayload>,
+      blobs: std.types.List<ArtifactBlobPart>,
+      receipt: std.materialization_provider.RealizationReceipt,
+      evaluation_identity: std.materialization_provider.EvaluationIdentity
     }
-  | StoreLookupMiss { key: ContentHash }
-  | StoreLookupRefused { key: ContentHash, refusal: StoreLookupRefusal }
+  | StoreLookupMiss { key: std.content_hash.ContentHash }
+  | StoreLookupRefused { key: std.content_hash.ContentHash, refusal: StoreLookupRefusal }
 
-fn store_payload_undeclared(manifest: ArtifactManifest, payloads: List<ArtifactPayload>) -> ArtifactOutputId? {
+fn store_payload_undeclared(manifest: std.materialization_provider.ArtifactManifest, payloads: std.types.List<ArtifactPayload>) -> std.judgment_contract.ArtifactOutputId? {
   match payloads |> filter(p => !(manifest.parts |> any(o => o.id == p.id))) |> first() {
     Present { value: p } => Present { value: p.id }
     Absent => none
   }
 }
 
-fn store_payload_repeated(payloads: List<ArtifactPayload>) -> ArtifactOutputId? {
+fn store_payload_repeated(payloads: std.types.List<ArtifactPayload>) -> std.judgment_contract.ArtifactOutputId? {
   match payloads |> filter(p => (payloads |> filter(q => q.id == p.id) |> count()) > 1) |> first() {
     Present { value: p } => Present { value: p.id }
     Absent => none
   }
 }
 
-fn store_payload_missing(manifest: ArtifactManifest, payloads: List<ArtifactPayload>) -> ArtifactOutputId? {
+fn store_payload_missing(manifest: std.materialization_provider.ArtifactManifest, payloads: std.types.List<ArtifactPayload>) -> std.judgment_contract.ArtifactOutputId? {
   match manifest.parts |> filter(o => !(payloads |> any(p => p.id == o.id))) |> first() {
     Present { value: o } => Present { value: o.id }
     Absent => none
   }
 }
 
-fn store_payload_refusal(manifest: ArtifactManifest, payloads: List<ArtifactPayload>) -> StoreLookupRefusal? {
+fn store_payload_refusal(manifest: std.materialization_provider.ArtifactManifest, payloads: std.types.List<ArtifactPayload>) -> StoreLookupRefusal? {
   match store_payload_undeclared(manifest: manifest, payloads: payloads) {
     Present { value: p } => Present { value: StoreLookupPayloadUndeclared { part: p } }
     Absent =>
@@ -505,8 +457,8 @@ fn store_payload_refusal(manifest: ArtifactManifest, payloads: List<ArtifactPayl
   }
 }
 
-fn store_observed_digest(manifest: ArtifactManifest, payloads: List<ArtifactPayload>) -> ContentHash {
-  carried_outputs_digest(outputs: manifest.parts |> flat_map(o =>
+fn store_observed_digest(manifest: std.materialization_provider.ArtifactManifest, payloads: std.types.List<ArtifactPayload>) -> std.content_hash.ContentHash {
+  std.materialization_provider.carried_outputs_digest(outputs: manifest.parts |> flat_map(o =>
     match payload_for(payloads: payloads, id: o.id) {
       Present { value: p } => [payload_part(payload: p)]
       Absent => []
@@ -516,26 +468,26 @@ fn store_observed_digest(manifest: ArtifactManifest, payloads: List<ArtifactPayl
 
 fn store_lookup_decide(
   store: OpenedMaterializationStore,
-  req: ArtifactRequest,
+  req: std.materialization_provider.ArtifactRequest,
   read: StoreObjectRead
 ) -> StoreLookup {
-  match addressed_request(req: req) {
-    RequestAddressRefused { components: f, scope: sc } =>
+  match std.materialization_provider.addressed_request(req: req) {
+    std.materialization_provider.RequestAddressRefused { components: f, scope: sc } =>
       StoreLookupRefused {
-        key: request_key(req: req),
+        key: std.materialization_provider.request_key(req: req),
         refusal: StoreLookupAddressRefused { components: f, scope: sc }
       }
-    RequestAddressed { addressed: a } =>
+    std.materialization_provider.RequestAddressed { addressed: a } =>
       store_lookup_from_address(store: store, addressed: a, read: read)
   }
 }
 
 fn store_lookup_from_address(
   store: OpenedMaterializationStore,
-  addressed: AddressedRequest,
+  addressed: std.materialization_provider.AddressedRequest,
   read: StoreObjectRead
 ) -> StoreLookup {
-  let key = evaluation_store_address_digest(address: addressed.address)
+  let key = std.materialization_provider.evaluation_store_address_digest(address: addressed.address)
   match read {
     StoreObjectAbsent => StoreLookupMiss { key: key }
     StoreObjectUnavailable { fault: f } =>
@@ -556,28 +508,28 @@ fn store_lookup_from_address(
           match store_payload_refusal(manifest: m, payloads: ps) {
             Present { value: r } => StoreLookupRefused { key: key, refusal: r }
             Absent => {
-                  let decode = artifact_from_manifest(m: m)
+                  let decode = std.materialization_provider.artifact_from_manifest(m: m)
                   match decode {
-                    ManifestDecoded { artifact: a } => {
-                      let served = provider_serve_persisted(
+                    std.materialization_provider.ManifestDecoded { artifact: a } => {
+                      let served = std.materialization_provider.provider_serve_persisted(
                         addressed: addressed,
                         artifact: a,
                         observed_digest: store_observed_digest(manifest: m, payloads: ps),
                         observed: stored_preimage
                       )
-                      lookup_fold(
+                      std.materialization_provider.lookup_fold(
                         l: served,
                         hit: (artifact, identity) => StoreLookupHit {
                           artifact: artifact,
                           payloads: ps,
                           blobs: bs,
-                          receipt: RealizationReceipt {
+                          receipt: std.materialization_provider.RealizationReceipt {
                             request_key: key,
-                            kind: artifact_kind(artifact: artifact),
-                            content_digest: artifact_content_digest(artifact: artifact),
+                            kind: std.materialization_provider.artifact_kind(artifact: artifact),
+                            content_digest: std.materialization_provider.artifact_content_digest(artifact: artifact),
                             provider: store.provider,
                             store_instance: store.instance,
-                            disposition: RealizationServed
+                            disposition: std.materialization_provider.RealizationServed
                           },
                           evaluation_identity: addressed.address.identity
                         },
@@ -598,11 +550,11 @@ fn store_lookup_from_address(
                         unqualified_persisted_format: k => StoreLookupRefused { key: key, refusal: StoreLookupContractRefused { lookup: served } }
                       )
                     }
-                    ManifestKindUndeclared { kind: _ } =>
+                    std.materialization_provider.ManifestKindUndeclared { kind: _ } =>
                       StoreLookupRefused { key: key, refusal: StoreLookupManifestUninterpretable { decode: decode } }
-                    ManifestPartUndeclared { kind: _, part: _ } =>
+                    std.materialization_provider.ManifestPartUndeclared { kind: _, part: _ } =>
                       StoreLookupRefused { key: key, refusal: StoreLookupManifestUninterpretable { decode: decode } }
-                    ManifestPartRepeated { kind: _, part: _ } =>
+                    std.materialization_provider.ManifestPartRepeated { kind: _, part: _ } =>
                       StoreLookupRefused { key: key, refusal: StoreLookupManifestUninterpretable { decode: decode } }
                   }
                   }
@@ -615,45 +567,45 @@ fn store_lookup_from_address(
 
 type StoreCommitRefusal
   = StoreCommitOutputContentRefused { cause: StoreOutputContentRefusal }
-  | StoreCommitManifestUninterpretable { decode: ManifestDecode }
-  | StoreCommitContractRefused { binding: RequestArtifactBinding }
+  | StoreCommitManifestUninterpretable { decode: std.materialization_provider.ManifestDecode }
+  | StoreCommitContractRefused { binding: std.materialization_provider.RequestArtifactBinding }
   | StoreCommitPublishRefused { fault: StoreFault }
   | StoreCommitReadBackRefused { read_back: StoreLookup }
-  | StoreCommitAddressRefused { components: List<RefusedIdentityComponent>, scope: KeyingScope }
-  | StoreCommitResultContentConflict { binding: EvaluationResultBinding, observed: ResultContentIdentity }
-  | StoreCommitResultHashFamilyIncomparable { left: HashFamily, right: HashFamily }
+  | StoreCommitAddressRefused { components: std.types.List<RefusedIdentityComponent>, scope: std.materialization_provider.KeyingScope }
+  | StoreCommitResultContentConflict { binding: std.materialization_provider.EvaluationResultBinding, observed: std.materialization_provider.ResultContentIdentity }
+  | StoreCommitResultHashFamilyIncomparable { left: std.content_hash.HashFamily, right: std.content_hash.HashFamily }
   | StoreCommitResultIdentityUnverifiable { cause: String }
-  | StoreCommitBudgetUndeclared { family: ArtifactKindId }
-  | StoreCommitDidNotFit { artifact_bytes: ByteSize, budget: ByteSize }
-  | StoreCommitAtCapacity { artifact_bytes: ByteSize, available: ByteSize }
-  | StoreCommitCleanupOutstanding { artifact_bytes: ByteSize, budget: ByteSize, undeleted: ByteSize }
+  | StoreCommitBudgetUndeclared { family: std.cache_identity.ArtifactKindId }
+  | StoreCommitDidNotFit { artifact_bytes: std.measure.ByteSize, budget: std.measure.ByteSize }
+  | StoreCommitAtCapacity { artifact_bytes: std.measure.ByteSize, available: std.measure.ByteSize }
+  | StoreCommitCleanupOutstanding { artifact_bytes: std.measure.ByteSize, budget: std.measure.ByteSize, undeleted: std.measure.ByteSize }
   | StoreCommitOccupancyUnavailable { cause: String }
 
 type StoreCommit
-  = StoreCommitSettled { receipt: RealizationReceipt }
-  | StoreCommitRefused { key: ContentHash, refusal: StoreCommitRefusal }
+  = StoreCommitSettled { receipt: std.materialization_provider.RealizationReceipt }
+  | StoreCommitRefused { key: std.content_hash.ContentHash, refusal: StoreCommitRefusal }
 
 type StoreCommitPreparation
-  = StoreCommitPrepared { key: ContentHash, object_name: String, object: String, offered_digest: ContentHash, offered_result: ResultContentIdentity }
+  = StoreCommitPrepared { key: std.content_hash.ContentHash, object_name: String, object: String, offered_digest: std.content_hash.ContentHash, offered_result: std.materialization_provider.ResultContentIdentity }
   | StoreCommitNotPrepared { commit: StoreCommit }
 
-fn store_commit_prepare(req: ArtifactRequest, payloads: List<ArtifactPayload>, blobs: List<ArtifactBlobPart>) -> StoreCommitPreparation {
-  match addressed_request(req: req) {
-    RequestAddressRefused { components: f, scope: sc } =>
+fn store_commit_prepare(req: std.materialization_provider.ArtifactRequest, payloads: std.types.List<ArtifactPayload>, blobs: std.types.List<ArtifactBlobPart>) -> StoreCommitPreparation {
+  match std.materialization_provider.addressed_request(req: req) {
+    std.materialization_provider.RequestAddressRefused { components: f, scope: sc } =>
       StoreCommitNotPrepared {
         commit: StoreCommitRefused {
-          key: request_key(req: req),
+          key: std.materialization_provider.request_key(req: req),
           refusal: StoreCommitAddressRefused { components: f, scope: sc }
         }
       }
-    RequestAddressed { addressed: a } => store_commit_prepare_addressed(addressed: a, payloads: payloads, blobs: blobs)
+    std.materialization_provider.RequestAddressed { addressed: a } => store_commit_prepare_addressed(addressed: a, payloads: payloads, blobs: blobs)
   }
 }
 
-fn store_commit_prepare_addressed(addressed: AddressedRequest, payloads: List<ArtifactPayload>, blobs: List<ArtifactBlobPart>) -> StoreCommitPreparation {
+fn store_commit_prepare_addressed(addressed: std.materialization_provider.AddressedRequest, payloads: std.types.List<ArtifactPayload>, blobs: std.types.List<ArtifactBlobPart>) -> StoreCommitPreparation {
   match store_output_content_refusal(req: addressed.request, blobs: blobs) {
     Present { value: cause } => StoreCommitNotPrepared { commit: StoreCommitRefused {
-      key: evaluation_store_address_digest(address: addressed.address),
+      key: std.materialization_provider.evaluation_store_address_digest(address: addressed.address),
       refusal: StoreCommitOutputContentRefused { cause: cause }
     } }
     Absent => store_commit_prepare_admitted(addressed: addressed, payloads: concat(payloads, blobs |> map(b => blob_part_payload(b: b))), blobs: blobs)
@@ -661,94 +613,94 @@ fn store_commit_prepare_addressed(addressed: AddressedRequest, payloads: List<Ar
 }
 
 fn store_commit_prepare_admitted(
-  addressed: AddressedRequest,
-  payloads: List<ArtifactPayload>,
-  blobs: List<ArtifactBlobPart>
+  addressed: std.materialization_provider.AddressedRequest,
+  payloads: std.types.List<ArtifactPayload>,
+  blobs: std.types.List<ArtifactBlobPart>
 ) -> StoreCommitPreparation {
   let req = addressed.request
   let address = addressed.address
-  let key = evaluation_store_address_digest(address: address)
-  let offered = ArtifactManifest {
-    kind: request_kind(req: req),
+  let key = std.materialization_provider.evaluation_store_address_digest(address: address)
+  let offered = std.materialization_provider.ArtifactManifest {
+    kind: std.materialization_provider.request_kind(req: req),
     request_key: key,
     parts: payloads |> map(p => payload_part(payload: p))
   }
-  let decode = artifact_from_manifest(m: offered)
+  let decode = std.materialization_provider.artifact_from_manifest(m: offered)
   match decode {
-    ManifestDecoded { artifact: a } => {
-      let offered_digest = artifact_content_digest(artifact: a)
-      let binding = request_artifact_binding_at(req: req, key: key, artifact: a, observed_digest: offered_digest)
+    std.materialization_provider.ManifestDecoded { artifact: a } => {
+      let offered_digest = std.materialization_provider.artifact_content_digest(artifact: a)
+      let binding = std.materialization_provider.request_artifact_binding_at(req: req, key: key, artifact: a, observed_digest: offered_digest)
       match binding {
-        BindingOk => {
-          let offered_result = result_content_identity_from_payloads(parts: artifact_carried_outputs(artifact: a), payloads: payloads)
+        std.materialization_provider.BindingOk => {
+          let offered_result = result_content_identity_from_payloads(parts: std.materialization_provider.artifact_carried_outputs(artifact: a), payloads: payloads)
           StoreCommitPrepared {
             key: key,
             object_name: store_object_name(address: address),
             object: encode_store_object(
-              manifest: artifact_manifest(artifact: a),
+              manifest: std.materialization_provider.artifact_manifest(artifact: a),
               payloads: payloads,
               blobs: blobs,
-              evaluation_preimage: evaluation_store_address_preimage(address: address),
+              evaluation_preimage: std.materialization_provider.evaluation_store_address_preimage(address: address),
               result_preimage: offered_result.canonical_preimage
             ),
             offered_digest: offered_digest,
             offered_result: offered_result
           }
         }
-        BindingKindMismatch { requested: _, found: _ } =>
+        std.materialization_provider.BindingKindMismatch { requested: _, found: _ } =>
           StoreCommitNotPrepared { commit: StoreCommitRefused { key: key, refusal: StoreCommitContractRefused { binding: binding } } }
-        BindingWrongArtifact { key: _, found_key: _ } =>
+        std.materialization_provider.BindingWrongArtifact { key: _, found_key: _ } =>
           StoreCommitNotPrepared { commit: StoreCommitRefused { key: key, refusal: StoreCommitContractRefused { binding: binding } } }
-        BindingWrongContent { recorded: _, observed: _ } =>
+        std.materialization_provider.BindingWrongContent { recorded: _, observed: _ } =>
           StoreCommitNotPrepared { commit: StoreCommitRefused { key: key, refusal: StoreCommitContractRefused { binding: binding } } }
-        BindingIncomplete { missing: _ } =>
+        std.materialization_provider.BindingIncomplete { missing: _ } =>
           StoreCommitNotPrepared { commit: StoreCommitRefused { key: key, refusal: StoreCommitContractRefused { binding: binding } } }
       }
     }
-    ManifestKindUndeclared { kind: _ } =>
+    std.materialization_provider.ManifestKindUndeclared { kind: _ } =>
       StoreCommitNotPrepared { commit: StoreCommitRefused { key: key, refusal: StoreCommitManifestUninterpretable { decode: decode } } }
-    ManifestPartUndeclared { kind: _, part: _ } =>
+    std.materialization_provider.ManifestPartUndeclared { kind: _, part: _ } =>
       StoreCommitNotPrepared { commit: StoreCommitRefused { key: key, refusal: StoreCommitManifestUninterpretable { decode: decode } } }
-    ManifestPartRepeated { kind: _, part: _ } =>
+    std.materialization_provider.ManifestPartRepeated { kind: _, part: _ } =>
       StoreCommitNotPrepared { commit: StoreCommitRefused { key: key, refusal: StoreCommitManifestUninterpretable { decode: decode } } }
   }
 }
 
 fn store_commit_settle(
   store: OpenedMaterializationStore,
-  prepared_key: ContentHash,
-  offered_digest: ContentHash,
-  offered_result: ResultContentIdentity,
+  prepared_key: std.content_hash.ContentHash,
+  offered_digest: std.content_hash.ContentHash,
+  offered_result: std.materialization_provider.ResultContentIdentity,
   publish: StoreObjectPublish,
   read_back: StoreLookup
 ) -> StoreCommit {
   match publish {
     StoreObjectPublishRefused { fault: f } =>
       StoreCommitRefused { key: prepared_key, refusal: StoreCommitPublishRefused { fault: f } }
-    StoreObjectPublished => store_commit_verify(store: store, key: prepared_key, offered: offered_digest, offered_result: offered_result, read_back: read_back, disposition: RealizationCommitted)
-    StoreObjectOccupied => store_commit_verify(store: store, key: prepared_key, offered: offered_digest, offered_result: offered_result, read_back: read_back, disposition: RealizationConvergedOnPriorCommit)
+    StoreObjectPublished => store_commit_verify(store: store, key: prepared_key, offered: offered_digest, offered_result: offered_result, read_back: read_back, disposition: std.materialization_provider.RealizationCommitted)
+    StoreObjectOccupied => store_commit_verify(store: store, key: prepared_key, offered: offered_digest, offered_result: offered_result, read_back: read_back, disposition: std.materialization_provider.RealizationConvergedOnPriorCommit)
   }
 }
 
 fn store_commit_verify(
   store: OpenedMaterializationStore,
-  key: ContentHash,
-  offered: ContentHash,
-  offered_result: ResultContentIdentity,
+  key: std.content_hash.ContentHash,
+  offered: std.content_hash.ContentHash,
+  offered_result: std.materialization_provider.ResultContentIdentity,
   read_back: StoreLookup,
-  disposition: RealizationDisposition
+  disposition: std.materialization_provider.RealizationDisposition
 ) -> StoreCommit {
   match read_back {
     StoreLookupHit { artifact: a, payloads: ps, receipt: r, evaluation_identity: eval } => {
-      let recorded = result_content_identity_from_payloads(parts: artifact_carried_outputs(artifact: a), payloads: ps)
-      let binding = EvaluationResultBinding {
+      let recorded = result_content_identity_from_payloads(parts: std.materialization_provider.artifact_carried_outputs(artifact: a), payloads: ps)
+      let binding = std.materialization_provider.EvaluationResultBinding {
         evaluation_identity: eval,
         result_content_identity: recorded
       }
-      match evaluation_result_binding_outcome(binding: binding, observed: offered_result) {
-        EvaluationResultConsistent =>
+      match std.materialization_provider.evaluation_result_binding_outcome(binding: binding, observed: offered_result) {
+        std.materialization_provider.EvaluationResultConsistent =>
           StoreCommitSettled {
-            receipt: RealizationReceipt {
+            receipt: std.materialization_provider.RealizationReceipt {
               request_key: r.request_key,
               kind: r.kind,
               content_digest: r.content_digest,
@@ -757,11 +709,11 @@ fn store_commit_verify(
               disposition: disposition
             }
           }
-        EvaluationContentConflict { binding: b, observed: o } =>
+        std.materialization_provider.EvaluationContentConflict { binding: b, observed: o } =>
           StoreCommitRefused { key: key, refusal: StoreCommitResultContentConflict { binding: b, observed: o } }
-        EvaluationResultHashFamilyIncomparable { left: lf, right: rt } =>
+        std.materialization_provider.EvaluationResultHashFamilyIncomparable { left: lf, right: rt } =>
           StoreCommitRefused { key: key, refusal: StoreCommitResultHashFamilyIncomparable { left: lf, right: rt } }
-        EvaluationResultUnverifiable { cause: c } =>
+        std.materialization_provider.EvaluationResultUnverifiable { cause: c } =>
           StoreCommitRefused { key: key, refusal: StoreCommitResultIdentityUnverifiable { cause: c } }
       }
     }
@@ -774,9 +726,9 @@ fn store_commit_verify(
 
 fn store_lookup_fold<T>(
   l: StoreLookup,
-  hit: fn(MaterializedArtifact, List<ArtifactPayload>, List<ArtifactBlobPart>, RealizationReceipt) -> T,
-  miss: fn(ContentHash) -> T,
-  refused: fn(ContentHash, StoreLookupRefusal) -> T
+  hit: fn(std.materialization_provider.MaterializedArtifact, std.types.List<ArtifactPayload>, std.types.List<ArtifactBlobPart>, std.materialization_provider.RealizationReceipt) -> T,
+  miss: fn(std.content_hash.ContentHash) -> T,
+  refused: fn(std.content_hash.ContentHash, StoreLookupRefusal) -> T
 ) -> T {
   match l {
     StoreLookupHit { artifact: a, payloads: p, blobs: bs, receipt: r, evaluation_identity: _ } => hit(a, p, bs, r)
@@ -793,7 +745,7 @@ fn store_lookup_is_miss(l: StoreLookup) -> Bool {
   store_lookup_fold(l: l, hit: (a, p, bs, r) => false, miss: k => true, refused: (k, r) => false)
 }
 
-fn store_lookup_payload(l: StoreLookup, id: ArtifactOutputId) -> String? {
+fn store_lookup_payload(l: StoreLookup, id: std.judgment_contract.ArtifactOutputId) -> String? {
   store_lookup_fold(
     l: l,
     hit: (a, ps, bs, r) => match payload_for(payloads: ps, id: id) {
@@ -805,7 +757,7 @@ fn store_lookup_payload(l: StoreLookup, id: ArtifactOutputId) -> String? {
   )
 }
 
-fn store_lookup_blob_parts(l: StoreLookup) -> List<ArtifactBlobPart> {
+fn store_lookup_blob_parts(l: StoreLookup) -> std.types.List<ArtifactBlobPart> {
   store_lookup_fold(l: l, hit: (a, ps, bs, r) => bs, miss: k => [], refused: (k, r) => [])
 }
 
@@ -822,7 +774,7 @@ fn store_lookup_refusal_tag(l: StoreLookup) -> String {
       StoreLookupPayloadMissing { part: _ } => "payload_missing"
       StoreLookupPayloadUndeclared { part: _ } => "payload_undeclared"
       StoreLookupPayloadRepeated { part: _ } => "payload_repeated"
-      StoreLookupContractRefused { lookup: pl } => concat("contract_", provider_lookup_outcome_tag(l: pl))
+      StoreLookupContractRefused { lookup: pl } => concat("contract_", std.materialization_provider.provider_lookup_outcome_tag(l: pl))
       StoreLookupEvaluationPreimageMismatch { expected: _, found: _ } => "evaluation_preimage_mismatch"
       StoreLookupAddressRefused { components: _, scope: _ } => "store_address_refused"
     }
@@ -831,8 +783,8 @@ fn store_lookup_refusal_tag(l: StoreLookup) -> String {
 
 fn store_commit_fold<T>(
   c: StoreCommit,
-  settled: fn(RealizationReceipt) -> T,
-  refused: fn(ContentHash, StoreCommitRefusal) -> T
+  settled: fn(std.materialization_provider.RealizationReceipt) -> T,
+  refused: fn(std.content_hash.ContentHash, StoreCommitRefusal) -> T
 ) -> T {
   match c {
     StoreCommitSettled { receipt: r } => settled(r)
@@ -844,9 +796,9 @@ fn store_commit_refusal_tag(c: StoreCommit) -> String {
   store_commit_fold(
     c: c,
     settled: r => match r.disposition {
-      RealizationServed => "served"
-      RealizationCommitted => "committed"
-      RealizationConvergedOnPriorCommit => "converged_on_prior_commit"
+      std.materialization_provider.RealizationServed => "served"
+      std.materialization_provider.RealizationCommitted => "committed"
+      std.materialization_provider.RealizationConvergedOnPriorCommit => "converged_on_prior_commit"
     },
     refused: (k, r) => match r {
       StoreCommitOutputContentRefused { cause: _ } => "output_content_refused"
