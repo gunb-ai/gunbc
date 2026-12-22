@@ -7,7 +7,6 @@ import extdeps.languages.css.properties { css_property_wire }
 import gunbc.site.document { SiteStyles, site_styles, site_styles_css, site_styles_rules }
 
 import gunbc.planning.piece { creates, owed_tests, new_module, MintedIdentity }
-import gunbc.roadmap.roadmap_project { membership_index }
 import test.claim.roadmap.roadmap_authority_subtree_fixture { fx_authority_subtree_roadmap_page, fx_multi_parent_ids }
 import test.claim.roadmap.roadmap_node_fixture { fx_authored, fx_authored_wi, fx_derivable_wi, fx_ticket_row, fx_ticket_wi }
 
@@ -966,60 +965,25 @@ fn fx_page_project_doc() -> RoadmapDocument {
 }
 
 fn fx_page_project_html() -> HtmlEmitResult {
-  try_serialize_html_source(node: roadmap_daily_workspace_page_launch_with_stylesheet(doc: fx_page_project_doc(), merged: [], launch: dispatch_doc_standing(), memberships: fixture_nesting_relation(edges: doc_all_edges(doc: fx_page_project_doc())), stylesheet: site_styles(rules: [])))
+  try_serialize_html_source(node: roadmap_daily_workspace_page_launch_with_stylesheet(doc: fx_page_project_doc(), merged: [], launch: dispatch_doc_standing(), stylesheet: site_styles(rules: [])))
 }
 
 fn occurrence_count(s: String, pattern: String) -> Int {
   count(split(s: s, delimiter: pattern)) - 1
 }
 
-test fn witness_project_row_renders_progress_bar_and_tasks() -> Bool {
+test fn witness_prerequisite_rows_render_flat_once_each() -> Bool {
   match fx_page_project_html() {
     EmitRejected { reason: _ } => false
     EmitOk { html: h } =>
       let table = string_at(parts: split(s: table_region(html: h), delimiter: "<div class=\"issue-table\" role=\"table\" aria-label=\"Issue search results\">"), index: 1)
       string_contains(s: h, pattern: "<li class=\"node node-open\" data-band=\"not-ready\" data-node=\"page-project\" tabindex=\"0\"")
-        && !string_contains(s: table, pattern: "tasks closed")
-        && !string_contains(s: table, pattern: "taskbar-project-bar")
-        && !string_contains(s: table, pattern: "project-tasks")
-        && !string_contains(s: table, pattern: "project-chain")
         && !string_contains(s: table, pattern: "class=\"taskbar\"")
         && !string_contains(s: table, pattern: "dispatch-btn")
         && !string_contains(s: table, pattern: "issue-action")
         && occurrence_count(s: h, pattern: "data-node=\"page-task-one\" tabindex=\"0\"") == 1
         && occurrence_count(s: h, pattern: "data-node=\"page-task-two\" tabindex=\"0\"") == 1
         && occurrence_count(s: h, pattern: "data-node=\"page-project\" tabindex=\"0\"") == 1
-  }
-}
-
-fn fx_project_tree_view(auto_open: Bool) -> gunbc.roadmap.roadmap_presentation.ProjectTreeView {
-  gunbc.roadmap.roadmap_presentation.ProjectTreeView {
-    row: hero_green_view(alive: false),
-    chain: [],
-    depth: 1,
-    closed_count: 0,
-    total_count: 2,
-    auto_open: auto_open,
-    subtree_error: false,
-    entries: [ gunbc.roadmap.roadmap_presentation.ProjectLeaf { row: hero_row_view(
-      node_id: "fx-project-member",
-      activity: gunbc.roadmap.roadmap_presentation.NoActiveWork,
-      alive: false) } ],
-    linked: [],
-  }
-}
-
-test fn witness_project_disclosure_open_attribute_is_derived() -> Bool {
-  match try_serialize_html_source(node: gunbc.roadmap.roadmap_page.project_tree_li(view: fx_project_tree_view(auto_open: true), observation: gunbc.roadmap.roadmap_presentation.ObservationsNominal)) {
-    EmitRejected { reason: _ } => false
-    EmitOk { html: pulsing } =>
-      match try_serialize_html_source(node: gunbc.roadmap.roadmap_page.project_tree_li(view: fx_project_tree_view(auto_open: false), observation: gunbc.roadmap.roadmap_presentation.ObservationsNominal)) {
-        EmitRejected { reason: _ } => false
-        EmitOk { html: quiet } =>
-          string_contains(s: pulsing, pattern: "<details class=\"project-tasks\" open=\"\">")
-            && !string_contains(s: quiet, pattern: "<details class=\"project-tasks\" open=\"\">")
-            && string_contains(s: quiet, pattern: "<details class=\"project-tasks\">")
-      }
   }
 }
 
@@ -1058,48 +1022,17 @@ fn fx_page_chain_doc() -> RoadmapDocument {
 }
 
 fn fx_page_chain_html() -> HtmlEmitResult {
-  try_serialize_html_source(node: roadmap_daily_workspace_page_launch_with_stylesheet(doc: fx_page_chain_doc(), merged: [], launch: dispatch_doc_standing(), memberships: fixture_nesting_relation(edges: doc_all_edges(doc: fx_page_chain_doc())), stylesheet: site_styles(rules: [])))
+  try_serialize_html_source(node: roadmap_daily_workspace_page_launch_with_stylesheet(doc: fx_page_chain_doc(), merged: [], launch: dispatch_doc_standing(), stylesheet: site_styles(rules: [])))
 }
 
-fn fx_chain_top_project_view() -> gunbc.roadmap.roadmap_presentation.ProjectTreeView {
-  let doc = fx_page_chain_doc()
-  let nodes = gunbc.roadmap.roadmap_spawner.doc_all_nodes(doc: doc)
-  let edges = gunbc.roadmap.roadmap_spawner.doc_all_edges(doc: doc)
-  let ctx = gunbc.roadmap.roadmap_page.page_launch_context(doc: doc, merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: [])
-  let rows = map(nodes, rn => gunbc.roadmap.roadmap_presentation.work_row_view(
-    rn: rn, nodes: nodes, edges: edges, merged: [],
-    activity: gunbc.roadmap.roadmap_presentation.NoActiveWork,
-    rounds: RoundsUnobserved { reason: "no active attempt" as NonEmptyStr },
-    worker_alive: false, standing: none, launch: ctx, attempt_stale: false, profiles: [], accepted: [], withheld: [], receipt_mismatched: []))
-  match (filter(rows, r => r.node_id == "page-chain-c1")).first() {
-    Absent => fx_project_tree_view(auto_open: false)
-    Present { value: top } =>
-      gunbc.roadmap.roadmap_presentation.project_tree_view(
-        row: top, rows: rows, edges: edges, members: [], depth: 1, fuel: count(rows), memberships: membership_index(memberships: fixture_nesting_relation(edges: edges)))
-  }
-}
-
-test fn witness_project_depth_cap_renders_deeper_affordance() -> Bool {
+test fn witness_a_prerequisite_chain_renders_every_level_flat() -> Bool {
   match fx_page_chain_html() {
     EmitRejected { reason: _ } => false
     EmitOk { html: h } =>
-      let table = string_at(parts: split(s: table_region(html: h), delimiter: "<div class=\"issue-table\" role=\"table\" aria-label=\"Issue search results\">"), index: 1)
-      !string_contains(s: table, pattern: "project-deeper")
-        && !string_contains(s: table, pattern: "+2 deeper")
-        && !string_contains(s: table, pattern: "class=\"project-tasks\"")
-        && occurrence_count(s: h, pattern: "data-node=\"page-chain-c4\" tabindex=\"0\"") == 1
+      occurrence_count(s: h, pattern: "data-node=\"page-chain-c4\" tabindex=\"0\"") == 1
         && occurrence_count(s: h, pattern: "data-node=\"page-chain-x3\" tabindex=\"0\"") == 1
         && string_contains(s: h, pattern: "chain level four")
   }
-    && match try_serialize_html_source(node: gunbc.roadmap.roadmap_page.project_tree_li(view: fx_chain_top_project_view(), observation: gunbc.roadmap.roadmap_presentation.ObservationsNominal)) {
-      EmitRejected { reason: _ } => false
-      EmitOk { html: h } =>
-        occurrence_count(s: h, pattern: "<details class=\"project-tasks project-deeper\">") == 1
-          && string_contains(s: h, pattern: "+2 deeper")
-          && !string_contains(s: h, pattern: "project-deeper\" open")
-          && string_contains(s: h, pattern: "data-node=\"page-chain-c4\" tabindex=\"0\"")
-          && string_contains(s: h, pattern: "chain level four")
-    }
 }
 
 fn li_of_node(html: String, node_id: String) -> String {
@@ -1107,7 +1040,7 @@ fn li_of_node(html: String, node_id: String) -> String {
     if string_contains(s: p, pattern: join(["data-node=\"", node_id, "\""], "")) { p } else { acc })
 }
 
-test fn witness_collapsed_chain_renders_one_row_with_chain_line() -> Bool {
+test fn witness_a_prerequisite_tree_renders_each_row_once() -> Bool {
   let top = fx_authored_wi(identity: "rnfx_PAGEHIERCOLLAPSE00001", id: "page-collapse-top", content: "collapse top", repo: "gunbc")
   let mid = fx_authored_wi(identity: "rnfx_PAGEHIERCOLLAPSE00002", id: "page-collapse-mid", content: "collapse mid", repo: "gunbc")
   let t1 = fx_authored_wi(identity: "rnfx_PAGEHIERCOLLAPSE00003", id: "page-collapse-t1", content: "collapse task one", repo: "gunbc")
@@ -1125,14 +1058,10 @@ test fn witness_collapsed_chain_renders_one_row_with_chain_line() -> Bool {
       elements: [ section_group(label: "", nodes: [top, mid, t1, t2], edges: edges) ],
     } ],
   }
-  match try_serialize_html_source(node: roadmap_daily_workspace_page_launch_with_stylesheet(doc: doc, merged: [], launch: dispatch_doc_standing(), memberships: fixture_nesting_relation(edges: doc_all_edges(doc: doc)), stylesheet: site_styles(rules: []))) {
+  match try_serialize_html_source(node: roadmap_daily_workspace_page_launch_with_stylesheet(doc: doc, merged: [], launch: dispatch_doc_standing(), stylesheet: site_styles(rules: []))) {
     EmitRejected { reason: _ } => false
     EmitOk { html: h } =>
-      let top_row = li_of_node(html: h, node_id: "page-collapse-top")
-      !string_contains(s: top_row, pattern: "node-project")
-        && !string_contains(s: top_row, pattern: "tasks closed")
-        && !string_contains(s: h, pattern: "project-chain-member")
-        && !string_contains(s: h, pattern: "class=\"project-tasks\"")
+      occurrence_count(s: h, pattern: "data-node=\"page-collapse-top\" tabindex=\"0\"") == 1
         && occurrence_count(s: h, pattern: "data-node=\"page-collapse-mid\" tabindex=\"0\"") == 1
         && occurrence_count(s: h, pattern: "data-node=\"page-collapse-t1\" tabindex=\"0\"") == 1
         && occurrence_count(s: h, pattern: "data-node=\"page-collapse-t2\" tabindex=\"0\"") == 1
@@ -1313,43 +1242,6 @@ test fn witness_red_flagged_attempt_row() -> Bool {
     }
 }
 
-test fn witness_project_bar_flags_red_from_decided_field() -> Bool {
-  let base = gunbc.roadmap.roadmap_presentation.ProjectTreeView {
-    row: hero_green_view(alive: false),
-    chain: [],
-    depth: 1,
-    closed_count: 1,
-    total_count: 3,
-    auto_open: false,
-    subtree_error: true,
-    entries: [],
-    linked: [],
-  }
-  let quiet = gunbc.roadmap.roadmap_presentation.ProjectTreeView {
-    row: hero_green_view(alive: false),
-    chain: [],
-    depth: 1,
-    closed_count: 1,
-    total_count: 3,
-    auto_open: false,
-    subtree_error: false,
-    entries: [],
-    linked: [],
-  }
-  match try_serialize_html_source(node: gunbc.roadmap.roadmap_page.project_tree_li(view: base, observation: gunbc.roadmap.roadmap_presentation.ObservationsNominal)) {
-    EmitRejected { reason: _ } => false
-    EmitOk { html: flagged } =>
-      match try_serialize_html_source(node: gunbc.roadmap.roadmap_page.project_tree_li(view: quiet, observation: gunbc.roadmap.roadmap_presentation.ObservationsNominal)) {
-        EmitRejected { reason: _ } => false
-        EmitOk { html: calm } =>
-          string_contains(s: flagged, pattern: "class=\"taskbar taskbar-error\"")
-            && string_contains(s: flagged, pattern: "1 of 3 tasks closed")
-            && !string_contains(s: calm, pattern: "taskbar-error")
-            && string_contains(s: calm, pattern: "class=\"taskbar\"")
-      }
-  }
-}
-
 test fn witness_client_paints_hero_face_verbatim() -> Bool {
   let js = fx_client_group_js(stmts: workflow_fetch_statements())
   string_contains(s: js, pattern: "stage-strip")
@@ -1425,16 +1317,11 @@ fn issue_detail_fixture_view_scheduled(scheduling: gunbc.roadmap.roadmap_present
   }
 }
 
-fn issue_detail_fixture_member(identity: String, id: String, content: String, project: String) -> RoadmapNode {
-  gunbc.roadmap.roadmap_authority.roadmap_node(identity: identity, id: id, owner: "", carriers: [], line: gunbc.roadmap.roadmap_status.AuthoredLine { content: content },
-    parent: Present { value: gunbc.roadmap.roadmap_model.MemberOf { project: project, contribution: "fixture contribution" as NonEmptyStr } })
-}
-
 fn issue_detail_fixture_hierarchy() -> gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView {
   let nodes = [
-    issue_detail_fixture_member(identity: "rnfx_idspec", id: "issue-detail-specimen", content: "Specimen issue", project: "issue-detail-parent"),
+    fx_authored(identity: "rnfx_idspec", id: "issue-detail-specimen", content: "Specimen issue"),
     fx_authored(identity: "rnfx_idparent", id: "issue-detail-parent", content: "Parent issue"),
-    issue_detail_fixture_member(identity: "rnfx_idchild", id: "issue-detail-child", content: "Child issue", project: "issue-detail-specimen"),
+    fx_authored(identity: "rnfx_idchild", id: "issue-detail-child", content: "Child issue"),
   ]
   let edges = [
     gunbc.roadmap.roadmap_authority.edge(child: "issue-detail-specimen", parent: "issue-detail-parent"),
@@ -1515,7 +1402,7 @@ test fn witness_issue_detail_page_renders_header_fields_and_tabs() -> Bool {
         && string_contains(s: h, pattern: "<dt class=\"el-field-list-label\">Reporter</dt><dd class=\"el-field-list-value\"><span class=\"el-field-list-text el-field-list-absent\" title=\"Not recorded: an authored roadmap row has no creation event\"><span aria-hidden=\"true\">--</span>")
         && !string_contains(s: h, pattern: "Reporter</dt><dd class=\"el-field-list-value\"><span class=\"el-field-list-text\" title=\"agent-35\"")
         && string_contains(s: h, pattern: "<dt class=\"el-field-list-label\">Component</dt>")
-        && string_contains(s: h, pattern: "<dt class=\"el-field-list-label\">Parent</dt>")
+        && !string_contains(s: h, pattern: "<dt class=\"el-field-list-label\">Parent</dt>")
         && string_contains(s: h, pattern: "href=\"/issue/issue-detail-parent\"")
         && !string_contains(s: h, pattern: "<dt class=\"el-field-list-label\">Standing</dt>")
   }
@@ -1574,8 +1461,7 @@ fn fx_summary_only_page_html(stale: Bool) -> HtmlEmitResult {
     launch: dispatch_doc_standing(),
     stale_nodes: if stale { ["page-task-one"] } else { [] },
     profiles: [],
-    memberships: fixture_nesting_relation(edges: doc_all_edges(doc: fx_page_project_doc())),
-    include_all: true), edges: doc_all_edges(doc: fx_page_project_doc()), memberships: fixture_nesting_relation(edges: doc_all_edges(doc: fx_page_project_doc()))))
+    include_all: true), edges: doc_all_edges(doc: fx_page_project_doc())))
 }
 
 fn table_region(html: String) -> String {
@@ -1768,8 +1654,7 @@ fn fx_long_title_page_html(long: String) -> HtmlEmitResult {
     launch: dispatch_doc_standing(),
     stale_nodes: [],
     profiles: [],
-    memberships: fixture_nesting_relation(edges: doc_all_edges(doc: fx_long_title_doc(long: long))),
-    include_all: true), edges: doc_all_edges(doc: fx_long_title_doc(long: long)), memberships: fixture_nesting_relation(edges: doc_all_edges(doc: fx_long_title_doc(long: long)))))
+    include_all: true), edges: doc_all_edges(doc: fx_long_title_doc(long: long))))
 }
 
 test fn witness_issue_table_long_cells_clip_within_their_tracks() -> Bool {
@@ -1821,24 +1706,16 @@ test fn witness_issue_detail_renders_enabled_modeled_action_and_attempt_assignee
   }
 }
 
-test fn witness_issue_detail_parent_and_blocking_render_separately() -> Bool {
+test fn witness_issue_detail_prerequisite_and_blocking_render_separately() -> Bool {
   match issue_detail_fixture_html() {
     EmitRejected { reason: _ } => false
     EmitOk { html: h } =>
-      occurrence_count(s: h, pattern: "<dt class=\"el-field-list-label\">Parent</dt>") == 1
-        && occurrence_count(s: h, pattern: "class=\"issue-dag-role\">Prerequisite</span>") == 1
+      occurrence_count(s: h, pattern: "class=\"issue-dag-role\">Prerequisite</span>") == 1
         && occurrence_count(s: h, pattern: "class=\"issue-dag-role\">Depends on this issue</span>") == 1
-        && occurrence_count(s: h, pattern: "<h3>Project membership</h3>") == 1
-        && occurrence_count(s: h, pattern: "class=\"issue-membership-tree\"") == 1
-        && occurrence_count(s: h, pattern: "class=\"issue-membership-children\"") == 1
         && string_contains(s: h, pattern: "aria-current=\"true\" data-current=\"1\"")
-        && occurrence_count(s: h, pattern: "href=\"/issue/issue-detail-parent\"") == 3
-        && occurrence_count(s: h, pattern: "href=\"/issue/issue-detail-child\"") == 2
-        && occurrence_count(s: h, pattern: "<small class=\"issue-graph-state\">Ready</small>") == 2
-        && !string_contains(s: h, pattern: "<small class=\"issue-graph-state\">open</small>")
-        && string_contains(s: h, pattern: "<span class=\"issue-membership-count\" aria-hidden=\"true\">0/1</span>")
-        && string_contains(s: h, pattern: "aria-label=\"Parent: Parent issue\"")
-        && string_contains(s: h, pattern: "aria-label=\"Sub-issues: Child issue\"")
+        && occurrence_count(s: h, pattern: "href=\"/issue/issue-detail-parent\"") == 1
+        && occurrence_count(s: h, pattern: "href=\"/issue/issue-detail-child\"") == 1
+        && !string_contains(s: h, pattern: "issue-membership")
         && !string_contains(s: h, pattern: "<dt class=\"el-field-list-label\">Blocked By</dt>")
         && !string_contains(s: h, pattern: "Unmet prerequisites")
         && string_contains(s: h, pattern: "<dt class=\"el-field-list-label\">Blocking</dt><dd class=\"el-field-list-value\"><button class=\"el-field-list-action\" type=\"button\" title=\"1 issue\" data-tab-chip=\"dependencies\">1 issue</button></dd>")
@@ -2569,10 +2446,6 @@ test fn witness_inline_assignment_context_chip_html_carries_the_profile_display(
     && occurrence_count(s: body, pattern: "issue-assignee-text") == 1
     && occurrence_count(s: body, pattern: "data-avatar=\\\"absent\\\"") == 2
     && string_contains(s: body, pattern: "principal:google-oidc/accounts/sub-stranger")
-}
-
-fn fixture_nesting_relation(edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> List<gunbc.roadmap.roadmap_nesting.RoadmapMembership> {
-  map(edges, e => gunbc.roadmap.roadmap_nesting.RoadmapMembership { member: e.parent as String, project: e.child as String, contribution: "fixture contribution" })
 }
 
 test fn renamed_field_label_keeps_its_typed_section_and_brief_renders_once() -> Bool {
