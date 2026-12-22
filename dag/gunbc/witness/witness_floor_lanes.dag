@@ -1,7 +1,5 @@
 module gunbc.witness.witness_floor_lanes
 
-import std.types { String, List }
-import std.algebra { FreeSemigroup, list_map, non_empty_to_list }
 
 type RequiredLane {
   job_id: String,
@@ -22,8 +20,8 @@ data required_lanes_gate_build_class_var: String = "BUILD_CLASS"
 
 data required_lanes_gate_floor_class_var: String = "FLOOR_CLASS"
 
-fn required_lanes_roster() -> FreeSemigroup<RequiredLane> {
-  FreeSemigroup {
+fn required_lanes_roster() -> std.algebra.FreeSemigroup<RequiredLane> {
+  std.algebra.FreeSemigroup {
     head: RequiredLane {
       job_id: build_lane_job_id,
       label: "build",
@@ -43,8 +41,8 @@ fn required_lanes_roster() -> FreeSemigroup<RequiredLane> {
 
 type WitnessFloorLane = WitnessFloorBuildLane | WitnessFloorFloorLane
 
-fn witness_floor_lane_roster() -> FreeSemigroup<WitnessFloorLane> {
-  FreeSemigroup {
+fn witness_floor_lane_roster() -> std.algebra.FreeSemigroup<WitnessFloorLane> {
+  std.algebra.FreeSemigroup {
     head: WitnessFloorBuildLane,
     tail: [WitnessFloorFloorLane]
   }
@@ -57,8 +55,8 @@ fn witness_floor_lane_job_id(lane: WitnessFloorLane) -> String {
   }
 }
 
-fn witness_floor_lane_job_ids() -> List<String> {
-  list_map(xs: non_empty_to_list(xs: witness_floor_lane_roster()), f: fn(lane) {
+fn witness_floor_lane_job_ids() -> std.types.List<String> {
+  std.algebra.list_map(xs: std.algebra.non_empty_to_list(xs: witness_floor_lane_roster()), f: fn(lane) {
     witness_floor_lane_job_id(lane: lane)
   })
 }

@@ -1,119 +1,72 @@
 module test.claim.host.managed_host_admission_witness
 
-import std.types { Bool, List, NonEmptyStr, String, CommitSha }
-import std.content_hash { content_hash_equal }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1, operator_host_srv1 }
-import gunbc.hostname_allocation { fleet_machine_registry }
-import gunbc.rung_drop {
-  AuthoredProse,
-  RungDrop,
-  RungDropStanding,
-  Standing, Superseded, Retired, Dissolved,
-  TypedDeclaration, population_from_list,
-  EndedTypedDeclaration, RetiredTypedDeclaration, DeletedWithoutReplacement,
-}
 
-import std.algebra { FreeSemigroup }
-import std.removal_tombstone { RemovalTombstone }
-import v2.std.module_identity { ModuleIdentity }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
-import gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash {
-  mtcollins1_bmc_secure_standing_predates_reflash,
-}
-import gunbc.host.managed_host {
-  MemberUnderDeclaredDrop,
-  OrdinaryMember,
-  managed_host_admission,
-  managed_host_admission_receipt,
-  managed_host_binding_for,
-  managed_host_memberships,
-  managed_hosts,
-  managed_hosts_projected,
-  managed_membership_for,
-  mtcollins1_managed_host_admission,
-  project_managed_host_admission,
-  ManagedHostNotManaged,
-  ManagedHostFound,
-  ManagedHostFoundUnderDeclaredDrop,
-}
-import gunbc.machine_intake.mtcollins1_managed_host_admission { mtcollins1_current_intake_subject }
-import gunbc.host.host_reset_subject_roster {
-  ResetRosterHostUnderDeclaredDrop, OrdinaryResetRosterHost, reset_subject_roster, reset_subject_roster_of,
-}
-import gunbc.host.smpro_platform_capability { SmproPlatformNotCarried }
-import extdeps.cpu.types { SoCFamily }
-import extdeps.cpu.amd { ryzen_9_7950x3d_catalog }
-import gunbc.host.megarac_managed_host { megarac_operation_evidence }
-import gunbc.auth.managed_host_boot_federation {
-  boot_federation_for, BootFederationProvisioned, BootFederationProvisionedUnderDeclaredDrop, BootFederationUnprovisioned,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_mtcollins1_membership_is_under_the_declared_drop() -> Bool {
-  let rows = managed_host_memberships()
+  let rows = gunbc.host.managed_host.managed_host_memberships()
   count(rows) == 1
     && rows |> all(m => match m {
-      OrdinaryMember { host: _ } => false
-      MemberUnderDeclaredDrop { drop: d, standing_subject: standing, current_subject: current, host: h } =>
-        (d.identity as String) == (mtcollins1_bmc_secure_standing_predates_reflash.identity as String)
-          && (h.host as String) == (operator_host_mtcollins1 as String)
+      gunbc.host.managed_host.OrdinaryMember { host: _ } => false
+      gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: d, standing_subject: standing, current_subject: current, host: h } =>
+        (d.identity as String) == (gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash.mtcollins1_bmc_secure_standing_predates_reflash.identity as String)
+          && (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)
           && (standing.subject.unit_key.value == current.subject.unit_key.value)
-          && content_hash_equal(left: standing.subject.firmware_manifest_digest, right: current.subject.firmware_manifest_digest) == false
+          && std.content_hash.content_hash_equal(left: standing.subject.firmware_manifest_digest, right: current.subject.firmware_manifest_digest) == false
     })
-    && count(managed_hosts()) == 1
+    && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_reset_roster_and_boot_federation_match_the_declared_drop_arm() -> Bool {
-  match managed_membership_for(host: operator_host_mtcollins1) {
+  match gunbc.host.managed_host.managed_membership_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
     Absent => false
     Present { value: m } =>
       match m {
-        OrdinaryMember { host: _ } => false
-        MemberUnderDeclaredDrop { drop: d, standing_subject: _, current_subject: _, host: h } =>
-          (d.identity as String) == (mtcollins1_bmc_secure_standing_predates_reflash.identity as String)
-            && (h.host as String) == (operator_host_mtcollins1 as String)
-            && count(reset_subject_roster(evidence: megarac_operation_evidence())) == 1
-            && reset_subject_roster(evidence: megarac_operation_evidence()) |> all(e => match e {
-              OrdinaryResetRosterHost { host: _ } => false
-              ResetRosterHostUnderDeclaredDrop { host: rh, drop: rd } =>
-                (rh as String) == (operator_host_mtcollins1 as String)
+        gunbc.host.managed_host.OrdinaryMember { host: _ } => false
+        gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: d, standing_subject: _, current_subject: _, host: h } =>
+          (d.identity as String) == (gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash.mtcollins1_bmc_secure_standing_predates_reflash.identity as String)
+            && (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)
+            && count(gunbc.host.host_reset_subject_roster.reset_subject_roster(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence())) == 1
+            && gunbc.host.host_reset_subject_roster.reset_subject_roster(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence()) |> all(e => match e {
+              gunbc.host.host_reset_subject_roster.OrdinaryResetRosterHost { host: _ } => false
+              gunbc.host.host_reset_subject_roster.ResetRosterHostUnderDeclaredDrop { host: rh, drop: rd } =>
+                (rh as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)
                   && (rd.identity as String) == (d.identity as String)
             })
-            && match boot_federation_for(host: h.host) {
-              BootFederationProvisioned { federation: _ } => false
-              BootFederationProvisionedUnderDeclaredDrop { federation: _, drop: fd, standing_subject: _, current_subject: _ } =>
+            && match gunbc.auth.managed_host_boot_federation.boot_federation_for(host: h.host) {
+              gunbc.auth.managed_host_boot_federation.BootFederationProvisioned { federation: _ } => false
+              gunbc.auth.managed_host_boot_federation.BootFederationProvisionedUnderDeclaredDrop { federation: _, drop: fd, standing_subject: _, current_subject: _ } =>
                 (fd.identity as String) == (d.identity as String)
-              BootFederationUnprovisioned { host: _, cause: _ } => false
+              gunbc.auth.managed_host_boot_federation.BootFederationUnprovisioned { host: _, cause: _ } => false
             }
       }
   }
 }
 
 test fn w_a_record_whose_subject_is_current_is_an_ordinary_member() -> Bool {
-  match mtcollins1_managed_host_admission() {
+  match gunbc.host.managed_host.mtcollins1_managed_host_admission() {
     Absent => false
     Present { value: r } =>
-      match project_managed_host_admission(
+      match gunbc.host.managed_host.project_managed_host_admission(
         record: r,
         current_subject: Present { value: r.binding.subject },
-        allocations: fleet_machine_registry,
+        allocations: gunbc.hostname_allocation.fleet_machine_registry,
       ) {
         Absent => false
         Present { value: m } => match m {
-          OrdinaryMember { host: h } => (h.host as String) == (operator_host_mtcollins1 as String)
-          MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: _ } => false
+          gunbc.host.managed_host.OrdinaryMember { host: h } => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)
+          gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: _ } => false
         }
       }
   }
 }
 
 test fn w_a_superseded_subject_with_no_declared_drop_is_absent() -> Bool {
-  match mtcollins1_managed_host_admission() {
+  match gunbc.host.managed_host.mtcollins1_managed_host_admission() {
     Absent => false
     Present { value: r } =>
-      match managed_host_admission(
+      match gunbc.host.managed_host.managed_host_admission(
         host: r.host,
         binding: r.binding,
         access: r.access,
@@ -124,10 +77,10 @@ test fn w_a_superseded_subject_with_no_declared_drop_is_absent() -> Bool {
         covering_drop: Absent,
       ) {
         without =>
-          match project_managed_host_admission(
+          match gunbc.host.managed_host.project_managed_host_admission(
             record: without,
-            current_subject: mtcollins1_current_intake_subject(),
-            allocations: fleet_machine_registry,
+            current_subject: gunbc.machine_intake.mtcollins1_managed_host_admission.mtcollins1_current_intake_subject(),
+            allocations: gunbc.hostname_allocation.fleet_machine_registry,
           ) {
             Absent => true
             Present { value: _ } => false
@@ -137,10 +90,10 @@ test fn w_a_superseded_subject_with_no_declared_drop_is_absent() -> Bool {
 }
 
 test fn w_without_the_drop_mtcollins1_is_absent_and_reset_roster_empties() -> Bool {
-  match mtcollins1_managed_host_admission() {
+  match gunbc.host.managed_host.mtcollins1_managed_host_admission() {
     Absent => false
     Present { value: r } =>
-      match managed_host_admission(
+      match gunbc.host.managed_host.managed_host_admission(
         host: r.host,
         binding: r.binding,
         access: r.access,
@@ -151,21 +104,21 @@ test fn w_without_the_drop_mtcollins1_is_absent_and_reset_roster_empties() -> Bo
         covering_drop: Absent,
       ) {
         without => {
-          let hosts = managed_hosts_projected(
+          let hosts = gunbc.host.managed_host.managed_hosts_projected(
             records: [without],
-            allocations: fleet_machine_registry,
+            allocations: gunbc.hostname_allocation.fleet_machine_registry,
           )
-          count(hosts) == 0 && count(reset_subject_roster_of(evidence: megarac_operation_evidence(), hosts: hosts)) == 0
+          count(hosts) == 0 && count(gunbc.host.host_reset_subject_roster.reset_subject_roster_of(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), hosts: hosts)) == 0
         }
       }
   }
 }
 
 test fn w_a_missing_host_allocation_is_absent() -> Bool {
-  match mtcollins1_managed_host_admission() {
+  match gunbc.host.managed_host.mtcollins1_managed_host_admission() {
     Absent => false
     Present { value: r } =>
-      match project_managed_host_admission(
+      match gunbc.host.managed_host.project_managed_host_admission(
         record: r,
         current_subject: Present { value: r.binding.subject },
         allocations: [],
@@ -177,18 +130,18 @@ test fn w_a_missing_host_allocation_is_absent() -> Bool {
 }
 
 test fn w_a_receipt_for_another_host_is_absent() -> Bool {
-  match mtcollins1_managed_host_admission() {
+  match gunbc.host.managed_host.mtcollins1_managed_host_admission() {
     Absent => false
     Present { value: r } =>
-      match project_managed_host_admission(
-        record: managed_host_admission(
+      match gunbc.host.managed_host.project_managed_host_admission(
+        record: gunbc.host.managed_host.managed_host_admission(
           host: r.host,
           binding: r.binding,
           access: r.access,
           secure: r.secure,
           smpro: r.smpro,
-          receipt: managed_host_admission_receipt(
-            host: operator_host_srv1,
+          receipt: gunbc.host.managed_host.managed_host_admission_receipt(
+            host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
             access_host: r.receipt.access_host,
             secure_attempt: r.receipt.secure_attempt,
           ),
@@ -196,7 +149,7 @@ test fn w_a_receipt_for_another_host_is_absent() -> Bool {
           covering_drop: r.covering_drop,
         ),
         current_subject: Present { value: r.binding.subject },
-        allocations: fleet_machine_registry,
+        allocations: gunbc.hostname_allocation.fleet_machine_registry,
       ) {
         Absent => true
         Present { value: _ } => false
@@ -205,41 +158,41 @@ test fn w_a_receipt_for_another_host_is_absent() -> Bool {
 }
 
 test fn w_mtjade1_has_no_record_and_is_not_managed() -> Bool {
-  match managed_host_binding_for(host: "mtjade1" as NonEmptyStr) {
-    ManagedHostNotManaged { host: h } => (h as String) == "mtjade1" && count(managed_hosts()) == 1
-    ManagedHostFound { control: _ } => false
-    ManagedHostFoundUnderDeclaredDrop { control: _, drop: _, standing_subject: _, current_subject: _ } => false
+  match gunbc.host.managed_host.managed_host_binding_for(host: "mtjade1" as std.types.NonEmptyStr) {
+    gunbc.host.managed_host.ManagedHostNotManaged { host: h } => (h as String) == "mtjade1" && count(gunbc.host.managed_host.managed_hosts()) == 1
+    gunbc.host.managed_host.ManagedHostFound { control: _ } => false
+    gunbc.host.managed_host.ManagedHostFoundUnderDeclaredDrop { control: _, drop: _, standing_subject: _, current_subject: _ } => false
   }
 }
 
-fn drop_with_identity_and_population(identity: NonEmptyStr, population: List<String>) -> RungDrop {
-  let base = mtcollins1_bmc_secure_standing_predates_reflash
+fn drop_with_identity_and_population(identity: std.types.NonEmptyStr, population: std.types.List<String>) -> gunbc.rung_drop.RungDrop {
+  let base = gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash.mtcollins1_bmc_secure_standing_predates_reflash
   match base.standing {
-    Standing { declaration: TypedDeclaration { previous: p, temporary: t, reason: r, population: _, restoration_trigger: rt } } =>
-      RungDrop {
+    gunbc.rung_drop.Standing { declaration: gunbc.rung_drop.TypedDeclaration { previous: p, temporary: t, reason: r, population: _, restoration_trigger: rt } } =>
+      gunbc.rung_drop.RungDrop {
         identity: identity,
         subject: base.subject,
         declared: base.declared,
-        standing: Standing {
-          declaration: TypedDeclaration {
+        standing: gunbc.rung_drop.Standing {
+          declaration: gunbc.rung_drop.TypedDeclaration {
             previous: p,
             temporary: t,
             reason: r,
-            population: population_from_list(xs: population),
+            population: gunbc.rung_drop.population_from_list(xs: population),
             restoration_trigger: rt,
           },
         },
       }
-    Standing { declaration: AuthoredProse { legacy: _, authored: _ } } => base
-    Retired { trigger_fired: _, declaration: _ } => base
-    Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => base
-    Dissolved { removal: _, declaration: _ } => base
+    gunbc.rung_drop.Standing { declaration: gunbc.rung_drop.AuthoredProse { legacy: _, authored: _ } } => base
+    gunbc.rung_drop.Retired { trigger_fired: _, declaration: _ } => base
+    gunbc.rung_drop.Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => base
+    gunbc.rung_drop.Dissolved { removal: _, declaration: _ } => base
   }
 }
 
-fn drop_with_standing(standing: RungDropStanding) -> RungDrop {
-  let base = mtcollins1_bmc_secure_standing_predates_reflash
-  RungDrop {
+fn drop_with_standing(standing: gunbc.rung_drop.RungDropStanding) -> gunbc.rung_drop.RungDrop {
+  let base = gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash.mtcollins1_bmc_secure_standing_predates_reflash
+  gunbc.rung_drop.RungDrop {
     identity: base.identity,
     subject: base.subject,
     declared: base.declared,
@@ -248,10 +201,10 @@ fn drop_with_standing(standing: RungDropStanding) -> RungDrop {
 }
 
 test fn w_the_membership_carries_the_record_value_identity_and_ignores_prose() -> Bool {
-  match mtcollins1_managed_host_admission() {
+  match gunbc.host.managed_host.mtcollins1_managed_host_admission() {
     Absent => false
     Present { value: r } =>
-      match managed_host_admission(
+      match gunbc.host.managed_host.managed_host_admission(
         host: r.host,
         binding: r.binding,
         access: r.access,
@@ -267,17 +220,17 @@ test fn w_the_membership_carries_the_record_value_identity_and_ignores_prose() -
         },
       ) {
         carried =>
-          match project_managed_host_admission(
+          match gunbc.host.managed_host.project_managed_host_admission(
             record: carried,
-            current_subject: mtcollins1_current_intake_subject(),
-            allocations: fleet_machine_registry,
+            current_subject: gunbc.machine_intake.mtcollins1_managed_host_admission.mtcollins1_current_intake_subject(),
+            allocations: gunbc.hostname_allocation.fleet_machine_registry,
           ) {
             Absent => false
             Present { value: m } => match m {
-              OrdinaryMember { host: _ } => false
-              MemberUnderDeclaredDrop { drop: d, standing_subject: _, current_subject: _, host: h } =>
+              gunbc.host.managed_host.OrdinaryMember { host: _ } => false
+              gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: d, standing_subject: _, current_subject: _, host: h } =>
                 (d.identity as String) == "a_drop_belonging_to_another_unit_entirely"
-                  && (h.host as String) == (operator_host_mtcollins1 as String)
+                  && (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)
             }
           }
       }
@@ -285,10 +238,10 @@ test fn w_the_membership_carries_the_record_value_identity_and_ignores_prose() -
 }
 
 test fn w_a_superseded_covering_drop_is_absent() -> Bool {
-  match mtcollins1_managed_host_admission() {
+  match gunbc.host.managed_host.mtcollins1_managed_host_admission() {
     Absent => false
     Present { value: r } =>
-      match managed_host_admission(
+      match gunbc.host.managed_host.managed_host_admission(
         host: r.host,
         binding: r.binding,
         access: r.access,
@@ -297,25 +250,25 @@ test fn w_a_superseded_covering_drop_is_absent() -> Bool {
         receipt: r.receipt,
         current_subject: r.current_subject,
         covering_drop: Present {
-          value: drop_with_standing(standing: Superseded {
-            ruling: "test: a ruling that ended the row without its trigger firing" as NonEmptyStr,
-            decision_record: "test.claim.host.managed_host_admission_witness" as NonEmptyStr,
-            loss_holder: mtcollins1_bmc_secure_standing_predates_reflash.identity,
-            declaration: TypedDeclaration {
-              previous: MechanicallyPreventable,
-              temporary: Mitigatable,
-              reason: DeletedWithoutReplacement,
-              population: population_from_list(xs: ["test.population"]),
+          value: drop_with_standing(standing: (gunbc.rung_drop.Superseded {
+            ruling: "test: a ruling that ended the row without its trigger firing" as std.types.NonEmptyStr,
+            decision_record: "test.claim.host.managed_host_admission_witness" as std.types.NonEmptyStr,
+            loss_holder: gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash.mtcollins1_bmc_secure_standing_predates_reflash.identity,
+            declaration: (gunbc.rung_drop.TypedDeclaration {
+              previous: gunbc.guarantee_rung.MechanicallyPreventable,
+              temporary: gunbc.guarantee_rung.Mitigatable,
+              reason: gunbc.rung_drop.DeletedWithoutReplacement,
+              population: gunbc.rung_drop.population_from_list(xs: ["test.population"]),
               restoration_trigger: "test restoration trigger",
-            },
-          }),
+            }),
+          })),
         },
       ) {
         superseded =>
-          match project_managed_host_admission(
+          match gunbc.host.managed_host.project_managed_host_admission(
             record: superseded,
-            current_subject: mtcollins1_current_intake_subject(),
-            allocations: fleet_machine_registry,
+            current_subject: gunbc.machine_intake.mtcollins1_managed_host_admission.mtcollins1_current_intake_subject(),
+            allocations: gunbc.hostname_allocation.fleet_machine_registry,
           ) {
             Absent => true
             Present { value: _ } => false
@@ -325,10 +278,10 @@ test fn w_a_superseded_covering_drop_is_absent() -> Bool {
 }
 
 test fn w_a_retired_covering_drop_is_absent() -> Bool {
-  match mtcollins1_managed_host_admission() {
+  match gunbc.host.managed_host.mtcollins1_managed_host_admission() {
     Absent => false
     Present { value: r } =>
-      match managed_host_admission(
+      match gunbc.host.managed_host.managed_host_admission(
         host: r.host,
         binding: r.binding,
         access: r.access,
@@ -337,23 +290,23 @@ test fn w_a_retired_covering_drop_is_absent() -> Bool {
         receipt: r.receipt,
         current_subject: r.current_subject,
         covering_drop: Present {
-          value: drop_with_standing(standing: Retired {
-            trigger_fired: "test: trigger fired after the standing was read" as NonEmptyStr,
-            declaration: RetiredTypedDeclaration {
-              previous: MechanicallyPreventable,
-              temporary: Mitigatable,
-              reason: DeletedWithoutReplacement,
-              population_at_retirement: population_from_list(xs: ["test.population"]),
+          value: drop_with_standing(standing: (gunbc.rung_drop.Retired {
+            trigger_fired: "test: trigger fired after the standing was read" as std.types.NonEmptyStr,
+            declaration: (gunbc.rung_drop.RetiredTypedDeclaration {
+              previous: gunbc.guarantee_rung.MechanicallyPreventable,
+              temporary: gunbc.guarantee_rung.Mitigatable,
+              reason: gunbc.rung_drop.DeletedWithoutReplacement,
+              population_at_retirement: gunbc.rung_drop.population_from_list(xs: ["test.population"]),
               restoration_trigger: "test restoration trigger",
-            },
-          }),
+            }),
+          })),
         },
       ) {
         retired =>
-          match project_managed_host_admission(
+          match gunbc.host.managed_host.project_managed_host_admission(
             record: retired,
-            current_subject: mtcollins1_current_intake_subject(),
-            allocations: fleet_machine_registry,
+            current_subject: gunbc.machine_intake.mtcollins1_managed_host_admission.mtcollins1_current_intake_subject(),
+            allocations: gunbc.hostname_allocation.fleet_machine_registry,
           ) {
             Absent => true
             Present { value: _ } => false
@@ -363,56 +316,56 @@ test fn w_a_retired_covering_drop_is_absent() -> Bool {
 }
 
 test fn w_admission_permits_a_platform_that_does_not_carry_smpro() -> Bool {
-  let amd_7950x3d = SoCFamily {
+  let amd_7950x3d = extdeps.cpu.types.SoCFamily {
     name: "Ryzen 9 7950X3D",
-    models: [ryzen_9_7950x3d_catalog],
+    models: [extdeps.cpu.amd.ryzen_9_7950x3d_catalog],
   }
-  match mtcollins1_managed_host_admission() {
+  match gunbc.host.managed_host.mtcollins1_managed_host_admission() {
     Absent => false
     Present { value: r } =>
-      match managed_host_admission(
+      match gunbc.host.managed_host.managed_host_admission(
         host: r.host,
         binding: r.binding,
         access: r.access,
         secure: r.secure,
-        smpro: SmproPlatformNotCarried { family: amd_7950x3d },
+        smpro: (gunbc.host.smpro_platform_capability.SmproPlatformNotCarried { family: amd_7950x3d }),
         receipt: r.receipt,
         current_subject: r.current_subject,
         covering_drop: r.covering_drop,
       ) {
         notcarried =>
-          match project_managed_host_admission(
+          match gunbc.host.managed_host.project_managed_host_admission(
             record: notcarried,
             current_subject: Present { value: r.binding.subject },
-            allocations: fleet_machine_registry,
+            allocations: gunbc.hostname_allocation.fleet_machine_registry,
           ) {
             Absent => false
             Present { value: m } => match m {
-              OrdinaryMember { host: h } => (h.host as String) == (operator_host_mtcollins1 as String)
-              MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: _ } => false
+              gunbc.host.managed_host.OrdinaryMember { host: h } => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)
+              gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: _ } => false
             }
           }
       }
   }
 }
 
-fn drop_dissolved_population_deleted() -> RungDrop {
-  let base = mtcollins1_bmc_secure_standing_predates_reflash
-  RungDrop {
+fn drop_dissolved_population_deleted() -> gunbc.rung_drop.RungDrop {
+  let base = gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash.mtcollins1_bmc_secure_standing_predates_reflash
+  gunbc.rung_drop.RungDrop {
     identity: base.identity,
     subject: base.subject,
     declared: base.declared,
-    standing: Dissolved {
-      removal: RemovalTombstone {
-        removed_modules: FreeSemigroup { head: ModuleIdentity { name: "test.claim.host.removed_module" }, tail: [] },
-        removed_at: "fa44b9810259b88f721e55ae0a3bd3cf7bc9b46f" as CommitSha,
-        ruling: "test: a ruling declaring the rung's modules removed" as NonEmptyStr,
-        decision_record: "test.claim.host.managed_host_admission_witness" as NonEmptyStr,
+    standing: gunbc.rung_drop.Dissolved {
+      removal: std.removal_tombstone.RemovalTombstone {
+        removed_modules: std.algebra.FreeSemigroup { head: v2.std.module_identity.ModuleIdentity { name: "test.claim.host.removed_module" }, tail: [] },
+        removed_at: "fa44b9810259b88f721e55ae0a3bd3cf7bc9b46f" as std.types.CommitSha,
+        ruling: "test: a ruling declaring the rung's modules removed" as std.types.NonEmptyStr,
+        decision_record: "test.claim.host.managed_host_admission_witness" as std.types.NonEmptyStr,
       },
-      declaration: EndedTypedDeclaration {
-        previous: MechanicallyPreventable,
-        temporary: Mitigatable,
-        reason: DeletedWithoutReplacement,
+      declaration: gunbc.rung_drop.EndedTypedDeclaration {
+        previous: gunbc.guarantee_rung.MechanicallyPreventable,
+        temporary: gunbc.guarantee_rung.Mitigatable,
+        reason: gunbc.rung_drop.DeletedWithoutReplacement,
         restoration_trigger: "test restoration trigger",
       },
     },
@@ -420,10 +373,10 @@ fn drop_dissolved_population_deleted() -> RungDrop {
 }
 
 test fn w_an_admissibly_dissolved_covering_drop_is_absent() -> Bool {
-  match mtcollins1_managed_host_admission() {
+  match gunbc.host.managed_host.mtcollins1_managed_host_admission() {
     Absent => false
     Present { value: r } =>
-      match managed_host_admission(
+      match gunbc.host.managed_host.managed_host_admission(
         host: r.host,
         binding: r.binding,
         access: r.access,
@@ -436,10 +389,10 @@ test fn w_an_admissibly_dissolved_covering_drop_is_absent() -> Bool {
         },
       ) {
         dissolved =>
-          match project_managed_host_admission(
+          match gunbc.host.managed_host.project_managed_host_admission(
             record: dissolved,
-            current_subject: mtcollins1_current_intake_subject(),
-            allocations: fleet_machine_registry,
+            current_subject: gunbc.machine_intake.mtcollins1_managed_host_admission.mtcollins1_current_intake_subject(),
+            allocations: gunbc.hostname_allocation.fleet_machine_registry,
           ) {
             Absent => true
             Present { value: _ } => false
@@ -449,10 +402,10 @@ test fn w_an_admissibly_dissolved_covering_drop_is_absent() -> Bool {
 }
 
 test fn w_a_matching_drop_whose_population_does_not_name_the_host_still_admits_mtcollins1() -> Bool {
-  match mtcollins1_managed_host_admission() {
+  match gunbc.host.managed_host.mtcollins1_managed_host_admission() {
     Absent => false
     Present { value: r } =>
-      match managed_host_admission(
+      match gunbc.host.managed_host.managed_host_admission(
         host: r.host,
         binding: r.binding,
         access: r.access,
@@ -462,23 +415,23 @@ test fn w_a_matching_drop_whose_population_does_not_name_the_host_still_admits_m
         current_subject: r.current_subject,
         covering_drop: Present {
           value: drop_with_identity_and_population(
-            identity: mtcollins1_bmc_secure_standing_predates_reflash.identity,
+            identity: gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash.mtcollins1_bmc_secure_standing_predates_reflash.identity,
             population: ["unrelated bounded population with no unit name"],
           ),
         },
       ) {
         covered =>
-          match project_managed_host_admission(
+          match gunbc.host.managed_host.project_managed_host_admission(
             record: covered,
-            current_subject: mtcollins1_current_intake_subject(),
-            allocations: fleet_machine_registry,
+            current_subject: gunbc.machine_intake.mtcollins1_managed_host_admission.mtcollins1_current_intake_subject(),
+            allocations: gunbc.hostname_allocation.fleet_machine_registry,
           ) {
             Absent => false
             Present { value: m } => match m {
-              OrdinaryMember { host: _ } => false
-              MemberUnderDeclaredDrop { drop: d, standing_subject: _, current_subject: _, host: h } =>
-                (d.identity as String) == (mtcollins1_bmc_secure_standing_predates_reflash.identity as String)
-                  && (h.host as String) == (operator_host_mtcollins1 as String)
+              gunbc.host.managed_host.OrdinaryMember { host: _ } => false
+              gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: d, standing_subject: _, current_subject: _, host: h } =>
+                (d.identity as String) == (gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash.mtcollins1_bmc_secure_standing_predates_reflash.identity as String)
+                  && (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)
             }
           }
       }

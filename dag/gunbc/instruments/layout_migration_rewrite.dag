@@ -1,10 +1,6 @@
 module gunbc.instruments.layout_migration_rewrite
 
-import std.types { Bool, Int, List, String, Map }
-import std.optional { Absent, Optional, Present, optional_present }
 
-import std.algebra { skip, empty_map, map_insert, map_lookup }
-import std.integer { int_to_decimal_string }
 
 type ModulePair {
   old_name: String
@@ -43,14 +39,14 @@ type IdentityLiteral {
 }
 
 type RewriteTables {
-  renames: Map<String, String>
-  modules: Map<String, Bool>
-  namespaces: Map<String, NamespaceFate>
-  tops: List<String>
-  moves: Map<String, String>
-  directories: Map<String, DirectoryFate>
-  dispositions: Map<String, DispositionOutcome>
-  pins: Map<String, List<String>>
+  renames: std.types.Map<String, String>
+  modules: std.types.Map<String, Bool>
+  namespaces: std.types.Map<String, NamespaceFate>
+  tops: std.types.List<String>
+  moves: std.types.Map<String, String>
+  directories: std.types.Map<String, DirectoryFate>
+  dispositions: std.types.Map<String, DispositionOutcome>
+  pins: std.types.Map<String, std.types.List<String>>
 }
 
 fn note_line(kind: String, subject: String) -> String {
@@ -93,21 +89,21 @@ fn pin_mark() -> String {
   "\u{e001}"
 }
 
-fn bool_map_of(names: List<String>) -> Map<String, Bool> {
-  fold(names, init: empty_map(), f: (index, name) => map_insert(m: index, key: name, value: true))
+fn bool_map_of(names: std.types.List<String>) -> std.types.Map<String, Bool> {
+  fold(names, init: std.algebra.empty_map(), f: (index, name) => std.algebra.map_insert(m: index, key: name, value: true))
 }
 
-fn segments_of(name: String) -> List<String> {
+fn segments_of(name: String) -> std.types.List<String> {
   split(s: name, delimiter: ".")
 }
 
-fn proper_prefixes(name: String, delimiter: String) -> List<String> {
+fn proper_prefixes(name: String, delimiter: String) -> std.types.List<String> {
   let segments = split(s: name, delimiter: delimiter)
   let last = count(segments)
   proper_prefixes_from(segments: segments, delimiter: delimiter, k: 1, last: last, acc: [])
 }
 
-fn proper_prefixes_from(segments: List<String>, delimiter: String, k: Int, last: Int, acc: List<String>) -> List<String> {
+fn proper_prefixes_from(segments: std.types.List<String>, delimiter: String, k: Int, last: Int, acc: std.types.List<String>) -> std.types.List<String> {
   if k >= last {
     acc
   } else {
@@ -125,12 +121,12 @@ type NamespaceCandidate
   = CandidateTo { to: String }
   | CandidateMixed
 
-fn candidate_after(old: Optional<NamespaceCandidate>, to: String) -> NamespaceCandidate {
+fn candidate_after(old: std.optional.Optional<NamespaceCandidate>, to: String) -> NamespaceCandidate {
   match old {
-    Present { value: CandidateTo { to: earlier } } =>
+    std.optional.Present { value: CandidateTo { to: earlier } } =>
       if earlier == to { CandidateTo { to: earlier } } else { CandidateMixed {} }
-    Present { value: CandidateMixed } => CandidateMixed {}
-    Absent => CandidateTo { to: to }
+    std.optional.Present { value: CandidateMixed } => CandidateMixed {}
+    std.optional.Absent => CandidateTo { to: to }
   }
 }
 
@@ -155,16 +151,16 @@ fn successor_of(old_name: String, new_name: String, namespace: String) -> String
   }
 }
 
-fn namespace_candidates(renamed: List<ModulePair>, surviving: Map<String, Bool>) -> Map<String, NamespaceCandidate> {
-  fold(renamed, init: empty_map(), f: fn(index, pair) {
+fn namespace_candidates(renamed: std.types.List<ModulePair>, surviving: std.types.Map<String, Bool>) -> std.types.Map<String, NamespaceCandidate> {
+  fold(renamed, init: std.algebra.empty_map(), f: fn(index, pair) {
     fold(proper_prefixes(name: pair.old_name, delimiter: "."), init: index, f: fn(inner, namespace) {
-      match map_lookup(m: surviving, key: namespace) {
-        Present { value: _ } => inner
-        Absent => map_insert(
+      match std.algebra.map_lookup(m: surviving, key: namespace) {
+        std.optional.Present { value: _ } => inner
+        std.optional.Absent => std.algebra.map_insert(
           m: inner,
           key: namespace,
           value: candidate_after(
-            old: map_lookup(m: inner, key: namespace),
+            old: std.algebra.map_lookup(m: inner, key: namespace),
             to: successor_of(old_name: pair.old_name, new_name: pair.new_name, namespace: namespace)
           )
         )
@@ -180,13 +176,13 @@ fn namespace_fate_of(candidate: NamespaceCandidate) -> NamespaceFate {
   }
 }
 
-fn namespace_fates(renamed: List<ModulePair>, surviving: Map<String, Bool>) -> Map<String, NamespaceFate> {
+fn namespace_fates(renamed: std.types.List<ModulePair>, surviving: std.types.Map<String, Bool>) -> std.types.Map<String, NamespaceFate> {
   let candidates = namespace_candidates(renamed: renamed, surviving: surviving)
-  fold(renamed, init: empty_map(), f: fn(index, pair) {
+  fold(renamed, init: std.algebra.empty_map(), f: fn(index, pair) {
     fold(proper_prefixes(name: pair.old_name, delimiter: "."), init: index, f: fn(inner, namespace) {
-      match map_lookup(m: candidates, key: namespace) {
-        Present { value: candidate } => map_insert(m: inner, key: namespace, value: namespace_fate_of(candidate: candidate))
-        Absent => inner
+      match std.algebra.map_lookup(m: candidates, key: namespace) {
+        std.optional.Present { value: candidate } => std.algebra.map_insert(m: inner, key: namespace, value: namespace_fate_of(candidate: candidate))
+        std.optional.Absent => inner
       }
     })
   })
@@ -194,21 +190,21 @@ fn namespace_fates(renamed: List<ModulePair>, surviving: Map<String, Bool>) -> M
 
 fn first_segment(name: String) -> String {
   match segments_of(name: name) |> first {
-    Present { value: segment } => segment
-    Absent => ""
+    std.optional.Present { value: segment } => segment
+    std.optional.Absent => ""
   }
 }
 
-fn sorted_distinct_names(values: List<String>) -> List<String> {
+fn sorted_distinct_names(values: std.types.List<String>) -> std.types.List<String> {
   values |> sort_by(v => v) |> fold(init: [], f: fn(acc, v) {
     if count(acc) > 0 && last_name(items: acc) == v { acc } else { list_push(acc, v) }
   })
 }
 
-fn last_name(items: List<String>) -> String {
+fn last_name(items: std.types.List<String>) -> String {
   match items |> last {
-    Present { value: item } => item
-    Absent => ""
+    std.optional.Present { value: item } => item
+    std.optional.Absent => ""
   }
 }
 
@@ -248,20 +244,20 @@ fn directory_successor(old_path: String, new_path: String, directory: String) ->
   }
 }
 
-fn tally_before(index: Map<String, DirectoryTally>, directory: String) -> DirectoryTally {
-  match map_lookup(m: index, key: directory) {
-    Present { value: tally } => tally
-    Absent => DirectoryTally { total: 0, moved: 0, candidate: DirectoryNone {} }
+fn tally_before(index: std.types.Map<String, DirectoryTally>, directory: String) -> DirectoryTally {
+  match std.algebra.map_lookup(m: index, key: directory) {
+    std.optional.Present { value: tally } => tally
+    std.optional.Absent => DirectoryTally { total: 0, moved: 0, candidate: DirectoryNone {} }
   }
 }
 
-fn directory_tallies(files: List<String>, moves: Map<String, String>) -> Map<String, DirectoryTally> {
-  fold(files, init: empty_map(), f: fn(index, path) {
-    let moved_to = map_lookup(m: moves, key: path)
+fn directory_tallies(files: std.types.List<String>, moves: std.types.Map<String, String>) -> std.types.Map<String, DirectoryTally> {
+  fold(files, init: std.algebra.empty_map(), f: fn(index, path) {
+    let moved_to = std.algebra.map_lookup(m: moves, key: path)
     fold(proper_prefixes(name: path, delimiter: "/"), init: index, f: fn(inner, directory) {
       let before = tally_before(index: inner, directory: directory)
       match moved_to {
-        Present { value: new_path } => map_insert(
+        std.optional.Present { value: new_path } => std.algebra.map_insert(
           m: inner,
           key: directory,
           value: DirectoryTally {
@@ -273,7 +269,7 @@ fn directory_tallies(files: List<String>, moves: Map<String, String>) -> Map<Str
             )
           }
         )
-        Absent => map_insert(
+        std.optional.Absent => std.algebra.map_insert(
           m: inner,
           key: directory,
           value: DirectoryTally { total: before.total + 1, moved: before.moved, candidate: before.candidate }
@@ -295,52 +291,52 @@ fn moved_directory_fate(tally: DirectoryTally) -> DirectoryFate {
   }
 }
 
-fn directory_fate_of(tally: DirectoryTally) -> Optional<DirectoryFate> {
+fn directory_fate_of(tally: DirectoryTally) -> std.optional.Optional<DirectoryFate> {
   if tally.moved == 0 {
-    Absent
+    std.optional.Absent
   } else {
-    optional_present(value: moved_directory_fate(tally: tally))
+    std.optional.optional_present(value: moved_directory_fate(tally: tally))
   }
 }
 
-fn directory_fates(files: List<String>, moves: Map<String, String>) -> Map<String, DirectoryFate> {
+fn directory_fates(files: std.types.List<String>, moves: std.types.Map<String, String>) -> std.types.Map<String, DirectoryFate> {
   let tallies = directory_tallies(files: files, moves: moves)
-  fold(files, init: empty_map(), f: fn(index, path) {
+  fold(files, init: std.algebra.empty_map(), f: fn(index, path) {
     fold(proper_prefixes(name: path, delimiter: "/"), init: index, f: fn(inner, directory) {
-      match map_lookup(m: tallies, key: directory) {
-        Present { value: tally } => match directory_fate_of(tally: tally) {
-          Present { value: fate } => map_insert(m: inner, key: directory, value: fate)
-          Absent => inner
+      match std.algebra.map_lookup(m: tallies, key: directory) {
+        std.optional.Present { value: tally } => match directory_fate_of(tally: tally) {
+          std.optional.Present { value: fate } => std.algebra.map_insert(m: inner, key: directory, value: fate)
+          std.optional.Absent => inner
         }
-        Absent => inner
+        std.optional.Absent => inner
       }
     })
   })
 }
 
-fn pins_with(index: Map<String, List<String>>, pin: IdentityLiteral) -> Map<String, List<String>> {
-  match map_lookup(m: index, key: pin.file) {
-    Present { value: texts } => map_insert(m: index, key: pin.file, value: list_push(texts, pin.text))
-    Absent => map_insert(m: index, key: pin.file, value: [pin.text])
+fn pins_with(index: std.types.Map<String, std.types.List<String>>, pin: IdentityLiteral) -> std.types.Map<String, std.types.List<String>> {
+  match std.algebra.map_lookup(m: index, key: pin.file) {
+    std.optional.Present { value: texts } => std.algebra.map_insert(m: index, key: pin.file, value: list_push(texts, pin.text))
+    std.optional.Absent => std.algebra.map_insert(m: index, key: pin.file, value: [pin.text])
   }
 }
 
-fn rewrite_tables(modules: List<ModulePair>, files: List<PathPair>, dispositions: List<RunDisposition>, pins: List<IdentityLiteral>) -> RewriteTables {
+fn rewrite_tables(modules: std.types.List<ModulePair>, files: std.types.List<PathPair>, dispositions: std.types.List<RunDisposition>, pins: std.types.List<IdentityLiteral>) -> RewriteTables {
   let renamed = modules |> filter(pair => pair.old_name != pair.new_name)
   let surviving = bool_map_of(names: modules |> map(pair => pair.new_name) |> fold(init: [], f: fn(acc, name) {
     fold(proper_prefixes(name: name, delimiter: "."), init: acc, f: (inner, namespace) => list_push(inner, namespace))
   }))
   let moved = files |> filter(pair => pair.old_path != pair.new_path)
-  let moves = fold(moved, init: empty_map(), f: (index, pair) => map_insert(m: index, key: pair.old_path, value: pair.new_path))
+  let moves = fold(moved, init: std.algebra.empty_map(), f: (index, pair) => std.algebra.map_insert(m: index, key: pair.old_path, value: pair.new_path))
   RewriteTables {
-    renames: fold(renamed, init: empty_map(), f: (index, pair) => map_insert(m: index, key: pair.old_name, value: pair.new_name)),
+    renames: fold(renamed, init: std.algebra.empty_map(), f: (index, pair) => std.algebra.map_insert(m: index, key: pair.old_name, value: pair.new_name)),
     modules: bool_map_of(names: modules |> map(pair => pair.old_name)),
     namespaces: namespace_fates(renamed: renamed, surviving: surviving),
     tops: sorted_distinct_names(values: renamed |> map(pair => first_segment(name: pair.old_name))),
     moves: moves,
     directories: directory_fates(files: files |> map(pair => pair.old_path), moves: moves),
-    dispositions: fold(dispositions, init: empty_map(), f: (index, d) => map_insert(m: index, key: disposition_note(disposition: d), value: d.outcome)),
-    pins: fold(pins, init: empty_map(), f: (index, pin) => pins_with(index: index, pin: pin))
+    dispositions: fold(dispositions, init: std.algebra.empty_map(), f: (index, d) => std.algebra.map_insert(m: index, key: disposition_note(disposition: d), value: d.outcome)),
+    pins: fold(pins, init: std.algebra.empty_map(), f: (index, pin) => pins_with(index: index, pin: pin))
   }
 }
 
@@ -377,16 +373,16 @@ type PrefixHit
   | PrefixKept
   | PrefixNone
 
-fn longest_module_prefix(tables: RewriteTables, segments: List<String>, k: Int) -> PrefixHit {
+fn longest_module_prefix(tables: RewriteTables, segments: std.types.List<String>, k: Int) -> PrefixHit {
   if k < 1 {
     PrefixNone {}
   } else {
     let name = join(segments.take(n: k), ".")
-    match map_lookup(m: tables.renames, key: name) {
-      Present { value: new_name } => PrefixRenamed { length: k, new_name: new_name }
-      Absent => match map_lookup(m: tables.modules, key: name) {
-        Present { value: _ } => PrefixKept {}
-        Absent => longest_module_prefix(tables: tables, segments: segments, k: k - 1)
+    match std.algebra.map_lookup(m: tables.renames, key: name) {
+      std.optional.Present { value: new_name } => PrefixRenamed { length: k, new_name: new_name }
+      std.optional.Absent => match std.algebra.map_lookup(m: tables.modules, key: name) {
+        std.optional.Present { value: _ } => PrefixKept {}
+        std.optional.Absent => longest_module_prefix(tables: tables, segments: segments, k: k - 1)
       }
     }
   }
@@ -395,8 +391,8 @@ fn longest_module_prefix(tables: RewriteTables, segments: List<String>, k: Int) 
 fn marked(name: String, separator: String) -> String {
   let segments = split(s: name, delimiter: separator)
   match segments |> first {
-    Present { value: head } => concat(head, sentinel(), if count(segments) > 1 { concat(separator, join(skip(xs: segments, n: 1), separator)) } else { "" })
-    Absent => name
+    std.optional.Present { value: head } => concat(head, sentinel(), if count(segments) > 1 { concat(separator, join(std.algebra.skip(xs: segments, n: 1), separator)) } else { "" })
+    std.optional.Absent => name
   }
 }
 
@@ -407,36 +403,36 @@ type RunDecision
   | RunRewritten { text: String }
 
 fn decide_noted_dotted(tables: RewriteTables, note: String, whole: String) -> RunDecision {
-  match map_lookup(m: tables.dispositions, key: note) {
-    Present { value: DispositionLeave } => RunDisposed { note: note, text: marked(name: whole, separator: ".") }
-    Present { value: DispositionTo { to: to } } => RunDisposed { note: note, text: marked(name: to, separator: ".") }
-    Absent => RunNoted { note: note }
+  match std.algebra.map_lookup(m: tables.dispositions, key: note) {
+    std.optional.Present { value: DispositionLeave } => RunDisposed { note: note, text: marked(name: whole, separator: ".") }
+    std.optional.Present { value: DispositionTo { to: to } } => RunDisposed { note: note, text: marked(name: to, separator: ".") }
+    std.optional.Absent => RunNoted { note: note }
   }
 }
 
 fn decide_noted_directory(tables: RewriteTables, note: String, directory: String, slashes: String, tail: String) -> RunDecision {
-  match map_lookup(m: tables.dispositions, key: note) {
-    Present { value: DispositionLeave } => RunDisposed { note: note, text: concat(marked(name: directory, separator: "/"), slashes, tail) }
-    Present { value: DispositionTo { to: to } } => RunDisposed { note: note, text: concat(marked(name: to, separator: "/"), slashes, tail) }
-    Absent => RunNoted { note: note }
+  match std.algebra.map_lookup(m: tables.dispositions, key: note) {
+    std.optional.Present { value: DispositionLeave } => RunDisposed { note: note, text: concat(marked(name: directory, separator: "/"), slashes, tail) }
+    std.optional.Present { value: DispositionTo { to: to } } => RunDisposed { note: note, text: concat(marked(name: to, separator: "/"), slashes, tail) }
+    std.optional.Absent => RunNoted { note: note }
   }
 }
 
-fn decide_run(tables: RewriteTables, segments: List<String>) -> RunDecision {
+fn decide_run(tables: RewriteTables, segments: std.types.List<String>) -> RunDecision {
   let n = count(segments)
   match longest_module_prefix(tables: tables, segments: segments, k: n) {
     PrefixRenamed { length: k, new_name: new_name } =>
       RunRewritten {
-        text: concat(marked(name: new_name, separator: "."), if k < n { concat(".", join(skip(xs: segments, n: k), ".")) } else { "" })
+        text: concat(marked(name: new_name, separator: "."), if k < n { concat(".", join(std.algebra.skip(xs: segments, n: k), ".")) } else { "" })
       }
     PrefixKept => RunKept {}
     PrefixNone => {
       let whole = join(segments, ".")
-      match map_lookup(m: tables.namespaces, key: whole) {
-        Present { value: NamespaceVanishedTo { to: to } } => RunRewritten { text: marked(name: to, separator: ".") }
-        Present { value: NamespaceVanishedUnmapped } =>
+      match std.algebra.map_lookup(m: tables.namespaces, key: whole) {
+        std.optional.Present { value: NamespaceVanishedTo { to: to } } => RunRewritten { text: marked(name: to, separator: ".") }
+        std.optional.Present { value: NamespaceVanishedUnmapped } =>
           decide_noted_dotted(tables: tables, note: note_namespace_unmapped(subject: whole), whole: whole)
-        Absent => RunKept {}
+        std.optional.Absent => RunKept {}
       }
     }
   }
@@ -454,19 +450,19 @@ fn decide_path(tables: RewriteTables, run: String) -> RunDecision {
   let bare = strip_trailing(s: run, tail: ".")
   let tail = substring(s: run, start: string_length(s: bare), end: text_end())
   if bare.ends_with(suffix: ".dag") {
-    match map_lookup(m: tables.moves, key: bare) {
-      Present { value: moved } => RunRewritten { text: concat(marked(name: moved, separator: "/"), tail) }
-      Absent => RunKept {}
+    match std.algebra.map_lookup(m: tables.moves, key: bare) {
+      std.optional.Present { value: moved } => RunRewritten { text: concat(marked(name: moved, separator: "/"), tail) }
+      std.optional.Absent => RunKept {}
     }
   } else {
     let directory = strip_trailing(s: bare, tail: "/")
     let slashes = substring(s: bare, start: string_length(s: directory), end: text_end())
-    match map_lookup(m: tables.directories, key: directory) {
-      Present { value: DirectoryMovedTo { to: to } } => RunRewritten { text: concat(marked(name: to, separator: "/"), slashes, tail) }
-      Present { value: DirectoryMovedApart } =>
+    match std.algebra.map_lookup(m: tables.directories, key: directory) {
+      std.optional.Present { value: DirectoryMovedTo { to: to } } => RunRewritten { text: concat(marked(name: to, separator: "/"), slashes, tail) }
+      std.optional.Present { value: DirectoryMovedApart } =>
         decide_noted_directory(tables: tables, note: note_directory_apart(subject: directory), directory: directory, slashes: slashes, tail: tail)
-      Present { value: DirectoryPartlyMoved } => RunKept {}
-      Absent => RunKept {}
+      std.optional.Present { value: DirectoryPartlyMoved } => RunKept {}
+      std.optional.Absent => RunKept {}
     }
   }
 }
@@ -478,16 +474,16 @@ type RunKind
 
 type Anchored {
   text: String
-  note: Optional<String>
+  note: std.optional.Optional<String>
   edited: Bool
 }
 
-fn anchored_unchanged(anchor: String, piece: String, note: Optional<String>) -> Anchored {
+fn anchored_unchanged(anchor: String, piece: String, note: std.optional.Optional<String>) -> Anchored {
   Anchored { text: concat(anchor, piece), note: note, edited: false }
 }
 
-fn optional_note(note: String) -> Optional<String> {
-  Present { value: note }
+fn optional_note(note: String) -> std.optional.Optional<String> {
+  std.optional.Present { value: note }
 }
 
 fn run_extent(kind: RunKind, head: String) -> Int {
@@ -541,12 +537,12 @@ fn anchored_piece(tables: RewriteTables, kind: RunKind, anchor: String, piece: S
   let head = substring(s: piece, start: 0, end: run_window())
   let extent = run_extent(kind: kind, head: head)
   if extent < 0 {
-    anchored_unchanged(anchor: anchor, piece: piece, note: Absent)
+    anchored_unchanged(anchor: anchor, piece: piece, note: std.optional.Absent)
   } else if extent >= run_window() {
     anchored_unchanged(anchor: anchor, piece: piece, note: optional_note(note: note_run_exceeds_window(subject: anchor)))
   } else {
     match decide_for(kind: kind, tables: tables, anchor: anchor, run: substring(s: head, start: 0, end: extent)) {
-      RunKept => anchored_unchanged(anchor: anchor, piece: piece, note: Absent)
+      RunKept => anchored_unchanged(anchor: anchor, piece: piece, note: std.optional.Absent)
       RunNoted { note: note } => anchored_unchanged(anchor: anchor, piece: piece, note: optional_note(note: note))
       RunDisposed { note: note, text: text } => {
         let run = substring(s: head, start: 0, end: extent)
@@ -557,7 +553,7 @@ fn anchored_piece(tables: RewriteTables, kind: RunKind, anchor: String, piece: S
         }
       }
       RunRewritten { text: text } =>
-        Anchored { text: concat(label_prefix(kind: kind), text, substring(s: piece, start: extent, end: text_end())), note: Absent, edited: true }
+        Anchored { text: concat(label_prefix(kind: kind), text, substring(s: piece, start: extent, end: text_end())), note: std.optional.Absent, edited: true }
     }
   }
 }
@@ -580,17 +576,17 @@ fn label_prefix(kind: RunKind) -> String {
 
 type Rewritten {
   text: String
-  notes: List<String>
+  notes: std.types.List<String>
   edits: Int
 }
 
 type PieceFold {
-  out: List<String>
-  notes: List<String>
+  out: std.types.List<String>
+  notes: std.types.List<String>
   edits: Int
   prev_tail: String
   index: Int
-  pending: Optional<String>
+  pending: std.optional.Optional<String>
 }
 
 fn tail_of(piece: String) -> String {
@@ -604,19 +600,19 @@ fn next_prev_tail(piece: String) -> String {
 
 fn flush_group(tables: RewriteTables, kind: RunKind, anchor: String, acc: PieceFold) -> PieceFold {
   match acc.pending {
-    Absent => acc
-    Present { value: group } => {
+    std.optional.Absent => acc
+    std.optional.Present { value: group } => {
       let anchored = anchored_piece(tables: tables, kind: kind, anchor: anchor, piece: group)
       PieceFold {
         out: list_push(acc.out, anchored.text),
         notes: match anchored.note {
-          Present { value: note } => list_push(acc.notes, note)
-          Absent => acc.notes
+          std.optional.Present { value: note } => list_push(acc.notes, note)
+          std.optional.Absent => acc.notes
         },
         edits: if anchored.edited { acc.edits + 1 } else { acc.edits },
         prev_tail: acc.prev_tail,
         index: acc.index,
-        pending: Absent {}
+        pending: std.optional.Absent {}
       }
     }
   }
@@ -624,26 +620,26 @@ fn flush_group(tables: RewriteTables, kind: RunKind, anchor: String, acc: PieceF
 
 fn anchor_step(tables: RewriteTables, kind: RunKind, anchor: String, acc: PieceFold, piece: String) -> PieceFold {
   if acc.index == 0 {
-    PieceFold { out: [piece], notes: [], edits: 0, prev_tail: tail_of(piece: piece), index: 1, pending: Absent {} }
+    PieceFold { out: [piece], notes: [], edits: 0, prev_tail: tail_of(piece: piece), index: 1, pending: std.optional.Absent {} }
   } else if !reference_boundary(kind: kind, tail: acc.prev_tail) {
     match acc.pending {
-      Present { value: group } =>
+      std.optional.Present { value: group } =>
         PieceFold {
           out: acc.out,
           notes: acc.notes,
           edits: acc.edits,
           prev_tail: next_prev_tail(piece: piece),
           index: acc.index + 1,
-          pending: optional_present(value: concat(group, anchor, piece))
+          pending: std.optional.optional_present(value: concat(group, anchor, piece))
         }
-      Absent =>
+      std.optional.Absent =>
         PieceFold {
           out: list_push(acc.out, concat(anchor, piece)),
           notes: acc.notes,
           edits: acc.edits,
           prev_tail: next_prev_tail(piece: piece),
           index: acc.index + 1,
-          pending: Absent {}
+          pending: std.optional.Absent {}
         }
     }
   } else {
@@ -654,7 +650,7 @@ fn anchor_step(tables: RewriteTables, kind: RunKind, anchor: String, acc: PieceF
       edits: closed.edits,
       prev_tail: next_prev_tail(piece: piece),
       index: closed.index + 1,
-      pending: optional_present(value: piece)
+      pending: std.optional.optional_present(value: piece)
     }
   }
 }
@@ -664,7 +660,7 @@ fn rewrite_anchored(tables: RewriteTables, kind: RunKind, anchor: String, text: 
   if count(pieces) < 2 {
     Rewritten { text: text, notes: [], edits: 0 }
   } else {
-    let folded = fold(pieces, init: PieceFold { out: [], notes: [], edits: 0, prev_tail: "", index: 0, pending: Absent {} }, f: (acc, piece) => anchor_step(tables: tables, kind: kind, anchor: anchor, acc: acc, piece: piece))
+    let folded = fold(pieces, init: PieceFold { out: [], notes: [], edits: 0, prev_tail: "", index: 0, pending: std.optional.Absent {} }, f: (acc, piece) => anchor_step(tables: tables, kind: kind, anchor: anchor, acc: acc, piece: piece))
     let done = flush_group(tables: tables, kind: kind, anchor: anchor, acc: folded)
     Rewritten { text: join(done.out, ""), notes: done.notes, edits: done.edits }
   }
@@ -689,7 +685,7 @@ fn reference_boundary(kind: RunKind, tail: String) -> Bool {
   }
 }
 
-fn path_anchors() -> List<String> {
+fn path_anchors() -> std.types.List<String> {
   ["dag/", "src/v2/"]
 }
 
@@ -701,7 +697,7 @@ fn merge_rewritten(left: Rewritten, right: Rewritten) -> Rewritten {
   Rewritten { text: right.text, notes: concat_lists(left.notes, right.notes), edits: left.edits + right.edits }
 }
 
-fn concat_lists(left: List<String>, right: List<String>) -> List<String> {
+fn concat_lists(left: std.types.List<String>, right: std.types.List<String>) -> std.types.List<String> {
   fold(right, init: left, f: (acc, item) => list_push(acc, item))
 }
 
@@ -709,25 +705,25 @@ fn apply_pass(tables: RewriteTables, kind: RunKind, anchor: String, so_far: Rewr
   merge_rewritten(left: so_far, right: rewrite_anchored(tables: tables, kind: kind, anchor: anchor, text: so_far.text))
 }
 
-fn pinned_texts(tables: RewriteTables, path: String) -> List<String> {
-  let after = match map_lookup(m: tables.moves, key: path) {
-    Present { value: moved } => moved
-    Absent => path
+fn pinned_texts(tables: RewriteTables, path: String) -> std.types.List<String> {
+  let after = match std.algebra.map_lookup(m: tables.moves, key: path) {
+    std.optional.Present { value: moved } => moved
+    std.optional.Absent => path
   }
-  match map_lookup(m: tables.pins, key: after) {
-    Present { value: texts } => texts
-    Absent => []
+  match std.algebra.map_lookup(m: tables.pins, key: after) {
+    std.optional.Present { value: texts } => texts
+    std.optional.Absent => []
   }
 }
 
 type ShieldFold {
   text: String
   index: Int
-  absent: List<String>
+  absent: std.types.List<String>
 }
 
 fn shield_mark(index: Int) -> String {
-  concat(pin_mark(), int_to_decimal_string(value: index), pin_mark())
+  concat(pin_mark(), std.integer.int_to_decimal_string(value: index), pin_mark())
 }
 
 fn shield_one(path: String, acc: ShieldFold, literal: String) -> ShieldFold {

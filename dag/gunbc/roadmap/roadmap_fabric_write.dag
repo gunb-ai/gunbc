@@ -1,22 +1,8 @@
 module gunbc.roadmap.roadmap_fabric_write
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import extdeps.crypto.mac {
-  MacVerification, MacVerified, MacTagMismatch, MacKeyUnknown, MacKeyRetired, MacSuiteMismatch, MacTagMalformed,
-  mac_verify, mac_verification_reason,
-}
-import extdeps.http.form_urlencoded { FormRead, FormDecoded, FormRefused, FormField, form_decode }
-import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
-import gunbc.roadmap.roadmap_fabric_write_key { roadmap_fabric_write_mac_key_id, roadmap_fabric_write_mac_key_path }
-import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_acceptance_line_parse, AcceptanceLineParsed, AcceptanceLineRefused }
-import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, roadmap_acceptance_line_acceptance_receipt }
-import gunbc.auth.mac_keyring { ApprovalKeyringRead, ApprovalKeyLoaded, ApprovalKeyringRefused, ApprovalKeyFileAbsent, ApprovalKeyFileUnreadable, ApprovalKeyMalformed, read_mac_keyring }
 
-fn read_roadmap_fabric_write_keyring() -> ApprovalKeyringRead {
-  read_mac_keyring(path: roadmap_fabric_write_mac_key_path, key_id: roadmap_fabric_write_mac_key_id)
+fn read_roadmap_fabric_write_keyring() -> gunbc.auth.mac_keyring.ApprovalKeyringRead {
+  gunbc.auth.mac_keyring.read_mac_keyring(path: gunbc.roadmap.roadmap_fabric_write_key.roadmap_fabric_write_mac_key_path, key_id: gunbc.roadmap.roadmap_fabric_write_key.roadmap_fabric_write_mac_key_id)
 }
 
 data roadmap_fabric_write_freshness_ms: Int = 300000
@@ -29,14 +15,14 @@ data roadmap_fabric_node_event_route_prefix: String = "/fabric/node/"
 data roadmap_fabric_node_event_route_suffix: String = "/event"
 data roadmap_fabric_acceptance_route: String = "/fabric/acceptance"
 
-fn fabric_write_signed_fields(action: FabricWriteAction) -> List<String> {
+fn fabric_write_signed_fields(action: FabricWriteAction) -> std.types.List<String> {
   match action {
     FabricRecordNodeEvent => ["node", "kind", "text", "leaf_stage", "leaf_piece", "leaf_member", "session", "issued_at_ms"]
     FabricRecordAcceptance => ["node", "receipt_line", "pr_url", "head_sha", "red_kind", "red_at", "green_at", "red_base", "probe_ref", "worker_session", "session", "issued_at_ms"]
   }
 }
 
-data roadmap_fabric_node_event_kinds: List<String> = ["claim", "release", "progress", "block", "handback"]
+data roadmap_fabric_node_event_kinds: std.types.List<String> = ["claim", "release", "progress", "block", "handback"]
 
 fn roadmap_fabric_node_event_kind_admitted(kind: String) -> Bool {
   any(roadmap_fabric_node_event_kinds, k => k == kind)
@@ -48,84 +34,84 @@ fn fabric_write_message_field(name: String, value: String) -> String {
   join([to_string(value: string_length(s: name)), ":", name, "=", to_string(value: string_length(s: value)), ":", value, "\n"], "")
 }
 
-fn fabric_write_message(path: String, fields: List<FormField>) -> String {
+fn fabric_write_message(path: String, fields: std.types.List<extdeps.http.form_urlencoded.FormField>) -> String {
   let header = join([roadmap_fabric_write_message_version, "\nPOST ", path, "\n"], "")
   concat(header, join(fields |> map(f => fabric_write_message_field(name: f.name, value: f.value)), ""))
 }
 
 type FabricWriteVerdict
-  = FabricWriteVerified { fields: List<FormField>, session: String }
+  = FabricWriteVerified { fields: std.types.List<extdeps.http.form_urlencoded.FormField>, session: String }
   | FabricWriteRefused { status: Int, reason: String }
 
-fn fabric_form_value(fields: List<FormField>, name: String) -> String? {
+fn fabric_form_value(fields: std.types.List<extdeps.http.form_urlencoded.FormField>, name: String) -> String? {
   match filter(fields, f => f.name == name).first() {
-    Absent => none
-    Present { value: f } => Present { value: f.value }
+    std.optional.Absent => none
+    std.optional.Present { value: f } => std.optional.Present { value: f.value }
   }
 }
 
-fn fabric_keyring_refusal_reason(keyring: ApprovalKeyringRead) -> String {
+fn fabric_keyring_refusal_reason(keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead) -> String {
   match keyring {
-    ApprovalKeyLoaded { key: _ } => ""
-    ApprovalKeyringRefused { cause: ApprovalKeyFileAbsent { path } } => join(["the fabric write key is not installed at ", path as String], "")
-    ApprovalKeyringRefused { cause: ApprovalKeyFileUnreadable { path, error } } => join(["the fabric write key at ", path as String, " is unreadable: ", error], "")
-    ApprovalKeyringRefused { cause: ApprovalKeyMalformed { path, length } } => join(["the fabric write key at ", path as String, " is malformed (", to_string(value: length), " characters, 64 lowercase hex expected)"], "")
+    gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: _ } => ""
+    gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: gunbc.auth.mac_keyring.ApprovalKeyFileAbsent { path } } => join(["the fabric write key is not installed at ", path as String], "")
+    gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: gunbc.auth.mac_keyring.ApprovalKeyFileUnreadable { path, error } } => join(["the fabric write key at ", path as String, " is unreadable: ", error], "")
+    gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: gunbc.auth.mac_keyring.ApprovalKeyMalformed { path, length } } => join(["the fabric write key at ", path as String, " is malformed (", to_string(value: length), " characters, 64 lowercase hex expected)"], "")
   }
 }
 
-fn fabric_issued_at_fresh(issued_at: String, now: ClockUnixMillisRead) -> String? {
+fn fabric_issued_at_fresh(issued_at: String, now: extdeps.clock.ClockUnixMillisRead) -> String? {
   match parse_int(s: issued_at) {
-    Absent => Present { value: concat("issued_at_ms is not a decimal integer: ", issued_at) }
-    Present { value: at } => match now {
-      ClockUnixMillisRefused { detail } => Present { value: concat("the lab cannot read its clock: ", detail) }
-      ClockUnixMillisObserved { millis } => {
+    std.optional.Absent => std.optional.Present { value: concat("issued_at_ms is not a decimal integer: ", issued_at) }
+    std.optional.Present { value: at } => match now {
+      extdeps.clock.ClockUnixMillisRefused { detail } => std.optional.Present { value: concat("the lab cannot read its clock: ", detail) }
+      extdeps.clock.ClockUnixMillisObserved { millis } => {
         let skew = (millis as Int) - at
         if skew > roadmap_fabric_write_freshness_ms || skew < (0 - roadmap_fabric_write_freshness_ms) {
-          Present { value: join(["the request was issued ", to_string(value: skew), " ms from the lab's clock; the window is ", to_string(value: roadmap_fabric_write_freshness_ms), " ms either side"], "") }
+          std.optional.Present { value: join(["the request was issued ", to_string(value: skew), " ms from the lab's clock; the window is ", to_string(value: roadmap_fabric_write_freshness_ms), " ms either side"], "") }
         } else { none }
       }
     }
   }
 }
 
-fn fabric_write_verify(action: FabricWriteAction, path: String, body: String, keyring: ApprovalKeyringRead, now: ClockUnixMillisRead) -> FabricWriteVerdict {
+fn fabric_write_verify(action: FabricWriteAction, path: String, body: String, keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead, now: extdeps.clock.ClockUnixMillisRead) -> FabricWriteVerdict {
   let names = fabric_write_signed_fields(action: action)
-  match form_decode(wire: body) {
-    FormRefused { reason } => FabricWriteRefused { status: 400, reason: concat("the body is not a well-formed form: ", reason) }
-    FormDecoded { fields } => {
+  match extdeps.http.form_urlencoded.form_decode(wire: body) {
+    extdeps.http.form_urlencoded.FormRefused { reason } => FabricWriteRefused { status: 400, reason: concat("the body is not a well-formed form: ", reason) }
+    extdeps.http.form_urlencoded.FormDecoded { fields } => {
       let unsigned = filter(fields, f => f.name != "tag" && !any(names, n => n == f.name))
       let missing = filter(names, n => !any(fields, f => f.name == n))
       match unsigned.first() {
-        Present { value: extra } => FabricWriteRefused { status: 400, reason: concat("the body carries a field the signature does not cover: ", extra.name) }
-        Absent => match missing.first() {
-          Present { value: absent } => FabricWriteRefused { status: 400, reason: concat("the body is missing a signed field: ", absent) }
-          Absent => match fabric_form_value(fields: fields, name: "tag") {
-            Absent => FabricWriteRefused { status: 401, reason: "the body carries no tag" }
-            Present { value: tag } => {
-              let signed = names |> map(n => FormField { name: n, value: match fabric_form_value(fields: fields, name: n) { Present { value: v } => v  Absent => "" } })
-              let session = match fabric_form_value(fields: fields, name: "session") { Present { value: s } => s  Absent => "" }
-              let issued = match fabric_form_value(fields: fields, name: "issued_at_ms") { Present { value: s } => s  Absent => "" }
-              if trim(s: session) == "" {
+        std.optional.Present { value: extra } => FabricWriteRefused { status: 400, reason: concat("the body carries a field the signature does not cover: ", extra.name) }
+        std.optional.Absent => match missing.first() {
+          std.optional.Present { value: absent } => FabricWriteRefused { status: 400, reason: concat("the body is missing a signed field: ", absent) }
+          std.optional.Absent => match fabric_form_value(fields: fields, name: "tag") {
+            std.optional.Absent => FabricWriteRefused { status: 401, reason: "the body carries no tag" }
+            std.optional.Present { value: tag } => {
+              let signed = names |> map(n => extdeps.http.form_urlencoded.FormField { name: n, value: match fabric_form_value(fields: fields, name: n) { std.optional.Present { value: v } => v  std.optional.Absent => "" } })
+              let session = match fabric_form_value(fields: fields, name: "session") { std.optional.Present { value: s } => s  std.optional.Absent => "" }
+              let issued = match fabric_form_value(fields: fields, name: "issued_at_ms") { std.optional.Present { value: s } => s  std.optional.Absent => "" }
+              if std.algebra.trim(s: session) == "" {
                 FabricWriteRefused { status: 400, reason: "the request names no ctrl session" }
               } else { match fabric_issued_at_fresh(issued_at: issued, now: now) {
-                Present { value: why } => FabricWriteRefused { status: 401, reason: why }
-                Absent => match keyring {
-                  ApprovalKeyringRefused { cause: _ } => FabricWriteRefused { status: 503, reason: fabric_keyring_refusal_reason(keyring: keyring) }
-                  ApprovalKeyLoaded { key } => {
+                std.optional.Present { value: why } => FabricWriteRefused { status: 401, reason: why }
+                std.optional.Absent => match keyring {
+                  gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: _ } => FabricWriteRefused { status: 503, reason: fabric_keyring_refusal_reason(keyring: keyring) }
+                  gunbc.auth.mac_keyring.ApprovalKeyLoaded { key } => {
                     let message = fabric_write_message(path: path, fields: signed)
                     if tag == "" || message == "" {
                       FabricWriteRefused { status: 401, reason: "the tag is empty" }
                     } else {
-                      let verification: MacVerification = mac_verify(key: key, message: message as NonEmptyStr, tag_hex: tag as NonEmptyStr)
+                      let verification: extdeps.crypto.mac.MacVerification = extdeps.crypto.mac.mac_verify(key: key, message: message as std.types.NonEmptyStr, tag_hex: tag as std.types.NonEmptyStr)
                       match verification {
-                        MacVerified { verified: v } =>
-                          if (v.message as String) == message { FabricWriteVerified { fields: signed, session: trim(s: session) } }
+                        extdeps.crypto.mac.MacVerified { verified: v } =>
+                          if (v.message as String) == message { FabricWriteVerified { fields: signed, session: std.algebra.trim(s: session) } }
                           else { FabricWriteRefused { status: 401, reason: "the verified message is not the request's signed bytes" } }
-                        MacTagMismatch { key_id: _ } => FabricWriteRefused { status: 401, reason: mac_verification_reason(v: verification) }
-                        MacKeyUnknown { key_id: _ } => FabricWriteRefused { status: 401, reason: mac_verification_reason(v: verification) }
-                        MacKeyRetired { key_id: _, retired_at: _ } => FabricWriteRefused { status: 401, reason: mac_verification_reason(v: verification) }
-                        MacSuiteMismatch { expected: _, key_suite: _ } => FabricWriteRefused { status: 503, reason: mac_verification_reason(v: verification) }
-                        MacTagMalformed { octets_declared: _, octets_expected: _ } => FabricWriteRefused { status: 401, reason: mac_verification_reason(v: verification) }
+                        extdeps.crypto.mac.MacTagMismatch { key_id: _ } => FabricWriteRefused { status: 401, reason: extdeps.crypto.mac.mac_verification_reason(v: verification) }
+                        extdeps.crypto.mac.MacKeyUnknown { key_id: _ } => FabricWriteRefused { status: 401, reason: extdeps.crypto.mac.mac_verification_reason(v: verification) }
+                        extdeps.crypto.mac.MacKeyRetired { key_id: _, retired_at: _ } => FabricWriteRefused { status: 401, reason: extdeps.crypto.mac.mac_verification_reason(v: verification) }
+                        extdeps.crypto.mac.MacSuiteMismatch { expected: _, key_suite: _ } => FabricWriteRefused { status: 503, reason: extdeps.crypto.mac.mac_verification_reason(v: verification) }
+                        extdeps.crypto.mac.MacTagMalformed { octets_declared: _, octets_expected: _ } => FabricWriteRefused { status: 401, reason: extdeps.crypto.mac.mac_verification_reason(v: verification) }
                       }
                     }
                   }
@@ -139,35 +125,35 @@ fn fabric_write_verify(action: FabricWriteAction, path: String, body: String, ke
   }
 }
 
-fn fabric_verified_value(fields: List<FormField>, name: String) -> String {
-  match fabric_form_value(fields: fields, name: name) { Present { value: v } => v  Absent => "" }
+fn fabric_verified_value(fields: std.types.List<extdeps.http.form_urlencoded.FormField>, name: String) -> String {
+  match fabric_form_value(fields: fields, name: name) { std.optional.Present { value: v } => v  std.optional.Absent => "" }
 }
 
-fn fabric_acceptance_self_refusal(fields: List<FormField>) -> String? {
-  let decider = trim(s: fabric_verified_value(fields: fields, name: "session"))
-  let worker = trim(s: fabric_verified_value(fields: fields, name: "worker_session"))
-  if worker == "" { Present { value: "the acceptance names no worker session" } }
-  else if worker == decider { Present { value: join(["session ", decider, " cannot accept its own work"], "") } }
+fn fabric_acceptance_self_refusal(fields: std.types.List<extdeps.http.form_urlencoded.FormField>) -> String? {
+  let decider = std.algebra.trim(s: fabric_verified_value(fields: fields, name: "session"))
+  let worker = std.algebra.trim(s: fabric_verified_value(fields: fields, name: "worker_session"))
+  if worker == "" { std.optional.Present { value: "the acceptance names no worker session" } }
+  else if worker == decider { std.optional.Present { value: join(["session ", decider, " cannot accept its own work"], "") } }
   else { none }
 }
 
-fn fabric_acceptance_node_refusal(fields: List<FormField>) -> String? {
-  let node = trim(s: fabric_verified_value(fields: fields, name: "node"))
-  match roadmap_operator_acceptance_line_parse(text: fabric_verified_value(fields: fields, name: "receipt_line")) {
-    AcceptanceLineRefused { reason } => Present { value: concat("the receipt line does not parse: ", reason as String) }
-    AcceptanceLineParsed { line } => match roadmap_acceptance_line_acceptance_receipt(line: line) {
-      Absent => Present { value: "the receipt line is not an acceptance" }
-      Present { value: receipt } =>
-        match plan_roadmap_node_identity(node: node as NonEmptyStr as RoadmapNodeId) {
-          Absent => Present { value: join(["the plan mints no identity for the signed node ", node, ", so the receipt cannot be matched to it"], "") }
-          Present { value: identity } =>
+fn fabric_acceptance_node_refusal(fields: std.types.List<extdeps.http.form_urlencoded.FormField>) -> String? {
+  let node = std.algebra.trim(s: fabric_verified_value(fields: fields, name: "node"))
+  match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_line_parse(text: fabric_verified_value(fields: fields, name: "receipt_line")) {
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineRefused { reason } => std.optional.Present { value: concat("the receipt line does not parse: ", reason as String) }
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineParsed { line } => match gunbc.roadmap.roadmap_model.roadmap_acceptance_line_acceptance_receipt(line: line) {
+      std.optional.Absent => std.optional.Present { value: "the receipt line is not an acceptance" }
+      std.optional.Present { value: receipt } =>
+        match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: node as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId) {
+          std.optional.Absent => std.optional.Present { value: join(["the plan mints no identity for the signed node ", node, ", so the receipt cannot be matched to it"], "") }
+          std.optional.Present { value: identity } =>
             if receipt.identity == identity { none }
-            else { Present { value: join(["the receipt accepts ", receipt.identity as String, ", not the signed node ", node, " (", identity as String, ")"], "") } }
+            else { std.optional.Present { value: join(["the receipt accepts ", receipt.identity as String, ", not the signed node ", node, " (", identity as String, ")"], "") } }
         }
     }
   }
 }
 
 fn fabric_node_event_note(session: String, text: String) -> String {
-  if trim(s: text) == "" { "" } else { join(["[ctrl session ", session, "] ", trim(s: text)], "") }
+  if std.algebra.trim(s: text) == "" { "" } else { join(["[ctrl session ", session, "] ", std.algebra.trim(s: text)], "") }
 }

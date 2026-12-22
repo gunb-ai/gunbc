@@ -1,42 +1,34 @@
 module test.claim.runner.runner_microvm_shakedown_workflow_witness
 
-import std.types { Bool, String }
-import extdeps.github.actions { self_hosted_provenance_label, SelfHosted, RunStep }
-import std.optional { Present }
-import extdeps.languages.yaml.types { YamlValue, YamlString }
-import gunbc.runner.runner_microvm_shakedown_workflow {
-  microvm_shakedown_job, microvm_shakedown_known_task_step, microvm_shakedown_attempt_expression,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_shakedown_job_asks_for_the_provenance_label_and_the_attempt_alone() -> Bool {
-  match microvm_shakedown_job(script: "").runner {
-    SelfHosted { labels: ls } =>
+  match gunbc.runner.runner_microvm_shakedown_workflow.microvm_shakedown_job(script: "").runner {
+    extdeps.github.actions.SelfHosted { labels: ls } =>
       count(ls) == 2
         && match ls[0] {
-          Present { value: l } => l == self_hosted_provenance_label
+          std.optional.Present { value: l } => l == extdeps.github.actions.self_hosted_provenance_label
           Absent => false
         }
         && match ls[1] {
-          Present { value: l } => l == microvm_shakedown_attempt_expression()
+          std.optional.Present { value: l } => l == gunbc.runner.runner_microvm_shakedown_workflow.microvm_shakedown_attempt_expression()
           Absent => false
         }
     _ => false
   }
 }
 
-fn env_value_is_attempt(v: YamlValue) -> Bool {
+fn env_value_is_attempt(v: extdeps.languages.yaml.types.YamlValue) -> Bool {
   match v {
-    YamlString { value: t } => t == microvm_shakedown_attempt_expression()
+    extdeps.languages.yaml.types.YamlString { value: t } => t == gunbc.runner.runner_microvm_shakedown_workflow.microvm_shakedown_attempt_expression()
     _ => false
   }
 }
 
 test fn the_known_task_step_binds_the_attempt_through_its_environment() -> Bool {
-  match microvm_shakedown_known_task_step(script: "") {
-    RunStep { name: _, id: _, run: _, shell: _, env: Present { value: kvs }, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+  match gunbc.runner.runner_microvm_shakedown_workflow.microvm_shakedown_known_task_step(script: "") {
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: std.optional.Present { value: kvs }, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
       count(filter(kvs, kv => kv.key == "MICROVM_SHAKEDOWN_ATTEMPT" && env_value_is_attempt(v: kv.value))) == 1
     _ => false
   }

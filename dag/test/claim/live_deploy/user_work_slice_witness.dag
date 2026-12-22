@@ -1,239 +1,151 @@
 module test.claim.live_deploy.user_work_slice_witness
 
-import extdeps.linux.cgroup_v2_memory { CgroupMemoryLevel, CgroupMemoryLevelRead, CgroupMemoryUnlimited, parse_cgroup_memory_limit }
-import std.types { Bool, String, List, NonEmptyStr, Int }
-import std.algebra { non_empty_to_list }
-import std.optional { Present, Absent }
-import std.measure { byte_size_count, kibibyte, byte_size }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.filesystem.filesystem_io
-import extdeps.exec.command { argv_words }
-import extdeps.systemd { systemd_unit_property_wire }
-import extdeps.systemd.systemd_run {
-  SystemdRunProperty, SystemdRunCommandReady, SystemdRunCommandRefused, systemd_run_user_scope_command,
-  SystemdSummaryPrintingWaitReady, SystemdSummaryPrintingWaitRefused, systemd_summary_printing_wait_argv,
-  systemd_run_property_assignment, SystemdRunPropertyAssignmentReady, SystemdRunPropertyAssignmentRefused,
-}
-import gunbc.live_deploy.slice_bounds {
-  user_work_slice_unit_name, user_work_slice_memory_swap_max,
-  user_work_slice_memory_max_of, user_work_slice_memory_high_of,
-  user_slice_backstop_memory_max_of, user_manager_remainder,
-  UserWorkSliceHighDerived, UserWorkSliceHighGapExceedsMax,
-  approval_broker_slice_memory_max, approval_broker_slice_memory_high,
-  repository_convergence_slice_memory_max, repository_convergence_slice_unit_name,
-  fci1_controls_slice_unit_name, fci1_controls_slice_memory_max, fci1_controls_slice_memory_high, fci1_controls_slice_memory_swap_max,
-  declared_system_slice_memory_maxes,
-  attempt_worker_slice_unit_name, attempt_worker_slice_memory_max,
-}
-import gunbc.live_deploy.srv1_worker_slice_receipt { PeakBoundHolds, PeakBoundExceeded, attempt_worker_concurrent_peak_check, user_work_cgroup_peak_check, broker_peak_fits }
-import gunbc.live_deploy.slice_bounds { user_work_slot_memory_max, approval_broker_slice_memory_max }
-import gunbc.live_deploy.slice_bounds { user_work_request_footprint_of, user_work_serving_census_headroom }
-import gunbc.live_deploy.serving_child_observations { serving_child_engine_bound }
-import gunbc.live_deploy.user_work_pool_slots { user_work_pool_slots, UserWorkPoolSlotsDerived, user_work_charged_slots }
-import gunbc.live_deploy.served_slice_charge {
-  user_work_charged_in_served_allowance,
-}
-import gunbc.fabric.fci1_controls_slice { fci1_controls_slice_unit_text, fci1_controls_slice_unit_path }
-import gunbc.fabric.fci1_bounded_execution_context { fci1_bounded_execution_context, Fci1BoundedExecutionContextBuilt }
-import gunbc.fabric.fci1_bounded_execution_context_emit { expected_fci1_bounded_execution_context_env, Fci1BoundedExecutionContextEmitted }
-import std.measure { finite_byte_size_count }
-import gunbc.oomd_install { gunbc_oomd_sessions_slice }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import gunbc.compute.unit_bounds {
-  compute_grant_unit_properties, gunbc_user_work_scope_command
-  gunbc_test_user_work_scope_command, gunbc_user_work_wait_command
-  gunbc_user_work_transient_command, user_work_scope_wrap_prefix_argv
-  user_work_scope_standing, user_work_scope_standing_with_root_memory, UserWorkHostFacility
-  HostWithCgroups, HostWithoutCgroups, user_work_host_facility_standing
-  user_work_scope_ci_env_name, user_work_scope_xdg_runtime_dir_env_name
-  user_work_scope_systemd_manager_dir, user_work_scope_buildbuddy_run_id_env_name
-  user_work_scope_user_slice_cgroup_needle, user_work_scope_service_unit_suffix
-  user_work_scope_slice_unit_suffix, user_work_scope_scope_unit_suffix
-  system_service_unit_from_cgroup, recognized_system_slice, user_work_scope_standing_for_wrap
-  user_work_wrap_envelope_properties, user_work_wrap_ready_properties, MemoryCapped
-  MemoryUnbounded, UserWorkSliceNotInstalled, UserWorkSliceUncappedInstall
-  UserWorkSliceInstalled, CallerEnvelopeReadFailed, CallerEnvelopeObserved, CgroupText
-  CgroupReadFailed, SystemServiceNamed, NotSystemService, RootCgroupMemoryRead
-  RootMemoryCapped, RootMemoryUnbounded, RootMemoryUnreadable, BuildBuddyRunIdPresent
-  BuildBuddyRunIdAbsent, CgroupBoundObservation, CgroupChainUnbounded, CgroupChainNotObserved
-  cgroup_bound_fallthrough_wire, CgroupChainRead, CgroupChainUnread
-}
-import gunbc.compute.user_work_standing {
-  OperatorHostWithoutCgroups, user_work_scope_standing_effect, user_work_scope_standing_wire
-  UserWorkSliceAbsent, UserWorkSliceUncapped, CallerEnvelopeUnreadable, AlreadyInSlice
-  RunnerSlotExempt, CiExempt, UnitTestExempt, ExemptSystemUnit, UncappedSystemSlice
-  ExemptBoundedContainer, BoundedContainerUncapped, BoundedContainerUnreadable
-  ExternallyBoundedExecutor, UserWorkScopeStanding, UserSessionAbsent, BoundedByObservedCgroup
-  UserManagerOwed, CgroupUnreadable, UserManagerProbeFailed, WrapIntoUserWorkSlice
-  SkipUserWorkScope, RefuseUserWorkScope
-}
-import gunbc.runner.runner_unit { runner_unit_prefix }
-import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_review_unit_properties }
-import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnUserManager }
-import gunbc.roadmap.roadmap_dashboard_instance { srv2_deploy_dashboard_instance, srv1_live_dashboard_instance }
-import gunbc.host.host_converge {
-  user_manager_backstop_for, UserManagerBackstopNotOwed, UserManagerBackstopDerived,
-  UserManagerBackstopRefused, user_manager_instance_unit,
-  approval_broker_runtime_caps_for, ApprovalBrokerRuntimeCapsNotOwed,
-  ApprovalBrokerRuntimeCapsDerived, ApprovalBrokerRuntimeCapsRefused,
-  slice_control_caps_for,
-  SliceControlNotOwed, SliceControlDerived, SliceControlRefused,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_e2d4b7 }
-import gunbc.live_deploy.spec {
-  gunbc_tree_sync_unit_name, gunbc_repository_convergence_slice_unit_name,
-  srv1_live_deployment_names, deployment_slice_unit_name,
-  deployment_belt_exit_drain_service_unit_name,
-  declared_system_slice_memory_maxes_including_deployment,
-  modeled_system_slice_memory_max,
-}
-import gunbc.live_deploy.slice_bounds { live_deploy_slice_memory_max }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 data seed_user_work_scope_path: String = "src/v1/stage0/src/cli_run/user_work_scope.rs"
 
-fn property_words(props: List<SystemdRunProperty>) -> List<String> {
-  props |> map(p => match systemd_run_property_assignment(property: p) {
-    SystemdRunPropertyAssignmentReady { assignment: a } => a
-    SystemdRunPropertyAssignmentRefused { cause: _ } => ""
+fn property_words(props: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>) -> std.types.List<String> {
+  props |> map(p => match extdeps.systemd.systemd_run.systemd_run_property_assignment(property: p) {
+    extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentReady { assignment: a } => a
+    extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentRefused { cause: _ } => ""
   })
 }
 
-fn has_property(props: List<SystemdRunProperty>, needle: String) -> Bool {
+fn has_property(props: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>, needle: String) -> Bool {
   any(property_words(props: props), p => string_contains(s: p, pattern: needle))
 }
 
 fn slice_needle() -> String {
-  join(["Slice=", user_work_slice_unit_name as String], "")
+  join(["Slice=", gunbc.live_deploy.slice_bounds.user_work_slice_unit_name as String], "")
 }
 
-fn slice_hits(words: List<String>) -> Int {
+fn slice_hits(words: std.types.List<String>) -> Int {
   filter(words, w => string_contains(s: w, pattern: slice_needle())).length()
 }
 
 test fn user_work_slice_max_is_pool_slots_times_the_user_work_slot() -> Bool {
-  match user_work_pool_slots() {
-    UserWorkPoolSlotsDerived { slots } =>
-      slots == user_work_charged_slots
-        && byte_size_count(b: user_work_slice_memory_max_of(slots: slots))
-          == byte_size_count(b: user_work_request_footprint_of(
-               unit_memory_max: user_work_slot_memory_max,
-               child_residency: serving_child_engine_bound.bytes,
+  match gunbc.live_deploy.user_work_pool_slots.user_work_pool_slots() {
+    gunbc.live_deploy.user_work_pool_slots.UserWorkPoolSlotsDerived { slots } =>
+      slots == gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots
+        && std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: slots))
+          == std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(
+               unit_memory_max: gunbc.live_deploy.slice_bounds.user_work_slot_memory_max,
+               child_residency: gunbc.live_deploy.serving_child_observations.serving_child_engine_bound.bytes,
              )) * slots
-             + byte_size_count(b: user_work_serving_census_headroom)
-        && byte_size_count(b: user_work_slot_memory_max) != byte_size_count(b: gunbc_runner_slot_desired().memory_max)
-        && byte_size_count(b: user_work_charged_in_served_allowance())
-          == byte_size_count(b: user_work_slice_memory_max_of(slots: slots))
+             + std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom)
+        && std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slot_memory_max) != std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)
+        && std.measure.byte_size_count(b: gunbc.live_deploy.served_slice_charge.user_work_charged_in_served_allowance())
+          == std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: slots))
   }
 }
 
 test fn attempt_worker_slice_keeps_two_runner_slots() -> Bool {
-  byte_size_count(b: attempt_worker_slice_memory_max)
-    == byte_size_count(b: gunbc_runner_slot_desired().memory_max) * 2
-    && byte_size_count(b: attempt_worker_slice_memory_max) == 53687091200
+  std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.attempt_worker_slice_memory_max)
+    == std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max) * 2
+    && std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.attempt_worker_slice_memory_max) == 53687091200
 }
 
 test fn the_concurrent_attempt_peak_sum_fits_the_attempt_worker_bound_with_stated_margin() -> Bool {
-  match attempt_worker_concurrent_peak_check(bound: attempt_worker_slice_memory_max) {
-    PeakBoundExceeded { excess: _ } => false
-    PeakBoundHolds { margin: m } => byte_size_count(b: m) == 2952790015
+  match gunbc.live_deploy.srv1_worker_slice_receipt.attempt_worker_concurrent_peak_check(bound: gunbc.live_deploy.slice_bounds.attempt_worker_slice_memory_max) {
+    gunbc.live_deploy.srv1_worker_slice_receipt.PeakBoundExceeded { excess: _ } => false
+    gunbc.live_deploy.srv1_worker_slice_receipt.PeakBoundHolds { margin: m } => std.measure.byte_size_count(b: m) == 2952790015
   }
 }
 
 test fn a_bound_below_the_measured_peak_sum_refuses_rather_than_widening() -> Bool {
-  match attempt_worker_concurrent_peak_check(bound: byte_size(48318382080)) {
-    PeakBoundExceeded { excess: _ } => true
-    PeakBoundHolds { margin: _ } => false
+  match gunbc.live_deploy.srv1_worker_slice_receipt.attempt_worker_concurrent_peak_check(bound: std.measure.byte_size(48318382080)) {
+    gunbc.live_deploy.srv1_worker_slice_receipt.PeakBoundExceeded { excess: _ } => true
+    gunbc.live_deploy.srv1_worker_slice_receipt.PeakBoundHolds { margin: _ } => false
   }
 }
 
 test fn the_broker_and_user_work_readings_fit_their_declared_bounds() -> Bool {
-  match broker_peak_fits(bound: approval_broker_slice_memory_max) {
-    PeakBoundExceeded { excess: _ } => false
-    PeakBoundHolds { margin: _ } =>
-      match user_work_cgroup_peak_check(bound: user_work_slice_memory_max_of(slots: user_work_charged_slots)) {
-        PeakBoundExceeded { excess: _ } => false
-        PeakBoundHolds { margin: _ } => true
+  match gunbc.live_deploy.srv1_worker_slice_receipt.broker_peak_fits(bound: gunbc.live_deploy.slice_bounds.approval_broker_slice_memory_max) {
+    gunbc.live_deploy.srv1_worker_slice_receipt.PeakBoundExceeded { excess: _ } => false
+    gunbc.live_deploy.srv1_worker_slice_receipt.PeakBoundHolds { margin: _ } =>
+      match gunbc.live_deploy.srv1_worker_slice_receipt.user_work_cgroup_peak_check(bound: gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots)) {
+        gunbc.live_deploy.srv1_worker_slice_receipt.PeakBoundExceeded { excess: _ } => false
+        gunbc.live_deploy.srv1_worker_slice_receipt.PeakBoundHolds { margin: _ } => true
       }
   }
 }
 
 test fn user_work_slice_high_is_one_gib_under_max() -> Bool {
-  match user_work_pool_slots() {
-    UserWorkPoolSlotsDerived { slots } => {
-      let max = user_work_slice_memory_max_of(slots: slots)
-      match user_work_slice_memory_high_of(memory_max: max) {
-        UserWorkSliceHighGapExceedsMax => false
-        UserWorkSliceHighDerived { bytes: high } =>
-          byte_size_count(b: high) + 1073741824 == byte_size_count(b: max)
+  match gunbc.live_deploy.user_work_pool_slots.user_work_pool_slots() {
+    gunbc.live_deploy.user_work_pool_slots.UserWorkPoolSlotsDerived { slots } => {
+      let max = gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: slots)
+      match gunbc.live_deploy.slice_bounds.user_work_slice_memory_high_of(memory_max: max) {
+        gunbc.live_deploy.slice_bounds.UserWorkSliceHighGapExceedsMax => false
+        gunbc.live_deploy.slice_bounds.UserWorkSliceHighDerived { bytes: high } =>
+          std.measure.byte_size_count(b: high) + 1073741824 == std.measure.byte_size_count(b: max)
       }
     }
   }
 }
 
 test fn a_max_below_the_high_gap_refuses_rather_than_writing_zero() -> Bool {
-  match user_work_slice_memory_high_of(memory_max: byte_size(0)) {
-    UserWorkSliceHighGapExceedsMax => true
-    UserWorkSliceHighDerived { bytes: _ } => false
+  match gunbc.live_deploy.slice_bounds.user_work_slice_memory_high_of(memory_max: std.measure.byte_size(0)) {
+    gunbc.live_deploy.slice_bounds.UserWorkSliceHighGapExceedsMax => true
+    gunbc.live_deploy.slice_bounds.UserWorkSliceHighDerived { bytes: _ } => false
   }
 }
 
 test fn user_manager_backstop_is_work_slice_plus_remainder() -> Bool {
-  match user_work_pool_slots() {
-    UserWorkPoolSlotsDerived { slots } => {
-      let work = user_work_slice_memory_max_of(slots: slots)
-      byte_size_count(b: user_slice_backstop_memory_max_of(work_slice_max: work))
-        == byte_size_count(b: work) + byte_size_count(b: user_manager_remainder)
+  match gunbc.live_deploy.user_work_pool_slots.user_work_pool_slots() {
+    gunbc.live_deploy.user_work_pool_slots.UserWorkPoolSlotsDerived { slots } => {
+      let work = gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: slots)
+      std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_slice_backstop_memory_max_of(work_slice_max: work))
+        == std.measure.byte_size_count(b: work) + std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_manager_remainder)
     }
   }
 }
 
 test fn the_grant_launch_binds_the_declared_slice_once() -> Bool {
-  let props = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/wt", process_bounds: none)
+  let props = gunbc.compute.unit_bounds.compute_grant_unit_properties(granted: std.measure.kibibyte(count: 1024), working_directory: "/wt", process_bounds: none)
   !has_property(props: props, needle: slice_needle())
     && has_property(props: props, needle: "MemoryMax=1048576")
-    && match gunbc_user_work_wait_command(unit: "gunbc-compute-t" as NonEmptyStr, properties: props, setenv_bindings: [], command_argv: ["true"]) {
-      SystemdSummaryPrintingWaitRefused { cause: _ } => false
-      SystemdSummaryPrintingWaitReady { wait } =>
-        slice_hits(words: systemd_summary_printing_wait_argv(w: wait)) == 1
-          && filter(systemd_summary_printing_wait_argv(w: wait), w => string_contains(s: w, pattern: "MemorySwapMax=0")).length() == 1
+    && match gunbc.compute.unit_bounds.gunbc_user_work_wait_command(unit: "gunbc-compute-t" as std.types.NonEmptyStr, properties: props, setenv_bindings: [], command_argv: ["true"]) {
+      extdeps.systemd.systemd_run.SystemdSummaryPrintingWaitRefused { cause: _ } => false
+      extdeps.systemd.systemd_run.SystemdSummaryPrintingWaitReady { wait } =>
+        slice_hits(words: extdeps.systemd.systemd_run.systemd_summary_printing_wait_argv(w: wait)) == 1
+          && filter(extdeps.systemd.systemd_run.systemd_summary_printing_wait_argv(w: wait), w => string_contains(s: w, pattern: "MemorySwapMax=0")).length() == 1
     }
 }
 
 test fn the_reviewer_launch_binds_the_declared_slice_once() -> Bool {
-  let inst = srv2_deploy_dashboard_instance()
-  let props = dispatch_review_unit_properties(instance: inst, working_directory: inst.repo_root as String, log_path: "/r/log", review_dir: "/state/a/review", exit_hook: "+mkdir -- /i/attempt-exit-spool/inbox/x" as NonEmptyStr, launch_route: UnitRunOnUserManager)
+  let inst = gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()
+  let props = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_review_unit_properties(instance: inst, working_directory: inst.repo_root as String, log_path: "/r/log", review_dir: "/state/a/review", exit_hook: "+mkdir -- /i/attempt-exit-spool/inbox/x" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnUserManager)
   !has_property(props: props, needle: slice_needle())
-    && match gunbc_user_work_transient_command(unit: "gunbc-review-t.service" as NonEmptyStr, properties: props, setenv_bindings: [], command_argv: ["true"]) {
-      SystemdRunCommandRefused { cause: _ } => false
-      SystemdRunCommandReady { command } =>
-        slice_hits(words: argv_words(command: command)) == 1
-          && filter(argv_words(command: command), w => string_contains(s: w, pattern: "MemorySwapMax=0")).length() == 1
+    && match gunbc.compute.unit_bounds.gunbc_user_work_transient_command(unit: "gunbc-review-t.service" as std.types.NonEmptyStr, properties: props, setenv_bindings: [], command_argv: ["true"]) {
+      extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+      extdeps.systemd.systemd_run.SystemdRunCommandReady { command } =>
+        slice_hits(words: extdeps.exec.command.argv_words(command: command)) == 1
+          && filter(extdeps.exec.command.argv_words(command: command), w => string_contains(s: w, pattern: "MemorySwapMax=0")).length() == 1
     }
 }
 
 test fn the_ad_hoc_scope_wrap_injects_the_slice_the_raw_builder_omits() -> Bool {
-  let raw_ok = match systemd_run_user_scope_command(properties: [], command_argv: ["true"]) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command } =>
-      !any(argv_words(command: command), w => string_contains(s: w, pattern: "Slice="))
+  let raw_ok = match extdeps.systemd.systemd_run.systemd_run_user_scope_command(properties: [], command_argv: ["true"]) {
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command } =>
+      !any(extdeps.exec.command.argv_words(command: command), w => string_contains(s: w, pattern: "Slice="))
   }
-  match gunbc_user_work_scope_command(properties: [], command_argv: ["gunbc", "test", "//x"]) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command } =>
+  match gunbc.compute.unit_bounds.gunbc_user_work_scope_command(properties: [], command_argv: ["gunbc", "test", "//x"]) {
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command } =>
       raw_ok
-        && slice_hits(words: argv_words(command: command)) == 1
-        && filter(argv_words(command: command), w => string_contains(s: w, pattern: "MemorySwapMax=0")).length() == 1
-        && any(argv_words(command: command), w => w == "--user")
-        && any(argv_words(command: command), w => w == "--scope")
+        && slice_hits(words: extdeps.exec.command.argv_words(command: command)) == 1
+        && filter(extdeps.exec.command.argv_words(command: command), w => string_contains(s: w, pattern: "MemorySwapMax=0")).length() == 1
+        && any(extdeps.exec.command.argv_words(command: command), w => w == "--user")
+        && any(extdeps.exec.command.argv_words(command: command), w => w == "--scope")
   }
 }
 
 test fn the_seed_trampoline_mirrors_the_declared_wrap_prefix() -> Bool {
   let seed = filesystem_read(path: seed_user_work_scope_path).content
-  let prefix = user_work_scope_wrap_prefix_argv()
-  let swap_word = join(["--property=MemorySwapMax=", to_string(byte_size_count(b: user_work_slice_memory_swap_max))], "")
-  let slice_word = join(["--property=Slice=", user_work_slice_unit_name as String], "")
+  let prefix = gunbc.compute.unit_bounds.user_work_scope_wrap_prefix_argv()
+  let swap_word = join(["--property=MemorySwapMax=", to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_swap_max))], "")
+  let slice_word = join(["--property=Slice=", gunbc.live_deploy.slice_bounds.user_work_slice_unit_name as String], "")
   prefix.length() > 0
     && any(prefix, w => w == "systemd-run")
     && any(prefix, w => w == "--user")
@@ -242,12 +154,12 @@ test fn the_seed_trampoline_mirrors_the_declared_wrap_prefix() -> Bool {
     && any(prefix, w => w == swap_word)
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.live_deploy.slice_bounds user_work_slice_unit_name`")
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.live_deploy.slice_bounds user_work_slice_memory_swap_max`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_slice_unit_name as String, "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.live_deploy.slice_bounds.user_work_slice_unit_name as String, "\"")))
     && string_contains(
       s: seed,
       pattern: concat(
         "const USER_WORK_SLICE_MEMORY_SWAP_MAX_BYTES: u64 = ",
-        concat(to_string(byte_size_count(b: user_work_slice_memory_swap_max)), ";"),
+        concat(to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_swap_max)), ";"),
       ),
     )
     && string_contains(s: seed, pattern: "CgroupUnreadable")
@@ -260,26 +172,26 @@ test fn the_seed_trampoline_mirrors_the_declared_wrap_prefix() -> Bool {
 }
 
 test fn user_work_scope_standing_selects_from_supplied_observations() -> Bool {
-  match user_work_scope_standing(unit_test: true, github_actions: true, cgroup: CgroupReadFailed, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: RootMemoryUnreadable) {
-    UnitTestExempt =>
-      match user_work_scope_standing(unit_test: false, github_actions: true, cgroup: CgroupReadFailed, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: RootMemoryUnreadable) {
-        CiExempt =>
-          match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupReadFailed, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: RootMemoryUnreadable) {
-            CgroupUnreadable =>
-              match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: user_work_slice_unit_name as String }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryUnreadable) {
-                AlreadyInSlice =>
-                  match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: runner_unit_prefix }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryUnreadable) {
-                    RunnerSlotExempt =>
-                      match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: join(["0::/system.slice/", gunbc_tree_sync_unit_name as String], "") }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryUnreadable) {
-                        UncappedSystemSlice { unit, slice } =>
-                          unit == (gunbc_tree_sync_unit_name as String)
+  match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: true, github_actions: true, cgroup: gunbc.compute.unit_bounds.CgroupReadFailed, bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+    gunbc.compute.user_work_standing.UnitTestExempt =>
+      match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: true, cgroup: gunbc.compute.unit_bounds.CgroupReadFailed, bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+        gunbc.compute.user_work_standing.CiExempt =>
+          match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: gunbc.compute.unit_bounds.CgroupReadFailed, bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+            gunbc.compute.user_work_standing.CgroupUnreadable =>
+              match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: gunbc.live_deploy.slice_bounds.user_work_slice_unit_name as String }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+                gunbc.compute.user_work_standing.AlreadyInSlice =>
+                  match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: gunbc.runner.runner_unit.runner_unit_prefix }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+                    gunbc.compute.user_work_standing.RunnerSlotExempt =>
+                      match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: join(["0::/system.slice/", gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String], "") }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+                        gunbc.compute.user_work_standing.UncappedSystemSlice { unit, slice } =>
+                          unit == (gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String)
                             && slice == "system.slice"
-                            && match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: "" }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: true, xdg_runtime_dir: false, slice_memory: RootMemoryUnreadable) {
-                              UserManagerOwed =>
-                                match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: "" }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: true, slice_memory: RootMemoryUnreadable) {
-                                  UserManagerProbeFailed =>
-                                    match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: "" }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryUnreadable) {
-                                      UserSessionAbsent => true
+                            && match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: "" }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: true, xdg_runtime_dir: false, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+                              gunbc.compute.user_work_standing.UserManagerOwed =>
+                                match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: "" }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: true, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+                                  gunbc.compute.user_work_standing.UserManagerProbeFailed =>
+                                    match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: "" }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+                                      gunbc.compute.user_work_standing.UserSessionAbsent => true
                                       _ => false
                                     }
                                   _ => false
@@ -301,12 +213,12 @@ test fn user_work_scope_standing_selects_from_supplied_observations() -> Bool {
 }
 
 test fn user_session_absent_refuses_rather_than_skipping() -> Bool {
-  match user_work_scope_standing_effect(s: UserSessionAbsent) {
-    RefuseUserWorkScope { standing: UserSessionAbsent } =>
-      match user_work_scope_standing_effect(s: CiExempt) {
-        SkipUserWorkScope { standing: CiExempt } =>
-          match user_work_scope_standing_effect(s: UserManagerOwed) {
-            WrapIntoUserWorkSlice => true
+  match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.UserSessionAbsent) {
+    gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.UserSessionAbsent } =>
+      match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.CiExempt) {
+        gunbc.compute.user_work_standing.SkipUserWorkScope { standing: gunbc.compute.user_work_standing.CiExempt } =>
+          match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.UserManagerOwed) {
+            gunbc.compute.user_work_standing.WrapIntoUserWorkSlice => true
             _ => false
           }
         _ => false
@@ -318,44 +230,44 @@ test fn user_session_absent_refuses_rather_than_skipping() -> Bool {
 test fn the_seed_trampoline_mirrors_the_declared_wrap_standing() -> Bool {
   let seed = filesystem_read(path: seed_user_work_scope_path).content
   string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_ci_env_name`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_ci_env_name, "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.compute.unit_bounds.user_work_scope_ci_env_name, "\"")))
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.runner.runner_unit runner_unit_prefix`")
-    && string_contains(s: seed, pattern: concat("\"", concat(runner_unit_prefix, "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.runner.runner_unit.runner_unit_prefix, "\"")))
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_xdg_runtime_dir_env_name`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_xdg_runtime_dir_env_name, "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.compute.unit_bounds.user_work_scope_xdg_runtime_dir_env_name, "\"")))
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_systemd_manager_dir`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_systemd_manager_dir, "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.compute.unit_bounds.user_work_scope_systemd_manager_dir, "\"")))
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_buildbuddy_run_id_env_name`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_buildbuddy_run_id_env_name, "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.compute.unit_bounds.user_work_scope_buildbuddy_run_id_env_name, "\"")))
     && string_contains(s: seed, pattern: "ExternallyBoundedExecutor")
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds namespaced_root_standing`")
-    && string_contains(s: seed, pattern: user_work_scope_standing_wire(s: UserSessionAbsent))
-    && string_contains(s: seed, pattern: user_work_scope_standing_wire(s: RunnerSlotExempt))
-    && string_contains(s: seed, pattern: user_work_scope_standing_wire(s: CiExempt))
-    && string_contains(s: seed, pattern: user_work_scope_standing_wire(s: UserManagerOwed))
+    && string_contains(s: seed, pattern: gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: gunbc.compute.user_work_standing.UserSessionAbsent))
+    && string_contains(s: seed, pattern: gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: gunbc.compute.user_work_standing.RunnerSlotExempt))
+    && string_contains(s: seed, pattern: gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: gunbc.compute.user_work_standing.CiExempt))
+    && string_contains(s: seed, pattern: gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: gunbc.compute.user_work_standing.UserManagerOwed))
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_user_slice_cgroup_needle`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_user_slice_cgroup_needle, "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.compute.unit_bounds.user_work_scope_user_slice_cgroup_needle, "\"")))
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_service_unit_suffix`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_service_unit_suffix, "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.compute.unit_bounds.user_work_scope_service_unit_suffix, "\"")))
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds last_cgroup_unit_with_dot_suffix`")
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds system_service_unit_from_cgroup`")
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds recognized_system_slice`")
-    && string_contains(s: seed, pattern: concat("\"", concat(repository_convergence_slice_unit_name as String, "\"")))
-    && string_contains(s: seed, pattern: concat("\"", concat(gunbc_oomd_sessions_slice as String, "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.live_deploy.slice_bounds.repository_convergence_slice_unit_name as String, "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.oomd_install.gunbc_oomd_sessions_slice as String, "\"")))
     && !any(
-      declared_system_slice_memory_maxes(),
-      row => byte_size_count(b: row.memory_max) > 0
+      gunbc.live_deploy.slice_bounds.declared_system_slice_memory_maxes(),
+      row => std.measure.byte_size_count(b: row.memory_max) > 0
         && !string_contains(s: seed, pattern: concat("\"", concat(row.unit as String, "\""))),
     )
     && !any(
-      declared_system_slice_memory_maxes(),
-      row => byte_size_count(b: row.memory_max) == 0
+      gunbc.live_deploy.slice_bounds.declared_system_slice_memory_maxes(),
+      row => std.measure.byte_size_count(b: row.memory_max) == 0
         && string_contains(s: seed, pattern: concat("\"", concat(row.unit as String, "\""))),
     )
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_slice_unit_suffix`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_slice_unit_suffix, "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.compute.unit_bounds.user_work_scope_slice_unit_suffix, "\"")))
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_scope_unit_suffix`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_scope_unit_suffix, "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.compute.unit_bounds.user_work_scope_scope_unit_suffix, "\"")))
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds live_modeled_slice_standing`")
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds innermost_modeled_capped_slice`")
     && string_contains(s: seed, pattern: "ExemptSystemUnit")
@@ -363,9 +275,9 @@ test fn the_seed_trampoline_mirrors_the_declared_wrap_standing() -> Bool {
     && string_contains(s: seed, pattern: "UserWorkScopeStanding::UserSessionAbsent =>")
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds observed_cgroup_bound`")
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds cgroup_bound_fallthrough_wire`")
-    && string_contains(s: seed, pattern: concat("\"", concat(cgroup_bound_fallthrough_wire(bound: CgroupChainUnbounded), "\"")))
-    && string_contains(s: seed, pattern: concat("\"", concat(cgroup_bound_fallthrough_wire(bound: CgroupChainNotObserved { detail: "" }), "\"")))
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_standing_wire(s: BoundedByObservedCgroup { cgroup: "", memory_max: byte_size(count: 0) }), "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.compute.unit_bounds.cgroup_bound_fallthrough_wire(bound: gunbc.compute.unit_bounds.CgroupChainUnbounded), "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.compute.unit_bounds.cgroup_bound_fallthrough_wire(bound: gunbc.compute.unit_bounds.CgroupChainNotObserved { detail: "" }), "\"")))
+    && string_contains(s: seed, pattern: concat("\"", concat(gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: gunbc.compute.user_work_standing.BoundedByObservedCgroup { cgroup: "", memory_max: std.measure.byte_size(count: 0) }), "\"")))
     && string_contains(s: seed, pattern: "std::process::exit(2)")
     && string_contains(s: seed, pattern: "UserWorkSliceAbsent")
     && string_contains(s: seed, pattern: "UserWorkSliceUncapped")
@@ -388,83 +300,83 @@ test fn the_seed_classifies_the_same_fixture_cgroups_as_the_fold() -> Bool {
   let seed = filesystem_read(path: seed_user_work_scope_path).content
   let sessions = join([
     "0::",
-    user_work_scope_user_slice_cgroup_needle,
+    gunbc.compute.unit_bounds.user_work_scope_user_slice_cgroup_needle,
     "user-1000.slice/user@1000.service/app.slice/",
-    gunbc_oomd_sessions_slice as String,
+    gunbc.oomd_install.gunbc_oomd_sessions_slice as String,
     "/docker-deadbeef.scope",
   ], "")
-  let system_svc = join(["0::/system.slice/", gunbc_tree_sync_unit_name as String], "")
-  let sessions_wire = user_work_scope_standing_wire(
-    s: user_work_scope_standing(
+  let system_svc = join(["0::/system.slice/", gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String], "")
+  let sessions_wire = gunbc.compute.user_work_standing.user_work_scope_standing_wire(
+    s: gunbc.compute.unit_bounds.user_work_scope_standing(
       unit_test: false,
       github_actions: false,
-      cgroup: CgroupText { text: sessions }, bound: CgroupChainUnread { detail: "fixture" },
+      cgroup: gunbc.compute.unit_bounds.CgroupText { text: sessions }, bound: gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" },
       user_manager_reachable: false,
       xdg_runtime_dir: false,
-      slice_memory: RootMemoryUnreadable,
+      slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
     ),
   )
-  let system_wire = user_work_scope_standing_wire(
-    s: user_work_scope_standing(
+  let system_wire = gunbc.compute.user_work_standing.user_work_scope_standing_wire(
+    s: gunbc.compute.unit_bounds.user_work_scope_standing(
       unit_test: false,
       github_actions: false,
-      cgroup: CgroupText { text: system_svc }, bound: CgroupChainUnread { detail: "fixture" },
+      cgroup: gunbc.compute.unit_bounds.CgroupText { text: system_svc }, bound: gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" },
       user_manager_reachable: false,
       xdg_runtime_dir: false,
-      slice_memory: RootMemoryUnreadable,
+      slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
     ),
   )
-  let capped_wire = user_work_scope_standing_wire(
-    s: user_work_scope_standing_with_root_memory(
+  let capped_wire = gunbc.compute.user_work_standing.user_work_scope_standing_wire(
+    s: gunbc.compute.unit_bounds.user_work_scope_standing_with_root_memory(
       unit_test: false,
       github_actions: false,
-      cgroup: CgroupText { text: "0::/" }, bound: CgroupChainUnread { detail: "fixture" },
+      cgroup: gunbc.compute.unit_bounds.CgroupText { text: "0::/" }, bound: gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" },
       systemd_manager_present: false,
       user_manager_reachable: false,
       xdg_runtime_dir: false,
-      root_memory: RootMemoryCapped { bytes: byte_size(25769803776) },
-      slice_memory: RootMemoryUnreadable,
-      buildbuddy_run_id: BuildBuddyRunIdAbsent,
+      root_memory: gunbc.compute.unit_bounds.RootMemoryCapped { bytes: std.measure.byte_size(25769803776) },
+      slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+      buildbuddy_run_id: gunbc.compute.unit_bounds.BuildBuddyRunIdAbsent,
     ),
   )
-  let unbounded_wire = user_work_scope_standing_wire(
-    s: user_work_scope_standing_with_root_memory(
+  let unbounded_wire = gunbc.compute.user_work_standing.user_work_scope_standing_wire(
+    s: gunbc.compute.unit_bounds.user_work_scope_standing_with_root_memory(
       unit_test: false,
       github_actions: false,
-      cgroup: CgroupText { text: "0::/" }, bound: CgroupChainUnread { detail: "fixture" },
+      cgroup: gunbc.compute.unit_bounds.CgroupText { text: "0::/" }, bound: gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" },
       systemd_manager_present: false,
       user_manager_reachable: false,
       xdg_runtime_dir: false,
-      root_memory: RootMemoryUnbounded,
-      slice_memory: RootMemoryUnreadable,
-      buildbuddy_run_id: BuildBuddyRunIdAbsent,
+      root_memory: gunbc.compute.unit_bounds.RootMemoryUnbounded,
+      slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+      buildbuddy_run_id: gunbc.compute.unit_bounds.BuildBuddyRunIdAbsent,
     ),
   )
   let modeled = join([
     "0::/",
-    gunbc_repository_convergence_slice_unit_name as String,
+    gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String,
     "/",
-    gunbc_tree_sync_unit_name as String,
+    gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String,
   ], "")
-  let exempt_wire = user_work_scope_standing_wire(
-    s: user_work_scope_standing(
+  let exempt_wire = gunbc.compute.user_work_standing.user_work_scope_standing_wire(
+    s: gunbc.compute.unit_bounds.user_work_scope_standing(
       unit_test: false,
       github_actions: false,
-      cgroup: CgroupText { text: modeled }, bound: CgroupChainUnread { detail: "fixture" },
+      cgroup: gunbc.compute.unit_bounds.CgroupText { text: modeled }, bound: gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" },
       user_manager_reachable: false,
       xdg_runtime_dir: false,
-      slice_memory: RootMemoryCapped { bytes: byte_size(1) },
+      slice_memory: gunbc.compute.unit_bounds.RootMemoryCapped { bytes: std.measure.byte_size(1) },
     ),
   )
-  let zero_slice_wire = user_work_scope_standing_wire(
-    s: user_work_scope_standing(
+  let zero_slice_wire = gunbc.compute.user_work_standing.user_work_scope_standing_wire(
+    s: gunbc.compute.unit_bounds.user_work_scope_standing(
       unit_test: false,
       github_actions: false,
-      cgroup: CgroupText { text: modeled },
-      bound: CgroupChainUnread { detail: "fixture" },
+      cgroup: gunbc.compute.unit_bounds.CgroupText { text: modeled },
+      bound: gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" },
       user_manager_reachable: false,
       xdg_runtime_dir: false,
-      slice_memory: RootMemoryCapped { bytes: byte_size(0) },
+      slice_memory: gunbc.compute.unit_bounds.RootMemoryCapped { bytes: std.measure.byte_size(0) },
     ),
   )
   string_contains(s: seed, pattern: sessions)
@@ -489,25 +401,25 @@ test fn the_seed_classifies_the_same_fixture_cgroups_as_the_fold() -> Bool {
 }
 
 test fn a_path_segment_without_a_dot_suffix_is_not_a_unit() -> Bool {
-  match system_service_unit_from_cgroup(text: "0::/system.slice/gunbc-tree-syncservice") {
-    NotSystemService => true
-    SystemServiceNamed { unit: _, slice: _ } => false
+  match gunbc.compute.unit_bounds.system_service_unit_from_cgroup(text: "0::/system.slice/gunbc-tree-syncservice") {
+    gunbc.compute.unit_bounds.NotSystemService => true
+    gunbc.compute.unit_bounds.SystemServiceNamed { unit: _, slice: _ } => false
   }
 }
 
 test fn a_system_slice_named_service_cgroup_refuses_uncapped() -> Bool {
-  let cg = join(["0::/system.slice/", gunbc_tree_sync_unit_name as String], "")
-  match system_service_unit_from_cgroup(text: cg) {
-    NotSystemService => false
-    SystemServiceNamed { unit, slice } =>
-      unit == (gunbc_tree_sync_unit_name as String)
+  let cg = join(["0::/system.slice/", gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String], "")
+  match gunbc.compute.unit_bounds.system_service_unit_from_cgroup(text: cg) {
+    gunbc.compute.unit_bounds.NotSystemService => false
+    gunbc.compute.unit_bounds.SystemServiceNamed { unit, slice } =>
+      unit == (gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String)
         && slice == "system.slice"
-        && match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: cg }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryUnreadable) {
-          UncappedSystemSlice { unit: u, slice: sl } =>
+        && match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: cg }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+          gunbc.compute.user_work_standing.UncappedSystemSlice { unit: u, slice: sl } =>
             u == unit
               && sl == "system.slice"
-              && match user_work_scope_standing_effect(s: UncappedSystemSlice { unit: u, slice: sl }) {
-                RefuseUserWorkScope { standing: UncappedSystemSlice { unit: ru, slice: rs } } =>
+              && match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: (gunbc.compute.user_work_standing.UncappedSystemSlice { unit: u, slice: sl })) {
+                gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.UncappedSystemSlice { unit: ru, slice: rs } } =>
                   ru == u && rs == sl
                 _ => false
               }
@@ -519,22 +431,22 @@ test fn a_system_slice_named_service_cgroup_refuses_uncapped() -> Bool {
 test fn tree_sync_under_its_declared_slice_is_exempt() -> Bool {
   let cg = join([
     "0::/",
-    gunbc_repository_convergence_slice_unit_name as String,
+    gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String,
     "/",
-    gunbc_tree_sync_unit_name as String,
+    gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String,
   ], "")
-  match modeled_system_slice_memory_max(unit: gunbc_repository_convergence_slice_unit_name as String) {
-    Absent => false
-    Present { value: max } =>
-      byte_size_count(b: max) == byte_size_count(b: repository_convergence_slice_memory_max)
-        && match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: cg }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryCapped { bytes: max }) {
-          ExemptSystemUnit { unit, slice, bound } =>
-            unit == (gunbc_tree_sync_unit_name as String)
-              && slice == (gunbc_repository_convergence_slice_unit_name as String)
-              && byte_size_count(b: bound) == byte_size_count(b: max)
-              && match user_work_scope_standing_effect(s: ExemptSystemUnit { unit: unit, slice: slice, bound: bound }) {
-                SkipUserWorkScope { standing: ExemptSystemUnit { unit: eu, slice: es, bound: eb } } =>
-                  eu == unit && es == slice && byte_size_count(b: eb) == byte_size_count(b: bound)
+  match gunbc.live_deploy.spec.modeled_system_slice_memory_max(unit: gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: max } =>
+      std.measure.byte_size_count(b: max) == std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.repository_convergence_slice_memory_max)
+        && match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: cg }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: (gunbc.compute.unit_bounds.RootMemoryCapped { bytes: max })) {
+          gunbc.compute.user_work_standing.ExemptSystemUnit { unit, slice, bound } =>
+            unit == (gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String)
+              && slice == (gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String)
+              && std.measure.byte_size_count(b: bound) == std.measure.byte_size_count(b: max)
+              && match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: (gunbc.compute.user_work_standing.ExemptSystemUnit { unit: unit, slice: slice, bound: bound })) {
+                gunbc.compute.user_work_standing.SkipUserWorkScope { standing: gunbc.compute.user_work_standing.ExemptSystemUnit { unit: eu, slice: es, bound: eb } } =>
+                  eu == unit && es == slice && std.measure.byte_size_count(b: eb) == std.measure.byte_size_count(b: bound)
                 _ => false
               }
           _ => false
@@ -544,19 +456,19 @@ test fn tree_sync_under_its_declared_slice_is_exempt() -> Bool {
 
 test fn an_attempt_worker_under_its_declared_slice_is_wrap_exempt() -> Bool {
   let worker = "gunbc-attempt-n-k.service"
-  let cg = join(["0::/", attempt_worker_slice_unit_name as String, "/", worker], "")
-  match modeled_system_slice_memory_max(unit: attempt_worker_slice_unit_name as String) {
-    Absent => false
-    Present { value: max } =>
-      byte_size_count(b: max) == byte_size_count(b: attempt_worker_slice_memory_max)
-        && match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: cg }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryCapped { bytes: max }) {
-          ExemptSystemUnit { unit, slice, bound } =>
+  let cg = join(["0::/", gunbc.live_deploy.slice_bounds.attempt_worker_slice_unit_name as String, "/", worker], "")
+  match gunbc.live_deploy.spec.modeled_system_slice_memory_max(unit: gunbc.live_deploy.slice_bounds.attempt_worker_slice_unit_name as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: max } =>
+      std.measure.byte_size_count(b: max) == std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.attempt_worker_slice_memory_max)
+        && match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: cg }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: (gunbc.compute.unit_bounds.RootMemoryCapped { bytes: max })) {
+          gunbc.compute.user_work_standing.ExemptSystemUnit { unit, slice, bound } =>
             unit == worker
-              && slice == (attempt_worker_slice_unit_name as String)
-              && byte_size_count(b: bound) == byte_size_count(b: max)
-              && match user_work_scope_standing_effect(s: ExemptSystemUnit { unit: unit, slice: slice, bound: bound }) {
-                SkipUserWorkScope { standing: ExemptSystemUnit { unit: eu, slice: es, bound: eb } } =>
-                  eu == unit && es == slice && byte_size_count(b: eb) == byte_size_count(b: bound)
+              && slice == (gunbc.live_deploy.slice_bounds.attempt_worker_slice_unit_name as String)
+              && std.measure.byte_size_count(b: bound) == std.measure.byte_size_count(b: max)
+              && match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: (gunbc.compute.user_work_standing.ExemptSystemUnit { unit: unit, slice: slice, bound: bound })) {
+                gunbc.compute.user_work_standing.SkipUserWorkScope { standing: gunbc.compute.user_work_standing.ExemptSystemUnit { unit: eu, slice: es, bound: eb } } =>
+                  eu == unit && es == slice && std.measure.byte_size_count(b: eb) == std.measure.byte_size_count(b: bound)
                 _ => false
               }
           _ => false
@@ -567,16 +479,16 @@ test fn an_attempt_worker_under_its_declared_slice_is_wrap_exempt() -> Bool {
 test fn a_modeled_slice_without_a_live_memory_max_refuses() -> Bool {
   let cg = join([
     "0::/",
-    gunbc_repository_convergence_slice_unit_name as String,
+    gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String,
     "/",
-    gunbc_tree_sync_unit_name as String,
+    gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String,
   ], "")
-  match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: cg }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryUnreadable) {
-    UncappedSystemSlice { unit, slice } =>
-      unit == (gunbc_tree_sync_unit_name as String)
-        && slice == (gunbc_repository_convergence_slice_unit_name as String)
-        && match user_work_scope_standing_effect(s: UncappedSystemSlice { unit: unit, slice: slice }) {
-          RefuseUserWorkScope { standing: UncappedSystemSlice { unit: ru, slice: rs } } =>
+  match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: cg }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+    gunbc.compute.user_work_standing.UncappedSystemSlice { unit, slice } =>
+      unit == (gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String)
+        && slice == (gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String)
+        && match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: (gunbc.compute.user_work_standing.UncappedSystemSlice { unit: unit, slice: slice })) {
+          gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.UncappedSystemSlice { unit: ru, slice: rs } } =>
             ru == unit && rs == slice
           _ => false
         }
@@ -587,14 +499,14 @@ test fn a_modeled_slice_without_a_live_memory_max_refuses() -> Bool {
 test fn a_modeled_slice_with_unbounded_memory_max_refuses() -> Bool {
   let cg = join([
     "0::/",
-    gunbc_repository_convergence_slice_unit_name as String,
+    gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String,
     "/",
-    gunbc_tree_sync_unit_name as String,
+    gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String,
   ], "")
-  match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: cg }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryUnbounded) {
-    UncappedSystemSlice { unit, slice } =>
-      unit == (gunbc_tree_sync_unit_name as String)
-        && slice == (gunbc_repository_convergence_slice_unit_name as String)
+  match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: cg }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnbounded) {
+    gunbc.compute.user_work_standing.UncappedSystemSlice { unit, slice } =>
+      unit == (gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String)
+        && slice == (gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String)
     _ => false
   }
 }
@@ -602,36 +514,36 @@ test fn a_modeled_slice_with_unbounded_memory_max_refuses() -> Bool {
 test fn a_modeled_slice_with_zero_memory_max_refuses() -> Bool {
   let cg = join([
     "0::/",
-    gunbc_repository_convergence_slice_unit_name as String,
+    gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String,
     "/",
-    gunbc_tree_sync_unit_name as String,
+    gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String,
   ], "")
-  match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: cg }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryCapped { bytes: byte_size(0) }) {
-    UncappedSystemSlice { unit, slice } =>
-      unit == (gunbc_tree_sync_unit_name as String)
-        && slice == (gunbc_repository_convergence_slice_unit_name as String)
+  match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: cg }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: (gunbc.compute.unit_bounds.RootMemoryCapped { bytes: std.measure.byte_size(0) })) {
+    gunbc.compute.user_work_standing.UncappedSystemSlice { unit, slice } =>
+      unit == (gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String)
+        && slice == (gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String)
     _ => false
   }
 }
 
 test fn declared_system_slice_caps_are_the_slice_bound_rows() -> Bool {
-  let rows = declared_system_slice_memory_maxes()
-  any(rows, r => (r.unit as String) == (repository_convergence_slice_unit_name as String)
-    && byte_size_count(b: r.memory_max) == byte_size_count(b: repository_convergence_slice_memory_max))
-    && any(rows, r => byte_size_count(b: r.memory_max) == byte_size_count(b: approval_broker_slice_memory_max))
-    && any(rows, r => (r.unit as String) == (attempt_worker_slice_unit_name as String)
-      && byte_size_count(b: r.memory_max) == byte_size_count(b: attempt_worker_slice_memory_max))
+  let rows = gunbc.live_deploy.slice_bounds.declared_system_slice_memory_maxes()
+  any(rows, r => (r.unit as String) == (gunbc.live_deploy.slice_bounds.repository_convergence_slice_unit_name as String)
+    && std.measure.byte_size_count(b: r.memory_max) == std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.repository_convergence_slice_memory_max))
+    && any(rows, r => std.measure.byte_size_count(b: r.memory_max) == std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.approval_broker_slice_memory_max))
+    && any(rows, r => (r.unit as String) == (gunbc.live_deploy.slice_bounds.attempt_worker_slice_unit_name as String)
+      && std.measure.byte_size_count(b: r.memory_max) == std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.attempt_worker_slice_memory_max))
 }
 
 test fn belt_exit_under_the_modeled_deployment_slice_is_exempt() -> Bool {
-  let names = srv1_live_deployment_names(instance: srv1_live_dashboard_instance())
-  let slice = deployment_slice_unit_name(names: names) as String
-  let unit = deployment_belt_exit_drain_service_unit_name(names: names) as String
+  let names = gunbc.live_deploy.spec.srv1_live_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
+  let slice = gunbc.live_deploy.spec.deployment_slice_unit_name(names: names) as String
+  let unit = gunbc.live_deploy.spec.deployment_belt_exit_drain_service_unit_name(names: names) as String
   let cg = join(["0::/", slice, "/", unit], "")
-  match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: cg }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryCapped { bytes: live_deploy_slice_memory_max }) {
-    ExemptSystemUnit { unit: u, slice: s, bound: b } =>
+  match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: cg }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: (gunbc.compute.unit_bounds.RootMemoryCapped { bytes: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_max })) {
+    gunbc.compute.user_work_standing.ExemptSystemUnit { unit: u, slice: s, bound: b } =>
       u == unit && s == slice
-        && byte_size_count(b: b) == byte_size_count(b: live_deploy_slice_memory_max)
+        && std.measure.byte_size_count(b: b) == std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_max)
     _ => false
   }
 }
@@ -640,8 +552,8 @@ test fn a_named_service_under_an_unrecognized_slice_refuses_even_with_a_live_cap
   let slice = "gunbc-not-a-modeled-slice.slice"
   let unit = "gunbc-not-a-modeled-unit.service"
   let cg = join(["0::/", slice, "/", unit], "")
-  match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: cg }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryCapped { bytes: byte_size(1) }) {
-    UncappedSystemSlice { unit: u, slice: s } => u == unit && s == slice
+  match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: cg }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: (gunbc.compute.unit_bounds.RootMemoryCapped { bytes: std.measure.byte_size(1) })) {
+    gunbc.compute.user_work_standing.UncappedSystemSlice { unit: u, slice: s } => u == unit && s == slice
     _ => false
   }
 }
@@ -649,38 +561,38 @@ test fn a_named_service_under_an_unrecognized_slice_refuses_even_with_a_live_cap
 test fn a_user_session_cgroup_still_owes_the_wrap() -> Bool {
   let cg = join([
     "0::",
-    user_work_scope_user_slice_cgroup_needle,
+    gunbc.compute.unit_bounds.user_work_scope_user_slice_cgroup_needle,
     "user-1000.slice/user@1000.service/app.slice/run-u.scope",
   ], "")
-  match system_service_unit_from_cgroup(text: cg) {
-    NotSystemService =>
-      match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: cg }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: RootMemoryUnreadable) {
-        UserManagerOwed =>
-          match user_work_scope_standing_effect(s: UserManagerOwed) {
-            WrapIntoUserWorkSlice => true
+  match gunbc.compute.unit_bounds.system_service_unit_from_cgroup(text: cg) {
+    gunbc.compute.unit_bounds.NotSystemService =>
+      match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: cg }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+        gunbc.compute.user_work_standing.UserManagerOwed =>
+          match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.UserManagerOwed) {
+            gunbc.compute.user_work_standing.WrapIntoUserWorkSlice => true
             _ => false
           }
         _ => false
       }
-    SystemServiceNamed { unit: _, slice: _ } => false
+    gunbc.compute.unit_bounds.SystemServiceNamed { unit: _, slice: _ } => false
   }
 }
 
 test fn sessions_slice_is_not_a_fleet_wide_wrap_exempt() -> Bool {
   let cg = join([
     "0::",
-    user_work_scope_user_slice_cgroup_needle,
+    gunbc.compute.unit_bounds.user_work_scope_user_slice_cgroup_needle,
     "user-1000.slice/user@1000.service/app.slice/",
-    gunbc_oomd_sessions_slice as String,
+    gunbc.oomd_install.gunbc_oomd_sessions_slice as String,
     "/docker-deadbeef.scope",
   ], "")
-  match modeled_system_slice_memory_max(unit: gunbc_oomd_sessions_slice as String) {
-    Present { value: _ } => false
-    Absent =>
-      recognized_system_slice(unit: gunbc_oomd_sessions_slice as String)
-        && match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: cg }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryUnreadable) {
-          UncappedSystemSlice { unit, slice } =>
-            unit == "docker-deadbeef.scope" && slice == (gunbc_oomd_sessions_slice as String)
+  match gunbc.live_deploy.spec.modeled_system_slice_memory_max(unit: gunbc.oomd_install.gunbc_oomd_sessions_slice as String) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent =>
+      gunbc.compute.unit_bounds.recognized_system_slice(unit: gunbc.oomd_install.gunbc_oomd_sessions_slice as String)
+        && match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: cg }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+          gunbc.compute.user_work_standing.UncappedSystemSlice { unit, slice } =>
+            unit == "docker-deadbeef.scope" && slice == (gunbc.oomd_install.gunbc_oomd_sessions_slice as String)
           _ => false
         }
   }
@@ -689,22 +601,22 @@ test fn sessions_slice_is_not_a_fleet_wide_wrap_exempt() -> Bool {
 fn sessions_scope_cgroup() -> String {
   join([
     "0::",
-    user_work_scope_user_slice_cgroup_needle,
+    gunbc.compute.unit_bounds.user_work_scope_user_slice_cgroup_needle,
     "user-1000.slice/user@1000.service/app.slice/",
-    gunbc_oomd_sessions_slice as String,
+    gunbc.oomd_install.gunbc_oomd_sessions_slice as String,
     "/docker-deadbeef.scope",
   ], "")
 }
 
 test fn sessions_slice_with_a_finite_local_memory_max_exempts() -> Bool {
-  let bound = byte_size(137438953472)
-  match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: sessions_scope_cgroup() }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryCapped { bytes: bound }) {
-    ExemptSystemUnit { unit, slice, bound: b } =>
+  let bound = std.measure.byte_size(137438953472)
+  match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: sessions_scope_cgroup() }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: (gunbc.compute.unit_bounds.RootMemoryCapped { bytes: bound })) {
+    gunbc.compute.user_work_standing.ExemptSystemUnit { unit, slice, bound: b } =>
       unit == "docker-deadbeef.scope"
-        && slice == (gunbc_oomd_sessions_slice as String)
-        && byte_size_count(b: b) == 137438953472
-        && match user_work_scope_standing_effect(s: ExemptSystemUnit { unit: unit, slice: slice, bound: b }) {
-          SkipUserWorkScope { standing: ExemptSystemUnit { unit: _, slice: _, bound: _ } } => true
+        && slice == (gunbc.oomd_install.gunbc_oomd_sessions_slice as String)
+        && std.measure.byte_size_count(b: b) == 137438953472
+        && match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: (gunbc.compute.user_work_standing.ExemptSystemUnit { unit: unit, slice: slice, bound: b })) {
+          gunbc.compute.user_work_standing.SkipUserWorkScope { standing: gunbc.compute.user_work_standing.ExemptSystemUnit { unit: _, slice: _, bound: _ } } => true
           _ => false
         }
     _ => false
@@ -712,9 +624,9 @@ test fn sessions_slice_with_a_finite_local_memory_max_exempts() -> Bool {
 }
 
 test fn sessions_slice_with_an_unbounded_local_memory_max_refuses() -> Bool {
-  match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: sessions_scope_cgroup() }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: RootMemoryUnbounded) {
-    UncappedSystemSlice { unit, slice } =>
-      unit == "docker-deadbeef.scope" && slice == (gunbc_oomd_sessions_slice as String)
+  match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: sessions_scope_cgroup() }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnbounded) {
+    gunbc.compute.user_work_standing.UncappedSystemSlice { unit, slice } =>
+      unit == "docker-deadbeef.scope" && slice == (gunbc.oomd_install.gunbc_oomd_sessions_slice as String)
     _ => false
   }
 }
@@ -722,36 +634,36 @@ test fn sessions_slice_with_an_unbounded_local_memory_max_refuses() -> Bool {
 test fn a_user_manager_sessions_slice_path_with_unreadable_local_memory_max_refuses() -> Bool {
   let cg = join([
     "0::",
-    user_work_scope_user_slice_cgroup_needle,
+    gunbc.compute.unit_bounds.user_work_scope_user_slice_cgroup_needle,
     "user-1000.slice/user@1000.service/app.slice/",
-    gunbc_oomd_sessions_slice as String,
+    gunbc.oomd_install.gunbc_oomd_sessions_slice as String,
     "/run-u.scope",
   ], "")
-  match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: cg }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: RootMemoryUnreadable) {
-    UncappedSystemSlice { unit, slice } =>
-      unit == "run-u.scope" && slice == (gunbc_oomd_sessions_slice as String)
+  match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: cg }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+    gunbc.compute.user_work_standing.UncappedSystemSlice { unit, slice } =>
+      unit == "run-u.scope" && slice == (gunbc.oomd_install.gunbc_oomd_sessions_slice as String)
     _ => false
   }
 }
 
 test fn a_root_cgroup_with_finite_memory_max_skips_wrap() -> Bool {
-  let bytes = byte_size(25769803776)
-  match user_work_scope_standing_with_root_memory(
+  let bytes = std.measure.byte_size(25769803776)
+  match gunbc.compute.unit_bounds.user_work_scope_standing_with_root_memory(
     unit_test: false,
     github_actions: false,
-    cgroup: CgroupText { text: "0::/" }, bound: CgroupChainUnread { detail: "fixture" },
+    cgroup: (gunbc.compute.unit_bounds.CgroupText { text: "0::/" }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }),
     systemd_manager_present: false,
     user_manager_reachable: false,
     xdg_runtime_dir: false,
-    root_memory: RootMemoryCapped { bytes: bytes },
-    slice_memory: RootMemoryUnreadable,
-    buildbuddy_run_id: BuildBuddyRunIdAbsent,
+    root_memory: (gunbc.compute.unit_bounds.RootMemoryCapped { bytes: bytes }),
+    slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+    buildbuddy_run_id: gunbc.compute.unit_bounds.BuildBuddyRunIdAbsent,
   ) {
-    ExemptBoundedContainer { bytes: b } =>
-      byte_size_count(b: b) == 25769803776
-        && match user_work_scope_standing_effect(s: ExemptBoundedContainer { bytes: b }) {
-          SkipUserWorkScope { standing: ExemptBoundedContainer { bytes: sb } } =>
-            byte_size_count(b: sb) == 25769803776
+    gunbc.compute.user_work_standing.ExemptBoundedContainer { bytes: b } =>
+      std.measure.byte_size_count(b: b) == 25769803776
+        && match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: (gunbc.compute.user_work_standing.ExemptBoundedContainer { bytes: b })) {
+          gunbc.compute.user_work_standing.SkipUserWorkScope { standing: gunbc.compute.user_work_standing.ExemptBoundedContainer { bytes: sb } } =>
+            std.measure.byte_size_count(b: sb) == 25769803776
           _ => false
         }
     _ => false
@@ -759,20 +671,20 @@ test fn a_root_cgroup_with_finite_memory_max_skips_wrap() -> Bool {
 }
 
 test fn a_root_cgroup_with_unbounded_memory_max_refuses() -> Bool {
-  match user_work_scope_standing_with_root_memory(
+  match gunbc.compute.unit_bounds.user_work_scope_standing_with_root_memory(
     unit_test: false,
     github_actions: false,
-    cgroup: CgroupText { text: "0::/" }, bound: CgroupChainUnread { detail: "fixture" },
+    cgroup: (gunbc.compute.unit_bounds.CgroupText { text: "0::/" }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }),
     systemd_manager_present: false,
     user_manager_reachable: false,
     xdg_runtime_dir: false,
-    root_memory: RootMemoryUnbounded,
-    slice_memory: RootMemoryUnreadable,
-    buildbuddy_run_id: BuildBuddyRunIdAbsent,
+    root_memory: gunbc.compute.unit_bounds.RootMemoryUnbounded,
+    slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+    buildbuddy_run_id: gunbc.compute.unit_bounds.BuildBuddyRunIdAbsent,
   ) {
-    BoundedContainerUncapped =>
-      match user_work_scope_standing_effect(s: BoundedContainerUncapped) {
-        RefuseUserWorkScope { standing: BoundedContainerUncapped } => true
+    gunbc.compute.user_work_standing.BoundedContainerUncapped =>
+      match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.BoundedContainerUncapped) {
+        gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.BoundedContainerUncapped } => true
         _ => false
       }
     _ => false
@@ -780,20 +692,20 @@ test fn a_root_cgroup_with_unbounded_memory_max_refuses() -> Bool {
 }
 
 test fn a_root_cgroup_with_unreadable_memory_max_refuses() -> Bool {
-  match user_work_scope_standing_with_root_memory(
+  match gunbc.compute.unit_bounds.user_work_scope_standing_with_root_memory(
     unit_test: false,
     github_actions: false,
-    cgroup: CgroupText { text: "0::/" }, bound: CgroupChainUnread { detail: "fixture" },
+    cgroup: (gunbc.compute.unit_bounds.CgroupText { text: "0::/" }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }),
     systemd_manager_present: false,
     user_manager_reachable: false,
     xdg_runtime_dir: false,
-    root_memory: RootMemoryUnreadable,
-    slice_memory: RootMemoryUnreadable,
-    buildbuddy_run_id: BuildBuddyRunIdAbsent,
+    root_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+    slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+    buildbuddy_run_id: gunbc.compute.unit_bounds.BuildBuddyRunIdAbsent,
   ) {
-    BoundedContainerUnreadable =>
-      match user_work_scope_standing_effect(s: BoundedContainerUnreadable) {
-        RefuseUserWorkScope { standing: BoundedContainerUnreadable } => true
+    gunbc.compute.user_work_standing.BoundedContainerUnreadable =>
+      match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.BoundedContainerUnreadable) {
+        gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.BoundedContainerUnreadable } => true
         _ => false
       }
     _ => false
@@ -802,20 +714,20 @@ test fn a_root_cgroup_with_unreadable_memory_max_refuses() -> Bool {
 
 
 test fn an_unidentified_namespaced_root_without_memory_max_refuses_despite_github_actions() -> Bool {
-  match user_work_scope_standing_with_root_memory(
+  match gunbc.compute.unit_bounds.user_work_scope_standing_with_root_memory(
     unit_test: false,
     github_actions: true,
-    cgroup: CgroupText { text: "0::/" }, bound: CgroupChainUnread { detail: "fixture" },
+    cgroup: (gunbc.compute.unit_bounds.CgroupText { text: "0::/" }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }),
     systemd_manager_present: false,
     user_manager_reachable: false,
     xdg_runtime_dir: false,
-    root_memory: RootMemoryUnreadable,
-    slice_memory: RootMemoryUnreadable,
-    buildbuddy_run_id: BuildBuddyRunIdAbsent,
+    root_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+    slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+    buildbuddy_run_id: gunbc.compute.unit_bounds.BuildBuddyRunIdAbsent,
   ) {
-    BoundedContainerUnreadable =>
-      match user_work_scope_standing_effect(s: BoundedContainerUnreadable) {
-        RefuseUserWorkScope { standing: BoundedContainerUnreadable } => true
+    gunbc.compute.user_work_standing.BoundedContainerUnreadable =>
+      match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.BoundedContainerUnreadable) {
+        gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.BoundedContainerUnreadable } => true
         _ => false
       }
     _ => false
@@ -823,21 +735,21 @@ test fn an_unidentified_namespaced_root_without_memory_max_refuses_despite_githu
 }
 
 test fn a_buildbuddy_namespaced_root_without_memory_max_is_externally_bounded() -> Bool {
-  match user_work_scope_standing_with_root_memory(
+  match gunbc.compute.unit_bounds.user_work_scope_standing_with_root_memory(
     unit_test: false,
     github_actions: true,
-    cgroup: CgroupText { text: "0::/" }, bound: CgroupChainUnread { detail: "fixture" },
+    cgroup: (gunbc.compute.unit_bounds.CgroupText { text: "0::/" }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }),
     systemd_manager_present: false,
     user_manager_reachable: false,
     xdg_runtime_dir: false,
-    root_memory: RootMemoryUnreadable,
-    slice_memory: RootMemoryUnreadable,
-    buildbuddy_run_id: BuildBuddyRunIdPresent { id: "measured-rbe-run" },
+    root_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+    slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+    buildbuddy_run_id: (gunbc.compute.unit_bounds.BuildBuddyRunIdPresent { id: "measured-rbe-run" }),
   ) {
-    ExternallyBoundedExecutor { run_id } =>
+    gunbc.compute.user_work_standing.ExternallyBoundedExecutor { run_id } =>
       (run_id as String) == "measured-rbe-run"
-        && match user_work_scope_standing_effect(s: ExternallyBoundedExecutor { run_id: run_id }) {
-          SkipUserWorkScope { standing: ExternallyBoundedExecutor { run_id: sid } } =>
+        && match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: (gunbc.compute.user_work_standing.ExternallyBoundedExecutor { run_id: run_id })) {
+          gunbc.compute.user_work_standing.SkipUserWorkScope { standing: gunbc.compute.user_work_standing.ExternallyBoundedExecutor { run_id: sid } } =>
             (sid as String) == "measured-rbe-run"
           _ => false
         }
@@ -846,20 +758,20 @@ test fn a_buildbuddy_namespaced_root_without_memory_max_is_externally_bounded() 
 }
 
 test fn an_unbounded_root_memory_max_refuses_even_with_a_buildbuddy_run_id() -> Bool {
-  match user_work_scope_standing_with_root_memory(
+  match gunbc.compute.unit_bounds.user_work_scope_standing_with_root_memory(
     unit_test: false,
     github_actions: true,
-    cgroup: CgroupText { text: "0::/" }, bound: CgroupChainUnread { detail: "fixture" },
+    cgroup: (gunbc.compute.unit_bounds.CgroupText { text: "0::/" }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }),
     systemd_manager_present: false,
     user_manager_reachable: false,
     xdg_runtime_dir: false,
-    root_memory: RootMemoryUnbounded,
-    slice_memory: RootMemoryUnreadable,
-    buildbuddy_run_id: BuildBuddyRunIdPresent { id: "measured-rbe-run" },
+    root_memory: gunbc.compute.unit_bounds.RootMemoryUnbounded,
+    slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+    buildbuddy_run_id: (gunbc.compute.unit_bounds.BuildBuddyRunIdPresent { id: "measured-rbe-run" }),
   ) {
-    BoundedContainerUncapped =>
-      match user_work_scope_standing_effect(s: BoundedContainerUncapped) {
-        RefuseUserWorkScope { standing: BoundedContainerUncapped } => true
+    gunbc.compute.user_work_standing.BoundedContainerUncapped =>
+      match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.BoundedContainerUncapped) {
+        gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.BoundedContainerUncapped } => true
         _ => false
       }
     _ => false
@@ -867,21 +779,21 @@ test fn an_unbounded_root_memory_max_refuses_even_with_a_buildbuddy_run_id() -> 
 }
 
 test fn a_zero_root_memory_max_refuses_even_with_a_buildbuddy_run_id() -> Bool {
-  match user_work_scope_standing_with_root_memory(
+  match gunbc.compute.unit_bounds.user_work_scope_standing_with_root_memory(
     unit_test: false,
     github_actions: true,
-    cgroup: CgroupText { text: "0::/" },
-    bound: CgroupChainUnread { detail: "fixture" },
+    cgroup: (gunbc.compute.unit_bounds.CgroupText { text: "0::/" }),
+    bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }),
     systemd_manager_present: false,
     user_manager_reachable: false,
     xdg_runtime_dir: false,
-    root_memory: RootMemoryCapped { bytes: byte_size(0) },
-    slice_memory: RootMemoryUnreadable,
-    buildbuddy_run_id: BuildBuddyRunIdPresent { id: "measured-rbe-run" },
+    root_memory: (gunbc.compute.unit_bounds.RootMemoryCapped { bytes: std.measure.byte_size(0) }),
+    slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+    buildbuddy_run_id: (gunbc.compute.unit_bounds.BuildBuddyRunIdPresent { id: "measured-rbe-run" }),
   ) {
-    BoundedContainerUncapped =>
-      match user_work_scope_standing_effect(s: BoundedContainerUncapped) {
-        RefuseUserWorkScope { standing: BoundedContainerUncapped } => true
+    gunbc.compute.user_work_standing.BoundedContainerUncapped =>
+      match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.BoundedContainerUncapped) {
+        gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.BoundedContainerUncapped } => true
         _ => false
       }
     _ => false
@@ -889,20 +801,20 @@ test fn a_zero_root_memory_max_refuses_even_with_a_buildbuddy_run_id() -> Bool {
 }
 
 test fn a_namespaced_root_with_a_systemd_manager_still_wraps() -> Bool {
-  match user_work_scope_standing_with_root_memory(
+  match gunbc.compute.unit_bounds.user_work_scope_standing_with_root_memory(
     unit_test: false,
     github_actions: false,
-    cgroup: CgroupText { text: "0::/" }, bound: CgroupChainUnread { detail: "fixture" },
+    cgroup: (gunbc.compute.unit_bounds.CgroupText { text: "0::/" }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }),
     systemd_manager_present: true,
     user_manager_reachable: true,
     xdg_runtime_dir: true,
-    root_memory: RootMemoryCapped { bytes: byte_size(25769803776) },
-    slice_memory: RootMemoryUnreadable,
-    buildbuddy_run_id: BuildBuddyRunIdAbsent,
+    root_memory: (gunbc.compute.unit_bounds.RootMemoryCapped { bytes: std.measure.byte_size(25769803776) }),
+    slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
+    buildbuddy_run_id: gunbc.compute.unit_bounds.BuildBuddyRunIdAbsent,
   ) {
-    UserManagerOwed =>
-      match user_work_scope_standing_effect(s: UserManagerOwed) {
-        WrapIntoUserWorkSlice => true
+    gunbc.compute.user_work_standing.UserManagerOwed =>
+      match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.UserManagerOwed) {
+        gunbc.compute.user_work_standing.WrapIntoUserWorkSlice => true
         _ => false
       }
     _ => false
@@ -912,13 +824,13 @@ test fn a_namespaced_root_with_a_systemd_manager_still_wraps() -> Bool {
 test fn a_session_cgroup_without_a_modeled_cap_refuses() -> Bool {
   let cg = join([
     "0::",
-    user_work_scope_user_slice_cgroup_needle,
+    gunbc.compute.unit_bounds.user_work_scope_user_slice_cgroup_needle,
     "user-1000.slice/user@1000.service/app.slice/run-u.scope",
   ], "")
-  match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupText { text: cg }, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryUnreadable) {
-    UserSessionAbsent =>
-      match user_work_scope_standing_effect(s: UserSessionAbsent) {
-        RefuseUserWorkScope { standing: UserSessionAbsent } => true
+  match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: (gunbc.compute.unit_bounds.CgroupText { text: cg }), bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+    gunbc.compute.user_work_standing.UserSessionAbsent =>
+      match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.UserSessionAbsent) {
+        gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.UserSessionAbsent } => true
         _ => false
       }
     _ => false
@@ -926,10 +838,10 @@ test fn a_session_cgroup_without_a_modeled_cap_refuses() -> Bool {
 }
 
 test fn unreadable_cgroup_still_refuses() -> Bool {
-  match user_work_scope_standing(unit_test: false, github_actions: false, cgroup: CgroupReadFailed, bound: CgroupChainUnread { detail: "fixture" }, user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: RootMemoryUnreadable) {
-    CgroupUnreadable =>
-      match user_work_scope_standing_effect(s: CgroupUnreadable) {
-        RefuseUserWorkScope { standing: CgroupUnreadable } => true
+  match gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false, cgroup: gunbc.compute.unit_bounds.CgroupReadFailed, bound: (gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" }), user_manager_reachable: true, xdg_runtime_dir: true, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable) {
+    gunbc.compute.user_work_standing.CgroupUnreadable =>
+      match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.CgroupUnreadable) {
+        gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.CgroupUnreadable } => true
         _ => false
       }
     _ => false
@@ -937,98 +849,98 @@ test fn unreadable_cgroup_still_refuses() -> Bool {
 }
 
 test fn the_gunbc_test_user_work_scope_is_the_declared_wrap() -> Bool {
-  match gunbc_test_user_work_scope_command(label: "//gunbc/instruments:self-host") {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command } =>
-      slice_hits(words: argv_words(command: command)) == 1
-        && any(argv_words(command: command), w => w == "--user")
-        && any(argv_words(command: command), w => w == "--scope")
-        && any(argv_words(command: command), w => w == "test")
+  match gunbc.compute.unit_bounds.gunbc_test_user_work_scope_command(label: "//gunbc/instruments:self-host") {
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command } =>
+      slice_hits(words: extdeps.exec.command.argv_words(command: command)) == 1
+        && any(extdeps.exec.command.argv_words(command: command), w => w == "--user")
+        && any(extdeps.exec.command.argv_words(command: command), w => w == "--scope")
+        && any(extdeps.exec.command.argv_words(command: command), w => w == "test")
   }
 }
 
 test fn host_converge_backstop_knobs_name_user_at_service_uid() -> Bool {
-  match user_manager_backstop_for(host: operator_host_srv1) {
-    UserManagerBackstopNotOwed => false
-    UserManagerBackstopRefused { cause: _ } => false
-    UserManagerBackstopDerived { knobs } =>
+  match gunbc.host.host_converge.user_manager_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    gunbc.host.host_converge.UserManagerBackstopNotOwed => false
+    gunbc.host.host_converge.UserManagerBackstopRefused { cause: _ } => false
+    gunbc.host.host_converge.UserManagerBackstopDerived { knobs } =>
       knobs.length() == 2
-        && string_contains(s: user_manager_instance_unit(), pattern: "user@1000.service")
+        && string_contains(s: gunbc.host.host_converge.user_manager_instance_unit(), pattern: "user@1000.service")
         && any(knobs, k => k.name == "user_manager_memory_max_bytes")
         && any(knobs, k => k.name == "user_manager_memory_swap_max_bytes")
   }
 }
 
 test fn user_manager_backstop_is_owed_only_on_the_placed_host() -> Bool {
-  match user_manager_backstop_for(host: operator_host_srv1) {
-    UserManagerBackstopDerived { knobs } =>
+  match gunbc.host.host_converge.user_manager_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    gunbc.host.host_converge.UserManagerBackstopDerived { knobs } =>
       knobs.length() == 2
-        && match user_manager_backstop_for(host: operator_host_srv3) {
-          UserManagerBackstopNotOwed => true
-          UserManagerBackstopDerived { knobs: _ } => false
-          UserManagerBackstopRefused { cause: _ } => false
+        && match gunbc.host.host_converge.user_manager_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+          gunbc.host.host_converge.UserManagerBackstopNotOwed => true
+          gunbc.host.host_converge.UserManagerBackstopDerived { knobs: _ } => false
+          gunbc.host.host_converge.UserManagerBackstopRefused { cause: _ } => false
         }
-    UserManagerBackstopNotOwed => false
-    UserManagerBackstopRefused { cause: _ } => false
+    gunbc.host.host_converge.UserManagerBackstopNotOwed => false
+    gunbc.host.host_converge.UserManagerBackstopRefused { cause: _ } => false
   }
 }
 
 test fn approval_broker_runtime_caps_are_the_model_14_16_on_the_placed_host() -> Bool {
-  match approval_broker_runtime_caps_for(host: operator_host_srv1) {
-    ApprovalBrokerRuntimeCapsNotOwed => false
-    ApprovalBrokerRuntimeCapsRefused { cause: _ } => false
-    ApprovalBrokerRuntimeCapsDerived { knobs } =>
-      any(knobs, k => k.name == "approval_broker_memory_max_bytes" && k.desired == to_string(byte_size_count(b: approval_broker_slice_memory_max)))
-        && any(knobs, k => k.name == "approval_broker_memory_high_bytes" && k.desired == to_string(byte_size_count(b: approval_broker_slice_memory_high)))
-        && match approval_broker_runtime_caps_for(host: operator_host_srv3) {
-          ApprovalBrokerRuntimeCapsNotOwed => true
-          ApprovalBrokerRuntimeCapsDerived { knobs: _ } => false
-          ApprovalBrokerRuntimeCapsRefused { cause: _ } => false
+  match gunbc.host.host_converge.approval_broker_runtime_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    gunbc.host.host_converge.ApprovalBrokerRuntimeCapsNotOwed => false
+    gunbc.host.host_converge.ApprovalBrokerRuntimeCapsRefused { cause: _ } => false
+    gunbc.host.host_converge.ApprovalBrokerRuntimeCapsDerived { knobs } =>
+      any(knobs, k => k.name == "approval_broker_memory_max_bytes" && k.desired == to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.approval_broker_slice_memory_max)))
+        && any(knobs, k => k.name == "approval_broker_memory_high_bytes" && k.desired == to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.approval_broker_slice_memory_high)))
+        && match gunbc.host.host_converge.approval_broker_runtime_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+          gunbc.host.host_converge.ApprovalBrokerRuntimeCapsNotOwed => true
+          gunbc.host.host_converge.ApprovalBrokerRuntimeCapsDerived { knobs: _ } => false
+          gunbc.host.host_converge.ApprovalBrokerRuntimeCapsRefused { cause: _ } => false
         }
   }
 }
 
 test fn slice_control_caps_include_sessions_and_broker_on_srv1_only() -> Bool {
-  match slice_control_caps_for(host: operator_host_srv1) {
-    SliceControlNotOwed => false
-    SliceControlRefused { cause: _ } => false
-    SliceControlDerived { caps } =>
-      non_empty_to_list(xs: caps).length() == 2
-        && any(non_empty_to_list(xs: caps), c => c.unit as String == "sessions.slice" && byte_size_count(b: c.memory_max) == 147102629888)
-        && any(non_empty_to_list(xs: caps), c => c.unit as String == "gunbc-approval-broker.slice" && byte_size_count(b: c.memory_max) == 17179869184 && byte_size_count(b: c.memory_high) == 15032385536)
-        && match slice_control_caps_for(host: operator_host_srv3) {
-          SliceControlNotOwed => true
-          SliceControlDerived { caps: _ } => false
-          SliceControlRefused { cause: _ } => false
+  match gunbc.host.host_converge.slice_control_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    gunbc.host.host_converge.SliceControlNotOwed => false
+    gunbc.host.host_converge.SliceControlRefused { cause: _ } => false
+    gunbc.host.host_converge.SliceControlDerived { caps } =>
+      std.algebra.non_empty_to_list(xs: caps).length() == 2
+        && any(std.algebra.non_empty_to_list(xs: caps), c => c.unit as String == "sessions.slice" && std.measure.byte_size_count(b: c.memory_max) == 147102629888)
+        && any(std.algebra.non_empty_to_list(xs: caps), c => c.unit as String == "gunbc-approval-broker.slice" && std.measure.byte_size_count(b: c.memory_max) == 17179869184 && std.measure.byte_size_count(b: c.memory_high) == 15032385536)
+        && match gunbc.host.host_converge.slice_control_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+          gunbc.host.host_converge.SliceControlNotOwed => true
+          gunbc.host.host_converge.SliceControlDerived { caps: _ } => false
+          gunbc.host.host_converge.SliceControlRefused { cause: _ } => false
         }
   }
 }
 
 test fn slice_control_refuses_when_session_reservation_is_unestablished() -> Bool {
-  (match slice_control_caps_for(host: operator_host_e2d4b7) {
-    SliceControlRefused { cause: _ } => true
-    SliceControlNotOwed => false
-    SliceControlDerived { caps: _ } => false
+  (match gunbc.host.host_converge.slice_control_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
+    gunbc.host.host_converge.SliceControlRefused { cause: _ } => true
+    gunbc.host.host_converge.SliceControlNotOwed => false
+    gunbc.host.host_converge.SliceControlDerived { caps: _ } => false
   })
-    && (match slice_control_caps_for(host: operator_host_srv2) {
-      SliceControlDerived { caps: caps } =>
-        any(non_empty_to_list(xs: caps), c => c.unit as String == "sessions.slice"
-          && byte_size_count(b: c.memory_max) == 56908316672
-          && byte_size_count(b: c.memory_high) == 49392123904)
-      SliceControlNotOwed => false
-      SliceControlRefused { cause: _ } => false
+    && (match gunbc.host.host_converge.slice_control_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+      gunbc.host.host_converge.SliceControlDerived { caps: caps } =>
+        any(std.algebra.non_empty_to_list(xs: caps), c => c.unit as String == "sessions.slice"
+          && std.measure.byte_size_count(b: c.memory_max) == 56908316672
+          && std.measure.byte_size_count(b: c.memory_high) == 49392123904)
+      gunbc.host.host_converge.SliceControlNotOwed => false
+      gunbc.host.host_converge.SliceControlRefused { cause: _ } => false
     })
 }
 
-fn level(dir: NonEmptyStr, max: String) -> CgroupMemoryLevel {
-  CgroupMemoryLevelRead { dir: dir, max: parse_cgroup_memory_limit(body: max), high: CgroupMemoryUnlimited }
+fn level(dir: std.types.NonEmptyStr, max: String) -> extdeps.linux.cgroup_v2_memory.CgroupMemoryLevel {
+  extdeps.linux.cgroup_v2_memory.CgroupMemoryLevelRead { dir: dir, max: extdeps.linux.cgroup_v2_memory.parse_cgroup_memory_limit(body: max), high: extdeps.linux.cgroup_v2_memory.CgroupMemoryUnlimited }
 }
 
-fn bound_standing(levels: List<CgroupMemoryLevel>, swap: List<String>) -> String {
-  user_work_scope_standing_wire(s: user_work_scope_standing(unit_test: false, github_actions: false,
-    cgroup: CgroupText { text: "0::/system.slice/gunbc-revision-job.service" },
-    bound: CgroupChainRead { levels: levels, swap_max: map(swap, w => parse_cgroup_memory_limit(body: w)) },
-    user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryUnreadable
+fn bound_standing(levels: std.types.List<extdeps.linux.cgroup_v2_memory.CgroupMemoryLevel>, swap: std.types.List<String>) -> String {
+  gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false,
+    cgroup: gunbc.compute.unit_bounds.CgroupText { text: "0::/system.slice/gunbc-revision-job.service" },
+    bound: gunbc.compute.unit_bounds.CgroupChainRead { levels: levels, swap_max: map(swap, w => extdeps.linux.cgroup_v2_memory.parse_cgroup_memory_limit(body: w)) },
+    user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable
   ))
 }
 
@@ -1043,38 +955,38 @@ test fn unbounded_or_swap_allowed_or_unread_chains_refuse() -> Bool {
     && bound_standing(levels: [], swap: []) == "UncappedSystemSlice:system.slice:gunbc-revision-job.service"
     && bound_standing(levels: [level(dir: "/sys/fs/cgroup/system.slice/x.service", max: "0")], swap: ["0"]) == "UncappedSystemSlice:system.slice:gunbc-revision-job.service"
     && bound_standing(levels: [level(dir: "/sys/fs/cgroup/system.slice/x.service", max: "21474836480"), level(dir: "/sys/fs/cgroup/system.slice", max: "0")], swap: ["0", "max"]) == "UncappedSystemSlice:system.slice:gunbc-revision-job.service"
-    && user_work_scope_standing_wire(s: user_work_scope_standing(unit_test: false, github_actions: false,
-         cgroup: CgroupText { text: "0::/system.slice/x.service" }, bound: CgroupChainUnread { detail: "unreadable" },
-         user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: RootMemoryUnreadable
+    && gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: gunbc.compute.unit_bounds.user_work_scope_standing(unit_test: false, github_actions: false,
+         cgroup: gunbc.compute.unit_bounds.CgroupText { text: "0::/system.slice/x.service" }, bound: gunbc.compute.unit_bounds.CgroupChainUnread { detail: "unreadable" },
+         user_manager_reachable: false, xdg_runtime_dir: false, slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable
   )) == "UncappedSystemSlice:system.slice:x.service"
 }
 
 test fn wrap_keeps_the_tighter_of_caller_and_slice() -> Bool {
-  match user_work_pool_slots() {
-    UserWorkPoolSlotsDerived { slots } => {
-      let slice_max = user_work_slice_memory_max_of(slots: slots)
-      let caller_max = byte_size(8589934592)
-      let slice = UserWorkSliceInstalled { memory_max: slice_max, memory_high: MemoryUnbounded }
-      let caller = CallerEnvelopeObserved { memory_max: MemoryCapped { bytes: caller_max }, memory_high: MemoryUnbounded }
-      byte_size_count(b: slice_max) > byte_size_count(b: caller_max)
+  match gunbc.live_deploy.user_work_pool_slots.user_work_pool_slots() {
+    gunbc.live_deploy.user_work_pool_slots.UserWorkPoolSlotsDerived { slots } => {
+      let slice_max = gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: slots)
+      let caller_max = std.measure.byte_size(8589934592)
+      let slice = gunbc.compute.unit_bounds.UserWorkSliceInstalled { memory_max: slice_max, memory_high: gunbc.compute.unit_bounds.MemoryUnbounded }
+      let caller = gunbc.compute.unit_bounds.CallerEnvelopeObserved { memory_max: gunbc.compute.unit_bounds.MemoryCapped { bytes: caller_max }, memory_high: gunbc.compute.unit_bounds.MemoryUnbounded }
+      std.measure.byte_size_count(b: slice_max) > std.measure.byte_size_count(b: caller_max)
         && has_property(
-          props: user_work_wrap_ready_properties(slice: slice, caller: caller),
-          needle: join(["MemoryMax=", to_string(byte_size_count(b: caller_max))], ""),
+          props: gunbc.compute.unit_bounds.user_work_wrap_ready_properties(slice: slice, caller: caller),
+          needle: join(["MemoryMax=", to_string(std.measure.byte_size_count(b: caller_max))], ""),
         )
         && has_property(
-          props: user_work_wrap_envelope_properties(memory_max: caller_max, memory_high: MemoryUnbounded),
-          needle: join(["MemoryMax=", to_string(byte_size_count(b: caller_max))], ""),
+          props: gunbc.compute.unit_bounds.user_work_wrap_envelope_properties(memory_max: caller_max, memory_high: gunbc.compute.unit_bounds.MemoryUnbounded),
+          needle: join(["MemoryMax=", to_string(std.measure.byte_size_count(b: caller_max))], ""),
         )
     }
   }
 }
 
 test fn absent_slice_refuses_wrap() -> Bool {
-  let caller = CallerEnvelopeObserved { memory_max: MemoryUnbounded, memory_high: MemoryUnbounded }
-  match user_work_scope_standing_for_wrap(standing: UserManagerOwed, slice: UserWorkSliceNotInstalled, caller: caller) {
-    UserWorkSliceAbsent =>
-      match user_work_scope_standing_effect(s: UserWorkSliceAbsent) {
-        RefuseUserWorkScope { standing: UserWorkSliceAbsent } => true
+  let caller = gunbc.compute.unit_bounds.CallerEnvelopeObserved { memory_max: gunbc.compute.unit_bounds.MemoryUnbounded, memory_high: gunbc.compute.unit_bounds.MemoryUnbounded }
+  match gunbc.compute.unit_bounds.user_work_scope_standing_for_wrap(standing: gunbc.compute.user_work_standing.UserManagerOwed, slice: gunbc.compute.unit_bounds.UserWorkSliceNotInstalled, caller: caller) {
+    gunbc.compute.user_work_standing.UserWorkSliceAbsent =>
+      match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.UserWorkSliceAbsent) {
+        gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.UserWorkSliceAbsent } => true
         _ => false
       }
     _ => false
@@ -1082,11 +994,11 @@ test fn absent_slice_refuses_wrap() -> Bool {
 }
 
 test fn uncapped_slice_refuses_wrap() -> Bool {
-  let caller = CallerEnvelopeObserved { memory_max: MemoryUnbounded, memory_high: MemoryUnbounded }
-  match user_work_scope_standing_for_wrap(standing: UserManagerOwed, slice: UserWorkSliceUncappedInstall, caller: caller) {
-    UserWorkSliceUncapped =>
-      match user_work_scope_standing_effect(s: UserWorkSliceUncapped) {
-        RefuseUserWorkScope { standing: UserWorkSliceUncapped } => true
+  let caller = gunbc.compute.unit_bounds.CallerEnvelopeObserved { memory_max: gunbc.compute.unit_bounds.MemoryUnbounded, memory_high: gunbc.compute.unit_bounds.MemoryUnbounded }
+  match gunbc.compute.unit_bounds.user_work_scope_standing_for_wrap(standing: gunbc.compute.user_work_standing.UserManagerOwed, slice: gunbc.compute.unit_bounds.UserWorkSliceUncappedInstall, caller: caller) {
+    gunbc.compute.user_work_standing.UserWorkSliceUncapped =>
+      match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.UserWorkSliceUncapped) {
+        gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: gunbc.compute.user_work_standing.UserWorkSliceUncapped } => true
         _ => false
       }
     _ => false
@@ -1094,16 +1006,16 @@ test fn uncapped_slice_refuses_wrap() -> Bool {
 }
 
 test fn installed_capped_slice_admits_wrap() -> Bool {
-  match user_work_pool_slots() {
-    UserWorkPoolSlotsDerived { slots } => {
-      let slice_max = user_work_slice_memory_max_of(slots: slots)
-      let slice = UserWorkSliceInstalled { memory_max: slice_max, memory_high: MemoryUnbounded }
-      let caller = CallerEnvelopeObserved { memory_max: MemoryUnbounded, memory_high: MemoryUnbounded }
-      match user_work_scope_standing_for_wrap(standing: UserManagerOwed, slice: slice, caller: caller) {
-        UserManagerOwed =>
+  match gunbc.live_deploy.user_work_pool_slots.user_work_pool_slots() {
+    gunbc.live_deploy.user_work_pool_slots.UserWorkPoolSlotsDerived { slots } => {
+      let slice_max = gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: slots)
+      let slice = gunbc.compute.unit_bounds.UserWorkSliceInstalled { memory_max: slice_max, memory_high: gunbc.compute.unit_bounds.MemoryUnbounded }
+      let caller = gunbc.compute.unit_bounds.CallerEnvelopeObserved { memory_max: gunbc.compute.unit_bounds.MemoryUnbounded, memory_high: gunbc.compute.unit_bounds.MemoryUnbounded }
+      match gunbc.compute.unit_bounds.user_work_scope_standing_for_wrap(standing: gunbc.compute.user_work_standing.UserManagerOwed, slice: slice, caller: caller) {
+        gunbc.compute.user_work_standing.UserManagerOwed =>
           has_property(
-            props: user_work_wrap_ready_properties(slice: slice, caller: caller),
-            needle: join(["MemoryMax=", to_string(byte_size_count(b: slice_max))], ""),
+            props: gunbc.compute.unit_bounds.user_work_wrap_ready_properties(slice: slice, caller: caller),
+            needle: join(["MemoryMax=", to_string(std.measure.byte_size_count(b: slice_max))], ""),
           )
         _ => false
       }
@@ -1112,20 +1024,20 @@ test fn installed_capped_slice_admits_wrap() -> Bool {
 }
 
 test fn skip_standings_ignore_a_missing_user_work_slice() -> Bool {
-  let caller = CallerEnvelopeReadFailed
-  let slice = UserWorkSliceNotInstalled
-  match user_work_scope_standing_for_wrap(standing: AlreadyInSlice, slice: slice, caller: caller) {
-    AlreadyInSlice =>
-      match user_work_scope_standing_for_wrap(standing: RunnerSlotExempt, slice: slice, caller: caller) {
-        RunnerSlotExempt =>
-          match user_work_scope_standing_for_wrap(standing: CiExempt, slice: slice, caller: caller) {
-            CiExempt =>
-              match user_work_scope_standing_effect(s: AlreadyInSlice) {
-                SkipUserWorkScope { standing: AlreadyInSlice } =>
-                  match user_work_scope_standing_effect(s: RunnerSlotExempt) {
-                    SkipUserWorkScope { standing: RunnerSlotExempt } =>
-                      match user_work_scope_standing_effect(s: CiExempt) {
-                        SkipUserWorkScope { standing: CiExempt } => true
+  let caller = gunbc.compute.unit_bounds.CallerEnvelopeReadFailed
+  let slice = gunbc.compute.unit_bounds.UserWorkSliceNotInstalled
+  match gunbc.compute.unit_bounds.user_work_scope_standing_for_wrap(standing: gunbc.compute.user_work_standing.AlreadyInSlice, slice: slice, caller: caller) {
+    gunbc.compute.user_work_standing.AlreadyInSlice =>
+      match gunbc.compute.unit_bounds.user_work_scope_standing_for_wrap(standing: gunbc.compute.user_work_standing.RunnerSlotExempt, slice: slice, caller: caller) {
+        gunbc.compute.user_work_standing.RunnerSlotExempt =>
+          match gunbc.compute.unit_bounds.user_work_scope_standing_for_wrap(standing: gunbc.compute.user_work_standing.CiExempt, slice: slice, caller: caller) {
+            gunbc.compute.user_work_standing.CiExempt =>
+              match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.AlreadyInSlice) {
+                gunbc.compute.user_work_standing.SkipUserWorkScope { standing: gunbc.compute.user_work_standing.AlreadyInSlice } =>
+                  match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.RunnerSlotExempt) {
+                    gunbc.compute.user_work_standing.SkipUserWorkScope { standing: gunbc.compute.user_work_standing.RunnerSlotExempt } =>
+                      match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: gunbc.compute.user_work_standing.CiExempt) {
+                        gunbc.compute.user_work_standing.SkipUserWorkScope { standing: gunbc.compute.user_work_standing.CiExempt } => true
                         _ => false
                       }
                     _ => false
@@ -1140,110 +1052,110 @@ test fn skip_standings_ignore_a_missing_user_work_slice() -> Bool {
   }
 }
 
-fn composed_modeled_slice_standing(slice_memory: RootCgroupMemoryRead) -> UserWorkScopeStanding {
-  user_work_scope_standing_with_root_memory(
+fn composed_modeled_slice_standing(slice_memory: gunbc.compute.unit_bounds.RootCgroupMemoryRead) -> gunbc.compute.user_work_standing.UserWorkScopeStanding {
+  gunbc.compute.unit_bounds.user_work_scope_standing_with_root_memory(
     unit_test: false,
     github_actions: false,
-    cgroup: CgroupText {
+    cgroup: gunbc.compute.unit_bounds.CgroupText {
       text: join([
         "0::/",
-        gunbc_repository_convergence_slice_unit_name as String,
+        gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String,
         "/",
-        gunbc_tree_sync_unit_name as String,
+        gunbc.live_deploy.spec.gunbc_tree_sync_unit_name as String,
       ], ""),
-    }, bound: CgroupChainUnread { detail: "fixture" },
+    }, bound: gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" },
     systemd_manager_present: true,
     user_manager_reachable: false,
     xdg_runtime_dir: false,
-    root_memory: RootMemoryUnreadable,
+    root_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
     slice_memory: slice_memory,
-    buildbuddy_run_id: BuildBuddyRunIdAbsent,
+    buildbuddy_run_id: gunbc.compute.unit_bounds.BuildBuddyRunIdAbsent,
   )
 }
 
 test fn the_composed_entry_exempts_a_modeled_slice_with_a_finite_live_cap() -> Bool {
-  user_work_scope_standing_wire(s: composed_modeled_slice_standing(slice_memory: RootMemoryCapped { bytes: byte_size(25769803776) }))
+  gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: composed_modeled_slice_standing(slice_memory: gunbc.compute.unit_bounds.RootMemoryCapped { bytes: std.measure.byte_size(25769803776) }))
     == "ExemptSystemUnit:gunbc-repository-convergence.slice:gunbc-tree-sync.service:25769803776"
 }
 
 test fn the_composed_entry_refuses_a_modeled_slice_with_an_unbounded_live_cap() -> Bool {
-  user_work_scope_standing_wire(s: composed_modeled_slice_standing(slice_memory: RootMemoryUnbounded))
+  gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: composed_modeled_slice_standing(slice_memory: gunbc.compute.unit_bounds.RootMemoryUnbounded))
     == "UncappedSystemSlice:gunbc-repository-convergence.slice:gunbc-tree-sync.service"
 }
 
-data fci1_witness_control_unit: NonEmptyStr = "fci1-bounded-driver.service"
+data fci1_witness_control_unit: std.types.NonEmptyStr = "fci1-bounded-driver.service"
 
-fn fci1_control_standing(path: String, slice_memory: RootCgroupMemoryRead) -> UserWorkScopeStanding {
-  user_work_scope_standing_with_root_memory(
+fn fci1_control_standing(path: String, slice_memory: gunbc.compute.unit_bounds.RootCgroupMemoryRead) -> gunbc.compute.user_work_standing.UserWorkScopeStanding {
+  gunbc.compute.unit_bounds.user_work_scope_standing_with_root_memory(
     unit_test: false,
     github_actions: false,
-    cgroup: CgroupText { text: join(["0::/", path], "") },
-    bound: CgroupChainUnread { detail: "fixture" },
+    cgroup: gunbc.compute.unit_bounds.CgroupText { text: join(["0::/", path], "") },
+    bound: gunbc.compute.unit_bounds.CgroupChainUnread { detail: "fixture" },
     systemd_manager_present: true,
     user_manager_reachable: false,
     xdg_runtime_dir: false,
-    root_memory: RootMemoryUnreadable,
+    root_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable,
     slice_memory: slice_memory,
-    buildbuddy_run_id: BuildBuddyRunIdAbsent,
+    buildbuddy_run_id: gunbc.compute.unit_bounds.BuildBuddyRunIdAbsent,
   )
 }
 
 fn fci1_declared_slice_path() -> String {
-  join([fci1_controls_slice_unit_name as String, "/", fci1_witness_control_unit as String], "")
+  join([gunbc.live_deploy.slice_bounds.fci1_controls_slice_unit_name as String, "/", fci1_witness_control_unit as String], "")
 }
 
-fn fci1_declared_slice_cap() -> RootCgroupMemoryRead {
-  RootMemoryCapped { bytes: fci1_controls_slice_memory_max() }
+fn fci1_declared_slice_cap() -> gunbc.compute.unit_bounds.RootCgroupMemoryRead {
+  gunbc.compute.unit_bounds.RootMemoryCapped { bytes: gunbc.live_deploy.slice_bounds.fci1_controls_slice_memory_max() }
 }
 
 test fn fci1_control_in_the_declared_capped_slice_is_exempt() -> Bool {
-  user_work_scope_standing_wire(s: fci1_control_standing(path: fci1_declared_slice_path(), slice_memory: fci1_declared_slice_cap()))
-    == join(["ExemptSystemUnit:", fci1_controls_slice_unit_name as String, ":", fci1_witness_control_unit as String, ":", to_string(byte_size_count(b: fci1_controls_slice_memory_max()))], "")
+  gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: fci1_control_standing(path: fci1_declared_slice_path(), slice_memory: fci1_declared_slice_cap()))
+    == join(["ExemptSystemUnit:", gunbc.live_deploy.slice_bounds.fci1_controls_slice_unit_name as String, ":", fci1_witness_control_unit as String, ":", to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.fci1_controls_slice_memory_max()))], "")
 }
 
 test fn fci1_control_in_the_declared_slice_without_a_finite_cap_refuses() -> Bool {
-  user_work_scope_standing_wire(s: fci1_control_standing(path: fci1_declared_slice_path(), slice_memory: RootMemoryUnbounded))
-    == join(["UncappedSystemSlice:", fci1_controls_slice_unit_name as String, ":", fci1_witness_control_unit as String], "")
-    && user_work_scope_standing_wire(s: fci1_control_standing(path: fci1_declared_slice_path(), slice_memory: RootMemoryUnreadable))
-      == join(["UncappedSystemSlice:", fci1_controls_slice_unit_name as String, ":", fci1_witness_control_unit as String], "")
+  gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: fci1_control_standing(path: fci1_declared_slice_path(), slice_memory: gunbc.compute.unit_bounds.RootMemoryUnbounded))
+    == join(["UncappedSystemSlice:", gunbc.live_deploy.slice_bounds.fci1_controls_slice_unit_name as String, ":", fci1_witness_control_unit as String], "")
+    && gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: fci1_control_standing(path: fci1_declared_slice_path(), slice_memory: gunbc.compute.unit_bounds.RootMemoryUnreadable))
+      == join(["UncappedSystemSlice:", gunbc.live_deploy.slice_bounds.fci1_controls_slice_unit_name as String, ":", fci1_witness_control_unit as String], "")
 }
 
 test fn fci1_control_in_system_slice_refuses_even_with_a_finite_reading() -> Bool {
-  user_work_scope_standing_wire(s: fci1_control_standing(path: join(["system.slice/", fci1_witness_control_unit as String], ""), slice_memory: fci1_declared_slice_cap()))
+  gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: fci1_control_standing(path: join(["system.slice/", fci1_witness_control_unit as String], ""), slice_memory: fci1_declared_slice_cap()))
     == join(["UncappedSystemSlice:system.slice:", fci1_witness_control_unit as String], "")
 }
 
 test fn fci1_control_in_an_undeclared_slice_of_the_same_shape_refuses() -> Bool {
-  user_work_scope_standing_wire(s: fci1_control_standing(path: join(["gunbc-fci1-other.slice/", fci1_witness_control_unit as String], ""), slice_memory: fci1_declared_slice_cap()))
+  gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: fci1_control_standing(path: join(["gunbc-fci1-other.slice/", fci1_witness_control_unit as String], ""), slice_memory: fci1_declared_slice_cap()))
     == join(["UncappedSystemSlice:gunbc-fci1-other.slice:", fci1_witness_control_unit as String], "")
 }
 
 test fn fci1_control_slice_row_equals_the_fci1_envelope() -> Bool {
-  match fci1_bounded_execution_context(checkout_root: ".") {
-    Fci1BoundedExecutionContextBuilt { context: c } =>
-      finite_byte_size_count(size: c.memory_max) == byte_size_count(b: fci1_controls_slice_memory_max())
+  match gunbc.fabric.fci1_bounded_execution_context.fci1_bounded_execution_context(checkout_root: ".") {
+    gunbc.fabric.fci1_bounded_execution_context.Fci1BoundedExecutionContextBuilt { context: c } =>
+      std.measure.finite_byte_size_count(size: c.memory_max) == std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.fci1_controls_slice_memory_max())
         && match c.memory_high {
-          Present { value: h } => finite_byte_size_count(size: h) == byte_size_count(b: fci1_controls_slice_memory_high())
-          Absent => false
+          std.optional.Present { value: h } => std.measure.finite_byte_size_count(size: h) == std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.fci1_controls_slice_memory_high())
+          std.optional.Absent => false
         }
-        && any(declared_system_slice_memory_maxes(), r => (r.unit as String) == (fci1_controls_slice_unit_name as String))
+        && any(gunbc.live_deploy.slice_bounds.declared_system_slice_memory_maxes(), r => (r.unit as String) == (gunbc.live_deploy.slice_bounds.fci1_controls_slice_unit_name as String))
     _ => false
   }
 }
 
 test fn fci1_control_slice_unit_file_is_emitted_from_the_row() -> Bool {
-  let t = fci1_controls_slice_unit_text()
+  let t = gunbc.fabric.fci1_controls_slice.fci1_controls_slice_unit_text()
   string_contains(s: t, pattern: "[Slice]")
-    && string_contains(s: t, pattern: join(["MemoryMax=", to_string(byte_size_count(b: fci1_controls_slice_memory_max()))], ""))
-    && string_contains(s: t, pattern: join(["MemoryHigh=", to_string(byte_size_count(b: fci1_controls_slice_memory_high()))], ""))
-    && string_contains(s: t, pattern: join(["MemorySwapMax=", to_string(byte_size_count(b: fci1_controls_slice_memory_swap_max))], ""))
-    && string_contains(s: fci1_controls_slice_unit_path(), pattern: join(["/run/systemd/system/", fci1_controls_slice_unit_name as String], ""))
+    && string_contains(s: t, pattern: join(["MemoryMax=", to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.fci1_controls_slice_memory_max()))], ""))
+    && string_contains(s: t, pattern: join(["MemoryHigh=", to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.fci1_controls_slice_memory_high()))], ""))
+    && string_contains(s: t, pattern: join(["MemorySwapMax=", to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.fci1_controls_slice_memory_swap_max))], ""))
+    && string_contains(s: gunbc.fabric.fci1_controls_slice.fci1_controls_slice_unit_path(), pattern: join(["/run/systemd/system/", gunbc.live_deploy.slice_bounds.fci1_controls_slice_unit_name as String], ""))
 }
 
 test fn fci1_bounded_wrappers_carry_the_slice_and_the_unbounded_control_does_not() -> Bool {
-  match expected_fci1_bounded_execution_context_env() {
-    Fci1BoundedExecutionContextEmitted { content: c } => {
-      let slice_line = join(["--property=\"Slice=", fci1_controls_slice_unit_name as String, "\" \\\n"], "")
+  match gunbc.fabric.fci1_bounded_execution_context_emit.expected_fci1_bounded_execution_context_env() {
+    gunbc.fabric.fci1_bounded_execution_context_emit.Fci1BoundedExecutionContextEmitted { content: c } => {
+      let slice_line = join(["--property=\"Slice=", gunbc.live_deploy.slice_bounds.fci1_controls_slice_unit_name as String, "\" \\\n"], "")
       string_contains(s: c, pattern: slice_line)
         && string_contains(s: c, pattern: "fci1_run_unbounded_memory_control() {\n  local unit=$1 checkout_root=$2; shift 2\n  systemd-run --quiet --wait --pipe --collect --unit=\"$unit\" \\\n    --property=\"WorkingDirectory=$checkout_root\" \\\n    --property=\"MemoryMax=infinity\"")
         && string_contains(s: c, pattern: "fci1_install_controls_slice()")
@@ -1254,16 +1166,16 @@ test fn fci1_bounded_wrappers_carry_the_slice_and_the_unbounded_control_does_not
 }
 
 test fn the_committed_fci1_env_equals_the_emitter_output() -> Bool {
-  match expected_fci1_bounded_execution_context_env() {
-    Fci1BoundedExecutionContextEmitted { content: c } =>
+  match gunbc.fabric.fci1_bounded_execution_context_emit.expected_fci1_bounded_execution_context_env() {
+    gunbc.fabric.fci1_bounded_execution_context_emit.Fci1BoundedExecutionContextEmitted { content: c } =>
       filesystem_read(path: "tools/fabric_ci_fci1_bounded_execution_context.env").content == c
     _ => false
   }
 }
 
 test fn every_emitted_fci1_runner_pipes_the_unit_output_to_the_caller() -> Bool {
-  match expected_fci1_bounded_execution_context_env() {
-    Fci1BoundedExecutionContextEmitted { content: c } =>
+  match gunbc.fabric.fci1_bounded_execution_context_emit.expected_fci1_bounded_execution_context_env() {
+    gunbc.fabric.fci1_bounded_execution_context_emit.Fci1BoundedExecutionContextEmitted { content: c } =>
       string_contains(s: c, pattern: "fci1_run_bounded_driver() {\n  local checkout_root=$1; shift\n  systemd-run --quiet --wait --pipe --collect")
         && string_contains(s: c, pattern: "fci1_run_bounded_submitter() {\n  local unit=$1 checkout_root=$2; shift 2\n  systemd-run --quiet --wait --pipe --collect")
         && string_contains(s: c, pattern: "fci1_run_bounded_dependent_submitter() {\n  local unit=$1 checkout_root=$2 runtime_directory=$3; shift 3\n  systemd-run --quiet --wait --pipe --collect")
@@ -1275,11 +1187,11 @@ test fn every_emitted_fci1_runner_pipes_the_unit_output_to_the_caller() -> Bool 
 
 test fn the_seed_slice_list_equals_the_declared_capped_rows_plus_sessions() -> Bool {
   let seed = filesystem_read(path: seed_user_work_scope_path).content
-  let capped = declared_system_slice_memory_maxes_including_deployment() |> filter(row => byte_size_count(b: row.memory_max) > 0)
+  let capped = gunbc.live_deploy.spec.declared_system_slice_memory_maxes_including_deployment() |> filter(row => std.measure.byte_size_count(b: row.memory_max) > 0)
   let rendered = join(
     concat(
       map(capped, row => join(["    \"", row.unit as String, "\",\n"], "")),
-      [join(["    \"", gunbc_oomd_sessions_slice as String, "\",\n"], "")],
+      [join(["    \"", gunbc.oomd_install.gunbc_oomd_sessions_slice as String, "\",\n"], "")],
     ),
     "",
   )
@@ -1287,21 +1199,21 @@ test fn the_seed_slice_list_equals_the_declared_capped_rows_plus_sessions() -> B
 }
 
 test fn a_host_without_cgroups_admits_only_an_operator_terminal_run() -> Bool {
-  let admitted = match user_work_host_facility_standing(host: HostWithoutCgroups { stdin_terminal: true }, github_actions: false) {
-    Present { value: s } => match user_work_scope_standing_effect(s: s) {
-      SkipUserWorkScope { standing: _ } => user_work_scope_standing_wire(s: s) == "OperatorHostWithoutCgroups:no memory bound on this host"
+  let admitted = match gunbc.compute.unit_bounds.user_work_host_facility_standing(host: (gunbc.compute.unit_bounds.HostWithoutCgroups { stdin_terminal: true }), github_actions: false) {
+    std.optional.Present { value: s } => match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: s) {
+      gunbc.compute.user_work_standing.SkipUserWorkScope { standing: _ } => gunbc.compute.user_work_standing.user_work_scope_standing_wire(s: s) == "OperatorHostWithoutCgroups:no memory bound on this host"
       _ => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
-  let refused_without_terminal = match user_work_host_facility_standing(host: HostWithoutCgroups { stdin_terminal: false }, github_actions: false) {
-    Present { value: s } => match user_work_scope_standing_effect(s: s) { RefuseUserWorkScope { standing: _ } => true  _ => false }
-    Absent => false
+  let refused_without_terminal = match gunbc.compute.unit_bounds.user_work_host_facility_standing(host: (gunbc.compute.unit_bounds.HostWithoutCgroups { stdin_terminal: false }), github_actions: false) {
+    std.optional.Present { value: s } => match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: s) { gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: _ } => true  _ => false }
+    std.optional.Absent => false
   }
-  let refused_in_ci = match user_work_host_facility_standing(host: HostWithoutCgroups { stdin_terminal: true }, github_actions: true) {
-    Present { value: s } => match user_work_scope_standing_effect(s: s) { RefuseUserWorkScope { standing: _ } => true  _ => false }
-    Absent => false
+  let refused_in_ci = match gunbc.compute.unit_bounds.user_work_host_facility_standing(host: (gunbc.compute.unit_bounds.HostWithoutCgroups { stdin_terminal: true }), github_actions: true) {
+    std.optional.Present { value: s } => match gunbc.compute.user_work_standing.user_work_scope_standing_effect(s: s) { gunbc.compute.user_work_standing.RefuseUserWorkScope { standing: _ } => true  _ => false }
+    std.optional.Absent => false
   }
-  let cgroup_host_unclassified = match user_work_host_facility_standing(host: HostWithCgroups, github_actions: false) { Absent => true  Present { value: _ } => false }
+  let cgroup_host_unclassified = match gunbc.compute.unit_bounds.user_work_host_facility_standing(host: gunbc.compute.unit_bounds.HostWithCgroups, github_actions: false) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
   admitted && refused_without_terminal && refused_in_ci && cgroup_host_unclassified
 }

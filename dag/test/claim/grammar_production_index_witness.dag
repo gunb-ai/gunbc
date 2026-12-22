@@ -1,45 +1,34 @@
 module test.claim.grammar_production_index_witness
 
-import std.types { Bool, Int, List, String }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { list_snoc_item, list_append, length }
-import v2.std.node { Atom, Conj, Edge, Node, Positional, Symbol, TypeNode, NotADeclaration }
-import v2.std.witness { Holds, Violates }
-import v2.std.grammar {
-  FormalProduction,
-  grammar_formal_production, grammar_formal_terminal_free, grammar_formal_terminal_bound, grammar_formal_nonterminal_occurrence,
-  formal_production_index, formal_productions_asked_indexed, formal_production_for_lhs_exact,
-  formal_production_unique_emitted_match, conj_positional_children
+
+fn pi_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn pi_atom(s: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: s } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn pi_conj(children: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: map(children, c => v2.std.node.Edge { label: v2.std.node.Positional, target: c, declaration: v2.std.node.NotADeclaration }), occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn pi_conj(children: List<Node>) -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: map(children, c => Edge { label: Positional, target: c, declaration: NotADeclaration }), occurrence_id: OccurrenceSynthetic }
-}
-
-fn pi_tagged(alternatives: Int, acc: List<FormalProduction>) -> List<FormalProduction> {
+fn pi_tagged(alternatives: Int, acc: std.types.List<v2.std.grammar.FormalProduction>) -> std.types.List<v2.std.grammar.FormalProduction> {
   if alternatives <= 0 { acc } else {
-    pi_tagged(alternatives: alternatives - 1, acc: list_snoc_item(xs: acc, item: grammar_formal_production(lhs: ^pi_item, rhs: [grammar_formal_terminal_bound(identity: ^pi_kind, binding: concat("pi_tag_", to_string(alternatives))), grammar_formal_terminal_free(identity: ^pi_tok)])))
+    pi_tagged(alternatives: alternatives - 1, acc: std.algebra.list_snoc_item(xs: acc, item: v2.std.grammar.grammar_formal_production(lhs: ^pi_item, rhs: [v2.std.grammar.grammar_formal_terminal_bound(identity: ^pi_kind, binding: concat("pi_tag_", to_string(alternatives))), v2.std.grammar.grammar_formal_terminal_free(identity: ^pi_tok)])))
   }
 }
 
-fn pi_grammar() -> List<FormalProduction> {
-  list_append(left: pi_tagged(alternatives: 32, acc: []), right: [
-    grammar_formal_production(lhs: ^pi_item, rhs: [grammar_formal_terminal_free(identity: ^pi_tok), grammar_formal_terminal_free(identity: ^pi_tok), grammar_formal_terminal_free(identity: ^pi_tok)]),
-    grammar_formal_production(lhs: ^pi_list, rhs: [grammar_formal_nonterminal_occurrence(identity: ^pi_item)]),
-    grammar_formal_production(lhs: ^pi_list, rhs: [grammar_formal_nonterminal_occurrence(identity: ^pi_item), grammar_formal_nonterminal_occurrence(identity: ^pi_list)])
+fn pi_grammar() -> std.types.List<v2.std.grammar.FormalProduction> {
+  std.algebra.list_append(left: pi_tagged(alternatives: 32, acc: []), right: [
+    v2.std.grammar.grammar_formal_production(lhs: ^pi_item, rhs: [v2.std.grammar.grammar_formal_terminal_free(identity: ^pi_tok), v2.std.grammar.grammar_formal_terminal_free(identity: ^pi_tok), v2.std.grammar.grammar_formal_terminal_free(identity: ^pi_tok)]),
+    v2.std.grammar.grammar_formal_production(lhs: ^pi_list, rhs: [v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^pi_item)]),
+    v2.std.grammar.grammar_formal_production(lhs: ^pi_list, rhs: [v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^pi_item), v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^pi_list)])
   ])
 }
 
-fn pi_item_node(tag: String, i: Int) -> Node {
+fn pi_item_node(tag: String, i: Int) -> v2.std.node.Node {
   pi_conj(children: [pi_atom(s: tag), pi_atom(s: concat("item_", to_string(i)))])
 }
 
-fn pi_candidates(emitted: Node) -> Int {
-  length(xs: formal_productions_asked_indexed(index: formal_production_index(productions: pi_grammar()), asked: [^pi_item], emitted: emitted, children: conj_positional_children(parent: emitted)))
+fn pi_candidates(emitted: v2.std.node.Node) -> Int {
+  std.algebra.length(xs: v2.std.grammar.formal_productions_asked_indexed(index: v2.std.grammar.formal_production_index(productions: pi_grammar()), asked: [^pi_item], emitted: emitted, children: v2.std.grammar.conj_positional_children(parent: emitted)))
 }
 
 test fn a_tagged_node_is_offered_its_bucket_and_the_untagged_rows_only() -> Bool {
@@ -50,41 +39,41 @@ test fn a_tag_naming_no_bucket_is_offered_the_untagged_rows_only() -> Bool {
   pi_candidates(emitted: pi_item_node(tag: "pi_tag_absent", i: 0)) == 1
 }
 
-fn pi_list_subject() -> Node {
+fn pi_list_subject() -> v2.std.node.Node {
   pi_conj(children: [pi_item_node(tag: "pi_tag_1", i: 0)])
 }
 
 test fn an_untagged_lhs_is_offered_all_its_rows() -> Bool {
-  length(xs: formal_productions_asked_indexed(index: formal_production_index(productions: pi_grammar()), asked: [^pi_list], emitted: pi_list_subject(), children: conj_positional_children(parent: pi_list_subject()))) == 2
+  std.algebra.length(xs: v2.std.grammar.formal_productions_asked_indexed(index: v2.std.grammar.formal_production_index(productions: pi_grammar()), asked: [^pi_list], emitted: pi_list_subject(), children: v2.std.grammar.conj_positional_children(parent: pi_list_subject()))) == 2
 }
 
 test fn resolution_through_the_index_selects_a_list_of_tagged_items() -> Bool {
   let subject = pi_conj(children: [pi_item_node(tag: "pi_tag_3", i: 1), pi_conj(children: [pi_item_node(tag: "pi_tag_29", i: 0)])])
-  match formal_production_for_lhs_exact(productions: pi_grammar(), lhs: ^pi_list, child: subject) {
-    Holds { value: _ } => true
-    Violates { diagnostic: _ } => false
+  match v2.std.grammar.formal_production_for_lhs_exact(productions: pi_grammar(), lhs: ^pi_list, child: subject) {
+    v2.std.witness.Holds { value: _ } => true
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
-fn pi_exact() -> FormalProduction {
-  grammar_formal_production(lhs: ^pi_atom_lhs, rhs: [grammar_formal_terminal_bound(identity: ^pi_tok, binding: ^pi_atom_tag)])
+fn pi_exact() -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.grammar_formal_production(lhs: ^pi_atom_lhs, rhs: [v2.std.grammar.grammar_formal_terminal_bound(identity: ^pi_tok, binding: ^pi_atom_tag)])
 }
 
-fn pi_free() -> FormalProduction {
-  grammar_formal_production(lhs: ^pi_atom_lhs, rhs: [grammar_formal_terminal_free(identity: ^pi_tok)])
+fn pi_free() -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.grammar_formal_production(lhs: ^pi_atom_lhs, rhs: [v2.std.grammar.grammar_formal_terminal_free(identity: ^pi_tok)])
 }
 
-fn pi_refuses_as(productions: List<FormalProduction>, subject: Node, reason: Symbol) -> Bool {
-  match formal_production_unique_emitted_match(productions: productions, child: subject) {
-    Holds { value: _ } => false
-    Violates { diagnostic: d } => d.reason == reason
+fn pi_refuses_as(productions: std.types.List<v2.std.grammar.FormalProduction>, subject: v2.std.node.Node, reason: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.formal_production_unique_emitted_match(productions: productions, child: subject) {
+    v2.std.witness.Holds { value: _ } => false
+    v2.std.witness.Violates { diagnostic: d } => d.reason == reason
   }
 }
 
 test fn a_bare_atom_selects_its_singleton_exact_production() -> Bool {
-  match formal_production_unique_emitted_match(productions: [pi_exact()], child: pi_atom(s: ^pi_atom_tag)) {
-    Holds { value: p } => p == pi_exact()
-    Violates { diagnostic: _ } => false
+  match v2.std.grammar.formal_production_unique_emitted_match(productions: [pi_exact()], child: pi_atom(s: ^pi_atom_tag)) {
+    v2.std.witness.Holds { value: p } => p == pi_exact()
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 

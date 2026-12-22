@@ -1,100 +1,43 @@
 module v2.extdeps.languages.swift.rows
 
-import std.types { String, List, Bool, Int, Char, Map }
-import std.unicode.scalar { from_code_point }
-import std.error_primitives { Ok, Err }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.optional { Optional, Present, Absent }
-import std.algebra { list_append, length, empty_map, map_insert }
-import extdeps.numeric.base16 { int_to_upper_hex }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import v2.std.node { Conj, Edge, Node, Authored, Positional, Symbol, TypeNode, Atom, NotADeclaration }
 
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.witness { Holds, Violates }
-import v2.std.grammar {
-  FormalProduction, FormalGrammarSymbol,
-  grammar_formal_production, grammar_formal_terminal, grammar_formal_terminal_bound, grammar_formal_terminal_free,
-  grammar_formal_nonterminal_occurrence, grammar_formal_nested_occurrence,
-  derive_grammar_relation_row_for_lhs
-}
-import v2.std.compilers.lexing { LexRule, LexRuleSet, LexRules, LiteralPattern, ModeledLexRules, TokenRule }
-import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
-  TargetModel, TokenClassEmitTransform, EmitSpellingConstant, EmitLineBreaks, ProducedDeclUnwired, render_target_text
-}
-import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
-import v2.compiler.target_serialize { target_serialize_derived_row_bounded }
-import v2.extdeps.languages.swift.syntax {
-  SwiftComment, SwiftLineComment, SwiftDocLineComment,
-  SwiftType, SwiftTypeIdentifier, SwiftArrayType, SwiftDictionaryType, SwiftOptionalType, SwiftTupleType, SwiftTupleTypeElement,
-  SwiftAttribute, SwiftDeclarationModifier,
-  SwiftStaticModifier, SwiftPrivateModifier, SwiftFileprivateModifier, SwiftFinalModifier, SwiftIndirectModifier,
-  SwiftMutatingModifier, SwiftNonisolatedModifier, SwiftOverrideModifier,
-  SwiftArgument, SwiftStringLiteralDelimiter, SwiftStaticStringDelimiter, SwiftExtendedStringDelimiter,
-  SwiftStringSegment, SwiftStringText, SwiftStringInterpolation, SwiftDictionaryElement,
-  SwiftTryOperator, SwiftTry, SwiftOptionalTry, SwiftForcedTry,
-  SwiftTypeCastingOperator, SwiftIsCast, SwiftAsCast, SwiftConditionalAsCast, SwiftForcedAsCast,
-  SwiftPrefixOperator, SwiftLogicalNotOperator, SwiftNegationOperator,
-  SwiftInfixOperator, SwiftAddOperator, SwiftSubtractOperator, SwiftMultiplyOperator, SwiftEqualOperator, SwiftNotEqualOperator,
-  SwiftLessThanOperator, SwiftGreaterThanOperator, SwiftLessThanOrEqualOperator, SwiftGreaterThanOrEqualOperator,
-  SwiftLogicalAndOperator, SwiftLogicalOrOperator, SwiftNilCoalescingOperator, SwiftClosedRangeOperator, SwiftHalfOpenRangeOperator,
-  SwiftAssignmentOperator, SwiftAddAssignmentOperator,
-  SwiftExpr, SwiftIdentifierExpr, SwiftWildcardExpr, SwiftImplicitMemberExpr, SwiftExplicitMemberExpr, SwiftOptionalChainingExpr,
-  SwiftFunctionCallExpr, SwiftSubscriptExpr, SwiftStringLiteral, SwiftIntegerLiteral, SwiftBooleanLiteral, SwiftNilLiteral,
-  SwiftArrayLiteral, SwiftDictionaryLiteral, SwiftTupleExpr, SwiftParenthesizedExpr, SwiftClosure, SwiftTryExpr, SwiftAwaitExpr,
-  SwiftPrefixExpr, SwiftInfixExpr, SwiftTernaryConditionalExpr, SwiftTypeCastingExpr, SwiftKeyPathExpr,
-  SwiftClosureExpr,
-  SwiftBindingKeyword, SwiftLet, SwiftVar,
-  SwiftPattern, SwiftIdentifierPattern, SwiftWildcardPattern, SwiftTuplePattern, SwiftValueBindingPattern, SwiftEnumCasePattern, SwiftExpressionPattern,
-  SwiftCondition, SwiftExpressionCondition, SwiftOptionalBindingCondition,
-  SwiftElseClause, SwiftNoElse, SwiftElseBlock, SwiftElseIf,
-  SwiftCaseLabel, SwiftCaseItems, SwiftDefaultLabel, SwiftSwitchCase, SwiftCatchClause,
-  SwiftStmt, SwiftExpressionStmt, SwiftDeclarationStmt, SwiftReturnStmt, SwiftThrowStmt, SwiftIfStmt, SwiftGuardStmt,
-  SwiftForInStmt, SwiftSwitchStmt, SwiftDoStmt, SwiftCommentedStmt,
-  SwiftParameter, SwiftEnumCaseElement,
-  SwiftDecl, SwiftImportDecl, SwiftVariableDecl, SwiftComputedPropertyDecl, SwiftFunctionDecl, SwiftInitializerDecl,
-  SwiftStructDecl, SwiftClassDecl, SwiftEnumDecl, SwiftEnumCaseDecl, SwiftExtensionDecl, SwiftCommentedDecl,
-  SwiftSourceFile
-}
-import std.host_text { chars }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/swiftlang/swift-book/tree/swift-6.2-RELEASE/TSPL.docc/ReferenceManual"
   }
 }
 
-fn swr_p(lhs: Symbol, tag: Symbol, rhs: List<FormalGrammarSymbol>) -> FormalProduction {
-  grammar_formal_production(lhs: lhs, rhs: list_append(left: [grammar_formal_terminal_bound(identity: ^swift_tok_kind, binding: tag)], right: rhs))
+fn swr_p(lhs: v2.std.node.Symbol, tag: v2.std.node.Symbol, rhs: std.types.List<v2.std.grammar.FormalGrammarSymbol>) -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.grammar_formal_production(lhs: lhs, rhs: std.algebra.list_append(left: [v2.std.grammar.grammar_formal_terminal_bound(identity: ^swift_tok_kind, binding: tag)], right: rhs))
 }
-fn swr_t(c: Symbol) -> FormalGrammarSymbol { grammar_formal_terminal(identity: c) }
-fn swr_i() -> FormalGrammarSymbol { grammar_formal_terminal_free(identity: ^swift_tok_ident) }
-fn swr_l() -> FormalGrammarSymbol { grammar_formal_terminal_free(identity: ^swift_tok_lexeme) }
-fn swr_n(x: Symbol) -> FormalGrammarSymbol { grammar_formal_nonterminal_occurrence(identity: x) }
-fn swr_nb(x: Symbol) -> FormalGrammarSymbol { grammar_formal_nested_occurrence(identity: x, unit: ^swift_indent) }
-fn swr_line() -> FormalGrammarSymbol { grammar_formal_terminal(identity: ^swift_tok_line) }
+fn swr_t(c: v2.std.node.Symbol) -> v2.std.grammar.FormalGrammarSymbol { v2.std.grammar.grammar_formal_terminal(identity: c) }
+fn swr_i() -> v2.std.grammar.FormalGrammarSymbol { v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_tok_ident) }
+fn swr_l() -> v2.std.grammar.FormalGrammarSymbol { v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_tok_lexeme) }
+fn swr_n(x: v2.std.node.Symbol) -> v2.std.grammar.FormalGrammarSymbol { v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: x) }
+fn swr_nb(x: v2.std.node.Symbol) -> v2.std.grammar.FormalGrammarSymbol { v2.std.grammar.grammar_formal_nested_occurrence(identity: x, unit: ^swift_indent) }
+fn swr_line() -> v2.std.grammar.FormalGrammarSymbol { v2.std.grammar.grammar_formal_terminal(identity: ^swift_tok_line) }
 
-fn swr_cat(parts: List<List<FormalProduction>>) -> List<FormalProduction> {
-  fold(parts, init: [], f: (acc, part) => list_append(left: acc, right: part))
+fn swr_cat(parts: std.types.List<std.types.List<v2.std.grammar.FormalProduction>>) -> std.types.List<v2.std.grammar.FormalProduction> {
+  fold(parts, init: [], f: (acc, part) => std.algebra.list_append(left: acc, right: part))
 }
 
-fn swr_sep_list(lhs: Symbol, item: Symbol, sep: Symbol) -> List<FormalProduction> {
+fn swr_sep_list(lhs: v2.std.node.Symbol, item: v2.std.node.Symbol, sep: v2.std.node.Symbol) -> std.types.List<v2.std.grammar.FormalProduction> {
   [
     swr_p(lhs: lhs, tag: ^swr_k_one, rhs: [swr_n(x: item)]),
     swr_p(lhs: lhs, tag: ^swr_k_cons, rhs: [swr_n(x: item), swr_t(c: sep), swr_n(x: lhs)])
   ]
 }
 
-fn swr_opt(lhs: Symbol, inner: List<FormalGrammarSymbol>) -> List<FormalProduction> {
+fn swr_opt(lhs: v2.std.node.Symbol, inner: std.types.List<v2.std.grammar.FormalGrammarSymbol>) -> std.types.List<v2.std.grammar.FormalProduction> {
   [swr_p(lhs: lhs, tag: ^swr_k_none, rhs: []), swr_p(lhs: lhs, tag: ^swr_k_some, rhs: inner)]
 }
 
-fn swr_block_rhs(body: Symbol) -> List<FormalGrammarSymbol> {
+fn swr_block_rhs(body: v2.std.node.Symbol) -> std.types.List<v2.std.grammar.FormalGrammarSymbol> {
   [swr_t(c: ^swift_tok_block_open), swr_nb(x: body), swr_line(), swr_t(c: ^swift_tok_rbrace)]
 }
 
-fn swift_row_productions_structure() -> List<FormalProduction> {
+fn swift_row_productions_structure() -> std.types.List<v2.std.grammar.FormalProduction> {
   swr_cat(parts: [[
     swr_p(lhs: ^swr_file, tag: ^swr_k_file, rhs: [swr_n(x: ^swr_top)]),
     swr_p(lhs: ^swr_top, tag: ^swr_k_one, rhs: [swr_n(x: ^swr_decl), swr_line()]),
@@ -123,7 +66,7 @@ fn swift_row_productions_structure() -> List<FormalProduction> {
   ])
 }
 
-fn swift_row_productions_decls() -> List<FormalProduction> {
+fn swift_row_productions_decls() -> std.types.List<v2.std.grammar.FormalProduction> {
   swr_cat(parts: [[
     swr_p(lhs: ^swr_decl, tag: ^swr_k_commented, rhs: [swr_n(x: ^swr_comments), swr_n(x: ^swr_decl)]),
     swr_p(lhs: ^swr_decl, tag: ^swr_k_import, rhs: [swr_n(x: ^swr_attrs), swr_t(c: ^swift_tok_import), swr_i()]),
@@ -152,7 +95,7 @@ fn swift_row_productions_decls() -> List<FormalProduction> {
   ])
 }
 
-fn swift_row_productions_types() -> List<FormalProduction> {
+fn swift_row_productions_types() -> std.types.List<v2.std.grammar.FormalProduction> {
   swr_cat(parts: [[
     swr_p(lhs: ^swr_type, tag: ^swr_k_named, rhs: [swr_i(), swr_n(x: ^swr_opt_generics)]),
     swr_p(lhs: ^swr_type, tag: ^swr_k_array, rhs: [swr_t(c: ^swift_tok_lbracket), swr_n(x: ^swr_type), swr_t(c: ^swift_tok_rbracket)]),
@@ -168,7 +111,7 @@ fn swift_row_productions_types() -> List<FormalProduction> {
   ])
 }
 
-fn swift_row_productions_statements() -> List<FormalProduction> {
+fn swift_row_productions_statements() -> std.types.List<v2.std.grammar.FormalProduction> {
   swr_cat(parts: [[
     swr_p(lhs: ^swr_stmt, tag: ^swr_k_expr, rhs: [swr_n(x: ^swr_expr)]),
     swr_p(lhs: ^swr_stmt, tag: ^swr_k_decl, rhs: [swr_n(x: ^swr_decl)]),
@@ -209,7 +152,7 @@ fn swift_row_productions_statements() -> List<FormalProduction> {
   ])
 }
 
-fn swift_row_productions_expressions() -> List<FormalProduction> {
+fn swift_row_productions_expressions() -> std.types.List<v2.std.grammar.FormalProduction> {
   swr_cat(parts: [[
     swr_p(lhs: ^swr_expr, tag: ^swr_k_ident, rhs: [swr_i()]),
     swr_p(lhs: ^swr_expr, tag: ^swr_k_wildcard, rhs: [swr_t(c: ^swift_tok_underscore)]),
@@ -261,7 +204,7 @@ fn swift_row_productions_expressions() -> List<FormalProduction> {
   ])
 }
 
-fn swift_row_productions() -> List<FormalProduction> {
+fn swift_row_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
   swr_cat(parts: [
     swift_row_productions_structure(),
     swift_row_productions_decls(),
@@ -271,12 +214,12 @@ fn swift_row_productions() -> List<FormalProduction> {
   ])
 }
 
-fn swr_lex(c: Symbol, text: String) -> LexRule {
-  TokenRule { token_class: c, pattern: LiteralPattern { text: chars(text: text) } }
+fn swr_lex(c: v2.std.node.Symbol, text: String) -> v2.std.compilers.lexing.LexRule {
+  v2.std.compilers.lexing.TokenRule { token_class: c, pattern: v2.std.compilers.lexing.LiteralPattern { text: std.host_text.chars(text: text) } }
 }
 
-fn swift_row_lex() -> LexRules {
-  ModeledLexRules { root: LexRuleSet { rules: [
+fn swift_row_lex() -> v2.std.compilers.lexing.LexRules {
+  v2.std.compilers.lexing.ModeledLexRules { root: v2.std.compilers.lexing.LexRuleSet { rules: [
     swr_lex(c: ^swift_tok_line, text: ""),
     swr_lex(c: ^swift_tok_block_open, text: " \{"),
     swr_lex(c: ^swift_tok_lbrace, text: "\{"),
@@ -343,66 +286,66 @@ fn swift_row_lex() -> LexRules {
   ], modes: [] } }
 }
 
-fn swift_row_emit_transforms() -> Map<Symbol, TokenClassEmitTransform> {
-  map_insert(map_insert(empty_map(), ^swift_tok_kind, EmitSpellingConstant { value: "" }), ^swift_tok_line, EmitLineBreaks { before: 0, after: 1 })
+fn swift_row_emit_transforms() -> std.types.Map<v2.std.node.Symbol, v2.std.compilers.target_model.TokenClassEmitTransform> {
+  std.algebra.map_insert(std.algebra.map_insert(std.algebra.empty_map(), ^swift_tok_kind, v2.std.compilers.target_model.EmitSpellingConstant { value: "" }), ^swift_tok_line, v2.std.compilers.target_model.EmitLineBreaks { before: 0, after: 1 })
 }
 
-fn swift_row_binding_spellings() -> Map<Symbol, String> {
-  map_insert(empty_map(), ^swift_indent, "    ")
+fn swift_row_binding_spellings() -> std.types.Map<v2.std.node.Symbol, String> {
+  std.algebra.map_insert(std.algebra.empty_map(), ^swift_indent, "    ")
 }
 
-fn swift_row_target_model(row: Node) -> TargetModel {
-  TargetModel {
-    primitive_realizations: PrimitiveRealizationsUnwired,
+fn swift_row_target_model(row: v2.std.node.Node) -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
     bundle: swl_named_conj(name: ^target_model_edge_translation_rules, target: swift_row_rules(row: row)),
     lex: swift_row_lex(),
     binding_spellings: swift_row_binding_spellings(),
     token_class_emit_transforms: swift_row_emit_transforms(),
     authority_source_text: "",
-    runtime_row: target_emit_host_runtime_row_unconfigured,
-    produced_decl_support: ProducedDeclUnwired
+    runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured,
+    produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired
   }
 }
 
-fn swift_row_rules(row: Node) -> Node {
+fn swift_row_rules(row: v2.std.node.Node) -> v2.std.node.Node {
   swl_named_conj(name: ^swift_relation_rule_program, target: row)
 }
 
-fn swl_named_conj(name: Symbol, target: Node) -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: [Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }], occurrence_id: OccurrenceSynthetic }
+fn swl_named_conj(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
 type SwiftRowEmission
   = SwiftRowEmitted { source: String }
-  | SwiftRowEmissionRefused { reason: Symbol }
+  | SwiftRowEmissionRefused { reason: v2.std.node.Symbol }
 
-fn swift_rows_emit_source_file(f: SwiftSourceFile) -> SwiftRowEmission {
+fn swift_rows_emit_source_file(f: v2.extdeps.languages.swift.syntax.SwiftSourceFile) -> SwiftRowEmission {
   let program = swl_file(f: f)
-  match derive_grammar_relation_row_for_lhs(productions: swift_row_productions(), lhs: ^swr_file, emitted: program) {
-    Holds { value: row } =>
-      match target_serialize_derived_row_bounded(remaining: 4096, target: swift_row_target_model(row: row), row: row) {
-        Accepted { value: text, diagnostics: _ } => SwiftRowEmitted { source: render_target_text(t: text) }
-        Rejected { diagnostics: d } => SwiftRowEmissionRefused { reason: diagnostics_fatal_reason(d: d) }
+  match v2.std.grammar.derive_grammar_relation_row_for_lhs(productions: swift_row_productions(), lhs: ^swr_file, emitted: program) {
+    v2.std.witness.Holds { value: row } =>
+      match v2.compiler.target_serialize.target_serialize_derived_row_bounded(remaining: 4096, target: swift_row_target_model(row: row), row: row) {
+        v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => SwiftRowEmitted { source: v2.std.compilers.target_model.render_target_text(t: text) }
+        v2.std.diagnostic.Rejected { diagnostics: d } => SwiftRowEmissionRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
       }
-    Violates { diagnostic: d } => SwiftRowEmissionRefused { reason: d.reason }
+    v2.std.witness.Violates { diagnostic: d } => SwiftRowEmissionRefused { reason: d.reason }
   }
 }
 
-fn swl_atom(s: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: s } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn swl_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn swl_node(tag: Symbol, slots: List<Node>) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: map(list_append(left: [swl_atom(s: tag)], right: slots), n => Edge { label: Positional, target: n, declaration: NotADeclaration }),
-    occurrence_id: OccurrenceSynthetic
+fn swl_node(tag: v2.std.node.Symbol, slots: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: map(std.algebra.list_append(left: [swl_atom(s: tag)], right: slots), n => v2.std.node.Edge { label: v2.std.node.Positional, target: n, declaration: v2.std.node.NotADeclaration }),
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn swl_ident(s: String) -> Node { swl_atom(s: s) }
+fn swl_ident(s: String) -> v2.std.node.Node { swl_atom(s: s) }
 
-fn swl_list(items: List<Node>) -> Node {
+fn swl_list(items: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   fold(list_reverse_nodes(xs: items), init: SwlListAcc { started: false, node: swl_node(tag: ^swr_k_none, slots: []) }, f: (acc, item) =>
     if acc.started { SwlListAcc { started: true, node: swl_node(tag: ^swr_k_cons, slots: [item, acc.node]) } }
     else { SwlListAcc { started: true, node: swl_node(tag: ^swr_k_one, slots: [item]) } }
@@ -411,32 +354,32 @@ fn swl_list(items: List<Node>) -> Node {
 
 type SwlListAcc {
   started: Bool
-  node: Node
+  node: v2.std.node.Node
 }
 
-fn list_reverse_nodes(xs: List<Node>) -> List<Node> {
-  fold(xs, init: [], f: (acc, x) => list_append(left: [x], right: acc))
+fn list_reverse_nodes(xs: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  fold(xs, init: [], f: (acc, x) => std.algebra.list_append(left: [x], right: acc))
 }
 
-fn swl_opt_list(items: List<Node>) -> Node {
-  if length(xs: items) == 0 { swl_node(tag: ^swr_k_none, slots: []) } else { swl_node(tag: ^swr_k_some, slots: [swl_list(items: items)]) }
+fn swl_opt_list(items: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  if std.algebra.length(xs: items) == 0 { swl_node(tag: ^swr_k_none, slots: []) } else { swl_node(tag: ^swr_k_some, slots: [swl_list(items: items)]) }
 }
 
-fn swl_none() -> Node { swl_node(tag: ^swr_k_none, slots: []) }
-fn swl_some(slots: List<Node>) -> Node { swl_node(tag: ^swr_k_some, slots: slots) }
+fn swl_none() -> v2.std.node.Node { swl_node(tag: ^swr_k_none, slots: []) }
+fn swl_some(slots: std.types.List<v2.std.node.Node>) -> v2.std.node.Node { swl_node(tag: ^swr_k_some, slots: slots) }
 
 type SwlGapItem {
-  node: Node
+  node: v2.std.node.Node
   blank_before: Bool
 }
 
 type SwlGapAcc {
   started: Bool
-  node: Node
+  node: v2.std.node.Node
   first_blank_before: Bool
 }
 
-fn swl_gapped(items: List<SwlGapItem>) -> Node {
+fn swl_gapped(items: std.types.List<SwlGapItem>) -> v2.std.node.Node {
   fold(list_reverse_gap_items(xs: items), init: SwlGapAcc { started: false, node: swl_none(), first_blank_before: false }, f: (acc, it) =>
     if acc.started {
       SwlGapAcc { started: true, first_blank_before: it.blank_before, node: swl_node(tag: ^swr_k_cons, slots: [it.node, swl_node(tag: if acc.first_blank_before { ^swr_k_blank } else { ^swr_k_none }, slots: []), acc.node]) }
@@ -446,182 +389,182 @@ fn swl_gapped(items: List<SwlGapItem>) -> Node {
   ).node
 }
 
-fn list_reverse_gap_items(xs: List<SwlGapItem>) -> List<SwlGapItem> {
-  fold(xs, init: [], f: (acc, x) => list_append(left: [x], right: acc))
+fn list_reverse_gap_items(xs: std.types.List<SwlGapItem>) -> std.types.List<SwlGapItem> {
+  fold(xs, init: [], f: (acc, x) => std.algebra.list_append(left: [x], right: acc))
 }
 
 type SwlGapScan {
-  previous: Optional<SwiftDecl>
-  items: List<SwlGapItem>
+  previous: std.optional.Optional<v2.extdeps.languages.swift.syntax.SwiftDecl>
+  items: std.types.List<SwlGapItem>
 }
 
-fn swl_gap_items(ds: List<SwiftDecl>, members: Bool) -> List<SwlGapItem> {
+fn swl_gap_items(ds: std.types.List<v2.extdeps.languages.swift.syntax.SwiftDecl>, members: Bool) -> std.types.List<SwlGapItem> {
   fold(ds, init: SwlGapScan { previous: none, items: [] }, f: (acc, d) =>
     SwlGapScan {
-      previous: Present { value: d },
+      previous: std.optional.Present { value: d },
       items: list_snoc_gap(xs: acc.items, item: SwlGapItem {
         node: swl_decl(d: d),
         blank_before: match acc.previous {
-          Present { value: prev } => if members { swl_decl_has_body(d: prev) || swl_decl_has_body(d: d) } else { !(swl_decl_is_import(d: prev) && swl_decl_is_import(d: d)) }
-          Absent => false
+          std.optional.Present { value: prev } => if members { swl_decl_has_body(d: prev) || swl_decl_has_body(d: d) } else { !(swl_decl_is_import(d: prev) && swl_decl_is_import(d: d)) }
+          std.optional.Absent => false
         }
       })
     }
   ).items
 }
 
-fn list_snoc_gap(xs: List<SwlGapItem>, item: SwlGapItem) -> List<SwlGapItem> {
-  list_append(left: xs, right: [item])
+fn list_snoc_gap(xs: std.types.List<SwlGapItem>, item: SwlGapItem) -> std.types.List<SwlGapItem> {
+  std.algebra.list_append(left: xs, right: [item])
 }
 
-fn swl_comment_text(c: SwiftComment) -> String {
+fn swl_comment_text(c: v2.extdeps.languages.swift.syntax.SwiftComment) -> String {
   match c {
-    SwiftLineComment { text: t } => if t == "" { "//" } else { concat("// ", t) }
-    SwiftDocLineComment { text: t } => if t == "" { "///" } else { concat("/// ", t) }
+    v2.extdeps.languages.swift.syntax.SwiftLineComment { text: t } => if t == "" { "//" } else { concat("// ", t) }
+    v2.extdeps.languages.swift.syntax.SwiftDocLineComment { text: t } => if t == "" { "///" } else { concat("/// ", t) }
   }
 }
 
-fn swl_comments(cs: List<SwiftComment>) -> Node {
+fn swl_comments(cs: std.types.List<v2.extdeps.languages.swift.syntax.SwiftComment>) -> v2.std.node.Node {
   swl_list(items: map(cs, c => swl_atom(s: swl_comment_text(c: c))))
 }
 
-fn swl_type(t: SwiftType) -> Node {
+fn swl_type(t: v2.extdeps.languages.swift.syntax.SwiftType) -> v2.std.node.Node {
   match t {
-    SwiftTypeIdentifier { name: n, generic_arguments: a } =>
+    v2.extdeps.languages.swift.syntax.SwiftTypeIdentifier { name: n, generic_arguments: a } =>
       swl_node(tag: ^swr_k_named, slots: [swl_ident(s: n), swl_opt_list(items: map(a, x => swl_type(t: x)))])
-    SwiftArrayType { element: e } => swl_node(tag: ^swr_k_array, slots: [swl_type(t: e)])
-    SwiftDictionaryType { key: k, value: v } => swl_node(tag: ^swr_k_dictionary, slots: [swl_type(t: k), swl_type(t: v)])
-    SwiftOptionalType { wrapped: w } => swl_node(tag: ^swr_k_optional, slots: [swl_type(t: w)])
-    SwiftTupleType { elements: es } => swl_node(tag: ^swr_k_tuple, slots: [swl_list(items: map(es, e => swl_tt_elem(e: e)))])
+    v2.extdeps.languages.swift.syntax.SwiftArrayType { element: e } => swl_node(tag: ^swr_k_array, slots: [swl_type(t: e)])
+    v2.extdeps.languages.swift.syntax.SwiftDictionaryType { key: k, value: v } => swl_node(tag: ^swr_k_dictionary, slots: [swl_type(t: k), swl_type(t: v)])
+    v2.extdeps.languages.swift.syntax.SwiftOptionalType { wrapped: w } => swl_node(tag: ^swr_k_optional, slots: [swl_type(t: w)])
+    v2.extdeps.languages.swift.syntax.SwiftTupleType { elements: es } => swl_node(tag: ^swr_k_tuple, slots: [swl_list(items: map(es, e => swl_tt_elem(e: e)))])
   }
 }
 
-fn swl_tt_elem(e: SwiftTupleTypeElement) -> Node {
+fn swl_tt_elem(e: v2.extdeps.languages.swift.syntax.SwiftTupleTypeElement) -> v2.std.node.Node {
   match e.name {
-    Present { value: n } => swl_node(tag: ^swr_k_labeled, slots: [swl_ident(s: n), swl_type(t: e.element_type)])
-    Absent => swl_node(tag: ^swr_k_plain, slots: [swl_type(t: e.element_type)])
+    std.optional.Present { value: n } => swl_node(tag: ^swr_k_labeled, slots: [swl_ident(s: n), swl_type(t: e.element_type)])
+    std.optional.Absent => swl_node(tag: ^swr_k_plain, slots: [swl_type(t: e.element_type)])
   }
 }
 
-fn swl_inherits(i: List<SwiftType>) -> Node {
+fn swl_inherits(i: std.types.List<v2.extdeps.languages.swift.syntax.SwiftType>) -> v2.std.node.Node {
   swl_opt_list(items: map(i, x => swl_type(t: x)))
 }
 
-fn swl_modifier(m: SwiftDeclarationModifier) -> String {
+fn swl_modifier(m: v2.extdeps.languages.swift.syntax.SwiftDeclarationModifier) -> String {
   match m {
-    SwiftStaticModifier => "static "
-    SwiftPrivateModifier => "private "
-    SwiftFileprivateModifier => "fileprivate "
-    SwiftFinalModifier => "final "
-    SwiftIndirectModifier => "indirect "
-    SwiftMutatingModifier => "mutating "
-    SwiftNonisolatedModifier => "nonisolated "
-    SwiftOverrideModifier => "override "
+    v2.extdeps.languages.swift.syntax.SwiftStaticModifier => "static "
+    v2.extdeps.languages.swift.syntax.SwiftPrivateModifier => "private "
+    v2.extdeps.languages.swift.syntax.SwiftFileprivateModifier => "fileprivate "
+    v2.extdeps.languages.swift.syntax.SwiftFinalModifier => "final "
+    v2.extdeps.languages.swift.syntax.SwiftIndirectModifier => "indirect "
+    v2.extdeps.languages.swift.syntax.SwiftMutatingModifier => "mutating "
+    v2.extdeps.languages.swift.syntax.SwiftNonisolatedModifier => "nonisolated "
+    v2.extdeps.languages.swift.syntax.SwiftOverrideModifier => "override "
   }
 }
 
-fn swl_mods(ms: List<SwiftDeclarationModifier>) -> Node {
+fn swl_mods(ms: std.types.List<v2.extdeps.languages.swift.syntax.SwiftDeclarationModifier>) -> v2.std.node.Node {
   fold(list_reverse_mods(xs: ms), init: swl_none(), f: (acc, m) => swl_node(tag: ^swr_k_cons, slots: [swl_atom(s: swl_modifier(m: m)), acc]))
 }
 
-fn list_reverse_mods(xs: List<SwiftDeclarationModifier>) -> List<SwiftDeclarationModifier> {
-  fold(xs, init: [], f: (acc, x) => list_append(left: [x], right: acc))
+fn list_reverse_mods(xs: std.types.List<v2.extdeps.languages.swift.syntax.SwiftDeclarationModifier>) -> std.types.List<v2.extdeps.languages.swift.syntax.SwiftDeclarationModifier> {
+  fold(xs, init: [], f: (acc, x) => std.algebra.list_append(left: [x], right: acc))
 }
 
-fn swl_attrs(attrs: List<SwiftAttribute>) -> Node {
+fn swl_attrs(attrs: std.types.List<v2.extdeps.languages.swift.syntax.SwiftAttribute>) -> v2.std.node.Node {
   fold(list_reverse_attrs(xs: attrs), init: swl_none(), f: (acc, a) =>
     swl_node(tag: ^swr_k_cons, slots: [
       swl_ident(s: a.name),
-      if length(xs: a.arguments) == 0 { swl_none() } else { swl_some(slots: [swl_args(a: a.arguments)]) },
+      if std.algebra.length(xs: a.arguments) == 0 { swl_none() } else { swl_some(slots: [swl_args(a: a.arguments)]) },
       acc
     ]))
 }
 
-fn list_reverse_attrs(xs: List<SwiftAttribute>) -> List<SwiftAttribute> {
-  fold(xs, init: [], f: (acc, x) => list_append(left: [x], right: acc))
+fn list_reverse_attrs(xs: std.types.List<v2.extdeps.languages.swift.syntax.SwiftAttribute>) -> std.types.List<v2.extdeps.languages.swift.syntax.SwiftAttribute> {
+  fold(xs, init: [], f: (acc, x) => std.algebra.list_append(left: [x], right: acc))
 }
 
-fn swl_escape_scalar(cp: Char) -> String {
+fn swl_escape_scalar(cp: std.types.Char) -> String {
   if cp == 92 { "\\\\" }
   else if cp == 34 { "\\\"" }
   else if cp == 10 { "\\n" }
   else if cp == 9 { "\\t" }
   else if cp == 13 { "\\r" }
   else if cp == 0 { "\\0" }
-  else if cp < 32 || cp >= 127 { join(["\\u\{", int_to_upper_hex(n: cp), "\}"], "") }
+  else if cp < 32 || cp >= 127 { join(["\\u\{", extdeps.numeric.base16.int_to_upper_hex(n: cp), "\}"], "") }
   else {
-    match from_code_point(cp: cp) {
-      Ok { value: spelled } => spelled
-      Err { value: _ } => join(["\\u\{", int_to_upper_hex(n: cp), "\}"], "")
+    match std.unicode.scalar.from_code_point(cp: cp) {
+      std.error_primitives.Ok { value: spelled } => spelled
+      std.error_primitives.Err { value: _ } => join(["\\u\{", extdeps.numeric.base16.int_to_upper_hex(n: cp), "\}"], "")
     }
   }
 }
 
 fn swl_escape_text(s: String) -> String {
-  fold(chars(text: s), init: "", f: (acc, cp) => concat(acc, swl_escape_scalar(cp: cp)))
+  fold(std.host_text.chars(text: s), init: "", f: (acc, cp) => concat(acc, swl_escape_scalar(cp: cp)))
 }
 
-fn swl_segments(d: SwiftStringLiteralDelimiter, segments: List<SwiftStringSegment>) -> Node {
+fn swl_segments(d: v2.extdeps.languages.swift.syntax.SwiftStringLiteralDelimiter, segments: std.types.List<v2.extdeps.languages.swift.syntax.SwiftStringSegment>) -> v2.std.node.Node {
   fold(list_reverse_segments(xs: segments), init: swl_none(), f: (acc, seg) => match seg {
-    SwiftStringText { text: t } => swl_node(tag: ^swr_k_text, slots: [swl_atom(s: match d { SwiftStaticStringDelimiter => swl_escape_text(s: t)  SwiftExtendedStringDelimiter => t }), acc])
-    SwiftStringInterpolation { expr: e } => swl_node(tag: ^swr_k_interpolation, slots: [swl_expr(e: e), acc])
+    v2.extdeps.languages.swift.syntax.SwiftStringText { text: t } => swl_node(tag: ^swr_k_text, slots: [swl_atom(s: match d { v2.extdeps.languages.swift.syntax.SwiftStaticStringDelimiter => swl_escape_text(s: t)  v2.extdeps.languages.swift.syntax.SwiftExtendedStringDelimiter => t }), acc])
+    v2.extdeps.languages.swift.syntax.SwiftStringInterpolation { expr: e } => swl_node(tag: ^swr_k_interpolation, slots: [swl_expr(e: e), acc])
   })
 }
 
-fn list_reverse_segments(xs: List<SwiftStringSegment>) -> List<SwiftStringSegment> {
-  fold(xs, init: [], f: (acc, x) => list_append(left: [x], right: acc))
+fn list_reverse_segments(xs: std.types.List<v2.extdeps.languages.swift.syntax.SwiftStringSegment>) -> std.types.List<v2.extdeps.languages.swift.syntax.SwiftStringSegment> {
+  fold(xs, init: [], f: (acc, x) => std.algebra.list_append(left: [x], right: acc))
 }
 
-fn swl_infix(o: SwiftInfixOperator) -> String {
+fn swl_infix(o: v2.extdeps.languages.swift.syntax.SwiftInfixOperator) -> String {
   match o {
-    SwiftAddOperator => " + "
-    SwiftSubtractOperator => " - "
-    SwiftMultiplyOperator => " * "
-    SwiftEqualOperator => " == "
-    SwiftNotEqualOperator => " != "
-    SwiftLessThanOperator => " < "
-    SwiftGreaterThanOperator => " > "
-    SwiftLessThanOrEqualOperator => " <= "
-    SwiftGreaterThanOrEqualOperator => " >= "
-    SwiftLogicalAndOperator => " && "
-    SwiftLogicalOrOperator => " || "
-    SwiftNilCoalescingOperator => " ?? "
-    SwiftClosedRangeOperator => "..."
-    SwiftHalfOpenRangeOperator => "..<"
-    SwiftAssignmentOperator => " = "
-    SwiftAddAssignmentOperator => " += "
+    v2.extdeps.languages.swift.syntax.SwiftAddOperator => " + "
+    v2.extdeps.languages.swift.syntax.SwiftSubtractOperator => " - "
+    v2.extdeps.languages.swift.syntax.SwiftMultiplyOperator => " * "
+    v2.extdeps.languages.swift.syntax.SwiftEqualOperator => " == "
+    v2.extdeps.languages.swift.syntax.SwiftNotEqualOperator => " != "
+    v2.extdeps.languages.swift.syntax.SwiftLessThanOperator => " < "
+    v2.extdeps.languages.swift.syntax.SwiftGreaterThanOperator => " > "
+    v2.extdeps.languages.swift.syntax.SwiftLessThanOrEqualOperator => " <= "
+    v2.extdeps.languages.swift.syntax.SwiftGreaterThanOrEqualOperator => " >= "
+    v2.extdeps.languages.swift.syntax.SwiftLogicalAndOperator => " && "
+    v2.extdeps.languages.swift.syntax.SwiftLogicalOrOperator => " || "
+    v2.extdeps.languages.swift.syntax.SwiftNilCoalescingOperator => " ?? "
+    v2.extdeps.languages.swift.syntax.SwiftClosedRangeOperator => "..."
+    v2.extdeps.languages.swift.syntax.SwiftHalfOpenRangeOperator => "..<"
+    v2.extdeps.languages.swift.syntax.SwiftAssignmentOperator => " = "
+    v2.extdeps.languages.swift.syntax.SwiftAddAssignmentOperator => " += "
   }
 }
 
-fn swl_cast(o: SwiftTypeCastingOperator) -> String {
-  match o { SwiftIsCast => " is "  SwiftAsCast => " as "  SwiftConditionalAsCast => " as? "  SwiftForcedAsCast => " as! " }
+fn swl_cast(o: v2.extdeps.languages.swift.syntax.SwiftTypeCastingOperator) -> String {
+  match o { v2.extdeps.languages.swift.syntax.SwiftIsCast => " is "  v2.extdeps.languages.swift.syntax.SwiftAsCast => " as "  v2.extdeps.languages.swift.syntax.SwiftConditionalAsCast => " as? "  v2.extdeps.languages.swift.syntax.SwiftForcedAsCast => " as! " }
 }
 
-fn swl_try(o: SwiftTryOperator) -> String {
-  match o { SwiftTry => "try "  SwiftOptionalTry => "try? "  SwiftForcedTry => "try! " }
+fn swl_try(o: v2.extdeps.languages.swift.syntax.SwiftTryOperator) -> String {
+  match o { v2.extdeps.languages.swift.syntax.SwiftTry => "try "  v2.extdeps.languages.swift.syntax.SwiftOptionalTry => "try? "  v2.extdeps.languages.swift.syntax.SwiftForcedTry => "try! " }
 }
 
-fn swl_arg(a: SwiftArgument) -> Node {
+fn swl_arg(a: v2.extdeps.languages.swift.syntax.SwiftArgument) -> v2.std.node.Node {
   match a.label {
-    Present { value: l } => swl_node(tag: ^swr_k_labeled, slots: [swl_ident(s: l), swl_expr(e: a.value)])
-    Absent => swl_node(tag: ^swr_k_plain, slots: [swl_expr(e: a.value)])
+    std.optional.Present { value: l } => swl_node(tag: ^swr_k_labeled, slots: [swl_ident(s: l), swl_expr(e: a.value)])
+    std.optional.Absent => swl_node(tag: ^swr_k_plain, slots: [swl_expr(e: a.value)])
   }
 }
 
-fn swl_args(a: List<SwiftArgument>) -> Node {
+fn swl_args(a: std.types.List<v2.extdeps.languages.swift.syntax.SwiftArgument>) -> v2.std.node.Node {
   swl_list(items: map(a, x => swl_arg(a: x)))
 }
 
-fn swl_opt_args(a: List<SwiftArgument>) -> Node {
+fn swl_opt_args(a: std.types.List<v2.extdeps.languages.swift.syntax.SwiftArgument>) -> v2.std.node.Node {
   swl_opt_list(items: map(a, x => swl_arg(a: x)))
 }
 
-fn swl_closure_is_inline(c: SwiftClosureExpr) -> Bool {
-  length(xs: c.statements) == 1 && fold(c.statements, init: true, f: (acc, s) => acc && match s { SwiftExpressionStmt { expr: _ } => true  _ => false })
+fn swl_closure_is_inline(c: v2.extdeps.languages.swift.syntax.SwiftClosureExpr) -> Bool {
+  std.algebra.length(xs: c.statements) == 1 && fold(c.statements, init: true, f: (acc, s) => acc && match s { v2.extdeps.languages.swift.syntax.SwiftExpressionStmt { expr: _ } => true  _ => false })
 }
 
-fn swl_closure(c: SwiftClosureExpr) -> Node {
-  let has_sig = length(xs: c.parameters) > 0
+fn swl_closure(c: v2.extdeps.languages.swift.syntax.SwiftClosureExpr) -> v2.std.node.Node {
+  let has_sig = std.algebra.length(xs: c.parameters) > 0
   if swl_closure_is_inline(c: c) {
     let stmt = fold(c.statements, init: swl_none(), f: (acc, s) => swl_stmt(s: s))
     if has_sig { swl_node(tag: ^swr_k_inline_signature, slots: [swl_list(items: map(c.parameters, p => swl_node(tag: ^swr_k_ident, slots: [swl_ident(s: p)]))), stmt]) }
@@ -632,118 +575,118 @@ fn swl_closure(c: SwiftClosureExpr) -> Node {
   }
 }
 
-fn swl_expr(e: SwiftExpr) -> Node {
+fn swl_expr(e: v2.extdeps.languages.swift.syntax.SwiftExpr) -> v2.std.node.Node {
   match e {
-    SwiftIdentifierExpr { name: n } => swl_node(tag: ^swr_k_ident, slots: [swl_ident(s: n)])
-    SwiftWildcardExpr => swl_node(tag: ^swr_k_wildcard, slots: [])
-    SwiftImplicitMemberExpr { name: n } => swl_node(tag: ^swr_k_implicit_member, slots: [swl_ident(s: n)])
-    SwiftExplicitMemberExpr { base: b, member: m } => swl_node(tag: ^swr_k_member, slots: [swl_expr(e: b), swl_ident(s: m)])
-    SwiftOptionalChainingExpr { base: b } => swl_node(tag: ^swr_k_chain, slots: [swl_expr(e: b)])
-    SwiftFunctionCallExpr { callee: f, arguments: a, trailing_closure: tc } => match tc {
-      Absent => swl_node(tag: ^swr_k_call, slots: [swl_expr(e: f), swl_opt_args(a: a)])
-      Present { value: c } =>
-        if length(xs: a) == 0 { swl_node(tag: ^swr_k_call_trailing, slots: [swl_expr(e: f), swl_closure(c: c)]) }
+    v2.extdeps.languages.swift.syntax.SwiftIdentifierExpr { name: n } => swl_node(tag: ^swr_k_ident, slots: [swl_ident(s: n)])
+    v2.extdeps.languages.swift.syntax.SwiftWildcardExpr => swl_node(tag: ^swr_k_wildcard, slots: [])
+    v2.extdeps.languages.swift.syntax.SwiftImplicitMemberExpr { name: n } => swl_node(tag: ^swr_k_implicit_member, slots: [swl_ident(s: n)])
+    v2.extdeps.languages.swift.syntax.SwiftExplicitMemberExpr { base: b, member: m } => swl_node(tag: ^swr_k_member, slots: [swl_expr(e: b), swl_ident(s: m)])
+    v2.extdeps.languages.swift.syntax.SwiftOptionalChainingExpr { base: b } => swl_node(tag: ^swr_k_chain, slots: [swl_expr(e: b)])
+    v2.extdeps.languages.swift.syntax.SwiftFunctionCallExpr { callee: f, arguments: a, trailing_closure: tc } => match tc {
+      std.optional.Absent => swl_node(tag: ^swr_k_call, slots: [swl_expr(e: f), swl_opt_args(a: a)])
+      std.optional.Present { value: c } =>
+        if std.algebra.length(xs: a) == 0 { swl_node(tag: ^swr_k_call_trailing, slots: [swl_expr(e: f), swl_closure(c: c)]) }
         else { swl_node(tag: ^swr_k_call_args_trailing, slots: [swl_expr(e: f), swl_args(a: a), swl_closure(c: c)]) }
     }
-    SwiftSubscriptExpr { base: b, arguments: a } => swl_node(tag: ^swr_k_subscript, slots: [swl_expr(e: b), swl_args(a: a)])
-    SwiftStringLiteral { delimiter: d, segments: s } => match d {
-      SwiftStaticStringDelimiter => swl_node(tag: ^swr_k_string, slots: [swl_segments(d: d, segments: s)])
-      SwiftExtendedStringDelimiter => swl_node(tag: ^swr_k_raw_string, slots: [swl_segments(d: d, segments: s)])
+    v2.extdeps.languages.swift.syntax.SwiftSubscriptExpr { base: b, arguments: a } => swl_node(tag: ^swr_k_subscript, slots: [swl_expr(e: b), swl_args(a: a)])
+    v2.extdeps.languages.swift.syntax.SwiftStringLiteral { delimiter: d, segments: s } => match d {
+      v2.extdeps.languages.swift.syntax.SwiftStaticStringDelimiter => swl_node(tag: ^swr_k_string, slots: [swl_segments(d: d, segments: s)])
+      v2.extdeps.languages.swift.syntax.SwiftExtendedStringDelimiter => swl_node(tag: ^swr_k_raw_string, slots: [swl_segments(d: d, segments: s)])
     }
-    SwiftIntegerLiteral { value: n } => swl_node(tag: ^swr_k_literal, slots: [swl_atom(s: to_string(n))])
-    SwiftBooleanLiteral { value: b } => swl_node(tag: if b { ^swr_k_true } else { ^swr_k_false }, slots: [])
-    SwiftNilLiteral => swl_node(tag: ^swr_k_nil, slots: [])
-    SwiftArrayLiteral { elements: es } => swl_node(tag: ^swr_k_array, slots: [swl_opt_list(items: map(es, x => swl_expr(e: x)))])
-    SwiftDictionaryLiteral { elements: es } =>
-      if length(xs: es) == 0 { swl_node(tag: ^swr_k_dictionary_empty, slots: []) }
+    v2.extdeps.languages.swift.syntax.SwiftIntegerLiteral { value: n } => swl_node(tag: ^swr_k_literal, slots: [swl_atom(s: to_string(n))])
+    v2.extdeps.languages.swift.syntax.SwiftBooleanLiteral { value: b } => swl_node(tag: if b { ^swr_k_true } else { ^swr_k_false }, slots: [])
+    v2.extdeps.languages.swift.syntax.SwiftNilLiteral => swl_node(tag: ^swr_k_nil, slots: [])
+    v2.extdeps.languages.swift.syntax.SwiftArrayLiteral { elements: es } => swl_node(tag: ^swr_k_array, slots: [swl_opt_list(items: map(es, x => swl_expr(e: x)))])
+    v2.extdeps.languages.swift.syntax.SwiftDictionaryLiteral { elements: es } =>
+      if std.algebra.length(xs: es) == 0 { swl_node(tag: ^swr_k_dictionary_empty, slots: []) }
       else { swl_node(tag: ^swr_k_dictionary, slots: [swl_list(items: map(es, x => swl_node(tag: ^swr_k_entry, slots: [swl_expr(e: x.key), swl_expr(e: x.value)])))]) }
-    SwiftTupleExpr { elements: es } => swl_node(tag: ^swr_k_tuple, slots: [swl_opt_args(a: es)])
-    SwiftParenthesizedExpr { inner: i } => swl_node(tag: ^swr_k_paren, slots: [swl_expr(e: i)])
-    SwiftClosure { closure: c } => swl_node(tag: ^swr_k_closure, slots: [swl_closure(c: c)])
-    SwiftTryExpr { operator: o, operand: x } => swl_node(tag: ^swr_k_prefix_op, slots: [swl_atom(s: swl_try(o: o)), swl_expr(e: x)])
-    SwiftAwaitExpr { operand: x } => swl_node(tag: ^swr_k_prefix_op, slots: [swl_atom(s: "await "), swl_expr(e: x)])
-    SwiftPrefixExpr { operator: o, operand: x } =>
-      swl_node(tag: ^swr_k_prefix_op, slots: [swl_atom(s: match o { SwiftLogicalNotOperator => "!"  SwiftNegationOperator => "-" }), swl_expr(e: x)])
-    SwiftInfixExpr { lhs: l, operator: o, rhs: r } => swl_node(tag: ^swr_k_infix, slots: [swl_expr(e: l), swl_atom(s: swl_infix(o: o)), swl_expr(e: r)])
-    SwiftTernaryConditionalExpr { condition: c, then_value: t, else_value: f } =>
+    v2.extdeps.languages.swift.syntax.SwiftTupleExpr { elements: es } => swl_node(tag: ^swr_k_tuple, slots: [swl_opt_args(a: es)])
+    v2.extdeps.languages.swift.syntax.SwiftParenthesizedExpr { inner: i } => swl_node(tag: ^swr_k_paren, slots: [swl_expr(e: i)])
+    v2.extdeps.languages.swift.syntax.SwiftClosure { closure: c } => swl_node(tag: ^swr_k_closure, slots: [swl_closure(c: c)])
+    v2.extdeps.languages.swift.syntax.SwiftTryExpr { operator: o, operand: x } => swl_node(tag: ^swr_k_prefix_op, slots: [swl_atom(s: swl_try(o: o)), swl_expr(e: x)])
+    v2.extdeps.languages.swift.syntax.SwiftAwaitExpr { operand: x } => swl_node(tag: ^swr_k_prefix_op, slots: [swl_atom(s: "await "), swl_expr(e: x)])
+    v2.extdeps.languages.swift.syntax.SwiftPrefixExpr { operator: o, operand: x } =>
+      swl_node(tag: ^swr_k_prefix_op, slots: [swl_atom(s: match o { v2.extdeps.languages.swift.syntax.SwiftLogicalNotOperator => "!"  v2.extdeps.languages.swift.syntax.SwiftNegationOperator => "-" }), swl_expr(e: x)])
+    v2.extdeps.languages.swift.syntax.SwiftInfixExpr { lhs: l, operator: o, rhs: r } => swl_node(tag: ^swr_k_infix, slots: [swl_expr(e: l), swl_atom(s: swl_infix(o: o)), swl_expr(e: r)])
+    v2.extdeps.languages.swift.syntax.SwiftTernaryConditionalExpr { condition: c, then_value: t, else_value: f } =>
       swl_node(tag: ^swr_k_ternary, slots: [swl_expr(e: c), swl_expr(e: t), swl_expr(e: f)])
-    SwiftTypeCastingExpr { operand: x, operator: o, target: t } => swl_node(tag: ^swr_k_cast, slots: [swl_expr(e: x), swl_atom(s: swl_cast(o: o)), swl_type(t: t)])
-    SwiftKeyPathExpr { components: cs } => swl_node(tag: ^swr_k_key_path, slots: [swl_atom(s: join(cs, "."))])
+    v2.extdeps.languages.swift.syntax.SwiftTypeCastingExpr { operand: x, operator: o, target: t } => swl_node(tag: ^swr_k_cast, slots: [swl_expr(e: x), swl_atom(s: swl_cast(o: o)), swl_type(t: t)])
+    v2.extdeps.languages.swift.syntax.SwiftKeyPathExpr { components: cs } => swl_node(tag: ^swr_k_key_path, slots: [swl_atom(s: join(cs, "."))])
   }
 }
 
-fn swl_bindkw(k: SwiftBindingKeyword) -> Node {
-  match k { SwiftLet => swl_node(tag: ^swr_k_let, slots: [])  SwiftVar => swl_node(tag: ^swr_k_var, slots: []) }
+fn swl_bindkw(k: v2.extdeps.languages.swift.syntax.SwiftBindingKeyword) -> v2.std.node.Node {
+  match k { v2.extdeps.languages.swift.syntax.SwiftLet => swl_node(tag: ^swr_k_let, slots: [])  v2.extdeps.languages.swift.syntax.SwiftVar => swl_node(tag: ^swr_k_var, slots: []) }
 }
 
-fn swl_pattern(p: SwiftPattern) -> Node {
+fn swl_pattern(p: v2.extdeps.languages.swift.syntax.SwiftPattern) -> v2.std.node.Node {
   match p {
-    SwiftIdentifierPattern { name: n } => swl_node(tag: ^swr_k_ident, slots: [swl_ident(s: n)])
-    SwiftWildcardPattern => swl_node(tag: ^swr_k_wildcard, slots: [])
-    SwiftTuplePattern { elements: es } => swl_node(tag: ^swr_k_tuple, slots: [swl_list(items: map(es, x => swl_pattern(p: x)))])
-    SwiftValueBindingPattern { keyword: k, pattern: x } => swl_node(tag: ^swr_k_binding, slots: [swl_bindkw(k: k), swl_pattern(p: x)])
-    SwiftEnumCasePattern { case_name: n, associated: a } =>
-      if length(xs: a) == 0 { swl_node(tag: ^swr_k_case_bare, slots: [swl_ident(s: n)]) }
+    v2.extdeps.languages.swift.syntax.SwiftIdentifierPattern { name: n } => swl_node(tag: ^swr_k_ident, slots: [swl_ident(s: n)])
+    v2.extdeps.languages.swift.syntax.SwiftWildcardPattern => swl_node(tag: ^swr_k_wildcard, slots: [])
+    v2.extdeps.languages.swift.syntax.SwiftTuplePattern { elements: es } => swl_node(tag: ^swr_k_tuple, slots: [swl_list(items: map(es, x => swl_pattern(p: x)))])
+    v2.extdeps.languages.swift.syntax.SwiftValueBindingPattern { keyword: k, pattern: x } => swl_node(tag: ^swr_k_binding, slots: [swl_bindkw(k: k), swl_pattern(p: x)])
+    v2.extdeps.languages.swift.syntax.SwiftEnumCasePattern { case_name: n, associated: a } =>
+      if std.algebra.length(xs: a) == 0 { swl_node(tag: ^swr_k_case_bare, slots: [swl_ident(s: n)]) }
       else { swl_node(tag: ^swr_k_case_payload, slots: [swl_ident(s: n), swl_list(items: map(a, x => swl_pattern(p: x)))]) }
-    SwiftExpressionPattern { expr: x } => swl_node(tag: ^swr_k_expr, slots: [swl_expr(e: x)])
+    v2.extdeps.languages.swift.syntax.SwiftExpressionPattern { expr: x } => swl_node(tag: ^swr_k_expr, slots: [swl_expr(e: x)])
   }
 }
 
-fn swl_stmt_has_block(s: SwiftStmt) -> Bool {
+fn swl_stmt_has_block(s: v2.extdeps.languages.swift.syntax.SwiftStmt) -> Bool {
   match s {
-    SwiftExpressionStmt { expr: _ } => false
-    SwiftDeclarationStmt { decl: d } => swl_decl_has_body(d: d)
-    SwiftReturnStmt { value: _ } => false
-    SwiftThrowStmt { value: _ } => false
-    SwiftIfStmt { conditions: _, statements: _, else_clause: _ } => true
-    SwiftGuardStmt { conditions: _, else_statements: _ } => true
-    SwiftForInStmt { pattern: _, sequence: _, statements: _ } => true
-    SwiftSwitchStmt { subject: _, cases: _ } => true
-    SwiftDoStmt { statements: _, catches: _ } => true
-    SwiftCommentedStmt { comments: _, stmt: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftExpressionStmt { expr: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftDeclarationStmt { decl: d } => swl_decl_has_body(d: d)
+    v2.extdeps.languages.swift.syntax.SwiftReturnStmt { value: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftThrowStmt { value: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftIfStmt { conditions: _, statements: _, else_clause: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftGuardStmt { conditions: _, else_statements: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftForInStmt { pattern: _, sequence: _, statements: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftSwitchStmt { subject: _, cases: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftDoStmt { statements: _, catches: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftCommentedStmt { comments: _, stmt: _ } => true
   }
 }
 
-fn swl_single_simple(statements: List<SwiftStmt>) -> Bool {
-  length(xs: statements) == 1 && fold(statements, init: true, f: (acc, s) => acc && !swl_stmt_has_block(s: s))
+fn swl_single_simple(statements: std.types.List<v2.extdeps.languages.swift.syntax.SwiftStmt>) -> Bool {
+  std.algebra.length(xs: statements) == 1 && fold(statements, init: true, f: (acc, s) => acc && !swl_stmt_has_block(s: s))
 }
 
-fn swl_stmts(ss: List<SwiftStmt>) -> Node {
+fn swl_stmts(ss: std.types.List<v2.extdeps.languages.swift.syntax.SwiftStmt>) -> v2.std.node.Node {
   swl_list(items: map(ss, s => swl_stmt(s: s)))
 }
 
-fn swl_block(ss: List<SwiftStmt>) -> Node {
+fn swl_block(ss: std.types.List<v2.extdeps.languages.swift.syntax.SwiftStmt>) -> v2.std.node.Node {
   swl_node(tag: ^swr_k_block, slots: [swl_stmts(ss: ss)])
 }
 
-fn swl_cond(c: SwiftCondition) -> Node {
+fn swl_cond(c: v2.extdeps.languages.swift.syntax.SwiftCondition) -> v2.std.node.Node {
   match c {
-    SwiftExpressionCondition { expr: e } => swl_node(tag: ^swr_k_expr, slots: [swl_expr(e: e)])
-    SwiftOptionalBindingCondition { keyword: k, name: n, initializer: i } =>
-      swl_node(tag: ^swr_k_bind, slots: [swl_bindkw(k: k), swl_ident(s: n), match i { Present { value: e } => swl_some(slots: [swl_expr(e: e)])  Absent => swl_none() }])
+    v2.extdeps.languages.swift.syntax.SwiftExpressionCondition { expr: e } => swl_node(tag: ^swr_k_expr, slots: [swl_expr(e: e)])
+    v2.extdeps.languages.swift.syntax.SwiftOptionalBindingCondition { keyword: k, name: n, initializer: i } =>
+      swl_node(tag: ^swr_k_bind, slots: [swl_bindkw(k: k), swl_ident(s: n), match i { std.optional.Present { value: e } => swl_some(slots: [swl_expr(e: e)])  std.optional.Absent => swl_none() }])
   }
 }
 
-fn swl_conds(cs: List<SwiftCondition>) -> Node {
+fn swl_conds(cs: std.types.List<v2.extdeps.languages.swift.syntax.SwiftCondition>) -> v2.std.node.Node {
   swl_list(items: map(cs, c => swl_cond(c: c)))
 }
 
-fn swl_else(e: SwiftElseClause) -> Node {
+fn swl_else(e: v2.extdeps.languages.swift.syntax.SwiftElseClause) -> v2.std.node.Node {
   match e {
-    SwiftNoElse => swl_none()
-    SwiftElseBlock { statements: s } => swl_node(tag: ^swr_k_block, slots: [swl_block(ss: s)])
-    SwiftElseIf { conditions: c, statements: s, else_clause: rest } => swl_node(tag: ^swr_k_else_if, slots: [swl_conds(cs: c), swl_block(ss: s), swl_else(e: rest)])
+    v2.extdeps.languages.swift.syntax.SwiftNoElse => swl_none()
+    v2.extdeps.languages.swift.syntax.SwiftElseBlock { statements: s } => swl_node(tag: ^swr_k_block, slots: [swl_block(ss: s)])
+    v2.extdeps.languages.swift.syntax.SwiftElseIf { conditions: c, statements: s, else_clause: rest } => swl_node(tag: ^swr_k_else_if, slots: [swl_conds(cs: c), swl_block(ss: s), swl_else(e: rest)])
   }
 }
 
-fn swl_case_label(l: SwiftCaseLabel) -> Node {
+fn swl_case_label(l: v2.extdeps.languages.swift.syntax.SwiftCaseLabel) -> v2.std.node.Node {
   match l {
-    SwiftCaseItems { patterns: ps } => swl_node(tag: ^swr_k_items, slots: [swl_list(items: map(ps, p => swl_pattern(p: p)))])
-    SwiftDefaultLabel => swl_node(tag: ^swr_k_default, slots: [])
+    v2.extdeps.languages.swift.syntax.SwiftCaseItems { patterns: ps } => swl_node(tag: ^swr_k_items, slots: [swl_list(items: map(ps, p => swl_pattern(p: p)))])
+    v2.extdeps.languages.swift.syntax.SwiftDefaultLabel => swl_node(tag: ^swr_k_default, slots: [])
   }
 }
 
-fn swl_case(c: SwiftSwitchCase) -> Node {
+fn swl_case(c: v2.extdeps.languages.swift.syntax.SwiftSwitchCase) -> v2.std.node.Node {
   if swl_single_simple(statements: c.statements) {
     swl_node(tag: ^swr_k_inline, slots: [swl_case_label(l: c.label), fold(c.statements, init: swl_none(), f: (acc, s) => swl_stmt(s: s))])
   } else {
@@ -751,129 +694,129 @@ fn swl_case(c: SwiftSwitchCase) -> Node {
   }
 }
 
-fn swl_catches(cs: List<SwiftCatchClause>) -> Node {
+fn swl_catches(cs: std.types.List<v2.extdeps.languages.swift.syntax.SwiftCatchClause>) -> v2.std.node.Node {
   fold(list_reverse_catches(xs: cs), init: swl_none(), f: (acc, c) =>
     swl_node(tag: ^swr_k_cons, slots: [
-      match c.pattern { Present { value: p } => swl_some(slots: [swl_pattern(p: p)])  Absent => swl_none() },
+      match c.pattern { std.optional.Present { value: p } => swl_some(slots: [swl_pattern(p: p)])  std.optional.Absent => swl_none() },
       swl_block(ss: c.statements),
       acc
     ]))
 }
 
-fn list_reverse_catches(xs: List<SwiftCatchClause>) -> List<SwiftCatchClause> {
-  fold(xs, init: [], f: (acc, x) => list_append(left: [x], right: acc))
+fn list_reverse_catches(xs: std.types.List<v2.extdeps.languages.swift.syntax.SwiftCatchClause>) -> std.types.List<v2.extdeps.languages.swift.syntax.SwiftCatchClause> {
+  fold(xs, init: [], f: (acc, x) => std.algebra.list_append(left: [x], right: acc))
 }
 
-fn swl_stmt(s: SwiftStmt) -> Node {
+fn swl_stmt(s: v2.extdeps.languages.swift.syntax.SwiftStmt) -> v2.std.node.Node {
   match s {
-    SwiftExpressionStmt { expr: e } => swl_node(tag: ^swr_k_expr, slots: [swl_expr(e: e)])
-    SwiftDeclarationStmt { decl: d } => swl_node(tag: ^swr_k_decl, slots: [swl_decl(d: d)])
-    SwiftReturnStmt { value: v } => match v {
-      Present { value: e } => swl_node(tag: ^swr_k_return, slots: [swl_expr(e: e)])
-      Absent => swl_node(tag: ^swr_k_return_none, slots: [])
+    v2.extdeps.languages.swift.syntax.SwiftExpressionStmt { expr: e } => swl_node(tag: ^swr_k_expr, slots: [swl_expr(e: e)])
+    v2.extdeps.languages.swift.syntax.SwiftDeclarationStmt { decl: d } => swl_node(tag: ^swr_k_decl, slots: [swl_decl(d: d)])
+    v2.extdeps.languages.swift.syntax.SwiftReturnStmt { value: v } => match v {
+      std.optional.Present { value: e } => swl_node(tag: ^swr_k_return, slots: [swl_expr(e: e)])
+      std.optional.Absent => swl_node(tag: ^swr_k_return_none, slots: [])
     }
-    SwiftThrowStmt { value: e } => swl_node(tag: ^swr_k_throw, slots: [swl_expr(e: e)])
-    SwiftIfStmt { conditions: c, statements: b, else_clause: e } => swl_node(tag: ^swr_k_if, slots: [swl_conds(cs: c), swl_block(ss: b), swl_else(e: e)])
-    SwiftGuardStmt { conditions: c, else_statements: b } =>
+    v2.extdeps.languages.swift.syntax.SwiftThrowStmt { value: e } => swl_node(tag: ^swr_k_throw, slots: [swl_expr(e: e)])
+    v2.extdeps.languages.swift.syntax.SwiftIfStmt { conditions: c, statements: b, else_clause: e } => swl_node(tag: ^swr_k_if, slots: [swl_conds(cs: c), swl_block(ss: b), swl_else(e: e)])
+    v2.extdeps.languages.swift.syntax.SwiftGuardStmt { conditions: c, else_statements: b } =>
       if swl_single_simple(statements: b) {
         swl_node(tag: ^swr_k_guard_inline, slots: [swl_conds(cs: c), fold(b, init: swl_none(), f: (acc, x) => swl_stmt(s: x))])
       } else {
         swl_node(tag: ^swr_k_guard_block, slots: [swl_conds(cs: c), swl_block(ss: b)])
       }
-    SwiftForInStmt { pattern: p, sequence: q, statements: b } => swl_node(tag: ^swr_k_for, slots: [swl_pattern(p: p), swl_expr(e: q), swl_block(ss: b)])
-    SwiftSwitchStmt { subject: x, cases: cs } => swl_node(tag: ^swr_k_switch, slots: [swl_expr(e: x), swl_list(items: map(cs, c => swl_case(c: c)))])
-    SwiftDoStmt { statements: b, catches: cs } => swl_node(tag: ^swr_k_do, slots: [swl_block(ss: b), swl_catches(cs: cs)])
-    SwiftCommentedStmt { comments: cs, stmt: x } => swl_node(tag: ^swr_k_commented, slots: [swl_comments(cs: cs), swl_stmt(s: x)])
+    v2.extdeps.languages.swift.syntax.SwiftForInStmt { pattern: p, sequence: q, statements: b } => swl_node(tag: ^swr_k_for, slots: [swl_pattern(p: p), swl_expr(e: q), swl_block(ss: b)])
+    v2.extdeps.languages.swift.syntax.SwiftSwitchStmt { subject: x, cases: cs } => swl_node(tag: ^swr_k_switch, slots: [swl_expr(e: x), swl_list(items: map(cs, c => swl_case(c: c)))])
+    v2.extdeps.languages.swift.syntax.SwiftDoStmt { statements: b, catches: cs } => swl_node(tag: ^swr_k_do, slots: [swl_block(ss: b), swl_catches(cs: cs)])
+    v2.extdeps.languages.swift.syntax.SwiftCommentedStmt { comments: cs, stmt: x } => swl_node(tag: ^swr_k_commented, slots: [swl_comments(cs: cs), swl_stmt(s: x)])
   }
 }
 
-fn swl_decl_has_body(d: SwiftDecl) -> Bool {
+fn swl_decl_has_body(d: v2.extdeps.languages.swift.syntax.SwiftDecl) -> Bool {
   match d {
-    SwiftImportDecl { attributes: _, module_name: _ } => false
-    SwiftVariableDecl { attributes: _, modifiers: _, keyword: _, pattern: _, annotation: _, initializer: _ } => false
-    SwiftComputedPropertyDecl { attributes: _, modifiers: _, name: _, property_type: _, getter: _ } => true
-    SwiftFunctionDecl { attributes: _, modifiers: _, name: _, parameters: _, is_async: _, throws: _, result: _, body: _ } => true
-    SwiftInitializerDecl { modifiers: _, parameters: _, throws: _, body: _ } => true
-    SwiftStructDecl { attributes: _, modifiers: _, name: _, inherits: _, members: _ } => true
-    SwiftClassDecl { attributes: _, modifiers: _, name: _, inherits: _, members: _ } => true
-    SwiftEnumDecl { attributes: _, modifiers: _, name: _, inherits: _, members: _ } => true
-    SwiftEnumCaseDecl { elements: _ } => false
-    SwiftExtensionDecl { extended: _, inherits: _, members: _ } => true
-    SwiftCommentedDecl { comments: _, decl: x } => swl_decl_has_body(d: x)
+    v2.extdeps.languages.swift.syntax.SwiftImportDecl { attributes: _, module_name: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftVariableDecl { attributes: _, modifiers: _, keyword: _, pattern: _, annotation: _, initializer: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftComputedPropertyDecl { attributes: _, modifiers: _, name: _, property_type: _, getter: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftFunctionDecl { attributes: _, modifiers: _, name: _, parameters: _, is_async: _, throws: _, result: _, body: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftInitializerDecl { modifiers: _, parameters: _, throws: _, body: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftStructDecl { attributes: _, modifiers: _, name: _, inherits: _, members: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftClassDecl { attributes: _, modifiers: _, name: _, inherits: _, members: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftEnumDecl { attributes: _, modifiers: _, name: _, inherits: _, members: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftEnumCaseDecl { elements: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftExtensionDecl { extended: _, inherits: _, members: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftCommentedDecl { comments: _, decl: x } => swl_decl_has_body(d: x)
   }
 }
 
-fn swl_decl_is_import(d: SwiftDecl) -> Bool {
+fn swl_decl_is_import(d: v2.extdeps.languages.swift.syntax.SwiftDecl) -> Bool {
   match d {
-    SwiftImportDecl { attributes: _, module_name: _ } => true
-    SwiftVariableDecl { attributes: _, modifiers: _, keyword: _, pattern: _, annotation: _, initializer: _ } => false
-    SwiftComputedPropertyDecl { attributes: _, modifiers: _, name: _, property_type: _, getter: _ } => false
-    SwiftFunctionDecl { attributes: _, modifiers: _, name: _, parameters: _, is_async: _, throws: _, result: _, body: _ } => false
-    SwiftInitializerDecl { modifiers: _, parameters: _, throws: _, body: _ } => false
-    SwiftStructDecl { attributes: _, modifiers: _, name: _, inherits: _, members: _ } => false
-    SwiftClassDecl { attributes: _, modifiers: _, name: _, inherits: _, members: _ } => false
-    SwiftEnumDecl { attributes: _, modifiers: _, name: _, inherits: _, members: _ } => false
-    SwiftEnumCaseDecl { elements: _ } => false
-    SwiftExtensionDecl { extended: _, inherits: _, members: _ } => false
-    SwiftCommentedDecl { comments: _, decl: x } => swl_decl_is_import(d: x)
+    v2.extdeps.languages.swift.syntax.SwiftImportDecl { attributes: _, module_name: _ } => true
+    v2.extdeps.languages.swift.syntax.SwiftVariableDecl { attributes: _, modifiers: _, keyword: _, pattern: _, annotation: _, initializer: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftComputedPropertyDecl { attributes: _, modifiers: _, name: _, property_type: _, getter: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftFunctionDecl { attributes: _, modifiers: _, name: _, parameters: _, is_async: _, throws: _, result: _, body: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftInitializerDecl { modifiers: _, parameters: _, throws: _, body: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftStructDecl { attributes: _, modifiers: _, name: _, inherits: _, members: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftClassDecl { attributes: _, modifiers: _, name: _, inherits: _, members: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftEnumDecl { attributes: _, modifiers: _, name: _, inherits: _, members: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftEnumCaseDecl { elements: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftExtensionDecl { extended: _, inherits: _, members: _ } => false
+    v2.extdeps.languages.swift.syntax.SwiftCommentedDecl { comments: _, decl: x } => swl_decl_is_import(d: x)
   }
 }
 
-fn swl_param(p: SwiftParameter) -> Node {
-  let default = match p.default_value { Present { value: v } => swl_some(slots: [swl_expr(e: v)])  Absent => swl_none() }
+fn swl_param(p: v2.extdeps.languages.swift.syntax.SwiftParameter) -> v2.std.node.Node {
+  let default = match p.default_value { std.optional.Present { value: v } => swl_some(slots: [swl_expr(e: v)])  std.optional.Absent => swl_none() }
   match p.argument_label {
-    Present { value: l } => swl_node(tag: ^swr_k_labeled, slots: [swl_ident(s: l), swl_ident(s: p.name), swl_type(t: p.parameter_type), default])
-    Absent => swl_node(tag: ^swr_k_plain, slots: [swl_ident(s: p.name), swl_type(t: p.parameter_type), default])
+    std.optional.Present { value: l } => swl_node(tag: ^swr_k_labeled, slots: [swl_ident(s: l), swl_ident(s: p.name), swl_type(t: p.parameter_type), default])
+    std.optional.Absent => swl_node(tag: ^swr_k_plain, slots: [swl_ident(s: p.name), swl_type(t: p.parameter_type), default])
   }
 }
 
-fn swl_params(ps: List<SwiftParameter>) -> Node {
+fn swl_params(ps: std.types.List<v2.extdeps.languages.swift.syntax.SwiftParameter>) -> v2.std.node.Node {
   swl_node(tag: ^swr_k_params, slots: [swl_opt_list(items: map(ps, p => swl_param(p: p)))])
 }
 
-fn swl_flag(b: Bool) -> Node {
+fn swl_flag(b: Bool) -> v2.std.node.Node {
   if b { swl_some(slots: []) } else { swl_none() }
 }
 
-fn swl_member_block(members: List<SwiftDecl>) -> Node {
+fn swl_member_block(members: std.types.List<v2.extdeps.languages.swift.syntax.SwiftDecl>) -> v2.std.node.Node {
   swl_node(tag: ^swr_k_block, slots: [swl_gapped(items: swl_gap_items(ds: members, members: true))])
 }
 
-fn swl_decl(d: SwiftDecl) -> Node {
+fn swl_decl(d: v2.extdeps.languages.swift.syntax.SwiftDecl) -> v2.std.node.Node {
   match d {
-    SwiftImportDecl { attributes: a, module_name: n } => swl_node(tag: ^swr_k_import, slots: [swl_attrs(attrs: a), swl_ident(s: n)])
-    SwiftVariableDecl { attributes: a, modifiers: m, keyword: k, pattern: p, annotation: t, initializer: i } =>
+    v2.extdeps.languages.swift.syntax.SwiftImportDecl { attributes: a, module_name: n } => swl_node(tag: ^swr_k_import, slots: [swl_attrs(attrs: a), swl_ident(s: n)])
+    v2.extdeps.languages.swift.syntax.SwiftVariableDecl { attributes: a, modifiers: m, keyword: k, pattern: p, annotation: t, initializer: i } =>
       swl_node(tag: ^swr_k_variable, slots: [
         swl_attrs(attrs: a), swl_mods(ms: m), swl_bindkw(k: k), swl_pattern(p: p),
-        match t { Present { value: ty } => swl_some(slots: [swl_type(t: ty)])  Absent => swl_none() },
-        match i { Present { value: e } => swl_some(slots: [swl_expr(e: e)])  Absent => swl_none() }
+        match t { std.optional.Present { value: ty } => swl_some(slots: [swl_type(t: ty)])  std.optional.Absent => swl_none() },
+        match i { std.optional.Present { value: e } => swl_some(slots: [swl_expr(e: e)])  std.optional.Absent => swl_none() }
       ])
-    SwiftComputedPropertyDecl { attributes: a, modifiers: m, name: n, property_type: t, getter: g } =>
+    v2.extdeps.languages.swift.syntax.SwiftComputedPropertyDecl { attributes: a, modifiers: m, name: n, property_type: t, getter: g } =>
       swl_node(tag: ^swr_k_computed, slots: [swl_attrs(attrs: a), swl_mods(ms: m), swl_ident(s: n), swl_type(t: t), swl_block(ss: g)])
-    SwiftFunctionDecl { attributes: a, modifiers: m, name: n, parameters: ps, is_async: asy, throws: th, result: r, body: b } =>
+    v2.extdeps.languages.swift.syntax.SwiftFunctionDecl { attributes: a, modifiers: m, name: n, parameters: ps, is_async: asy, throws: th, result: r, body: b } =>
       swl_node(tag: ^swr_k_func, slots: [
         swl_attrs(attrs: a), swl_mods(ms: m), swl_ident(s: n), swl_params(ps: ps), swl_flag(b: asy), swl_flag(b: th),
-        match r { Present { value: t } => swl_some(slots: [swl_type(t: t)])  Absent => swl_none() },
+        match r { std.optional.Present { value: t } => swl_some(slots: [swl_type(t: t)])  std.optional.Absent => swl_none() },
         swl_block(ss: b)
       ])
-    SwiftInitializerDecl { modifiers: m, parameters: ps, throws: th, body: b } =>
+    v2.extdeps.languages.swift.syntax.SwiftInitializerDecl { modifiers: m, parameters: ps, throws: th, body: b } =>
       swl_node(tag: ^swr_k_init, slots: [swl_mods(ms: m), swl_params(ps: ps), swl_flag(b: th), swl_block(ss: b)])
-    SwiftStructDecl { attributes: a, modifiers: m, name: n, inherits: i, members: ms } =>
+    v2.extdeps.languages.swift.syntax.SwiftStructDecl { attributes: a, modifiers: m, name: n, inherits: i, members: ms } =>
       swl_node(tag: ^swr_k_struct, slots: [swl_attrs(attrs: a), swl_mods(ms: m), swl_ident(s: n), swl_inherits(i: i), swl_member_block(members: ms)])
-    SwiftClassDecl { attributes: a, modifiers: m, name: n, inherits: i, members: ms } =>
+    v2.extdeps.languages.swift.syntax.SwiftClassDecl { attributes: a, modifiers: m, name: n, inherits: i, members: ms } =>
       swl_node(tag: ^swr_k_class, slots: [swl_attrs(attrs: a), swl_mods(ms: m), swl_ident(s: n), swl_inherits(i: i), swl_member_block(members: ms)])
-    SwiftEnumDecl { attributes: a, modifiers: m, name: n, inherits: i, members: ms } =>
+    v2.extdeps.languages.swift.syntax.SwiftEnumDecl { attributes: a, modifiers: m, name: n, inherits: i, members: ms } =>
       swl_node(tag: ^swr_k_enum, slots: [swl_attrs(attrs: a), swl_mods(ms: m), swl_ident(s: n), swl_inherits(i: i), swl_member_block(members: ms)])
-    SwiftEnumCaseDecl { elements: es } =>
+    v2.extdeps.languages.swift.syntax.SwiftEnumCaseDecl { elements: es } =>
       swl_node(tag: ^swr_k_case, slots: [swl_list(items: map(es, c =>
-        if length(xs: c.associated) == 0 { swl_node(tag: ^swr_k_bare, slots: [swl_ident(s: c.name)]) }
+        if std.algebra.length(xs: c.associated) == 0 { swl_node(tag: ^swr_k_bare, slots: [swl_ident(s: c.name)]) }
         else { swl_node(tag: ^swr_k_payload, slots: [swl_ident(s: c.name), swl_list(items: map(c.associated, x => swl_tt_elem(e: x)))]) }))])
-    SwiftExtensionDecl { extended: t, inherits: i, members: ms } =>
+    v2.extdeps.languages.swift.syntax.SwiftExtensionDecl { extended: t, inherits: i, members: ms } =>
       swl_node(tag: ^swr_k_extension, slots: [swl_type(t: t), swl_inherits(i: i), swl_member_block(members: ms)])
-    SwiftCommentedDecl { comments: cs, decl: x } => swl_node(tag: ^swr_k_commented, slots: [swl_comments(cs: cs), swl_decl(d: x)])
+    v2.extdeps.languages.swift.syntax.SwiftCommentedDecl { comments: cs, decl: x } => swl_node(tag: ^swr_k_commented, slots: [swl_comments(cs: cs), swl_decl(d: x)])
   }
 }
 
-fn swl_file(f: SwiftSourceFile) -> Node {
+fn swl_file(f: v2.extdeps.languages.swift.syntax.SwiftSourceFile) -> v2.std.node.Node {
   swl_node(tag: ^swr_k_file, slots: [swl_gapped(items: swl_gap_items(ds: f.declarations, members: false))])
 }

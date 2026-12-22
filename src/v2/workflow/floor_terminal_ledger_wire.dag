@@ -1,70 +1,5 @@
 module v2.workflow.floor_terminal_ledger_wire
 
-import extdeps.git.object_store {
-  GitObjectId,
-  git_object_id_from_untagged_hex,
-  git_object_id_wire_hex
-}
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural
-}
-import v2.std.integer { Int }
-import std.integer { int_to_decimal_string }
-import std.nat { nat_to_decimal_string }
-import v2.std.node { Symbol }
-import std.algebra { list_append }
-import v2.workflow.floor2_prepared_subject { witness_identity_qualified_name }
-import v2.workflow.floor_route_gap {
-  FloorRouteGapGround, UnpublishedMockCase, NoMockResponse, FilesystemRemoval
-}
-import v2.workflow.floor_terminal_ledger {
-  PublishedCommit,
-  EntryMissing,
-  ResolveInfrastructure,
-  RepositorySnapshot,
-  UnpublishedWorkingTree,
-  BudgetRefusedBeforeVerdict,
-  PassedOverBudget,
-  BudgetTerminalWithoutSafetyCause,
-  ClaimAttemptTerminal,
-  ClaimDisposition,
-  Failed,
-  HostToolUnresolvedBeforeVerdict,
-  KnownRedHeld,
-  KnownRedNowPassing,
-  ObservationUnreadableBeforeVerdict,
-  SubjectUnresolvedBeforeVerdict,
-  SubjectUnresolved,
-  NotAttempted,
-  NotAttemptedAfterAbort,
-  Panicked,
-  PanickedBeforeVerdict,
-  Passed,
-  RouteGapBeforeVerdict,
-  RuntimeErroredBeforeVerdict,
-  ClaimExpectation,
-  ClaimTerminalRow,
-  LedgerBinding,
-  BudgetRefused,
-  ExpectedRed,
-  ExpectedToHold,
-  HostToolUnresolved,
-  ObservationUnrepresentable,
-  ObservedVerdict,
-  Returned,
-  RouteGap,
-  RuntimeErrored,
-  ClaimSafetyOutcome,
-  CompletedPastSafetyLimit,
-  CompletedWithinSafetyLimits,
-  SafetyInterrupted,
-  ClaimPreemptionReachability,
-  CooperativelyPollable,
-  OpaqueHostCallUnbounded,
-  ReachabilityUnobserved
-}
 
 data ledger_wire_format: String = "gunbc-terminal-ledger/2"
 
@@ -74,25 +9,25 @@ data ledger_partial_format: String = "gunbc-terminal-ledger-partial/2"
 
 data ledger_unpublished_snapshot_wire: String = "unpublished"
 
-fn render_repository_snapshot(snapshot: RepositorySnapshot) -> String {
+fn render_repository_snapshot(snapshot: v2.workflow.floor_terminal_ledger.RepositorySnapshot) -> String {
   match snapshot {
-    UnpublishedWorkingTree => ledger_unpublished_snapshot_wire
-    PublishedCommit { commit: c } => git_object_id_wire_hex(oid: c) as String
+    v2.workflow.floor_terminal_ledger.UnpublishedWorkingTree => ledger_unpublished_snapshot_wire
+    v2.workflow.floor_terminal_ledger.PublishedCommit { commit: c } => extdeps.git.object_store.git_object_id_wire_hex(oid: c) as String
   }
 }
 
 type RepositorySnapshotAdmission
-  = SnapshotAdmitted { snapshot: RepositorySnapshot }
+  = SnapshotAdmitted { snapshot: v2.workflow.floor_terminal_ledger.RepositorySnapshot }
   | SnapshotWireUnrecognized { offending: String }
 
 fn admit_repository_snapshot_wire(wire: String) -> RepositorySnapshotAdmission {
   if wire == ledger_unpublished_snapshot_wire {
-    SnapshotAdmitted { snapshot: UnpublishedWorkingTree }
+    SnapshotAdmitted { snapshot: v2.workflow.floor_terminal_ledger.UnpublishedWorkingTree }
   } else {
-    match git_object_id_from_untagged_hex(hex: wire) {
+    match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: wire) {
       Absent => SnapshotWireUnrecognized { offending: wire }
       Present { value: oid } =>
-        SnapshotAdmitted { snapshot: PublishedCommit { commit: oid } }
+        SnapshotAdmitted { snapshot: v2.workflow.floor_terminal_ledger.PublishedCommit { commit: oid } }
     }
   }
 }
@@ -122,117 +57,117 @@ fn ledger_wire_join_lines(lines: List<String>) -> String {
   }
 }
 
-fn render_expectation(expectation: ClaimExpectation) -> String {
+fn render_expectation(expectation: v2.workflow.floor_terminal_ledger.ClaimExpectation) -> String {
   match expectation {
-    ExpectedToHold => "expect-hold"
-    ExpectedRed => "expect-red"
+    v2.workflow.floor_terminal_ledger.ExpectedToHold => "expect-hold"
+    v2.workflow.floor_terminal_ledger.ExpectedRed => "expect-red"
   }
 }
 
-fn parse_expectation(wire: String) -> ClaimExpectation? {
+fn parse_expectation(wire: String) -> v2.workflow.floor_terminal_ledger.ClaimExpectation? {
   if wire == "expect-hold" {
-    Present { value: ExpectedToHold }
+    Present { value: v2.workflow.floor_terminal_ledger.ExpectedToHold }
   } else {
-    if wire == "expect-red" { Present { value: ExpectedRed } } else { none }
+    if wire == "expect-red" { Present { value: v2.workflow.floor_terminal_ledger.ExpectedRed } } else { none }
   }
 }
 
-fn render_terminal_tag(terminal: ClaimAttemptTerminal) -> String {
+fn render_terminal_tag(terminal: v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal) -> String {
   match terminal {
-    Returned { observation: o } =>
+    v2.workflow.floor_terminal_ledger.Returned { observation: o } =>
       match o {
-        ObservedVerdict { holds: h } => if h { "returned-true" } else { "returned-false" }
-        ObservationUnrepresentable { reason: _ } => "returned-unreadable"
+        v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: h } => if h { "returned-true" } else { "returned-false" }
+        v2.workflow.floor_terminal_ledger.ObservationUnrepresentable { reason: _ } => "returned-unreadable"
       }
-    RuntimeErrored { message: _ } => "runtime-errored"
-    Panicked { payload: _ } => "panicked"
-    NotAttempted { halted_by: _ } => "not-attempted"
-    BudgetRefused { safety: s } =>
+    v2.workflow.floor_terminal_ledger.RuntimeErrored { message: _ } => "runtime-errored"
+    v2.workflow.floor_terminal_ledger.Panicked { payload: _ } => "panicked"
+    v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: _ } => "not-attempted"
+    v2.workflow.floor_terminal_ledger.BudgetRefused { safety: s } =>
       match s {
-        SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } =>
+        v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } =>
           "budget-refused"
-        CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } =>
+        v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } =>
           "passed-over-budget"
-        CompletedWithinSafetyLimits => "budget-terminal-without-safety-cause"
+        v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => "budget-terminal-without-safety-cause"
       }
-    HostToolUnresolved { name: _, probed: _ } => "host-tool-unresolved"
-    RouteGap { operation: _, ground: g } => render_route_gap_ground_tag(ground: g)
-    SubjectUnresolved { entry: _, cause: _ } => "subject-unresolved"
+    v2.workflow.floor_terminal_ledger.HostToolUnresolved { name: _, probed: _ } => "host-tool-unresolved"
+    v2.workflow.floor_terminal_ledger.RouteGap { operation: _, ground: g } => render_route_gap_ground_tag(ground: g)
+    v2.workflow.floor_terminal_ledger.SubjectUnresolved { entry: _, cause: _ } => "subject-unresolved"
   }
 }
 
-fn render_route_gap_ground_tag(ground: FloorRouteGapGround) -> String {
+fn render_route_gap_ground_tag(ground: v2.workflow.floor_route_gap.FloorRouteGapGround) -> String {
   match ground {
-    UnpublishedMockCase => "route-gap-unpublished-mock-case"
-    NoMockResponse => "route-gap-no-mock-response"
-    FilesystemRemoval => "route-gap-filesystem-removal"
+    v2.workflow.floor_route_gap.UnpublishedMockCase => "route-gap-unpublished-mock-case"
+    v2.workflow.floor_route_gap.NoMockResponse => "route-gap-no-mock-response"
+    v2.workflow.floor_route_gap.FilesystemRemoval => "route-gap-filesystem-removal"
   }
 }
 
-fn render_safety_detail(safety: ClaimSafetyOutcome) -> String {
+fn render_safety_detail(safety: v2.workflow.floor_terminal_ledger.ClaimSafetyOutcome) -> String {
   match safety {
-    CompletedWithinSafetyLimits => "completed-within-limits"
-    SafetyInterrupted { raised_by: r, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => r
-    CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } =>
+    v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => "completed-within-limits"
+    v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: r, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => r
+    v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } =>
       "completed-past-limit"
   }
 }
 
-fn render_terminal_detail(terminal: ClaimAttemptTerminal) -> String {
+fn render_terminal_detail(terminal: v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal) -> String {
   match terminal {
-    Returned { observation: o } =>
+    v2.workflow.floor_terminal_ledger.Returned { observation: o } =>
       match o {
-        ObservedVerdict { holds: _ } => ""
-        ObservationUnrepresentable { reason: r } => r as String
+        v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: _ } => ""
+        v2.workflow.floor_terminal_ledger.ObservationUnrepresentable { reason: r } => r as String
       }
-    RuntimeErrored { message: m } => m
-    Panicked { payload: p } => p
-    NotAttempted { halted_by: h } => h
-    BudgetRefused { safety: s } => render_safety_detail(safety: s)
-    HostToolUnresolved { name: n, probed: _ } => n
-    RouteGap { operation: o, ground: _ } => o
-    SubjectUnresolved { entry: e, cause: c } =>
+    v2.workflow.floor_terminal_ledger.RuntimeErrored { message: m } => m
+    v2.workflow.floor_terminal_ledger.Panicked { payload: p } => p
+    v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: h } => h
+    v2.workflow.floor_terminal_ledger.BudgetRefused { safety: s } => render_safety_detail(safety: s)
+    v2.workflow.floor_terminal_ledger.HostToolUnresolved { name: n, probed: _ } => n
+    v2.workflow.floor_terminal_ledger.RouteGap { operation: o, ground: _ } => o
+    v2.workflow.floor_terminal_ledger.SubjectUnresolved { entry: e, cause: c } =>
       match c {
-        EntryMissing {} => join([e, ": entry is not a file"], "")
-        ResolveInfrastructure { detail: d } => join([e, ": ", d], "")
+        v2.workflow.floor_terminal_ledger.EntryMissing {} => join([e, ": entry is not a file"], "")
+        v2.workflow.floor_terminal_ledger.ResolveInfrastructure { detail: d } => join([e, ": ", d], "")
       }
   }
 }
 
-fn render_row(row: ClaimTerminalRow) -> String {
+fn render_row(row: v2.workflow.floor_terminal_ledger.ClaimTerminalRow) -> String {
   ledger_wire_join(fields: [
-    witness_identity_qualified_name(identity: row.identity),
+    v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: row.identity),
     render_expectation(expectation: row.expectation),
     render_terminal_tag(terminal: row.terminal),
     render_terminal_detail(terminal: row.terminal)
   ])
 }
 
-fn ledger_rows_digest(rows: List<ClaimTerminalRow>) -> Fnv1a64Structural {
+fn ledger_rows_digest(rows: List<v2.workflow.floor_terminal_ledger.ClaimTerminalRow>) -> std.content_hash.Fnv1a64Structural {
   fold(
     rows,
-    content_hash_atom(value: ledger_wire_format),
-    (acc, row) => content_hash_combine_structural(
+    std.content_hash.content_hash_atom(value: ledger_wire_format),
+    (acc, row) => std.content_hash.content_hash_combine_structural(
       left: acc,
-      right: content_hash_atom(value: concat("row:", render_row(row: row)))
+      right: std.content_hash.content_hash_atom(value: concat("row:", render_row(row: row)))
     )
   )
 }
 
-fn typed_roster_identity(rows: List<ClaimTerminalRow>) -> Fnv1a64Structural {
+fn typed_roster_identity(rows: List<v2.workflow.floor_terminal_ledger.ClaimTerminalRow>) -> std.content_hash.Fnv1a64Structural {
   fold(
     rows,
-    content_hash_atom(value: ledger_wire_format),
-    (acc, row) => content_hash_combine_structural(
+    std.content_hash.content_hash_atom(value: ledger_wire_format),
+    (acc, row) => std.content_hash.content_hash_combine_structural(
       left: acc,
-      right: content_hash_atom(
-        value: concat("identity:", witness_identity_qualified_name(identity: row.identity))
+      right: std.content_hash.content_hash_atom(
+        value: concat("identity:", v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: row.identity))
       )
     )
   )
 }
 
-fn render_header(binding: LedgerBinding, rows: List<ClaimTerminalRow>) -> String {
+fn render_header(binding: v2.workflow.floor_terminal_ledger.LedgerBinding, rows: List<v2.workflow.floor_terminal_ledger.ClaimTerminalRow>) -> String {
   ledger_wire_join(fields: [
     ledger_wire_format,
     render_repository_snapshot(snapshot: binding.repository_snapshot),
@@ -241,22 +176,22 @@ fn render_header(binding: LedgerBinding, rows: List<ClaimTerminalRow>) -> String
   ])
 }
 
-fn render_footer(rows: List<ClaimTerminalRow>) -> String {
+fn render_footer(rows: List<v2.workflow.floor_terminal_ledger.ClaimTerminalRow>) -> String {
   ledger_wire_join(fields: [
     ledger_wire_footer_tag,
-    nat_to_decimal_string(value: rows.length()),
+    std.nat.nat_to_decimal_string(value: rows.length()),
     ledger_rows_digest(rows: rows).digest
   ])
 }
 
 type LedgerRender
   = LedgerRendered { text: String }
-  | LedgerUnrenderable { reason: Symbol, offending: String, diagnosis: String }
+  | LedgerUnrenderable { reason: v2.std.node.Symbol, offending: String, diagnosis: String }
 
-fn ledger_unclean_fields(rows: List<ClaimTerminalRow>) -> List<String> {
+fn ledger_unclean_fields(rows: List<v2.workflow.floor_terminal_ledger.ClaimTerminalRow>) -> List<String> {
   filter(
     flat_map(rows, row => [
-      witness_identity_qualified_name(identity: row.identity),
+      v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: row.identity),
       render_terminal_detail(terminal: row.terminal)
     ]),
     field => !ledger_wire_field_is_clean(field: field)
@@ -274,23 +209,23 @@ fn render_partial_header(repository_snapshot: String, prepared_subject: String, 
   ])
 }
 
-fn render_partial_refusal_line(reason: Symbol, offending: String, row_count: Int) -> String {
+fn render_partial_refusal_line(reason: v2.std.node.Symbol, offending: String, row_count: Int) -> String {
   ledger_wire_join(fields: [
     ledger_partial_refusal_tag,
     reason as String,
     offending,
-    int_to_decimal_string(value: row_count)
+    std.integer.int_to_decimal_string(value: row_count)
   ])
 }
 
 fn render_typed_diagnosis(
-  binding: LedgerBinding,
-  rows: List<ClaimTerminalRow>,
-  reason: Symbol,
+  binding: v2.workflow.floor_terminal_ledger.LedgerBinding,
+  rows: List<v2.workflow.floor_terminal_ledger.ClaimTerminalRow>,
+  reason: v2.std.node.Symbol,
   offending: String,
 ) -> String {
   ledger_wire_join_lines(
-    lines: list_append(
+    lines: std.algebra.list_append(
       left: [
         render_partial_header(
           repository_snapshot: render_repository_snapshot(snapshot: binding.repository_snapshot),
@@ -319,11 +254,11 @@ fn seed_diagnosis_of(
   prepared_subject: String,
   roster_identity: String,
   rows: List<SeedLedgerRow>,
-  reason: Symbol,
+  reason: v2.std.node.Symbol,
   offending: String,
 ) -> String {
   ledger_wire_join_lines(
-    lines: list_append(
+    lines: std.algebra.list_append(
       left: [
         render_partial_header(
           repository_snapshot: repository_snapshot,
@@ -337,7 +272,7 @@ fn seed_diagnosis_of(
   )
 }
 
-fn render_ledger(binding: LedgerBinding, rows: List<ClaimTerminalRow>) -> LedgerRender {
+fn render_ledger(binding: v2.workflow.floor_terminal_ledger.LedgerBinding, rows: List<v2.workflow.floor_terminal_ledger.ClaimTerminalRow>) -> LedgerRender {
   match ledger_unclean_fields(rows: rows).first() {
     Present { value: offending } =>
       LedgerUnrenderable {
@@ -353,8 +288,8 @@ fn render_ledger(binding: LedgerBinding, rows: List<ClaimTerminalRow>) -> Ledger
     Absent =>
       LedgerRendered {
         text: ledger_wire_join_lines(
-          lines: list_append(
-            left: list_append(
+          lines: std.algebra.list_append(
+            left: std.algebra.list_append(
               left: [render_header(binding: binding, rows: rows)],
               right: map(rows, r => render_row(row: r))
             ),
@@ -367,7 +302,7 @@ fn render_ledger(binding: LedgerBinding, rows: List<ClaimTerminalRow>) -> Ledger
 
 type LedgerReadbackRow {
   qualified: String
-  expectation: ClaimExpectation
+  expectation: v2.workflow.floor_terminal_ledger.ClaimExpectation
   terminal_tag: String
   terminal_detail: String
 }
@@ -381,7 +316,7 @@ type LedgerReadback
       footer_row_count_wire: String
       footer_digest: String
     }
-  | LedgerUnreadable { reason: Symbol, at: String }
+  | LedgerUnreadable { reason: v2.std.node.Symbol, at: String }
 
 fn render_readback_row(row: LedgerReadbackRow) -> String {
   ledger_wire_join(fields: [
@@ -392,13 +327,13 @@ fn render_readback_row(row: LedgerReadbackRow) -> String {
   ])
 }
 
-fn readback_rows_digest(rows: List<LedgerReadbackRow>) -> Fnv1a64Structural {
+fn readback_rows_digest(rows: List<LedgerReadbackRow>) -> std.content_hash.Fnv1a64Structural {
   fold(
     rows,
-    content_hash_atom(value: ledger_wire_format),
-    (acc, row) => content_hash_combine_structural(
+    std.content_hash.content_hash_atom(value: ledger_wire_format),
+    (acc, row) => std.content_hash.content_hash_combine_structural(
       left: acc,
-      right: content_hash_atom(value: concat("row:", render_readback_row(row: row)))
+      right: std.content_hash.content_hash_atom(value: concat("row:", render_readback_row(row: row)))
     )
   )
 }
@@ -521,7 +456,7 @@ fn readback_footer_count_agrees(readback: LedgerReadback, planned_rows: Int) -> 
       rows: _,
       footer_row_count_wire: wire,
       footer_digest: _
-    } => wire == int_to_decimal_string(value: planned_rows)
+    } => wire == std.integer.int_to_decimal_string(value: planned_rows)
   }
 }
 
@@ -539,62 +474,62 @@ fn readback_digest_agrees(readback: LedgerReadback) -> Bool {
   }
 }
 
-fn readback_disposition(row: LedgerReadbackRow) -> ClaimDisposition? {
+fn readback_disposition(row: LedgerReadbackRow) -> v2.workflow.floor_terminal_ledger.ClaimDisposition? {
   if row.terminal_tag == "runtime-errored" {
-    Present { value: RuntimeErroredBeforeVerdict }
+    Present { value: v2.workflow.floor_terminal_ledger.RuntimeErroredBeforeVerdict }
   } else {
   if row.terminal_tag == "panicked" {
-    Present { value: PanickedBeforeVerdict }
+    Present { value: v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict }
   } else {
   if row.terminal_tag == "not-attempted" {
-    Present { value: NotAttemptedAfterAbort }
+    Present { value: v2.workflow.floor_terminal_ledger.NotAttemptedAfterAbort }
   } else {
   if row.terminal_tag == "budget-refused" {
-    Present { value: BudgetRefusedBeforeVerdict }
+    Present { value: v2.workflow.floor_terminal_ledger.BudgetRefusedBeforeVerdict }
   } else {
   if row.terminal_tag == "passed-over-budget" {
     match row.expectation {
-      ExpectedToHold => Present { value: PassedOverBudget }
-      ExpectedRed => Present { value: KnownRedNowPassing }
+      v2.workflow.floor_terminal_ledger.ExpectedToHold => Present { value: v2.workflow.floor_terminal_ledger.PassedOverBudget }
+      v2.workflow.floor_terminal_ledger.ExpectedRed => Present { value: v2.workflow.floor_terminal_ledger.KnownRedNowPassing }
     }
   } else {
   if row.terminal_tag == "budget-terminal-without-safety-cause" {
-    Present { value: BudgetTerminalWithoutSafetyCause }
+    Present { value: v2.workflow.floor_terminal_ledger.BudgetTerminalWithoutSafetyCause }
   } else {
   if row.terminal_tag == "host-tool-unresolved" {
-    Present { value: HostToolUnresolvedBeforeVerdict }
+    Present { value: v2.workflow.floor_terminal_ledger.HostToolUnresolvedBeforeVerdict }
   } else {
   if row.terminal_tag == "route-gap-unpublished-mock-case" {
-    Present { value: RouteGapBeforeVerdict }
+    Present { value: v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict }
   } else {
   if row.terminal_tag == "route-gap-no-mock-response" {
-    Present { value: RouteGapBeforeVerdict }
+    Present { value: v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict }
   } else {
   if row.terminal_tag == "route-gap-filesystem-removal" {
-    Present { value: RouteGapBeforeVerdict }
+    Present { value: v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict }
   } else {
   if row.terminal_tag == "returned-unreadable" {
-    Present { value: ObservationUnreadableBeforeVerdict }
+    Present { value: v2.workflow.floor_terminal_ledger.ObservationUnreadableBeforeVerdict }
   } else {
   if row.terminal_tag == "subject-unresolved" {
-    Present { value: SubjectUnresolvedBeforeVerdict }
+    Present { value: v2.workflow.floor_terminal_ledger.SubjectUnresolvedBeforeVerdict }
   } else {
   if row.terminal_tag == "returned-true" {
     match row.expectation {
-      ExpectedToHold => Present { value: Passed }
-      ExpectedRed => Present { value: KnownRedNowPassing }
+      v2.workflow.floor_terminal_ledger.ExpectedToHold => Present { value: v2.workflow.floor_terminal_ledger.Passed }
+      v2.workflow.floor_terminal_ledger.ExpectedRed => Present { value: v2.workflow.floor_terminal_ledger.KnownRedNowPassing }
     }
   } else {
   if row.terminal_tag == "returned-false" {
     match row.expectation {
-      ExpectedToHold => Present { value: Failed }
-      ExpectedRed => Present { value: KnownRedHeld }
+      v2.workflow.floor_terminal_ledger.ExpectedToHold => Present { value: v2.workflow.floor_terminal_ledger.Failed }
+      v2.workflow.floor_terminal_ledger.ExpectedRed => Present { value: v2.workflow.floor_terminal_ledger.KnownRedHeld }
     }
   } else {
   if row.terminal_tag == "exit-failure" {
     match row.expectation {
-      ExpectedToHold => Present { value: Failed }
-      ExpectedRed => Present { value: KnownRedHeld }
+      v2.workflow.floor_terminal_ledger.ExpectedToHold => Present { value: v2.workflow.floor_terminal_ledger.Failed }
+      v2.workflow.floor_terminal_ledger.ExpectedRed => Present { value: v2.workflow.floor_terminal_ledger.KnownRedHeld }
     }
   } else {
     none
@@ -609,28 +544,28 @@ type SeedLedgerRow {
   seed_disposition_wire: String
 }
 
-fn render_disposition(disposition: ClaimDisposition) -> String {
+fn render_disposition(disposition: v2.workflow.floor_terminal_ledger.ClaimDisposition) -> String {
   match disposition {
-    Passed => "passed"
-    Failed => "failed"
-    KnownRedHeld => "known-red-held"
-    KnownRedNowPassing => "known-red-now-passing"
-    BudgetRefusedBeforeVerdict => "budget-refused-before-verdict"
-    PassedOverBudget => "passed-over-budget"
-    BudgetTerminalWithoutSafetyCause => "budget-terminal-without-safety-cause"
-    HostToolUnresolvedBeforeVerdict => "host-tool-unresolved-before-verdict"
-    RouteGapBeforeVerdict => "route-gap-before-verdict"
-    RuntimeErroredBeforeVerdict => "runtime-errored-before-verdict"
-    PanickedBeforeVerdict => "panicked-before-verdict"
-    NotAttemptedAfterAbort => "not-attempted-after-abort"
-    ObservationUnreadableBeforeVerdict => "observation-unreadable-before-verdict"
-    SubjectUnresolvedBeforeVerdict => "subject-unresolved-before-verdict"
+    v2.workflow.floor_terminal_ledger.Passed => "passed"
+    v2.workflow.floor_terminal_ledger.Failed => "failed"
+    v2.workflow.floor_terminal_ledger.KnownRedHeld => "known-red-held"
+    v2.workflow.floor_terminal_ledger.KnownRedNowPassing => "known-red-now-passing"
+    v2.workflow.floor_terminal_ledger.BudgetRefusedBeforeVerdict => "budget-refused-before-verdict"
+    v2.workflow.floor_terminal_ledger.PassedOverBudget => "passed-over-budget"
+    v2.workflow.floor_terminal_ledger.BudgetTerminalWithoutSafetyCause => "budget-terminal-without-safety-cause"
+    v2.workflow.floor_terminal_ledger.HostToolUnresolvedBeforeVerdict => "host-tool-unresolved-before-verdict"
+    v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict => "route-gap-before-verdict"
+    v2.workflow.floor_terminal_ledger.RuntimeErroredBeforeVerdict => "runtime-errored-before-verdict"
+    v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict => "panicked-before-verdict"
+    v2.workflow.floor_terminal_ledger.NotAttemptedAfterAbort => "not-attempted-after-abort"
+    v2.workflow.floor_terminal_ledger.ObservationUnreadableBeforeVerdict => "observation-unreadable-before-verdict"
+    v2.workflow.floor_terminal_ledger.SubjectUnresolvedBeforeVerdict => "subject-unresolved-before-verdict"
   }
 }
 
 type SeedRowAdmission
   = SeedRowAdmitted { row: LedgerReadbackRow }
-  | SeedRowRefused { reason: Symbol, offending: String }
+  | SeedRowRefused { reason: v2.std.node.Symbol, offending: String }
 
 fn admit_seed_row(row: SeedLedgerRow) -> SeedRowAdmission {
   match parse_expectation(wire: row.expectation_wire) {
@@ -655,13 +590,13 @@ fn admit_seed_row(row: SeedLedgerRow) -> SeedRowAdmission {
   }
 }
 
-fn seed_roster_identity(rows: List<SeedLedgerRow>) -> Fnv1a64Structural {
+fn seed_roster_identity(rows: List<SeedLedgerRow>) -> std.content_hash.Fnv1a64Structural {
   fold(
     rows,
-    content_hash_atom(value: ledger_wire_format),
-    (acc, row) => content_hash_combine_structural(
+    std.content_hash.content_hash_atom(value: ledger_wire_format),
+    (acc, row) => std.content_hash.content_hash_combine_structural(
       left: acc,
-      right: content_hash_atom(value: concat("identity:", row.qualified))
+      right: std.content_hash.content_hash_atom(value: concat("identity:", row.qualified))
     )
   )
 }
@@ -746,8 +681,8 @@ fn render_ledger_from_seed(
         Absent =>
           LedgerRendered {
             text: ledger_wire_join_lines(
-              lines: list_append(
-                left: list_append(
+              lines: std.algebra.list_append(
+                left: std.algebra.list_append(
                   left: [ledger_wire_join(fields: [
                     ledger_wire_format,
                     repository_snapshot,
@@ -758,7 +693,7 @@ fn render_ledger_from_seed(
                 ),
                 right: [ledger_wire_join(fields: [
                   ledger_wire_footer_tag,
-                  nat_to_decimal_string(value: admitted.length()),
+                  std.nat.nat_to_decimal_string(value: admitted.length()),
                   readback_rows_digest(rows: admitted).digest
                 ])]
               )
@@ -797,25 +732,25 @@ fn parse_outcome_kind(name: String) -> OutcomeKind? {
   }}}}}}}}}}
 }
 
-fn parse_route_gap_ground(name: String) -> FloorRouteGapGround? {
-  if name == "UnpublishedMockCase" { Present { value: UnpublishedMockCase } } else {
-  if name == "NoMockResponse" { Present { value: NoMockResponse } } else {
-  if name == "FilesystemRemoval" { Present { value: FilesystemRemoval } } else { none }
+fn parse_route_gap_ground(name: String) -> v2.workflow.floor_route_gap.FloorRouteGapGround? {
+  if name == "UnpublishedMockCase" { Present { value: v2.workflow.floor_route_gap.UnpublishedMockCase } } else {
+  if name == "NoMockResponse" { Present { value: v2.workflow.floor_route_gap.NoMockResponse } } else {
+  if name == "FilesystemRemoval" { Present { value: v2.workflow.floor_route_gap.FilesystemRemoval } } else { none }
   }}
 }
 
-fn parse_preemption_reach(name: String, operations: String) -> ClaimPreemptionReachability? {
-  if name == "unobserved" { Present { value: ReachabilityUnobserved } } else {
-  if name == "cooperatively-pollable" { Present { value: CooperativelyPollable } } else {
+fn parse_preemption_reach(name: String, operations: String) -> v2.workflow.floor_terminal_ledger.ClaimPreemptionReachability? {
+  if name == "unobserved" { Present { value: v2.workflow.floor_terminal_ledger.ReachabilityUnobserved } } else {
+  if name == "cooperatively-pollable" { Present { value: v2.workflow.floor_terminal_ledger.CooperativelyPollable } } else {
   if name == "opaque-host-call-unbounded" {
-    Present { value: OpaqueHostCallUnbounded { operation: operations } }
+    Present { value: v2.workflow.floor_terminal_ledger.OpaqueHostCallUnbounded { operation: operations } }
   } else { none }
   }}
 }
 
 type OutcomeRowDerivation
   = OutcomeRowDerived { row: SeedLedgerRow }
-  | OutcomeRowRefused { reason: Symbol, offending: String }
+  | OutcomeRowRefused { reason: v2.std.node.Symbol, offending: String }
 
 type OutcomeRow {
   qualified: String
@@ -831,26 +766,26 @@ type OutcomeRow {
 }
 
 type OutcomeRefusal {
-  reason: Symbol
+  reason: v2.std.node.Symbol
   offending: String
 }
 
 type OutcomeTerminalDerivation
-  = OutcomeTerminalDerived { terminal: ClaimAttemptTerminal }
-  | OutcomeTerminalRefused { reason: Symbol, offending: String }
+  = OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal }
+  | OutcomeTerminalRefused { reason: v2.std.node.Symbol, offending: String }
 
 fn derive_outcome_terminal(kind: OutcomeKind, row: OutcomeRow) -> OutcomeTerminalDerivation {
   match kind {
     OutcomeKindPass =>
-      OutcomeTerminalDerived { terminal: Returned { observation: ObservedVerdict { holds: true } } }
+      OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: true } } }
     OutcomeKindFail =>
-      OutcomeTerminalDerived { terminal: Returned { observation: ObservedVerdict { holds: false } } }
+      OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: false } } }
     OutcomeKindNotBool =>
-      OutcomeTerminalDerived { terminal: Returned { observation: ObservationUnrepresentable { reason: "returned-non-bool" } } }
+      OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservationUnrepresentable { reason: "returned-non-bool" } } }
     OutcomeKindRuntimeError =>
-      OutcomeTerminalDerived { terminal: RuntimeErrored { message: row.detail } }
+      OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.RuntimeErrored { message: row.detail } }
     OutcomeKindBudgetInterrupted =>
-      OutcomeTerminalDerived { terminal: BudgetRefused { safety: SafetyInterrupted {
+      OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.BudgetRefused { safety: v2.workflow.floor_terminal_ledger.SafetyInterrupted {
         raised_by: row.detail,
         elapsed_cpu_at_least: row.cpu_ms,
         elapsed_wall_at_least: row.wall_ms
@@ -859,28 +794,28 @@ fn derive_outcome_terminal(kind: OutcomeKind, row: OutcomeRow) -> OutcomeTermina
       match parse_preemption_reach(name: row.reach, operations: row.reach_operations) {
         Absent => OutcomeTerminalRefused { reason: "outcome-reach-unrecognized", offending: row.reach }
         Present { value: reach } =>
-          OutcomeTerminalDerived { terminal: BudgetRefused { safety: CompletedPastSafetyLimit {
+          OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.BudgetRefused { safety: v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit {
             observed_cpu: row.cpu_ms,
             observed_wall: row.wall_ms,
             preemption: reach
           } } }
       }
     OutcomeKindHostToolUnresolved =>
-      OutcomeTerminalDerived { terminal: HostToolUnresolved { name: row.detail, probed: [] } }
+      OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.HostToolUnresolved { name: row.detail, probed: [] } }
     OutcomeKindHostEffectRefused =>
       match parse_route_gap_ground(name: row.ground) {
         Present { value: g } =>
-          OutcomeTerminalDerived { terminal: RouteGap { operation: row.detail, ground: g } }
+          OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.RouteGap { operation: row.detail, ground: g } }
         Absent => OutcomeTerminalRefused { reason: "outcome-ground-unrecognized", offending: row.ground }
       }
-    OutcomeKindPanicked => OutcomeTerminalDerived { terminal: Panicked { payload: row.detail } }
-    OutcomeKindNotAttempted => OutcomeTerminalDerived { terminal: NotAttempted { halted_by: row.detail } }
+    OutcomeKindPanicked => OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.Panicked { payload: row.detail } }
+    OutcomeKindNotAttempted => OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: row.detail } }
     OutcomeKindExitFailure =>
       if row.exit_code == "1" {
-        OutcomeTerminalDerived { terminal: Returned { observation: ObservedVerdict { holds: false } } }
+        OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: false } } }
       } else {
         if row.exit_code == "2" {
-          OutcomeTerminalDerived { terminal: Returned { observation: ObservationUnrepresentable { reason: "exit-failure-code-2" } } }
+          OutcomeTerminalDerived { terminal: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservationUnrepresentable { reason: "exit-failure-code-2" } } }
         } else {
           OutcomeTerminalRefused { reason: "outcome-exit-code-unrecognized", offending: row.exit_code }
         }

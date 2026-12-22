@@ -1,36 +1,19 @@
 module gunbc.runner.runner_claim_set_results
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import gunbc.compute.vm {
-  ResultDriveRead, ResultDriveFramed, ResultDriveRefused,
-  ResultDriveSizeMismatch, ResultDriveUnobserved, ResultDriveUnwritten, ResultDriveTrailingBytes, result_drive_frame,
-}
-import std.optional { Present, Absent }
-import std.algebra { FreeSemigroup, Cons, Empty }
-import std.content_hash {
-  ContentHash, Fnv1a64Structural, content_hash_atom, content_hash_combine_structural,
-  content_hash_tagged_structural, as_content_hash_structural, serialize_content_hash,
-}
-import extdeps.bazel.label { Label, render_label }
-import std.measure { ByteSize, byte_size_count }
-import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex }
-import gunbc.fabric.fabric_witness_run { VerifiedGitCommitTree }
-import std.decimal { decimal_digits_only }
-import gunbc.target_invocation { ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_exit, claim_route_verdict_of_exit }
 
 data claim_set_results_magic_line: String = "GUNBC-CLAIMSET-RESULTS 1"
 
-data claim_set_results_digest_tag: NonEmptyStr = "gunbc.claim-set-results.v1"
+data claim_set_results_digest_tag: std.types.NonEmptyStr = "gunbc.claim-set-results.v1"
 
 type ClaimSetResult {
-  label: NonEmptyStr
-  verdict: ClaimRouteVerdict
-  commit: NonEmptyStr
-  tree: NonEmptyStr
+  label: std.types.NonEmptyStr
+  verdict: gunbc.target_invocation.ClaimRouteVerdict
+  commit: std.types.NonEmptyStr
+  tree: std.types.NonEmptyStr
 }
 
 type ClaimSetResultsUndecodable
-  = ResultsDriveSizeMismatch { staged: ByteSize, observed: ByteSize }
+  = ResultsDriveSizeMismatch { staged: std.measure.ByteSize, observed: std.measure.ByteSize }
   | ResultsDriveUnobserved { detail: String }
   | ResultsDriveUnwritten
   | ResultsMagicMismatch
@@ -44,25 +27,25 @@ type ClaimSetResultsUndecodable
   | ResultsTrailingBytes
 
 type ClaimSetResultsDecode
-  = ClaimSetResultsDecoded { results: List<ClaimSetResult>, stated_digest: String }
+  = ClaimSetResultsDecoded { results: std.types.List<ClaimSetResult>, stated_digest: String }
   | ClaimSetResultsRefused { cause: ClaimSetResultsUndecodable }
 
 fn claim_set_result_line(r: ClaimSetResult) -> String {
-  join(["claim ", r.label as String, " ", to_string(claim_route_verdict_exit(v: r.verdict)), " ", r.commit as String, " ", r.tree as String], "")
+  join(["claim ", r.label as String, " ", to_string(gunbc.target_invocation.claim_route_verdict_exit(v: r.verdict)), " ", r.commit as String, " ", r.tree as String], "")
 }
 
-fn claim_set_outputs_digest(results: List<ClaimSetResult>) -> ContentHash {
-  let folded = fold(results, init: content_hash_atom(value: claim_set_results_digest_tag), f: (acc, r) =>
-    content_hash_combine_structural(left: acc, right: content_hash_atom(value: claim_set_result_line(r: r) as NonEmptyStr)))
-  as_content_hash_structural(structural: content_hash_tagged_structural(tag: claim_set_results_digest_tag, payload: folded))
+fn claim_set_outputs_digest(results: std.types.List<ClaimSetResult>) -> std.content_hash.ContentHash {
+  let folded = fold(results, init: std.content_hash.content_hash_atom(value: claim_set_results_digest_tag), f: (acc, r) =>
+    std.content_hash.content_hash_combine_structural(left: acc, right: std.content_hash.content_hash_atom(value: claim_set_result_line(r: r) as std.types.NonEmptyStr)))
+  std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_tagged_structural(tag: claim_set_results_digest_tag, payload: folded))
 }
 
-fn claim_set_results_frame(results: List<ClaimSetResult>) -> String {
+fn claim_set_results_frame(results: std.types.List<ClaimSetResult>) -> String {
   join([
     claim_set_results_magic_line, "\n",
     "claims ", to_string(count(results)), "\n",
     join(map(results, r => concat(claim_set_result_line(r: r), "\n")), ""),
-    "digest ", serialize_content_hash(hash: claim_set_outputs_digest(results: results)) as String, "\n",
+    "digest ", std.content_hash.serialize_content_hash(hash: claim_set_outputs_digest(results: results)) as String, "\n",
   ], "")
 }
 
@@ -73,16 +56,16 @@ type ClaimSetRecordRead
   | ClaimSetRecordExitNotAStanding { exit: Int }
 
 fn decode_claim_set_record(line: String) -> ClaimSetRecordRead {
-  let parts: List<String> = line.split(delimiter: " ")
+  let parts: std.types.List<String> = line.split(delimiter: " ")
   if count(parts) != 5 { ClaimSetRecordMalformed } else {
     match parts {
-      Cons { head: tag, tail: Cons { head: label, tail: Cons { head: exit, tail: Cons { head: commit, tail: Cons { head: tree, tail: _ } } } } } =>
-        if tag != "claim" || label == "" || commit == "" || tree == "" || exit == "" || !decimal_digits_only(s: exit) { ClaimSetRecordMalformed }
+      std.algebra.Cons { head: tag, tail: std.algebra.Cons { head: label, tail: std.algebra.Cons { head: exit, tail: std.algebra.Cons { head: commit, tail: std.algebra.Cons { head: tree, tail: _ } } } } } =>
+        if tag != "claim" || label == "" || commit == "" || tree == "" || exit == "" || !std.decimal.decimal_digits_only(s: exit) { ClaimSetRecordMalformed }
         else { match parse_int(s: exit) {
-          Absent => ClaimSetRecordMalformed
-          Present { value: e } => match claim_route_verdict_of_exit(code: e) {
-            Absent => ClaimSetRecordExitNotAStanding { exit: e }
-            Present { value: st } => ClaimSetRecordDecoded { result: ClaimSetResult { label: label as NonEmptyStr, verdict: st, commit: commit as NonEmptyStr, tree: tree as NonEmptyStr } }
+          std.optional.Absent => ClaimSetRecordMalformed
+          std.optional.Present { value: e } => match gunbc.target_invocation.claim_route_verdict_of_exit(code: e) {
+            std.optional.Absent => ClaimSetRecordExitNotAStanding { exit: e }
+            std.optional.Present { value: st } => ClaimSetRecordDecoded { result: ClaimSetResult { label: label as std.types.NonEmptyStr, verdict: st, commit: commit as std.types.NonEmptyStr, tree: tree as std.types.NonEmptyStr } }
           }
         } }
       _ => ClaimSetRecordMalformed
@@ -90,7 +73,7 @@ fn decode_claim_set_record(line: String) -> ClaimSetRecordRead {
   }
 }
 
-fn decode_claim_set_records(lines: List<String>) -> ClaimSetResultsDecode {
+fn decode_claim_set_records(lines: std.types.List<String>) -> ClaimSetResultsDecode {
   fold(lines, init: ClaimSetResultsDecoded { results: [], stated_digest: "" }, f: (acc, line) => match acc {
     ClaimSetResultsRefused { cause: c } => ClaimSetResultsRefused { cause: c }
     ClaimSetResultsDecoded { results: rs, stated_digest: d } => match decode_claim_set_record(line: line) {
@@ -101,46 +84,46 @@ fn decode_claim_set_records(lines: List<String>) -> ClaimSetResultsDecode {
   })
 }
 
-fn decode_claim_set_results(text: String, staged_bytes: ByteSize, observed_bytes: ByteSize) -> ClaimSetResultsDecode {
-  claim_set_results_of_drive(read: result_drive_frame(text: text, staged_bytes: staged_bytes, observed_bytes: observed_bytes))
+fn decode_claim_set_results(text: String, staged_bytes: std.measure.ByteSize, observed_bytes: std.measure.ByteSize) -> ClaimSetResultsDecode {
+  claim_set_results_of_drive(read: gunbc.compute.vm.result_drive_frame(text: text, staged_bytes: staged_bytes, observed_bytes: observed_bytes))
 }
 
-fn claim_set_results_of_drive(read: ResultDriveRead) -> ClaimSetResultsDecode {
+fn claim_set_results_of_drive(read: gunbc.compute.vm.ResultDriveRead) -> ClaimSetResultsDecode {
   match read {
-    ResultDriveFramed { frame } => decode_claim_set_frame(frame: frame)
-    ResultDriveRefused { fault } => ClaimSetResultsRefused { cause: match fault {
-      ResultDriveSizeMismatch { staged, observed } => ResultsDriveSizeMismatch { staged: staged, observed: observed }
-      ResultDriveUnobserved { detail } => ResultsDriveUnobserved { detail: detail }
-      ResultDriveUnwritten => ResultsDriveUnwritten
-      ResultDriveTrailingBytes => ResultsTrailingBytes
+    gunbc.compute.vm.ResultDriveFramed { frame } => decode_claim_set_frame(frame: frame)
+    gunbc.compute.vm.ResultDriveRefused { fault } => ClaimSetResultsRefused { cause: match fault {
+      gunbc.compute.vm.ResultDriveSizeMismatch { staged, observed } => ResultsDriveSizeMismatch { staged: staged, observed: observed }
+      gunbc.compute.vm.ResultDriveUnobserved { detail } => ResultsDriveUnobserved { detail: detail }
+      gunbc.compute.vm.ResultDriveUnwritten => ResultsDriveUnwritten
+      gunbc.compute.vm.ResultDriveTrailingBytes => ResultsTrailingBytes
     } }
   }
 }
 
 fn decode_claim_set_frame(frame: String) -> ClaimSetResultsDecode {
-  let lines: List<String> = frame.split(delimiter: "\n")
+  let lines: std.types.List<String> = frame.split(delimiter: "\n")
   let n_lines = count(lines)
   match lines {
-    Empty {} => ClaimSetResultsRefused { cause: ResultsMagicMismatch }
-    Cons { head: magic, tail: after_magic } =>
+    std.algebra.Empty {} => ClaimSetResultsRefused { cause: ResultsMagicMismatch }
+    std.algebra.Cons { head: magic, tail: after_magic } =>
       if magic != claim_set_results_magic_line { ClaimSetResultsRefused { cause: ResultsMagicMismatch } }
       else { match after_magic {
-        Empty {} => ClaimSetResultsRefused { cause: ResultsCountMissing }
-        Cons { head: count_line, tail: body } =>
+        std.algebra.Empty {} => ClaimSetResultsRefused { cause: ResultsCountMissing }
+        std.algebra.Cons { head: count_line, tail: body } =>
           if !count_line.starts_with("claims ") { ClaimSetResultsRefused { cause: ResultsCountMissing } }
           else {
             let declared_text = substring(s: count_line, start: length("claims "), end: length(count_line))
-            if declared_text == "" || !decimal_digits_only(s: declared_text) { ClaimSetResultsRefused { cause: ResultsCountMalformed { line: count_line } } }
+            if declared_text == "" || !std.decimal.decimal_digits_only(s: declared_text) { ClaimSetResultsRefused { cause: ResultsCountMalformed { line: count_line } } }
             else { match parse_int(s: declared_text) {
-              Absent => ClaimSetResultsRefused { cause: ResultsCountMalformed { line: count_line } }
-              Present { value: declared } => decode_claim_set_body(declared: declared, body: body)
+              std.optional.Absent => ClaimSetResultsRefused { cause: ResultsCountMalformed { line: count_line } }
+              std.optional.Present { value: declared } => decode_claim_set_body(declared: declared, body: body)
             } }
           }
       } }
   }
 }
 
-fn decode_claim_set_body(declared: Int, body: List<String>) -> ClaimSetResultsDecode {
+fn decode_claim_set_body(declared: Int, body: std.types.List<String>) -> ClaimSetResultsDecode {
   if count(body) < declared + 2 {
     ClaimSetResultsRefused { cause: ResultsTruncated { declared: declared, present: if count(body) >= 2 { count(body) - 2 } else { 0 } } }
   } else if count(body) > declared + 2 {
@@ -148,15 +131,15 @@ fn decode_claim_set_body(declared: Int, body: List<String>) -> ClaimSetResultsDe
   } else {
     let records = take(body, declared)
     let tail = skip(body, declared)
-    let digest_line = match tail.first() { Present { value: d } => d  Absent => "" }
-    let terminator = match skip(tail, 1).first() { Present { value: t } => t  Absent => "missing" }
+    let digest_line = match tail.first() { std.optional.Present { value: d } => d  std.optional.Absent => "" }
+    let terminator = match skip(tail, 1).first() { std.optional.Present { value: t } => t  std.optional.Absent => "missing" }
     if !digest_line.starts_with("digest ") || terminator != "" { ClaimSetResultsRefused { cause: ResultsDigestMissing } }
     else {
       let stated = substring(s: digest_line, start: length("digest "), end: length(digest_line))
       match decode_claim_set_records(lines: records) {
         ClaimSetResultsRefused { cause: c } => ClaimSetResultsRefused { cause: c }
         ClaimSetResultsDecoded { results: rs, stated_digest: _ } => {
-          let recomputed = serialize_content_hash(hash: claim_set_outputs_digest(results: rs)) as String
+          let recomputed = std.content_hash.serialize_content_hash(hash: claim_set_outputs_digest(results: rs)) as String
           if stated != recomputed { ClaimSetResultsRefused { cause: ResultsDigestMismatch { stated: stated, recomputed: recomputed } } }
           else { ClaimSetResultsDecoded { results: rs, stated_digest: stated } }
         }
@@ -166,20 +149,20 @@ fn decode_claim_set_body(declared: Int, body: List<String>) -> ClaimSetResultsDe
 }
 
 type ClaimSetResultsAdmission
-  = ClaimSetResultsAdmitted { results: List<ClaimSetResult>, outputs: ContentHash }
+  = ClaimSetResultsAdmitted { results: std.types.List<ClaimSetResult>, outputs: std.content_hash.ContentHash }
   | ClaimSetResultsNotDecoded { cause: ClaimSetResultsUndecodable }
   | ClaimSetResultsClaimMismatch { index: Int, expected: String, observed: String }
   | ClaimSetResultsCountMismatch { expected: Int, observed: Int }
   | ClaimSetResultsForAnotherTree { index: Int, commit: String, tree: String }
 
-fn claim_labels(claims: FreeSemigroup<Label>) -> List<String> {
-  [render_label(l: claims.head) as String] + map(claims.tail, l => render_label(l: l) as String)
+fn claim_labels(claims: std.algebra.FreeSemigroup<extdeps.bazel.label.Label>) -> std.types.List<String> {
+  [extdeps.bazel.label.render_label(l: claims.head) as String] + map(claims.tail, l => extdeps.bazel.label.render_label(l: l) as String)
 }
 
 fn admit_claim_set_results(
   decode: ClaimSetResultsDecode,
-  claims: FreeSemigroup<Label>,
-  revision: VerifiedGitCommitTree,
+  claims: std.algebra.FreeSemigroup<extdeps.bazel.label.Label>,
+  revision: gunbc.fabric.fabric_witness_run.VerifiedGitCommitTree,
 ) -> ClaimSetResultsAdmission {
   match decode {
     ClaimSetResultsRefused { cause: c } => ClaimSetResultsNotDecoded { cause: c }
@@ -188,11 +171,11 @@ fn admit_claim_set_results(
       if count(rs) != count(expected) {
         ClaimSetResultsCountMismatch { expected: count(expected), observed: count(rs) }
       } else {
-        let commit_hex = git_object_id_wire_hex(oid: revision.commit) as String
-        let tree_hex = git_object_id_wire_hex(oid: revision.tree) as String
+        let commit_hex = extdeps.git.object_store.git_object_id_wire_hex(oid: revision.commit) as String
+        let tree_hex = extdeps.git.object_store.git_object_id_wire_hex(oid: revision.tree) as String
         let verdict = fold(rs, init: ClaimSetAdmissionFold { index: 0, verdict: ClaimSetResultsAdmitted { results: rs, outputs: claim_set_outputs_digest(results: rs) } }, f: (acc, r) => match acc.verdict {
           ClaimSetResultsAdmitted { results: _, outputs: _ } => {
-            let want = match skip(expected, acc.index).first() { Present { value: w } => w  Absent => "" }
+            let want = match skip(expected, acc.index).first() { std.optional.Present { value: w } => w  std.optional.Absent => "" }
             if (r.label as String) != want {
               ClaimSetAdmissionFold { index: acc.index + 1, verdict: ClaimSetResultsClaimMismatch { index: acc.index, expected: want, observed: r.label as String } }
             } else if (r.commit as String) != commit_hex || (r.tree as String) != tree_hex {
@@ -214,12 +197,12 @@ type ClaimSetAdmissionFold {
 
 type RevisionJobStanding
   = RevisionJobAllHeld
-  | RevisionJobSomeNotHeld { not_held: List<String> }
-  | RevisionJobSomeUnobserved { unobserved: List<String>, not_held: List<String> }
+  | RevisionJobSomeNotHeld { not_held: std.types.List<String> }
+  | RevisionJobSomeUnobserved { unobserved: std.types.List<String>, not_held: std.types.List<String> }
 
-fn revision_job_standing(results: List<ClaimSetResult>) -> RevisionJobStanding {
-  let unobserved = map(filter(results, r => match r.verdict { ClaimUnobserved => true  ClaimHeld => false  ClaimDidNotHold => false }), r => r.label as String)
-  let not_held = map(filter(results, r => match r.verdict { ClaimDidNotHold => true  ClaimHeld => false  ClaimUnobserved => false }), r => r.label as String)
+fn revision_job_standing(results: std.types.List<ClaimSetResult>) -> RevisionJobStanding {
+  let unobserved = map(filter(results, r => match r.verdict { gunbc.target_invocation.ClaimUnobserved => true  gunbc.target_invocation.ClaimHeld => false  gunbc.target_invocation.ClaimDidNotHold => false }), r => r.label as String)
+  let not_held = map(filter(results, r => match r.verdict { gunbc.target_invocation.ClaimDidNotHold => true  gunbc.target_invocation.ClaimHeld => false  gunbc.target_invocation.ClaimUnobserved => false }), r => r.label as String)
   if count(unobserved) > 0 { RevisionJobSomeUnobserved { unobserved: unobserved, not_held: not_held } }
   else if count(not_held) > 0 { RevisionJobSomeNotHeld { not_held: not_held } }
   else { RevisionJobAllHeld }

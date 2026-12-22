@@ -1,34 +1,24 @@
 module v2.test.claim.long.bash_program_real_probes_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.workflow.bash_emit { bash_emit_program_matches_golden }
-import v2.test.claim.bash_program_fold {
-  bash_program_real_claims_golden,
-  bash_program_real_witness_golden
-}
-import v2.test.claim.bash_program_fold_support {
-  bash_program_fixture_gunbc_claims_specials,
-  bash_program_fixture_witness_bin_specials
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn bash_program_real_witness_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
-    statements: bash_program_fixture_witness_bin_specials(
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
+    statements: v2.test.claim.bash_program_fold_support.bash_program_fixture_witness_bin_specials(
       var_name: "V1_DAG_PARSE",
       bin_name: "v1srcdag_parse",
       args: ["--entry", "dag/std/algebra.dag"]
     ),
     set_e: true,
-    golden: bash_program_real_witness_golden
+    golden: v2.test.claim.bash_program_fold.bash_program_real_witness_golden
   )
 }
 
 test fn bash_program_real_claims_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
-    statements: bash_program_fixture_gunbc_claims_specials(),
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
+    statements: v2.test.claim.bash_program_fold_support.bash_program_fixture_gunbc_claims_specials(),
     set_e: true,
-    golden: bash_program_real_claims_golden
+    golden: v2.test.claim.bash_program_fold.bash_program_real_claims_golden
   )
 }

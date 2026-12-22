@@ -1,70 +1,46 @@
 module test.claim.self_host_instrument_binding_witness
 
-import extdeps.bazel.label { Label, label_eq }
-import gunbc.target_binding {
-  TargetProducer,
-  SelfHostProducer,
-  HeadsReadingDifferentialProducer,
-  V2NativeCliProducer
-}
-import gunbc.instrument_targets {
-  invoke_target,
-  instrument_targets,
-  instrument_bindings,
-  self_host_label,
-  self_host_source_roots,
-  v2_native_cli_label,
-  v2_native_cli_source_roots
-}
-import gunbc.target_invocation {
-  TargetInvocationRoute,
-  TargetInvocationRouted,
-  TargetInvocationRouteRefused
-}
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { Cons, Empty, fold_list, length }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn routed_producer_is_self_host(route: TargetInvocationRoute) -> Bool {
+fn routed_producer_is_self_host(route: gunbc.target_invocation.TargetInvocationRoute) -> Bool {
   match route {
-    TargetInvocationRouted { binding: b } =>
-      label_eq(a: b.target, b: self_host_label())
-        && (b.producer == SelfHostProducer {})
-    TargetInvocationRouteRefused { cause: _ } => false
+    gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
+      extdeps.bazel.label.label_eq(a: b.target, b: gunbc.instrument_targets.self_host_label())
+        && (b.producer == gunbc.target_binding.SelfHostProducer {})
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
   }
 }
 
 test fn the_self_host_operand_routes_through_the_live_registry_holds() -> Bool {
-  routed_producer_is_self_host(route: invoke_target(operand: "//gunbc/instruments:self-host"))
+  routed_producer_is_self_host(route: gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:self-host"))
 }
 
 test fn every_rostered_label_carries_a_binding_holds() -> Bool {
-  length(xs: instrument_targets()) == length(xs: instrument_bindings())
+  std.algebra.length(xs: gunbc.instrument_targets.instrument_targets()) == std.algebra.length(xs: gunbc.instrument_targets.instrument_bindings())
 }
 
 test fn the_self_host_subject_is_the_instruments_own_fact_holds() -> Bool {
-  length(xs: self_host_source_roots()) == 2
+  std.algebra.length(xs: gunbc.instrument_targets.self_host_source_roots()) == 2
 }
 
-fn routed_producer_is_v2_native_cli(route: TargetInvocationRoute) -> Bool {
+fn routed_producer_is_v2_native_cli(route: gunbc.target_invocation.TargetInvocationRoute) -> Bool {
   match route {
-    TargetInvocationRouted { binding: b } =>
-      label_eq(a: b.target, b: v2_native_cli_label())
-        && (b.producer == V2NativeCliProducer {})
-    TargetInvocationRouteRefused { cause: _ } => false
+    gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
+      extdeps.bazel.label.label_eq(a: b.target, b: gunbc.instrument_targets.v2_native_cli_label())
+        && (b.producer == gunbc.target_binding.V2NativeCliProducer {})
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
   }
 }
 
 test fn the_v2_native_cli_operand_routes_through_the_live_registry_holds() -> Bool {
-  routed_producer_is_v2_native_cli(route: invoke_target(operand: "//gunbc/instruments:v2-native-cli"))
+  routed_producer_is_v2_native_cli(route: gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:v2-native-cli"))
 }
 
 test fn the_two_generation_instruments_carry_distinct_labels_holds() -> Bool {
-  !label_eq(a: v2_native_cli_label(), b: self_host_label())
+  !extdeps.bazel.label.label_eq(a: gunbc.instrument_targets.v2_native_cli_label(), b: gunbc.instrument_targets.self_host_label())
 }
 
 test fn the_v2_native_cli_subject_is_the_instruments_own_fact_holds() -> Bool {
-  length(xs: v2_native_cli_source_roots()) == 2
+  std.algebra.length(xs: gunbc.instrument_targets.v2_native_cli_source_roots()) == 2
 }

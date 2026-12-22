@@ -1,61 +1,53 @@
 module extdeps.systemd.loginctl
 
-import std.types { NonEmptyStr, String, List, Int }
-import std.algebra { trim, string_contains }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.systemd { systemd_binary_path }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/loginctl.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systemd.loginctl",
       decl_name: "loginctl_binary_name",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data loginctl_authority: ExternalAuthority = extdeps_external_authority_anchor
+data loginctl_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
-data loginctl_binary_name: NonEmptyStr = "loginctl" as NonEmptyStr
+data loginctl_binary_name: std.types.NonEmptyStr = "loginctl" as std.types.NonEmptyStr
 
-fn loginctl_binary_path() -> NonEmptyStr {
-  systemd_binary_path(name: loginctl_binary_name)
+fn loginctl_binary_path() -> std.types.NonEmptyStr {
+  extdeps.systemd.systemd_binary_path(name: loginctl_binary_name)
 }
 
-data loginctl_enable_linger_verb: NonEmptyStr = "enable-linger" as NonEmptyStr
+data loginctl_enable_linger_verb: std.types.NonEmptyStr = "enable-linger" as std.types.NonEmptyStr
 
-fn loginctl_enable_linger_argv(subject: NonEmptyStr) -> List<String> {
+fn loginctl_enable_linger_argv(subject: std.types.NonEmptyStr) -> std.types.List<String> {
   [loginctl_binary_name as String, loginctl_enable_linger_verb as String, subject as String]
 }
 
-fn loginctl_enable_linger_command(subject: NonEmptyStr) -> NonEmptyStr {
+fn loginctl_enable_linger_command(subject: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   join([
     loginctl_binary_path() as String,
     " ", loginctl_enable_linger_verb as String,
     " ", subject as String,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-data loginctl_show_user_verb: NonEmptyStr = "show-user" as NonEmptyStr
+data loginctl_show_user_verb: std.types.NonEmptyStr = "show-user" as std.types.NonEmptyStr
 
-fn loginctl_path_resolved_program() -> ProgramIdentity = uncataloged_program(invocation: loginctl_binary_name as String)
+fn loginctl_path_resolved_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: loginctl_binary_name as String)
 
-fn loginctl_show_user_linger_command(subject: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: loginctl_path_resolved_program(), arguments: [loginctl_show_user_verb as String, subject as String, "--property=Linger"])
+fn loginctl_show_user_linger_command(subject: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: loginctl_path_resolved_program(), arguments: [loginctl_show_user_verb as String, subject as String, "--property=Linger"])
 }
 
 type LoginctlLingerReading
@@ -64,18 +56,18 @@ type LoginctlLingerReading
   | LoginctlLingerUnread { cause: String }
 
 fn loginctl_linger_reading(exit_code: Int, stdout: String, stderr: String) -> LoginctlLingerReading {
-  let line = trim(s: stdout)
+  let line = std.algebra.trim(s: stdout)
   if exit_code == 0 && line == "Linger=yes" {
     LoginctlLingerEnabled
   } else if exit_code == 0 && line == "Linger=no" {
     LoginctlLingerDisabled
-  } else if exit_code != 0 && string_contains(s: stderr, pattern: "is not logged in or lingering") {
+  } else if exit_code != 0 && std.algebra.string_contains(s: stderr, pattern: "is not logged in or lingering") {
     LoginctlLingerDisabled
   } else {
-    LoginctlLingerUnread { cause: join(["loginctl show-user exit ", to_string(value: exit_code), ": stdout=", line, " stderr=", trim(s: stderr)], "") }
+    LoginctlLingerUnread { cause: join(["loginctl show-user exit ", to_string(value: exit_code), ": stdout=", line, " stderr=", std.algebra.trim(s: stderr)], "") }
   }
 }
 
-fn loginctl_show_user_sessions_command(subject: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: loginctl_path_resolved_program(), arguments: [loginctl_show_user_verb as String, subject as String, "--property=Sessions"])
+fn loginctl_show_user_sessions_command(subject: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: loginctl_path_resolved_program(), arguments: [loginctl_show_user_verb as String, subject as String, "--property=Sessions"])
 }

@@ -1,111 +1,76 @@
 module gunbc.auth.approval_request_client
 
-import gunbc.live_deploy.desired { prod_role_actuated_realization }
-import std.types { Bool, NonEmptyStr, String, Timestamp, Secret }
-import std.decl_ref { decl_ref }
-import std.scoped_authorization { AuthorizationRequest }
-import extdeps.crypto.mac {
-  MacKey, MacSigned, MacKeyMaterialNotHex, HmacSha256, MacKeyId,
-}
-import gunbc.auth.approval_status_wire {
-  FiledApprovalStatus, StatusNotFiled, StatusPending, StatusApproved, StatusDenied, StatusUnreadable,
-}
-import gunbc.auth.approval_capability { utc_instant_before }
-import gunbc.auth.approval_decision_store {
-  StoredApprovalRequest, request_revision_of, approval_mac_key_id,
-}
-import gunbc.auth.approval_request_submission {
-  approval_submission_mac_key_id, sign_submission,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_operator_email }
-import gunbc.hostname_read { hostname_short_read, HostnameShortCapture, HostnameShortCaptured, HostnameShortCaptureRefused }
-import gunbc.hostname_allocation {
-  observed_host_selector_join, ObservedHostSelectorAgreed, ObservedHostSelectorJoinRefused,
-  ObservedHostJoinRefusal, JoinSideRefused, JoinSideObserved, JoinSideExpected, JoinHostsDisagree,
-  observed_host_join_refusal_text,
-}
-import gunbc.host.host_effect { LocalShell }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, ProdRoleRealization, ProdRoleRealizedBy, ProdRoleRealizationRefused, ProdRoleRealizationRefusal,
-  prod_role_realization, prod_role_realization_refusal_detail,
-}
-import gunbc.auth.approval_writer_authority {
-  approval_writer_authority, approval_writer_process, ApprovalServingProcess, RoadmapProcess, BrokerProcess,
-}
-import gunbc.auth.approval_broker_endpoint {
-  approval_broker_loopback_base_url, approval_broker_listen_port, approval_broker_submit_path,
-}
 
-data approval_request_submit_path: NonEmptyStr = approval_broker_submit_path
+data approval_request_submit_path: std.types.NonEmptyStr = gunbc.auth.approval_broker_endpoint.approval_broker_submit_path
 
 type ApprovalLoopbackOrigin
-  = ApprovalLoopbackOriginResolved { host: NonEmptyStr, origin: NonEmptyStr }
-  | ApprovalLoopbackOriginRefused { cause: ProdRoleRealizationRefusal }
+  = ApprovalLoopbackOriginResolved { host: std.types.NonEmptyStr, origin: std.types.NonEmptyStr }
+  | ApprovalLoopbackOriginRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefusal }
 
-fn approval_loopback_origin_of(instance: HostDashboardInstance) -> NonEmptyStr {
+fn approval_loopback_origin_of(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
   concat(
     concat("http://", instance.listen_host as String),
     concat(":", to_string(instance.listen_port)),
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn approval_loopback_origin_for(writer: ApprovalServingProcess, realization: ProdRoleRealization) -> ApprovalLoopbackOrigin {
+fn approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.ApprovalServingProcess, realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization) -> ApprovalLoopbackOrigin {
   match realization {
-    ProdRoleRealizationRefused { cause } => ApprovalLoopbackOriginRefused { cause: cause }
-    ProdRoleRealizedBy { holder } =>
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause } => ApprovalLoopbackOriginRefused { cause: cause }
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } =>
       match writer {
-        RoadmapProcess => ApprovalLoopbackOriginResolved { host: holder.instance.host_identity, origin: approval_loopback_origin_of(instance: holder.instance) }
-        BrokerProcess => ApprovalLoopbackOriginResolved { host: holder.instance.host_identity, origin: approval_broker_loopback_base_url(port: approval_broker_listen_port) }
+        gunbc.auth.approval_writer_authority.RoadmapProcess => ApprovalLoopbackOriginResolved { host: holder.instance.host_identity, origin: approval_loopback_origin_of(instance: holder.instance) }
+        gunbc.auth.approval_writer_authority.BrokerProcess => ApprovalLoopbackOriginResolved { host: holder.instance.host_identity, origin: gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) }
       }
   }
 }
 
-fn approval_loopback_origin_under(realization: ProdRoleRealization) -> ApprovalLoopbackOrigin {
-  approval_loopback_origin_for(writer: approval_writer_process(authority: approval_writer_authority), realization: realization)
+fn approval_loopback_origin_under(realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization) -> ApprovalLoopbackOrigin {
+  approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.approval_writer_process(authority: gunbc.auth.approval_writer_authority.approval_writer_authority), realization: realization)
 }
 
 fn approval_loopback_origin() -> ApprovalLoopbackOrigin {
-  approval_loopback_origin_under(realization: prod_role_actuated_realization())
+  approval_loopback_origin_under(realization: gunbc.live_deploy.desired.prod_role_actuated_realization())
 }
 
-fn approval_loopback_origin_refusal_detail(cause: ProdRoleRealizationRefusal) -> NonEmptyStr {
-  join(["approval broker origin unresolved: ", prod_role_realization_refusal_detail(cause: cause)], "") as NonEmptyStr
+fn approval_loopback_origin_refusal_detail(cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefusal) -> std.types.NonEmptyStr {
+  join(["approval broker origin unresolved: ", gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_refusal_detail(cause: cause)], "") as std.types.NonEmptyStr
 }
 
 type DialableApprovalOrigin sole_constructor {
-  host: NonEmptyStr
-  origin: NonEmptyStr
+  host: std.types.NonEmptyStr
+  origin: std.types.NonEmptyStr
 }
 
 type ApprovalOriginStanding
-  = ApprovalOriginWouldDial { host: NonEmptyStr, origin: NonEmptyStr }
-  | ApprovalOriginUnresolved { cause: ProdRoleRealizationRefusal }
-  | ApprovalExecutorNotTheOriginHost { origin_host: NonEmptyStr, executor_host: String }
+  = ApprovalOriginWouldDial { host: std.types.NonEmptyStr, origin: std.types.NonEmptyStr }
+  | ApprovalOriginUnresolved { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefusal }
+  | ApprovalExecutorNotTheOriginHost { origin_host: std.types.NonEmptyStr, executor_host: String }
   | ApprovalExecutorHostUnobserved { reason: String }
-  | ApprovalOriginHostUnresolved { origin_host: NonEmptyStr, reason: String }
+  | ApprovalOriginHostUnresolved { origin_host: std.types.NonEmptyStr, reason: String }
 
-fn classify_approval_origin(origin: ApprovalLoopbackOrigin, executor: HostnameShortCapture) -> ApprovalOriginStanding {
+fn classify_approval_origin(origin: ApprovalLoopbackOrigin, executor: gunbc.hostname_read.HostnameShortCapture) -> ApprovalOriginStanding {
   match origin {
     ApprovalLoopbackOriginRefused { cause } => ApprovalOriginUnresolved { cause: cause }
     ApprovalLoopbackOriginResolved { host, origin: o } =>
       match executor {
-        HostnameShortCaptureRefused { reason } => ApprovalExecutorHostUnobserved { reason: reason }
-        HostnameShortCaptured { value } =>
-          match observed_host_selector_join(expected: host as String, observed: value) {
-            ObservedHostSelectorAgreed { host: _ } => ApprovalOriginWouldDial { host: host, origin: o }
-            ObservedHostSelectorJoinRefused { cause: c } => approval_origin_refusal_of_join(host: host, cause: c)
+        gunbc.hostname_read.HostnameShortCaptureRefused { reason } => ApprovalExecutorHostUnobserved { reason: reason }
+        gunbc.hostname_read.HostnameShortCaptured { value } =>
+          match gunbc.hostname_allocation.observed_host_selector_join(expected: host as String, observed: value) {
+            gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: _ } => ApprovalOriginWouldDial { host: host, origin: o }
+            gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: c } => approval_origin_refusal_of_join(host: host, cause: c)
           }
       }
   }
 }
 
-fn approval_origin_refusal_of_join(host: NonEmptyStr, cause: ObservedHostJoinRefusal) -> ApprovalOriginStanding {
+fn approval_origin_refusal_of_join(host: std.types.NonEmptyStr, cause: gunbc.hostname_allocation.ObservedHostJoinRefusal) -> ApprovalOriginStanding {
   match cause {
-    JoinSideRefused { side: JoinSideObserved {}, refusal: _ } =>
-      ApprovalExecutorHostUnobserved { reason: observed_host_join_refusal_text(cause: cause) }
-    JoinSideRefused { side: JoinSideExpected {}, refusal: _ } =>
-      ApprovalOriginHostUnresolved { origin_host: host, reason: observed_host_join_refusal_text(cause: cause) }
-    JoinHostsDisagree { expected: _, observed: answered } =>
+    gunbc.hostname_allocation.JoinSideRefused { side: gunbc.hostname_allocation.JoinSideObserved {}, refusal: _ } =>
+      ApprovalExecutorHostUnobserved { reason: gunbc.hostname_allocation.observed_host_join_refusal_text(cause: cause) }
+    gunbc.hostname_allocation.JoinSideRefused { side: gunbc.hostname_allocation.JoinSideExpected {}, refusal: _ } =>
+      ApprovalOriginHostUnresolved { origin_host: host, reason: gunbc.hostname_allocation.observed_host_join_refusal_text(cause: cause) }
+    gunbc.hostname_allocation.JoinHostsDisagree { expected: _, observed: answered } =>
       ApprovalExecutorNotTheOriginHost { origin_host: host, executor_host: answered as String }
   }
 }
@@ -114,17 +79,17 @@ type ApprovalOriginAdmission
   = ApprovalOriginDialable { dial: DialableApprovalOrigin }
   | ApprovalOriginNotAdmitted { standing: ApprovalOriginStanding }
 
-fn mint_dialable_approval_origin(host: NonEmptyStr, origin: NonEmptyStr) -> DialableApprovalOrigin admit_callers: [
-  decl_ref(module_path: "gunbc.auth.approval_request_client", decl_name: "approval_origin_admission_here"),
+fn mint_dialable_approval_origin(host: std.types.NonEmptyStr, origin: std.types.NonEmptyStr) -> DialableApprovalOrigin admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_request_client", decl_name: "approval_origin_admission_here"),
 ] {
   DialableApprovalOrigin { host: host, origin: origin }
 }
 
 fn approval_origin_admission_here() -> ApprovalOriginAdmission admit_callers: [
-  decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_standing_read"),
-  decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request"),
+  std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_standing_read"),
+  std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request"),
 ] {
-  let standing = classify_approval_origin(origin: approval_loopback_origin(), executor: hostname_short_read(transport: LocalShell))
+  let standing = classify_approval_origin(origin: approval_loopback_origin(), executor: gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell))
   match standing {
     ApprovalOriginWouldDial { host, origin } => ApprovalOriginDialable { dial: mint_dialable_approval_origin(host: host, origin: origin) }
     ApprovalOriginUnresolved { cause: _ } => ApprovalOriginNotAdmitted { standing: standing }
@@ -134,95 +99,95 @@ fn approval_origin_admission_here() -> ApprovalOriginAdmission admit_callers: [
   }
 }
 
-fn approval_origin_standing_detail(standing: ApprovalOriginStanding) -> NonEmptyStr {
+fn approval_origin_standing_detail(standing: ApprovalOriginStanding) -> std.types.NonEmptyStr {
   match standing {
-    ApprovalOriginWouldDial { host: _, origin: _ } => "approval origin admitted" as NonEmptyStr
+    ApprovalOriginWouldDial { host: _, origin: _ } => "approval origin admitted" as std.types.NonEmptyStr
     ApprovalOriginUnresolved { cause } => approval_loopback_origin_refusal_detail(cause: cause)
     ApprovalExecutorNotTheOriginHost { origin_host, executor_host } =>
-      join(["approval writer is loopback on ", origin_host as String, " (the prod-role holder's host) but this executor is ", executor_host, "; refusing before any request"], "") as NonEmptyStr
+      join(["approval writer is loopback on ", origin_host as String, " (the prod-role holder's host) but this executor is ", executor_host, "; refusing before any request"], "") as std.types.NonEmptyStr
     ApprovalExecutorHostUnobserved { reason } =>
-      join(["this executor's host could not be read or resolved (", reason, "); refusing before any request to the approval writer"], "") as NonEmptyStr
+      join(["this executor's host could not be read or resolved (", reason, "); refusing before any request to the approval writer"], "") as std.types.NonEmptyStr
     ApprovalOriginHostUnresolved { origin_host, reason } =>
       join(["the actuated approval origin names ", origin_host as String, ", which the host roster does not resolve (",
-            reason, "); refusing before any request to the approval writer"], "") as NonEmptyStr
+            reason, "); refusing before any request to the approval writer"], "") as std.types.NonEmptyStr
   }
 }
 
-fn approval_submit_url(dial: DialableApprovalOrigin) -> NonEmptyStr {
-  concat(dial.origin as String, approval_request_submit_path as String) as NonEmptyStr
+fn approval_submit_url(dial: DialableApprovalOrigin) -> std.types.NonEmptyStr {
+  concat(dial.origin as String, approval_request_submit_path as String) as std.types.NonEmptyStr
 }
 
-fn approval_status_url(dial: DialableApprovalOrigin, escalation_id: NonEmptyStr) -> NonEmptyStr {
+fn approval_status_url(dial: DialableApprovalOrigin, escalation_id: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   concat(
     concat(dial.origin as String, concat(approval_request_submit_path as String, "/")),
     escalation_id as String,
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 fn stored_request_from_authorization<Subject>(
-  request: AuthorizationRequest<Subject>,
-  issued_at: Timestamp,
-  expires_at: Timestamp,
-) -> StoredApprovalRequest {
-  StoredApprovalRequest {
+  request: std.scoped_authorization.AuthorizationRequest<Subject>,
+  issued_at: std.types.Timestamp,
+  expires_at: std.types.Timestamp,
+) -> gunbc.auth.approval_decision_store.StoredApprovalRequest {
+  gunbc.auth.approval_decision_store.StoredApprovalRequest {
     escalation_id: request.escalation_id,
-    request_revision: request_revision_of(request: request),
+    request_revision: gunbc.auth.approval_decision_store.request_revision_of(request: request),
     attempt: request.attempt,
-    requester: fleet_operator_email,
+    requester: gunbc.fleet.fleet_posix_accounts.fleet_operator_email,
     purpose: request.purpose,
     destructive: request.destructive,
     issued_at: issued_at,
     expires_at: expires_at,
-    key_id: approval_mac_key_id,
+    key_id: gunbc.auth.approval_decision_store.approval_mac_key_id,
   }
 }
 
 type SubmissionMac
-  = SubmissionMacReady { tag_hex: NonEmptyStr }
-  | SubmissionMacKeyNotHex { key_id: MacKeyId }
+  = SubmissionMacReady { tag_hex: std.types.NonEmptyStr }
+  | SubmissionMacKeyNotHex { key_id: extdeps.crypto.mac.MacKeyId }
 
-fn sign_stored_request(key_material: String, request: StoredApprovalRequest) -> SubmissionMac {
-  let key = MacKey {
-    id: approval_submission_mac_key_id,
-    suite: HmacSha256,
+fn sign_stored_request(key_material: String, request: gunbc.auth.approval_decision_store.StoredApprovalRequest) -> SubmissionMac {
+  let key = extdeps.crypto.mac.MacKey {
+    id: gunbc.auth.approval_request_submission.approval_submission_mac_key_id,
+    suite: extdeps.crypto.mac.HmacSha256,
     material: key_material as Secret,
   }
-  match sign_submission(key: key, request: request) {
-    MacKeyMaterialNotHex { key_id: k } => SubmissionMacKeyNotHex { key_id: k }
-    MacSigned { tag: t } => SubmissionMacReady { tag_hex: t.hex }
+  match gunbc.auth.approval_request_submission.sign_submission(key: key, request: request) {
+    extdeps.crypto.mac.MacKeyMaterialNotHex { key_id: k } => SubmissionMacKeyNotHex { key_id: k }
+    extdeps.crypto.mac.MacSigned { tag: t } => SubmissionMacReady { tag_hex: t.hex }
   }
 }
 
 type ApprovalPollStanding
   = PollStillPending
   | PollApproved {
-      revision: NonEmptyStr
-      decided_by: NonEmptyStr
-      decided_at: Timestamp
-      execute_by: Timestamp
+      revision: std.types.NonEmptyStr
+      decided_by: std.types.NonEmptyStr
+      decided_at: std.types.Timestamp
+      execute_by: std.types.Timestamp
     }
   | PollDenied {
-      revision: NonEmptyStr
-      decided_by: NonEmptyStr
-      decided_at: Timestamp
-      reason: NonEmptyStr
+      revision: std.types.NonEmptyStr
+      decided_by: std.types.NonEmptyStr
+      decided_at: std.types.Timestamp
+      reason: std.types.NonEmptyStr
     }
   | PollExpired
   | PollNotFiled
-  | PollUnreadable { detail: NonEmptyStr }
+  | PollUnreadable { detail: std.types.NonEmptyStr }
 
 fn approval_poll_standing(
-  status: FiledApprovalStatus,
-  observed_at: Timestamp,
-  expires_at: Timestamp,
+  status: gunbc.auth.approval_status_wire.FiledApprovalStatus,
+  observed_at: std.types.Timestamp,
+  expires_at: std.types.Timestamp,
 ) -> ApprovalPollStanding {
   match status {
-    StatusApproved { revision: r, decided_by: by, decided_at: at, execute_by: until } =>
+    gunbc.auth.approval_status_wire.StatusApproved { revision: r, decided_by: by, decided_at: at, execute_by: until } =>
       PollApproved { revision: r, decided_by: by, decided_at: at, execute_by: until }
-    StatusDenied { revision: r, decided_by: by, decided_at: at, reason: why } =>
+    gunbc.auth.approval_status_wire.StatusDenied { revision: r, decided_by: by, decided_at: at, reason: why } =>
       PollDenied { revision: r, decided_by: by, decided_at: at, reason: why }
-    StatusUnreadable { detail: d } => PollUnreadable { detail: d }
-    StatusPending { expires_at: filed } => if utc_instant_before(a: observed_at, b: filed) { PollStillPending } else { PollExpired }
-    StatusNotFiled => if utc_instant_before(a: observed_at, b: expires_at) { PollNotFiled } else { PollExpired }
+    gunbc.auth.approval_status_wire.StatusUnreadable { detail: d } => PollUnreadable { detail: d }
+    gunbc.auth.approval_status_wire.StatusPending { expires_at: filed } => if gunbc.auth.approval_capability.utc_instant_before(a: observed_at, b: filed) { PollStillPending } else { PollExpired }
+    gunbc.auth.approval_status_wire.StatusNotFiled => if gunbc.auth.approval_capability.utc_instant_before(a: observed_at, b: expires_at) { PollNotFiled } else { PollExpired }
   }
 }

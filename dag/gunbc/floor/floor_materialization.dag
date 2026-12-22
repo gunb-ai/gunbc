@@ -1,8 +1,4 @@
 module gunbc.floor.floor_materialization
-import std.retention { CapacityUnbounded }
-import std.materialization_ladder { CoversIdentities, CacheProvider, FrameDemand, LadderVerdict, ValueConsumerEdge, ValueMaterialization, ValueUsage, materialization_ladder, provider_row, scope_released_retention, value_materialization }
-import gunbc.ci.ci_gate { Gate }
-import std.realization_schedule { ScheduleWitnessEntry }
 
 data floor_index_build_share_provider_id: String = "process_shared_index"
 
@@ -14,17 +10,17 @@ fn floor_executor_process_frame() -> std.materialization_ladder.Frame {
   std.materialization_ladder.Frame { name: "claim_executor-process", kind: SharedStateFrame }
 }
 
-data floor_index_build_share_provider: CacheProvider = provider_row(
+data floor_index_build_share_provider: std.materialization_ladder.CacheProvider = std.materialization_ladder.provider_row(
   id: floor_index_build_share_provider_id,
   scope: [floor_executor_process_frame()],
-  coverage: CoversIdentities { identities: [floor_index_build_identity] },
+  coverage: std.materialization_ladder.CoversIdentities { identities: [floor_index_build_identity] },
   tier: ReferenceTier,
-  retention: scope_released_retention(capacity: CapacityUnbounded)
+  retention: std.materialization_ladder.scope_released_retention(capacity: std.retention.CapacityUnbounded)
 )
 
-data floor_index_build_share_providers: List<CacheProvider> = [floor_index_build_share_provider]
+data floor_index_build_share_providers: List<std.materialization_ladder.CacheProvider> = [floor_index_build_share_provider]
 
-fn gate_consumer_site(g: Gate) -> String {
+fn gate_consumer_site(g: gunbc.ci.ci_gate.Gate) -> String {
   match g {
     EmitHostGate => "gate:EmitHostGate"
     CheapClaimPoolGate => "gate:CheapClaimPoolGate"
@@ -38,7 +34,7 @@ fn gate_consumer_site(g: Gate) -> String {
 
 data floor_prelude_consumer_sites: List<String> = []
 
-fn floor_index_build_consumer_sites(gates: List<Gate>, witnesses: List<ScheduleWitnessEntry>) -> List<String> {
+fn floor_index_build_consumer_sites(gates: List<gunbc.ci.ci_gate.Gate>, witnesses: List<std.realization_schedule.ScheduleWitnessEntry>) -> List<String> {
   concat(
     floor_prelude_consumer_sites,
     concat(
@@ -48,29 +44,29 @@ fn floor_index_build_consumer_sites(gates: List<Gate>, witnesses: List<ScheduleW
   )
 }
 
-fn floor_index_build_value_usage(gates: List<Gate>, witnesses: List<ScheduleWitnessEntry>) -> ValueUsage {
-  ValueUsage {
+fn floor_index_build_value_usage(gates: List<gunbc.ci.ci_gate.Gate>, witnesses: List<std.realization_schedule.ScheduleWitnessEntry>) -> std.materialization_ladder.ValueUsage {
+  std.materialization_ladder.ValueUsage {
     identity: floor_index_build_identity,
     consumers: floor_index_build_consumer_sites(gates: gates, witnesses: witnesses)
-      |> map(s => ValueConsumerEdge { access: ReadAccess, site: s })
+      |> map(s => std.materialization_ladder.ValueConsumerEdge { access: ReadAccess, site: s })
   }
 }
 
-fn floor_index_build_reader_count(gates: List<Gate>, witnesses: List<ScheduleWitnessEntry>) -> Int {
+fn floor_index_build_reader_count(gates: List<gunbc.ci.ci_gate.Gate>, witnesses: List<std.realization_schedule.ScheduleWitnessEntry>) -> Int {
   floor_index_build_consumer_sites(gates: gates, witnesses: witnesses) |> count
 }
 
-fn floor_index_build_materialization(gates: List<Gate>, witnesses: List<ScheduleWitnessEntry>) -> ValueMaterialization {
-  value_materialization(
+fn floor_index_build_materialization(gates: List<gunbc.ci.ci_gate.Gate>, witnesses: List<std.realization_schedule.ScheduleWitnessEntry>) -> std.materialization_ladder.ValueMaterialization {
+  std.materialization_ladder.value_materialization(
     usage: floor_index_build_value_usage(gates: gates, witnesses: witnesses),
     providers: floor_index_build_share_providers
   )
 }
 
-data floor_index_build_no_providers: List<CacheProvider> = []
+data floor_index_build_no_providers: List<std.materialization_ladder.CacheProvider> = []
 
-fn floor_index_build_materialization_without_provider(gates: List<Gate>, witnesses: List<ScheduleWitnessEntry>) -> ValueMaterialization {
-  value_materialization(
+fn floor_index_build_materialization_without_provider(gates: List<gunbc.ci.ci_gate.Gate>, witnesses: List<std.realization_schedule.ScheduleWitnessEntry>) -> std.materialization_ladder.ValueMaterialization {
+  std.materialization_ladder.value_materialization(
     usage: floor_index_build_value_usage(gates: gates, witnesses: witnesses),
     providers: floor_index_build_no_providers
   )
@@ -78,7 +74,7 @@ fn floor_index_build_materialization_without_provider(gates: List<Gate>, witness
 
 data floor_typecheck_store_identity: String = "union-typecheck-store(dag,src/v2)"
 
-data floor_typecheck_store_no_providers: List<CacheProvider> = []
+data floor_typecheck_store_no_providers: List<std.materialization_ladder.CacheProvider> = []
 
 fn floor_runner_host_frame() -> std.materialization_ladder.Frame {
   std.materialization_ladder.Frame { name: "runner-host", kind: UnboundedSiblingsFrame }
@@ -92,14 +88,14 @@ fn floor_drift_gate_process_frame() -> std.materialization_ladder.Frame {
   std.materialization_ladder.Frame { name: "drift-gate-process", kind: SharedStateFrame }
 }
 
-fn floor_typecheck_store_cross_process_demands() -> List<FrameDemand> {
+fn floor_typecheck_store_cross_process_demands() -> List<std.materialization_ladder.FrameDemand> {
   [
-    FrameDemand {
+    std.materialization_ladder.FrameDemand {
       identity: floor_typecheck_store_identity,
       site: [floor_runner_host_frame(), floor_witness_fold_process_frame()],
       nature: PureComputation
     },
-    FrameDemand {
+    std.materialization_ladder.FrameDemand {
       identity: floor_typecheck_store_identity,
       site: [floor_runner_host_frame(), floor_drift_gate_process_frame()],
       nature: PureComputation
@@ -109,8 +105,8 @@ fn floor_typecheck_store_cross_process_demands() -> List<FrameDemand> {
 
 data floor_typecheck_store_no_cost_floor_exemptions: List<String> = []
 
-fn floor_typecheck_store_persist_verdicts_without_provider() -> List<LadderVerdict> {
-  materialization_ladder(
+fn floor_typecheck_store_persist_verdicts_without_provider() -> List<std.materialization_ladder.LadderVerdict> {
+  std.materialization_ladder.materialization_ladder(
     demands: floor_typecheck_store_cross_process_demands(),
     providers: floor_typecheck_store_no_providers,
     cost_floor_exempt: floor_typecheck_store_no_cost_floor_exemptions

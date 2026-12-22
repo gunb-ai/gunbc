@@ -1,40 +1,5 @@
 module gunbc.host.network_install_store
 
-import std.durable_compare_and_set {
-  CasCommitted, CasObservedReadable, CasObservedUnreadable, CasOutcome, CasPreconditionFailed,
-  CasReadableAbsent, CasReadablePresent, CasStoreRefused, ExpectSlotAbsent, cas_unreadable_slot_detail,
-}
-import gunbc.durable_cas_file_store {
-  DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable, OwnerOnlyCreateOnly,
-  admit_cas_attempt_for_derived_payload, file_compare_and_set, observe_cas_slot_state,
-}
-import std.durable_exclusive_hold {
-  DurableHoldObservation, DurableHoldOwnerRef, DurableHoldReleaseRef, HoldObservationUnavailable,
-  HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable, Fence, hold_fence_of, DurableHoldRef,
-}
-import gunbc.durable_exclusive_hold_file_store {
-  FileHoldAcquireLost, FileHoldAcquireOutcome, FileHoldAcquireStoreUnavailable, FileHoldAcquired,
-  FileHoldKeyNotSlotAddressable, FileHoldOccupied, FileHoldReleaseKeyNotSlotAddressable,
-  FileHoldReleaseLost, FileHoldReleaseOutcome, FileHoldReleaseStoreUnavailable, FileHoldReleased,
-  FileHoldReleaseNotEligible, FileHoldReleasePlanned, FileHoldSlotUndecodable, file_hold_acquire,
-  file_hold_release_assess, file_hold_release_commit, observe_file_hold, file_hold_ref,
-}
-import gunbc.host_state_root { HostStateTree, host_state_tree, host_state_tree_path }
-import gunbc.machine_intake.arrival_interlock { arrival_slot_key }
-import gunbc.host.network_install {
-  BindingAbsent, BindingReadBackMismatch, BindingStagedAndReadBack, BindingWriteFailed, HoldFree,
-  HoldHeldBy, HoldUnreadable, JournalSlotUnreadable, NetworkInstallBindingEvidence,
-  NetworkInstallCompletion, NetworkInstallHoldReading, NetworkInstallHoldRequest,
-  NetworkInstallJournalQuery, NetworkInstallJournalReading, network_install_journal_reading,
-  network_install_journal_slot_key, NetworkInstallReleaseAuthority, ReleaseAgainstAcquisition, ReleaseReattachToObservedHold,
-}
-import gunbc.fleet.site_pxe_edge_converge {
-  EdgeFileLeftInPlace, EdgeFileNotApplied, EdgeFileWrittenAndReadBack, EdgeFileWriteRefused,
-  FleetSshExecutionContext, InstallAdmitted, InstallWithheld, SitePxeEdgeApply, SitePxeEdgeFileResult,
-  SitePxeEdgeInstallRequest, SitePxeEdgeInstallStanding, SitePxeEdgeRun, SshTarget,
-  run_site_pxe_edge, site_pxe_edge_ci_install_requests, site_pxe_edge_stale_settled,
-}
-import extdeps.network.mac { Eui48Address, MacParseFailed, MacParsed, render_mac_address }
 
 type NetworkInstallStore sole_constructor {
   root: NonEmptyStr
@@ -42,73 +7,73 @@ type NetworkInstallStore sole_constructor {
 
 data network_install_store_subdirectory: NonEmptyStr = "network-install"
 
-fn network_install_store_under(tree: HostStateTree) -> NetworkInstallStore {
+fn network_install_store_under(tree: gunbc.host_state_root.HostStateTree) -> NetworkInstallStore {
   NetworkInstallStore {
-    root: join([host_state_tree_path(tree) as String, "/", network_install_store_subdirectory as String], "") as NonEmptyStr,
+    root: join([gunbc.host_state_root.host_state_tree_path(tree) as String, "/", network_install_store_subdirectory as String], "") as NonEmptyStr,
   }
 }
 
 fn network_install_store() -> NetworkInstallStore {
-  network_install_store_under(tree: host_state_tree())
+  network_install_store_under(tree: gunbc.host_state_root.host_state_tree())
 }
 
-fn network_install_store_journal_read(store: NetworkInstallStore, query: NetworkInstallJournalQuery) -> NetworkInstallJournalReading {
-  match observe_cas_slot_state(root: store.root, key: network_install_journal_slot_key(host: query.host, serial: query.serial)) {
-    CasObservedReadable { readable: CasReadableAbsent } => network_install_journal_reading(payload: none)
-    CasObservedReadable { readable: CasReadablePresent { version: version } } => network_install_journal_reading(payload: Present { value: version.value })
-    CasObservedUnreadable { cause: cause } => JournalSlotUnreadable { detail: cas_unreadable_slot_detail(cause: cause) }
+fn network_install_store_journal_read(store: NetworkInstallStore, query: gunbc.host.network_install.NetworkInstallJournalQuery) -> gunbc.host.network_install.NetworkInstallJournalReading {
+  match gunbc.durable_cas_file_store.observe_cas_slot_state(root: store.root, key: gunbc.host.network_install.network_install_journal_slot_key(host: query.host, serial: query.serial)) {
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => gunbc.host.network_install.network_install_journal_reading(payload: none)
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: version } } => gunbc.host.network_install.network_install_journal_reading(payload: Present { value: version.value })
+    std.durable_compare_and_set.CasObservedUnreadable { cause: cause } => gunbc.host.network_install.JournalSlotUnreadable { detail: std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause) }
   }
 }
 
-fn network_install_store_journal_commit(store: NetworkInstallStore, completion: NetworkInstallCompletion) -> Bool {
-  match admit_cas_attempt_for_derived_payload(
-    key: network_install_journal_slot_key(host: completion.host, serial: completion.serial),
-    expected: ExpectSlotAbsent,
+fn network_install_store_journal_commit(store: NetworkInstallStore, completion: gunbc.host.network_install.NetworkInstallCompletion) -> Bool {
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(
+    key: gunbc.host.network_install.network_install_journal_slot_key(host: completion.host, serial: completion.serial),
+    expected: std.durable_compare_and_set.ExpectSlotAbsent,
     proposed: join([completion.completed_at as String], "") as NonEmptyStr,
   ) {
-    DerivedPayloadKeyNotSlotAddressable { key: _ } => false
-    DerivedPayloadAdmitted { verified: verified } => match file_compare_and_set(
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => false
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } => match gunbc.durable_cas_file_store.file_compare_and_set(
       root: store.root,
-      publication: OwnerOnlyCreateOnly,
+      publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly,
       verified: verified,
     ) {
-      CasCommitted { committed: _ } => true
-      CasPreconditionFailed { expected: _, observed: _ } => false
-      CasStoreRefused { cause: _ } => false
+      std.durable_compare_and_set.CasCommitted { committed: _ } => true
+      std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => false
+      std.durable_compare_and_set.CasStoreRefused { cause: _ } => false
     }
   }
 }
 
 fn network_install_hold_slot_key(subject_wire: NonEmptyStr) -> NonEmptyStr {
-  arrival_slot_key(subject_wire: subject_wire)
+  gunbc.machine_intake.arrival_interlock.arrival_slot_key(subject_wire: subject_wire)
 }
 
-fn network_install_hold_reading(observed: DurableHoldObservation) -> NetworkInstallHoldReading {
+fn network_install_hold_reading(observed: std.durable_exclusive_hold.DurableHoldObservation) -> gunbc.host.network_install.NetworkInstallHoldReading {
   match observed {
-    HoldSlotAbsent => HoldFree
-    HoldSlotFree { generation: _, released_by: _ } => HoldFree
-    HoldSlotHeld { generation: _, owner: owner } => HoldHeldBy { owner: owner as NonEmptyStr }
-    HoldSlotUndecodable { generation: _, detail: detail } => HoldUnreadable { detail: detail as String }
-    HoldObservationUnavailable { cause: cause } => HoldUnreadable { detail: cas_unreadable_slot_detail(cause: cause) }
+    std.durable_exclusive_hold.HoldSlotAbsent => gunbc.host.network_install.HoldFree
+    std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => gunbc.host.network_install.HoldFree
+    std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner: owner } => gunbc.host.network_install.HoldHeldBy { owner: owner as NonEmptyStr }
+    std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: detail } => gunbc.host.network_install.HoldUnreadable { detail: detail as String }
+    std.durable_exclusive_hold.HoldObservationUnavailable { cause: cause } => gunbc.host.network_install.HoldUnreadable { detail: std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause) }
   }
 }
 
-fn network_install_store_hold_read(store: NetworkInstallStore, slot: NonEmptyStr) -> NetworkInstallHoldReading {
-  network_install_hold_reading(observed: observe_file_hold(root: store.root, key: slot))
+fn network_install_store_hold_read(store: NetworkInstallStore, slot: NonEmptyStr) -> gunbc.host.network_install.NetworkInstallHoldReading {
+  network_install_hold_reading(observed: gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: store.root, key: slot))
 }
 
 fn network_install_store_hold_acquire(
   store: NetworkInstallStore,
-  request: NetworkInstallHoldRequest,
+  request: gunbc.host.network_install.NetworkInstallHoldRequest,
   slot: NonEmptyStr,
-) -> NetworkInstallHoldReading {
-  match file_hold_acquire(root: store.root, slot_key: slot, requested_owner: request.owner as DurableHoldOwnerRef) {
-    FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence } => HoldAcquired { fence: fence }
-    FileHoldOccupied { slot_key: _, holder: holder, generation: _ } => HoldHeldBy { owner: holder as NonEmptyStr }
-    FileHoldAcquireLost { slot_key: _ } => HoldUnreadable { detail: "the hold was taken by another acquirer first" }
-    FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => HoldUnreadable { detail: "the hold store could not be read" }
-    FileHoldSlotUndecodable { slot_key: _, generation: _, detail: detail } => HoldUnreadable { detail: detail as String }
-    FileHoldKeyNotSlotAddressable { slot_key: _ } => HoldUnreadable { detail: "the unit's slot key does not address a slot" }
+) -> gunbc.host.network_install.NetworkInstallHoldReading {
+  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: store.root, slot_key: slot, requested_owner: request.owner as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence } => HoldAcquired { fence: fence }
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: holder, generation: _ } => gunbc.host.network_install.HoldHeldBy { owner: holder as NonEmptyStr }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => gunbc.host.network_install.HoldUnreadable { detail: "the hold was taken by another acquirer first" }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => gunbc.host.network_install.HoldUnreadable { detail: "the hold store could not be read" }
+    gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: detail } => gunbc.host.network_install.HoldUnreadable { detail: detail as String }
+    gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } => gunbc.host.network_install.HoldUnreadable { detail: "the unit's slot key does not address a slot" }
   }
 }
 
@@ -116,45 +81,45 @@ fn network_install_store_hold_release(
   store: NetworkInstallStore,
   slot: NonEmptyStr,
   owner: NonEmptyStr,
-  authority: NetworkInstallReleaseAuthority,
+  authority: gunbc.host.network_install.NetworkInstallReleaseAuthority,
 ) -> Bool {
   let fence_to_present = match authority {
-    ReleaseAgainstAcquisition { fence: fence } => Present { value: fence }
-    ReleaseReattachToObservedHold => match observe_file_hold(root: store.root, key: slot) {
-      HoldSlotHeld { generation: generation, owner: current } =>
+    gunbc.host.network_install.ReleaseAgainstAcquisition { fence: fence } => Present { value: fence }
+    gunbc.host.network_install.ReleaseReattachToObservedHold => match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: store.root, key: slot) {
+      std.durable_exclusive_hold.HoldSlotHeld { generation: generation, owner: current } =>
         if (current as String) == (owner as String) {
-          Present { value: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: slot), generation: generation) }
+          Present { value: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: store.root, slot_key: slot), generation: generation) }
         } else {
           none
         }
-      HoldSlotAbsent => none
-      HoldSlotFree { generation: _, released_by: _ } => none
-      HoldSlotUndecodable { generation: _, detail: _ } => none
-      HoldObservationUnavailable { cause: _ } => none
+      std.durable_exclusive_hold.HoldSlotAbsent => none
+      std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => none
+      std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => none
+      std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => none
     }
   }
   match fence_to_present {
     Absent => false
-    Present { value: fence } => match file_hold_release_assess(
+    Present { value: fence } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(
       root: store.root,
       slot_key: slot,
-      owner: owner as DurableHoldOwnerRef,
+      owner: owner as std.durable_exclusive_hold.DurableHoldOwnerRef,
       presented: fence,
-      released_by: "gunbc.host.network_install_store" as DurableHoldReleaseRef,
+      released_by: "gunbc.host.network_install_store" as std.durable_exclusive_hold.DurableHoldReleaseRef,
     ) {
-      FileHoldReleasePlanned { plan: plan } => match file_hold_release_commit(plan: plan) {
-        FileHoldReleased { slot_key: _, generation: _ } => true
-        FileHoldReleaseLost { slot_key: _ } => false
-        FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => false
-        FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => false
+      gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: plan } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: plan) {
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => true
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: _ } => false
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => false
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => false
       }
-      FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
+      gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
     }
   }
 }
 
-fn network_install_edge_user_data_subject(mac: Eui48Address) -> NonEmptyStr {
-  join(["install-user-data ", render_mac_address(addr: mac) as String], "") as NonEmptyStr
+fn network_install_edge_user_data_subject(mac: extdeps.network.mac.Eui48Address) -> NonEmptyStr {
+  join(["install-user-data ", extdeps.network.mac.render_mac_address(addr: mac) as String], "") as NonEmptyStr
 }
 
 type NetworkInstallEdgeFileStanding
@@ -171,7 +136,7 @@ fn network_install_edge_file_settled(standing: NetworkInstallEdgeFileStanding) -
 }
 
 fn network_install_edge_file_standing(
-  files: List<SitePxeEdgeFileResult>,
+  files: List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult>,
   subject: NonEmptyStr,
 ) -> NetworkInstallEdgeFileStanding {
   fold(files, init: EdgeFileNotAmongTheRun { subject: subject }, f: (acc, r) => match acc {
@@ -180,13 +145,13 @@ fn network_install_edge_file_standing(
     EdgeFileNotAmongTheRun { subject: wanted } =>
       if (r.file.subject as String) == (wanted as String) {
         match r.outcome {
-          EdgeFileWrittenAndReadBack => EdgeFileSettled { path: r.file.path as NonEmptyStr }
-          EdgeFileLeftInPlace => EdgeFileSettled { path: r.file.path as NonEmptyStr }
-          EdgeFileWriteRefused { step: step, reason: reason } => EdgeFileUnsettled {
+          gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack => EdgeFileSettled { path: r.file.path as NonEmptyStr }
+          gunbc.fleet.site_pxe_edge_converge.EdgeFileLeftInPlace => EdgeFileSettled { path: r.file.path as NonEmptyStr }
+          gunbc.fleet.site_pxe_edge_converge.EdgeFileWriteRefused { step: step, reason: reason } => EdgeFileUnsettled {
             path: r.file.path as NonEmptyStr,
             reason: join([step as String, ": ", reason as String], "") as NonEmptyStr,
           }
-          EdgeFileNotApplied { reason: reason } => EdgeFileUnsettled {
+          gunbc.fleet.site_pxe_edge_converge.EdgeFileNotApplied { reason: reason } => EdgeFileUnsettled {
             path: r.file.path as NonEmptyStr,
             reason: join(["not applied: ", reason as String], "") as NonEmptyStr,
           }
@@ -198,42 +163,42 @@ fn network_install_edge_file_standing(
 }
 
 fn network_install_edge_install_admitted(
-  installs: List<SitePxeEdgeInstallStanding>,
-  mac: Eui48Address,
+  installs: List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding>,
+  mac: extdeps.network.mac.Eui48Address,
 ) -> Bool {
   fold(installs, init: false, f: (acc, s) => match s {
-    InstallAdmitted { mac: found } => acc || ((render_mac_address(addr: found) as String) == (render_mac_address(addr: mac) as String))
-    InstallWithheld { mac: _, refusals: _ } => acc
+    gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: found } => acc || ((extdeps.network.mac.render_mac_address(addr: found) as String) == (extdeps.network.mac.render_mac_address(addr: mac) as String))
+    gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: _ } => acc
   })
 }
 
 fn network_install_store_binding_stage(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   decided_at: EpochMs,
   client: NonEmptyStr,
-  request: SitePxeEdgeInstallRequest,
-) -> NetworkInstallBindingEvidence {
-  let run = run_site_pxe_edge(
+  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest,
+) -> gunbc.host.network_install.NetworkInstallBindingEvidence {
+  let run = gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
     target: target,
     context: context,
-    mode: SitePxeEdgeApply,
+    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
     install_requests: [request],
     decided_at: decided_at,
   )
   match request.client {
-    MacParseFailed { error: _ } => BindingWriteFailed {
+    extdeps.network.mac.MacParseFailed { error: _ } => gunbc.host.network_install.BindingWriteFailed {
       client: client,
       reason: "the request carried a MAC the edge could not parse",
     }
-    MacParsed { address: mac } =>
+    extdeps.network.mac.MacParsed { address: mac } =>
       if !network_install_edge_install_admitted(installs: run.installs, mac: mac) {
-        BindingAbsent { client: client }
+        gunbc.host.network_install.BindingAbsent { client: client }
       } else {
         match network_install_edge_file_standing(files: run.files, subject: network_install_edge_user_data_subject(mac: mac)) {
-          EdgeFileSettled { path: path } => BindingStagedAndReadBack { client: client, path: path }
-          EdgeFileNotAmongTheRun { subject: subject } => BindingAbsent { client: client }
-          EdgeFileUnsettled { path: path, reason: reason } => BindingReadBackMismatch {
+          EdgeFileSettled { path: path } => gunbc.host.network_install.BindingStagedAndReadBack { client: client, path: path }
+          EdgeFileNotAmongTheRun { subject: subject } => gunbc.host.network_install.BindingAbsent { client: client }
+          EdgeFileUnsettled { path: path, reason: reason } => gunbc.host.network_install.BindingReadBackMismatch {
             client: client,
             path: path,
             reason: reason,
@@ -244,19 +209,19 @@ fn network_install_store_binding_stage(
 }
 
 fn network_install_store_binding_withdraw(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   decided_at: EpochMs,
-  mac: Eui48Address,
+  mac: extdeps.network.mac.Eui48Address,
 ) -> Bool {
-  let run = run_site_pxe_edge(
+  let run = gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
     target: target,
     context: context,
-    mode: SitePxeEdgeApply,
-    install_requests: site_pxe_edge_ci_install_requests(),
+    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+    install_requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_install_requests(),
     decided_at: decided_at,
   )
-  site_pxe_edge_stale_settled(standing: run.stale_install_files)
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_settled(standing: run.stale_install_files)
     && !network_install_edge_install_admitted(installs: run.installs, mac: mac)
     && match network_install_edge_file_standing(files: run.files, subject: network_install_edge_user_data_subject(mac: mac)) {
       EdgeFileNotAmongTheRun { subject: _ } => true

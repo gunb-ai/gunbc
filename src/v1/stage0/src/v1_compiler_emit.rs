@@ -1649,35 +1649,54 @@ pub fn emit_node_type(
     )
 }
 
-pub fn named_type_vars_in_inferred(inferred: Option<Rc<InferredNode>>) -> Rc<Vec<String>> {
+pub fn named_type_vars_in_inferred(
+    inferred: Option<Rc<InferredNode>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<String>> {
     match inferred.clone().as_deref().cloned() {
         Some(crate::v1_std_core::InferredNode::TypeVariable { id: var_id, .. }) => {
             Rc::new(vec![var_id.clone()])
         }
         Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
-            named_type_vars_in_node(rt.clone())
+            named_type_vars_in_node(rt.clone(), source_indices)
         }
         _ => Rc::new(vec![]),
     }
 }
 
-pub fn named_type_vars_in_node(n: Rc<Node>) -> Rc<Vec<String>> {
+pub fn named_type_vars_in_node(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let self_vars = named_type_vars_in_inferred(n.inferred.clone());
         let child_vars = Rc::new({
             let mut __result = Vec::new();
             for ch in n.children.clone().iter().cloned() {
-                __result.extend((*named_type_vars_in_node(ch.clone())).iter().cloned());
+                __result.extend(
+                    (*named_type_vars_in_node(ch.clone(), source_indices.clone()))
+                        .iter()
+                        .cloned(),
+                );
             }
             __result
         });
+        if crate::v1_compiler_infer_types::dotted_container_formals_are_argument_bound(
+            n.clone(),
+            source_indices.clone(),
+        ) {
+            return crate::v1_compiler_emit_core_support::unique_strings(child_vars.clone());
+        }
+        let self_vars = named_type_vars_in_inferred(n.inferred.clone(), source_indices.clone());
         let param_vars = Rc::new({
             let mut __result = Vec::new();
             for p in n.params.clone().iter().cloned() {
                 __result.extend(
-                    (*named_type_vars_in_node(crate::v1_std_core::param_node_type_expr(p.clone())))
-                        .iter()
-                        .cloned(),
+                    (*named_type_vars_in_node(
+                        crate::v1_std_core::param_node_type_expr(p.clone()),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
                 );
             }
             __result
@@ -1728,7 +1747,7 @@ pub fn render_named_type_arguments(
             __result
         });
         let inferred_params = if ((explicit_params.clone().len() as i64) == 0) {
-            named_type_vars_in_node(n.clone())
+            named_type_vars_in_node(n.clone(), source_indices.clone())
         } else {
             Rc::new(vec![])
         };
@@ -1757,7 +1776,11 @@ pub fn render_node_type(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let tn = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+        let head = crate::v1_compiler_infer_types::reground_dotted_container_head(
+            n.clone(),
+            source_indices.clone(),
+        );
+        let tn = crate::v1_std_core::authored_name_at(source_indices.clone(), head);
         let n_is_error = if (n.inferred.clone() != std::option::Option::None) {
             crate::v1_std_core::is_compiler_error(n.inferred.clone().clone().unwrap())
         } else {

@@ -1,94 +1,81 @@
 module extdeps.vllm.bench_serve
 
-import std.types { Bool, List, NonEmptyStr, String, Int }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.measure {
-  TokenCount, token_count, token_count_value,
-  Measure, Dimensionless, Milli, measure_count,
-  MilliRequestsPerSecond, milli_requests_per_second_count,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.decimal { fixed_point_wire }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, TranscribedUncited }
-import extdeps.uri { Uri, Https }
-import extdeps.vllm.server { VllmRoute, vllm_route_chat_completions, vllm_route_completions, vllm_route_path }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/vllm-project/vllm/blob/main/vllm/benchmarks/serve.py"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.vllm.bench_serve",
       decl_name: "VllmBenchServeRequest",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data vllm_bench_serve_source_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "bind this argv model to the serve.py file digest inside the running image; citing github.com/vllm-project/vllm/blob/main/vllm/benchmarks/serve.py is not the installed revision" as NonEmptyStr
+data vllm_bench_serve_source_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "bind this argv model to the serve.py file digest inside the running image; citing github.com/vllm-project/vllm/blob/main/vllm/benchmarks/serve.py is not the installed revision" as std.types.NonEmptyStr
 }
 
 type VllmBenchBackend
   = OpenaiCompletions
   | OpenaiChat
 
-fn vllm_bench_backend_wire(b: VllmBenchBackend) -> NonEmptyStr {
+fn vllm_bench_backend_wire(b: VllmBenchBackend) -> std.types.NonEmptyStr {
   match b {
-    OpenaiCompletions => "openai" as NonEmptyStr
-    OpenaiChat => "openai-chat" as NonEmptyStr
+    OpenaiCompletions => "openai" as std.types.NonEmptyStr
+    OpenaiChat => "openai-chat" as std.types.NonEmptyStr
   }
 }
 
-fn vllm_bench_backend_route(b: VllmBenchBackend) -> VllmRoute {
+fn vllm_bench_backend_route(b: VllmBenchBackend) -> extdeps.vllm.server.VllmRoute {
   match b {
-    OpenaiCompletions => vllm_route_completions
-    OpenaiChat => vllm_route_chat_completions
+    OpenaiCompletions => extdeps.vllm.server.vllm_route_completions
+    OpenaiChat => extdeps.vllm.server.vllm_route_chat_completions
   }
 }
 
 type BenchArrival
   = SendAllImmediately
-  | PoissonProcess { request_rate: MilliRequestsPerSecond, burstiness: Measure<Dimensionless, Milli, Nat> }
+  | PoissonProcess { request_rate: std.measure.MilliRequestsPerSecond, burstiness: std.measure.Measure<std.measure.Dimensionless, std.measure.Milli, std.nat.Nat> }
 
 type RandomDatasetSpec {
-  input_len: TokenCount
-  output_len: TokenCount
-  prefix_len: TokenCount
+  input_len: std.measure.TokenCount
+  output_len: std.measure.TokenCount
+  prefix_len: std.measure.TokenCount
 }
 
 type VllmBenchServeRequest {
   backend: VllmBenchBackend
-  base_url: NonEmptyStr
-  model: NonEmptyStr
-  tokenizer: NonEmptyStr
+  base_url: std.types.NonEmptyStr
+  model: std.types.NonEmptyStr
+  tokenizer: std.types.NonEmptyStr
   dataset: RandomDatasetSpec
-  num_prompts: Nat
+  num_prompts: std.nat.Nat
   arrival: BenchArrival
-  max_concurrency: Nat?
+  max_concurrency: std.nat.Nat?
   ignore_eos: Bool
-  seed: Nat
+  seed: std.nat.Nat
 }
 
 fn vllm_bench_serve_request(
   backend: VllmBenchBackend,
-  base_url: NonEmptyStr,
-  model: NonEmptyStr,
-  tokenizer: NonEmptyStr,
+  base_url: std.types.NonEmptyStr,
+  model: std.types.NonEmptyStr,
+  tokenizer: std.types.NonEmptyStr,
   dataset: RandomDatasetSpec,
-  num_prompts: Nat,
+  num_prompts: std.nat.Nat,
   arrival: BenchArrival,
-  max_concurrency: Nat?,
+  max_concurrency: std.nat.Nat?,
   ignore_eos: Bool,
-  seed: Nat,
+  seed: std.nat.Nat,
 ) -> VllmBenchServeRequest {
   VllmBenchServeRequest {
     backend: backend,
@@ -108,30 +95,30 @@ fn vllm_bench_arrival_rate_wire(a: BenchArrival) -> String {
   match a {
     SendAllImmediately => "inf"
     PoissonProcess { request_rate: n, burstiness: _ } =>
-      fixed_point_wire(value: milli_requests_per_second_count(r: n) as Int, decimals: 3)
+      std.decimal.fixed_point_wire(value: std.measure.milli_requests_per_second_count(r: n) as Int, decimals: 3)
   }
 }
 
-fn vllm_bench_burstiness_words(a: BenchArrival) -> List<String> {
+fn vllm_bench_burstiness_words(a: BenchArrival) -> std.types.List<String> {
   match a {
     SendAllImmediately => []
     PoissonProcess { request_rate: _, burstiness: b } =>
-      ["--burstiness", fixed_point_wire(value: measure_count(b) as Int, decimals: 3)]
+      ["--burstiness", std.decimal.fixed_point_wire(value: std.measure.measure_count(b) as Int, decimals: 3)]
   }
 }
 
-fn vllm_bench_concurrency_words(n: Nat?) -> List<String> {
+fn vllm_bench_concurrency_words(n: std.nat.Nat?) -> std.types.List<String> {
   match n {
-    Absent => []
-    Present { value: c } => ["--max-concurrency", to_string(c)]
+    std.optional.Absent => []
+    std.optional.Present { value: c } => ["--max-concurrency", to_string(c)]
   }
 }
 
-fn vllm_bench_eos_words(ignore: Bool) -> List<String> {
+fn vllm_bench_eos_words(ignore: Bool) -> std.types.List<String> {
   if ignore { ["--ignore-eos"] } else { [] }
 }
 
-fn vllm_bench_serve_arguments(req: VllmBenchServeRequest) -> List<String> {
+fn vllm_bench_serve_arguments(req: VllmBenchServeRequest) -> std.types.List<String> {
   concat(
     [
       "bench", "serve",
@@ -139,11 +126,11 @@ fn vllm_bench_serve_arguments(req: VllmBenchServeRequest) -> List<String> {
       "--base-url", req.base_url as String,
       "--model", req.model as String,
       "--tokenizer", req.tokenizer as String,
-      "--endpoint", vllm_route_path(r: vllm_bench_backend_route(b: req.backend)) as String,
+      "--endpoint", extdeps.vllm.server.vllm_route_path(r: vllm_bench_backend_route(b: req.backend)) as String,
       "--dataset-name", "random",
-      "--random-input-len", to_string(token_count_value(t: req.dataset.input_len)),
-      "--random-output-len", to_string(token_count_value(t: req.dataset.output_len)),
-      "--random-prefix-len", to_string(token_count_value(t: req.dataset.prefix_len)),
+      "--random-input-len", to_string(std.measure.token_count_value(t: req.dataset.input_len)),
+      "--random-output-len", to_string(std.measure.token_count_value(t: req.dataset.output_len)),
+      "--random-prefix-len", to_string(std.measure.token_count_value(t: req.dataset.prefix_len)),
       "--num-prompts", to_string(req.num_prompts),
       "--seed", to_string(req.seed),
       "--request-rate", vllm_bench_arrival_rate_wire(a: req.arrival),

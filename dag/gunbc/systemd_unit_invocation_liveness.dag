@@ -1,15 +1,5 @@
 module gunbc.systemd_unit_invocation_liveness
 
-import std.types { String, NonEmptyStr, Int, Bool, EpochSecs, Seconds }
-import std.optional { Present, Absent }
-import std.algebra { trim, list_at_optional, length }
-import std.durable_exclusive_hold {
-  DurableHoldHolderLiveness, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
-}
-import extdeps.uuid { Uuid }
-import extdeps.systemd.invocation_id { SystemdInvocationId, systemd_invocation_id_of }
-import extdeps.linux.kernel_random { kernel_boot_id_of }
-import extdeps.linux.proc_stat { proc_stat_boot_time, BootTimeObserved, BootTimeLineAbsent, BootTimeUnparseable, BootTimeBeforeEpoch }
 
 type SystemdManagerInstance
   = SystemManager
@@ -17,15 +7,15 @@ type SystemdManagerInstance
 
 type UnitRunIdentity {
   manager: SystemdManagerInstance
-  boot_id: Uuid
-  boot_started_at: EpochSecs
-  invocation_id: SystemdInvocationId
+  boot_id: extdeps.uuid.Uuid
+  boot_started_at: std.types.EpochSecs
+  invocation_id: extdeps.systemd.invocation_id.SystemdInvocationId
 }
 
 type UnitInvocationObservation
-  = UnitInvocationPresent { unit: NonEmptyStr, run: UnitRunIdentity }
-  | UnitInvocationAbsent { unit: NonEmptyStr, manager: SystemdManagerInstance, boot_id: Uuid, boot_started_at: EpochSecs }
-  | UnitInvocationUnreadable { cause: NonEmptyStr }
+  = UnitInvocationPresent { unit: std.types.NonEmptyStr, run: UnitRunIdentity }
+  | UnitInvocationAbsent { unit: std.types.NonEmptyStr, manager: SystemdManagerInstance, boot_id: extdeps.uuid.Uuid, boot_started_at: std.types.EpochSecs }
+  | UnitInvocationUnreadable { cause: std.types.NonEmptyStr }
 
 fn systemd_manager_wire(manager: SystemdManagerInstance) -> String {
   match manager {
@@ -34,39 +24,39 @@ fn systemd_manager_wire(manager: SystemdManagerInstance) -> String {
   }
 }
 
-fn unit_invocation_observation(manager: SystemdManagerInstance, unit: NonEmptyStr, boot_id_text: String, proc_stat_text: String, invocation_text: String) -> UnitInvocationObservation {
+fn unit_invocation_observation(manager: SystemdManagerInstance, unit: std.types.NonEmptyStr, boot_id_text: String, proc_stat_text: String, invocation_text: String) -> UnitInvocationObservation {
   match unit_boot_observation(boot_id_text: boot_id_text, proc_stat_text: proc_stat_text) {
     BootUnreadable { cause: c } => UnitInvocationUnreadable { cause: c }
     BootObserved { boot_id: boot, boot_started_at: t } =>
-      if trim(s: invocation_text) == "" { UnitInvocationAbsent { unit: unit, manager: manager, boot_id: boot, boot_started_at: t } }
-      else { match systemd_invocation_id_of(text: invocation_text) {
-        Absent => UnitInvocationUnreadable { cause: "InvocationID is not 32 lowercase hex digits (systemd.exec(5))" as NonEmptyStr }
-        Present { value: inv } => UnitInvocationPresent { unit: unit, run: UnitRunIdentity { manager: manager, boot_id: boot, boot_started_at: t, invocation_id: inv } }
+      if std.algebra.trim(s: invocation_text) == "" { UnitInvocationAbsent { unit: unit, manager: manager, boot_id: boot, boot_started_at: t } }
+      else { match extdeps.systemd.invocation_id.systemd_invocation_id_of(text: invocation_text) {
+        std.optional.Absent => UnitInvocationUnreadable { cause: "InvocationID is not 32 lowercase hex digits (systemd.exec(5))" as std.types.NonEmptyStr }
+        std.optional.Present { value: inv } => UnitInvocationPresent { unit: unit, run: UnitRunIdentity { manager: manager, boot_id: boot, boot_started_at: t, invocation_id: inv } }
       } }
   }
 }
 
 fn unit_invocation_holder_liveness(
   recorded: UnitRunIdentity,
-  holder_unit: NonEmptyStr,
+  holder_unit: std.types.NonEmptyStr,
   observed: UnitInvocationObservation,
-) -> DurableHoldHolderLiveness {
+) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   match observed {
-    UnitInvocationUnreadable { cause: c } => HolderLivenessUnobservable { cause: c }
+    UnitInvocationUnreadable { cause: c } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: c }
     UnitInvocationAbsent { unit: u, manager: m, boot_id: b, boot_started_at: t } =>
-      if (u as String) != (holder_unit as String) { HolderLivenessUnobservable { cause: "the observation concerns another unit than the recorded holder's" as NonEmptyStr } }
-      else if systemd_manager_wire(manager: m) != systemd_manager_wire(manager: recorded.manager) { HolderLivenessUnobservable { cause: "the observation is from another systemd manager than the recorded holder's" as NonEmptyStr } }
-      else if (b as String) != (recorded.boot_id as String) && t <= recorded.boot_started_at { HolderLivenessUnobservable { cause: "the observed boot does not start after the recorded boot" as NonEmptyStr } }
-      else { HolderObservedDead { evidence: "the holder's unit has no InvocationID on the recorded boot or a later one; the recorded start is gone" as NonEmptyStr } }
+      if (u as String) != (holder_unit as String) { std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the observation concerns another unit than the recorded holder's" as std.types.NonEmptyStr } }
+      else if systemd_manager_wire(manager: m) != systemd_manager_wire(manager: recorded.manager) { std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the observation is from another systemd manager than the recorded holder's" as std.types.NonEmptyStr } }
+      else if (b as String) != (recorded.boot_id as String) && t <= recorded.boot_started_at { std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the observed boot does not start after the recorded boot" as std.types.NonEmptyStr } }
+      else { std.durable_exclusive_hold.HolderObservedDead { evidence: "the holder's unit has no InvocationID on the recorded boot or a later one; the recorded start is gone" as std.types.NonEmptyStr } }
     UnitInvocationPresent { unit: u, run: o } =>
-      if (u as String) != (holder_unit as String) { HolderLivenessUnobservable { cause: "the observation concerns another unit than the recorded holder's" as NonEmptyStr } }
-      else if systemd_manager_wire(manager: o.manager) != systemd_manager_wire(manager: recorded.manager) { HolderLivenessUnobservable { cause: "the observation is from another systemd manager than the recorded holder's" as NonEmptyStr } }
+      if (u as String) != (holder_unit as String) { std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the observation concerns another unit than the recorded holder's" as std.types.NonEmptyStr } }
+      else if systemd_manager_wire(manager: o.manager) != systemd_manager_wire(manager: recorded.manager) { std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the observation is from another systemd manager than the recorded holder's" as std.types.NonEmptyStr } }
       else if (o.boot_id as String) != (recorded.boot_id as String) {
-        if o.boot_started_at > recorded.boot_started_at { HolderObservedDead { evidence: "the holder's unit is observed on a later boot; the recorded boot has ended" as NonEmptyStr } }
-        else { HolderLivenessUnobservable { cause: "the observed boot does not start after the recorded boot" as NonEmptyStr } }
+        if o.boot_started_at > recorded.boot_started_at { std.durable_exclusive_hold.HolderObservedDead { evidence: "the holder's unit is observed on a later boot; the recorded boot has ended" as std.types.NonEmptyStr } }
+        else { std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the observed boot does not start after the recorded boot" as std.types.NonEmptyStr } }
       }
-      else if (o.invocation_id as String) != (recorded.invocation_id as String) { HolderObservedDead { evidence: "the holder's unit is observed on the same boot with another InvocationID; the recorded start is gone" as NonEmptyStr } }
-      else { HolderObservedLive { evidence: "manager, boot and InvocationID of the holder's unit still match the recorded run" as NonEmptyStr } }
+      else if (o.invocation_id as String) != (recorded.invocation_id as String) { std.durable_exclusive_hold.HolderObservedDead { evidence: "the holder's unit is observed on the same boot with another InvocationID; the recorded start is gone" as std.types.NonEmptyStr } }
+      else { std.durable_exclusive_hold.HolderObservedLive { evidence: "manager, boot and InvocationID of the holder's unit still match the recorded run" as std.types.NonEmptyStr } }
   }
 }
 
@@ -76,24 +66,24 @@ fn unit_run_wire(run: UnitRunIdentity) -> String {
 
 fn unit_run_of_wire(wire: String) -> UnitRunIdentity? {
   let parts = split(s: wire, delimiter: "|")
-  if length(xs: parts) != 4 { none }
-  else { match list_at_optional(xs: parts, index: 0) {
-    Absent => none
-    Present { value: m } => match unit_run_manager_of_wire(text: m) {
-      Absent => none
-      Present { value: mgr } => match list_at_optional(xs: parts, index: 1) {
-        Absent => none
-        Present { value: b } => match kernel_boot_id_of(text: b) {
-          Absent => none
-          Present { value: boot } => match list_at_optional(xs: parts, index: 2) {
-            Absent => none
-            Present { value: t } => match parse_int(s: t) {
-              Absent => none
-              Present { value: ts } => match list_at_optional(xs: parts, index: 3) {
-                Absent => none
-                Present { value: i } => match systemd_invocation_id_of(text: i) {
-                  Absent => none
-                  Present { value: inv } => Present { value: UnitRunIdentity { manager: mgr, boot_id: boot, boot_started_at: ts, invocation_id: inv } }
+  if std.algebra.length(xs: parts) != 4 { none }
+  else { match std.algebra.list_at_optional(xs: parts, index: 0) {
+    std.optional.Absent => none
+    std.optional.Present { value: m } => match unit_run_manager_of_wire(text: m) {
+      std.optional.Absent => none
+      std.optional.Present { value: mgr } => match std.algebra.list_at_optional(xs: parts, index: 1) {
+        std.optional.Absent => none
+        std.optional.Present { value: b } => match extdeps.linux.kernel_random.kernel_boot_id_of(text: b) {
+          std.optional.Absent => none
+          std.optional.Present { value: boot } => match std.algebra.list_at_optional(xs: parts, index: 2) {
+            std.optional.Absent => none
+            std.optional.Present { value: t } => match parse_int(s: t) {
+              std.optional.Absent => none
+              std.optional.Present { value: ts } => match std.algebra.list_at_optional(xs: parts, index: 3) {
+                std.optional.Absent => none
+                std.optional.Present { value: i } => match extdeps.systemd.invocation_id.systemd_invocation_id_of(text: i) {
+                  std.optional.Absent => none
+                  std.optional.Present { value: inv } => std.optional.Present { value: UnitRunIdentity { manager: mgr, boot_id: boot, boot_started_at: ts, invocation_id: inv } }
                 }
               }
             }
@@ -105,38 +95,38 @@ fn unit_run_of_wire(wire: String) -> UnitRunIdentity? {
 }
 
 fn unit_run_manager_of_wire(text: String) -> SystemdManagerInstance? {
-  if text == "system" { Present { value: SystemManager } }
+  if text == "system" { std.optional.Present { value: SystemManager } }
   else if starts_with(s: text, prefix: "user") {
     match parse_int(s: substring(s: text, start: 4, end: string_length(s: text))) {
-      Present { value: u } => Present { value: UserManager { uid: u } }
-      Absent => none
+      std.optional.Present { value: u } => std.optional.Present { value: UserManager { uid: u } }
+      std.optional.Absent => none
     }
   } else { none }
 }
 
 type UnitBootObservation
-  = BootObserved { boot_id: Uuid, boot_started_at: EpochSecs }
-  | BootUnreadable { cause: NonEmptyStr }
+  = BootObserved { boot_id: extdeps.uuid.Uuid, boot_started_at: std.types.EpochSecs }
+  | BootUnreadable { cause: std.types.NonEmptyStr }
 
 fn unit_boot_observation(boot_id_text: String, proc_stat_text: String) -> UnitBootObservation {
-  match kernel_boot_id_of(text: boot_id_text) {
-    Absent => BootUnreadable { cause: "boot_id is not a UUID (random(4))" as NonEmptyStr }
-    Present { value: boot } => match proc_stat_boot_time(content: proc_stat_text) {
-      BootTimeLineAbsent => BootUnreadable { cause: "/proc/stat has no btime line" as NonEmptyStr }
-      BootTimeUnparseable { field: _ } => BootUnreadable { cause: "/proc/stat btime is not an integer" as NonEmptyStr }
-      BootTimeBeforeEpoch { field: _ } => BootUnreadable { cause: "/proc/stat btime precedes the epoch" as NonEmptyStr }
-      BootTimeObserved { epoch_seconds: t } => BootObserved { boot_id: boot, boot_started_at: t }
+  match extdeps.linux.kernel_random.kernel_boot_id_of(text: boot_id_text) {
+    std.optional.Absent => BootUnreadable { cause: "boot_id is not a UUID (random(4))" as std.types.NonEmptyStr }
+    std.optional.Present { value: boot } => match extdeps.linux.proc_stat.proc_stat_boot_time(content: proc_stat_text) {
+      extdeps.linux.proc_stat.BootTimeLineAbsent => BootUnreadable { cause: "/proc/stat has no btime line" as std.types.NonEmptyStr }
+      extdeps.linux.proc_stat.BootTimeUnparseable { field: _ } => BootUnreadable { cause: "/proc/stat btime is not an integer" as std.types.NonEmptyStr }
+      extdeps.linux.proc_stat.BootTimeBeforeEpoch { field: _ } => BootUnreadable { cause: "/proc/stat btime precedes the epoch" as std.types.NonEmptyStr }
+      extdeps.linux.proc_stat.BootTimeObserved { epoch_seconds: t } => BootObserved { boot_id: boot, boot_started_at: t }
     }
   }
 }
 
 type UnitBootOrder
-  = BootStartsAfterAcquisition { boot_started_at: EpochSecs, acquired_at: EpochSecs }
-  | BootStartsBeforeAcquisition { boot_started_at: EpochSecs, acquired_at: EpochSecs }
-  | BootOrderUndecided { boot_started_at: EpochSecs, acquired_at: EpochSecs, skew_bound_seconds: Seconds }
-  | BootOrderUnreadable { cause: NonEmptyStr }
+  = BootStartsAfterAcquisition { boot_started_at: std.types.EpochSecs, acquired_at: std.types.EpochSecs }
+  | BootStartsBeforeAcquisition { boot_started_at: std.types.EpochSecs, acquired_at: std.types.EpochSecs }
+  | BootOrderUndecided { boot_started_at: std.types.EpochSecs, acquired_at: std.types.EpochSecs, skew_bound_seconds: std.types.Seconds }
+  | BootOrderUnreadable { cause: std.types.NonEmptyStr }
 
-fn unit_boot_order(boot: UnitBootObservation, acquired_at: EpochSecs, skew_bound_seconds: Seconds) -> UnitBootOrder {
+fn unit_boot_order(boot: UnitBootObservation, acquired_at: std.types.EpochSecs, skew_bound_seconds: std.types.Seconds) -> UnitBootOrder {
   match boot {
     BootUnreadable { cause: c } => BootOrderUnreadable { cause: c }
     BootObserved { boot_id: _, boot_started_at: started } =>
@@ -154,55 +144,55 @@ fn unit_boot_order(boot: UnitBootObservation, acquired_at: EpochSecs, skew_bound
 
 fn unit_reboot_holder_liveness(
   standing: UnitInvocationObservation,
-  holder_unit: NonEmptyStr,
+  holder_unit: std.types.NonEmptyStr,
   holder_manager: SystemdManagerInstance,
   boot: UnitBootObservation,
-  acquired_at: EpochSecs,
-  skew_bound_seconds: Seconds,
-) -> DurableHoldHolderLiveness {
+  acquired_at: std.types.EpochSecs,
+  skew_bound_seconds: std.types.Seconds,
+) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   match standing {
     UnitInvocationUnreadable { cause: c } =>
-      HolderLivenessUnobservable { cause: join(["the unit standing could not be read: ", c], "") }
+      std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["the unit standing could not be read: ", c], "") }
     UnitInvocationPresent { unit: u, run: r } =>
       if (u as String) != (holder_unit as String) {
-        HolderLivenessUnobservable { cause: "the standing concerns another unit than the recorded holder's" as NonEmptyStr }
+        std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the standing concerns another unit than the recorded holder's" as std.types.NonEmptyStr }
       } else if systemd_manager_wire(manager: r.manager) != systemd_manager_wire(manager: holder_manager) {
-        HolderLivenessUnobservable { cause: join(["the standing was read from ", systemd_manager_wire(manager: r.manager), ", not from ", systemd_manager_wire(manager: holder_manager), ", the manager named for this holder; a run of that unit name under another manager is a different subject"], "") }
+        std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["the standing was read from ", systemd_manager_wire(manager: r.manager), ", not from ", systemd_manager_wire(manager: holder_manager), ", the manager named for this holder; a run of that unit name under another manager is a different subject"], "") }
       } else {
-        HolderObservedLive {
+        std.durable_exclusive_hold.HolderObservedLive {
           evidence: join([systemd_manager_wire(manager: r.manager), " still reports an InvocationID (", (r.invocation_id as String), ") for ", (u as String), " on boot ", (r.boot_id as String), "; that run has not been observed to end"], ""),
         }
       }
     UnitInvocationAbsent { unit: u, manager: m, boot_id: b, boot_started_at: standing_started } =>
       if (u as String) != (holder_unit as String) {
-        HolderLivenessUnobservable { cause: "the standing concerns another unit than the recorded holder's" as NonEmptyStr }
+        std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the standing concerns another unit than the recorded holder's" as std.types.NonEmptyStr }
       } else if systemd_manager_wire(manager: m) != systemd_manager_wire(manager: holder_manager) {
-        HolderLivenessUnobservable { cause: join(["the standing was read from ", systemd_manager_wire(manager: m), ", not from ", systemd_manager_wire(manager: holder_manager), ", the manager named for this holder"], "") }
+        std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["the standing was read from ", systemd_manager_wire(manager: m), ", not from ", systemd_manager_wire(manager: holder_manager), ", the manager named for this holder"], "") }
       } else {
         match boot {
           BootUnreadable { cause: c } =>
-            HolderLivenessUnobservable { cause: join(["there is no boot reading to cross-check the standing against: ", c], "") }
+            std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["there is no boot reading to cross-check the standing against: ", c], "") }
           BootObserved { boot_id: offered_boot, boot_started_at: offered_started } =>
             if (offered_boot as String) != (b as String) || offered_started != standing_started {
-              HolderLivenessUnobservable {
+              std.durable_exclusive_hold.HolderLivenessUnobservable {
                 cause: join(["the not-found standing was taken on boot ", (b as String), " beginning ", to_string(value: standing_started), ", but the boot offered for ordering is ", (offered_boot as String), " beginning ", to_string(value: offered_started), "; these are not one reading, so no boot fact here is bound to that standing"], ""),
               }
             } else {
               match unit_boot_order(boot: BootObserved { boot_id: b, boot_started_at: standing_started }, acquired_at: acquired_at, skew_bound_seconds: skew_bound_seconds) {
                 BootStartsAfterAcquisition { boot_started_at: started, acquired_at: acquired } =>
-                  HolderObservedDead {
+                  std.durable_exclusive_hold.HolderObservedDead {
                     evidence: join([systemd_manager_wire(manager: m), " reports no such unit as ", (u as String), " on boot ", (b as String), ", and that boot began at ", to_string(value: started), ", after the hold was acquired at ", to_string(value: acquired), ": no run that predates the acquisition survives this boot"], ""),
                   }
                 BootStartsBeforeAcquisition { boot_started_at: started, acquired_at: acquired } =>
-                  HolderLivenessUnobservable {
+                  std.durable_exclusive_hold.HolderLivenessUnobservable {
                     cause: join(["the boot the standing was taken on began at ", to_string(value: started), ", before the hold was acquired at ", to_string(value: acquired), "; a unit not loaded in that boot may never have been started in it, so the boot neither ends the holder nor proves it running"], ""),
                   }
                 BootOrderUndecided { boot_started_at: started, acquired_at: acquired, skew_bound_seconds: bound } =>
-                  HolderLivenessUnobservable {
+                  std.durable_exclusive_hold.HolderLivenessUnobservable {
                     cause: join(["the boot start ", to_string(value: started), " is within ", to_string(value: bound), " seconds of the acquisition at ", to_string(value: acquired), "; boot and acquisition cannot be ordered, so the boot says nothing about the holder"], ""),
                   }
                 BootOrderUnreadable { cause: c } =>
-                  HolderLivenessUnobservable { cause: join(["there is no boot reading to order against the acquisition: ", c], "") }
+                  std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["there is no boot reading to order against the acquisition: ", c], "") }
               }
             }
         }

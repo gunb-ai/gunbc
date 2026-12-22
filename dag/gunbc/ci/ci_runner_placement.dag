@@ -1,79 +1,16 @@
 module gunbc.ci.ci_runner_placement
 
-import gunbc.ci.ci_fleet { ComputeOffer }
-import gunbc.fleet.fleet_intent { compute_host_primary_cpu, PrimaryCpuMeasured, PrimaryCpuAbsentFromSurvey, PrimaryCpuCensusUnread }
-import product.host_identity { HostIdentity }
-import std.measure { ByteSize, byte_size, byte_size_count, measure_scale_fraction_floor, measure_fit_count_floor, measure_le, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value }
-import std.realization_width { hardware_thread_count_saturating_sub }
-import std.checked_arithmetic { checked_int_magnitude, CheckedNatReady, CheckedNatOverflow, integer_overflow_text }
-import std.types { Int, List, String, Bool }
-import std.disposition { Disposition, Terminal }
-import extdeps.github.actions { RunnerSpec }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.runner.runner_spec_from_offer { runner_spec_from_offer }
-import gunbc.runner.runner_slot_allocation { HostWidthFacts, host_width_facts, committed_width_of, gunbc_runner_committed_width, RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved, runner_width_unresolved_cause_text, gunbc_runner_slice_cap_for_width, host_runner_pool_charge }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, host_build_pool_reservation, host_build_pool_overcommit }
-import gunbc.serving.serving_reservation { host_memory_reserved }
-import gunbc.session_reservation_policy {
-  SessionReservationCharged, SessionReservationUnsized,
-  SessionReservationNotApplicable, SessionReservationAuthorityDisagreement,
-  host_session_reservation_outcome,
-  ReservationBytes, ReservationBytesNotApplicable, ReservationBytesUnestablished,
-}
-import gunbc.session_admission_policy {
-  gunbc_session_admission_policy, SessionAdmissionDeclared, SessionAdmissionUnestablished,
-  session_admission_enforced_concurrency,
-  session_admission_unenforced_reason,
-}
-import gunbc.fleet.fleet_host_budget {
-  host_allocation_verdict,
-  HostAllocationVerdict,
-  HostAllocationConserves,
-  HostAllocationOversubscribed,
-  HostAllocationUnchargeable,
-  HostAllocationAdmittedUnderDeclaredOvercommit,
-  oomd_actuation_floor,
-  CompilePoolResolution,
-  CompilePoolDerived,
-  CompilePoolUnresolved,
-  CompilePoolPlacement,
-  CompilePoolSliceDeclared,
-  CompilePoolInRunnerSlots,
-  compile_pool_bytes_for,
-  host_cpu_reserve_threads,
-}
-import gunbc.fabric.fabric_control_plane_charge {
-  host_fabric_control_plane_claim_under,
-  fabric_control_plane_placement,
-  FabricControlPlanePlacement,
-  HostFabricControlPlaneClaim,
-}
-import extdeps.cpu { cpu_facts_threads }
-import gunbc.ci.ci_floor_measurement {
-  SessionOperatingPoint,
-  SessionOperatingPointSet,
-  SessionOperatingPointUnset,
-  SessionReservationMode,
-  Regime1WorstCase,
-  SessionReservationModeUnset,
-  gunbc_ci_per_session_peak_samples,
-  gunbc_ci_runner_cgroup_memory_cap,
-}
-import gunbc.host.host_memory_carrier { HostUsableRam, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured, HostFixedOverhead, HostFixedOverheadMeasured, HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
-import gunbc.ci.ci_fleet { fleet_intent_offers, fleet_converge_applied_offers, fleet_image_baked_offers, fleet_host_is_image_baked }
-import gunbc.host.host_layout { gunbc_compile_pool_placement }
 
 type WorkloadClass
   = BatchLatencyTolerant
   | InteractiveLatencySensitive
 
-data gunbc_ci_cpu_weight_unit_modeling_marker: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data gunbc_ci_cpu_weight_unit_modeling_marker: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "std.measure",
     decl_name: "Measure",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
@@ -85,7 +22,7 @@ fn workload_class_cpu_weight(wc: WorkloadClass) -> Int {
 }
 
 type RunnerCpuBoundary
-  = CapacityQuota { threads: HardwareThreadCount }
+  = CapacityQuota { threads: std.measure.HardwareThreadCount }
   | NoCpuCeiling
 
 type RunnerCpuBoundaryResolution
@@ -93,8 +30,8 @@ type RunnerCpuBoundaryResolution
   | RunnerCpuBoundaryUnchargeable { reason: String }
 
 type HostCpuAllocation {
-  sessions_cpu_cap: HardwareThreadCount
-  per_slot: HardwareThreadCount
+  sessions_cpu_cap: std.measure.HardwareThreadCount
+  per_slot: std.measure.HardwareThreadCount
 }
 
 type HostCpuAllocationResolution
@@ -102,36 +39,36 @@ type HostCpuAllocationResolution
   | HostCpuAllocationRefused { reason: String }
 
 type SessionsCpuShare
-  = SessionsCpuShareDerived { threads: HardwareThreadCount }
+  = SessionsCpuShareDerived { threads: std.measure.HardwareThreadCount }
   | SessionsCpuShareRefused { reason: String }
 
-fn sessions_cpu_share(threads: HardwareThreadCount, host_ram: ByteSize, session_pool: ByteSize) -> SessionsCpuShare {
-  if byte_size_count(b: host_ram) == 0 {
+fn sessions_cpu_share(threads: std.measure.HardwareThreadCount, host_ram: std.measure.ByteSize, session_pool: std.measure.ByteSize) -> SessionsCpuShare {
+  if std.measure.byte_size_count(b: host_ram) == 0 {
     SessionsCpuShareRefused { reason: "host RAM is zero bytes, so the sessions' share of the CPU has no denominator" }
   } else {
-    SessionsCpuShareDerived { threads: measure_scale_fraction_floor(m: threads, num: byte_size_count(b: session_pool), den: byte_size_count(b: host_ram)) }
+    SessionsCpuShareDerived { threads: std.measure.measure_scale_fraction_floor(m: threads, num: std.measure.byte_size_count(b: session_pool), den: std.measure.byte_size_count(b: host_ram)) }
   }
 }
 
-fn host_cpu_allocation(threads: HardwareThreadCount, reserve: HardwareThreadCount, host_ram: ByteSize, session_pool: ByteSize, slots: Int) -> HostCpuAllocationResolution {
+fn host_cpu_allocation(threads: std.measure.HardwareThreadCount, reserve: std.measure.HardwareThreadCount, host_ram: std.measure.ByteSize, session_pool: std.measure.ByteSize, slots: Int) -> HostCpuAllocationResolution {
   match sessions_cpu_share(threads: threads, host_ram: host_ram, session_pool: session_pool) {
     SessionsCpuShareRefused { reason: r } => HostCpuAllocationRefused { reason: r }
     SessionsCpuShareDerived { threads: sessions_cpu_cap } => runner_cpu_division(threads: threads, reserve: reserve, sessions_cpu_cap: sessions_cpu_cap, slots: slots)
   }
 }
 
-fn runner_cpu_division(threads: HardwareThreadCount, reserve: HardwareThreadCount, sessions_cpu_cap: HardwareThreadCount, slots: Int) -> HostCpuAllocationResolution {
+fn runner_cpu_division(threads: std.measure.HardwareThreadCount, reserve: std.measure.HardwareThreadCount, sessions_cpu_cap: std.measure.HardwareThreadCount, slots: Int) -> HostCpuAllocationResolution {
   if slots <= 0 {
     HostCpuAllocationRefused { reason: "the committed width is zero, so there is no slot to divide the runner CPU among" }
   } else {
-    let runner_threads = hardware_thread_count_saturating_sub(a: hardware_thread_count_saturating_sub(a: threads, b: reserve), b: sessions_cpu_cap)
-    match checked_int_magnitude(a: slots) {
-      CheckedNatOverflow { cause: c } => HostCpuAllocationRefused { reason: concat("the committed width has no natural-number magnitude: ", integer_overflow_text(cause: c)) }
-      CheckedNatReady { value: slot_count } => {
-        let per_slot = hardware_thread_count(count: measure_fit_count_floor(capacity: runner_threads, each: hardware_thread_count(count: slot_count)))
-        if hardware_thread_count_value(t: per_slot) == 0 {
+    let runner_threads = std.realization_width.hardware_thread_count_saturating_sub(a: std.realization_width.hardware_thread_count_saturating_sub(a: threads, b: reserve), b: sessions_cpu_cap)
+    match std.checked_arithmetic.checked_int_magnitude(a: slots) {
+      std.checked_arithmetic.CheckedNatOverflow { cause: c } => HostCpuAllocationRefused { reason: concat("the committed width has no natural-number magnitude: ", std.checked_arithmetic.integer_overflow_text(cause: c)) }
+      std.checked_arithmetic.CheckedNatReady { value: slot_count } => {
+        let per_slot = std.measure.hardware_thread_count(count: std.measure.measure_fit_count_floor(capacity: runner_threads, each: std.measure.hardware_thread_count(count: slot_count)))
+        if std.measure.hardware_thread_count_value(t: per_slot) == 0 {
           HostCpuAllocationRefused {
-            reason: join(["the ", to_string(hardware_thread_count_value(t: runner_threads)), " runner threads left after the host reserve and the sessions' share do not give each of ", to_string(slots), " slots one whole thread"], ""),
+            reason: join(["the ", to_string(std.measure.hardware_thread_count_value(t: runner_threads)), " runner threads left after the host reserve and the sessions' share do not give each of ", to_string(slots), " slots one whole thread"], ""),
           }
         } else {
           HostCpuAllocationDerived { allocation: HostCpuAllocation { sessions_cpu_cap: sessions_cpu_cap, per_slot: per_slot } }
@@ -141,11 +78,11 @@ fn runner_cpu_division(threads: HardwareThreadCount, reserve: HardwareThreadCoun
   }
 }
 
-fn runner_cpu_boundary_for(placement: CompilePoolPlacement, per_slot: HardwareThreadCount) -> RunnerCpuBoundaryResolution {
+fn runner_cpu_boundary_for(placement: gunbc.host.host_layout.CompilePoolPlacement, per_slot: std.measure.HardwareThreadCount) -> RunnerCpuBoundaryResolution {
   match placement {
-    CompilePoolInRunnerSlots =>
+    gunbc.host.host_layout.CompilePoolInRunnerSlots =>
       RunnerCpuBoundaryDerived { boundary: CapacityQuota { threads: per_slot } }
-    CompilePoolSliceDeclared { slice_unit: u } =>
+    gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: u } =>
       RunnerCpuBoundaryUnchargeable {
         reason: concat("compile pool is a declared host slice and carries no modeled CPU charge, so the per-slot CPU ceiling would commit the host past its threads once that pool runs. Slice: ", u)
       }
@@ -154,20 +91,20 @@ fn runner_cpu_boundary_for(placement: CompilePoolPlacement, per_slot: HardwareTh
 
 type HostMemoryAdmission
   = MemoryConserves
-  | MemoryAdmittedUnderDeclaredOvercommit { drop: DeclarationRef }
+  | MemoryAdmittedUnderDeclaredOvercommit { drop: std.decl_ref.DeclarationRef }
 
 type RunnerHostDeployment {
-  identity: HostIdentity
+  identity: product.host_identity.HostIdentity
   memory_admission: HostMemoryAdmission
   runner_count: Int
-  runner_slice_cap: ByteSize
-  per_runner_memory_cap: ByteSize
-  per_runner_memory_swap_cap: ByteSize
-  per_runner_memory_high_cap: ByteSize
+  runner_slice_cap: std.measure.ByteSize
+  per_runner_memory_cap: std.measure.ByteSize
+  per_runner_memory_swap_cap: std.measure.ByteSize
+  per_runner_memory_high_cap: std.measure.ByteSize
   per_runner_tasks_max: Int
   per_runner_cpu_boundary: RunnerCpuBoundary
-  sessions_cpu_cap: HardwareThreadCount
-  runner: RunnerSpec
+  sessions_cpu_cap: std.measure.HardwareThreadCount
+  runner: extdeps.github.actions.RunnerSpec
   workload_class: WorkloadClass
 }
 
@@ -186,7 +123,7 @@ type HostRunnerDeploymentRefusal
   | HostRealizedByImage
 
 type RefusedHostDeployment {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   cause: HostRunnerDeploymentRefusal
 }
 
@@ -195,107 +132,107 @@ type HostRunnerDeploymentStanding
   | HostRunnerDeploymentRefused { refusal: RefusedHostDeployment }
 
 type RunnerDeploymentPlan {
-  hosts: List<HostRunnerDeploymentStanding>
+  hosts: std.types.List<HostRunnerDeploymentStanding>
 }
 
 type FleetDeploymentCompletion
-  = FleetDeploymentComplete { deployments: List<RunnerHostDeployment>, fleet_concurrent_runs: Int }
+  = FleetDeploymentComplete { deployments: std.types.List<RunnerHostDeployment>, fleet_concurrent_runs: Int }
   | FleetDeploymentIncomplete {
-      derived_hosts: List<RunnerHostDeployment>,
-      refused_hosts: List<RefusedHostDeployment>,
+      derived_hosts: std.types.List<RunnerHostDeployment>,
+      refused_hosts: std.types.List<RefusedHostDeployment>,
       known_derived_runs: Int,
     }
 
 type SessionSliceResolution
-  = SessionSliceResolved { bytes: ByteSize, per_session_cap: ByteSize, concurrency: Int }
+  = SessionSliceResolved { bytes: std.measure.ByteSize, per_session_cap: std.measure.ByteSize, concurrency: Int }
   | SessionSliceUnresolved { reason: String }
 
-fn resolve_regime1_slice(c: ByteSize, n: Int) -> SessionSliceResolution {
-  if byte_size_count(b: c) == 0 {
+fn resolve_regime1_slice(c: std.measure.ByteSize, n: Int) -> SessionSliceResolution {
+  if std.measure.byte_size_count(b: c) == 0 {
     SessionSliceUnresolved { reason: "per-session cap is zero bytes: refuse a degenerate sessions-slice" }
   } else if n <= 0 {
     SessionSliceUnresolved { reason: "session concurrency is non-positive: refuse a degenerate sessions-slice" }
   } else {
     SessionSliceResolved {
-      bytes: measure_scale_fraction_floor(m: c, num: n, den: 1),
+      bytes: std.measure.measure_scale_fraction_floor(m: c, num: n, den: 1),
       per_session_cap: c,
       concurrency: n,
     }
   }
 }
 
-fn resolve_session_slice(mode: SessionReservationMode) -> SessionSliceResolution {
+fn resolve_session_slice(mode: gunbc.ci.ci_floor_measurement.SessionReservationMode) -> SessionSliceResolution {
   match mode {
-    SessionReservationModeUnset =>
+    gunbc.ci.ci_floor_measurement.SessionReservationModeUnset =>
       SessionSliceUnresolved {
         reason: "session reservation mode unset: the REGIME-1 worst-case evaluator needs a (cap, concurrency) candidate to score. This is the operating-curve explorer, not a live host reservation -- for that see gunbc.session_reservation_policy host_session_reservation_outcome."
       }
-    Regime1WorstCase { point: p } =>
+    gunbc.ci.ci_floor_measurement.Regime1WorstCase { point: p } =>
       match p {
-        SessionOperatingPointUnset =>
+        gunbc.ci.ci_floor_measurement.SessionOperatingPointUnset =>
           SessionSliceUnresolved { reason: "REGIME-1 operating point unset: refuse to score a worst-case candidate without a (cap, concurrency) pair" }
-        SessionOperatingPointSet { per_session_cap: c, session_concurrency: n } =>
+        gunbc.ci.ci_floor_measurement.SessionOperatingPointSet { per_session_cap: c, session_concurrency: n } =>
           resolve_regime1_slice(c: c, n: n)
       }
   }
 }
 
-data gunbc_ci_runner_count_from_budget_disposition: Disposition = Terminal { reason: "DESIGN conservation model: the runner count divides the DECLARED runner_pool_budget by the DECLARED per_runner_memory_cap (gunbc.fleet.fleet_host_budget). Soundness is host_allocation_verdict (node_conserves over runner_pool + session_pool + fixed_overhead + headroom + the control-plane charge <= host RAM), consumed as a coproduct so an unmeasured resident reports a measurement to take rather than a capacity deficit; it replaces the old chicken-and-egg RunnerSlotUnenforced gate (which refused to derive a count premised on a cap not yet enforced live). 'Is the cap live on the host' is no longer a plan-soundness question - it is a converge-receipt question. Session pool is charged from host_session_slice_resolution, and the REFUSAL lives in the accumulator that matches it (accumulate_conservation_deployment sets unsound_reason on SessionSliceUnsized), and host_session_slice_bytes is DELETED. That projection was total and mapped SessionSliceUnsized to byte_size(0); the clause above it claimed the zero was 'safe only under its current caller' while an external caller in test.claim.host.host_allocation_conservation was already spending it as a grounded charge, so the stated safety condition was false when it was written. It is deleted rather than kept behind a stronger warning, because the warning had already failed once: every consumer now matches host_session_slice_resolution and carries its own refusal arm for the unsized case. THE CLAUSE BEFORE THAT read 'the uniform 1 GiB demand class shared with the ctrl session dashboard', and both halves were false: the ctrl dashboard's per-container cap was a transcribed 31.27 GiB literal, 31x the figure claimed to be shared (since deleted -- it had no consumer in the budget tree), and the 1 GiB figure named a gunbc.fleet.fleet_host_budget literal with no derivation and no citation, since deleted. A sentence asserting that two carriers hold one class, where neither carrier claims a relation to the other, is the invented entailment that made an unsourced number look sourced." }
+data gunbc_ci_runner_count_from_budget_disposition: std.disposition.Disposition = std.disposition.Terminal { reason: "DESIGN conservation model: the runner count divides the DECLARED runner_pool_budget by the DECLARED per_runner_memory_cap (gunbc.fleet.fleet_host_budget). Soundness is host_allocation_verdict (node_conserves over runner_pool + session_pool + fixed_overhead + headroom + the control-plane charge <= host RAM), consumed as a coproduct so an unmeasured resident reports a measurement to take rather than a capacity deficit; it replaces the old chicken-and-egg RunnerSlotUnenforced gate (which refused to derive a count premised on a cap not yet enforced live). 'Is the cap live on the host' is no longer a plan-soundness question - it is a converge-receipt question. Session pool is charged from host_session_slice_resolution, and the REFUSAL lives in the accumulator that matches it (accumulate_conservation_deployment sets unsound_reason on SessionSliceUnsized), and host_session_slice_bytes is DELETED. That projection was total and mapped SessionSliceUnsized to byte_size(0); the clause above it claimed the zero was 'safe only under its current caller' while an external caller in test.claim.host.host_allocation_conservation was already spending it as a grounded charge, so the stated safety condition was false when it was written. It is deleted rather than kept behind a stronger warning, because the warning had already failed once: every consumer now matches host_session_slice_resolution and carries its own refusal arm for the unsized case. THE CLAUSE BEFORE THAT read 'the uniform 1 GiB demand class shared with the ctrl session dashboard', and both halves were false: the ctrl dashboard's per-container cap was a transcribed 31.27 GiB literal, 31x the figure claimed to be shared (since deleted -- it had no consumer in the budget tree), and the 1 GiB figure named a gunbc.fleet.fleet_host_budget literal with no derivation and no citation, since deleted. A sentence asserting that two carriers hold one class, where neither carrier claims a relation to the other, is the invented entailment that made an unsourced number look sourced." }
 
-fn host_fixed_overhead_bytes(o: HostFixedOverhead) -> ByteSize {
+fn host_fixed_overhead_bytes(o: gunbc.host.host_memory_carrier.HostFixedOverhead) -> std.measure.ByteSize {
   match o {
-    HostFixedOverheadMeasured { bytes: b, provenance: _ } => b
-    HostFixedOverheadAllowance { bytes: b, reason: _ } => b
-    HostFixedOverheadUnmeasured { reason: _ } => byte_size(0)
+    gunbc.host.host_memory_carrier.HostFixedOverheadMeasured { bytes: b, provenance: _ } => b
+    gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: b, reason: _ } => b
+    gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: _ } => std.measure.byte_size(0)
   }
 }
 
 type HostOverheadResolution
-  = HostOverheadResolved { bytes: ByteSize }
+  = HostOverheadResolved { bytes: std.measure.ByteSize }
   | HostOverheadUnresolved { reason: String }
 
-fn host_overhead_or_refusal(host: HostIdentity, o: HostFixedOverhead) -> HostOverheadResolution {
+fn host_overhead_or_refusal(host: product.host_identity.HostIdentity, o: gunbc.host.host_memory_carrier.HostFixedOverhead) -> HostOverheadResolution {
   match o {
-    HostFixedOverheadMeasured { bytes: b, provenance: _ } => HostOverheadResolved { bytes: b }
-    HostFixedOverheadAllowance { bytes: b, reason: _ } => HostOverheadResolved { bytes: b }
-    HostFixedOverheadUnmeasured { reason: why } =>
+    gunbc.host.host_memory_carrier.HostFixedOverheadMeasured { bytes: b, provenance: _ } => HostOverheadResolved { bytes: b }
+    gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: b, reason: _ } => HostOverheadResolved { bytes: b }
+    gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: why } =>
       HostOverheadUnresolved {
         reason: concat("host fixed overhead is unmeasured and carries no operator allowance, so the share of RAM this host spends on residents the budget does not model is unknown: refuse to derive a runner width rather than charge zero (which would silently hand the host its whole RAM) or borrow another host's number. Classify it in gunbc.host.host_memory_observation gunbc_ci_host_fixed_overhead_for. Host: ", concat(host, concat("; ", why as String)))
       }
   }
 }
 
-fn conservation_host_deployment(offer: ComputeOffer, admission: HostMemoryAdmission, slots: Int, sessions_cpu_cap: HardwareThreadCount, cpu_boundary: RunnerCpuBoundary) -> RunnerHostDeployment {
+fn conservation_host_deployment(offer: gunbc.ci.ci_fleet.ComputeOffer, admission: HostMemoryAdmission, slots: Int, sessions_cpu_cap: std.measure.HardwareThreadCount, cpu_boundary: RunnerCpuBoundary) -> RunnerHostDeployment {
   RunnerHostDeployment {
     identity: offer.supply.physical.identity,
     memory_admission: admission,
     runner_count: slots,
-    runner_slice_cap: gunbc_runner_slice_cap_for_width(slots: slots),
-    per_runner_memory_cap: gunbc_ci_runner_cgroup_memory_cap,
-    per_runner_memory_swap_cap: gunbc_runner_slot_desired().memory_swap_max,
-    per_runner_memory_high_cap: gunbc_runner_slot_desired().memory_high,
-    per_runner_tasks_max: gunbc_runner_slot_desired().tasks_max,
+    runner_slice_cap: gunbc.runner.runner_slot_allocation.gunbc_runner_slice_cap_for_width(slots: slots),
+    per_runner_memory_cap: gunbc.ci.ci_floor_measurement.gunbc_ci_runner_cgroup_memory_cap,
+    per_runner_memory_swap_cap: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_swap_max,
+    per_runner_memory_high_cap: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_high,
+    per_runner_tasks_max: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().tasks_max,
     per_runner_cpu_boundary: cpu_boundary,
     sessions_cpu_cap: sessions_cpu_cap,
-    runner: runner_spec_from_offer(offer: offer),
+    runner: gunbc.runner.runner_spec_from_offer.runner_spec_from_offer(offer: offer),
     workload_class: BatchLatencyTolerant,
   }
 }
 
 type HostSessionSliceResolution
-  = SessionSliceCharged { bytes: ByteSize }
+  = SessionSliceCharged { bytes: std.measure.ByteSize }
   | SessionSliceNotApplicable
   | SessionSliceUnsized { reason: String }
 
-fn host_session_slice_resolution(host: HostIdentity) -> HostSessionSliceResolution {
-  match host_session_reservation_outcome(host: host) {
-    SessionReservationCharged { bytes: b, evidence_floor: _ } => SessionSliceCharged { bytes: b }
-    SessionReservationNotApplicable { residency_evidence: _ } => SessionSliceNotApplicable
-    SessionReservationUnsized { cause: why } =>
+fn host_session_slice_resolution(host: product.host_identity.HostIdentity) -> HostSessionSliceResolution {
+  match gunbc.session_reservation_policy.host_session_reservation_outcome(host: host) {
+    gunbc.session_reservation_policy.SessionReservationCharged { bytes: b, evidence_floor: _ } => SessionSliceCharged { bytes: b }
+    gunbc.session_reservation_policy.SessionReservationNotApplicable { residency_evidence: _ } => SessionSliceNotApplicable
+    gunbc.session_reservation_policy.SessionReservationUnsized { cause: why } =>
       SessionSliceUnsized {
         reason: concat("no session reservation is established for this host, so the largest non-runner claim on it is unknown: refuse to derive a runner width rather than charge zero for it. Cause: ", why, " Host: ", host)
       }
-    SessionReservationAuthorityDisagreement { cause: why } =>
+    gunbc.session_reservation_policy.SessionReservationAuthorityDisagreement { cause: why } =>
       SessionSliceUnsized {
         reason: concat("gunbc.session_residency and gunbc.session_reservation_policy disagree about this host: ", why, " Host: ", host)
       }
@@ -303,14 +240,14 @@ fn host_session_slice_resolution(host: HostIdentity) -> HostSessionSliceResoluti
 }
 
 type HostUsableRamResolution
-  = HostUsableRamResolved { bytes: ByteSize }
+  = HostUsableRamResolved { bytes: std.measure.ByteSize }
   | HostUsableRamUnresolved { reason: String }
 
-fn host_usable_ram_or_refusal(host: HostIdentity, r: HostUsableRam) -> HostUsableRamResolution {
+fn host_usable_ram_or_refusal(host: product.host_identity.HostIdentity, r: gunbc.host.host_memory_carrier.HostUsableRam) -> HostUsableRamResolution {
   match r {
-    HostUsableRamMeasured { bytes: b, provenance: _ } => HostUsableRamResolved { bytes: b }
-    HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => HostUsableRamResolved { bytes: b }
-    HostUsableRamUnmeasured { reason: why } =>
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: b, provenance: _ } => HostUsableRamResolved { bytes: b }
+    gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => HostUsableRamResolved { bytes: b }
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: why } =>
       HostUsableRamUnresolved {
         reason: concat("host OS-usable RAM is unclassified, so the ceiling every other charge in this budget is checked against is unknown: refuse to derive a runner width rather than borrow another host's MemTotal (which is how a correct sum acquires a fabricated premise). Classify it in gunbc.host.host_memory_observation gunbc_ci_host_usable_ram_for. Host: ", concat(host, concat("; ", why as String)))
       }
@@ -334,30 +271,30 @@ fn host_deployment_refusal_text(c: HostRunnerDeploymentRefusal) -> String {
   }
 }
 
-fn refuse_host(host: HostIdentity, cause: HostRunnerDeploymentRefusal) -> HostRunnerDeploymentStanding {
+fn refuse_host(host: product.host_identity.HostIdentity, cause: HostRunnerDeploymentRefusal) -> HostRunnerDeploymentStanding {
   HostRunnerDeploymentRefused { refusal: RefusedHostDeployment { host: host, cause: cause } }
 }
 
-fn host_deployment_standing(offer: ComputeOffer, control_plane_placement: FabricControlPlanePlacement) -> HostRunnerDeploymentStanding {
+fn host_deployment_standing(offer: gunbc.ci.ci_fleet.ComputeOffer, control_plane_placement: gunbc.fabric.fabric_control_plane_charge.FabricControlPlanePlacement) -> HostRunnerDeploymentStanding {
   host_deployment_standing_given(
     offer: offer,
-    facts: host_width_facts(host: offer.supply.physical.identity),
+    facts: gunbc.runner.runner_slot_allocation.host_width_facts(host: offer.supply.physical.identity),
     control_plane_placement: control_plane_placement,
   )
 }
 
-fn session_slice_of(f: HostWidthFacts) -> HostSessionSliceResolution {
+fn session_slice_of(f: gunbc.runner.runner_slot_allocation.HostWidthFacts) -> HostSessionSliceResolution {
   match f.session {
-    ReservationBytes { bytes: b } => SessionSliceCharged { bytes: b }
-    ReservationBytesNotApplicable => SessionSliceNotApplicable
-    ReservationBytesUnestablished { cause: why } =>
+    gunbc.session_reservation_policy.ReservationBytes { bytes: b } => SessionSliceCharged { bytes: b }
+    gunbc.session_reservation_policy.ReservationBytesNotApplicable => SessionSliceNotApplicable
+    gunbc.session_reservation_policy.ReservationBytesUnestablished { cause: why } =>
       SessionSliceUnsized {
         reason: concat("no session reservation is established for this host, so the largest non-runner claim on it is unknown: refuse to derive a runner width rather than charge zero for it. Cause: ", why, " Host: ", f.host)
       }
   }
 }
 
-fn host_deployment_standing_given(offer: ComputeOffer, facts: HostWidthFacts, control_plane_placement: FabricControlPlanePlacement) -> HostRunnerDeploymentStanding {
+fn host_deployment_standing_given(offer: gunbc.ci.ci_fleet.ComputeOffer, facts: gunbc.runner.runner_slot_allocation.HostWidthFacts, control_plane_placement: gunbc.fabric.fabric_control_plane_charge.FabricControlPlanePlacement) -> HostRunnerDeploymentStanding {
   match host_partition_given(offer: offer, facts: facts, control_plane_placement: control_plane_placement) {
     HostPartitionRefused { refusal: r } => HostRunnerDeploymentRefused { refusal: r }
     HostPartitionConserves { admission: admission, cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots } =>
@@ -366,25 +303,25 @@ fn host_deployment_standing_given(offer: ComputeOffer, facts: HostWidthFacts, co
 }
 
 type HostPartitionStanding
-  = HostPartitionConserves { admission: HostMemoryAdmission, cpu: CpuFacts, host_ram: ByteSize, session_pool: ByteSize, slots: Int }
+  = HostPartitionConserves { admission: HostMemoryAdmission, cpu: CpuFacts, host_ram: std.measure.ByteSize, session_pool: std.measure.ByteSize, slots: Int }
   | HostPartitionRefused { refusal: RefusedHostDeployment }
 
-fn partition_refuse(host: HostIdentity, cause: HostRunnerDeploymentRefusal) -> HostPartitionStanding {
+fn partition_refuse(host: product.host_identity.HostIdentity, cause: HostRunnerDeploymentRefusal) -> HostPartitionStanding {
   HostPartitionRefused { refusal: RefusedHostDeployment { host: host, cause: cause } }
 }
 
-fn host_partition_given(offer: ComputeOffer, facts: HostWidthFacts, control_plane_placement: FabricControlPlanePlacement) -> HostPartitionStanding {
+fn host_partition_given(offer: gunbc.ci.ci_fleet.ComputeOffer, facts: gunbc.runner.runner_slot_allocation.HostWidthFacts, control_plane_placement: gunbc.fabric.fabric_control_plane_charge.FabricControlPlanePlacement) -> HostPartitionStanding {
   let host_id = offer.supply.physical.identity
-  match compute_host_primary_cpu(host: offer.supply.physical) {
-    PrimaryCpuCensusUnread { host: unread_host } =>
+  match gunbc.fleet.fleet_intent.compute_host_primary_cpu(host: offer.supply.physical) {
+    gunbc.fleet.fleet_intent.PrimaryCpuCensusUnread { host: unread_host } =>
       partition_refuse(host: unread_host, cause: PrimaryCpuUnavailable {
         cause: concat("no hardware census has been read for this host, so no primary CPU is known: ", host_id)
       })
-    PrimaryCpuAbsentFromSurvey { host: surveyed_host } =>
+    gunbc.fleet.fleet_intent.PrimaryCpuAbsentFromSurvey { host: surveyed_host } =>
       partition_refuse(host: surveyed_host, cause: PrimaryCpuUnavailable {
         cause: concat("compute offer has no primary CPU facts: ", host_id)
       })
-    PrimaryCpuMeasured { cpu: cpu } =>
+    gunbc.fleet.fleet_intent.PrimaryCpuMeasured { cpu: cpu } =>
       match host_usable_ram_or_refusal(host: host_id, r: facts.usable_ram) {
         HostUsableRamUnresolved { reason: rr } =>
           partition_refuse(host: host_id, cause: UsableRamUnavailable { cause: rr })
@@ -393,30 +330,30 @@ fn host_partition_given(offer: ComputeOffer, facts: HostWidthFacts, control_plan
             SessionSliceUnsized { reason: sr } =>
               partition_refuse(host: host_id, cause: SessionReservationUnestablished { cause: sr })
             SessionSliceNotApplicable =>
-              host_partition_with_session_slice(offer: offer, facts: facts, cpu: cpu, host_id: host_id, host_ram: host_ram, headroom: oomd_actuation_floor(host: host_ram), session_pool: byte_size(0), control_plane_placement: control_plane_placement)
+              host_partition_with_session_slice(offer: offer, facts: facts, cpu: cpu, host_id: host_id, host_ram: host_ram, headroom: gunbc.host.host_memory_observation.oomd_actuation_floor(host: host_ram), session_pool: std.measure.byte_size(0), control_plane_placement: control_plane_placement)
             SessionSliceCharged { bytes: session_pool } =>
-              host_partition_with_session_slice(offer: offer, facts: facts, cpu: cpu, host_id: host_id, host_ram: host_ram, headroom: oomd_actuation_floor(host: host_ram), session_pool: session_pool, control_plane_placement: control_plane_placement)
+              host_partition_with_session_slice(offer: offer, facts: facts, cpu: cpu, host_id: host_id, host_ram: host_ram, headroom: gunbc.host.host_memory_observation.oomd_actuation_floor(host: host_ram), session_pool: session_pool, control_plane_placement: control_plane_placement)
           }
       }
   }
 }
 
 fn host_partition_with_session_slice(
-  offer: ComputeOffer,
-  facts: HostWidthFacts,
+  offer: gunbc.ci.ci_fleet.ComputeOffer,
+  facts: gunbc.runner.runner_slot_allocation.HostWidthFacts,
   cpu: CpuFacts,
-  host_id: HostIdentity,
-  host_ram: ByteSize,
-  headroom: ByteSize,
-  session_pool: ByteSize,
-  control_plane_placement: FabricControlPlanePlacement
+  host_id: product.host_identity.HostIdentity,
+  host_ram: std.measure.ByteSize,
+  headroom: std.measure.ByteSize,
+  session_pool: std.measure.ByteSize,
+  control_plane_placement: gunbc.fabric.fabric_control_plane_charge.FabricControlPlanePlacement
 ) -> HostPartitionStanding {
-  match committed_width_of(f: facts) {
-    RunnerWidthUnresolved { cause: wc } =>
+  match gunbc.runner.runner_slot_allocation.committed_width_of(f: facts) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: wc } =>
       partition_refuse(host: host_id, cause: CommittedWidthUnresolved {
-        cause: runner_width_unresolved_cause_text(cause: wc)
+        cause: gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: wc)
       })
-    RunnerWidthDerived { slots: slots } =>
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: slots } =>
       host_partition_at_width(
         offer: offer,
         facts: facts,
@@ -432,55 +369,55 @@ fn host_partition_with_session_slice(
 }
 
 fn host_partition_at_width(
-  offer: ComputeOffer,
-  facts: HostWidthFacts,
+  offer: gunbc.ci.ci_fleet.ComputeOffer,
+  facts: gunbc.runner.runner_slot_allocation.HostWidthFacts,
   slots: Int,
   cpu: CpuFacts,
-  host_id: HostIdentity,
-  host_ram: ByteSize,
-  headroom: ByteSize,
-  session_pool: ByteSize,
-  control_plane_placement: FabricControlPlanePlacement
+  host_id: product.host_identity.HostIdentity,
+  host_ram: std.measure.ByteSize,
+  headroom: std.measure.ByteSize,
+  session_pool: std.measure.ByteSize,
+  control_plane_placement: gunbc.fabric.fabric_control_plane_charge.FabricControlPlanePlacement
 ) -> HostPartitionStanding {
   match host_overhead_or_refusal(host: host_id, o: facts.fixed_overhead) {
     HostOverheadUnresolved { reason: orr } =>
       partition_refuse(host: host_id, cause: FixedOverheadUnavailable { cause: orr })
     HostOverheadResolved { bytes: overhead } =>
-      match compile_pool_bytes_for(placement: gunbc_compile_pool_placement) {
-        CompilePoolUnresolved { reason: r } =>
+      match gunbc.fleet.fleet_host_budget.compile_pool_bytes_for(placement: gunbc.host.host_layout.gunbc_compile_pool_placement) {
+        gunbc.fleet.fleet_host_budget.CompilePoolUnresolved { reason: r } =>
           partition_refuse(host: host_id, cause: CompilePoolUnavailable { cause: concat("compile pool unresolved: ", r) })
-        CompilePoolDerived { bytes: compile_pool } =>
-          match host_allocation_verdict(
+        gunbc.fleet.fleet_host_budget.CompilePoolDerived { bytes: compile_pool } =>
+          match gunbc.fleet.fleet_host_budget.host_allocation_verdict(
             host: host_ram,
             overhead: overhead,
             headroom: headroom,
-            runner_pool: host_runner_pool_charge(host: host_id, slots: slots),
+            runner_pool: gunbc.runner.runner_slot_allocation.host_runner_pool_charge(host: host_id, slots: slots),
             session_pool: session_pool,
             compile_pool: compile_pool,
-            control_plane: host_fabric_control_plane_claim_under(host: host_id, placement: control_plane_placement),
+            control_plane: gunbc.fabric.fabric_control_plane_charge.host_fabric_control_plane_claim_under(host: host_id, placement: control_plane_placement),
             served_deployment: facts.served_deployment,
-            serving: host_memory_reserved(host: host_id),
-            build_pool: host_build_pool_reservation(host: host_id),
-            build_pool_overcommit: host_build_pool_overcommit(host: host_id)
+            serving: gunbc.serving.serving_reservation.host_memory_reserved(host: host_id),
+            build_pool: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: host_id),
+            build_pool_overcommit: gunbc.runner.runner_slot_desired.host_build_pool_overcommit(host: host_id)
           ) {
-            HostAllocationOversubscribed =>
+            gunbc.fleet.fleet_host_budget.HostAllocationOversubscribed =>
               partition_refuse(host: host_id, cause: HostAllocationOversubscribedOnHost {
                 cause: concat("host allocation over-committed (runner_pool + session_pool + compile_pool + served_deployment_pool + overhead + headroom exceeds host RAM): ", host_id)
               })
-            HostAllocationUnchargeable { cause: c } =>
+            gunbc.fleet.fleet_host_budget.HostAllocationUnchargeable { cause: c } =>
               partition_refuse(host: host_id, cause: HostAllocationUnchargeableOnHost {
                 cause: concat(concat("host allocation unchargeable on ", host_id), concat(": ", c))
               })
-            HostAllocationConserves =>
+            gunbc.fleet.fleet_host_budget.HostAllocationConserves =>
               HostPartitionConserves { admission: MemoryConserves, cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots }
-            HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } =>
+            gunbc.fleet.fleet_host_budget.HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } =>
               HostPartitionConserves { admission: MemoryAdmittedUnderDeclaredOvercommit { drop: d }, cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots }
           }
       }
   }
 }
 
-fn runner_deployment_at_width(offer: ComputeOffer, admission: HostMemoryAdmission, host_id: HostIdentity, cpu: CpuFacts, host_ram: ByteSize, session_pool: ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
+fn runner_deployment_at_width(offer: gunbc.ci.ci_fleet.ComputeOffer, admission: HostMemoryAdmission, host_id: product.host_identity.HostIdentity, cpu: CpuFacts, host_ram: std.measure.ByteSize, session_pool: std.measure.ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
   if slots == 0 {
     refuse_host(host: host_id, cause: ZeroRunnerWidth)
   } else {
@@ -488,12 +425,12 @@ fn runner_deployment_at_width(offer: ComputeOffer, admission: HostMemoryAdmissio
   }
 }
 
-fn runner_deployment_at_nonzero_width(offer: ComputeOffer, admission: HostMemoryAdmission, host_id: HostIdentity, cpu: CpuFacts, host_ram: ByteSize, session_pool: ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
-  match host_cpu_allocation(threads: cpu_facts_threads(cpu: cpu), reserve: host_cpu_reserve_threads, host_ram: host_ram, session_pool: session_pool, slots: slots) {
+fn runner_deployment_at_nonzero_width(offer: gunbc.ci.ci_fleet.ComputeOffer, admission: HostMemoryAdmission, host_id: product.host_identity.HostIdentity, cpu: CpuFacts, host_ram: std.measure.ByteSize, session_pool: std.measure.ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
+  match host_cpu_allocation(threads: extdeps.cpu.cpu_facts_threads(cpu: cpu), reserve: gunbc.fleet.fleet_host_budget.host_cpu_reserve_threads, host_ram: host_ram, session_pool: session_pool, slots: slots) {
     HostCpuAllocationRefused { reason: ar } =>
       refuse_host(host: host_id, cause: HostCpuAllocationUnchargeable { cause: ar })
     HostCpuAllocationDerived { allocation: alloc } =>
-      match runner_cpu_boundary_for(placement: gunbc_compile_pool_placement, per_slot: alloc.per_slot) {
+      match runner_cpu_boundary_for(placement: gunbc.host.host_layout.gunbc_compile_pool_placement, per_slot: alloc.per_slot) {
         RunnerCpuBoundaryUnchargeable { reason: cr } =>
           refuse_host(host: host_id, cause: HostCpuAllocationUnchargeable { cause: cr })
         RunnerCpuBoundaryDerived { boundary: cpub } =>
@@ -511,14 +448,14 @@ fn runner_deployment_at_nonzero_width(offer: ComputeOffer, admission: HostMemory
 }
 
 type HostSessionsCpuStanding
-  = HostSessionsCpuDerived { threads: HardwareThreadCount }
+  = HostSessionsCpuDerived { threads: std.measure.HardwareThreadCount }
   | HostSessionsCpuRefused { refusal: RefusedHostDeployment }
 
-fn host_sessions_cpu_standing_given(offer: ComputeOffer, facts: HostWidthFacts, control_plane_placement: FabricControlPlanePlacement) -> HostSessionsCpuStanding {
+fn host_sessions_cpu_standing_given(offer: gunbc.ci.ci_fleet.ComputeOffer, facts: gunbc.runner.runner_slot_allocation.HostWidthFacts, control_plane_placement: gunbc.fabric.fabric_control_plane_charge.FabricControlPlanePlacement) -> HostSessionsCpuStanding {
   match host_partition_given(offer: offer, facts: facts, control_plane_placement: control_plane_placement) {
     HostPartitionRefused { refusal: r } => HostSessionsCpuRefused { refusal: r }
     HostPartitionConserves { admission: _, cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: _ } =>
-      match sessions_cpu_share(threads: cpu_facts_threads(cpu: cpu), host_ram: host_ram, session_pool: session_pool) {
+      match sessions_cpu_share(threads: extdeps.cpu.cpu_facts_threads(cpu: cpu), host_ram: host_ram, session_pool: session_pool) {
         SessionsCpuShareRefused { reason: why } =>
           HostSessionsCpuRefused { refusal: RefusedHostDeployment { host: offer.supply.physical.identity, cause: HostCpuAllocationUnchargeable { cause: why } } }
         SessionsCpuShareDerived { threads: t } => HostSessionsCpuDerived { threads: t }
@@ -526,28 +463,28 @@ fn host_sessions_cpu_standing_given(offer: ComputeOffer, facts: HostWidthFacts, 
   }
 }
 
-fn host_sessions_cpu_standing_for(host: HostIdentity) -> HostSessionsCpuStanding {
-  match filter(fleet_converge_applied_offers, o => (o.supply.physical.identity as String) == (host as String)).first() {
+fn host_sessions_cpu_standing_for(host: product.host_identity.HostIdentity) -> HostSessionsCpuStanding {
+  match filter(gunbc.ci.ci_fleet.fleet_converge_applied_offers, o => (o.supply.physical.identity as String) == (host as String)).first() {
     Present { value: o } =>
-      host_sessions_cpu_standing_given(offer: o, facts: host_width_facts(host: host), control_plane_placement: fabric_control_plane_placement)
+      host_sessions_cpu_standing_given(offer: o, facts: gunbc.runner.runner_slot_allocation.host_width_facts(host: host), control_plane_placement: gunbc.fabric.fabric_control_plane_charge.fabric_control_plane_placement)
     Absent =>
-      HostSessionsCpuRefused { refusal: RefusedHostDeployment { host: host, cause: if fleet_host_is_image_baked(host: host) { HostRealizedByImage } else { HostNotEnrolledInFleet } } }
+      HostSessionsCpuRefused { refusal: RefusedHostDeployment { host: host, cause: if gunbc.ci.ci_fleet.fleet_host_is_image_baked(host: host) { HostRealizedByImage } else { HostNotEnrolledInFleet } } }
   }
 }
 
 fn runner_deployment_plan() -> RunnerDeploymentPlan {
-  runner_deployment_plan_under_placement(control_plane_placement: fabric_control_plane_placement)
+  runner_deployment_plan_under_placement(control_plane_placement: gunbc.fabric.fabric_control_plane_charge.fabric_control_plane_placement)
 }
 
-fn runner_deployment_plan_under_placement(control_plane_placement: FabricControlPlanePlacement) -> RunnerDeploymentPlan {
+fn runner_deployment_plan_under_placement(control_plane_placement: gunbc.fabric.fabric_control_plane_charge.FabricControlPlanePlacement) -> RunnerDeploymentPlan {
   RunnerDeploymentPlan {
-    hosts: map(fleet_converge_applied_offers, o => host_deployment_standing(offer: o, control_plane_placement: control_plane_placement)),
+    hosts: map(gunbc.ci.ci_fleet.fleet_converge_applied_offers, o => host_deployment_standing(offer: o, control_plane_placement: control_plane_placement)),
   }
 }
 
 fn runner_image_baked_deployment_plan() -> RunnerDeploymentPlan {
   RunnerDeploymentPlan {
-    hosts: map(fleet_image_baked_offers, o => host_deployment_standing(offer: o, control_plane_placement: fabric_control_plane_placement)),
+    hosts: map(gunbc.ci.ci_fleet.fleet_image_baked_offers, o => host_deployment_standing(offer: o, control_plane_placement: gunbc.fabric.fabric_control_plane_charge.fabric_control_plane_placement)),
   }
 }
 
@@ -557,14 +494,14 @@ fn runner_fleet_capacity_plan() -> RunnerDeploymentPlan {
   }
 }
 
-fn plan_derived_deployments(p: RunnerDeploymentPlan) -> List<RunnerHostDeployment> {
+fn plan_derived_deployments(p: RunnerDeploymentPlan) -> std.types.List<RunnerHostDeployment> {
   fold(p.hosts, init: [], f: (acc, st) => match st {
     HostRunnerDeploymentDerived { deployment: d } => concat(acc, [d])
     HostRunnerDeploymentRefused { refusal: _ } => acc
   })
 }
 
-fn plan_refused_hosts(p: RunnerDeploymentPlan) -> List<RefusedHostDeployment> {
+fn plan_refused_hosts(p: RunnerDeploymentPlan) -> std.types.List<RefusedHostDeployment> {
   fold(p.hosts, init: [], f: (acc, st) => match st {
     HostRunnerDeploymentDerived { deployment: _ } => acc
     HostRunnerDeploymentRefused { refusal: r } => concat(acc, [r])
@@ -575,7 +512,7 @@ fn plan_derived_run_total(p: RunnerDeploymentPlan) -> Int {
   fold(plan_derived_deployments(p: p), init: 0, f: (acc, d) => acc + d.runner_count)
 }
 
-fn runner_host_deployment_for(p: RunnerDeploymentPlan, host: HostIdentity) -> HostRunnerDeploymentStanding {
+fn runner_host_deployment_for(p: RunnerDeploymentPlan, host: product.host_identity.HostIdentity) -> HostRunnerDeploymentStanding {
   match fold(p.hosts, init: Absent, f: (acc, st) => match st {
     HostRunnerDeploymentDerived { deployment: d } =>
       if (d.identity as String) == (host as String) { Present { value: st } } else { acc }
@@ -583,7 +520,7 @@ fn runner_host_deployment_for(p: RunnerDeploymentPlan, host: HostIdentity) -> Ho
       if (r.host as String) == (host as String) { Present { value: st } } else { acc }
   }) {
     Present { value: found } => found
-    Absent => refuse_host(host: host, cause: if fleet_host_is_image_baked(host: host) { HostRealizedByImage } else { HostNotEnrolledInFleet })
+    Absent => refuse_host(host: host, cause: if gunbc.ci.ci_fleet.fleet_host_is_image_baked(host: host) { HostRealizedByImage } else { HostNotEnrolledInFleet })
   }
 }
 
@@ -621,40 +558,40 @@ fn effective_runners_per_host() -> RunnersPerHostResolution {
 }
 
 type SessionHostReservation {
-  identity: HostIdentity
+  identity: product.host_identity.HostIdentity
   session_count: Int
-  per_session_reservation: ByteSize
+  per_session_reservation: std.measure.ByteSize
   workload_class: WorkloadClass
 }
 
 type SessionReservationPlan
   = SessionReservationDerived {
-      hosts: List<SessionHostReservation>,
+      hosts: std.types.List<SessionHostReservation>,
       fleet_concurrent_sessions: Int,
-      per_session_reservation: ByteSize,
+      per_session_reservation: std.measure.ByteSize,
       coverage_count: Int,
       sample_count: Int
     }
   | SessionReservationUnsound { reason: String }
 
-fn samples_covered(cap: ByteSize) -> Int {
-  fold(gunbc_ci_per_session_peak_samples, init: 0, f: (acc, s) => if measure_le(a: s, b: cap) { acc + 1 } else { acc })
+fn samples_covered(cap: std.measure.ByteSize) -> Int {
+  fold(gunbc.ci.ci_floor_measurement.gunbc_ci_per_session_peak_samples, init: 0, f: (acc, s) => if std.measure.measure_le(a: s, b: cap) { acc + 1 } else { acc })
 }
 
 fn session_reservation_plan() -> SessionReservationPlan {
-  match session_admission_enforced_concurrency(p: gunbc_session_admission_policy) {
+  match gunbc.session_admission_policy.session_admission_enforced_concurrency(p: gunbc.session_admission_policy.gunbc_session_admission_policy) {
     Absent => SessionReservationUnsound {
-      reason: session_admission_unenforced_reason(p: gunbc_session_admission_policy)
+      reason: gunbc.session_admission_policy.session_admission_unenforced_reason(p: gunbc.session_admission_policy.gunbc_session_admission_policy)
     }
     Present { value: enforced } => session_reservation_plan_at_concurrency(n: enforced)
   }
 }
 
 fn session_reservation_plan_at_concurrency(n: Int) -> SessionReservationPlan {
-  match gunbc_session_admission_policy {
-    SessionAdmissionUnestablished { cause: r } => SessionReservationUnsound { reason: r }
-    SessionAdmissionDeclared { oomd_eviction_ceiling: c, admitted_concurrency: _, enforcement: _ } => {
-      let offers = fleet_intent_offers
+  match gunbc.session_admission_policy.gunbc_session_admission_policy {
+    gunbc.session_admission_policy.SessionAdmissionUnestablished { cause: r } => SessionReservationUnsound { reason: r }
+    gunbc.session_admission_policy.SessionAdmissionDeclared { oomd_eviction_ceiling: c, admitted_concurrency: _, enforcement: _ } => {
+      let offers = gunbc.ci.ci_fleet.fleet_intent_offers
       SessionReservationDerived {
         hosts: map(offers, o => SessionHostReservation {
           identity: o.supply.physical.identity,
@@ -665,54 +602,54 @@ fn session_reservation_plan_at_concurrency(n: Int) -> SessionReservationPlan {
         fleet_concurrent_sessions: n * offers.length(),
         per_session_reservation: c,
         coverage_count: samples_covered(cap: c),
-        sample_count: gunbc_ci_per_session_peak_samples.length(),
+        sample_count: gunbc.ci.ci_floor_measurement.gunbc_ci_per_session_peak_samples.length(),
       }
     }
   }
 }
 
-data gunbc_ci_count_field_measure_followup: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data gunbc_ci_count_field_measure_followup: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "std.measure",
     decl_name: "HardwareThreadCount",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 type OperatingPointRow {
-  per_session_cap: ByteSize
+  per_session_cap: std.measure.ByteSize
   session_concurrency: Int
-  sessions_slice: ByteSize
+  sessions_slice: std.measure.ByteSize
   coverage_count: Int
   sample_count: Int
 }
 
-fn evaluate_operating_point(cap: ByteSize, n: Int) -> OperatingPointRow {
-  let slice = match resolve_session_slice(mode: Regime1WorstCase { point: SessionOperatingPointSet { per_session_cap: cap, session_concurrency: n } }) {
+fn evaluate_operating_point(cap: std.measure.ByteSize, n: Int) -> OperatingPointRow {
+  let slice = match resolve_session_slice(mode: (gunbc.ci.ci_floor_measurement.Regime1WorstCase { point: (gunbc.ci.ci_floor_measurement.SessionOperatingPointSet { per_session_cap: cap, session_concurrency: n }) })) {
     SessionSliceResolved { bytes: b, per_session_cap: _, concurrency: _ } => b
-    SessionSliceUnresolved { reason: _ } => byte_size(0)
+    SessionSliceUnresolved { reason: _ } => std.measure.byte_size(0)
   }
   OperatingPointRow {
     per_session_cap: cap,
     session_concurrency: n,
     sessions_slice: slice,
     coverage_count: samples_covered(cap: cap),
-    sample_count: gunbc_ci_per_session_peak_samples.length(),
+    sample_count: gunbc.ci.ci_floor_measurement.gunbc_ci_per_session_peak_samples.length(),
   }
 }
 
-data gunbc_ci_session_operating_curve_candidates: List<SessionOperatingPoint> = [
-  SessionOperatingPointSet { per_session_cap: byte_size(2211908157), session_concurrency: 16 },
-  SessionOperatingPointSet { per_session_cap: byte_size(4294967296), session_concurrency: 16 },
-  SessionOperatingPointSet { per_session_cap: byte_size(8879844884), session_concurrency: 6 },
-  SessionOperatingPointSet { per_session_cap: byte_size(10737418240), session_concurrency: 6 },
-  SessionOperatingPointSet { per_session_cap: byte_size(8879844884), session_concurrency: 4 },
+data gunbc_ci_session_operating_curve_candidates: std.types.List<gunbc.ci.ci_floor_measurement.SessionOperatingPoint> = [
+  gunbc.ci.ci_floor_measurement.SessionOperatingPointSet { per_session_cap: std.measure.byte_size(2211908157), session_concurrency: 16 },
+  gunbc.ci.ci_floor_measurement.SessionOperatingPointSet { per_session_cap: std.measure.byte_size(4294967296), session_concurrency: 16 },
+  gunbc.ci.ci_floor_measurement.SessionOperatingPointSet { per_session_cap: std.measure.byte_size(8879844884), session_concurrency: 6 },
+  gunbc.ci.ci_floor_measurement.SessionOperatingPointSet { per_session_cap: std.measure.byte_size(10737418240), session_concurrency: 6 },
+  gunbc.ci.ci_floor_measurement.SessionOperatingPointSet { per_session_cap: std.measure.byte_size(8879844884), session_concurrency: 4 },
 ]
 
-fn operating_curve() -> List<OperatingPointRow> {
+fn operating_curve() -> std.types.List<OperatingPointRow> {
   map(gunbc_ci_session_operating_curve_candidates, op => match op {
-    SessionOperatingPointSet { per_session_cap: c, session_concurrency: n } => evaluate_operating_point(cap: c, n: n)
-    SessionOperatingPointUnset => evaluate_operating_point(cap: byte_size(0), n: 0)
+    gunbc.ci.ci_floor_measurement.SessionOperatingPointSet { per_session_cap: c, session_concurrency: n } => evaluate_operating_point(cap: c, n: n)
+    gunbc.ci.ci_floor_measurement.SessionOperatingPointUnset => evaluate_operating_point(cap: std.measure.byte_size(0), n: 0)
   })
 }

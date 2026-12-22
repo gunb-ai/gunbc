@@ -1,25 +1,7 @@
 module test.claim.codex_device_prompt_witness
 
-import std.types { Bool, String, NonEmptyStr, RenderedTerminalText }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tmux {
-  TmuxCaptureFidelity,
-  CapturePlainText,
-  CaptureWithEscapes,
-  TmuxCaptureRendering,
-  TmuxPaneRendered,
-  TmuxCaptureRetainedEscapes,
-  tmux_captured_pane_rendering,
-}
-import extdeps.llm.cli {
-  CodexDeviceLoginPrompt,
-  CodexDeviceLoginReady,
-  CodexDeviceLoginPromptUnavailable,
-  codex_device_prompt_parse,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data device_prompt_plain_fixture: String = "dag/test/fixture/codex_device_login/device_auth_prompt_tmux_2026-07-30.txt"
 data device_prompt_escaped_fixture: String = "dag/test/fixture/codex_device_login/device_auth_prompt_2026-07-30.txt"
@@ -29,16 +11,16 @@ data device_prompt_escaped_expected_code: String = "YWCU-V8ESC"
 data device_prompt_expected_url: String = "https://auth.openai.com/codex/device"
 
 test fn tmux_captured_prompt_parses_to_a_pasteable_code() -> Bool {
-  let read = Filesystem.Read(path: device_prompt_plain_fixture)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: device_prompt_plain_fixture)
   if !read.success {
     false
   } else {
-    match tmux_captured_pane_rendering(fidelity: CapturePlainText, captured: read.content) {
-      TmuxCaptureRetainedEscapes { fidelity: _ } => false
-      TmuxPaneRendered { text } =>
-        match codex_device_prompt_parse(pane: text) {
-          CodexDeviceLoginPromptUnavailable { reason: _ } => false
-          CodexDeviceLoginReady { verification_url, user_code } =>
+    match extdeps.tmux.tmux_captured_pane_rendering(fidelity: extdeps.tmux.CapturePlainText, captured: read.content) {
+      extdeps.tmux.TmuxCaptureRetainedEscapes { fidelity: _ } => false
+      extdeps.tmux.TmuxPaneRendered { text } =>
+        match extdeps.llm.cli.codex_device_prompt_parse(pane: text) {
+          extdeps.llm.cli.CodexDeviceLoginPromptUnavailable { reason: _ } => false
+          extdeps.llm.cli.CodexDeviceLoginReady { verification_url, user_code } =>
             (user_code as String) == device_prompt_plain_expected_code
               && (verification_url as String) == device_prompt_expected_url
         }
@@ -47,20 +29,20 @@ test fn tmux_captured_prompt_parses_to_a_pasteable_code() -> Bool {
 }
 
 test fn escape_retaining_capture_refuses_to_render() -> Bool {
-  let read = Filesystem.Read(path: device_prompt_escaped_fixture)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: device_prompt_escaped_fixture)
   if !read.success {
     false
   } else {
-    match tmux_captured_pane_rendering(fidelity: CaptureWithEscapes, captured: read.content) {
-      TmuxPaneRendered { text: _ } => false
-      TmuxCaptureRetainedEscapes { fidelity: _ } => true
+    match extdeps.tmux.tmux_captured_pane_rendering(fidelity: extdeps.tmux.CaptureWithEscapes, captured: read.content) {
+      extdeps.tmux.TmuxPaneRendered { text: _ } => false
+      extdeps.tmux.TmuxCaptureRetainedEscapes { fidelity: _ } => true
     }
   }
 }
 
 test fn escape_carrying_rendering_would_yield_an_unpasteable_code() -> Bool {
-  let escaped = Filesystem.Read(path: device_prompt_escaped_fixture)
-  let plain = Filesystem.Read(path: device_prompt_plain_fixture)
+  let escaped = extdeps.filesystem.filesystem_io.Filesystem.Read(path: device_prompt_escaped_fixture)
+  let plain = extdeps.filesystem.filesystem_io.Filesystem.Read(path: device_prompt_plain_fixture)
   if !escaped.success || !plain.success {
     false
   } else {
