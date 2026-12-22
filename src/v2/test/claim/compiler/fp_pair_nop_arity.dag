@@ -1,0 +1,27 @@
+module v2.test.claim.compiler.fp_pair_nop_arity
+
+import std.algebra { Cons, Empty, list_map }
+import std.types { Bool }
+import v2.std.qualified_name { qualified_name_to_dotted_string }
+import v2.test.fixture.fp_pair_callee_nop { get_pair_nop }
+
+test fn nop_arity_argument_position_grounds_holds() -> Bool {
+  match list_map(xs: get_pair_nop().items, f: fn(t) { qualified_name_to_dotted_string(qn: t.name) }) {
+    Cons { head: h, tail: _ } => h == "a.b"
+    Empty => false
+  }
+}
+
+test fn nop_arity_field_compare_grounds_holds() -> Bool {
+  match list_map(xs: get_pair_nop().items, f: fn(t) { t.flag == true }) {
+    Cons { head: h, tail: _ } => h
+    Empty => false
+  }
+}
+
+test fn nop_arity_receiver_field_access_grounds_holds() -> Bool {
+  match get_pair_nop().items {
+    Cons { head: h, tail: _ } => h.flag == true
+    Empty => false
+  }
+}
