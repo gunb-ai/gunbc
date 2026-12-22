@@ -19,6 +19,11 @@ pub use crate::gunbc_host_memory_policy::{
     memory_bind_check, memory_envelope_grain_label, memory_envelope_requirement_from_text,
     memory_envelope_violated, stall_is_page_thrash, stall_window_open,
 };
+use crate::gunbc_invocation_termination::InvocationTermination::{
+    InvocationObservationDidNotHold, InvocationObservationHeld, InvocationRefused,
+    InvocationSubjectUnreached,
+};
+pub use crate::gunbc_invocation_termination::{invocation_exit_status, InvocationTermination};
 use crate::gunbc_test_admission::TestBatchRoute::*;
 use crate::gunbc_test_admission::TestExecutionModeAdmission::*;
 use crate::gunbc_test_admission::TestExecutionModeRefusal::*;

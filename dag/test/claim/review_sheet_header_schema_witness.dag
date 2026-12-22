@@ -1,22 +1,15 @@
 module test.claim.review_sheet_header_schema_witness
 
 import std.types { Bool, String, Int, NonEmptyStr, List }
-import extdeps.filesystem.filesystem_io
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_census_probe { blocking_subject_census, census_verdict, total_blocking_census, census_exit}
-import std.process { ProcessExit }
 import gunbc.review_sheet_projection {
   ReviewSheetSchema,
   ReviewColumn,
-  ReviewColumnKind,
   DerivedField,
   OperatorEntered,
   ListingStanding,
   ObservedSheet,
-  ObservedSheetRow,
   ReviewSheetProjection,
-  ProjectionRow,
-  DerivedCell,
   ReviewSheetClassification,
   ReviewSheetUnreadable,
   ReviewSheetConverged,
@@ -37,6 +30,18 @@ import gunbc.review_sheet_format_actuator {
   standing_column_index,
   StandingColumnAt,
   StandingColumnAbsent,
+}
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  row_located_blocking_eq,
+  selector_all_blocking,
+  single_module_fixture,
+  tree_file_fixture_module,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -217,22 +222,20 @@ test fn the_classifier_admits_the_valid_shape_it_refused_one_name_away() -> Bool
   )) == "<converged>"
 }
 
-data probe_dir: String = "dag/test/probe/"
-
-fn probe_source(name: String) -> String {
-  filesystem_read(path: probe_dir + name + ".dag").content
-}
 
 data harness_control_source: String = "module probe_review_sheet_header_harness_control\nimport std.types { Int }\nimport gunbc.review_sheet_projection { ci_prospect_sheet_schema }\nfn columns() -> Int { count(ci_prospect_sheet_schema().columns) }\n"
 
-test fn the_harness_runs_and_a_clean_source_is_clean() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: harness_control_source), holds: fn(n) { n == 0 }))
-}
+test data the_harness_runs_and_a_clean_source_is_clean: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: harness_control_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
 
-test fn a_validated_header_schema_cannot_be_authored_outside_the_mint() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(
-    source: probe_source(name: "review_sheet_validated_header_schema_forged_probe"),
-    wanted_class: "SoleConstructorViolation",
-    wanted_subject: "ValidatedHeaderSchema",
-  ), holds: fn(n) { n == 2 }))
-}
+test data a_validated_header_schema_cannot_be_authored_outside_the_mint: CompileFixtureRow =
+  row_located_blocking_eq(
+    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_validated_header_schema_forged_probe.dag")),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "ValidatedHeaderSchema",
+    k: 2)
