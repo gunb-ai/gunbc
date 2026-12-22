@@ -1,0 +1,50 @@
+module test.claim.v1_tlc_literal_escaping_witness
+
+import extdeps.languages.rust.string_literal { escape_rust_cooked_string_literal_body }
+import std.types { Bool, String, NonEmptyStr }
+import extdeps.bazel.target_pattern { SubtreeTargets }
+import extdeps.bazel.label { PackagePath }
+import gunbc.instruments.instrument_registry_emit { rust_string_literal }
+import gunbc.native_route_seed_boundary_emit { native_route_seed_boundary_generated_rs }
+
+data mixed_literal_subject: String = "pre\\post\rc\\d\"e\nf nul\x00end\tµ🟡 braced \{h\}i"
+
+test fn witness_tab_becomes_backslash_t() -> Bool {
+  escape_rust_cooked_string_literal_body("a\tb") == "a\\tb"
+}
+
+test fn witness_nul_becomes_backslash_x00() -> Bool {
+  escape_rust_cooked_string_literal_body("a\x00b") == "a\\x00b"
+}
+
+test fn witness_braces_stay_for_the_interpolation_step() -> Bool {
+  escape_rust_cooked_string_literal_body("a\{b\}c") == "a\{b\}c"
+}
+
+test fn witness_unicode_passes_through() -> Bool {
+  escape_rust_cooked_string_literal_body("µ🟡é") == "µ🟡é"
+}
+
+test fn witness_every_escaped_byte_survives_in_one_subject() -> Bool {
+  escape_rust_cooked_string_literal_body(mixed_literal_subject)
+    == "pre\\\\post\\rc\\\\d\\\"e\\nf nul\\x00end\\tµ🟡 braced \{h\}i"
+}
+
+test fn witness_mixed_subject_through_the_emitters() -> Bool {
+  let cooked = rust_string_literal(value: mixed_literal_subject)
+  let pattern_const = native_route_seed_boundary_generated_rs(
+    pattern: SubtreeTargets { package: PackagePath { segments: [mixed_literal_subject as NonEmptyStr] } })
+  cooked.contains("\"pre\\\\post")
+    && cooked.contains("\\\\d\\\"e")
+    && cooked.contains("\\r") && !cooked.contains("\r")
+    && cooked.contains("\\n") && !cooked.contains("\n")
+    && cooked.contains("\\t") && !cooked.contains("\t")
+    && cooked.contains("\\x00") && !cooked.contains("\x00")
+    && cooked.contains("\{h\}") && !cooked.contains("\{\{") && !cooked.contains("\}\}")
+    && cooked.contains("µ🟡")
+    && pattern_const.contains("NATIVE_ROUTE_DEFAULT_PATTERN: &str = \"//pre\\\\post")
+    && pattern_const.contains("\\\\d\\\"e")
+    && pattern_const.contains("\\r") && !pattern_const.contains("\r")
+    && pattern_const.contains("\\x00") && !pattern_const.contains("\x00")
+    && pattern_const.contains("\{h\}i/...\";")
+}
