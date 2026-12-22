@@ -1,0 +1,57 @@
+module test.claim.v1_tlc_literal_escaping_interp_witness
+
+import extdeps.languages.go.emit { go_string_interp_escape_pairs }
+import extdeps.languages.python.emit { python_string_interp_escape_pairs }
+import extdeps.languages.rust.string_literal { escape_rust_cooked_string_literal_body, rust_string_interp_escape_pairs }
+import extdeps.languages.string_literal {
+  escape_cooked_interp_string_literal_body, escape_cooked_string_literal_body
+}
+import std.types { Bool, String }
+
+data mixed_interp_subject: String = "pre\\post\rc\\d\"e\nf nul\x00end\tµ🟡 50% braced \{h\}i"
+
+data mixed_interp_cooked_body: String = "pre\\\\post\\rc\\\\d\\\"e\\nf nul\\x00end\\tµ🟡 50% braced \{h\}i"
+
+data mixed_interp_braced_body: String = "pre\\\\post\\rc\\\\d\\\"e\\nf nul\\x00end\\tµ🟡 50% braced \{\{h\}\}i"
+
+data mixed_interp_percent_body: String = "pre\\\\post\\rc\\\\d\\\"e\\nf nul\\x00end\\tµ🟡 50%% braced \{h\}i"
+
+test fn witness_shared_rule_spells_the_cooked_body_for_every_target() -> Bool {
+  escape_cooked_string_literal_body(s: mixed_interp_subject) == mixed_interp_cooked_body
+    && escape_cooked_string_literal_body(s: mixed_interp_subject).contains("\\r")
+    && !escape_cooked_string_literal_body(s: mixed_interp_subject).contains("\r")
+    && escape_cooked_string_literal_body(s: mixed_interp_subject).contains("\\x00")
+    && !escape_cooked_string_literal_body(s: mixed_interp_subject).contains("\x00")
+    && escape_cooked_string_literal_body(s: mixed_interp_subject).contains("\\t")
+    && !escape_cooked_string_literal_body(s: mixed_interp_subject).contains("\t")
+}
+
+test fn witness_the_rust_facing_body_adds_nothing_to_the_shared_rule() -> Bool {
+  escape_rust_cooked_string_literal_body(s: mixed_interp_subject) == escape_cooked_string_literal_body(s: mixed_interp_subject)
+}
+
+test fn witness_rust_interpolation_doubles_braces_once() -> Bool {
+  escape_cooked_interp_string_literal_body(s: mixed_interp_subject, pairs: rust_string_interp_escape_pairs)
+    == mixed_interp_braced_body
+}
+
+test fn witness_go_interpolation_doubles_percent_once() -> Bool {
+  escape_cooked_interp_string_literal_body(s: mixed_interp_subject, pairs: go_string_interp_escape_pairs)
+    == mixed_interp_percent_body
+}
+
+test fn witness_python_interpolation_doubles_braces_once() -> Bool {
+  escape_cooked_interp_string_literal_body(s: mixed_interp_subject, pairs: python_string_interp_escape_pairs)
+    == mixed_interp_braced_body
+}
+
+test fn witness_the_three_rows_differ_only_where_their_pairs_reach() -> Bool {
+  let rust_body = escape_cooked_interp_string_literal_body(s: mixed_interp_subject, pairs: rust_string_interp_escape_pairs)
+  let go_body = escape_cooked_interp_string_literal_body(s: mixed_interp_subject, pairs: go_string_interp_escape_pairs)
+  let python_body = escape_cooked_interp_string_literal_body(s: mixed_interp_subject, pairs: python_string_interp_escape_pairs)
+  rust_body == python_body
+    && rust_body != go_body
+    && rust_body.contains("50%") && !rust_body.contains("50%%")
+    && go_body.contains("50%%") && !go_body.contains("\{\{")
+    && rust_body.contains("\{\{h\}\}") && go_body.contains("\{h\}i")
+}
