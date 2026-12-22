@@ -15,7 +15,7 @@ import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, dashboard_instance_apply_workdir }
 import gunbc.roadmap.roadmap_dashboard_instance_apply {
   dashboard_verified_seed, dashboard_rename_verified_serve_binary, dashboard_installed_receipt_matches, dashboard_prepared_source_status,
-  dashboard_restore_previous_after_refused_install,
+  dashboard_restore_previous_after_refused_install, dashboard_publish_pair_receipt,
 }
 import gunbc.roadmap.roadmap_dashboard_instance_observe { dashboard_exec_ok, dashboard_exec_refused }
 import gunbc.live_deploy.serve_binary_build {
@@ -431,7 +431,7 @@ test fn the_pair_lane_refuses_a_destination_link_and_hands_a_file_destination_to
     && Filesystem.Write(path: join([root1, "/sentinel"], ""), content: sentinel_body).success
     && Filesystem.Write(path: slot1, content: minted_body(revision: rev_a(), digest: "1111111111111111111111111111111111111111111111111111111111111111")).success
     && sh_ok2(script: "ln -s \"$1/sentinel\" \"$2\"", arg: root1, arg2: receipt1)
-    && sh_ok(script: "ln -s \"$1/sentinel\" \"$2\"", arg: root1, arg2: staged1)
+    && sh_ok2(script: "ln -s \"$1/sentinel\" \"$2\"", arg: root1, arg2: staged1)
   let built1 = sha256_first(built1_path)
   let verdict1 = dashboard_rename_verified_serve_binary(instance: instance1, build: build1, built_sum: built1)
   let one_ok = setup1 && built1 != ""
@@ -439,7 +439,7 @@ test fn the_pair_lane_refuses_a_destination_link_and_hands_a_file_destination_to
     && string_contains(s: verdict1.stderr, pattern: "the receipt destination is a link or could not be observed")
     && Filesystem.Read(path: serve1).content == old_bytes
     && Filesystem.Read(path: join([root1, "/sentinel"], "")).content == sentinel_body
-    && sh_ok(script: "test -L \"$1\" && test \"$(readlink \"$1\")\" = \"$2/sentinel\"", arg: receipt1, arg2: root1)
+    && sh_ok2(script: "test -L \"$1\" && test \"$(readlink \"$1\")\" = \"$2/sentinel\"", arg: receipt1, arg2: root1)
     && sh_ok2(script: "test -L \"$1\" && test -f \"$2\"", arg: staged1, arg2: slot1)
   let root2 = second.path as String
   let instance2 = isolated_instance(root: root2)
@@ -473,5 +473,67 @@ test fn the_pair_lane_refuses_a_destination_link_and_hands_a_file_destination_to
   let removed1 = shell.Remove.RecursiveForce(path: root1 as FilePath)
   let removed2 = shell.Remove.RecursiveForce(path: root2 as FilePath)
   one_ok && two_ok && removed1.success && removed2.success
+  }
+}
+
+test fn the_publish_step_refuses_a_destination_link_planted_after_the_hold_guard() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-p1d.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = isolated_instance(root: root)
+  let serve_binary = instance.serve_binary as String
+  let target_dir = serve_binary_build_target_dir_under(instance_root: root)
+  let build = ServeBinaryBuild {
+    repo_root: join([root, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target_dir,
+    install_path: serve_binary,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let receipt = release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  let sentinel = join([root, "/sentinel"], "")
+  let sentinel_bytes = "the-entry-an-actor-planted-at-the-destination"
+  let standing_bytes = join(["#!/bin/sh\necho ", rev_b(), "\n"], "")
+  let setup = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance)).success
+    && shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath).success
+    && Filesystem.Write(path: serve_binary, content: standing_bytes).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary)
+    && Filesystem.Write(path: sentinel, content: sentinel_bytes).success
+    && sh_ok2(script: "ln -s \"$1/sentinel\" \"$2\"", arg: root, arg2: receipt)
+  let standing_sum = sha256_first(serve_binary)
+  let published = dashboard_publish_pair_receipt(
+    instance: instance,
+    build: build,
+    built_sum: standing_sum,
+    renamed: dashboard_exec_ok(stdout: ""),
+    had_previous: false,
+  )
+  let refused = setup && standing_sum != ""
+    && !published.success
+    && string_contains(s: published.stderr, pattern: "the exclusive no-follow receipt publish refused (exit ")
+    && string_contains(s: published.stderr, pattern: "the sibling receipt was never displaced; it stands where it was")
+  let destination_link_untouched = sh_ok2(
+    script: "test -L \"$1\" && test \"$(readlink \"$1\")\" = \"$2/sentinel\"",
+    arg: receipt,
+    arg2: root,
+  )
+  let entry_behind_it_untouched = Filesystem.Read(path: sentinel).content == sentinel_bytes
+    && Filesystem.Read(path: receipt).content == sentinel_bytes
+  let belt_refuses_the_unwritten_pair = !dashboard_installed_receipt_matches(
+    body: Filesystem.Read(path: receipt).content,
+    desired: rev_b() as CommitSha,
+    installed: standing_sum,
+  )
+  let no_staging_residue = !string_contains(
+    s: sh_text(script: "ls -1 \"$(dirname \"$1\")\"", arg: receipt),
+    pattern: ".gunbc-create-",
+  )
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  refused && destination_link_untouched && entry_behind_it_untouched
+    && belt_refuses_the_unwritten_pair && no_staging_residue && removed.success
   }
 }
