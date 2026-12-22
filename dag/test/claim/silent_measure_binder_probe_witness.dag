@@ -1,0 +1,128 @@
+module test.claim.silent_measure_binder_probe_witness
+
+import std.types { Bool, Int, List, String }
+import std.optional { Absent, Optional, Present }
+import v2.std.node { Node, positional_child_target_nodes, symbol_lexeme }
+import v2.compiler.lexical_scope { module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.type_binder { node_declared_type_params_conj_optional }
+import v2.std.symbol_index { empty_symbol_index, symbol_index_declared_binders_at }
+import v2.compiler.symbol_index_fill { symbol_index_fill_module_declarations }
+import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+fn measure_root() -> Optional<Node> {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => Absent
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: "std.measure", prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: _, file: _, cause: _ } => Absent
+        HomeModuleParsed { home: _, file: _, root: root, imported: _, bindings: _ } => Present { value: root }
+      }
+  }
+}
+
+fn measure_named(name: String) -> Optional<Node> {
+  match measure_root() {
+    Absent => Absent
+    Present { value: root } =>
+      fold(module_root_declaration_bindings(root: root), init: Absent, f: fn(acc, b) {
+        match acc {
+          Present { value: _ } => acc
+          Absent => if symbol_lexeme(sym: b.name) == name { Present { value: b.declaration } } else { Absent }
+        }
+      })
+  }
+}
+
+fn measure_decl_nodes() -> List<Node> {
+  match measure_root() {
+    Absent => []
+    Present { value: root } =>
+      fold(module_root_declaration_bindings(root: root), init: [], f: fn(acc, b) { concat(acc, [b.declaration]) })
+  }
+}
+
+fn declared_params_of(name: String) -> Optional<Node> {
+  match measure_named(name: name) {
+    Absent => Absent
+    Present { value: d } => node_declared_type_params_conj_optional(target: d)
+  }
+}
+
+test fn generic_fn_declares_its_type_params() -> Bool {
+  match declared_params_of(name: "measure_count") {
+    Absent => false
+    Present { value: conj } => count(positional_child_target_nodes(node: conj)) >= 2
+  }
+}
+
+test fn generic_fn_declares_all_three_params() -> Bool {
+  match declared_params_of(name: "measure_count") {
+    Absent => false
+    Present { value: conj } => count(positional_child_target_nodes(node: conj)) == 3
+  }
+}
+
+test fn plain_fn_declares_no_type_params() -> Bool {
+  match declared_params_of(name: "gibibyte_scale_factor_bytes") {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+test fn at_least_five_generic_fns_declare_params() -> Bool {
+  count(filter(measure_decl_nodes(), d =>
+    match node_declared_type_params_conj_optional(target: d) {
+      Absent => false
+      Present { value: _ } => true
+    })) >= 5
+}
+
+test fn indexed_binders_ground_a_generic_fn() -> Bool {
+  match measure_root() {
+    Absent => false
+    Present { value: root } =>
+      if !row_two_holds() {
+        false
+      } else {
+        let index = symbol_index_fill_module_declarations(
+          index: empty_symbol_index(),
+          root: root,
+          record_declarations: [],
+          resource_declarations: []
+        )
+        match symbol_index_declared_binders_at(index: index, qualified_path: qualified_name_from_dotted_string(dotted: "std.measure.measure_count")) {
+          Absent => false
+          Present { value: _ } => true
+        }
+      }
+  }
+}
+
+test fn indexed_binders_do_not_fabricate_for_a_plain_fn() -> Bool {
+  match measure_root() {
+    Absent => false
+    Present { value: root } =>
+      let index = symbol_index_fill_module_declarations(
+        index: empty_symbol_index(),
+        root: root,
+        record_declarations: [],
+        resource_declarations: []
+      )
+      match symbol_index_declared_binders_at(index: index, qualified_path: qualified_name_from_dotted_string(dotted: "std.measure.gibibyte_scale_factor_bytes")) {
+        Absent => true
+        Present { value: _ } => false
+      }
+  }
+}
+
+fn row_two_holds() -> Bool {
+  match declared_params_of(name: "measure_count") {
+    Absent => false
+    Present { value: conj } => count(positional_child_target_nodes(node: conj)) >= 2
+  }
+}
