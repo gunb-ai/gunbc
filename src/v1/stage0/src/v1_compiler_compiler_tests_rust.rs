@@ -2,13 +2,9 @@
 // Source module: v1.compiler.compiler_tests_rust
 
 pub use crate::v1_compiler_artifact::RenderTarget;
-use crate::v1_compiler_artifact::RenderTarget::{Go, Python, Rust};
-use crate::v1_compiler_coercion::CoercionAssertion::{
-    CheckpointAssertion, ContainerAssertion, CopyAssertion, TemplateAssertion,
-};
-pub use crate::v1_compiler_coercion::{
-    extract_coercion_tests, CoercionAssertion, CoercionTestEntry,
-};
+use crate::v1_compiler_artifact::RenderTarget::*;
+use crate::v1_compiler_coercion::CoercionAssertion::*;
+pub use crate::v1_compiler_coercion::{CoercionAssertion, CoercionTestEntry};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;

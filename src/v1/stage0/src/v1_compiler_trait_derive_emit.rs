@@ -4,82 +4,22 @@
 use self::KeyedMapVerdict::*;
 use self::SharedCodecLeafState::*;
 use self::V1FreeMonoidSupplementalRoute::*;
-use crate::extdeps_languages_rust_capabilities::RustCapability::{
-    RustClone, RustDebug, RustDeserialize, RustPartialEq, RustSerialize,
-};
-pub use crate::extdeps_languages_rust_capabilities::{
-    derive_traits_union, fn_field_derive_traits, kernel_int_arithmetic_traits,
-    map_key_required_derive_traits, nullary_coproduct_derive_traits,
-    payload_coproduct_derive_traits, record_derive_traits_copy, record_derive_traits_heap,
-    rust_capability_shape_table, rust_traits_for_construction_contract,
-    symbol_wrapped_ord_carrier_derive_traits, RustCapability,
-};
-pub use crate::extdeps_languages_rust_derive_contracts::{
-    rust_btree_set_supplemental_generic_bound_rows,
-    rust_vec_freemonoid_supplemental_generic_bound_rows, RustVecSupplementalGenericBoundRow,
-};
-pub use crate::extdeps_languages_rust_emit::{
-    rust_supplemental_impls_group_completion, rust_trait_derive_attr_from_traits,
-    rust_trait_derive_spelling,
-};
-pub use crate::gunbc_rust_source_type_bindings::rust_host_option_carrier_declarations;
-pub use crate::gunbc_structural_realization_bindings::{
-    kernel_mint_declaration_rows, kernel_optional_mint_name,
-};
-pub use crate::std_decl_ref::{decl_ref, declaration_ref_in_list, DeclarationRef};
+pub use crate::extdeps_languages_rust_capabilities::RustCapability;
+use crate::extdeps_languages_rust_capabilities::RustCapability::*;
+pub use crate::extdeps_languages_rust_derive_contracts::RustVecSupplementalGenericBoundRow;
+pub use crate::std_decl_ref::DeclarationRef;
+pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
-pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
-pub use crate::std_host_text::{replace, string_length};
-use crate::std_literal_elaboration::KernelMintOwnership::{
-    DeclarationDoesNotOwnTheMint, DeclarationOwnsTheMint, KernelMintOwnershipAmbiguous,
-};
-pub use crate::std_literal_elaboration::{kernel_mint_ownership, KernelMintOwnership};
-use crate::std_trait_derive_shape::ReprGroundingDeriveElemShape::{
-    ReprDeriveElemKernelInt, ReprDeriveElemNullaryEnumCopy, ReprDeriveElemPayloadCoproduct,
-    ReprDeriveElemSymbolWrappedOrdCarrier, ReprDeriveElemUnknown,
-};
-pub use crate::std_trait_derive_shape::{
-    repr_grounding_derive_completeness_predicate, repr_grounding_group_completion_carrier,
-    ReprGroundingDeriveElemShape,
-};
-pub use crate::std_types::{
-    container_expected_arity, container_spelling_is_algebra, container_template_algebra,
-    is_container_type, is_kernel_type,
-};
+pub use crate::std_trait_derive_shape::ReprGroundingDeriveElemShape;
+use crate::std_trait_derive_shape::ReprGroundingDeriveElemShape::*;
 pub use crate::v1_compiler_artifact::RenderTarget;
-use crate::v1_compiler_artifact::RenderTarget::Rust;
-pub use crate::v1_compiler_coercion::{declaration_realization, realized_checkpoint};
-pub use crate::v1_compiler_emit::emit_ident;
-pub use crate::v1_compiler_emit_core_support::to_pascal;
-pub use crate::v1_compiler_emit_core_support::{
-    is_type_alias_item, is_type_alias_return_node, unique_strings,
-};
-use crate::v1_compiler_infer_emit_info::TypeDeclResolution::{
-    TypeDeclKernelSpellingUndecided, TypeDeclLeafAmbiguous, TypeDeclNotDeclared, TypeDeclResolved,
-};
-pub use crate::v1_compiler_infer_emit_info::{
-    resolve_type_decl_leaf, resolve_type_decl_reference, type_decl_identities_of_leaf,
-    TypeDeclIndex, TypeDeclResolution,
-};
-pub use crate::v1_compiler_infer_types::{
-    child_type_node, is_coproduct_type, node_is_element_collection,
-    node_is_finite_power_set_algebra_spelling, resolved_type,
-};
+use crate::v1_compiler_artifact::RenderTarget::*;
+pub use crate::v1_compiler_infer_emit_info::TypeDeclIndex;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Connective::{Arrow, NoConnective};
-use crate::v1_std_core::ContainerSpellingVerdict::{
-    ContainerSpellingDeclared, ContainerSpellingUnknown, NotAContainerSpelling,
-};
-use crate::v1_std_core::InferredNode::Resolved;
-use crate::v1_std_core::LeafOwner::SingleOwner;
-use crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration;
-pub use crate::v1_std_core::{
-    authored_container_spelling_verdict, authored_name_at, field_node_name_at,
-    field_node_type_expr, generic_param_name_at, item_generic_param_names, param_node_type_expr,
-    qualified_last_segment, Connective, ContainerSpellingVerdict, InferredNode, LeafOwner,
-    NewlineIndex, Node, ParsedModuleItemKind,
-};
+use crate::v1_std_core::Connective::*;
+use crate::v1_std_core::ParsedModuleItemKind::*;
+pub use crate::v1_std_core::{Connective, NewlineIndex, Node, ParsedModuleItemKind};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -617,17 +557,10 @@ pub fn v1_freemonoid_unroutable_row_refusal() -> String {
     {
         let unroutable = Rc::new({
             let mut __result = Vec::new();
-            for row in rust_vec_freemonoid_supplemental_generic_bound_rows()
-                .iter()
-                .cloned()
-            {
-                if match v1_freemonoid_row_route(row.clone()) {
-                    Some(_) => false,
-                    std::option::Option::None => true,
-                } {
-                    __result.push(row);
-                }
-            }
+            for row in crate::extdeps_languages_rust_derive_contracts::rust_vec_freemonoid_supplemental_generic_bound_rows().iter().cloned() { if match v1_freemonoid_row_route(row.clone()) {
+    Some(_) => false,
+    std::option::Option::None => true,
+} { __result.push(row); } }
             __result
         });
         if ((unroutable.clone().len() as i64) == 0) {
@@ -641,7 +574,7 @@ pub fn v1_freemonoid_unroutable_row_refusal() -> String {
 pub fn v1_freemonoid_hand_written_traits() -> Rc<Vec<RustCapability>> {
     Rc::new({
         let mut __result = Vec::new();
-        for row in Rc::new({ let mut __result = Vec::new(); for row in rust_vec_freemonoid_supplemental_generic_bound_rows().iter().cloned() { if match v1_freemonoid_row_route(row.clone()) {
+        for row in Rc::new({ let mut __result = Vec::new(); for row in crate::extdeps_languages_rust_derive_contracts::rust_vec_freemonoid_supplemental_generic_bound_rows().iter().cloned() { if match v1_freemonoid_row_route(row.clone()) {
     Some(crate::v1_compiler_trait_derive_emit::V1FreeMonoidSupplementalRoute::FreeMonoidHandWrittenImpl) => true,
     _ => false,
 } { __result.push(row); } } __result }).iter().cloned() { __result.push(row.derive_trait.clone()); }
@@ -751,21 +684,7 @@ pub fn v1_freemonoid_param_in_fields(
 }
 
 pub fn v1_freemonoid_supplemental_bound_spelling() -> String {
-    crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
-        let mut __result = Vec::new();
-        for row in rust_vec_freemonoid_supplemental_generic_bound_rows()
-            .iter()
-            .cloned()
-        {
-            __result.push(
-                crate::extdeps_languages_rust_emit::rust_trait_derive_spelling(
-                    row.required.clone(),
-                ),
-            );
-        }
-        __result
-    }))
-    .join(&" + ".to_string())
+    crate::v1_compiler_emit_core_support::unique_strings(Rc::new({ let mut __result = Vec::new(); for row in crate::extdeps_languages_rust_derive_contracts::rust_vec_freemonoid_supplemental_generic_bound_rows().iter().cloned() { __result.push(crate::extdeps_languages_rust_emit::rust_trait_derive_spelling(row.required.clone())); } __result })).join(&" + ".to_string())
 }
 
 pub fn v1_item_header_bound_spellings(
@@ -1073,17 +992,10 @@ pub fn v1_set_unroutable_row_refusal() -> String {
     {
         let unroutable = Rc::new({
             let mut __result = Vec::new();
-            for row in rust_btree_set_supplemental_generic_bound_rows()
-                .iter()
-                .cloned()
-            {
-                if match v1_freemonoid_row_route(row.clone()) {
-                    Some(_) => false,
-                    std::option::Option::None => true,
-                } {
-                    __result.push(row);
-                }
-            }
+            for row in crate::extdeps_languages_rust_derive_contracts::rust_btree_set_supplemental_generic_bound_rows().iter().cloned() { if match v1_freemonoid_row_route(row.clone()) {
+    Some(_) => false,
+    std::option::Option::None => true,
+} { __result.push(row); } }
             __result
         });
         if ((unroutable.clone().len() as i64) == 0) {
@@ -1097,7 +1009,7 @@ pub fn v1_set_unroutable_row_refusal() -> String {
 pub fn v1_set_hand_written_traits() -> Rc<Vec<RustCapability>> {
     Rc::new({
         let mut __result = Vec::new();
-        for row in Rc::new({ let mut __result = Vec::new(); for row in rust_btree_set_supplemental_generic_bound_rows().iter().cloned() { if match v1_freemonoid_row_route(row.clone()) {
+        for row in Rc::new({ let mut __result = Vec::new(); for row in crate::extdeps_languages_rust_derive_contracts::rust_btree_set_supplemental_generic_bound_rows().iter().cloned() { if match v1_freemonoid_row_route(row.clone()) {
     Some(crate::v1_compiler_trait_derive_emit::V1FreeMonoidSupplementalRoute::FreeMonoidHandWrittenImpl) => true,
     _ => false,
 } { __result.push(row); } } __result }).iter().cloned() { __result.push(row.derive_trait.clone()); }
@@ -1129,23 +1041,7 @@ pub fn v1_set_filter_hand_written(traits: Rc<Vec<RustCapability>>) -> Rc<Vec<Rus
 pub fn v1_set_required_traits_for(derive_trait: RustCapability) -> Rc<Vec<RustCapability>> {
     Rc::new({
         let mut __result = Vec::new();
-        for row in Rc::new({
-            let mut __result = Vec::new();
-            for row in rust_btree_set_supplemental_generic_bound_rows()
-                .iter()
-                .cloned()
-            {
-                if (row.derive_trait.clone() == derive_trait.clone()) {
-                    __result.push(row);
-                }
-            }
-            __result
-        })
-        .iter()
-        .cloned()
-        {
-            __result.push(row.required.clone());
-        }
+        for row in Rc::new({ let mut __result = Vec::new(); for row in crate::extdeps_languages_rust_derive_contracts::rust_btree_set_supplemental_generic_bound_rows().iter().cloned() { if (row.derive_trait.clone() == derive_trait.clone()) { __result.push(row); } } __result }).iter().cloned() { __result.push(row.required.clone()); }
         __result
     })
 }
@@ -2174,16 +2070,7 @@ pub fn v1_item_ord_propagated_param_names(
 pub fn v1_set_element_bound_spellings() -> Rc<Vec<String>> {
     crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
         let mut __result = Vec::new();
-        for row in rust_btree_set_supplemental_generic_bound_rows()
-            .iter()
-            .cloned()
-        {
-            __result.push(
-                crate::extdeps_languages_rust_emit::rust_trait_derive_spelling(
-                    row.required.clone(),
-                ),
-            );
-        }
+        for row in crate::extdeps_languages_rust_derive_contracts::rust_btree_set_supplemental_generic_bound_rows().iter().cloned() { __result.push(crate::extdeps_languages_rust_emit::rust_trait_derive_spelling(row.required.clone())); }
         __result
     }))
 }
@@ -3375,7 +3262,7 @@ pub fn v1_item_generic_param_name_set(
 ) -> Rc<BTreeSet<String>> {
     item.params.clone().iter().cloned().fold(
         v1_rt::rc_empty_set::<String>(),
-        |acc: Rc<BTreeSet<String>>, p: Rc<Node>| {
+        |acc: Rc<BTreeSet<String>>, p: Rc<crate::v1_std_core::Node>| {
             v1_rt::rc_set_insert(
                 acc,
                 crate::v1_std_core::generic_param_name_at(p.clone(), source_indices.clone()),
@@ -3406,7 +3293,7 @@ pub fn v1_type_expr_clone_undecided_head(
             {
                 type_expr.children.clone().iter().cloned().fold(
                     "".to_string(),
-                    |acc: String, c: Rc<Node>| {
+                    |acc: String, c: Rc<crate::v1_std_core::Node>| {
                         if (acc.clone() != "".to_string()) {
                             acc.clone()
                         } else {
@@ -3948,7 +3835,7 @@ pub fn v1_clone_bound_round_for_item(
 ) -> Rc<CloneBoundRound> {
     item.params.clone().iter().cloned().fold(
         round.clone(),
-        |acc: Rc<CloneBoundRound>, p: Rc<Node>| {
+        |acc: Rc<CloneBoundRound>, p: Rc<crate::v1_std_core::Node>| {
             let param_name =
                 crate::v1_std_core::generic_param_name_at(p.clone(), source_indices.clone());
             if v1_item_param_wf_needs_clone(
@@ -3985,7 +3872,7 @@ pub fn v1_clone_bound_seed_for_item(
                 v1_item_field_type_exprs(item.clone(), source_indices.clone(), declaring_module);
             item.params.clone().iter().cloned().fold(
                 round,
-                |acc: Rc<CloneBoundRound>, p: Rc<Node>| {
+                |acc: Rc<CloneBoundRound>, p: Rc<crate::v1_std_core::Node>| {
                     let param_name = crate::v1_std_core::generic_param_name_at(
                         p.clone(),
                         source_indices.clone(),
@@ -4158,7 +4045,7 @@ pub fn v1_clone_impl_seed_for_item(
             v1_item_field_type_exprs(item.clone(), source_indices.clone(), declaring_module);
         item.params.clone().iter().cloned().fold(
             round.clone(),
-            |acc: Rc<CloneBoundRound>, p: Rc<Node>| {
+            |acc: Rc<CloneBoundRound>, p: Rc<crate::v1_std_core::Node>| {
                 let param_name =
                     crate::v1_std_core::generic_param_name_at(p.clone(), source_indices.clone());
                 if v1_item_type_param_needs_clone_bound_struct(
@@ -4370,7 +4257,7 @@ pub fn v1_map_key_bound_seed_for_item(
         });
         item.params.clone().iter().cloned().fold(
             round.clone(),
-            |acc: Rc<CloneBoundRound>, p: Rc<Node>| {
+            |acc: Rc<CloneBoundRound>, p: Rc<crate::v1_std_core::Node>| {
                 let param_name =
                     crate::v1_std_core::generic_param_name_at(p.clone(), source_indices.clone());
                 if {
@@ -4935,11 +4822,11 @@ pub fn v1_shared_codec_is_host_carrier_declaration(module_path: String, leaf: St
     ((crate::std_types::container_spelling_is_algebra(leaf.clone(), "FreeMonoid".to_string())
         || crate::std_decl_ref::declaration_ref_in_list(
             crate::std_decl_ref::decl_ref(module_path.clone(), leaf.clone()),
-            rust_host_option_carrier_declarations(),
+            crate::gunbc_rust_source_type_bindings::rust_host_option_carrier_declarations(),
         ))
         || match (*crate::std_literal_elaboration::kernel_mint_ownership(
-            kernel_mint_declaration_rows(),
-            kernel_optional_mint_name(),
+            crate::gunbc_structural_realization_bindings::kernel_mint_declaration_rows(),
+            crate::gunbc_structural_realization_bindings::kernel_optional_mint_name(),
             crate::std_decl_ref::decl_ref(module_path.clone(), leaf.clone()),
         ))
         .clone()
