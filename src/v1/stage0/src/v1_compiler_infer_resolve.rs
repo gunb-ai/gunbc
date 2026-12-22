@@ -91,7 +91,7 @@ pub fn type_arg_display_spelling(n: Rc<Node>, env: Rc<TypeEnv>) -> String {
 
 pub fn forwarded_type_parameter_inhabits_kind(
     name: String,
-    kind_name: String,
+    kind_decl: Rc<Node>,
     env: Rc<TypeEnv>,
     binders: Rc<Vec<Rc<Node>>>,
 ) -> bool {
@@ -114,8 +114,13 @@ pub fn forwarded_type_parameter_inhabits_kind(
         ) {
             std::option::Option::None => false,
             Some(binder_kind_node) => {
-                (crate::v1_compiler_infer_env::authored_name(env.clone(), binder_kind_node.clone())
-                    == kind_name.clone())
+                match parameter_kind_declaration(binder_kind_node.clone(), env.clone()) {
+                    std::option::Option::None => false,
+                    Some(forwarded) => {
+                        ((forwarded.span.file.clone() == kind_decl.span.file.clone())
+                            && (forwarded.span.start.clone() == kind_decl.span.start.clone()))
+                    }
+                }
             }
         },
         std::option::Option::None => {
@@ -138,6 +143,12 @@ pub enum KindInhabitance {
 pub fn parameter_kind_declaration(kind_node: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<Node>> {
     {
         let name = crate::v1_compiler_infer_env::authored_name(env.clone(), kind_node.clone());
+        if (crate::v1_std_core::qualified_last_segment(name.clone()) != name.clone()) {
+            return crate::v1_compiler_infer_env::symbol_index_lookup(
+                env.symbol_index.clone(),
+                name.clone(),
+            );
+        }
         match v1_rt::map_get(
             &env.symbol_index.file_modules.clone(),
             kind_node.span.file.clone(),
@@ -185,10 +196,6 @@ pub fn type_arg_kind_inhabitance(
                 match parameter_kind_declaration(kind_node.clone(), env.clone()) {
                     std::option::Option::None => KindInhabitance::KindDeclarationUnresolved,
                     Some(kind_decl) => {
-                        let kind_name = crate::v1_compiler_infer_env::authored_name(
-                            env.clone(),
-                            kind_node.clone(),
-                        );
                         let arg_name =
                             crate::v1_compiler_infer_env::authored_name(env.clone(), arg.clone());
                         if ((kind_decl.connective.clone() == Connective::Disj)
@@ -257,7 +264,7 @@ pub fn type_arg_kind_inhabitance(
                                     } else {
                                         if forwarded_type_parameter_inhabits_kind(
                                             arg_name.clone(),
-                                            kind_name,
+                                            kind_decl.clone(),
                                             env.clone(),
                                             binders.clone(),
                                         ) {

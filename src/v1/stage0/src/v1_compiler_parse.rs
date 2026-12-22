@@ -7770,7 +7770,7 @@ pub fn parse_optional_type_param_kind(
 ) -> Rc<TypeParamKindResult> {
     match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectColon))).clone() {
         crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
-            let r = expect_ident(__ec.clone());
+            let r = parse_dotted_ident(__ec.clone(), ctx.env.clone());
             let kind_mint = mint_parsed_node_identity(
                 ctx.clone(),
                 Rc::new(ParsedExtentAt::AtToken {
