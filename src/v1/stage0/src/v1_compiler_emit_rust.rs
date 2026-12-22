@@ -50,7 +50,7 @@ pub use crate::v1_compiler_coercion::{coerce_primitive_type, is_copy, target_cal
 pub use crate::v1_compiler_compiler_tests_rust::{compiler_tests_source};
 pub use crate::v1_compiler_dag_collect_support::{connective_name};
 pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, render_named_type_arguments, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
-pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
+pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, EmittedCarrierBinding, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
 pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, emit_graph_info_from_declarations, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding};
 pub use crate::v1_compiler_infer_emit_info::{CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, EmitDeclarations, ValueRefIndex, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fold_binding, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, dedupe_nonempty_strings, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
 pub use crate::v1_compiler_infer_emit_info::{SharedTypes};
@@ -6456,10 +6456,13 @@ pub fn collect_phantom_zst_markers(
     Rc::new({ let mut __result = Vec::new(); for item in items.iter().cloned() { if ((crate::v1_compiler_emit_core_support::is_type_def_item(item.clone()) && (item.connective.clone() == Connective::Disj)) && { let mut __all = true; for c in item.children.clone().iter().cloned() { if !(((c.children.clone().len() as i64) == 0)) { __all = false; break; } } __all }) { __result.push(item); } } __result }).iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<PhantomZstMarker>>>, item: Rc<Node>| item.children.clone().iter().cloned().fold(acc, |inner: Rc<Vec<Rc<PhantomZstMarker>>>, child: Rc<Node>| if ((child.children.clone().len() as i64) == 0) {
         {
             let vname = crate::v1_compiler_infer_env::authored_name(env.clone(), child.clone());
-if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_marker_name(m.clone()) == vname.clone()) { __found = true; break; } } __found } {
+if (vname.clone() == crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone())) {
                 inner.clone()
             } else {
-                match (*phantom_marker_decision(item.clone(), child.clone(), vname.clone(), env.clone(), emit_info.clone())).clone() {
+                if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_marker_name(m.clone()) == vname.clone()) { __found = true; break; } } __found } {
+                    inner.clone()
+                } else {
+                    match (*phantom_marker_decision(item.clone(), child.clone(), vname.clone(), env.clone(), emit_info.clone())).clone() {
     crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerOwed { indexed: indexed, .. } => v1_rt::concat(inner.clone(), Rc::new(vec![Rc::new(PhantomZstMarker::PhantomZstMarkerOwed {
     name: vname.clone(),
     indexed: indexed.clone(),
@@ -6471,6 +6474,7 @@ if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_m
     crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerArmDenotesDeclaration => inner.clone(),
     crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerNotDemanded => inner.clone(),
 }
+                }
             }
 }
     } else {
@@ -6494,6 +6498,61 @@ pub fn phantom_zst_marker_owed_names(markers: Rc<Vec<Rc<PhantomZstMarker>>>) -> 
         let mut __result = Vec::new();
         for m in markers.iter().cloned() {
             __result.extend((*phantom_zst_marker_owed_name(m.clone())).iter().cloned());
+        }
+        __result
+    })
+}
+
+pub fn emitted_carrier_bindings(
+    typed: Rc<ResolvedGraph>,
+    emit_info: Rc<EmitGraphInfo>,
+) -> Rc<Vec<Rc<EmittedCarrierBinding>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for tm in typed.modules.clone().iter().cloned() {
+            __result.extend(
+                (*{
+                    let scope = crate::v1_compiler_emit::module_emit_scope(tm.clone());
+                    let module_name = crate::v1_compiler_infer_env::authored_name(
+                        scope.type_env.clone(),
+                        tm.module.clone(),
+                    );
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for name in Rc::new({
+                            let mut __result = Vec::new();
+                            for m in collect_phantom_zst_markers(
+                                tm.items.clone(),
+                                scope.type_env.clone(),
+                                emit_info.clone(),
+                            )
+                            .iter()
+                            .cloned()
+                            {
+                                __result.extend(
+                                    (*phantom_zst_marker_owed_name(m.clone())).iter().cloned(),
+                                );
+                            }
+                            __result
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(Rc::new(EmittedCarrierBinding {
+                                module: module_name.clone(),
+                                symbol: name.clone(),
+                                identity: v1_rt::concat(
+                                    "phantom zst marker ".to_string(),
+                                    name.clone(),
+                                ),
+                            }));
+                        }
+                        __result
+                    })
+                })
+                .iter()
+                .cloned(),
+            );
         }
         __result
     })
@@ -7562,6 +7621,7 @@ pub fn emit_rust_selected(
         let symbol_collisions =
             crate::v1_compiler_emit_core_support::emitted_symbol_collision_diagnostics(
                 typed.clone(),
+                emitted_carrier_bindings(typed.clone(), emit_info.clone()),
             );
         if ((symbol_collisions.clone().len() as i64) > 0) {
             return Rc::new(EmitResult {
