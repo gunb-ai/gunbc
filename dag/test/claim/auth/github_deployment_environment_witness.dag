@@ -153,11 +153,13 @@ test fn host_021171_arrival_reviewers_of_an_awaiting_decision_are_none() -> Bool
     == ReviewersNotRequired
 }
 
-test fn host_021171_arrival_accessor_gate_is_closed_until_the_renamed_secret_is_read() -> Bool {
+test fn host_021171_arrival_accessor_pin_is_cited_to_a_versions_read_run_artifact_not_the_retired_secrets_read() -> Bool {
   match host_021171_bmc_gunbc_arrival_accessor_version {
-    CitedToAuthority { authority: _ } => false
-    TranscribedUncited { read_obligation: o } =>
-      string_contains(s: o as String, pattern: join(["gcloud secrets versions list ", host_021171_bmc_gunbc_secret_ref.secret as String], ""))
+    CitedToAuthority { authority: a } =>
+      string_contains(s: a.uri.locator as String, pattern: "github.com/gunb-ai/gunbc/actions/runs/")
+        && string_contains(s: a.uri.locator as String, pattern: "/artifacts/")
+        && !string_contains(s: a.uri.locator as String, pattern: "44134741714")
+    TranscribedUncited { read_obligation: _ } => false
     ObservedByReceipt { observed: _ } => false
   }
 }
