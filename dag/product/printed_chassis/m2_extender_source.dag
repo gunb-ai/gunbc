@@ -1,0 +1,26 @@
+module product.printed_chassis.m2_extender_source
+
+
+type M2ExtenderSource = M2ExtenderSourceReady { source: String } | M2ExtenderSourceRefused { cause: std.types.NonEmptyStr }
+
+fn m2_extender_source(admission: product.printed_chassis.m2_length_extender.M2ExtenderAdmission, name: String) -> M2ExtenderSource {
+  match admission {
+    product.printed_chassis.m2_length_extender.ExtenderAdmitted { geometry: g } => match product.printed_chassis.cadquery_realization.realize_plate_part(p: product.printed_chassis.cadquery_realization.plate_part_from_m2_extender(g: g)) {
+      product.printed_chassis.cadquery_realization.CadQueryEmitted { program: program } => M2ExtenderSourceReady { source: concat(
+        product.printed_chassis.cadquery_realization.cadquery_program_source(p: program) as String,
+        extdeps.cadquery.cadquery.stl_export_call(destination: concat(name, ".stl"), knobs: product.printed_chassis.export_profile.exercised_stl_knobs)) }
+      product.printed_chassis.cadquery_realization.CadQueryDimensionUnrenderable { micrometres: _ } => M2ExtenderSourceRefused { cause: "unrenderable extender dimension" }
+    }
+    product.printed_chassis.m2_length_extender.ExtenderFormFactorNotM2 { form_factor: _ } => M2ExtenderSourceRefused { cause: "a form factor in the slot reading is not an M.2 card" }
+    product.printed_chassis.m2_length_extender.ExtenderTargetNotLonger { installed: _, post: _ } => M2ExtenderSourceRefused { cause: "the mounting post is not beyond the installed card" }
+    product.printed_chassis.m2_length_extender.ExtenderPostScrewDoesNotPassClearance { thread: _, clearance: _ } => M2ExtenderSourceRefused { cause: "the post screw does not pass the extender's clearance hole" }
+    product.printed_chassis.m2_length_extender.ExtenderExceedsBuildEnvelope { fit: _ } => M2ExtenderSourceRefused { cause: "the extender exceeds the build envelope" }
+  }
+}
+
+fn main() -> gunbc.cli_wire.CliWireResponse {
+  match m2_extender_source(admission: product.printed_chassis.m2_length_extender.collins_p15_extender, name: "mt-collins-p15-m2-2280-to-22110-extender") {
+    M2ExtenderSourceReady { source: s } => gunbc.cli_wire.CliWirePrintable { bytes: s, exit: std.process.ExitSuccess }
+    M2ExtenderSourceRefused { cause: c } => gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: c) }
+  }
+}

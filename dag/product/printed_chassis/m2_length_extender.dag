@@ -1,0 +1,101 @@
+module product.printed_chassis.m2_length_extender
+
+
+type M2CardSize { width: std.measure.Micrometer, length: std.measure.Micrometer }
+
+fn m2_card_size(f: extdeps.storage.types.NvmeFormFactor) -> M2CardSize? {
+  match f {
+    extdeps.storage.types.M2_2230 => std.optional.Present { value: M2CardSize { width: std.measure.micrometer(count: 22000), length: std.measure.micrometer(count: 30000) } }
+    extdeps.storage.types.M2_2242 => std.optional.Present { value: M2CardSize { width: std.measure.micrometer(count: 22000), length: std.measure.micrometer(count: 42000) } }
+    extdeps.storage.types.M2_2260 => std.optional.Present { value: M2CardSize { width: std.measure.micrometer(count: 22000), length: std.measure.micrometer(count: 60000) } }
+    extdeps.storage.types.M2_2280 => std.optional.Present { value: M2CardSize { width: std.measure.micrometer(count: 22000), length: std.measure.micrometer(count: 80000) } }
+    extdeps.storage.types.M2_22110 => std.optional.Present { value: M2CardSize { width: std.measure.micrometer(count: 22000), length: std.measure.micrometer(count: 110000) } }
+    extdeps.storage.types.U2 => std.optional.Absent
+    extdeps.storage.types.AddInCard => std.optional.Absent
+  }
+}
+
+type M2SlotObservation {
+  slot: std.types.NonEmptyStr
+  installed_card: extdeps.storage.types.NvmeFormFactor
+  mounting_post_for: extdeps.storage.types.NvmeFormFactor
+  post_screw_thread_outside_diameter: std.measure.Micrometer
+  frame: product.electrical.photograph.Photograph
+}
+
+data collins_p15_slot_2026_12_22: std.claim_evidence.RecordedFact<M2SlotObservation> = std.claim_evidence.RecordedFact {
+  id: "mt-collins-p15-m2-slot-2026-12-22",
+  value: M2SlotObservation {
+    slot: "P15",
+    installed_card: extdeps.storage.types.M2_2280,
+    mounting_post_for: extdeps.storage.types.M2_22110,
+    post_screw_thread_outside_diameter: std.measure.micrometer(count: 2900),
+    frame: product.printed_chassis.mt_collins_photographs.collins_photo_img_0396,
+  },
+}
+
+data m3_clearance_hole: std.measure.Micrometer = std.measure.micrometer(count: 3400)
+
+data m3_self_tapping_pilot: std.measure.Micrometer = std.measure.micrometer(count: 2500)
+
+data extender_thickness: std.measure.Micrometer = std.measure.micrometer(count: 2000)
+
+data extender_end_margin: std.measure.Micrometer = std.measure.micrometer(count: 4000)
+
+type M2ExtenderGeometry sole_constructor {
+  plate: product.printed_chassis.coupon.PlateDimensions
+  holes: std.types.List<product.printed_chassis.coupon.CouponOperation>
+  card_end_to_post: std.measure.Micrometer
+}
+
+type M2ExtenderAdmission
+  = ExtenderAdmitted { geometry: M2ExtenderGeometry }
+  | ExtenderFormFactorNotM2 { form_factor: extdeps.storage.types.NvmeFormFactor }
+  | ExtenderTargetNotLonger { installed: extdeps.storage.types.NvmeFormFactor, post: extdeps.storage.types.NvmeFormFactor }
+  | ExtenderPostScrewDoesNotPassClearance { thread: std.measure.Micrometer, clearance: std.measure.Micrometer }
+  | ExtenderExceedsBuildEnvelope { fit: extdeps.printing.fdm.EnvelopeFit }
+
+fn admit_m2_extender(slot: M2SlotObservation, envelope: extdeps.printing.fdm.BuildEnvelope) -> M2ExtenderAdmission {
+  match m2_card_size(f: slot.installed_card) {
+    std.optional.Absent => ExtenderFormFactorNotM2 { form_factor: slot.installed_card }
+    std.optional.Present { value: card } => match m2_card_size(f: slot.mounting_post_for) {
+      std.optional.Absent => ExtenderFormFactorNotM2 { form_factor: slot.mounting_post_for }
+      std.optional.Present { value: post } => {
+        let post_length = std.measure.micrometer_count(m: post.length)
+        let card_length = std.measure.micrometer_count(m: card.length)
+        if post_length <= card_length {
+          ExtenderTargetNotLonger { installed: slot.installed_card, post: slot.mounting_post_for }
+        } else if std.measure.micrometer_count(m: slot.post_screw_thread_outside_diameter) >= std.measure.micrometer_count(m: m3_clearance_hole) {
+          ExtenderPostScrewDoesNotPassClearance { thread: slot.post_screw_thread_outside_diameter, clearance: m3_clearance_hole }
+        } else {
+          let reach = post_length - card_length
+          let m = std.measure.micrometer_count(m: extender_end_margin)
+          let w = std.measure.micrometer_count(m: card.width)
+          let size_y = reach + 2 * m
+          let fit = extdeps.printing.fdm.envelope_fit(envelope: envelope, part: extdeps.printing.fdm.part_extent(
+            x: product.printed_chassis.coupon.micrometer_to_millimeter_ceiling(m: card.width),
+            y: product.printed_chassis.coupon.micrometer_to_millimeter_ceiling(m: std.measure.micrometer(count: size_y)),
+            z: product.printed_chassis.coupon.micrometer_to_millimeter_ceiling(m: extender_thickness),
+          ))
+          match fit {
+            extdeps.printing.fdm.PartExceedsEnvelope { first: _, rest: _ } => ExtenderExceedsBuildEnvelope { fit: fit }
+            extdeps.printing.fdm.PartFits => ExtenderAdmitted { geometry: M2ExtenderGeometry {
+              plate: product.printed_chassis.coupon.plate_dimensions(size_x: card.width, size_y: std.measure.micrometer(count: size_y), size_z: extender_thickness),
+              holes: [
+                product.printed_chassis.coupon.OpThroughHole { diameter: m3_self_tapping_pilot, center_x: std.measure.micrometer(count: w / 2), center_y: std.measure.micrometer(count: m) },
+                product.printed_chassis.coupon.OpThroughHole { diameter: m3_clearance_hole, center_x: std.measure.micrometer(count: w / 2), center_y: std.measure.micrometer(count: m + reach) },
+              ],
+              card_end_to_post: std.measure.micrometer(count: reach),
+            } }
+          }
+        }
+      }
+    }
+  }
+}
+
+data collins_p15_extender: M2ExtenderAdmission = admit_m2_extender(slot: collins_p15_slot_2026_12_22.value, envelope: extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope)
+
+fn m2_extender_plate(g: M2ExtenderGeometry) -> product.printed_chassis.coupon.PlateDimensions { g.plate }
+
+fn m2_extender_holes(g: M2ExtenderGeometry) -> std.types.List<product.printed_chassis.coupon.CouponOperation> { g.holes }
