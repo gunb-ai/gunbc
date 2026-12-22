@@ -97,7 +97,7 @@ test fn aod_outer_inhabitant_lends_no_join() -> Bool {
   aod_result_not_carried(r: infer_algebra_field_result_type(
     rows: aod_mismatched_row(outer: integer_int_type_node(), algebra: boolean_algebra_node(inhabitant: bool_node())),
     operand_type: integer_int_type_node(),
-    field: ^lattice_field_join,
+    field: ^join,
     arity: 2
   ))
 }
@@ -106,7 +106,7 @@ test fn aod_outer_inhabitant_lends_no_add() -> Bool {
   aod_result_not_carried(r: infer_algebra_field_result_type(
     rows: aod_mismatched_row(outer: bool_node(), algebra: ordered_ring_node(inhabitant: integer_int_type_node())),
     operand_type: bool_node(),
-    field: ^ring_field_add,
+    field: ^add,
     arity: 2
   ))
 }
@@ -116,7 +116,7 @@ test fn aod_embedded_carrier_selects_the_row() -> Bool {
     r: infer_algebra_field_result_type(
       rows: aod_mismatched_row(outer: integer_int_type_node(), algebra: boolean_algebra_node(inhabitant: bool_node())),
       operand_type: bool_node(),
-      field: ^lattice_field_join,
+      field: ^join,
       arity: 2
     ),
     expected: bool_node()
@@ -127,7 +127,7 @@ test fn aod_a_binary_field_at_arity_one_is_refused() -> Bool {
   match infer_algebra_field_result_type(
     rows: dag_algebra_inhabitance_decls(),
     operand_type: bool_node(),
-    field: ^lattice_field_meet,
+    field: ^meet,
     arity: 1
   ) {
     AlgebraFieldRowMalformed { cause: c } => c == ^infer_operator_arity_mismatch
@@ -138,7 +138,7 @@ test fn aod_a_binary_field_at_arity_one_is_refused() -> Bool {
 
 test fn aod_complement_at_arity_one_answers_bool() -> Bool {
   aod_result_is_type(
-    r: infer_algebra_field_result_type(rows: dag_algebra_inhabitance_decls(), operand_type: bool_node(), field: ^boolean_algebra_field_complement, arity: 1),
+    r: infer_algebra_field_result_type(rows: dag_algebra_inhabitance_decls(), operand_type: bool_node(), field: ^complement, arity: 1),
     expected: bool_node()
   )
 }
@@ -169,14 +169,14 @@ fn aod_unreadable_domain_row() -> List<AlgebraInhabitanceDecl> {
   }
   let structure = Node {
     kind: TypeNode { connective: Conj },
-    children: [binder_edge(name: ^lattice_field_meet, type_node: unreadable_meet)],
+    children: [binder_edge(name: ^meet, type_node: unreadable_meet)],
     occurrence_id: OccurrenceSynthetic
   }
   [AlgebraInhabitanceDecl { algebra: algebra_inhabitance_node(algebra: structure, inhabitant: bool_node()), inhabitant: bool_node(), witness: bool_node() }]
 }
 
 test fn aod_a_row_with_an_unreadable_domain_is_refused_as_the_row() -> Bool {
-  match infer_algebra_field_result_type(rows: aod_unreadable_domain_row(), operand_type: bool_node(), field: ^lattice_field_meet, arity: 2) {
+  match infer_algebra_field_result_type(rows: aod_unreadable_domain_row(), operand_type: bool_node(), field: ^meet, arity: 2) {
     AlgebraFieldRowMalformed { cause: c } => c == ^algebra_field_domain_unreadable
     AlgebraFieldResultType { result: _ } => false
     AlgebraFieldNotCarried => false
