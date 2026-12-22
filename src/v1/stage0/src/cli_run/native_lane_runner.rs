@@ -4406,8 +4406,8 @@ fn keep_generation_one_executable(prepared: &EmittedPreparation) -> Result<PathB
         })?
         .to_path_buf();
     let kept = base.join(format!(
-        "v2-native-cli-gen-one-{}",
-        prepared.binary_identity
+        "{}-{}",
+        PARSE_VERDICT_GENERATION_ONE_BASENAME, prepared.binary_identity
     ));
     std::fs::copy(&prepared.binary_path, &kept).map_err(|e| {
         format!(

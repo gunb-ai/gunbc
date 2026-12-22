@@ -1,0 +1,92 @@
+module test.claim.native_gen_one_door_path_owner
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data native_lane_runner_source_path: String = "src/v1/stage0/src/cli_run/native_lane_runner.rs"
+
+data witnesses_workflow_path: String = ".github/workflows/witnesses.yml"
+
+data ci_runner_temp: String = "/tmp/runner-temp"
+
+data local_staging_directory: String = "target/native-population-controls-staging"
+
+data binary_identity: String = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+
+fn row_basename() -> String {
+  gunbc.parse_verdict_publish.parse_verdict_generation_one_basename
+}
+
+fn kept_ci_arm() -> String {
+  gunbc.parse_verdict_publish.parse_verdict_generation_one_kept_path(runner_temp: ci_runner_temp)
+}
+
+fn kept_local_arm() -> String {
+  gunbc.parse_verdict_publish.parse_verdict_generation_one_kept_path_in(
+    directory: local_staging_directory,
+    binary_identity: binary_identity,
+  )
+}
+
+fn basename_const_definition() -> String {
+  join(["const PARSE_VERDICT_GENERATION_ONE_BASENAME: &str = \"", row_basename(), "\";"], "")
+}
+
+fn quoted_basename() -> String {
+  join(["\"", row_basename(), "\""], "")
+}
+
+test fn the_rows_name_both_arms_of_the_kept_executable_from_one_basename() -> Bool {
+  kept_ci_arm() == "/tmp/runner-temp/v2-native-cli-gen-one"
+    && kept_local_arm() == join(
+      [
+        "target/native-population-controls-staging/v2-native-cli-gen-one-",
+        binary_identity,
+      ],
+      "",
+    )
+    && kept_ci_arm() == join([ci_runner_temp, "/", row_basename()], "")
+    && kept_local_arm() == join([local_staging_directory, "/", row_basename(), "-", binary_identity], "")
+}
+
+test fn the_ci_arm_row_and_the_published_workflow_template_agree() -> Bool {
+  let template = gunbc.parse_verdict_publish.parse_verdict_generation_one_bin()
+  ends_with(s: template, suffix: join(["/", row_basename()], ""))
+    && std.algebra.string_contains(s: template, pattern: join(["${{ runner.temp }}/", row_basename()], ""))
+}
+
+test fn the_seed_spells_the_kept_path_once_from_the_row() -> Bool {
+  let seed = extdeps.filesystem.filesystem_io.Filesystem.Read(
+    path: native_lane_runner_source_path,
+    expect: gunbc.output_policy.ExpectSuccess,
+  ).content
+  let spelling_lines = filter(
+    xs: std.host_text.string_split_on(s: seed, delimiter: "\n"),
+    predicate: fn(l) { std.algebra.string_contains(s: l, pattern: quoted_basename()) },
+  )
+  let const_lines = filter(
+    xs: spelling_lines,
+    predicate: fn(l) { std.algebra.string_contains(s: l, pattern: basename_const_definition()) },
+  )
+  length(xs: spelling_lines) == 1
+    && length(xs: const_lines) == 1
+    && std.algebra.string_contains(s: seed, pattern: "join(PARSE_VERDICT_GENERATION_ONE_BASENAME)")
+    && std.algebra.string_contains(
+      s: seed,
+      pattern: "PARSE_VERDICT_GENERATION_ONE_BASENAME, prepared.binary_identity",
+    )
+}
+
+test fn the_workflow_ci_arms_are_the_rows_basename() -> Bool {
+  let workflow = extdeps.filesystem.filesystem_io.Filesystem.Read(
+    path: witnesses_workflow_path,
+    expect: gunbc.output_policy.ExpectSuccess,
+  ).content
+  std.algebra.string_contains(
+    s: workflow,
+    pattern: join(["${{ runner.temp }}/", row_basename()], ""),
+  )
+    && std.algebra.string_contains(
+      s: workflow,
+      pattern: join(["format('{0}/", row_basename(), "', runner.temp)"], ""),
+    )
+}
