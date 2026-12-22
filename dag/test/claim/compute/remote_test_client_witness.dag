@@ -315,7 +315,7 @@ test fn a_held_claim_over_its_eval_step_budget_reads_as_exit_1_named_over_budget
       Absent => false
     }
     && string_contains(s: w_receipt(run: over), pattern: "\"outcome\": \"OVER-EVAL-STEP-BUDGET\", \"verdicts\": {\"HELD\": 3, \"DID-NOT-HOLD\": 0, \"UNOBSERVED\": 0}, \"over_eval_step_budget\": [{\"label\": \"//test/claim/a_witness:g\", \"eval_steps\": 300, \"eval_step_budget\": 100}], \"eval_steps_unjudged\": [], \"modules_without_reading\": [], \"exit\": \"1\"")
-    && w_summary(run: over) == "gunbc remote test: OVER-EVAL-STEP-BUDGET (exit 1) -- 3 claims: 3 HELD, 0 DID-NOT-HOLD, 0 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
+    && w_summary(run: over) == "gunbc test: OVER-EVAL-STEP-BUDGET (exit 1) -- 3 claims: 3 HELD, 0 DID-NOT-HOLD, 0 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
     && remote_test_exit_status(run: w_over_budget_rounds(selections: w_two_modules(), over_budget: [])) == 0
 }
 
@@ -323,7 +323,7 @@ test fn a_claim_that_did_not_hold_outranks_one_over_its_budget() -> Bool {
   let both = w_judged_rounds(selections: w_two_modules(), failed: ["//test/claim/a_witness:f"], unobserved: [], over_budget: ["//test/claim/a_witness:g"], unjudged: [])
   let failed = w_judged_rounds(selections: w_two_modules(), failed: ["//test/claim/a_witness:f"], unobserved: [], over_budget: [], unjudged: [])
   remote_test_exit_status(run: both) == 1
-    && w_summary(run: both) == "gunbc remote test: DID-NOT-HOLD (exit 1) -- 3 claims: 2 HELD, 1 DID-NOT-HOLD, 0 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
+    && w_summary(run: both) == "gunbc test: DID-NOT-HOLD (exit 1) -- 3 claims: 2 HELD, 1 DID-NOT-HOLD, 0 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
     && remote_test_exit_status(run: failed) == 1
     && string_contains(s: w_receipt(run: failed), pattern: "\"outcome\": \"DID-NOT-HOLD\", \"verdicts\": {\"HELD\": 2, \"DID-NOT-HOLD\": 1, \"UNOBSERVED\": 0}, \"over_eval_step_budget\": [], ")
 }
@@ -331,14 +331,14 @@ test fn a_claim_that_did_not_hold_outranks_one_over_its_budget() -> Bool {
 test fn an_over_budget_claim_outranks_an_unobserved_one() -> Bool {
   let run = w_judged_rounds(selections: w_two_modules(), failed: [], unobserved: ["//test/claim/b_witness:h"], over_budget: ["//test/claim/a_witness:g"], unjudged: [])
   remote_test_exit_status(run: run) == 1
-    && w_summary(run: run) == "gunbc remote test: OVER-EVAL-STEP-BUDGET (exit 1) -- 3 claims: 2 HELD, 0 DID-NOT-HOLD, 1 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
+    && w_summary(run: run) == "gunbc test: OVER-EVAL-STEP-BUDGET (exit 1) -- 3 claims: 2 HELD, 0 DID-NOT-HOLD, 1 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
 }
 
 test fn a_held_claim_the_build_did_not_judge_reads_as_exit_2_unobserved() -> Bool {
   let run = w_judged_rounds(selections: w_two_modules(), failed: [], unobserved: [], over_budget: [], unjudged: ["//test/claim/a_witness:g"])
   remote_test_exit_status(run: run) == 2
     && string_contains(s: w_receipt(run: run), pattern: "\"outcome\": \"UNOBSERVED\", \"verdicts\": {\"HELD\": 3, \"DID-NOT-HOLD\": 0, \"UNOBSERVED\": 0}, \"over_eval_step_budget\": [], \"eval_steps_unjudged\": [\"//test/claim/a_witness:g\"], ")
-    && w_summary(run: run) == "gunbc remote test: UNOBSERVED (exit 2) -- 3 claims: 3 HELD, 0 DID-NOT-HOLD, 0 UNOBSERVED; eval steps unjudged: //test/claim/a_witness:g; receipt r.json"
+    && w_summary(run: run) == "gunbc test: UNOBSERVED (exit 2) -- 3 claims: 3 HELD, 0 DID-NOT-HOLD, 0 UNOBSERVED; eval steps unjudged: //test/claim/a_witness:g; receipt r.json"
 }
 
 fn w_standing_read(document: String) -> String {
@@ -433,7 +433,7 @@ test fn an_answer_that_disagrees_or_answers_another_request_is_no_result() -> Bo
 test fn the_remote_verb_routes_test_to_the_remote_test() -> Bool {
   let nowhere = "/nonexistent.remote-test-client-witness"
   match remote_build_operator_cli_dispatch(operation: "test", target: "not a pattern", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "") {
-    ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote test: the pattern is refused")
+    ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc test: the pattern is refused")
     ExitFailure { code: _, reason: _ } => false
     ExitSuccess => false
   }
