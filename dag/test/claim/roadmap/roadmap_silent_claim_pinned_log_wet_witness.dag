@@ -5,8 +5,8 @@ import std.types { Bool, String, Int, List }
 import std.optional { Present, Absent }
 import std.list { distinct_by_key }
 import std.content_hash { sha256_hex_of_text }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_authority { nid, declared_roadmap_edges, FrontierSetsProjectionRefused, FrontierSetsProjected }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.roadmap.roadmap_authority { declared_roadmap_edges, FrontierSetsProjectionRefused, FrontierSetsProjected }
 import test.claim.roadmap.roadmap_authority { scenario_frontier, closed_history }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapEventEnvelope, RoadmapEventId,
@@ -23,6 +23,7 @@ import extdeps.units.iso8601_calendar { Iso8601CivilDate }
 import test.claim.roadmap.roadmap_claim_balance_wet_witness {
   pinned_lines, pinned_envelopes, pinned_log_commit,
   pinned_records_sha256, pinned_records_code_points, pinned_event_count, pinned_claim_count, wet_claim,
+  wet_identity, wet_name_resolves,
 }
 
 data read_year: Int = 2026
@@ -39,9 +40,9 @@ data expected_within: Int = 0
 data expected_unestablished: Int = 0
 
 data overdue_node: String = "v2-emitter-direct-rust-door"
-data overdue_claim_a: String = "7a1caefaa4f1c988"
-data overdue_claim_b: String = "7e7bedd623161606"
-data overdue_claim_c: String = "b817955dd8c5801d"
+data overdue_claim_a: String = "feb5c2266a5c6c37"
+data overdue_claim_b: String = "b664cc1b66cacbf9"
+data overdue_claim_c: String = "3f5eb2996e193524"
 
 fn read_on() -> Iso8601CivilDate {
   Iso8601CivilDate { year: read_year, month: read_month, day: read_day_of_month }
@@ -54,8 +55,8 @@ fn fixture_is_the_pinned_log() -> Bool {
     && count(pinned_envelopes()) == pinned_event_count
 }
 
-fn node_names() -> List<String> {
-  distinct_by_key(xs: map(pinned_envelopes(), e => e.event.node as String), key: n => n)
+fn item_identities() -> List<MintedIdentity> {
+  distinct_by_key(xs: map(pinned_envelopes(), e => e.event.identity), key: i => i as String)
 }
 
 fn settlement_word(settlement: ClaimSettlement) -> String {
@@ -92,7 +93,7 @@ fn standing_detail(standing: ClaimStanding) -> String {
 }
 
 fn pinned_unpriced(node: String) -> WorkDecomposition {
-  decomposition(node: node, waits_on: [], stages: [
+  decomposition(node: node, identity: wet_identity(name: node), waits_on: [], stages: [
     [leaf(label: "probe", days: 2)],
     [findings_family(label: "findings", days: 3, probe: "probe", owner: node)],
   ])
@@ -102,7 +103,7 @@ fn pinned_pricing() -> List<WorkDecomposition> {
   [
     pinned_unpriced(node: "v1-interpreter-primitive-dispatch-authority"),
     pinned_unpriced(node: "v1-rust-source-observation"),
-    decomposition(node: overdue_node, waits_on: [], stages: [
+    decomposition(node: overdue_node, identity: wet_identity(name: overdue_node), waits_on: [], stages: [
       [leaf(label: "write", days: 2)],
       [leaf(label: "compile", days: 2), leaf(label: "provenance", days: 1)],
       [leaf(label: "refusal", days: 2)],
@@ -114,8 +115,8 @@ fn pinned_pricing() -> List<WorkDecomposition> {
 
 fn all_standings() -> List<ClaimStanding> {
   let envs = pinned_envelopes()
-  flat_map(node_names(), n => silent_claim_standings_of_item_in(
-    pieces: pinned_pricing(), envs: envs, item: nid(s: n), read_on: read_on()))
+  flat_map(item_identities(), i => silent_claim_standings_of_item_in(
+    pieces: pinned_pricing(), envs: envs, identity: i, read_on: read_on()))
 }
 
 fn count_standing(rows: List<ClaimStanding>, key: String, detail: String) -> Int {
@@ -135,6 +136,8 @@ fn has_id(ids: List<String>, wanted: String) -> Bool {
 
 test fn the_fixture_reaches_the_law_unchanged() -> Bool {
   wet_claim("the fixture is byte-for-byte the pinned log at " + pinned_log_commit, fixture_is_the_pinned_log())
+    && wet_claim("every priced item's name is a plan piece with a minted identity",
+      all(pinned_pricing(), d => wet_name_resolves(name: d.node as String)))
     && wet_claim("every claim the balance witness counts is one this read sees",
       count(all_standings()) == pinned_claim_count)
 }

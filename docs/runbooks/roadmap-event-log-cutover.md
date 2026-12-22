@@ -142,7 +142,7 @@ the retirements of step 4. Appending one of them twice is not a no-op — a seco
 terminal event on that chain, and a receipt recorded twice is an audit trail that lies. The append route beneath
 this book does refuse a duplicate by identity, but it refuses DURING the write, after earlier steps of the same
 attempt have already landed, which is the worst moment to learn the migration ran before. So the book asks the
-question FIRST, read-only, through the two readers production itself uses (`roadmap_retired_node_ids_load`,
+question FIRST, read-only, through the two readers production itself uses (`roadmap_retired_identities_load`,
 `roadmap_acceptance_event_history_load`), and refuses the whole attempt if any fact it is about to add is already
 live. The decision is the model's — `gunbc.roadmap.roadmap_cutover_cli::roadmap_cutover_precheck_cli` over
 `roadmap_cutover_precheck_decide`: each reader's answer is matched by its own TYPE, a reader that cannot read is
@@ -150,7 +150,7 @@ a refusal and never an empty log, and the shell below only forwards the exit cod
 neither report nor roster — so a second run cannot leave artifacts that look like an admitted attempt.
 
 The same entry emits the roster the retirement step iterates, one node id per line, read from the model
-(`roadmap_migration_retirement_ids`). Step 4 and step 6 read that file; no node id is typed into this book. A
+(`roadmap_migration_retirement_identities`). Step 4 and step 6 read that file; no node id is typed into this book. A
 roster restated in shell is a second home for one fact, and a hand-copied list is how the fifth id gets missed
 when the sixth is added.
 
@@ -376,7 +376,7 @@ receipts (`{event, id}`, the idempotence receipts the append route writes beside
 step 3 replays has ANY chain, so each of those appends starts a fresh chain and none can collide with an existing
 one. The retirement roster, node by node, with the compare-and-swap parent each retirement must name:
 
-| node (from `roadmap_migration_retirement_ids`) | events on the branch | chain tip = the `parent` its retirement names |
+| node (from `roadmap_migration_retirement_identities`) | events on the branch | chain tip = the `parent` its retirement names |
 | --- | --- | --- |
 | `entry-graph-union-construction` | none | the genesis id (no chain) |
 | `shell-dag-floor-peak-calibration-rows` | 1 `claimed` | `0cc95abae720582e`, `claimed`, 2026-11-05T16:14:22Z |
@@ -848,7 +848,7 @@ echo "COMPLETION RECEIPT ADMITTED: $(tr "\n" " " < "$D/migrate.completion")"
 # refusal aborts the loop: a half-retired floor is not a retired floor, and step 5 must not be told otherwise.
 RETIRED_TEXT='The floor cut retired this work; its remaining cost lives on its successor.'
 # THE NODES ARE THE MODEL'S, not this book's: step 0 wrote the roster straight from
-# roadmap_migration_retirement_ids, so the set of nodes retired is the set the model says to retire. A list
+# roadmap_migration_retirement_identities, so the set of nodes retired is the set the model says to retire. A list
 # retyped here would be a second home for that fact and would go stale the day the roster grows.
 ROSTER_FILE="$D/cutover.retire.roster"
 [ -s "$ROSTER_FILE" ] \
@@ -863,7 +863,7 @@ while IFS= read -r NODE || [ -n "$NODE" ]; do
   esac
   NODES=$((NODES + 1))
   # THE MIGRATED ENTRY. roadmap_cutover_retire_cli reads the report and the roster itself and refuses unless the
-  # report carries the admitted verdict, the roster IS roadmap_migration_retirement_ids, and it names this node — so
+  # report carries the admitted verdict, the roster IS roadmap_migration_retirement_identities, and it names this node — so
   # the ordering between step 0 and this loop is enforced by the route and cannot be re-arranged by editing a guard
   # here. A node outside the roster is refused by name; a roster a caller edited is refused wholesale.
   CMD="$BIN run --source-root dag --source-root src/v2 \
@@ -916,7 +916,7 @@ live carrier, so no facet can hide behind another:
    stood whole. An invention naming a node the migration DID carry still refuses on both counts; both sides of
    that line are claimed (`a_migration_verifier_leaves_a_later_lanes_own_planning_out_of_the_verdict`,
    `a_migration_verifier_still_refuses_a_foreign_event_naming_a_carried_node`). The roster is CHECKED, not
-   consumed: the file the export wrote is matched against `roadmap_migration_retirement_ids()` by the same
+   consumed: the file the export wrote is matched against `roadmap_migration_retirement_identities()` by the same
    agreement predicate the pre-write gate uses (`roadmap_cutover_string_lists_agree`), and the verdict runs on the
    model's list — a name dropped from the file would otherwise take that node out of the retired read and out of
    the scope at once (`roadmap_migration_roster_refusals`; claimed by
@@ -1489,7 +1489,7 @@ visible. Its URL and port belong to the deployment model (the dashboard serve ma
 export rather than being hardcoded here.
 
 Then the same three facts entered DIRECTLY, as exits — the doors this runbook used to name as
-`roadmap_retired_node_ids_load`, `roadmap_acceptance_event_history_load` and
+`roadmap_retired_identities_load`, `roadmap_acceptance_event_history_load` and
 `roadmap_event_standing_report`, which the runner cannot enter at all: `gunbc run` requires a `ProcessExit`
 (`src/v1/stage0/src/cli_run.rs:17584`, "function returned `X`, not ProcessExit") and those three return DATA —
 their return types are exactly what `gunbc.roadmap.roadmap_page`, `roadmap_forecast`, `roadmap_runtime_plan`,

@@ -51,7 +51,7 @@ import gunbc.compute.remote_build_wire {
   remote_build_retry_after_word, remote_build_capacity_retry_floor, remote_build_capacity_body,
   remote_build_retry_hint_of_body,
   remote_build_protocol_word, RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully,
-  ServeRequestRefused, ServeHostFull, ServeWorkInFlight, ServeHostCannotServe, ServeReady,
+  ServeRequestRefused, ServeHostFull, ServeWorkInFlight, ServeHostCannotServe, ServeReady, ServeLegDeadlineReached,
   remote_build_serve_exit_code, remote_build_serve_ending_word,
   openssh_connection_failed_exit_code, remote_build_split_answer,
   remote_build_ending_of_answer,
@@ -64,7 +64,7 @@ import product.fabric.work {
   RevocationStanding, RevocationAccepted,
 }
 import product.fabric.envelope { ResourceEnvelope, CpuRequirement }
-import product.fabric.isolation { IsolationProfile, FreshWritableRoot, isolation_profile_contains }
+import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel, isolation_profile_contains }
 import std.measure {
   hardware_thread_count,
 }
@@ -117,6 +117,8 @@ fn remote_build_source_ref_name(r: RemoteBuildSourceRef) -> NonEmptyStr {
 }
 
 data remote_build_shared_os_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot] }
+
+data remote_work_isolation_bar: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel] }
 
 fn remote_build_isolation_of_word(word: String) -> IsolationProfile? {
   if word == (remote_build_isolation_shared_os_word as String) {
@@ -545,6 +547,7 @@ type RemoteBuildHostAnswer
   | HostExecutionClassRefused { admission: ExecutionClassAdmission, detail: String }
   | HostRouteDoesNotServe { detail: String }
   | HostNameUnresolved { name: String, detail: String }
+  | HostLegDeadlineReached { detail: String }
 
 type RemoteBuildAttempt {
   host: HostIdentity
@@ -573,6 +576,7 @@ fn remote_build_delivery_of(a: RemoteBuildHostAnswer) -> RemoteBuildDelivery {
     HostExecutionClassRefused { admission: _, detail: detail } => proven_not_sent(cause: detail)
     HostRouteDoesNotServe { detail: detail } => proven_not_sent(cause: detail)
     HostNameUnresolved { name: _, detail: detail } => proven_not_sent(cause: detail)
+    HostLegDeadlineReached { detail: _ } => settled_by_answer(answer: a)
   }
 }
 
@@ -620,6 +624,7 @@ fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> Readback<RemoteBuildHos
     HostExecutionClassRefused { admission: _, detail } => ReadbackUnavailable { cause: concat(["an execution-class placement refusal never observed this identity's standing: ", detail]) }
     HostRouteDoesNotServe { detail } => ReadbackUnavailable { cause: concat(["a route-placement refusal never observed this identity's standing: ", detail]) }
     HostNameUnresolved { name: _, detail } => ReadbackUnavailable { cause: concat(["the client could not resolve the host's name, so no leg reached it: ", detail]) }
+    HostLegDeadlineReached { detail: _ } => ObservedFinished { answer: a }
   }
 }
 
@@ -844,6 +849,7 @@ fn remote_build_answer_of_ending(ending: RemoteBuildServeEnding, body: String, s
     ServeWorkInFlight => HostWorkInFlight { receipt: body }
     ServeHostCannotServe => HostCannotServe { detail: concat(body, stderr) }
     ServeReady => HostOutcomeUnknown { detail: "a work request was answered as a probe" }
+    ServeLegDeadlineReached => HostLegDeadlineReached { detail: concat(body, stderr) }
   }
 }
 

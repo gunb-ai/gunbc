@@ -2,7 +2,8 @@ module gunbc.roadmap.roadmap_claim_balance
 
 import std.types { String, Int, Bool, List }
 import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, roadmap_node_ids_contain }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.roadmap.roadmap_model { minted_identities_contain }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapEventEnvelope, RoadmapEventId, Claimed,
   ClaimSettlement, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement,
@@ -27,7 +28,7 @@ type ClaimLedgerRow {
 }
 
 type ClaimNodeBalance {
-  node: RoadmapNodeId
+  identity: MintedIdentity
   rows: List<ClaimLedgerRow>
   new_claim: ReClaimAppendAdmission
   tip: RoadmapEventId?
@@ -143,7 +144,7 @@ fn claim_chain_index(chain: List<RoadmapEventEnvelope>, claim: RoadmapEventId, i
   }
 }
 
-fn claim_node_balance(node: RoadmapNodeId, envelopes: List<RoadmapEventEnvelope>) -> ClaimNodeBalance {
+fn claim_node_balance(identity: MintedIdentity, envelopes: List<RoadmapEventEnvelope>) -> ClaimNodeBalance {
   let claimed = filter(envelopes, e => roadmap_event_kind_is_claimed(kind: e.event.kind))
   let chain = match claim_history_admission(envs: envelopes) {
     Present { value: _ } => none
@@ -151,7 +152,7 @@ fn claim_node_balance(node: RoadmapNodeId, envelopes: List<RoadmapEventEnvelope>
   }
   match chain {
     Absent => ClaimNodeBalance {
-      node: node,
+      identity: identity,
       rows: map(claimed, c => ClaimLedgerRow {
         claim: c.id,
         settlement: claim_settlement(envs: envelopes, claim: c.id),
@@ -160,7 +161,7 @@ fn claim_node_balance(node: RoadmapNodeId, envelopes: List<RoadmapEventEnvelope>
       new_claim: claim_reclaim_append_admission(envs: envelopes),
       tip: none }
     Present { value: ordered } => ClaimNodeBalance {
-      node: node,
+      identity: identity,
       rows: map(filter(ordered, e => roadmap_event_kind_is_claimed(kind: e.event.kind)), c => {
         let s = claim_settlement(envs: envelopes, claim: c.id)
         ClaimLedgerRow {
@@ -175,14 +176,14 @@ fn claim_node_balance(node: RoadmapNodeId, envelopes: List<RoadmapEventEnvelope>
 
 fn claim_balance_first_envelopes(envelopes: List<RoadmapEventEnvelope>) -> List<RoadmapEventEnvelope> {
   fold(envelopes, init: [], f: (acc, e) =>
-    if roadmap_node_ids_contain(ids: map(acc, x => x.event.node), node: e.event.node) {
+    if minted_identities_contain(identities: map(acc, x => x.event.identity), identity: e.event.identity) {
       acc
     } else { concat(acc, [e]) })
 }
 
 fn claim_balance_projection(envelopes: List<RoadmapEventEnvelope>) -> ClaimBalanceProjection {
   let balances = map(claim_balance_first_envelopes(envelopes: envelopes), e => claim_node_balance(
-    node: e.event.node, envelopes: claim_item_envs(envs: envelopes, claim: e.id)))
+    identity: e.event.identity, envelopes: claim_item_envs(envs: envelopes, claim: e.id)))
   ClaimBalanceObserved { nodes: balances, totals: claim_balance_totals_of(balances: balances) }
 }
 
@@ -235,11 +236,11 @@ fn claim_balance_unestablished_ids(b: ClaimNodeBalance) -> List<RoadmapEventId> 
   map(filter(b.rows, r => claim_balance_row_is_unestablished(row: r)), r => r.claim)
 }
 
-fn claim_balance_node_of(projection: ClaimBalanceProjection, node: RoadmapNodeId) -> ClaimNodeBalance? {
+fn claim_balance_node_of(projection: ClaimBalanceProjection, identity: MintedIdentity) -> ClaimNodeBalance? {
   match projection {
     ClaimBalanceUnobserved { reason: _ } => none
     ClaimBalanceObserved { nodes, totals: _ } =>
-      match (filter(nodes, b => b.node == node)).first() {
+      match (filter(nodes, b => b.identity == identity)).first() {
         Present { value: b } => Present { value: b }
         Absent => none
       }
