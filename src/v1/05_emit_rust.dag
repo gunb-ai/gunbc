@@ -833,6 +833,19 @@ fn emit_width_type_arg_identity_refusal(n: v1.std.core.Node, name: String, sourc
 }
 
 fn rust_type_arg_identity_spelling(n: v1.std.core.Node, generic_param_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv, width_position: Bool) -> String? {
+  let full = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
+  if contains(full, ".") {
+    let leaf = v1.std.core.qualified_last_segment(name: full)
+    match v1.compiler.infer_env.symbol_index_lookup(index: env.symbol_index, qualified_name: full) {
+      Present { value: owner } => {
+        if owner.connective == v1.std.core.Disj && (owner.children |> any(ch => v1.compiler.infer_env.is_unit_variant_node(variant: ch) && v1.std.core.authored_name_at(source_indices: source_indices, node: ch) == leaf)) {
+          let declaring = v1.compiler.infer_env.qualified_all_but_last(name: full)
+          return Present { value: concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: declaring), "::", leaf) }
+        }
+      }
+      Absent => ()
+    }
+  }
   let name = type_leaf_name_for_collapse(n: n, source_indices: source_indices)
   if generic_param_names |> any(g => g == name) {
     none
@@ -1230,6 +1243,7 @@ fn rust_decl_type_container_arg_needs_resolved_overlay(arg: v1.std.core.Node, en
 }
 
 fn render_rust_decl_type_container_arg(arg: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
+  if (arg.children |> count) == 0 && contains(v1.std.core.authored_name_at(source_indices: source_indices, node: arg), ".") { return arg }
   if rust_decl_type_container_arg_needs_resolved_overlay(arg: arg, env: env) {
     v1.compiler.infer_types.child_type_node(ch: arg)
   } else {
