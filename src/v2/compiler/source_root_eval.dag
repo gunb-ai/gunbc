@@ -3704,9 +3704,10 @@ fn native_demand_settled_label(state: v2.std.demand_engine.DemandState<NativeDem
                 std.algebra.Cons { head: row, tail: _ } =>
                   match row.verdict {
                     v2.compiler.native_test_vocabulary.NativeTestRefused { stage: _, diagnostics: d } =>
+                      let diagnostics: v2.std.diagnostic.NonEmptyDiagnostics = d
                       concat(
                         "resolve_refused first=",
-                        v2.std.lens_verdict.lens_verdict_diagnostic_located_text_in_spans(d: d.head, index: v2.std.provenance.span_index_empty())
+                        v2.std.lens_verdict.lens_verdict_diagnostic_located_text_in_spans(d: diagnostics.head, index: v2.std.provenance.span_index_empty())
                       )
                     v2.compiler.native_test_vocabulary.NativeTestPassed => "resolve_refused"
                     v2.compiler.native_test_vocabulary.NativeTestReturnedFalse => "resolve_refused"
