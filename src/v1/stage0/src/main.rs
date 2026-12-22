@@ -637,8 +637,10 @@ const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
 /// `GUNBC_TEST_ROUTE=local`; `GUNBC_WORKSPACE_ROOT` set (a served restricted-compile unit
 /// or a deployed release -- the served claim run is itself a `gunbc test`, and forwarding
 /// it again would loop; served units also have no network); `GITHUB_ACTIONS=true` (CI runs
-/// in its own slot envelope); or no operand under `//test/claim` (remote serves claims only).
-/// Otherwise remote, unless the request mixes claim and non-claim targets, names a corpus
+/// in its own slot envelope); or no operand under `//test/claim` and no declared-operation
+/// label (remote serves claims and declared rows only; a declared label routed here refuses
+/// in `run_producer`, since no local-provider entry admits a declared row yet).
+/// Otherwise remote, unless the request mixes remote and local targets, names a corpus
 /// root the serving host does not read, or spells `--dry-run` -- those refuse rather than run
 /// somewhere else or make a service call the flag promised there would be none. A `--host` pin
 /// names a remote-build host, so a request whose route is local refuses it rather than dropping it.
@@ -700,21 +702,26 @@ fn test_route_unpinned(
     if set("GUNBC_WORKSPACE_ROOT") || env("GITHUB_ACTIONS").as_deref() == Some("true") {
         return TestRoute::Local;
     }
-    let is_claim = |o: &String| {
-        o == "//test/claim" || o.starts_with("//test/claim/") || o.starts_with("//test/claim:")
+    // A //test/claim pattern and a label bound to a declared operation row run remotely; the
+    // remote client decodes each (gunbc.compute.remote_build_client remote_test_operand_of).
+    let is_remote = |o: &String| {
+        o == "//test/claim"
+            || o.starts_with("//test/claim/")
+            || o.starts_with("//test/claim:")
+            || cli_run::target_invocation_host::operand_is_declared_operation_label(o)
     };
-    let claims = operands.iter().filter(|o| is_claim(o)).count();
-    if claims == 0 {
+    let remote = operands.iter().filter(|o| is_remote(o)).count();
+    if remote == 0 {
         return TestRoute::Local;
     }
-    if claims != operands.len() {
+    if remote != operands.len() {
         let others: Vec<&str> = operands
             .iter()
-            .filter(|o| !is_claim(o))
+            .filter(|o| !is_remote(o))
             .map(String::as_str)
             .collect();
         return TestRoute::Refused(format!(
-            "this request mixes //test/claim targets (which run remotely) with {} (which run here); run them as two commands, or pass --local to run all of them here",
+            "this request mixes targets that run remotely (//test/claim, declared-operation labels) with {} (which run here); run them as two commands, or pass --local to run all of them here",
             others.join(", ")
         ));
     }
@@ -959,6 +966,38 @@ mod test_route_tests {
         );
         assert_eq!(
             route(&["//gunbc/instruments:x"], false, false, &[], &[]),
+            TestRoute::Local
+        );
+    }
+
+    /// A label bound to a declared operation row runs remotely by default, mixes with claims, and
+    /// every exemption still routes it here -- where `run_producer` refuses it typed. Another
+    /// instrument label is not a declared row and stays local.
+    #[test]
+    fn a_declared_operation_label_runs_remotely_by_default_and_its_exemptions_run_here() {
+        let clippy = ["//gunbc/instruments:clippy"];
+        assert_eq!(route(&clippy, false, false, &[], &[]), TestRoute::Remote);
+        assert_eq!(
+            route(
+                &["//gunbc/instruments:clippy", "//test/claim/a:all"],
+                false,
+                false,
+                &[],
+                &[]
+            ),
+            TestRoute::Remote
+        );
+        assert_eq!(
+            route_pinned(&clippy, false, false, "srv4"),
+            TestRoute::Remote
+        );
+        assert_eq!(route(&clippy, true, false, &[], &[]), TestRoute::Local);
+        assert_eq!(
+            route(&clippy, false, false, &[], &[("GITHUB_ACTIONS", "true")]),
+            TestRoute::Local
+        );
+        assert_eq!(
+            route(&["//gunbc/instruments:self-host"], false, false, &[], &[]),
             TestRoute::Local
         );
     }

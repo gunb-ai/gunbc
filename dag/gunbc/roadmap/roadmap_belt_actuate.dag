@@ -137,6 +137,7 @@ import gunbc.roadmap.roadmap_belt {
   DesiredMember,
   ObservedMember,
   dispatch_member_key,
+  belt_desired_members,
   belt_reconcile_upsert_count,
 }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label }
@@ -3651,7 +3652,7 @@ fn belt_spawn_session_uuid(node_id: MintedIdentity, attempt_key: String) -> Stri
 
 fn belt_actuate_spawn_member(instance: HostDashboardInstance, m: DispatchMember, workdir: String, launch: LaunchIdentity) -> BeltSpawnOutcome {
   match m {
-    DesiredMember { node_id: nid, node: node } =>
+    DesiredMember { node } =>
       match clock_now_probed_at() {
         Present { value: probed_at } =>
           belt_actuate_spawn_for_instance(
@@ -3664,7 +3665,7 @@ fn belt_actuate_spawn_member(instance: HostDashboardInstance, m: DispatchMember,
           )
         Absent =>
           SpawnFailed {
-            node_id: nid,
+            node_id: node.identity as String,
             step: "attempt-clock",
             detail: "clock observation refused; an attempt without a stamp would collide with a later one — fail-closed, no unknown-stamped attempts",
             provider: belt_dispatch_spawn_unselected_provider_wire_label(),
@@ -3692,9 +3693,9 @@ fn belt_actuate_teardown_member_for_instance(
         instance: instance,
         session_name: session.session_name,
       )
-    DesiredMember { node_id: nid, node: _ } =>
+    DesiredMember { node: _ } =>
       TeardownFailed {
-        session_name: nid,
+        session_name: dispatch_member_key(m: m),
         detail: "belt teardown expected ObservedMember (carries live session); got DesiredMember — fail-closed, no teardown without an observed session",
       }
   }
@@ -4334,10 +4335,6 @@ type BeltLaunchPass {
   teardowns: List<DispatchMember>,
 }
 
-fn belt_tick_desired_candidates(frontier: SpawnFrontier) -> List<DispatchMember> {
-  frontier.ready |> map(n => DesiredMember { node_id: n.node as String, node: n })
-}
-
 fn belt_tick_launch_pass_refused(
   standing: LaunchHostStanding,
   state: SpawnMode,
@@ -4350,7 +4347,7 @@ fn belt_tick_launch_pass_refused(
     reconcile: belt_tick_empty_reconcile(state: state),
     host_refusal: Present { value: host_refusal },
     decisions: belt_tick_admit(
-      candidates: belt_tick_desired_candidates(frontier: frontier),
+      candidates: belt_desired_members(frontier: frontier),
       standing: standing,
       graph: graph,
       merged: merged,
@@ -4524,7 +4521,7 @@ fn belt_tick_admit(
 
 fn belt_launch_member_node_id(m: DispatchMember) -> String {
   match m {
-    DesiredMember { node_id: _, node } => node.node as String
+    DesiredMember { node } => node.node as String
     ObservedMember { node_id, session: _ } => node_id
   }
 }
