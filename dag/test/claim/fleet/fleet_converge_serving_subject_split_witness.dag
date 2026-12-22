@@ -1,6 +1,6 @@
 module test.claim.fleet.fleet_converge_serving_subject_split_witness
 import test.fixture.machine_identity { fixture_handle, SyntheticSrvNotInTheRegistry }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_3598aa }
 
 import gunbc.hostname_allocation { fleet_machine_registry, allocated_canonical_hostname }
 import std.types { Bool, String, List }
@@ -123,8 +123,8 @@ test fn the_serving_pair_is_grouped_on_the_machine_it_mutates() -> Bool {
 }
 
 test fn srv1_executing_for_a_butch_subject_is_admitted() -> Bool {
-  match fleet_converge_split_precheck(executor_runner_name: Present { value: "srv1-03-1764067000-4213" }, subject_host: Present { value: "srv14" }) {
-    SplitOk { executor_runner_name: _, subject_host: subject } => subject == "srv14"
+  match fleet_converge_split_precheck(executor_runner_name: Present { value: "srv1-03-1764067000-4213" }, subject_host: Present { value: (operator_host_3598aa as String) }) {
+    SplitOk { executor_runner_name: _, subject_host: subject } => subject == (operator_host_3598aa as String)
     _ => false
   }
 }
@@ -134,15 +134,15 @@ test fn the_drain_rule_still_refuses_a_host_acting_on_itself() -> Bool {
     SubjectRequiredAndDistinct => true
     _ => false
   }
-    && match fleet_converge_split_precheck(executor_runner_name: Present { value: "srv14" }, subject_host: Present { value: "srv14" }) {
+    && match fleet_converge_split_precheck(executor_runner_name: Present { value: "srv14" }, subject_host: Present { value: (operator_host_3598aa as String) }) {
       SplitRefused { reason: _ } => true
       _ => false
     }
-    && match fleet_converge_split_precheck(executor_runner_name: Present { value: "actions-runner@srv14-01" }, subject_host: Present { value: "srv14" }) {
+    && match fleet_converge_split_precheck(executor_runner_name: Present { value: "actions-runner@srv14-01" }, subject_host: Present { value: (operator_host_3598aa as String) }) {
       SplitRefused { reason: _ } => true
       _ => false
     }
-    && match fleet_converge_install_subject_decision(rule: fleet_converge_mode_facts(mode: mode_named(name: "qualification_attempt")).subject_rule, executor_runner_name: "srv1-03-1764067000-4213", named_subject: "srv14", own_host: "srv1") {
+    && match fleet_converge_install_subject_decision(rule: fleet_converge_mode_facts(mode: mode_named(name: "qualification_attempt")).subject_rule, executor_runner_name: "srv1-03-1764067000-4213", named_subject: (operator_host_3598aa as String), own_host: "srv1") {
       InstallSubjectRefused { reason: why } => match why { InstallModeDeclaresNoSubject => true  _ => false }
       _ => false
     }
@@ -158,8 +158,8 @@ test fn the_install_rule_admits_the_pair_the_drain_rule_refuses() -> Bool {
     SubjectMayBeTheExecutorsOwnMachine => true
     _ => false
   }
-    && match fleet_converge_install_subject_decision(rule: SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "actions-runner@srv14-01", named_subject: "srv14", own_host: "srv1") {
-      InstallSubjectOnNamedSubject { executor_runner_name: e, subject_host: s } => e == "actions-runner@srv14-01" && s == "srv14"
+    && match fleet_converge_install_subject_decision(rule: SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "actions-runner@srv14-01", named_subject: (operator_host_3598aa as String), own_host: "srv1") {
+      InstallSubjectOnNamedSubject { executor_runner_name: e, subject_host: s } => e == "actions-runner@srv14-01" && s == (operator_host_3598aa as String)
       _ => false
     }
     && match fleet_converge_install_subject_decision(rule: SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "srv3-01-1764067000-1", named_subject: "srv3", own_host: "srv3") {
@@ -173,7 +173,7 @@ test fn a_serving_dispatch_that_names_no_machine_refuses() -> Bool {
     InstallSubjectRefused { reason: why } => match why { InstallSubjectAbsent => true  _ => false }
     _ => false
   }
-    && match fleet_converge_install_subject_decision(rule: SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "", named_subject: "srv14", own_host: "srv1") {
+    && match fleet_converge_install_subject_decision(rule: SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "", named_subject: (operator_host_3598aa as String), own_host: "srv1") {
       InstallSubjectRefused { reason: why } => match why { InstallExecutorIdentityAbsent => true  _ => false }
       _ => false
     }
@@ -192,7 +192,7 @@ test fn a_serving_subject_that_resolves_to_no_endpoint_refuses() -> Bool {
     SshTargetRefused { endpoint: _, refusal: why } => string_contains(s: ssh_target_refusal_text(endpoint: "srv-not-in-the-registry", refusal: why), pattern: "anchor row")
     _ => false
   }
-    && match anchored_ssh_target(host: operator_host_srv14, principal: executor_bootstrap_principal.login) {
+    && match anchored_ssh_target(host: operator_host_3598aa, principal: executor_bootstrap_principal.login) {
       SshTargetResolved { target: t } => ssh_target_wire(target: t) as String != ""
       _ => false
     }
@@ -237,7 +237,7 @@ test fn every_mode_step_whose_entry_reads_the_rule_carries_the_rule_its_facts_ro
       }
     )
     && env_text_of(step: fleet_converge_runner_host_file_observe_step(), key: fleet_converge_subject_rule_env_name) == ""
-    && match fleet_converge_install_subject_decision(rule: fleet_converge_split_rule_of_wire(wire: ""), executor_runner_name: "srv1-03-1764067000-4213", named_subject: "srv14", own_host: "srv1") {
+    && match fleet_converge_install_subject_decision(rule: fleet_converge_split_rule_of_wire(wire: ""), executor_runner_name: "srv1-03-1764067000-4213", named_subject: (operator_host_3598aa as String), own_host: "srv1") {
       InstallSubjectRefused { reason: why } => match why { InstallModeDeclaresNoSubject => true  _ => false }
       _ => false
     }
@@ -270,7 +270,7 @@ test fn the_emitted_rule_pairs_each_gated_mode_with_its_own_rule() -> Bool {
     && string_contains(s: rendered, pattern: concat("'", split_rule_wire_not_applicable, "'"))
     && fleet_converge_split_rule_wire(rule: SubjectRequiredAndDistinct) == split_rule_wire_required_and_distinct
     && fleet_converge_split_rule_of_wire(wire: split_rule_wire_may_be_executors_own) == SubjectMayBeTheExecutorsOwnMachine
-    && match fleet_converge_install_subject_decision(rule: fleet_converge_split_rule_of_wire(wire: "required_and_distinct_"), executor_runner_name: "srv1-03-1764067000-4213", named_subject: "srv14", own_host: "srv1") {
+    && match fleet_converge_install_subject_decision(rule: fleet_converge_split_rule_of_wire(wire: "required_and_distinct_"), executor_runner_name: "srv1-03-1764067000-4213", named_subject: (operator_host_3598aa as String), own_host: "srv1") {
       InstallSubjectRefused { reason: why } => match why { InstallModeDeclaresNoSubject => true  _ => false }
       _ => false
     }
