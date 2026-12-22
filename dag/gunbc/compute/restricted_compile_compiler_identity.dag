@@ -67,13 +67,6 @@ type RestrictedCompileCompilerFold
   = Folded { generation: PreMaterializationIdentity }
   | FoldRefused { reason: String }
 
-fn rci_identity_wire_refused(serve_binary: String, subject_root: String, line: String) -> RestrictedCompileCompilerObservationRead {
-  ReadRefused {
-    path: subject_root,
-    detail: join(["the compiler identity command ", serve_binary, " printed a first line that is not the declared wire form of one sha256: prefix followed by 64-digit lower-hex SHA-256: ", trim(s: line)], "")
-  }
-}
-
 fn restricted_compile_compiler_identity_of_output(
   serve_binary: String,
   subject_root: String,
@@ -90,18 +83,17 @@ fn restricted_compile_compiler_identity_of_output(
       match first(stdout.split(delimiter: "\n")) {
         Absent => ReadRefused { path: subject_root, detail: join(["the compiler identity command ", serve_binary, " printed no identity line"], "") }
         Present { value: line } =>
-          if !starts_with(s: trim(s: line), prefix: "sha256:") || string_length(s: trim(s: line)) != 71 {
-            rci_identity_wire_refused(serve_binary: serve_binary, subject_root: subject_root, line: line)
-          } else {
-            match sha256_hex_digest(hex: substring(s: trim(s: line), start: 7, end: 71)) {
-            Absent => rci_identity_wire_refused(serve_binary: serve_binary, subject_root: subject_root, line: line)
+          match sha256_hex_digest(hex: trim(s: line)) {
+            Absent => ReadRefused {
+              path: subject_root,
+              detail: join(["the compiler identity command ", serve_binary, " printed a first field that is not a 64-digit lower-hex SHA-256: ", trim(s: line)], "")
+            }
             Present { value: digest } => Read {
               observation: RestrictedCompileCompilerObservation {
                 subject_identity_text: digest.hex as String,
                 toolchain_identity_text: toolchain_text,
                 source_roster: Absent
               }
-            }
             }
           }
       }
