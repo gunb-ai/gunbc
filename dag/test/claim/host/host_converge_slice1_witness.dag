@@ -1,73 +1,15 @@
 module test.claim.host.host_converge_slice1_witness
 
-import test.fixture.runner_slot_names { fixture_srv1_unit }
-import std.types { Bool, NonEmptyStr, List, String }
-import gunbc.host.host_effect { LocalShell }
-import gunbc.runner.runner_host_deploy { runner_index_seq }
-import extdeps.systemd { systemd_memory_max_property, MemoryMax, systemd_tasks_max_property, parse_systemd_task_limit_show }
-import gunbc.host.host_converge { fleet_converge_policy, ConvergeVerdict, Drifted, PerSlotMemoryCap, VerdictAbsent, VerdictConverged }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.runner.runner_unit_live_read {
-  gunbc_srv1_runner_unit_live_read_fixture,
-  RunnerUnitLiveReadRow,
-  runner_unit_live_read_typed,
-}
-import gunbc.fleet.fleet_show_effective_read {
-  runner_unit_live_read_row_from_stdout,
-  runner_unit_memory_live_read_from_stdout,
-  per_slot_memory_cap_verdict_from_unit_read,
-}
-import gunbc.systemctl_show_read {
-  systemctl_show_property_read,
-  SystemdPropertyCaptured,
-  SystemdPropertyBlank,
-  SystemdPropertyCaptureRefused,
-  systemctl_show_property_operation_argv_matches_transport,
-}
-import gunbc.systemctl_list_units {
-  systemctl_list_units_active_services,
-  systemctl_list_units_line_as_unit,
-}
-import gunbc.host.host_converge_slice1 {
-  host_converge_from_policy,
-  converge_knob_by_name,
-  host_converge_slice1_probe_unit,
-  host_converge_slice1_knob_name,
-  host_converge_slice1_srv1_per_slot_memory_max_knob,
-  host_converge_slice1_memory_cap_verdict,
-  host_converge_slice1_fixture_receipt,
-  host_converge_slice1_cross_check_enumeration,
-  HostConvergeSlice1EnumerationCrossCheck,
-  CrossCheckWithinDeclared, CrossCheckMismatch, CrossCheckWidthUnresolved,
-  HostConvergeSlice1EnumerationMismatch,
-  HostConvergeSlice1Refused,
-  host_converge_slice1_unit_outcome_to_legacy_result,
-  host_converge_slice1_tasks_knob_name,
-  host_converge_slice1_tasks_knob,
-  host_converge_slice1_tasks_verdict,
-  host_converge_slice1_tasks_receipt,
-  host_converge_slice1_tasks_receipt_is_valid,
-  host_converge_slice1_tasks_headroom_refuses,
-  HostConvergeSlice1UnitTasksConverged,
-  HostConvergeSlice1TasksConverged,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv3, operator_host_e2d4b7 }
-import gunbc.runner.runner_slot_allocation {
-  gunbc_runner_committed_width,
-  RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
-}
-import std.disposition { Scaffold, Terminal }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_slice1_knob_is_per_slot_memory_max_on_srv1() -> Bool {
-  match host_converge_slice1_srv1_per_slot_memory_max_knob() {
+  match gunbc.host.host_converge_slice1.host_converge_slice1_srv1_per_slot_memory_max_knob() {
     Present { value: knob } =>
-      knob.name == host_converge_slice1_knob_name
+      knob.name == gunbc.host.host_converge_slice1.host_converge_slice1_knob_name
         && match knob.target {
-          PerSlotMemoryCap { dropin_path: _, instance_glob: _, property: p, bytes_value: b } =>
-            p == systemd_memory_max_property && b == knob.desired
+          gunbc.host.host_converge.PerSlotMemoryCap { dropin_path: _, instance_glob: _, property: p, bytes_value: b } =>
+            p == extdeps.systemd.systemd_memory_max_property && b == knob.desired
           _ => false
         }
     Absent => false
@@ -75,18 +17,18 @@ test fn witness_slice1_knob_is_per_slot_memory_max_on_srv1() -> Bool {
 }
 
 test fn witness_fixture_infinity_drifts_against_model_desired() -> Bool {
-  match host_converge_slice1_fixture_receipt() {
+  match gunbc.host.host_converge_slice1.host_converge_slice1_fixture_receipt() {
     Present { value: receipt } =>
-      receipt.host == operator_host_srv1
-        && receipt.unit == host_converge_slice1_probe_unit
-        && receipt.verdict == Drifted
+      receipt.host == gunbc.fleet.fleet_host_identity.operator_host_srv1
+        && receipt.unit == gunbc.host.host_converge_slice1.host_converge_slice1_probe_unit
+        && receipt.verdict == gunbc.host.host_converge.Drifted
     Absent => false
   }
 }
 
 test fn witness_stdout_parse_grounds_memory_max() -> Bool {
-  match runner_unit_live_read_row_from_stdout(
-    unit: host_converge_slice1_probe_unit,
+  match gunbc.fleet.fleet_show_effective_read.runner_unit_live_read_row_from_stdout(
+    unit: gunbc.host.host_converge_slice1.host_converge_slice1_probe_unit,
     stdout: "infinity\n0\ninfinity\n",
     probed_at: "2026-07-16",
   ) {
@@ -96,8 +38,8 @@ test fn witness_stdout_parse_grounds_memory_max() -> Bool {
 }
 
 test fn witness_short_stdout_is_read_absent() -> Bool {
-  match runner_unit_memory_live_read_from_stdout(
-    unit: host_converge_slice1_probe_unit,
+  match gunbc.fleet.fleet_show_effective_read.runner_unit_memory_live_read_from_stdout(
+    unit: gunbc.host.host_converge_slice1.host_converge_slice1_probe_unit,
     stdout: "infinity\n",
     probed_at: "2026-07-16",
   ) {
@@ -107,18 +49,18 @@ test fn witness_short_stdout_is_read_absent() -> Bool {
 }
 
 test fn witness_verdict_uses_converge_target_not_string_flatten() -> Bool {
-  match host_converge_slice1_srv1_per_slot_memory_max_knob() {
+  match gunbc.host.host_converge_slice1.host_converge_slice1_srv1_per_slot_memory_max_knob() {
     Present { value: knob } =>
-      match host_converge_slice1_memory_cap_verdict(
-        read: runner_unit_live_read_typed(row: gunbc_srv1_runner_unit_live_read_fixture),
+      match gunbc.host.host_converge_slice1.host_converge_slice1_memory_cap_verdict(
+        read: gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: gunbc.runner.runner_unit_live_read.gunbc_srv1_runner_unit_live_read_fixture),
         knob: knob,
       ) {
-        Present { value: Drifted } =>
-          match per_slot_memory_cap_verdict_from_unit_read(
-            read: runner_unit_live_read_typed(row: gunbc_srv1_runner_unit_live_read_fixture),
+        Present { value: gunbc.host.host_converge.Drifted } =>
+          match gunbc.fleet.fleet_show_effective_read.per_slot_memory_cap_verdict_from_unit_read(
+            read: gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: gunbc.runner.runner_unit_live_read.gunbc_srv1_runner_unit_live_read_fixture),
             target: knob.target,
           ) {
-            Present { value: Drifted } => true
+            Present { value: gunbc.host.host_converge.Drifted } => true
             _ => false
           }
         _ => false
@@ -128,97 +70,97 @@ test fn witness_verdict_uses_converge_target_not_string_flatten() -> Bool {
 }
 
 fn witness_slice1_show_property_local_read_holds() -> Bool {
-  match systemctl_show_property_read(transport: LocalShell, unit: host_converge_slice1_probe_unit, property: MemoryMax) {
-    SystemdPropertyCaptured { value: v } => v == "8589934592"
-    SystemdPropertyBlank => false
-    SystemdPropertyCaptureRefused { reason: _ } => false
+  match gunbc.systemctl_show_read.systemctl_show_property_read(transport: gunbc.host.host_effect.LocalShell, unit: gunbc.host.host_converge_slice1.host_converge_slice1_probe_unit, property: extdeps.systemd.MemoryMax) {
+    gunbc.systemctl_show_read.SystemdPropertyCaptured { value: v } => v == "8589934592"
+    gunbc.systemctl_show_read.SystemdPropertyBlank => false
+    gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } => false
   }
 }
 
 test fn witness_transport_reads_use_show_property_authority() -> Bool {
-  systemctl_show_property_operation_argv_matches_transport(
-    unit: host_converge_slice1_probe_unit,
-    property: MemoryMax,
+  gunbc.systemctl_show_read.systemctl_show_property_operation_argv_matches_transport(
+    unit: gunbc.host.host_converge_slice1.host_converge_slice1_probe_unit,
+    property: extdeps.systemd.MemoryMax,
   )
     && witness_slice1_show_property_local_read_holds()
 }
 
 test fn witness_list_units_line_parser_takes_first_field_only() -> Bool {
-  systemctl_list_units_line_as_unit(
+  gunbc.systemctl_list_units.systemctl_list_units_line_as_unit(
     line: "actions-runner@srv3-01.service loaded active running GitHub Actions Runner",
-  ) == "actions-runner@srv3-01.service" as NonEmptyStr
+  ) == "actions-runner@srv3-01.service" as std.types.NonEmptyStr
 }
 
 test fn witness_enumerate_units_uses_typed_list_units_op() -> Bool {
-  match systemctl_list_units_active_services(instance_glob: "actions-runner@srv3-*.service" as NonEmptyStr) {
+  match gunbc.systemctl_list_units.systemctl_list_units_active_services(instance_glob: "actions-runner@srv3-*.service" as std.types.NonEmptyStr) {
     Present { value: units } =>
       length(units) == 2
-        && (match units.first() { Present { value: u } => u == "actions-runner@srv3-01.service" as NonEmptyStr  Absent => false })
-        && (match units.skip(n: 1).first() { Present { value: u } => u == "actions-runner@srv3-02.service" as NonEmptyStr  Absent => false })
+        && (match units.first() { Present { value: u } => u == "actions-runner@srv3-01.service" as std.types.NonEmptyStr  Absent => false })
+        && (match units.skip(n: 1).first() { Present { value: u } => u == "actions-runner@srv3-02.service" as std.types.NonEmptyStr  Absent => false })
     Absent => false
   }
 }
 
 test fn witness_cross_check_allows_under_count_for_width_increase() -> Bool {
-  let empty_units: List<NonEmptyStr> = []
-  match host_converge_slice1_cross_check_enumeration(host: operator_host_srv3, units: empty_units) {
-    CrossCheckWithinDeclared => true
-    CrossCheckMismatch { mismatch: _ } => false
-    CrossCheckWidthUnresolved { host: _, cause: _ } => false
+  let empty_units: std.types.List<std.types.NonEmptyStr> = []
+  match gunbc.host.host_converge_slice1.host_converge_slice1_cross_check_enumeration(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, units: empty_units) {
+    gunbc.host.host_converge_slice1.CrossCheckWithinDeclared => true
+    gunbc.host.host_converge_slice1.CrossCheckMismatch { mismatch: _ } => false
+    gunbc.host.host_converge_slice1.CrossCheckWidthUnresolved { host: _, cause: _ } => false
   }
 }
 
 fn slice1_declared_width(host: HostIdentity) -> Int {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: _ } => 0 - 1
-    RunnerWidthDerived { slots: n } => n
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => 0 - 1
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => n
   }
 }
 
 test fn witness_cross_check_refuses_a_host_whose_width_is_unresolved() -> Bool {
-  let ken_units: List<NonEmptyStr> = ["actions-runner@host-e2d4b7-01.service" as NonEmptyStr]
-  let srv2_units: List<NonEmptyStr> = ["actions-runner@srv2-01.service" as NonEmptyStr]
-  (match host_converge_slice1_cross_check_enumeration(host: operator_host_e2d4b7, units: ken_units) {
-    CrossCheckWidthUnresolved { host: h, cause: c } =>
-      (h as String) == (operator_host_e2d4b7 as String)
+  let ken_units: std.types.List<std.types.NonEmptyStr> = ["actions-runner@host-e2d4b7-01.service" as std.types.NonEmptyStr]
+  let srv2_units: std.types.List<std.types.NonEmptyStr> = ["actions-runner@srv2-01.service" as std.types.NonEmptyStr]
+  (match gunbc.host.host_converge_slice1.host_converge_slice1_cross_check_enumeration(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, units: ken_units) {
+    gunbc.host.host_converge_slice1.CrossCheckWidthUnresolved { host: h, cause: c } =>
+      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 as String)
         && string_contains(s: c, pattern: "is UNRESOLVED, not zero")
-    CrossCheckWithinDeclared => false
-    CrossCheckMismatch { mismatch: _ } => false
+    gunbc.host.host_converge_slice1.CrossCheckWithinDeclared => false
+    gunbc.host.host_converge_slice1.CrossCheckMismatch { mismatch: _ } => false
   })
-    && (match host_converge_slice1_cross_check_enumeration(host: operator_host_srv2, units: srv2_units) {
-      CrossCheckMismatch { mismatch: m } => (m.host as String) == (operator_host_srv2 as String) && m.declared_count == 0
-      CrossCheckWithinDeclared => false
-      CrossCheckWidthUnresolved { host: _, cause: _ } => false
+    && (match gunbc.host.host_converge_slice1.host_converge_slice1_cross_check_enumeration(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, units: srv2_units) {
+      gunbc.host.host_converge_slice1.CrossCheckMismatch { mismatch: m } => (m.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv2 as String) && m.declared_count == 0
+      gunbc.host.host_converge_slice1.CrossCheckWithinDeclared => false
+      gunbc.host.host_converge_slice1.CrossCheckWidthUnresolved { host: _, cause: _ } => false
     })
 }
 
 test fn witness_cross_check_refuses_observed_exceeds_declared() -> Bool {
-  let declared = slice1_declared_width(host: operator_host_srv3)
-  let excess_units: List<NonEmptyStr> = map(
-    runner_index_seq(n: declared + 1),
-    i => join(["actions-runner@srv3-", if i < 10 { join(["0", to_string(i)], "") } else { to_string(i) }, ".service"], "") as NonEmptyStr,
+  let declared = slice1_declared_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  let excess_units: std.types.List<std.types.NonEmptyStr> = map(
+    gunbc.runner.runner_host_deploy.runner_index_seq(n: declared + 1),
+    i => join(["actions-runner@srv3-", if i < 10 { join(["0", to_string(i)], "") } else { to_string(i) }, ".service"], "") as std.types.NonEmptyStr,
   )
-  match host_converge_slice1_cross_check_enumeration(host: operator_host_srv3, units: excess_units) {
-    CrossCheckMismatch { mismatch: mismatch } =>
-      mismatch.host == operator_host_srv3
+  match gunbc.host.host_converge_slice1.host_converge_slice1_cross_check_enumeration(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, units: excess_units) {
+    gunbc.host.host_converge_slice1.CrossCheckMismatch { mismatch: mismatch } =>
+      mismatch.host == gunbc.fleet.fleet_host_identity.operator_host_srv3
         && mismatch.declared_count == declared
         && length(mismatch.observed_units) == declared + 1
-    CrossCheckWithinDeclared => false
-    CrossCheckWidthUnresolved { host: _, cause: _ } => false
+    gunbc.host.host_converge_slice1.CrossCheckWithinDeclared => false
+    gunbc.host.host_converge_slice1.CrossCheckWidthUnresolved { host: _, cause: _ } => false
   }
 }
 
 test fn witness_tasks_knob_is_per_slot_tasks_max_on_srv1_and_srv3() -> Bool {
-  match host_converge_slice1_tasks_knob(host: operator_host_srv1) {
+  match gunbc.host.host_converge_slice1.host_converge_slice1_tasks_knob(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Present { value: knob } =>
-      knob.name == host_converge_slice1_tasks_knob_name
+      knob.name == gunbc.host.host_converge_slice1.host_converge_slice1_tasks_knob_name
         && knob.desired == "16384"
         && match knob.target {
-          PerSlotMemoryCap { dropin_path: _, instance_glob: _, property: p, bytes_value: b } =>
-            p == (systemd_tasks_max_property as String) && b == knob.desired
+          gunbc.host.host_converge.PerSlotMemoryCap { dropin_path: _, instance_glob: _, property: p, bytes_value: b } =>
+            p == (extdeps.systemd.systemd_tasks_max_property as String) && b == knob.desired
           _ => false
         }
-        && match host_converge_slice1_tasks_knob(host: operator_host_srv3) {
+        && match gunbc.host.host_converge_slice1.host_converge_slice1_tasks_knob(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
           Present { value: k3 } => k3.desired == "16384"
           Absent => false
         }
@@ -227,60 +169,60 @@ test fn witness_tasks_knob_is_per_slot_tasks_max_on_srv1_and_srv3() -> Bool {
 }
 
 test fn witness_tasks_verdict_outage_512_drifts() -> Bool {
-  match host_converge_slice1_tasks_knob(host: operator_host_srv1) {
+  match gunbc.host.host_converge_slice1.host_converge_slice1_tasks_knob(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Present { value: knob } =>
-      host_converge_slice1_tasks_verdict(limit: parse_systemd_task_limit_show(raw: "512"), knob: knob) == Drifted
-        && host_converge_slice1_tasks_verdict(limit: parse_systemd_task_limit_show(raw: "infinity"), knob: knob) == Drifted
+      gunbc.host.host_converge_slice1.host_converge_slice1_tasks_verdict(limit: extdeps.systemd.parse_systemd_task_limit_show(raw: "512"), knob: knob) == gunbc.host.host_converge.Drifted
+        && gunbc.host.host_converge_slice1.host_converge_slice1_tasks_verdict(limit: extdeps.systemd.parse_systemd_task_limit_show(raw: "infinity"), knob: knob) == gunbc.host.host_converge.Drifted
     Absent => false
   }
 }
 
 test fn witness_tasks_verdict_desired_count_converges_and_offbyone_drifts() -> Bool {
-  match host_converge_slice1_tasks_knob(host: operator_host_srv1) {
+  match gunbc.host.host_converge_slice1.host_converge_slice1_tasks_knob(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Present { value: knob } =>
-      host_converge_slice1_tasks_verdict(limit: parse_systemd_task_limit_show(raw: "16384"), knob: knob) == VerdictConverged
-        && host_converge_slice1_tasks_verdict(limit: parse_systemd_task_limit_show(raw: "16383"), knob: knob) == Drifted
+      gunbc.host.host_converge_slice1.host_converge_slice1_tasks_verdict(limit: extdeps.systemd.parse_systemd_task_limit_show(raw: "16384"), knob: knob) == gunbc.host.host_converge.VerdictConverged
+        && gunbc.host.host_converge_slice1.host_converge_slice1_tasks_verdict(limit: extdeps.systemd.parse_systemd_task_limit_show(raw: "16383"), knob: knob) == gunbc.host.host_converge.Drifted
     Absent => false
   }
 }
 
-fn tasks_verdict_is_absent(v: ConvergeVerdict) -> Bool {
+fn tasks_verdict_is_absent(v: gunbc.host.host_converge.ConvergeVerdict) -> Bool {
   match v {
-    VerdictConverged => false
-    Drifted => false
-    VerdictAbsent => true
+    gunbc.host.host_converge.VerdictConverged => false
+    gunbc.host.host_converge.Drifted => false
+    gunbc.host.host_converge.VerdictAbsent => true
   }
 }
 
 test fn witness_tasks_parse_empty_or_junk_is_absent_verdict() -> Bool {
-  match host_converge_slice1_tasks_knob(host: operator_host_srv1) {
+  match gunbc.host.host_converge_slice1.host_converge_slice1_tasks_knob(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Present { value: knob } =>
-      tasks_verdict_is_absent(v: host_converge_slice1_tasks_verdict(limit: parse_systemd_task_limit_show(raw: ""), knob: knob))
-        && tasks_verdict_is_absent(v: host_converge_slice1_tasks_verdict(limit: parse_systemd_task_limit_show(raw: "not-a-count"), knob: knob))
-        && !tasks_verdict_is_absent(v: host_converge_slice1_tasks_verdict(limit: parse_systemd_task_limit_show(raw: "512"), knob: knob))
+      tasks_verdict_is_absent(v: gunbc.host.host_converge_slice1.host_converge_slice1_tasks_verdict(limit: extdeps.systemd.parse_systemd_task_limit_show(raw: ""), knob: knob))
+        && tasks_verdict_is_absent(v: gunbc.host.host_converge_slice1.host_converge_slice1_tasks_verdict(limit: extdeps.systemd.parse_systemd_task_limit_show(raw: "not-a-count"), knob: knob))
+        && !tasks_verdict_is_absent(v: gunbc.host.host_converge_slice1.host_converge_slice1_tasks_verdict(limit: extdeps.systemd.parse_systemd_task_limit_show(raw: "512"), knob: knob))
     Absent => false
   }
 }
 
 test fn witness_tasks_outcome_routes_to_tasks_legacy_arm_preserving_applied() -> Bool {
-  match host_converge_slice1_tasks_knob(host: operator_host_srv1) {
+  match gunbc.host.host_converge_slice1.host_converge_slice1_tasks_knob(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Present { value: knob } => {
-      let receipt = host_converge_slice1_tasks_receipt(
-        host: operator_host_srv1,
-        unit: host_converge_slice1_probe_unit,
+      let receipt = gunbc.host.host_converge_slice1.host_converge_slice1_tasks_receipt(
+        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        unit: gunbc.host.host_converge_slice1.host_converge_slice1_probe_unit,
         knob: knob,
-        limit: parse_systemd_task_limit_show(raw: "16384"),
-        probed_at: "witness-fixture" as NonEmptyStr,
+        limit: extdeps.systemd.parse_systemd_task_limit_show(raw: "16384"),
+        probed_at: "witness-fixture" as std.types.NonEmptyStr,
         applied: true,
         read_back_converged: true,
         reapply_noop: true,
       )
-      host_converge_slice1_tasks_receipt_is_valid(receipt: receipt)
-        && match host_converge_slice1_unit_outcome_to_legacy_result(
-             HostConvergeSlice1UnitTasksConverged { unit: host_converge_slice1_probe_unit, applied: true, receipt: receipt }
+      gunbc.host.host_converge_slice1.host_converge_slice1_tasks_receipt_is_valid(receipt: receipt)
+        && match gunbc.host.host_converge_slice1.host_converge_slice1_unit_outcome_to_legacy_result(
+             (gunbc.host.host_converge_slice1.HostConvergeSlice1UnitTasksConverged { unit: gunbc.host.host_converge_slice1.host_converge_slice1_probe_unit, applied: true, receipt: receipt })
            ) {
-          HostConvergeSlice1TasksConverged { applied_knobs: n, receipt: r } =>
-            n == 1 && r.verdict == VerdictConverged
+          gunbc.host.host_converge_slice1.HostConvergeSlice1TasksConverged { applied_knobs: n, receipt: r } =>
+            n == 1 && r.verdict == gunbc.host.host_converge.VerdictConverged
           _ => false
         }
     }
@@ -289,36 +231,36 @@ test fn witness_tasks_outcome_routes_to_tasks_legacy_arm_preserving_applied() ->
 }
 
 test fn witness_tasks_receipt_invalid_when_read_still_drifted() -> Bool {
-  match host_converge_slice1_tasks_knob(host: operator_host_srv1) {
+  match gunbc.host.host_converge_slice1.host_converge_slice1_tasks_knob(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Present { value: knob } => {
-      let receipt = host_converge_slice1_tasks_receipt(
-        host: operator_host_srv1,
-        unit: host_converge_slice1_probe_unit,
+      let receipt = gunbc.host.host_converge_slice1.host_converge_slice1_tasks_receipt(
+        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        unit: gunbc.host.host_converge_slice1.host_converge_slice1_probe_unit,
         knob: knob,
-        limit: parse_systemd_task_limit_show(raw: "512"),
-        probed_at: "witness-fixture" as NonEmptyStr,
+        limit: extdeps.systemd.parse_systemd_task_limit_show(raw: "512"),
+        probed_at: "witness-fixture" as std.types.NonEmptyStr,
         applied: true,
         read_back_converged: true,
         reapply_noop: true,
       )
-      !host_converge_slice1_tasks_receipt_is_valid(receipt: receipt)
+      !gunbc.host.host_converge_slice1.host_converge_slice1_tasks_receipt_is_valid(receipt: receipt)
     }
     Absent => false
   }
 }
 
 test fn witness_tasks_guard_boundary_equality_refuses() -> Bool {
-  host_converge_slice1_tasks_headroom_refuses(current: 16384, target: 16384)
-    && host_converge_slice1_tasks_headroom_refuses(current: 16385, target: 16384)
-    && !host_converge_slice1_tasks_headroom_refuses(current: 16383, target: 16384)
+  gunbc.host.host_converge_slice1.host_converge_slice1_tasks_headroom_refuses(current: 16384, target: 16384)
+    && gunbc.host.host_converge_slice1.host_converge_slice1_tasks_headroom_refuses(current: 16385, target: 16384)
+    && !gunbc.host.host_converge_slice1.host_converge_slice1_tasks_headroom_refuses(current: 16383, target: 16384)
 }
 
 
 data slice1_swap_knob_name: String = "per_slot_memory_swap_max_bytes"
 
-fn slice1_swap_read(swap_raw: String) -> RunnerUnitLiveReadRow {
-  RunnerUnitLiveReadRow {
-    unit: fixture_srv1_unit(index: 1),
+fn slice1_swap_read(swap_raw: String) -> gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow {
+  gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow {
+    unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1),
     memory_max_raw: "26843545600",
     memory_swap_max_raw: swap_raw,
     memory_high_raw: "26843545600",
@@ -328,20 +270,20 @@ fn slice1_swap_read(swap_raw: String) -> RunnerUnitLiveReadRow {
 }
 
 test fn witness_swap_ceiling_32_gib_against_desired_zero_is_drifted() -> Bool {
-  match host_converge_from_policy(policy: fleet_converge_policy(), host: operator_host_srv1) {
+  match gunbc.host.host_converge_slice1.host_converge_from_policy(policy: gunbc.host.host_converge.fleet_converge_policy(), host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
     Present { value: hc } =>
-      match converge_knob_by_name(host: hc, name: slice1_swap_knob_name) {
+      match gunbc.host.host_converge_slice1.converge_knob_by_name(host: hc, name: slice1_swap_knob_name) {
         Present { value: knob } =>
-          match per_slot_memory_cap_verdict_from_unit_read(
-            read: runner_unit_live_read_typed(row: slice1_swap_read(swap_raw: "34359738368")),
+          match gunbc.fleet.fleet_show_effective_read.per_slot_memory_cap_verdict_from_unit_read(
+            read: gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: slice1_swap_read(swap_raw: "34359738368")),
             target: knob.target,
           ) {
-            Present { value: Drifted } =>
-              match per_slot_memory_cap_verdict_from_unit_read(
-                read: runner_unit_live_read_typed(row: slice1_swap_read(swap_raw: "0")),
+            Present { value: gunbc.host.host_converge.Drifted } =>
+              match gunbc.fleet.fleet_show_effective_read.per_slot_memory_cap_verdict_from_unit_read(
+                read: gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: slice1_swap_read(swap_raw: "0")),
                 target: knob.target,
               ) {
-                Present { value: VerdictConverged } => true
+                Present { value: gunbc.host.host_converge.VerdictConverged } => true
                 _ => false
               }
             _ => false

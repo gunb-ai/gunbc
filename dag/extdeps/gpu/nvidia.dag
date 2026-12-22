@@ -1,548 +1,532 @@
 module extdeps.gpu.nvidia
 
-import extdeps.gpu.types {
-  DenseTensorThroughput, TensorFp4, TensorFp8, TensorInt8, TensorBf16,
-  GpuDeviceCatalogRow, GpuComputeCapability, GpuRuntime, GpuSmCacheGeometry, Cuda,
-  cuda_compute_capabilities_authority, PcieAddInBoard, SxmModule,
-  GpuBoardCatalogFacts, GpuBoardAdmission, admit_gpu_board, RatedBoardPower, SingleGpu,
-  PassiveThermalSolution, ActiveThermalSolution,
-}
-import extdeps.memory.types { MemoryFacts, Dram, Hbm }
-import extdeps.nvidia.linux_driver_supported_chips { nvidia_linux_driver_supported_chips_authority }
-import extdeps.storage.types { PcieLink, PcieGeneration, Gen4 }
-import extdeps.vendor.nvidia { nvidia }
-import std.measure { ByteSize, byte_size, hardware_thread_count, bandwidth, hertz, watt, gibibyte, gibibyte_to_byte_size, giga_tensor_operations_per_second }
 
-import extdeps.external_authority { ExternalAuthority, FactCitation, CitedFigureStanding, CitedToAuthority, TranscribedUncited, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { decl_field_ref, DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import std.types { List, NonEmptyStr }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.gpu.nvidia",
       decl_name: "rtx_pro_pcie5_x16_endpoint",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data rtx_5090_interconnect: PcieLink = PcieLink { generation: Gen5, lane_count: 16 }
+data rtx_5090_interconnect: extdeps.storage.types.PcieLink = extdeps.storage.types.PcieLink { generation: Gen5, lane_count: 16 }
 
-data rtx_5090_sm_shared_memory: ByteSize = byte_size(count: 102400)
-data rtx_5090_sm_register_file: ByteSize = byte_size(count: 262144)
+data rtx_5090_sm_shared_memory: std.measure.ByteSize = std.measure.byte_size(count: 102400)
+data rtx_5090_sm_register_file: std.measure.ByteSize = std.measure.byte_size(count: 262144)
 
-data rtx_5090_sm_cache_geometry: GpuSmCacheGeometry = GpuSmCacheGeometry {
+data rtx_5090_sm_cache_geometry: extdeps.gpu.types.GpuSmCacheGeometry = extdeps.gpu.types.GpuSmCacheGeometry {
   shared_memory_per_sm: rtx_5090_sm_shared_memory,
   register_file_per_sm: rtx_5090_sm_register_file,
 }
 
-data rtx_5090_sm_cache_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "rtx_5090_sm_cache_geometry", field_name: "shared_memory_per_sm"),
-    authority: cuda_compute_capabilities_authority,
+data rtx_5090_sm_cache_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "rtx_5090_sm_cache_geometry", field_name: "shared_memory_per_sm"),
+    authority: extdeps.gpu.types.cuda_compute_capabilities_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "rtx_5090_sm_cache_geometry", field_name: "register_file_per_sm"),
-    authority: cuda_compute_capabilities_authority,
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "rtx_5090_sm_cache_geometry", field_name: "register_file_per_sm"),
+    authority: extdeps.gpu.types.cuda_compute_capabilities_authority,
   },
 ]
 
-data nvidia_rtx_5090_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_rtx_5090_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "GeForce RTX 5090",
   microarchitecture: "Blackwell",
-  execution_lane_count: hardware_thread_count(21760),
-  memory: MemoryFacts {
-    capacity: gibibyte_to_byte_size(g: gibibyte(count: 32)),
-    memory_kind: Dram,
+  execution_lane_count: std.measure.hardware_thread_count(21760),
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 32)),
+    memory_kind: extdeps.memory.types.Dram,
   },
-  memory_bandwidth: Present { value: bandwidth(count: 1792000000000) },
-  boost_clock: hertz(count: 2410000000),
+  memory_bandwidth: Present { value: std.measure.bandwidth(count: 1792000000000) },
+  boost_clock: std.measure.hertz(count: 2410000000),
   compute_capability: Present {
-    value: GpuComputeCapability {
-      vendor: nvidia,
+    value: extdeps.gpu.types.GpuComputeCapability {
+      vendor: extdeps.vendor.nvidia.nvidia,
       major: 12,
       minor: 0,
     }
   },
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: Present { value: rtx_5090_sm_cache_geometry },
   sm_cache_citations: rtx_5090_sm_cache_citations,
   figure_citations: [],
   dense_tensor_throughput: [],
 }
 
-data nvidia_rtx_5090_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_rtx_5090_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "GeForce RTX 5090",
   gpu: nvidia_rtx_5090_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: Present { value: rtx_5090_interconnect } },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 575) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: Present { value: rtx_5090_interconnect } },
+  board_power: Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 575) } },
   zero_power: none,
   thermal: none,
   pci_device_id: none,
   driver_listed_name: Present { value: "NVIDIA GeForce RTX 5090" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_5090_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_5090_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_rtx_5090_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_rtx_5090_board_facts)
+data nvidia_rtx_5090_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_rtx_5090_board_facts)
 
-data rtx_pro_6000_workstation_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rtx_pro_6000_workstation_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/"
   }
 }
 
-data rtx_pro_6000_workstation_datasheet_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rtx_pro_6000_workstation_datasheet_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/workstation-datasheet-blackwell-rtx-pro6000-x-nvidia-us-3519208-web.pdf"
   }
 }
 
-data rtx_pro_6000_max_q_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rtx_pro_6000_max_q_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000-max-q/"
   }
 }
 
-data rtx_pro_6000_server_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rtx_pro_6000_server_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/"
   }
 }
 
-data rtx_pro_6000_family_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rtx_pro_6000_family_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000-family/"
   }
 }
 
-data rtx_pro_6000_cuda_core_uncited_obligation: NonEmptyStr = "Read the CUDA core count off NVIDIA's RTX PRO 6000 Blackwell Max-Q product page or a Max-Q datasheet for this edition. The Workstation Edition datasheet (document 3519208) and the Server Edition page both state 24,064; the Max-Q product page states no count, and the equal value is assumed from the shared GB202 die, not read."
+data rtx_pro_6000_cuda_core_uncited_obligation: std.types.NonEmptyStr = "Read the CUDA core count off NVIDIA's RTX PRO 6000 Blackwell Max-Q product page or a Max-Q datasheet for this edition. The Workstation Edition datasheet (document 3519208) and the Server Edition page both state 24,064; the Max-Q product page states no count, and the equal value is assumed from the shared GB202 die, not read."
 
-data rtx_pro_6000_workstation_cuda_core_standing: CitedFigureStanding = CitedToAuthority {
+data rtx_pro_6000_workstation_cuda_core_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
   authority: rtx_pro_6000_workstation_datasheet_authority
 }
 
-data rtx_pro_pcie5_x16_endpoint: PcieLink = PcieLink { generation: Gen5, lane_count: 16 }
+data rtx_pro_pcie5_x16_endpoint: extdeps.storage.types.PcieLink = extdeps.storage.types.PcieLink { generation: Gen5, lane_count: 16 }
 
-data rtx_pro_6000_max_q_cuda_core_standing: CitedFigureStanding = TranscribedUncited {
+data rtx_pro_6000_max_q_cuda_core_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: rtx_pro_6000_cuda_core_uncited_obligation
 }
 
-data rtx_pro_6000_server_cuda_core_standing: CitedFigureStanding = CitedToAuthority {
+data rtx_pro_6000_server_cuda_core_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
   authority: rtx_pro_6000_server_authority
 }
 
-data nvidia_declared_figure_standings: List<CitedFigureStanding> = [
+data nvidia_declared_figure_standings: std.types.List<extdeps.external_authority.CitedFigureStanding> = [
   rtx_pro_6000_workstation_cuda_core_standing,
   rtx_pro_6000_max_q_cuda_core_standing,
   rtx_pro_6000_server_cuda_core_standing,
 ]
 
-data nvidia_rtx_pro_6000_workstation_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_rtx_pro_6000_workstation_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX PRO 6000 Blackwell Workstation Edition",
   microarchitecture: "Blackwell",
-  execution_lane_count: hardware_thread_count(24064),
-  memory: MemoryFacts {
-    capacity: gibibyte_to_byte_size(g: gibibyte(count: 96)),
-    memory_kind: Dram,
+  execution_lane_count: std.measure.hardware_thread_count(24064),
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 96)),
+    memory_kind: extdeps.memory.types.Dram,
   },
-  memory_bandwidth: Present { value: bandwidth(count: 1792000000000) },
+  memory_bandwidth: Present { value: std.measure.bandwidth(count: 1792000000000) },
   boost_clock: none,
   compute_capability: Present {
-    value: GpuComputeCapability {
-      vendor: nvidia,
+    value: extdeps.gpu.types.GpuComputeCapability {
+      vendor: extdeps.vendor.nvidia.nvidia,
       major: 12,
       minor: 0,
     }
   },
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: rtx_pro_6000_workstation_figure_citations,
   dense_tensor_throughput: [],
 }
 
-data nvidia_rtx_pro_6000_workstation_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_rtx_pro_6000_workstation_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX PRO 6000 Blackwell Workstation Edition",
   gpu: nvidia_rtx_pro_6000_workstation_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: Present { value: rtx_pro_pcie5_x16_endpoint } },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 600) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: Present { value: rtx_pro_pcie5_x16_endpoint } },
+  board_power: Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 600) } },
   zero_power: none,
   thermal: none,
   pci_device_id: none,
   driver_listed_name: Present { value: "NVIDIA RTX PRO 6000 Blackwell Workstation Edition" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_facts", field_name: "board_power"), authority: rtx_pro_6000_workstation_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_facts", field_name: "attachment"), authority: rtx_pro_6000_workstation_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_facts", field_name: "board_power"), authority: rtx_pro_6000_workstation_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_facts", field_name: "attachment"), authority: rtx_pro_6000_workstation_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_rtx_pro_6000_workstation_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_rtx_pro_6000_workstation_board_facts)
+data nvidia_rtx_pro_6000_workstation_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_rtx_pro_6000_workstation_board_facts)
 
-data nvidia_rtx_pro_6000_max_q_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_rtx_pro_6000_max_q_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX PRO 6000 Blackwell Max-Q",
   microarchitecture: "Blackwell",
-  execution_lane_count: hardware_thread_count(24064),
-  memory: MemoryFacts {
-    capacity: gibibyte_to_byte_size(g: gibibyte(count: 96)),
-    memory_kind: Dram,
+  execution_lane_count: std.measure.hardware_thread_count(24064),
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 96)),
+    memory_kind: extdeps.memory.types.Dram,
   },
-  memory_bandwidth: Present { value: bandwidth(count: 1792000000000) },
+  memory_bandwidth: Present { value: std.measure.bandwidth(count: 1792000000000) },
   boost_clock: none,
   compute_capability: Present {
-    value: GpuComputeCapability {
-      vendor: nvidia,
+    value: extdeps.gpu.types.GpuComputeCapability {
+      vendor: extdeps.vendor.nvidia.nvidia,
       major: 12,
       minor: 0,
     }
   },
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: rtx_pro_6000_max_q_figure_citations,
   dense_tensor_throughput: rtx_pro_6000_max_q_dense_tensor_throughput,
 }
 
-data nvidia_rtx_pro_6000_max_q_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_rtx_pro_6000_max_q_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX PRO 6000 Blackwell Max-Q",
   gpu: nvidia_rtx_pro_6000_max_q_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: Present { value: rtx_pro_pcie5_x16_endpoint } },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 300) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: Present { value: rtx_pro_pcie5_x16_endpoint } },
+  board_power: Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 300) } },
   zero_power: none,
   thermal: none,
   pci_device_id: none,
   driver_listed_name: Present { value: "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_board_facts", field_name: "board_power"), authority: rtx_pro_6000_max_q_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_board_facts", field_name: "attachment"), authority: rtx_pro_6000_family_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_board_facts", field_name: "board_power"), authority: rtx_pro_6000_max_q_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_board_facts", field_name: "attachment"), authority: rtx_pro_6000_family_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_rtx_pro_6000_max_q_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_rtx_pro_6000_max_q_board_facts)
+data nvidia_rtx_pro_6000_max_q_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_rtx_pro_6000_max_q_board_facts)
 
-data nvidia_rtx_pro_6000_server_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_rtx_pro_6000_server_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX PRO 6000 Blackwell Server Edition",
   microarchitecture: "Blackwell",
-  execution_lane_count: hardware_thread_count(24064),
-  memory: MemoryFacts {
-    capacity: gibibyte_to_byte_size(g: gibibyte(count: 96)),
-    memory_kind: Dram,
+  execution_lane_count: std.measure.hardware_thread_count(24064),
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 96)),
+    memory_kind: extdeps.memory.types.Dram,
   },
-  memory_bandwidth: Present { value: bandwidth(count: 1597000000000) },
+  memory_bandwidth: Present { value: std.measure.bandwidth(count: 1597000000000) },
   boost_clock: none,
   compute_capability: Present {
-    value: GpuComputeCapability {
-      vendor: nvidia,
+    value: extdeps.gpu.types.GpuComputeCapability {
+      vendor: extdeps.vendor.nvidia.nvidia,
       major: 12,
       minor: 0,
     }
   },
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: rtx_pro_6000_server_figure_citations,
   dense_tensor_throughput: [],
 }
 
-data nvidia_rtx_pro_6000_server_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_rtx_pro_6000_server_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX PRO 6000 Blackwell Server Edition",
   gpu: nvidia_rtx_pro_6000_server_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: Present { value: rtx_pro_pcie5_x16_endpoint } },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 600) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: Present { value: rtx_pro_pcie5_x16_endpoint } },
+  board_power: Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 600) } },
   zero_power: none,
-  thermal: Present { value: PassiveThermalSolution },
+  thermal: Present { value: extdeps.gpu.types.PassiveThermalSolution },
   pci_device_id: none,
   driver_listed_name: Present { value: "NVIDIA RTX PRO 6000 Blackwell Server Edition" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_board_facts", field_name: "board_power"), authority: rtx_pro_6000_server_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_board_facts", field_name: "attachment"), authority: rtx_pro_6000_family_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_board_facts", field_name: "thermal"), authority: rtx_pro_6000_server_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_board_facts", field_name: "board_power"), authority: rtx_pro_6000_server_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_board_facts", field_name: "attachment"), authority: rtx_pro_6000_family_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_board_facts", field_name: "thermal"), authority: rtx_pro_6000_server_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_rtx_pro_6000_server_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_rtx_pro_6000_server_board_facts)
+data nvidia_rtx_pro_6000_server_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_rtx_pro_6000_server_board_facts)
 
-data rtx_pro_6000_workstation_figure_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_catalog", field_name: "memory_bandwidth"),
+data rtx_pro_6000_workstation_figure_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_catalog", field_name: "memory_bandwidth"),
     authority: rtx_pro_6000_workstation_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_catalog", field_name: "memory"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_catalog", field_name: "memory"),
     authority: rtx_pro_6000_workstation_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_catalog", field_name: "execution_lane_count"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_catalog", field_name: "execution_lane_count"),
     authority: rtx_pro_6000_workstation_datasheet_authority,
   },
 ]
 
-data rtx_pro_6000_max_q_figure_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_catalog", field_name: "memory_bandwidth"),
+data rtx_pro_6000_max_q_figure_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_catalog", field_name: "memory_bandwidth"),
     authority: rtx_pro_6000_max_q_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_catalog", field_name: "memory"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_catalog", field_name: "memory"),
     authority: rtx_pro_6000_max_q_authority,
   },
 ]
 
-data rtx_pro_6000_server_figure_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_catalog", field_name: "memory_bandwidth"),
+data rtx_pro_6000_server_figure_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_catalog", field_name: "memory_bandwidth"),
     authority: rtx_pro_6000_server_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_catalog", field_name: "memory"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_catalog", field_name: "memory"),
     authority: rtx_pro_6000_server_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_catalog", field_name: "execution_lane_count"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_server_catalog", field_name: "execution_lane_count"),
     authority: rtx_pro_6000_server_authority,
   },
 ]
 
-data rtx_pro_5000_datasheet_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rtx_pro_5000_datasheet_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.nvidia.com/content/dam/en-zz/Solutions/products/workstations/professional-desktop-gpus/rtx-pro-5000-blackwell/workstation-datasheet-blackwell-rtx-pro-5000-5488550-nvidia.pdf"
   }
 }
 
-data nvidia_rtx_pro_5000_48gb_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_rtx_pro_5000_48gb_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX PRO 5000 Blackwell",
   microarchitecture: "Blackwell",
-  execution_lane_count: hardware_thread_count(14080),
-  memory: MemoryFacts {
-    capacity: gibibyte_to_byte_size(g: gibibyte(count: 48)),
-    memory_kind: Dram,
+  execution_lane_count: std.measure.hardware_thread_count(14080),
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 48)),
+    memory_kind: extdeps.memory.types.Dram,
   },
-  memory_bandwidth: Present { value: bandwidth(count: 1344000000000) },
+  memory_bandwidth: Present { value: std.measure.bandwidth(count: 1344000000000) },
   boost_clock: none,
   compute_capability: Present {
-    value: GpuComputeCapability {
-      vendor: nvidia,
+    value: extdeps.gpu.types.GpuComputeCapability {
+      vendor: extdeps.vendor.nvidia.nvidia,
       major: 12,
       minor: 0,
     }
   },
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: rtx_pro_5000_48gb_figure_citations,
   dense_tensor_throughput: [],
 }
 
-data nvidia_rtx_pro_5000_48gb_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_rtx_pro_5000_48gb_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX PRO 5000 Blackwell",
   gpu: nvidia_rtx_pro_5000_48gb_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: Present { value: rtx_pro_pcie5_x16_endpoint } },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 300) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: Present { value: rtx_pro_pcie5_x16_endpoint } },
+  board_power: Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 300) } },
   zero_power: none,
   thermal: none,
   pci_device_id: none,
   driver_listed_name: Present { value: "NVIDIA RTX PRO 5000 Blackwell" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_48gb_board_facts", field_name: "board_power"), authority: rtx_pro_5000_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_48gb_board_facts", field_name: "attachment"), authority: rtx_pro_5000_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_48gb_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_48gb_board_facts", field_name: "board_power"), authority: rtx_pro_5000_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_48gb_board_facts", field_name: "attachment"), authority: rtx_pro_5000_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_48gb_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_rtx_pro_5000_48gb_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_rtx_pro_5000_48gb_board_facts)
+data nvidia_rtx_pro_5000_48gb_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_rtx_pro_5000_48gb_board_facts)
 
-data nvidia_rtx_pro_5000_72gb_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_rtx_pro_5000_72gb_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX PRO 5000 72GB Blackwell",
   microarchitecture: "Blackwell",
-  execution_lane_count: hardware_thread_count(14080),
-  memory: MemoryFacts {
-    capacity: gibibyte_to_byte_size(g: gibibyte(count: 72)),
-    memory_kind: Dram,
+  execution_lane_count: std.measure.hardware_thread_count(14080),
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 72)),
+    memory_kind: extdeps.memory.types.Dram,
   },
-  memory_bandwidth: Present { value: bandwidth(count: 1344000000000) },
+  memory_bandwidth: Present { value: std.measure.bandwidth(count: 1344000000000) },
   boost_clock: none,
   compute_capability: Present {
-    value: GpuComputeCapability {
-      vendor: nvidia,
+    value: extdeps.gpu.types.GpuComputeCapability {
+      vendor: extdeps.vendor.nvidia.nvidia,
       major: 12,
       minor: 0,
     }
   },
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: rtx_pro_5000_72gb_figure_citations,
   dense_tensor_throughput: [],
 }
 
-data nvidia_rtx_pro_5000_72gb_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_rtx_pro_5000_72gb_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX PRO 5000 72GB Blackwell",
   gpu: nvidia_rtx_pro_5000_72gb_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: Present { value: rtx_pro_pcie5_x16_endpoint } },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 300) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: Present { value: rtx_pro_pcie5_x16_endpoint } },
+  board_power: Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 300) } },
   zero_power: none,
   thermal: none,
   pci_device_id: none,
   driver_listed_name: none,
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_72gb_board_facts", field_name: "board_power"), authority: rtx_pro_5000_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_72gb_board_facts", field_name: "attachment"), authority: rtx_pro_5000_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_72gb_board_facts", field_name: "board_power"), authority: rtx_pro_5000_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_72gb_board_facts", field_name: "attachment"), authority: rtx_pro_5000_datasheet_authority },
   ],
 }
 
-data nvidia_rtx_pro_5000_72gb_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_rtx_pro_5000_72gb_board_facts)
+data nvidia_rtx_pro_5000_72gb_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_rtx_pro_5000_72gb_board_facts)
 
-data rtx_pro_5000_48gb_figure_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_48gb_catalog", field_name: "memory"),
+data rtx_pro_5000_48gb_figure_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_48gb_catalog", field_name: "memory"),
     authority: rtx_pro_5000_datasheet_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_48gb_catalog", field_name: "memory_bandwidth"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_48gb_catalog", field_name: "memory_bandwidth"),
     authority: rtx_pro_5000_datasheet_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_48gb_catalog", field_name: "execution_lane_count"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_48gb_catalog", field_name: "execution_lane_count"),
     authority: rtx_pro_5000_datasheet_authority,
   },
 ]
 
-data rtx_pro_5000_72gb_figure_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_72gb_catalog", field_name: "memory"),
+data rtx_pro_5000_72gb_figure_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_72gb_catalog", field_name: "memory"),
     authority: rtx_pro_5000_datasheet_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_72gb_catalog", field_name: "memory_bandwidth"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_72gb_catalog", field_name: "memory_bandwidth"),
     authority: rtx_pro_5000_datasheet_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_72gb_catalog", field_name: "execution_lane_count"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_5000_72gb_catalog", field_name: "execution_lane_count"),
     authority: rtx_pro_5000_datasheet_authority,
   },
 ]
 
-data hgx_b200_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data hgx_b200_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/enterprise-reference-architectures/hgx-ai-factory-h100-h200-b200/latest/components.html"
   }
 }
 
-data hgx_b300_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data hgx_b300_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/enterprise-reference-architectures/hgx-ai-factory/latest/components.html"
   }
 }
 
-data nvidia_b200_sxm_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_b200_sxm_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "NVIDIA B200 SXM",
   microarchitecture: "Blackwell",
   execution_lane_count: none,
-  memory: MemoryFacts {
-    capacity: gibibyte_to_byte_size(g: gibibyte(count: 180)),
-    memory_kind: Hbm,
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 180)),
+    memory_kind: extdeps.memory.types.Hbm,
   },
   memory_bandwidth: none,
   boost_clock: none,
   compute_capability: Present {
-    value: GpuComputeCapability {
-      vendor: nvidia,
+    value: extdeps.gpu.types.GpuComputeCapability {
+      vendor: extdeps.vendor.nvidia.nvidia,
       major: 10,
       minor: 0,
     }
   },
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: nvidia_b200_sxm_figure_citations,
   dense_tensor_throughput: nvidia_b200_sxm_dense_tensor_throughput,
 }
 
-data nvidia_b200_sxm_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_b200_sxm_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "NVIDIA B200 SXM",
   gpu: nvidia_b200_sxm_catalog,
-  composition: SingleGpu,
-  attachment: SxmModule,
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.SxmModule,
   board_power: none,
   zero_power: none,
   thermal: none,
   pci_device_id: none,
   driver_listed_name: Present { value: "NVIDIA B200" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_b200_sxm_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_b200_sxm_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_b200_sxm_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_b200_sxm_board_facts)
+data nvidia_b200_sxm_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_b200_sxm_board_facts)
 
-data nvidia_b300_sxm_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_b300_sxm_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "NVIDIA B300 SXM",
   microarchitecture: "Blackwell",
   execution_lane_count: none,
-  memory: MemoryFacts {
-    capacity: gibibyte_to_byte_size(g: gibibyte(count: 288)),
-    memory_kind: Hbm,
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 288)),
+    memory_kind: extdeps.memory.types.Hbm,
   },
   memory_bandwidth: none,
   boost_clock: none,
   compute_capability: none,
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: nvidia_b300_sxm_figure_citations,
   dense_tensor_throughput: [],
 }
 
-data nvidia_b300_sxm_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_b300_sxm_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "NVIDIA B300 SXM",
   gpu: nvidia_b300_sxm_catalog,
-  composition: SingleGpu,
-  attachment: SxmModule,
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.SxmModule,
   board_power: none,
   zero_power: none,
   thermal: none,
@@ -551,190 +535,190 @@ data nvidia_b300_sxm_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
   figure_citations: [],
 }
 
-data nvidia_b300_sxm_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_b300_sxm_board_facts)
+data nvidia_b300_sxm_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_b300_sxm_board_facts)
 
-data nvidia_b200_sxm_figure_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_b200_sxm_catalog", field_name: "compute_capability"),
-    authority: cuda_compute_capabilities_authority,
+data nvidia_b200_sxm_figure_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_b200_sxm_catalog", field_name: "compute_capability"),
+    authority: extdeps.gpu.types.cuda_compute_capabilities_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_b200_sxm_catalog", field_name: "memory"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_b200_sxm_catalog", field_name: "memory"),
     authority: hgx_b200_authority,
   },
 ]
 
-data nvidia_b300_sxm_figure_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_b300_sxm_catalog", field_name: "memory"),
+data nvidia_b300_sxm_figure_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_b300_sxm_catalog", field_name: "memory"),
     authority: hgx_b300_authority,
   },
 ]
 
-data h200_nvl_dense_obligation: NonEmptyStr = "Read the H200 NVL dense Tensor Core figures from an NVIDIA H200 datasheet that states them without sparsity. www.nvidia.com/en-us/data-center/h200/ states FP8/INT8 3,341 and BF16 1,671 TFLOPS 'with sparsity'; the dense value used here is exactly half, by the convention that sparsity doubles the rate, and no page read states the halving." as NonEmptyStr
+data h200_nvl_dense_obligation: std.types.NonEmptyStr = "Read the H200 NVL dense Tensor Core figures from an NVIDIA H200 datasheet that states them without sparsity. www.nvidia.com/en-us/data-center/h200/ states FP8/INT8 3,341 and BF16 1,671 TFLOPS 'with sparsity'; the dense value used here is exactly half, by the convention that sparsity doubles the rate, and no page read states the halving." as std.types.NonEmptyStr
 
-data max_q_fp4_dense_obligation: NonEmptyStr = "Read the RTX PRO 6000 Blackwell Max-Q dense FP4 throughput from NVIDIA's datasheet. The Max-Q product page states 3511 TOPS 'theoretical FP4 TOPS using sparsity'; the dense value used here is exactly half, by the sparsity-doubles-the-rate convention, and no page read states the halving." as NonEmptyStr
+data max_q_fp4_dense_obligation: std.types.NonEmptyStr = "Read the RTX PRO 6000 Blackwell Max-Q dense FP4 throughput from NVIDIA's datasheet. The Max-Q product page states 3511 TOPS 'theoretical FP4 TOPS using sparsity'; the dense value used here is exactly half, by the sparsity-doubles-the-rate convention, and no page read states the halving." as std.types.NonEmptyStr
 
-data max_q_bf16_dense_obligation: NonEmptyStr = "Read the RTX PRO 6000 Blackwell Max-Q dense BF16 throughput from NVIDIA's datasheet. The ~0.44 PF used here is an operator reading (2026-10-21); the Max-Q product page states no per-datatype breakdown." as NonEmptyStr
+data max_q_bf16_dense_obligation: std.types.NonEmptyStr = "Read the RTX PRO 6000 Blackwell Max-Q dense BF16 throughput from NVIDIA's datasheet. The ~0.44 PF used here is an operator reading (2026-10-21); the Max-Q product page states no per-datatype breakdown." as std.types.NonEmptyStr
 
-data b200_dense_obligation: NonEmptyStr = "Read the B200 dense FP4 and BF16 throughput from an NVIDIA B200 / HGX B200 datasheet that states them without sparsity. The ~9 PF FP4 and ~2.25 PF BF16 used here are operator readings (2026-10-21); no page was read." as NonEmptyStr
+data b200_dense_obligation: std.types.NonEmptyStr = "Read the B200 dense FP4 and BF16 throughput from an NVIDIA B200 / HGX B200 datasheet that states them without sparsity. The ~9 PF FP4 and ~2.25 PF BF16 used here are operator readings (2026-10-21); no page was read." as std.types.NonEmptyStr
 
-data rtx_pro_6000_max_q_dense_tensor_throughput: List<DenseTensorThroughput> = [
-  DenseTensorThroughput {
-    datatype: TensorFp4,
-    rate: giga_tensor_operations_per_second(count: 1755500),
-    standing: TranscribedUncited { read_obligation: max_q_fp4_dense_obligation },
+data rtx_pro_6000_max_q_dense_tensor_throughput: std.types.List<extdeps.gpu.types.DenseTensorThroughput> = [
+  extdeps.gpu.types.DenseTensorThroughput {
+    datatype: extdeps.gpu.types.TensorFp4,
+    rate: std.measure.giga_tensor_operations_per_second(count: 1755500),
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: max_q_fp4_dense_obligation },
   },
-  DenseTensorThroughput {
-    datatype: TensorBf16,
-    rate: giga_tensor_operations_per_second(count: 440000),
-    standing: TranscribedUncited { read_obligation: max_q_bf16_dense_obligation },
-  },
-]
-
-data nvidia_b200_sxm_dense_tensor_throughput: List<DenseTensorThroughput> = [
-  DenseTensorThroughput {
-    datatype: TensorFp4,
-    rate: giga_tensor_operations_per_second(count: 9000000),
-    standing: TranscribedUncited { read_obligation: b200_dense_obligation },
-  },
-  DenseTensorThroughput {
-    datatype: TensorBf16,
-    rate: giga_tensor_operations_per_second(count: 2250000),
-    standing: TranscribedUncited { read_obligation: b200_dense_obligation },
+  extdeps.gpu.types.DenseTensorThroughput {
+    datatype: extdeps.gpu.types.TensorBf16,
+    rate: std.measure.giga_tensor_operations_per_second(count: 440000),
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: max_q_bf16_dense_obligation },
   },
 ]
 
-data h200_nvl_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data nvidia_b200_sxm_dense_tensor_throughput: std.types.List<extdeps.gpu.types.DenseTensorThroughput> = [
+  extdeps.gpu.types.DenseTensorThroughput {
+    datatype: extdeps.gpu.types.TensorFp4,
+    rate: std.measure.giga_tensor_operations_per_second(count: 9000000),
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: b200_dense_obligation },
+  },
+  extdeps.gpu.types.DenseTensorThroughput {
+    datatype: extdeps.gpu.types.TensorBf16,
+    rate: std.measure.giga_tensor_operations_per_second(count: 2250000),
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: b200_dense_obligation },
+  },
+]
+
+data h200_nvl_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.nvidia.com/en-us/data-center/h200/"
   }
 }
 
-data nvidia_h200_nvl_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_h200_nvl_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "NVIDIA H200 NVL",
   microarchitecture: "Hopper",
   execution_lane_count: none,
-  memory: MemoryFacts {
-    capacity: byte_size(count: 141000000000),
-    memory_kind: Hbm,
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.byte_size(count: 141000000000),
+    memory_kind: extdeps.memory.types.Hbm,
   },
-  memory_bandwidth: Present { value: bandwidth(count: 4800000000000) },
+  memory_bandwidth: Present { value: std.measure.bandwidth(count: 4800000000000) },
   boost_clock: none,
   compute_capability: Present {
-    value: GpuComputeCapability {
-      vendor: nvidia,
+    value: extdeps.gpu.types.GpuComputeCapability {
+      vendor: extdeps.vendor.nvidia.nvidia,
       major: 9,
       minor: 0,
     }
   },
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: nvidia_h200_nvl_figure_citations,
   dense_tensor_throughput: nvidia_h200_nvl_dense_tensor_throughput,
 }
 
-data nvidia_h200_nvl_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_h200_nvl_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "NVIDIA H200 NVL",
   gpu: nvidia_h200_nvl_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: none },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 600) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: none },
+  board_power: Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 600) } },
   zero_power: none,
   thermal: none,
   pci_device_id: none,
   driver_listed_name: Present { value: "NVIDIA H200 NVL" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_h200_nvl_board_facts", field_name: "board_power"), authority: h200_nvl_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_h200_nvl_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_h200_nvl_board_facts", field_name: "board_power"), authority: h200_nvl_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_h200_nvl_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_h200_nvl_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_h200_nvl_board_facts)
+data nvidia_h200_nvl_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_h200_nvl_board_facts)
 
-data nvidia_h200_nvl_figure_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_h200_nvl_catalog", field_name: "memory"),
+data nvidia_h200_nvl_figure_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_h200_nvl_catalog", field_name: "memory"),
     authority: h200_nvl_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_h200_nvl_catalog", field_name: "memory_bandwidth"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_h200_nvl_catalog", field_name: "memory_bandwidth"),
     authority: h200_nvl_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_h200_nvl_catalog", field_name: "compute_capability"),
-    authority: cuda_compute_capabilities_authority,
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_h200_nvl_catalog", field_name: "compute_capability"),
+    authority: extdeps.gpu.types.cuda_compute_capabilities_authority,
   },
 ]
 
-data nvidia_h200_nvl_dense_tensor_throughput: List<DenseTensorThroughput> = [
-  DenseTensorThroughput {
-    datatype: TensorFp8,
-    rate: giga_tensor_operations_per_second(count: 1670500),
-    standing: TranscribedUncited { read_obligation: h200_nvl_dense_obligation },
+data nvidia_h200_nvl_dense_tensor_throughput: std.types.List<extdeps.gpu.types.DenseTensorThroughput> = [
+  extdeps.gpu.types.DenseTensorThroughput {
+    datatype: extdeps.gpu.types.TensorFp8,
+    rate: std.measure.giga_tensor_operations_per_second(count: 1670500),
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: h200_nvl_dense_obligation },
   },
-  DenseTensorThroughput {
-    datatype: TensorInt8,
-    rate: giga_tensor_operations_per_second(count: 1670500),
-    standing: TranscribedUncited { read_obligation: h200_nvl_dense_obligation },
+  extdeps.gpu.types.DenseTensorThroughput {
+    datatype: extdeps.gpu.types.TensorInt8,
+    rate: std.measure.giga_tensor_operations_per_second(count: 1670500),
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: h200_nvl_dense_obligation },
   },
-  DenseTensorThroughput {
-    datatype: TensorBf16,
-    rate: giga_tensor_operations_per_second(count: 835500),
-    standing: TranscribedUncited { read_obligation: h200_nvl_dense_obligation },
+  extdeps.gpu.types.DenseTensorThroughput {
+    datatype: extdeps.gpu.types.TensorBf16,
+    rate: std.measure.giga_tensor_operations_per_second(count: 835500),
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: h200_nvl_dense_obligation },
   },
 ]
 
-data rtx_2000_ada_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rtx_2000_ada_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.nvidia.com/en-us/design-visualization/rtx-2000/"
   }
 }
 
-data nvidia_rtx_2000_ada_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_rtx_2000_ada_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX 2000 Ada Generation",
   microarchitecture: "Ada Lovelace",
   execution_lane_count: none,
-  memory: MemoryFacts {
-    capacity: gibibyte_to_byte_size(g: gibibyte(count: 16)),
-    memory_kind: Dram,
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)),
+    memory_kind: extdeps.memory.types.Dram,
   },
   memory_bandwidth: none,
   boost_clock: none,
   compute_capability: none,
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_catalog", field_name: "memory"), authority: rtx_2000_ada_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_catalog", field_name: "microarchitecture"), authority: rtx_2000_ada_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_catalog", field_name: "memory"), authority: rtx_2000_ada_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_catalog", field_name: "microarchitecture"), authority: rtx_2000_ada_authority },
   ],
   dense_tensor_throughput: [],
 }
 
-data nvidia_rtx_2000_ada_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_rtx_2000_ada_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX 2000 Ada Generation",
   gpu: nvidia_rtx_2000_ada_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: Present { value: PcieLink { generation: Gen4, lane_count: 8 } } },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 70) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: Present { value: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen4, lane_count: 8 } } },
+  board_power: Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 70) } },
   zero_power: none,
-  thermal: Present { value: ActiveThermalSolution },
+  thermal: Present { value: extdeps.gpu.types.ActiveThermalSolution },
   pci_device_id: none,
   driver_listed_name: Present { value: "NVIDIA RTX 2000 Ada Generation" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_facts", field_name: "board_power"), authority: rtx_2000_ada_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_facts", field_name: "attachment"), authority: rtx_2000_ada_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_facts", field_name: "thermal"), authority: rtx_2000_ada_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_facts", field_name: "board_power"), authority: rtx_2000_ada_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_facts", field_name: "attachment"), authority: rtx_2000_ada_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_facts", field_name: "thermal"), authority: rtx_2000_ada_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_rtx_2000_ada_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_rtx_2000_ada_board_facts)
+data nvidia_rtx_2000_ada_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_rtx_2000_ada_board_facts)

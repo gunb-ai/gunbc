@@ -1,15 +1,8 @@
 module test.claim.harness_conversation_fork
 
-import std.types { Bool, String }
-import gunbc.harness.harness_conversation_fork {
-  ConversationForkPoint, ConversationForkAdmittance, ForkAdmitted, ForkInvalid, conversation_fork_admit,
-  KvPrefixResidency, Resident, NotResident, Unobserved, Evicted, Incompatible,
-  KvPrefixResidencyObservation, KvPlacementPreference, PreferWarmLocation, ExecuteColdFromDurableState,
-  kv_prefix_residency_placement,
-}
 
-fn fork_point_fixture() -> ConversationForkPoint {
-  ConversationForkPoint {
+fn fork_point_fixture() -> gunbc.harness.harness_conversation_fork.ConversationForkPoint {
+  gunbc.harness.harness_conversation_fork.ConversationForkPoint {
     attempt_lineage: "lineage-abc",
     epoch: 2,
     round: 7,
@@ -21,33 +14,33 @@ fn fork_point_fixture() -> ConversationForkPoint {
 }
 
 test fn a_fork_point_with_exact_identity_match_is_admitted() -> Bool {
-  match conversation_fork_admit(
+  match gunbc.harness.harness_conversation_fork.conversation_fork_admit(
     point: fork_point_fixture(),
     model_identity: "deepseek-v4@serving-a",
     wire_shape: "anthropic-messages",
     chain_fingerprint_at_point: "fnv1a64:chain1",
     chain_fingerprint_now: "fnv1a64:chain1",
   ) {
-    ForkAdmitted { point } =>
+    gunbc.harness.harness_conversation_fork.ForkAdmitted { point } =>
       point.attempt_lineage == "lineage-abc"
         && point.epoch == 2
         && point.round == 7
         && point.request_digest == "fnv1a64:req7"
         && point.response_digest == "fnv1a64:resp7"
-    ForkInvalid { cause: _ } => false
+    gunbc.harness.harness_conversation_fork.ForkInvalid { cause: _ } => false
   }
 }
 
 test fn a_fork_across_a_model_change_is_invalid_with_its_named_cause() -> Bool {
-  match conversation_fork_admit(
+  match gunbc.harness.harness_conversation_fork.conversation_fork_admit(
     point: fork_point_fixture(),
     model_identity: "glm-5.3@serving-b",
     wire_shape: "anthropic-messages",
     chain_fingerprint_at_point: "fnv1a64:chain1",
     chain_fingerprint_now: "fnv1a64:chain1",
   ) {
-    ForkAdmitted { point: _ } => false
-    ForkInvalid { cause } =>
+    gunbc.harness.harness_conversation_fork.ForkAdmitted { point: _ } => false
+    gunbc.harness.harness_conversation_fork.ForkInvalid { cause } =>
       string_contains(s: cause, pattern: "a fork across a model change replays context the engine never computed")
         && string_contains(s: cause, pattern: "deepseek-v4@serving-a")
         && string_contains(s: cause, pattern: "glm-5.3@serving-b")
@@ -55,15 +48,15 @@ test fn a_fork_across_a_model_change_is_invalid_with_its_named_cause() -> Bool {
 }
 
 test fn a_fork_across_a_wire_shape_change_is_invalid_with_its_named_cause() -> Bool {
-  match conversation_fork_admit(
+  match gunbc.harness.harness_conversation_fork.conversation_fork_admit(
     point: fork_point_fixture(),
     model_identity: "deepseek-v4@serving-a",
     wire_shape: "openai-chat-completions",
     chain_fingerprint_at_point: "fnv1a64:chain1",
     chain_fingerprint_now: "fnv1a64:chain1",
   ) {
-    ForkAdmitted { point: _ } => false
-    ForkInvalid { cause } =>
+    gunbc.harness.harness_conversation_fork.ForkAdmitted { point: _ } => false
+    gunbc.harness.harness_conversation_fork.ForkInvalid { cause } =>
       string_contains(s: cause, pattern: "wire-shape change")
         && string_contains(s: cause, pattern: "anthropic-messages")
         && string_contains(s: cause, pattern: "openai-chat-completions")
@@ -71,78 +64,78 @@ test fn a_fork_across_a_wire_shape_change_is_invalid_with_its_named_cause() -> B
 }
 
 test fn a_fork_after_the_chain_moved_is_invalid_with_its_named_cause() -> Bool {
-  match conversation_fork_admit(
+  match gunbc.harness.harness_conversation_fork.conversation_fork_admit(
     point: fork_point_fixture(),
     model_identity: "deepseek-v4@serving-a",
     wire_shape: "anthropic-messages",
     chain_fingerprint_at_point: "fnv1a64:chain1",
     chain_fingerprint_now: "fnv1a64:chain2",
   ) {
-    ForkAdmitted { point: _ } => false
-    ForkInvalid { cause } =>
+    gunbc.harness.harness_conversation_fork.ForkAdmitted { point: _ } => false
+    gunbc.harness.harness_conversation_fork.ForkInvalid { cause } =>
       string_contains(s: cause, pattern: "the alignment chain the context was built against changed")
         && string_contains(s: cause, pattern: "fnv1a64:chain1")
         && string_contains(s: cause, pattern: "fnv1a64:chain2")
   }
 }
 
-fn residency_label(standing: KvPrefixResidency) -> String {
+fn residency_label(standing: gunbc.harness.harness_conversation_fork.KvPrefixResidency) -> String {
   match standing {
-    Resident => "resident"
-    NotResident => "not-resident"
-    Unobserved => "unobserved"
-    Evicted => "evicted"
-    Incompatible => "incompatible"
+    gunbc.harness.harness_conversation_fork.Resident => "resident"
+    gunbc.harness.harness_conversation_fork.NotResident => "not-resident"
+    gunbc.harness.harness_conversation_fork.Unobserved => "unobserved"
+    gunbc.harness.harness_conversation_fork.Evicted => "evicted"
+    gunbc.harness.harness_conversation_fork.Incompatible => "incompatible"
   }
 }
 
 test fn residency_standings_are_five_distinct_variants() -> Bool {
-  let a = residency_label(standing: Resident)
-  let b = residency_label(standing: NotResident)
-  let c = residency_label(standing: Unobserved)
-  let d = residency_label(standing: Evicted)
-  let e = residency_label(standing: Incompatible)
+  let a = residency_label(standing: gunbc.harness.harness_conversation_fork.Resident)
+  let b = residency_label(standing: gunbc.harness.harness_conversation_fork.NotResident)
+  let c = residency_label(standing: gunbc.harness.harness_conversation_fork.Unobserved)
+  let d = residency_label(standing: gunbc.harness.harness_conversation_fork.Evicted)
+  let e = residency_label(standing: gunbc.harness.harness_conversation_fork.Incompatible)
   a != b && a != c && a != d && a != e
     && b != c && b != d && b != e
     && c != d && c != e
     && d != e
 }
 
-fn prefers_warm(preference: KvPlacementPreference) -> Bool {
+fn prefers_warm(preference: gunbc.harness.harness_conversation_fork.KvPlacementPreference) -> Bool {
   match preference {
-    PreferWarmLocation => true
-    ExecuteColdFromDurableState => false
+    gunbc.harness.harness_conversation_fork.PreferWarmLocation => true
+    gunbc.harness.harness_conversation_fork.ExecuteColdFromDurableState => false
   }
 }
 
 test fn only_resident_prefers_warm_and_unobserved_defaults_to_cold() -> Bool {
-  prefers_warm(kv_prefix_residency_placement(standing: Resident))
-    && !prefers_warm(kv_prefix_residency_placement(standing: NotResident))
-    && !prefers_warm(kv_prefix_residency_placement(standing: Unobserved))
-    && !prefers_warm(kv_prefix_residency_placement(standing: Evicted))
-    && !prefers_warm(kv_prefix_residency_placement(standing: Incompatible))
+  prefers_warm(gunbc.harness.harness_conversation_fork.kv_prefix_residency_placement(standing: gunbc.harness.harness_conversation_fork.Resident))
+    && !prefers_warm(gunbc.harness.harness_conversation_fork.kv_prefix_residency_placement(standing: gunbc.harness.harness_conversation_fork.NotResident))
+    && !prefers_warm(gunbc.harness.harness_conversation_fork.kv_prefix_residency_placement(standing: gunbc.harness.harness_conversation_fork.Unobserved))
+    && !prefers_warm(gunbc.harness.harness_conversation_fork.kv_prefix_residency_placement(standing: gunbc.harness.harness_conversation_fork.Evicted))
+    && !prefers_warm(gunbc.harness.harness_conversation_fork.kv_prefix_residency_placement(standing: gunbc.harness.harness_conversation_fork.Incompatible))
 }
 
 test fn a_residency_observation_binds_the_identities_a_warm_location_must_match() -> Bool {
-  let observed = KvPrefixResidencyObservation {
+  let observed = gunbc.harness.harness_conversation_fork.KvPrefixResidencyObservation {
     serving_unit: "serving-a",
     model_identity: "deepseek-v4",
     tokenizer_identity: "tokenizer-v4",
     chat_template_identity: "template-v4",
     semantic_prompt_digest: "fnv1a64:sem",
     wire_digest: "fnv1a64:wire",
-    standing: Unobserved,
+    standing: gunbc.harness.harness_conversation_fork.Unobserved,
     observed_at: "2026-09-30T00:00:00Z",
   }
   match observed.standing {
-    Unobserved =>
+    gunbc.harness.harness_conversation_fork.Unobserved =>
       observed.serving_unit == "serving-a"
         && observed.model_identity == "deepseek-v4"
         && observed.tokenizer_identity == "tokenizer-v4"
         && observed.chat_template_identity == "template-v4"
         && observed.semantic_prompt_digest == "fnv1a64:sem"
         && observed.wire_digest == "fnv1a64:wire"
-        && !prefers_warm(kv_prefix_residency_placement(standing: observed.standing))
+        && !prefers_warm(gunbc.harness.harness_conversation_fork.kv_prefix_residency_placement(standing: observed.standing))
     _ => false
   }
 }

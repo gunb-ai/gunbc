@@ -1,10 +1,5 @@
 module gunbc.design.brand_mark_raster
 
-import std.types { Int, List }
-import std.optional { Absent, Present }
-import extdeps.color.srgb { Srgb8 }
-import extdeps.w3c.png { PngIndexedImage, PngPaletteEntry, PngSrgbRenderingIntent }
-import gunbc.design.brand_mark { BrandMark, BrandMarkBox, BrandMarkDisc, BrandMarkShape, RoundedBox, Disc, brand_mark_frame }
 
 data brand_raster_grid: Int = 4
 
@@ -12,7 +7,7 @@ fn brand_raster_samples() -> Int {
   brand_raster_grid * brand_raster_grid
 }
 
-type BrandRasterGround = BrandClearGround | BrandBadgeGround { paint: Srgb8, corner: Int }
+type BrandRasterGround = BrandClearGround | BrandBadgeGround { paint: extdeps.color.srgb.Srgb8, corner: Int }
 
 type BrandRasterPlacement {
   x: Int
@@ -25,8 +20,8 @@ type BrandRasterSpec {
   canvas: Int
   ground: BrandRasterGround
   placement: BrandRasterPlacement
-  ink: Srgb8
-  intent: PngSrgbRenderingIntent
+  ink: extdeps.color.srgb.Srgb8
+  intent: extdeps.w3c.png.PngSrgbRenderingIntent
 }
 
 type BrandRasterRefusal =
@@ -34,19 +29,19 @@ type BrandRasterRefusal =
   | BrandRasterCanvasEmpty { canvas: Int, extent: Int }
   | BrandRasterMarkOutsideGround { row: Int, column: Int }
 
-type BrandRasterOutcome = BrandRastered { image: PngIndexedImage } | BrandRasterRefused { cause: BrandRasterRefusal }
+type BrandRasterOutcome = BrandRastered { image: extdeps.w3c.png.PngIndexedImage } | BrandRasterRefused { cause: BrandRasterRefusal }
 
 data brand_raster_coordinate_bound: Int = 2000000000
 
 fn brand_raster_in_bounds(spec: BrandRasterSpec) -> Bool {
-  spec.pixels >= 1 && 2 * brand_raster_grid * spec.pixels * spec.canvas * brand_mark_frame <= brand_raster_coordinate_bound
+  spec.pixels >= 1 && 2 * brand_raster_grid * spec.pixels * spec.canvas * gunbc.design.brand_mark.brand_mark_frame <= brand_raster_coordinate_bound
 }
 
 fn brand_raster_clamp(v: Int, lo: Int, hi: Int) -> Int {
   if v < lo { lo } else if v > hi { hi } else { v }
 }
 
-fn brand_raster_box_contains(b: BrandMarkBox, s: Int, x: Int, y: Int) -> Bool {
+fn brand_raster_box_contains(b: gunbc.design.brand_mark.BrandMarkBox, s: Int, x: Int, y: Int) -> Bool {
   let x0 = b.x * s
   let y0 = b.y * s
   let x1 = (b.x + b.w) * s
@@ -57,18 +52,18 @@ fn brand_raster_box_contains(b: BrandMarkBox, s: Int, x: Int, y: Int) -> Bool {
   x >= x0 && x <= x1 && y >= y0 && y <= y1 && (x - nx) * (x - nx) + (y - ny) * (y - ny) <= r * r
 }
 
-fn brand_raster_disc_contains(c: BrandMarkDisc, s: Int, x: Int, y: Int) -> Bool {
+fn brand_raster_disc_contains(c: gunbc.design.brand_mark.BrandMarkDisc, s: Int, x: Int, y: Int) -> Bool {
   (x - c.cx * s) * (x - c.cx * s) + (y - c.cy * s) * (y - c.cy * s) <= c.r * s * c.r * s
 }
 
-fn brand_raster_shape_contains(shape: BrandMarkShape, s: Int, x: Int, y: Int) -> Bool {
+fn brand_raster_shape_contains(shape: gunbc.design.brand_mark.BrandMarkShape, s: Int, x: Int, y: Int) -> Bool {
   match shape {
-    RoundedBox { box } => brand_raster_box_contains(b: box, s: s, x: x, y: y)
-    Disc { disc } => brand_raster_disc_contains(c: disc, s: s, x: x, y: y)
+    gunbc.design.brand_mark.RoundedBox { box } => brand_raster_box_contains(b: box, s: s, x: x, y: y)
+    gunbc.design.brand_mark.Disc { disc } => brand_raster_disc_contains(c: disc, s: s, x: x, y: y)
   }
 }
 
-fn brand_raster_ink_contains(mark: BrandMark, s: Int, x: Int, y: Int) -> Bool {
+fn brand_raster_ink_contains(mark: gunbc.design.brand_mark.BrandMark, s: Int, x: Int, y: Int) -> Bool {
   let shell = brand_raster_box_contains(b: mark.shell, s: s, x: x, y: y)
     && !brand_raster_shape_contains(shape: mark.left_eye, s: s, x: x, y: y)
     && !brand_raster_shape_contains(shape: mark.right_eye, s: s, x: x, y: y)
@@ -76,17 +71,17 @@ fn brand_raster_ink_contains(mark: BrandMark, s: Int, x: Int, y: Int) -> Bool {
   shell || brand_raster_antenna_contains(mark: mark, s: s, x: x, y: y)
 }
 
-fn brand_raster_antenna_contains(mark: BrandMark, s: Int, x: Int, y: Int) -> Bool {
+fn brand_raster_antenna_contains(mark: gunbc.design.brand_mark.BrandMark, s: Int, x: Int, y: Int) -> Bool {
   match mark.antenna {
-    Absent => false
-    Present { value } => brand_raster_box_contains(b: value.stem, s: s, x: x, y: y) || brand_raster_disc_contains(c: value.tip, s: s, x: x, y: y)
+    std.optional.Absent => false
+    std.optional.Present { value } => brand_raster_box_contains(b: value.stem, s: s, x: x, y: y) || brand_raster_disc_contains(c: value.tip, s: s, x: x, y: y)
   }
 }
 
 fn brand_raster_ground_contains(spec: BrandRasterSpec, s: Int, x: Int, y: Int) -> Bool {
   match spec.ground {
     BrandClearGround => false
-    BrandBadgeGround { paint: _, corner } => brand_raster_box_contains(b: BrandMarkBox { x: 0, y: 0, w: spec.canvas, h: spec.canvas, r: corner }, s: s, x: x, y: y)
+    BrandBadgeGround { paint: _, corner } => brand_raster_box_contains(b: gunbc.design.brand_mark.BrandMarkBox { x: 0, y: 0, w: spec.canvas, h: spec.canvas, r: corner }, s: s, x: x, y: y)
   }
 }
 
@@ -96,27 +91,27 @@ type BrandRasterCoverage {
   escaped: Int
 }
 
-fn brand_raster_sample(mark: BrandMark, spec: BrandRasterSpec, px: Int, py: Int, i: Int, j: Int, acc: BrandRasterCoverage) -> BrandRasterCoverage {
+fn brand_raster_sample(mark: gunbc.design.brand_mark.BrandMark, spec: BrandRasterSpec, px: Int, py: Int, i: Int, j: Int, acc: BrandRasterCoverage) -> BrandRasterCoverage {
   let g2n = 2 * brand_raster_grid * spec.pixels
   let cx = (2 * brand_raster_grid * px + 2 * i + 1) * spec.canvas
   let cy = (2 * brand_raster_grid * py + 2 * j + 1) * spec.canvas
-  let fx = (cx - g2n * spec.placement.x) * brand_mark_frame
-  let fy = (cy - g2n * spec.placement.y) * brand_mark_frame
+  let fx = (cx - g2n * spec.placement.x) * gunbc.design.brand_mark.brand_mark_frame
+  let fy = (cy - g2n * spec.placement.y) * gunbc.design.brand_mark.brand_mark_frame
   let ink = if brand_raster_ink_contains(mark: mark, s: g2n * spec.placement.extent, x: fx, y: fy) { 1 } else { 0 }
   let ground = if brand_raster_ground_contains(spec: spec, s: g2n, x: cx, y: cy) { 1 } else { 0 }
   let escaped = if ink == 1 && ground == 0 { 1 } else { 0 }
   BrandRasterCoverage { ground: acc.ground + ground, ink: acc.ink + ink, escaped: acc.escaped + escaped }
 }
 
-fn brand_raster_range(n: Int) -> List<Int> {
+fn brand_raster_range(n: Int) -> std.types.List<Int> {
   brand_raster_range_from(i: 0, n: n, acc: [])
 }
 
-fn brand_raster_range_from(i: Int, n: Int, acc: List<Int>) -> List<Int> {
+fn brand_raster_range_from(i: Int, n: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   if i >= n { acc } else { brand_raster_range_from(i: i + 1, n: n, acc: acc |> list_push(i)) }
 }
 
-fn brand_raster_coverage(mark: BrandMark, spec: BrandRasterSpec, px: Int, py: Int) -> BrandRasterCoverage {
+fn brand_raster_coverage(mark: gunbc.design.brand_mark.BrandMark, spec: BrandRasterSpec, px: Int, py: Int) -> BrandRasterCoverage {
   fold(brand_raster_range(n: brand_raster_grid), init: BrandRasterCoverage { ground: 0, ink: 0, escaped: 0 }, f: (row, j) =>
     fold(brand_raster_range(n: brand_raster_grid), init: row, f: (acc, i) => brand_raster_sample(mark: mark, spec: spec, px: px, py: py, i: i, j: j, acc: acc)))
 }
@@ -129,17 +124,17 @@ fn brand_raster_channel(ground: Int, ink: Int, a: Int, m: Int) -> Int {
   if a == 0 { ink } else { (ground * (a - m) * 2 + ink * m * 2 + a) / (2 * a) }
 }
 
-fn brand_raster_ground_paint(spec: BrandRasterSpec) -> Srgb8 {
+fn brand_raster_ground_paint(spec: BrandRasterSpec) -> extdeps.color.srgb.Srgb8 {
   match spec.ground {
     BrandClearGround => spec.ink
     BrandBadgeGround { paint, corner: _ } => paint
   }
 }
 
-fn brand_raster_entry(spec: BrandRasterSpec, a: Int, m: Int) -> PngPaletteEntry {
+fn brand_raster_entry(spec: BrandRasterSpec, a: Int, m: Int) -> extdeps.w3c.png.PngPaletteEntry {
   let g = brand_raster_ground_paint(spec: spec)
-  PngPaletteEntry {
-    color: Srgb8 {
+  extdeps.w3c.png.PngPaletteEntry {
+    color: extdeps.color.srgb.Srgb8 {
       r: brand_raster_channel(ground: g.r, ink: spec.ink.r, a: a, m: m),
       g: brand_raster_channel(ground: g.g, ink: spec.ink.g, a: a, m: m),
       b: brand_raster_channel(ground: g.b, ink: spec.ink.b, a: a, m: m),
@@ -148,64 +143,64 @@ fn brand_raster_entry(spec: BrandRasterSpec, a: Int, m: Int) -> PngPaletteEntry 
   }
 }
 
-fn brand_raster_palette(spec: BrandRasterSpec) -> List<PngPaletteEntry> {
+fn brand_raster_palette(spec: BrandRasterSpec) -> std.types.List<extdeps.w3c.png.PngPaletteEntry> {
   fold(brand_raster_range(n: brand_raster_samples() + 1), init: [], f: (acc, a) =>
     fold(brand_raster_range(n: a + 1), init: acc, f: (row, m) => row |> list_push(brand_raster_entry(spec: spec, a: a, m: m))))
 }
 
 type BrandRasterRows {
-  rows: List<List<Int>>
+  rows: std.types.List<std.types.List<Int>>
   refusal: BrandRasterRefusal?
 }
 
-fn brand_raster_pixel(mark: BrandMark, spec: BrandRasterSpec, px: Int, py: Int) -> Int? {
+fn brand_raster_pixel(mark: gunbc.design.brand_mark.BrandMark, spec: BrandRasterSpec, px: Int, py: Int) -> Int? {
   let c = brand_raster_coverage(mark: mark, spec: spec, px: px, py: py)
   match spec.ground {
-    BrandClearGround => Present { value: brand_raster_index(a: c.ink, m: c.ink) }
-    BrandBadgeGround { paint: _, corner: _ } => if c.escaped > 0 { none } else { Present { value: brand_raster_index(a: c.ground, m: c.ink) } }
+    BrandClearGround => std.optional.Present { value: brand_raster_index(a: c.ink, m: c.ink) }
+    BrandBadgeGround { paint: _, corner: _ } => if c.escaped > 0 { none } else { std.optional.Present { value: brand_raster_index(a: c.ground, m: c.ink) } }
   }
 }
 
-fn brand_raster_row(mark: BrandMark, spec: BrandRasterSpec, st: BrandRasterRows, py: Int) -> BrandRasterRows {
+fn brand_raster_row(mark: gunbc.design.brand_mark.BrandMark, spec: BrandRasterSpec, st: BrandRasterRows, py: Int) -> BrandRasterRows {
   match st.refusal {
-    Present { value: _ } => st
-    Absent => brand_raster_row_fresh(mark: mark, spec: spec, st: st, py: py)
+    std.optional.Present { value: _ } => st
+    std.optional.Absent => brand_raster_row_fresh(mark: mark, spec: spec, st: st, py: py)
   }
 }
 
 type BrandRasterRow {
-  pixels: List<Int>
+  pixels: std.types.List<Int>
   refusal: BrandRasterRefusal?
 }
 
-fn brand_raster_push(mark: BrandMark, spec: BrandRasterSpec, row: BrandRasterRow, px: Int, py: Int) -> BrandRasterRow {
+fn brand_raster_push(mark: gunbc.design.brand_mark.BrandMark, spec: BrandRasterSpec, row: BrandRasterRow, px: Int, py: Int) -> BrandRasterRow {
   match row.refusal {
-    Present { value: _ } => row
-    Absent => match brand_raster_pixel(mark: mark, spec: spec, px: px, py: py) {
-      Present { value } => BrandRasterRow { pixels: row.pixels |> list_push(value), refusal: Absent }
-      Absent => BrandRasterRow { pixels: row.pixels, refusal: Present { value: BrandRasterMarkOutsideGround { row: py, column: px } } }
+    std.optional.Present { value: _ } => row
+    std.optional.Absent => match brand_raster_pixel(mark: mark, spec: spec, px: px, py: py) {
+      std.optional.Present { value } => BrandRasterRow { pixels: row.pixels |> list_push(value), refusal: std.optional.Absent }
+      std.optional.Absent => BrandRasterRow { pixels: row.pixels, refusal: std.optional.Present { value: BrandRasterMarkOutsideGround { row: py, column: px } } }
     }
   }
 }
 
-fn brand_raster_row_fresh(mark: BrandMark, spec: BrandRasterSpec, st: BrandRasterRows, py: Int) -> BrandRasterRows {
-  let row = fold(brand_raster_range(n: spec.pixels), init: BrandRasterRow { pixels: [], refusal: Absent }, f: (acc, px) => brand_raster_push(mark: mark, spec: spec, row: acc, px: px, py: py))
+fn brand_raster_row_fresh(mark: gunbc.design.brand_mark.BrandMark, spec: BrandRasterSpec, st: BrandRasterRows, py: Int) -> BrandRasterRows {
+  let row = fold(brand_raster_range(n: spec.pixels), init: BrandRasterRow { pixels: [], refusal: std.optional.Absent }, f: (acc, px) => brand_raster_push(mark: mark, spec: spec, row: acc, px: px, py: py))
   match row.refusal {
-    Present { value: _ } => BrandRasterRows { rows: st.rows, refusal: row.refusal }
-    Absent => BrandRasterRows { rows: st.rows |> list_push(row.pixels), refusal: Absent }
+    std.optional.Present { value: _ } => BrandRasterRows { rows: st.rows, refusal: row.refusal }
+    std.optional.Absent => BrandRasterRows { rows: st.rows |> list_push(row.pixels), refusal: std.optional.Absent }
   }
 }
 
-fn brand_mark_raster(mark: BrandMark, spec: BrandRasterSpec) -> BrandRasterOutcome {
+fn brand_mark_raster(mark: gunbc.design.brand_mark.BrandMark, spec: BrandRasterSpec) -> BrandRasterOutcome {
   if !brand_raster_in_bounds(spec: spec) {
     BrandRasterRefused { cause: BrandRasterSizeOutOfRange { pixels: spec.pixels } }
   } else if spec.canvas < 1 || spec.placement.extent < 1 || spec.placement.extent > spec.canvas {
     BrandRasterRefused { cause: BrandRasterCanvasEmpty { canvas: spec.canvas, extent: spec.placement.extent } }
   } else {
-    let drawn = fold(brand_raster_range(n: spec.pixels), init: BrandRasterRows { rows: [], refusal: Absent }, f: (st, py) => brand_raster_row(mark: mark, spec: spec, st: st, py: py))
+    let drawn = fold(brand_raster_range(n: spec.pixels), init: BrandRasterRows { rows: [], refusal: std.optional.Absent }, f: (st, py) => brand_raster_row(mark: mark, spec: spec, st: st, py: py))
     match drawn.refusal {
-      Present { value } => BrandRasterRefused { cause: value }
-      Absent => BrandRastered { image: PngIndexedImage {
+      std.optional.Present { value } => BrandRasterRefused { cause: value }
+      std.optional.Absent => BrandRastered { image: extdeps.w3c.png.PngIndexedImage {
         width: spec.pixels,
         height: spec.pixels,
         intent: spec.intent,

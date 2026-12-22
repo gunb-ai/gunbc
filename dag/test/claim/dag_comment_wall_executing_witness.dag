@@ -1,59 +1,51 @@
 module test.claim.dag_comment_wall_executing_witness
 
-import std.types { String }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  single_module_fixture
+
+fn dag_comment_wall_probe_compiles(source: String, path: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)), path, [], [])
 }
 
-fn dag_comment_wall_probe_compiles(source: String, path: String) -> CompileFixtureRow {
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(source)), path, [], [])
+fn dag_comment_wall_probe_compiles_refused(source: String, path: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)), path)
 }
 
-fn dag_comment_wall_probe_compiles_refused(source: String, path: String) -> CompileFixtureRow {
-  row_refused(single_module_fixture(inline_fixture_module(source)), path)
-}
-
-test data dag_comment_wall_clean_source_compiles: CompileFixtureRow =
+test data dag_comment_wall_clean_source_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   dag_comment_wall_probe_compiles(
     source: "module comment_wall_clean\n\nfn probe() -> Bool { true }\n",
     path: "src/comment_wall_clean.rs"
   )
 
-test data dag_comment_wall_line_comment_compiles_and_is_not_emitted: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module("module comment_wall_line\n\nfn probe() -> Bool { true } // comment\n")),
+test data dag_comment_wall_line_comment_compiles_and_is_not_emitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module comment_wall_line\n\nfn probe() -> Bool { true } // comment\n")),
     "src/comment_wall_line.rs",
     ["fn probe"],
     ["// comment"]
   )
 
-test data dag_comment_wall_block_comment_refused: CompileFixtureRow =
+test data dag_comment_wall_block_comment_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   dag_comment_wall_probe_compiles_refused(
     source: "module comment_wall_block\n\n/* comment */\nfn probe() -> Bool { true }\n",
     path: "src/comment_wall_block.rs"
   )
 
-test data dag_comment_wall_slash_slash_inside_string_compiles: CompileFixtureRow =
+test data dag_comment_wall_slash_slash_inside_string_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   dag_comment_wall_probe_compiles(
     source: "module comment_wall_string\n\nfn url() -> String { \"https://example.com\" }\n",
     path: "src/comment_wall_string.rs"
   )
 
 
-test data dag_leading_annotation_above_a_module_item_compiles: CompileFixtureRow =
+test data dag_leading_annotation_above_a_module_item_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   dag_comment_wall_probe_compiles(
     source: "module comment_wall_leading\n\n// prose about the probe\nfn probe() -> Bool { true }\n",
     path: "src/comment_wall_leading.rs"
   )
 
-test data dag_annotation_inside_a_body_compiles_and_is_not_emitted: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module("module comment_wall_body\n\nfn probe() -> Bool {\n  // prose inside the body\n  true\n}\n")),
+test data dag_annotation_inside_a_body_compiles_and_is_not_emitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module comment_wall_body\n\nfn probe() -> Bool {\n  // prose inside the body\n  true\n}\n")),
     "src/comment_wall_body.rs",
     ["fn probe"],
     ["// prose inside the body"]

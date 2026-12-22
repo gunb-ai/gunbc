@@ -1,38 +1,24 @@
 module product.acoustic_ceiling
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.optional { Absent, Present }
-import extdeps.units.iec_61672 {
-  AWeightedLevelDifference,
-  AWeightedSoundPressureLevel,
-  dba_difference_tenths,
-  dba_le,
-  dba_level_minus,
-  dba_tenths,
-  tenths_dba,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import product.placement_supply { SiteIdentity }
 
 type AcousticReferencePosition
   = FanDatasheetPosition
   | SiteListeningPosition
 
 type AcousticCeilingBasis
-  = OperatorStatedTolerance { statement: NonEmptyStr }
-  | MeasuredAtPosition { instrument: NonEmptyStr }
+  = OperatorStatedTolerance { statement: std.types.NonEmptyStr }
+  | MeasuredAtPosition { instrument: std.types.NonEmptyStr }
 
 type AcousticCeiling {
-  site: SiteIdentity
-  level: AWeightedSoundPressureLevel
+  site: product.placement_supply.SiteIdentity
+  level: extdeps.units.iec_61672.AWeightedSoundPressureLevel
   position: AcousticReferencePosition
   basis: AcousticCeilingBasis
 }
 
 type AcousticComparison
   = AcousticWithinCeiling
-  | AcousticOverCeiling { over_by: AWeightedLevelDifference }
+  | AcousticOverCeiling { over_by: extdeps.units.iec_61672.AWeightedLevelDifference }
   | AcousticPositionsIncomparable
 
 fn acoustic_positions_match(a: AcousticReferencePosition, b: AcousticReferencePosition) -> Bool {
@@ -49,16 +35,16 @@ fn acoustic_positions_match(a: AcousticReferencePosition, b: AcousticReferencePo
 }
 
 fn acoustic_level_against_ceiling(
-  level: AWeightedSoundPressureLevel,
+  level: extdeps.units.iec_61672.AWeightedSoundPressureLevel,
   at: AcousticReferencePosition,
   ceiling: AcousticCeiling,
 ) -> AcousticComparison {
   if !acoustic_positions_match(a: at, b: ceiling.position) {
     AcousticPositionsIncomparable
-  } else if dba_le(a: level, b: ceiling.level) {
+  } else if extdeps.units.iec_61672.dba_le(a: level, b: ceiling.level) {
     AcousticWithinCeiling
   } else {
-    AcousticOverCeiling { over_by: dba_level_minus(a: level, b: ceiling.level) }
+    AcousticOverCeiling { over_by: extdeps.units.iec_61672.dba_level_minus(a: level, b: ceiling.level) }
   }
 }
 
@@ -70,10 +56,10 @@ type AcousticTier
   | ExtremelyAudible
 
 type AcousticTierScale {
-  site: SiteIdentity
-  dead_quiet_at_most: AWeightedSoundPressureLevel
-  across_room_quiet_at_most: AWeightedSoundPressureLevel
-  audible_at_most: AWeightedSoundPressureLevel
+  site: product.placement_supply.SiteIdentity
+  dead_quiet_at_most: extdeps.units.iec_61672.AWeightedSoundPressureLevel
+  across_room_quiet_at_most: extdeps.units.iec_61672.AWeightedSoundPressureLevel
+  audible_at_most: extdeps.units.iec_61672.AWeightedSoundPressureLevel
   position: AcousticReferencePosition
   basis: AcousticCeilingBasis
 }
@@ -82,14 +68,14 @@ type AcousticTierReading
   = AcousticTierAt { tier: AcousticTier }
   | AcousticTierPositionIncomparable
 
-fn acoustic_tier_of(level: AWeightedSoundPressureLevel, at: AcousticReferencePosition, scale: AcousticTierScale) -> AcousticTierReading {
+fn acoustic_tier_of(level: extdeps.units.iec_61672.AWeightedSoundPressureLevel, at: AcousticReferencePosition, scale: AcousticTierScale) -> AcousticTierReading {
   if !acoustic_positions_match(a: at, b: scale.position) {
     AcousticTierPositionIncomparable
-  } else if dba_le(a: level, b: scale.dead_quiet_at_most) {
+  } else if extdeps.units.iec_61672.dba_le(a: level, b: scale.dead_quiet_at_most) {
     AcousticTierAt { tier: DeadQuiet }
-  } else if dba_le(a: level, b: scale.across_room_quiet_at_most) {
+  } else if extdeps.units.iec_61672.dba_le(a: level, b: scale.across_room_quiet_at_most) {
     AcousticTierAt { tier: AcrossRoomQuiet }
-  } else if dba_le(a: level, b: scale.audible_at_most) {
+  } else if extdeps.units.iec_61672.dba_le(a: level, b: scale.audible_at_most) {
     AcousticTierAt { tier: Audible }
   } else {
     AcousticTierAt { tier: ExtremelyAudible }
@@ -98,29 +84,29 @@ fn acoustic_tier_of(level: AWeightedSoundPressureLevel, at: AcousticReferencePos
 
 fn acoustic_tier_ceiling(scale: AcousticTierScale, tier: AcousticTier) -> AcousticCeiling? {
   match tier {
-    DeadQuiet => Present { value: AcousticCeiling { site: scale.site, level: scale.dead_quiet_at_most, position: scale.position, basis: scale.basis } }
-    AcrossRoomQuiet => Present { value: AcousticCeiling { site: scale.site, level: scale.across_room_quiet_at_most, position: scale.position, basis: scale.basis } }
-    Audible => Present { value: AcousticCeiling { site: scale.site, level: scale.audible_at_most, position: scale.position, basis: scale.basis } }
-    ExtremelyAudible => Absent
+    DeadQuiet => std.optional.Present { value: AcousticCeiling { site: scale.site, level: scale.dead_quiet_at_most, position: scale.position, basis: scale.basis } }
+    AcrossRoomQuiet => std.optional.Present { value: AcousticCeiling { site: scale.site, level: scale.across_room_quiet_at_most, position: scale.position, basis: scale.basis } }
+    Audible => std.optional.Present { value: AcousticCeiling { site: scale.site, level: scale.audible_at_most, position: scale.position, basis: scale.basis } }
+    ExtremelyAudible => std.optional.Absent
   }
 }
 
 type ListeningOffsetBasis
-  = ListeningOffsetAssumed { statement: NonEmptyStr }
-  | ListeningOffsetMeasured { instrument: NonEmptyStr, observed_on: NonEmptyStr }
-  | ListeningOffsetCalibratedFromTierReport { report: NonEmptyStr, observed_on: NonEmptyStr, one_metre_sum: AWeightedSoundPressureLevel, consistent_interval: NonEmptyStr }
+  = ListeningOffsetAssumed { statement: std.types.NonEmptyStr }
+  | ListeningOffsetMeasured { instrument: std.types.NonEmptyStr, observed_on: std.types.NonEmptyStr }
+  | ListeningOffsetCalibratedFromTierReport { report: std.types.NonEmptyStr, observed_on: std.types.NonEmptyStr, one_metre_sum: extdeps.units.iec_61672.AWeightedSoundPressureLevel, consistent_interval: std.types.NonEmptyStr }
 
 type ListeningOffset {
-  attenuation: AWeightedLevelDifference
+  attenuation: extdeps.units.iec_61672.AWeightedLevelDifference
   basis: ListeningOffsetBasis
 }
 
-fn level_at_listening_position(datasheet_level: AWeightedSoundPressureLevel, offset: ListeningOffset) -> AWeightedSoundPressureLevel {
-  tenths_dba(count: dba_tenths(level: datasheet_level) - dba_difference_tenths(d: offset.attenuation))
+fn level_at_listening_position(datasheet_level: extdeps.units.iec_61672.AWeightedSoundPressureLevel, offset: ListeningOffset) -> extdeps.units.iec_61672.AWeightedSoundPressureLevel {
+  extdeps.units.iec_61672.tenths_dba(count: extdeps.units.iec_61672.dba_tenths(level: datasheet_level) - extdeps.units.iec_61672.dba_difference_tenths(d: offset.attenuation))
 }
 
-fn datasheet_budget_for_listening_ceiling(ceiling: AcousticCeiling, offset: ListeningOffset) -> AWeightedSoundPressureLevel {
-  tenths_dba(count: dba_tenths(level: ceiling.level) + dba_difference_tenths(d: offset.attenuation))
+fn datasheet_budget_for_listening_ceiling(ceiling: AcousticCeiling, offset: ListeningOffset) -> extdeps.units.iec_61672.AWeightedSoundPressureLevel {
+  extdeps.units.iec_61672.tenths_dba(count: extdeps.units.iec_61672.dba_tenths(level: ceiling.level) + extdeps.units.iec_61672.dba_difference_tenths(d: offset.attenuation))
 }
 
 type LevelAdditionRow {
@@ -129,9 +115,9 @@ type LevelAdditionRow {
 }
 
 type LevelAdditionTable {
-  rows: List<LevelAdditionRow>
+  rows: std.types.List<LevelAdditionRow>
   increment_beyond_tenths_db: Int
-  formula_authority: ExternalAuthority
+  formula_authority: extdeps.external_authority.ExternalAuthority
 }
 
 data level_addition_table: LevelAdditionTable = LevelAdditionTable {
@@ -155,30 +141,30 @@ data level_addition_table: LevelAdditionTable = LevelAdditionTable {
     LevelAdditionRow { difference_whole_db: 16, increment_tenths_db: 2 },
   ],
   increment_beyond_tenths_db: 1,
-  formula_authority: ExternalAuthority { uri: Uri { scheme: Https, locator: "en.wikipedia.org/wiki/Sound_pressure" } },
+  formula_authority: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "en.wikipedia.org/wiki/Sound_pressure" } },
 }
 
 fn level_increment_tenths(difference_tenths: Int) -> Int {
   let whole = difference_tenths / 10
   match filter(level_addition_table.rows, r => r.difference_whole_db == whole).first() {
-    Present { value: row } => row.increment_tenths_db
-    Absent => level_addition_table.increment_beyond_tenths_db
+    std.optional.Present { value: row } => row.increment_tenths_db
+    std.optional.Absent => level_addition_table.increment_beyond_tenths_db
   }
 }
 
-fn level_add(a: AWeightedSoundPressureLevel, b: AWeightedSoundPressureLevel) -> AWeightedSoundPressureLevel {
-  let ta = dba_tenths(level: a)
-  let tb = dba_tenths(level: b)
+fn level_add(a: extdeps.units.iec_61672.AWeightedSoundPressureLevel, b: extdeps.units.iec_61672.AWeightedSoundPressureLevel) -> extdeps.units.iec_61672.AWeightedSoundPressureLevel {
+  let ta = extdeps.units.iec_61672.dba_tenths(level: a)
+  let tb = extdeps.units.iec_61672.dba_tenths(level: b)
   if ta >= tb {
-    tenths_dba(count: ta + level_increment_tenths(difference_tenths: ta - tb))
+    extdeps.units.iec_61672.tenths_dba(count: ta + level_increment_tenths(difference_tenths: ta - tb))
   } else {
-    tenths_dba(count: tb + level_increment_tenths(difference_tenths: tb - ta))
+    extdeps.units.iec_61672.tenths_dba(count: tb + level_increment_tenths(difference_tenths: tb - ta))
   }
 }
 
-fn levels_sum(levels: List<AWeightedSoundPressureLevel>) -> AWeightedSoundPressureLevel? {
+fn levels_sum(levels: std.types.List<extdeps.units.iec_61672.AWeightedSoundPressureLevel>) -> extdeps.units.iec_61672.AWeightedSoundPressureLevel? {
   match levels.first() {
-    Absent => Absent
-    Present { value: head } => Present { value: fold(levels.skip(n: 1), init: head, f: (acc, l) => level_add(a: acc, b: l)) }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: head } => std.optional.Present { value: fold(levels.skip(n: 1), init: head, f: (acc, l) => level_add(a: acc, b: l)) }
   }
 }

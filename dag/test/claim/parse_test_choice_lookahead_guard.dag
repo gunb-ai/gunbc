@@ -1,57 +1,34 @@
 module test.claim.parse_test_choice_lookahead_guard
 
-import std.algebra { Cons, Empty }
-import v2.std.grammar {
-  Choice,
-  GrammarExpr,
-  GrammarProduction,
-  GrammarRoot,
-  LiteralTerminal,
-  NotPredicate,
-  Optional,
-  Sequence,
-  StampClass,
-  Terminal,
-  grammar_atom,
-  grammar_empty_sync_tokens,
-  node_atom_identity_optional
-}
-import v2.compiler.parse { grammar_choice_ambiguity_count, parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol }
-import std.optional { Absent, Optional, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn clg_tok(c: Symbol) -> GrammarExpr { Terminal { token_class: c, stamp: StampClass } }
+fn clg_tok(c: v2.std.node.Symbol) -> v2.std.grammar.GrammarExpr { v2.std.grammar.Terminal { token_class: c, stamp: v2.std.grammar.StampClass } }
 
-fn clg_word(w: Symbol) -> GrammarExpr { LiteralTerminal { token_class: ^clg_ident, lexeme: w } }
+fn clg_word(w: v2.std.node.Symbol) -> v2.std.grammar.GrammarExpr { v2.std.grammar.LiteralTerminal { token_class: ^clg_ident, lexeme: w } }
 
-fn clg_seq(left: GrammarExpr, right: GrammarExpr) -> GrammarExpr { Sequence { left: left, right: right } }
+fn clg_seq(left: v2.std.grammar.GrammarExpr, right: v2.std.grammar.GrammarExpr) -> v2.std.grammar.GrammarExpr { v2.std.grammar.Sequence { left: left, right: right } }
 
-fn clg_root(choice: GrammarExpr) -> GrammarRoot {
-  GrammarRoot {
+fn clg_root(choice: v2.std.grammar.GrammarExpr) -> v2.std.grammar.GrammarRoot {
+  v2.std.grammar.GrammarRoot {
     start: ^clg_start,
-    productions: Cons {
-      head: GrammarProduction { name: ^clg_start, expression: choice, emitted: grammar_atom(identity: ^clg_start) },
-      tail: Empty
+    productions: std.algebra.Cons {
+      head: v2.std.grammar.GrammarProduction { name: ^clg_start, expression: choice, emitted: v2.std.grammar.grammar_atom(identity: ^clg_start) },
+      tail: std.algebra.Empty
     },
-    sync_tokens: grammar_empty_sync_tokens()
+    sync_tokens: v2.std.grammar.grammar_empty_sync_tokens()
   }
 }
 
-fn clg_named() -> GrammarExpr { clg_seq(left: clg_tok(c: ^clg_a), right: clg_tok(c: ^clg_colon)) }
+fn clg_named() -> v2.std.grammar.GrammarExpr { clg_seq(left: clg_tok(c: ^clg_a), right: clg_tok(c: ^clg_colon)) }
 
-fn clg_positional() -> GrammarExpr {
-  clg_seq(left: clg_tok(c: ^clg_a), right: Choice { left: clg_tok(c: ^clg_colon), right: clg_tok(c: ^clg_b) })
+fn clg_positional() -> v2.std.grammar.GrammarExpr {
+  clg_seq(left: clg_tok(c: ^clg_a), right: v2.std.grammar.Choice { left: clg_tok(c: ^clg_colon), right: clg_tok(c: ^clg_b) })
 }
 
-fn clg_rows(guard: GrammarExpr) -> Int {
-  grammar_choice_ambiguity_count(
-    root: clg_root(choice: Choice { left: clg_named(), right: clg_seq(left: NotPredicate { element: guard }, right: clg_positional()) })
+fn clg_rows(guard: v2.std.grammar.GrammarExpr) -> Int {
+  v2.compiler.parse.grammar_choice_ambiguity_count(
+    root: clg_root(choice: v2.std.grammar.Choice { left: clg_named(), right: clg_seq(left: v2.std.grammar.NotPredicate { element: guard }, right: clg_positional()) })
   )
 }
 
@@ -64,21 +41,21 @@ test fn near_miss_two_token_guard_keeps_the_row() -> Bool {
 }
 
 test fn unguarded_shared_two_token_prefix_keeps_the_row() -> Bool {
-  grammar_choice_ambiguity_count(root: clg_root(choice: Choice { left: clg_named(), right: clg_positional() })) == 1
+  v2.compiler.parse.grammar_choice_ambiguity_count(root: clg_root(choice: v2.std.grammar.Choice { left: clg_named(), right: clg_positional() })) == 1
 }
 
 test fn non_plain_guard_keeps_the_row() -> Bool {
-  clg_rows(guard: clg_seq(left: Optional { element: clg_tok(c: ^clg_a) }, right: clg_tok(c: ^clg_colon))) == 1
+  clg_rows(guard: clg_seq(left: v2.std.grammar.Optional { element: clg_tok(c: ^clg_a) }, right: clg_tok(c: ^clg_colon))) == 1
 }
 
-fn clg_short_rows(guard: GrammarExpr) -> Int {
-  grammar_choice_ambiguity_count(
+fn clg_short_rows(guard: v2.std.grammar.GrammarExpr) -> Int {
+  v2.compiler.parse.grammar_choice_ambiguity_count(
     root: clg_root(
-      choice: Choice {
+      choice: v2.std.grammar.Choice {
         left: clg_seq(left: clg_named(), right: clg_tok(c: ^clg_x)),
         right: clg_seq(
-          left: NotPredicate { element: guard },
-          right: clg_seq(left: clg_tok(c: ^clg_a), right: Optional { element: clg_tok(c: ^clg_b) })
+          left: v2.std.grammar.NotPredicate { element: guard },
+          right: clg_seq(left: clg_tok(c: ^clg_a), right: v2.std.grammar.Optional { element: clg_tok(c: ^clg_b) })
         )
       }
     )
@@ -93,14 +70,14 @@ test fn guard_covering_neither_side_keeps_the_short_row() -> Bool {
   clg_short_rows(guard: clg_seq(left: clg_tok(c: ^clg_a), right: clg_tok(c: ^clg_x))) == 1
 }
 
-fn clg_deep_rows(guard: GrammarExpr) -> Int {
-  grammar_choice_ambiguity_count(
+fn clg_deep_rows(guard: v2.std.grammar.GrammarExpr) -> Int {
+  v2.compiler.parse.grammar_choice_ambiguity_count(
     root: clg_root(
-      choice: Choice {
+      choice: v2.std.grammar.Choice {
         left: clg_seq(left: clg_tok(c: ^clg_a), right: clg_seq(left: clg_tok(c: ^clg_b), right: clg_tok(c: ^clg_c))),
         right: clg_seq(
-          left: NotPredicate { element: guard },
-          right: clg_seq(left: clg_tok(c: ^clg_a), right: clg_seq(left: clg_tok(c: ^clg_b), right: Optional { element: clg_tok(c: ^clg_c) }))
+          left: v2.std.grammar.NotPredicate { element: guard },
+          right: clg_seq(left: clg_tok(c: ^clg_a), right: clg_seq(left: clg_tok(c: ^clg_b), right: v2.std.grammar.Optional { element: clg_tok(c: ^clg_c) }))
         )
       }
     )
@@ -115,14 +92,14 @@ test fn three_token_near_miss_guard_keeps_the_row() -> Bool {
   clg_deep_rows(guard: clg_seq(left: clg_tok(c: ^clg_a), right: clg_seq(left: clg_tok(c: ^clg_b), right: clg_tok(c: ^clg_d)))) == 1
 }
 
-fn clg_words_guarded(guard: GrammarExpr) -> Int {
-  grammar_choice_ambiguity_count(
+fn clg_words_guarded(guard: v2.std.grammar.GrammarExpr) -> Int {
+  v2.compiler.parse.grammar_choice_ambiguity_count(
     root: clg_root(
-      choice: Choice {
+      choice: v2.std.grammar.Choice {
         left: clg_word(w: ^clg_none),
-        right: Choice {
+        right: v2.std.grammar.Choice {
           left: clg_word(w: ^clg_opaque),
-          right: clg_seq(left: NotPredicate { element: guard }, right: clg_tok(c: ^clg_ident))
+          right: clg_seq(left: v2.std.grammar.NotPredicate { element: guard }, right: clg_tok(c: ^clg_ident))
         }
       }
     )
@@ -130,54 +107,54 @@ fn clg_words_guarded(guard: GrammarExpr) -> Int {
 }
 
 test fn excluded_words_guard_removes_both_word_rows() -> Bool {
-  clg_words_guarded(guard: Choice { left: clg_word(w: ^clg_none), right: clg_word(w: ^clg_opaque) }) == 0
+  clg_words_guarded(guard: v2.std.grammar.Choice { left: clg_word(w: ^clg_none), right: clg_word(w: ^clg_opaque) }) == 0
 }
 
 test fn guard_missing_one_word_keeps_that_row() -> Bool {
   clg_words_guarded(guard: clg_word(w: ^clg_none)) == 1
 }
 
-fn clg_parse(text: String, file: Symbol) -> Outcome<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } =>
-      bind_outcome(
-        o: tokenize_prepared(text: text, file: file, prepared: dag_prepared_lex()),
+fn clg_parse(text: String, file: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.tokenize.tokenize_prepared(text: text, file: file, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
         f: fn(token_stream) {
-          match parse_module_prepared(tokens: token_stream, prepared: prepared) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: d } => Accepted { value: artifact.tree, diagnostics: d }
+          match v2.compiler.parse.parse_module_prepared(tokens: token_stream, prepared: prepared) {
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } => v2.std.diagnostic.Accepted { value: artifact.tree, diagnostics: d }
           }
         }
       )
   }
 }
 
-fn clg_tree_has_identity(root: Node, identity: Symbol) -> Bool {
-  let here = match node_atom_identity_optional(node: root) {
-    Present { value: id } => id == identity
-    Absent => false
+fn clg_tree_has_identity(root: v2.std.node.Node, identity: v2.std.node.Symbol) -> Bool {
+  let here = match v2.std.grammar.node_atom_identity_optional(node: root) {
+    std.optional.Present { value: id } => id == identity
+    std.optional.Absent => false
   }
   here || fold(root.children, init: false, f: fn(found, e) { found || clg_tree_has_identity(root: e.target, identity: identity) })
 }
 
-fn clg_parsed_has_let(text: String, file: Symbol) -> Optional<Bool> {
+fn clg_parsed_has_let(text: String, file: v2.std.node.Symbol) -> std.optional.Optional<Bool> {
   match clg_parse(text: text, file: file) {
-    Accepted { value: tree, diagnostics: _ } => Present { value: clg_tree_has_identity(root: tree, identity: ^dag_surface_let_expr) }
-    Rejected { diagnostics: _ } => Absent
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.Present { value: clg_tree_has_identity(root: tree, identity: ^dag_surface_let_expr) }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
 test fn return_statement_takes_the_return_route() -> Bool {
   match clg_parsed_has_let(text: "module probe.clg_return\nfn f() -> Int { return 1 }\n", file: ^clg_return) {
-    Present { value: has_let } => !has_let
-    Absent => false
+    std.optional.Present { value: has_let } => !has_let
+    std.optional.Absent => false
   }
 }
 
 test fn keyword_named_bare_assignment_is_refused() -> Bool {
   match clg_parsed_has_let(text: "module probe.clg_assign\nfn f() -> Int {\n  return = 1\n  1\n}\n", file: ^clg_assign) {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }

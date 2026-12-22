@@ -1,30 +1,15 @@
 module gunbc.roadmap.roadmap_hierarchy_view
 
-import std.types { String, Int, Bool, List, Map }
 
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapEdge, RoadmapNodeId, roadmap_parent_ids }
-import gunbc.roadmap.roadmap_nesting { roadmap_memberships_of }
-import gunbc.roadmap.roadmap_lineage {
-  LineageWalk, LineageRooted, LineageNoParent, LineageUndeclared, LineageCyclic,
-  lineage_walk_in, lineage_index, lineage_lookup, lineage_refusal_detail,
-}
-import gunbc.roadmap.roadmap_project {
-  RoadmapMembershipIndex, membership_index, node_project_membership_in, project_member_ids_in,
-  MembershipStandalone, MembershipMember, MembershipAmbiguous,
-}
-import gunbc.roadmap.roadmap_priority { DerivedPriority, issue_priority_of }
-import gunbc.roadmap.roadmap_presentation { row_headline, dependency_cycle_touches }
-import gunbc.roadmap.roadmap_issue_status { IssueDisplayStatus, issue_display_status_is_closed }
-import gunbc.roadmap.roadmap_issue_location { issue_page_path }
 
 type NodeStatus
-  = NodeStatusDerived { status: IssueDisplayStatus, closed: Bool }
+  = NodeStatusDerived { status: gunbc.roadmap.roadmap_issue_status.IssueDisplayStatus, closed: Bool }
   | NodeStatusAccepted
   | NodeStatusWithheld
   | NodeStatusUnavailable { reason: String }
 
-fn node_status_derived(status: IssueDisplayStatus) -> NodeStatus {
-  NodeStatusDerived { status: status, closed: issue_display_status_is_closed(status: status) }
+fn node_status_derived(status: gunbc.roadmap.roadmap_issue_status.IssueDisplayStatus) -> NodeStatus {
+  NodeStatusDerived { status: status, closed: gunbc.roadmap.roadmap_issue_status.issue_display_status_is_closed(status: status) }
 }
 
 fn node_status_is_closed(status: NodeStatus) -> Bool {
@@ -40,84 +25,69 @@ type NodePresentation {
   slug: String
   title: String
   status: NodeStatus
-  priority: DerivedPriority
+  priority: gunbc.roadmap.roadmap_priority.DerivedPriority
   route: String
 }
 
 type NodeChain
-  = NodeChainRooted { ancestors: List<NodePresentation>, self_node: NodePresentation }
-  | NodeChainRefused { refusal: LineageWalk }
+  = NodeChainRooted { ancestors: std.types.List<NodePresentation>, self_node: NodePresentation }
+  | NodeChainRefused { refusal: gunbc.roadmap.roadmap_lineage.LineageWalk }
 
-fn node_chain_refusal_text(refusal: LineageWalk) -> String {
-  join(["project path unavailable: ", lineage_refusal_detail(w: refusal)], "")
+fn node_chain_refusal_text(refusal: gunbc.roadmap.roadmap_lineage.LineageWalk) -> String {
+  join(["project path unavailable: ", gunbc.roadmap.roadmap_lineage.lineage_refusal_detail(w: refusal)], "")
 }
 
-type RelationRowChildren
-  = RowChildrenNotCarried
-  | RowChildrenExpandable { count: Int }
-
 type RelationKind
-  = RelationParent
-  | RelationSubIssues
-  | RelationBlockedBy
+  = RelationBlockedBy
   | RelationBlocking
 
-type RelationRow { node: NodePresentation, children: RelationRowChildren }
+type RelationRow { node: NodePresentation }
 
-type NodeRelation { kind: RelationKind, rows: List<RelationRow>, undeclared: List<String> }
+type NodeRelation { kind: RelationKind, rows: std.types.List<RelationRow>, undeclared: std.types.List<String> }
 
-type MembershipView { parent: NodeRelation, sub_issues: NodeRelation }
 type DependencyView { blocked_by: NodeRelation, blocking: NodeRelation, cycle: Bool }
 
-type IssueHierarchyView { chain: NodeChain, membership: MembershipView, dependency: DependencyView }
+type IssueHierarchyView { chain: NodeChain, dependency: DependencyView }
 
 type HierarchyUniverse {
-  index: Map<String, RoadmapNode>
-  memberships: RoadmapMembershipIndex
+  index: std.types.Map<String, gunbc.roadmap.roadmap_model.RoadmapNode>
   fuel: Int
 }
 
-fn hierarchy_nodes(plan: List<RoadmapNode>, declared: List<RoadmapNode>) -> List<RoadmapNode> {
-  let planned = lineage_index(nodes: plan)
-  concat(plan, filter(declared, n => match lineage_lookup(index: planned, id: n.node as String) {
+fn hierarchy_nodes(plan: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, declared: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
+  let planned = gunbc.roadmap.roadmap_lineage.lineage_index(nodes: plan)
+  concat(plan, filter(declared, n => match gunbc.roadmap.roadmap_lineage.lineage_lookup(index: planned, id: n.node as String) {
     Present { value: _ } => false
     Absent => true
   }))
 }
 
-fn hierarchy_universe(nodes: List<RoadmapNode>) -> HierarchyUniverse {
+fn hierarchy_universe(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> HierarchyUniverse {
   HierarchyUniverse {
-    index: lineage_index(nodes: nodes),
-    memberships: membership_index(memberships: roadmap_memberships_of(nodes: nodes)),
+    index: gunbc.roadmap.roadmap_lineage.lineage_index(nodes: nodes),
     fuel: count(nodes) + 1,
   }
 }
 
-fn node_presentation(rn: RoadmapNode, universe: HierarchyUniverse, status_of: fn(RoadmapNode) -> NodeStatus) -> NodePresentation {
+fn node_presentation(rn: gunbc.roadmap.roadmap_model.RoadmapNode, universe: HierarchyUniverse, status_of: fn(gunbc.roadmap.roadmap_model.RoadmapNode) -> NodeStatus) -> NodePresentation {
   NodePresentation {
     slug: rn.node as String,
-    title: row_headline(line: rn.line),
+    title: gunbc.roadmap.roadmap_presentation.row_headline(line: rn.line),
     status: status_of(rn),
-    priority: issue_priority_of(node_id: rn.node as String, index: universe.memberships),
-    route: issue_page_path(node_id: rn.node as String),
+    priority: gunbc.roadmap.roadmap_priority.issue_priority_of(node_id: rn.node as String),
+    route: gunbc.roadmap.roadmap_issue_location.issue_page_path(node_id: rn.node as String),
   }
 }
 
-type RelationRowsBuild { rows: List<RelationRow>, undeclared: List<String> }
+type RelationRowsBuild { rows: std.types.List<RelationRow>, undeclared: std.types.List<String> }
 
-fn relation_of(kind: RelationKind, ids: List<String>, universe: HierarchyUniverse, status_of: fn(RoadmapNode) -> NodeStatus) -> NodeRelation {
+fn relation_of(kind: RelationKind, ids: std.types.List<String>, universe: HierarchyUniverse, status_of: fn(gunbc.roadmap.roadmap_model.RoadmapNode) -> NodeStatus) -> NodeRelation {
   let built = fold(ids, init: RelationRowsBuild { rows: [], undeclared: [] }, f: fn(acc, id) {
-    match lineage_lookup(index: universe.index, id: id) {
+    match gunbc.roadmap.roadmap_lineage.lineage_lookup(index: universe.index, id: id) {
       Absent => RelationRowsBuild { rows: acc.rows, undeclared: concat(acc.undeclared, [id]) }
       Present { value: rn } => RelationRowsBuild {
         rows: concat(acc.rows, [RelationRow {
           node: node_presentation(rn: rn, universe: universe, status_of: status_of),
-          children: match kind {
-            RelationSubIssues => RowChildrenExpandable { count: count(project_member_ids_in(arc: id, index: universe.memberships)) }
-            RelationParent => RowChildrenNotCarried
-            RelationBlockedBy => RowChildrenNotCarried
-            RelationBlocking => RowChildrenNotCarried
-          },
         }]),
         undeclared: acc.undeclared,
       }
@@ -126,52 +96,41 @@ fn relation_of(kind: RelationKind, ids: List<String>, universe: HierarchyUnivers
   NodeRelation { kind: kind, rows: built.rows, undeclared: built.undeclared }
 }
 
-fn membership_view(node_id: String, universe: HierarchyUniverse, status_of: fn(RoadmapNode) -> NodeStatus) -> MembershipView {
-  MembershipView {
-    parent: relation_of(kind: RelationParent, ids: match node_project_membership_in(node_id: node_id, index: universe.memberships) {
-      MembershipStandalone => []
-      MembershipMember { arc } => [arc]
-      MembershipAmbiguous { arcs } => arcs
-    }, universe: universe, status_of: status_of),
-    sub_issues: relation_of(kind: RelationSubIssues, ids: project_member_ids_in(arc: node_id, index: universe.memberships), universe: universe, status_of: status_of),
-  }
-}
-
-fn dependency_blocking_ids(edges: List<RoadmapEdge>, node_id: String) -> List<String> {
+fn dependency_blocking_ids(edges: std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, node_id: String) -> std.types.List<String> {
   edges |> filter(e => (e.parent as String) == node_id) |> map(e => e.child as String)
 }
 
-fn dependency_view(node: RoadmapNodeId, edges: List<RoadmapEdge>, universe: HierarchyUniverse, status_of: fn(RoadmapNode) -> NodeStatus) -> DependencyView {
+fn dependency_view(node: gunbc.roadmap.roadmap_model.RoadmapNodeId, edges: std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, universe: HierarchyUniverse, status_of: fn(gunbc.roadmap.roadmap_model.RoadmapNode) -> NodeStatus) -> DependencyView {
   DependencyView {
-    blocked_by: relation_of(kind: RelationBlockedBy, ids: roadmap_parent_ids(edges: edges, node: node) |> map(p => p as String), universe: universe, status_of: status_of),
+    blocked_by: relation_of(kind: RelationBlockedBy, ids: gunbc.roadmap.roadmap_model.roadmap_parent_ids(edges: edges, node: node) |> map(p => p as String), universe: universe, status_of: status_of),
     blocking: relation_of(kind: RelationBlocking, ids: dependency_blocking_ids(edges: edges, node_id: node as String), universe: universe, status_of: status_of),
-    cycle: dependency_cycle_touches(node_id: node as String, edges: edges),
+    cycle: gunbc.roadmap.roadmap_presentation.dependency_cycle_touches(node_id: node as String, edges: edges),
   }
 }
 
-type ChainBuild { nodes: List<NodePresentation>, missing: List<String> }
+type ChainBuild { nodes: std.types.List<NodePresentation>, missing: std.types.List<String> }
 
-fn node_chain(node_id: String, universe: HierarchyUniverse, status_of: fn(RoadmapNode) -> NodeStatus) -> NodeChain {
-  let walk = lineage_walk_in(node_id: node_id, index: universe.index, fuel: universe.fuel)
+fn node_chain(node_id: String, universe: HierarchyUniverse, status_of: fn(gunbc.roadmap.roadmap_model.RoadmapNode) -> NodeStatus) -> NodeChain {
+  let walk = gunbc.roadmap.roadmap_lineage.lineage_walk_in(node_id: node_id, index: universe.index, fuel: universe.fuel)
   match walk {
-    LineageNoParent { walked: _, at: _ } => NodeChainRefused { refusal: walk }
-    LineageUndeclared { walked: _, node_id: _ } => NodeChainRefused { refusal: walk }
-    LineageCyclic { node_id: _ } => NodeChainRefused { refusal: walk }
-    LineageRooted { ids } => {
+    gunbc.roadmap.roadmap_lineage.LineageNoParent { walked: _, at: _ } => NodeChainRefused { refusal: walk }
+    gunbc.roadmap.roadmap_lineage.LineageUndeclared { walked: _, node_id: _ } => NodeChainRefused { refusal: walk }
+    gunbc.roadmap.roadmap_lineage.LineageCyclic { node_id: _ } => NodeChainRefused { refusal: walk }
+    gunbc.roadmap.roadmap_lineage.LineageRooted { ids } => {
       let built = fold(ids, init: ChainBuild { nodes: [], missing: [] }, f: fn(acc, id) {
         if id == node_id {
           acc
         } else {
-          match lineage_lookup(index: universe.index, id: id) {
+          match gunbc.roadmap.roadmap_lineage.lineage_lookup(index: universe.index, id: id) {
             Absent => ChainBuild { nodes: acc.nodes, missing: concat(acc.missing, [id]) }
             Present { value: rn } => ChainBuild { nodes: concat([node_presentation(rn: rn, universe: universe, status_of: status_of)], acc.nodes), missing: acc.missing }
           }
         }
       })
-      match lineage_lookup(index: universe.index, id: node_id) {
-        Absent => NodeChainRefused { refusal: LineageUndeclared { walked: ids, node_id: node_id } }
+      match gunbc.roadmap.roadmap_lineage.lineage_lookup(index: universe.index, id: node_id) {
+        Absent => NodeChainRefused { refusal: gunbc.roadmap.roadmap_lineage.LineageUndeclared { walked: ids, node_id: node_id } }
         Present { value: rn } => match built.missing.first() {
-          Present { value: gone } => NodeChainRefused { refusal: LineageUndeclared { walked: ids, node_id: gone } }
+          Present { value: gone } => NodeChainRefused { refusal: gunbc.roadmap.roadmap_lineage.LineageUndeclared { walked: ids, node_id: gone } }
           Absent => NodeChainRooted { ancestors: built.nodes, self_node: node_presentation(rn: rn, universe: universe, status_of: status_of) }
         }
       }
@@ -179,11 +138,10 @@ fn node_chain(node_id: String, universe: HierarchyUniverse, status_of: fn(Roadma
   }
 }
 
-fn issue_hierarchy_view(node: RoadmapNodeId, nodes: List<RoadmapNode>, edges: List<RoadmapEdge>, status_of: fn(RoadmapNode) -> NodeStatus) -> IssueHierarchyView {
+fn issue_hierarchy_view(node: gunbc.roadmap.roadmap_model.RoadmapNodeId, nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, status_of: fn(gunbc.roadmap.roadmap_model.RoadmapNode) -> NodeStatus) -> IssueHierarchyView {
   let universe = hierarchy_universe(nodes: nodes)
   IssueHierarchyView {
     chain: node_chain(node_id: node as String, universe: universe, status_of: status_of),
-    membership: membership_view(node_id: node as String, universe: universe, status_of: status_of),
     dependency: dependency_view(node: node, edges: edges, universe: universe, status_of: status_of),
   }
 }
@@ -205,36 +163,8 @@ fn relation_summary(relation: NodeRelation) -> RelationSummary {
   })
 }
 
-type RelationCount
-  = RelationCountTotal { total: Int }
-  | RelationCountClosedOfTotal { closed: Int, total: Int }
-
-fn relation_count(relation: NodeRelation) -> RelationCount {
-  let summary = relation_summary(relation: relation)
-  match relation.kind {
-    RelationSubIssues =>
-      if summary.status_unavailable == 0 {
-        RelationCountClosedOfTotal { closed: summary.closed, total: summary.total }
-      } else {
-        RelationCountTotal { total: summary.total }
-      }
-    RelationParent => RelationCountTotal { total: summary.total }
-    RelationBlockedBy => RelationCountTotal { total: summary.total }
-    RelationBlocking => RelationCountTotal { total: summary.total }
-  }
-}
-
-fn relation_count_text(relation: NodeRelation) -> String {
-  match relation_count(relation: relation) {
-    RelationCountTotal { total } => to_string(value: total)
-    RelationCountClosedOfTotal { closed, total } => join([to_string(value: closed), "/", to_string(value: total)], "")
-  }
-}
-
 fn relation_kind_label(kind: RelationKind) -> String {
   match kind {
-    RelationParent => "Parent"
-    RelationSubIssues => "Sub-issues"
     RelationBlockedBy => "Blocked by"
     RelationBlocking => "Blocking"
   }
@@ -242,8 +172,6 @@ fn relation_kind_label(kind: RelationKind) -> String {
 
 fn relation_empty_text(kind: RelationKind) -> String {
   match kind {
-    RelationParent => "No parent"
-    RelationSubIssues => "No sub-issues"
     RelationBlockedBy => "Not blocked by any issue"
     RelationBlocking => "Not blocking any issue"
   }

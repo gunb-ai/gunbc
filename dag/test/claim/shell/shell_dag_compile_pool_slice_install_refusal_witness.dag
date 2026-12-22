@@ -1,24 +1,20 @@
 module test.claim.shell.shell_dag_compile_pool_slice_install_refusal_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.algebra { string_contains }
-import gunbc.host.host_effect_realize { compile_pool_slice_install_staging, CompilePoolInstallReady, CompilePoolInstallRefused }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn inexpressible_staging_path_refuses_and_names_where_it_would_have_landed() -> Bool {
-  match compile_pool_slice_install_staging(slice_unit: "bad/leaf.slice" as NonEmptyStr) {
-    CompilePoolInstallReady { stage_write: _, install: _, daemon_reload: _, start: _, discard_stage: _ } => false
-    CompilePoolInstallRefused { reason: r } =>
-      string_contains(s: r, pattern: "/")
-      && string_contains(s: r, pattern: "/etc/systemd/system/")
+  match gunbc.host.host_effect_realize.compile_pool_slice_install_staging(slice_unit: "bad/leaf.slice" as std.types.NonEmptyStr) {
+    gunbc.host.host_effect_realize.CompilePoolInstallReady { stage_write: _, install: _, daemon_reload: _, start: _, discard_stage: _ } => false
+    gunbc.host.host_effect_realize.CompilePoolInstallRefused { reason: r } =>
+      std.algebra.string_contains(s: r, pattern: "/")
+      && std.algebra.string_contains(s: r, pattern: "/etc/systemd/system/")
   }
 }
 
 test fn expressible_staging_name_still_realizes_the_typed_operations() -> Bool {
-  match compile_pool_slice_install_staging(slice_unit: "gunbc-compile-pool.slice" as NonEmptyStr) {
-    CompilePoolInstallReady { stage_write: _, install: _, daemon_reload: _, start: _, discard_stage: _ } => true
-    CompilePoolInstallRefused { reason: _ } => false
+  match gunbc.host.host_effect_realize.compile_pool_slice_install_staging(slice_unit: "gunbc-compile-pool.slice" as std.types.NonEmptyStr) {
+    gunbc.host.host_effect_realize.CompilePoolInstallReady { stage_write: _, install: _, daemon_reload: _, start: _, discard_stage: _ } => true
+    gunbc.host.host_effect_realize.CompilePoolInstallRefused { reason: _ } => false
   }
 }

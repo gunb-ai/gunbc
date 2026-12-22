@@ -1,43 +1,28 @@
 module test.claim.runner.runner_fleet_job_timeout_bound_witness
 
-import std.types { Bool, Int, String, List }
-import std.optional { Present, Absent }
-import std.measure { second, second_count, minute, minute_count }
-import extdeps.github.actions { Job, Workflow, WorkflowTrigger, Push, WorkflowDispatch, max_job_timeout_minutes }
-import gunbc.runner.runner_host_cap_bracket { runner_host_cap_drain_policy, host_cap_bracket_budget }
-import gunbc.runner.runner_fleet_job_timeout_census { fleet_targeted_wait_bound, fleet_targeted_declared_timeout_minutes, fleet_targeted_autonomous_jobs, fleet_job_belongs_to_population, fleet_bound_covers_population, fleet_bound_covers_declared_minutes, fleet_drain_bound_is_sound, fleet_workflow_census_rows, fleet_workflow_census_refusals, fleet_workflow_census_omissions, fleet_census_domain_is_explained, fleet_workflow_omissions_are_discharged, fleet_converge_autonomous_job_rows, FleetConvergeAutonomousJobRow, job_selects_fleet_pool, workflow_has_autonomous_trigger, workflow_trigger_is_autonomous, job_declared_timeout_minutes, fleet_pool_runner_spec }
-import gunbc.ci.repository_ci_profile { gunbc_required_context_name, gunbc_roster_gate }
-import gunbc.witness.compiler_gate_workflow { compiler_gate_workflow }
-import gunbc.generated_artifact { artifact_eq, WitnessFloorYamlArtifact, FleetConvergeYamlArtifact, InstrumentDispatchYamlArtifact, MicrovmShakedownYamlArtifact }
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_workflow_of, fleet_converge_build_job, fleet_converge_plan_revision_job, fleet_converge_schedule_event, fleet_converge_job_timeout_minutes, fleet_converge_runner_host_step_timeout_minutes, fleet_converge_runner_host_cap_release_step, fleet_converge_runner_host_cap_release_receipt_upload_step, step_declared_timeout_minutes }
-import v2.std.diagnostic { outcome_accepted_value }
-import test.claim.review_sheet_converge_workflow_witness { admits_only_a_dispatch }
-import extdeps.github.expressions { serialize_expression }
-import gunbc.instruments.instrument_dispatch_workflow { instrument_dispatch_workflow, instrument_dispatch_workflow_triggers }
-import gunbc.runner.runner_microvm_shakedown_workflow { microvm_shakedown_workflow, microvm_shakedown_workflow_triggers }
 
 fn bound_seconds() -> Int {
-  (second_count(s: runner_host_cap_drain_policy.wait_bound) as Int)
+  (std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound) as Int)
 }
 
 fn poll_seconds() -> Int {
-  (second_count(s: runner_host_cap_drain_policy.poll_interval) as Int)
+  (std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.poll_interval) as Int)
 }
 
 fn longest(a: Int, b: Int) -> Int { if a > b { a } else { b } }
 
 test fn the_wait_bound_is_the_declared_timeout_fold_plus_the_poll_interval() -> Bool {
-  match outcome_accepted_value(compiler_gate_workflow) {
-    Absent => false
-    Present { value: cg_workflow } => {
-  let boot = filter(cg_workflow.jobs, j => j.id == gunbc_required_context_name())
-  let build_timeout = match outcome_accepted_value(fleet_converge_build_job()) {
-    Present { value: b } => job_declared_timeout_minutes(j: b)
-    Absent => -1
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_workflow) {
+    std.optional.Absent => false
+    std.optional.Present { value: cg_workflow } => {
+  let boot = filter(cg_workflow.jobs, j => j.id == gunbc.ci.repository_ci_profile.gunbc_required_context_name())
+  let build_timeout = match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job()) {
+    std.optional.Present { value: b } => gunbc.runner.runner_fleet_job_timeout_census.job_declared_timeout_minutes(j: b)
+    std.optional.Absent => -1
   }
-  let plan_timeout = match outcome_accepted_value(fleet_converge_plan_revision_job()) {
-    Present { value: p } => job_declared_timeout_minutes(j: p)
-    Absent => -1
+  let plan_timeout = match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_plan_revision_job()) {
+    std.optional.Present { value: p } => gunbc.runner.runner_fleet_job_timeout_census.job_declared_timeout_minutes(j: p)
+    std.optional.Absent => -1
   }
   let scheduled = longest(a: build_timeout, b: plan_timeout)
   build_timeout >= 0
@@ -45,44 +30,44 @@ test fn the_wait_bound_is_the_declared_timeout_fold_plus_the_poll_interval() -> 
     && length(boot) == 1
     && all(
       boot,
-      j => job_declared_timeout_minutes(j: j) == minute_count(m: gunbc_roster_gate().timeout)
-        && fleet_job_belongs_to_population(w: cg_workflow, j: j)
-        && bound_seconds() == longest(a: job_declared_timeout_minutes(j: j), b: scheduled) * 60 + poll_seconds()
+      j => gunbc.runner.runner_fleet_job_timeout_census.job_declared_timeout_minutes(j: j) == std.measure.minute_count(m: gunbc.ci.repository_ci_profile.gunbc_roster_gate().timeout)
+        && gunbc.runner.runner_fleet_job_timeout_census.fleet_job_belongs_to_population(w: cg_workflow, j: j)
+        && bound_seconds() == longest(a: gunbc.runner.runner_fleet_job_timeout_census.job_declared_timeout_minutes(j: j), b: scheduled) * 60 + poll_seconds()
     )
-    && (second_count(s: fleet_targeted_wait_bound(policy_poll_interval: runner_host_cap_drain_policy.poll_interval)) as Int) == bound_seconds()
+    && (std.measure.second_count(s: gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_wait_bound(policy_poll_interval: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.poll_interval)) as Int) == bound_seconds()
     }
   }
 }
 
 test fn no_declared_job_timeout_exceeds_the_bound() -> Bool {
-  fleet_drain_bound_is_sound(bound: runner_host_cap_drain_policy.wait_bound)
-    && fleet_bound_covers_declared_minutes(bound: runner_host_cap_drain_policy.wait_bound, minutes: fleet_targeted_declared_timeout_minutes())
-    && !fleet_bound_covers_declared_minutes(bound: runner_host_cap_drain_policy.wait_bound, minutes: fleet_targeted_declared_timeout_minutes() + 1)
+  gunbc.runner.runner_fleet_job_timeout_census.fleet_drain_bound_is_sound(bound: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound)
+    && gunbc.runner.runner_fleet_job_timeout_census.fleet_bound_covers_declared_minutes(bound: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound, minutes: gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_declared_timeout_minutes())
+    && !gunbc.runner.runner_fleet_job_timeout_census.fleet_bound_covers_declared_minutes(bound: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound, minutes: gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_declared_timeout_minutes() + 1)
 }
 
-fn fixture_fleet_job(minutes: Int) -> Job {
-  Job {
+fn fixture_fleet_job(minutes: Int) -> extdeps.github.actions.Job {
+  extdeps.github.actions.Job {
     id: "fixture-autonomous-fleet-job",
     name: none,
-    runner: fleet_pool_runner_spec(),
+    runner: gunbc.runner.runner_fleet_job_timeout_census.fleet_pool_runner_spec(),
     environment: none,
     steps: [],
     needs: [],
     env: none,
     outputs: none,
     if_condition: none,
-    timeout_minutes: Present { value: minutes },
+    timeout_minutes: std.optional.Present { value: minutes },
     continue_on_error: none,
     concurrency: none,
     permissions: none
   }
 }
 
-fn fixture_workflow(dispatch_only: Bool, minutes: Int) -> Workflow {
-  Workflow {
+fn fixture_workflow(dispatch_only: Bool, minutes: Int) -> extdeps.github.actions.Workflow {
+  extdeps.github.actions.Workflow {
     name: "fixture-fleet-job",
     run_name: none,
-    on: if dispatch_only { [WorkflowDispatch { inputs: [] }] } else { [Push { branches: ["main"], paths: [] }] },
+    on: if dispatch_only { [extdeps.github.actions.WorkflowDispatch { inputs: [] }] } else { [extdeps.github.actions.Push { branches: ["main"], paths: [] }] },
     concurrency: none,
     jobs: [fixture_fleet_job(minutes: minutes)],
     env: none,
@@ -91,150 +76,150 @@ fn fixture_workflow(dispatch_only: Bool, minutes: Int) -> Workflow {
 }
 
 test fn the_population_check_refuses_a_new_autonomous_fleet_job_over_the_bound() -> Bool {
-  let at_bound = fixture_fleet_job(minutes: fleet_targeted_declared_timeout_minutes())
-  let over = fixture_fleet_job(minutes: fleet_targeted_declared_timeout_minutes() + 1)
-  let w = fixture_workflow(dispatch_only: false, minutes: fleet_targeted_declared_timeout_minutes())
-  job_selects_fleet_pool(j: at_bound)
-    && job_selects_fleet_pool(j: over)
-    && workflow_has_autonomous_trigger(w: w)
-    && fleet_job_belongs_to_population(w: w, j: at_bound)
-    && fleet_bound_covers_population(bound: runner_host_cap_drain_policy.wait_bound, jobs: [at_bound])
-    && !fleet_bound_covers_population(bound: runner_host_cap_drain_policy.wait_bound, jobs: [at_bound, over])
+  let at_bound = fixture_fleet_job(minutes: gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_declared_timeout_minutes())
+  let over = fixture_fleet_job(minutes: gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_declared_timeout_minutes() + 1)
+  let w = fixture_workflow(dispatch_only: false, minutes: gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_declared_timeout_minutes())
+  gunbc.runner.runner_fleet_job_timeout_census.job_selects_fleet_pool(j: at_bound)
+    && gunbc.runner.runner_fleet_job_timeout_census.job_selects_fleet_pool(j: over)
+    && gunbc.runner.runner_fleet_job_timeout_census.workflow_has_autonomous_trigger(w: w)
+    && gunbc.runner.runner_fleet_job_timeout_census.fleet_job_belongs_to_population(w: w, j: at_bound)
+    && gunbc.runner.runner_fleet_job_timeout_census.fleet_bound_covers_population(bound: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound, jobs: [at_bound])
+    && !gunbc.runner.runner_fleet_job_timeout_census.fleet_bound_covers_population(bound: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound, jobs: [at_bound, over])
 }
 
 test fn a_dispatch_only_fleet_job_is_out_of_the_population_by_the_predicate() -> Bool {
-  let over = fixture_fleet_job(minutes: fleet_targeted_declared_timeout_minutes() + 1)
-  let w = fixture_workflow(dispatch_only: true, minutes: fleet_targeted_declared_timeout_minutes() + 1)
-  !workflow_has_autonomous_trigger(w: w)
-    && !fleet_job_belongs_to_population(w: w, j: over)
-    && job_selects_fleet_pool(j: over)
+  let over = fixture_fleet_job(minutes: gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_declared_timeout_minutes() + 1)
+  let w = fixture_workflow(dispatch_only: true, minutes: gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_declared_timeout_minutes() + 1)
+  !gunbc.runner.runner_fleet_job_timeout_census.workflow_has_autonomous_trigger(w: w)
+    && !gunbc.runner.runner_fleet_job_timeout_census.fleet_job_belongs_to_population(w: w, j: over)
+    && gunbc.runner.runner_fleet_job_timeout_census.job_selects_fleet_pool(j: over)
     && any(w.jobs, j => j.id == "fixture-autonomous-fleet-job")
 }
 
 test fn the_population_holds_the_v2_bootstrap_job_at_its_declared_timeout() -> Bool {
-  let jobs = fleet_targeted_autonomous_jobs()
+  let jobs = gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_autonomous_jobs()
   length(jobs) > 0
-    && all(jobs, j => job_selects_fleet_pool(j: j))
-    && any(jobs, j => j.id == gunbc_required_context_name() && job_declared_timeout_minutes(j: j) == minute_count(m: gunbc_roster_gate().timeout))
-    && (any(jobs, j => job_declared_timeout_minutes(j: j) == fleet_targeted_declared_timeout_minutes())
-      || any(fleet_converge_autonomous_job_rows, r => (minute_count(m: r.timeout) as Int) == fleet_targeted_declared_timeout_minutes()))
-    && minute_count(m: gunbc_roster_gate().timeout) <= fleet_targeted_declared_timeout_minutes()
-    && all(fleet_converge_autonomous_job_rows, r => (minute_count(m: r.timeout) as Int) <= fleet_targeted_declared_timeout_minutes())
+    && all(jobs, j => gunbc.runner.runner_fleet_job_timeout_census.job_selects_fleet_pool(j: j))
+    && any(jobs, j => j.id == gunbc.ci.repository_ci_profile.gunbc_required_context_name() && gunbc.runner.runner_fleet_job_timeout_census.job_declared_timeout_minutes(j: j) == std.measure.minute_count(m: gunbc.ci.repository_ci_profile.gunbc_roster_gate().timeout))
+    && (any(jobs, j => gunbc.runner.runner_fleet_job_timeout_census.job_declared_timeout_minutes(j: j) == gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_declared_timeout_minutes())
+      || any(gunbc.runner.runner_fleet_job_timeout_census.fleet_converge_autonomous_job_rows, r => (std.measure.minute_count(m: r.timeout) as Int) == gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_declared_timeout_minutes()))
+    && std.measure.minute_count(m: gunbc.ci.repository_ci_profile.gunbc_roster_gate().timeout) <= gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_declared_timeout_minutes()
+    && all(gunbc.runner.runner_fleet_job_timeout_census.fleet_converge_autonomous_job_rows, r => (std.measure.minute_count(m: r.timeout) as Int) <= gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_declared_timeout_minutes())
 }
 
 test fn the_bracket_step_budget_grows_with_the_bound_and_the_job_covers_it() -> Bool {
-  let budget = (second_count(s: host_cap_bracket_budget(policy: runner_host_cap_drain_policy)) as Int)
-  let step_minutes = fleet_converge_runner_host_step_timeout_minutes(phases: [host_cap_bracket_budget(policy: runner_host_cap_drain_policy)])
-  let job_minutes = match outcome_accepted_value(fleet_converge_job_timeout_minutes()) {
-    Present { value: m } => m
-    Absent => -1
+  let budget = (std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.host_cap_bracket_budget(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy)) as Int)
+  let step_minutes = gunbc.fleet.fleet_converge_workflow.fleet_converge_runner_host_step_timeout_minutes(phases: [gunbc.runner.runner_host_cap_bracket.host_cap_bracket_budget(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy)])
+  let job_minutes = match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_job_timeout_minutes()) {
+    std.optional.Present { value: m } => m
+    std.optional.Absent => -1
   }
-  let release_minutes = match outcome_accepted_value(fleet_converge_runner_host_cap_release_step()) {
-    Present { value: s } => step_declared_timeout_minutes(st: s)
-    Absent => -1
+  let release_minutes = match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_runner_host_cap_release_step()) {
+    std.optional.Present { value: s } => gunbc.fleet.fleet_converge_workflow.step_declared_timeout_minutes(st: s)
+    std.optional.Absent => -1
   }
-  let upload_minutes = step_declared_timeout_minutes(st: fleet_converge_runner_host_cap_release_receipt_upload_step())
+  let upload_minutes = gunbc.fleet.fleet_converge_workflow.step_declared_timeout_minutes(st: gunbc.fleet.fleet_converge_workflow.fleet_converge_runner_host_cap_release_receipt_upload_step())
   release_minutes >= 0
     && upload_minutes >= 0
     && budget == bound_seconds()
-      + (second_count(s: runner_host_cap_drain_policy.operations_allowance) as Int)
-      + (second_count(s: runner_host_cap_drain_policy.release_allowance) as Int)
+      + (std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.operations_allowance) as Int)
+      + (std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.release_allowance) as Int)
     && step_minutes * 60 >= budget
     && job_minutes >= step_minutes + release_minutes + upload_minutes
-    && job_minutes <= max_job_timeout_minutes
+    && job_minutes <= extdeps.github.actions.max_job_timeout_minutes
 }
 
-fn omission_autonomous_count_triggers(ts: List<WorkflowTrigger>) -> Int {
-  length(filter(ts, t => workflow_trigger_is_autonomous(t: t)))
+fn omission_autonomous_count_triggers(ts: std.types.List<extdeps.github.actions.WorkflowTrigger>) -> Int {
+  length(filter(ts, t => gunbc.runner.runner_fleet_job_timeout_census.workflow_trigger_is_autonomous(t: t)))
 }
 
-fn job_condition_text(j: Job) -> String {
-  match j.if_condition { Present { value: v } => v  Absent => "" }
+fn job_condition_text(j: extdeps.github.actions.Job) -> String {
+  match j.if_condition { std.optional.Present { value: v } => v  std.optional.Absent => "" }
 }
 
-fn may_start_on_a_schedule(j: Job) -> Bool {
-  !admits_only_a_dispatch(j: j)
-    || string_contains(s: job_condition_text(j: j), pattern: serialize_expression(expression: fleet_converge_schedule_event))
+fn may_start_on_a_schedule(j: extdeps.github.actions.Job) -> Bool {
+  !test.claim.review_sheet_converge_workflow_witness.admits_only_a_dispatch(j: j)
+    || string_contains(s: job_condition_text(j: j), pattern: extdeps.github.expressions.serialize_expression(expression: gunbc.fleet.fleet_converge_workflow.fleet_converge_schedule_event))
 }
 
-fn scheduled_fleet_pool_jobs() -> List<Job> {
-  match outcome_accepted_value(fleet_converge_workflow_of()) {
-    Present { value: wf } => filter(wf.jobs, j => job_selects_fleet_pool(j: j) && may_start_on_a_schedule(j: j))
-    Absent => []
+fn scheduled_fleet_pool_jobs() -> std.types.List<extdeps.github.actions.Job> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_of()) {
+    std.optional.Present { value: wf } => filter(wf.jobs, j => gunbc.runner.runner_fleet_job_timeout_census.job_selects_fleet_pool(j: j) && may_start_on_a_schedule(j: j))
+    std.optional.Absent => []
   }
 }
 
-fn row_names_job(r: FleetConvergeAutonomousJobRow, j: Job) -> Bool {
-  r.job_id == j.id && (minute_count(m: r.timeout) as Int) == job_declared_timeout_minutes(j: j)
+fn row_names_job(r: gunbc.runner.runner_fleet_job_timeout_census.FleetConvergeAutonomousJobRow, j: extdeps.github.actions.Job) -> Bool {
+  r.job_id == j.id && (std.measure.minute_count(m: r.timeout) as Int) == gunbc.runner.runner_fleet_job_timeout_census.job_declared_timeout_minutes(j: j)
 }
 
 test fn fleet_converge_autonomous_jobs_are_exactly_the_declared_rows() -> Bool {
-  match outcome_accepted_value(fleet_converge_workflow_of()) {
-    Absent => false
-    Present { value: wf } =>
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_of()) {
+    std.optional.Absent => false
+    std.optional.Present { value: wf } =>
       { let jobs = scheduled_fleet_pool_jobs()
       omission_autonomous_count_triggers(ts: wf.on) > 0
         && length(jobs) > 0
-        && length(jobs) == length(fleet_converge_autonomous_job_rows)
-        && all(jobs, j => any(fleet_converge_autonomous_job_rows, r => row_names_job(r: r, j: j)))
-        && all(fleet_converge_autonomous_job_rows, r => any(jobs, j => row_names_job(r: r, j: j)))
-        && any(fleet_workflow_census_omissions(), o => artifact_eq(a: o.artifact, b: FleetConvergeYamlArtifact)) }
+        && length(jobs) == length(gunbc.runner.runner_fleet_job_timeout_census.fleet_converge_autonomous_job_rows)
+        && all(jobs, j => any(gunbc.runner.runner_fleet_job_timeout_census.fleet_converge_autonomous_job_rows, r => row_names_job(r: r, j: j)))
+        && all(gunbc.runner.runner_fleet_job_timeout_census.fleet_converge_autonomous_job_rows, r => any(jobs, j => row_names_job(r: r, j: j)))
+        && any(gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_omissions(), o => gunbc.generated_artifact.artifact_eq(a: o.artifact, b: gunbc.generated_artifact.FleetConvergeYamlArtifact)) }
   }
 }
 
 test fn a_stale_declared_row_does_not_name_its_job() -> Bool {
-  match outcome_accepted_value(fleet_converge_build_job()) {
-    Absent => false
-    Present { value: build } =>
-      { let rows = filter(fleet_converge_autonomous_job_rows, r => r.job_id == build.id)
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: build } =>
+      { let rows = filter(gunbc.runner.runner_fleet_job_timeout_census.fleet_converge_autonomous_job_rows, r => r.job_id == build.id)
       length(rows) == 1
         && all(rows, r => row_names_job(r: r, j: build))
-        && all(rows, r => !row_names_job(r: FleetConvergeAutonomousJobRow { job_id: r.job_id, timeout: minute(count: minute_count(m: r.timeout) + 1) }, j: build)) }
+        && all(rows, r => !row_names_job(r: gunbc.runner.runner_fleet_job_timeout_census.FleetConvergeAutonomousJobRow { job_id: r.job_id, timeout: std.measure.minute(count: std.measure.minute_count(m: r.timeout) + 1) }, j: build)) }
   }
 }
 
 test fn the_function_built_omissions_discharge_on_their_trigger_constants() -> Bool {
-  fleet_workflow_omissions_are_discharged()
-    && length(instrument_dispatch_workflow_triggers()) > 0
-    && omission_autonomous_count_triggers(ts: instrument_dispatch_workflow_triggers()) == 0
-    && length(microvm_shakedown_workflow_triggers()) > 0
-    && omission_autonomous_count_triggers(ts: microvm_shakedown_workflow_triggers()) == 0
-    && (match outcome_accepted_value(instrument_dispatch_workflow(seed: "a", guard: "b", script: "c")) {
-         Present { value: w } => length(w.on)
-         Absent => -1
-       }) == length(instrument_dispatch_workflow_triggers())
-    && length(microvm_shakedown_workflow(script: "true").on) == length(microvm_shakedown_workflow_triggers())
-    && any(fleet_workflow_census_omissions(), o => artifact_eq(a: o.artifact, b: InstrumentDispatchYamlArtifact))
-    && any(fleet_workflow_census_omissions(), o => artifact_eq(a: o.artifact, b: MicrovmShakedownYamlArtifact))
+  gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_omissions_are_discharged()
+    && length(gunbc.instruments.instrument_dispatch_workflow.instrument_dispatch_workflow_triggers()) > 0
+    && omission_autonomous_count_triggers(ts: gunbc.instruments.instrument_dispatch_workflow.instrument_dispatch_workflow_triggers()) == 0
+    && length(gunbc.runner.runner_microvm_shakedown_workflow.microvm_shakedown_workflow_triggers()) > 0
+    && omission_autonomous_count_triggers(ts: gunbc.runner.runner_microvm_shakedown_workflow.microvm_shakedown_workflow_triggers()) == 0
+    && (match v2.std.diagnostic.outcome_accepted_value(gunbc.instruments.instrument_dispatch_workflow.instrument_dispatch_workflow(seed: "a", guard: "b", script: "c")) {
+         std.optional.Present { value: w } => length(w.on)
+         std.optional.Absent => -1
+       }) == length(gunbc.instruments.instrument_dispatch_workflow.instrument_dispatch_workflow_triggers())
+    && length(gunbc.runner.runner_microvm_shakedown_workflow.microvm_shakedown_workflow(script: "true").on) == length(gunbc.runner.runner_microvm_shakedown_workflow.microvm_shakedown_workflow_triggers())
+    && any(gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_omissions(), o => gunbc.generated_artifact.artifact_eq(a: o.artifact, b: gunbc.generated_artifact.InstrumentDispatchYamlArtifact))
+    && any(gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_omissions(), o => gunbc.generated_artifact.artifact_eq(a: o.artifact, b: gunbc.generated_artifact.MicrovmShakedownYamlArtifact))
 }
 
 test fn the_census_domain_is_explained_and_reads_the_authorities() -> Bool {
-  fleet_census_domain_is_explained()
-    && length(fleet_workflow_census_rows()) > 0
-    && length(fleet_workflow_census_omissions()) > 0
-    && length(fleet_workflow_census_refusals()) == 0
-    && all(fleet_workflow_census_refusals(), r => length(r.reason) > 0)
+  gunbc.runner.runner_fleet_job_timeout_census.fleet_census_domain_is_explained()
+    && length(gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_rows()) > 0
+    && length(gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_omissions()) > 0
+    && length(gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_refusals()) == 0
+    && all(gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_refusals(), r => length(r.reason) > 0)
     && all(
-      fleet_workflow_census_refusals(),
-      r => all(fleet_workflow_census_rows(), w => !artifact_eq(a: r.artifact, b: w.artifact))
+      gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_refusals(),
+      r => all(gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_rows(), w => !gunbc.generated_artifact.artifact_eq(a: r.artifact, b: w.artifact))
     )
     && all(
-      fleet_workflow_census_rows(),
-      r => all(fleet_workflow_census_omissions(), o => !artifact_eq(a: r.artifact, b: o.artifact))
+      gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_rows(),
+      r => all(gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_omissions(), o => !gunbc.generated_artifact.artifact_eq(a: r.artifact, b: o.artifact))
     )
-    && all(fleet_workflow_census_rows(), r => length(r.workflow.jobs) > 0)
-    && any(fleet_workflow_census_rows(), r => artifact_eq(a: r.artifact, b: WitnessFloorYamlArtifact) && workflow_has_autonomous_trigger(w: r.workflow))
+    && all(gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_rows(), r => length(r.workflow.jobs) > 0)
+    && any(gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_rows(), r => gunbc.generated_artifact.artifact_eq(a: r.artifact, b: gunbc.generated_artifact.WitnessFloorYamlArtifact) && gunbc.runner.runner_fleet_job_timeout_census.workflow_has_autonomous_trigger(w: r.workflow))
     && all(
-      fleet_targeted_autonomous_jobs(),
+      gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_autonomous_jobs(),
       j => any(
-        fleet_workflow_census_rows(),
-        r => any(r.workflow.jobs, k => k.id == j.id && job_declared_timeout_minutes(j: k) == job_declared_timeout_minutes(j: j))
+        gunbc.runner.runner_fleet_job_timeout_census.fleet_workflow_census_rows(),
+        r => any(r.workflow.jobs, k => k.id == j.id && gunbc.runner.runner_fleet_job_timeout_census.job_declared_timeout_minutes(j: k) == gunbc.runner.runner_fleet_job_timeout_census.job_declared_timeout_minutes(j: j))
       )
     )
 }
 
 test fn the_stale_2700s_literal_would_be_refused_by_the_cover_check() -> Bool {
-  !fleet_bound_covers_population(bound: second(count: 2700), jobs: fleet_targeted_autonomous_jobs())
-    && !fleet_bound_covers_declared_minutes(bound: second(count: 2700), minutes: minute_count(m: gunbc_roster_gate().timeout))
-    && fleet_bound_covers_population(bound: runner_host_cap_drain_policy.wait_bound, jobs: fleet_targeted_autonomous_jobs())
+  !gunbc.runner.runner_fleet_job_timeout_census.fleet_bound_covers_population(bound: std.measure.second(count: 2700), jobs: gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_autonomous_jobs())
+    && !gunbc.runner.runner_fleet_job_timeout_census.fleet_bound_covers_declared_minutes(bound: std.measure.second(count: 2700), minutes: std.measure.minute_count(m: gunbc.ci.repository_ci_profile.gunbc_roster_gate().timeout))
+    && gunbc.runner.runner_fleet_job_timeout_census.fleet_bound_covers_population(bound: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound, jobs: gunbc.runner.runner_fleet_job_timeout_census.fleet_targeted_autonomous_jobs())
 }

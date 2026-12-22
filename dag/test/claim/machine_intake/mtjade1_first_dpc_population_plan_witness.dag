@@ -1,113 +1,78 @@
 module test.claim.machine_intake.mtjade1_first_dpc_population_plan_witness
 
-import std.types { Bool }
-import std.algebra { length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.cpu.ampere_altra_platform_hw_design.platform {
-  DimmSlot0,
-  OneDimmPerChannel,
-  TwoDimmsPerChannel,
-  dimms_per_channel_count,
-}
-import extdeps.ampere.mt_jade_getting_started_guide.memory_population {
-  HashNumberPrefix,
-  SlotLabelKindNotEstablished,
-  mt_jade_gsg_one_dpc_empty_slot_labels,
-}
-import extdeps.memory.types { DualDiePackage, MonolithicDie, ThreeDimensionalStacked }
-import extdeps.ocp.mt_jade.platform { MasterSocket, SlaveSocket }
-import gunbc.machine_intake.mtjade1_first_dpc_population_plan {
-  ConnectorSilkFromGsgTable11,
-  MixedModuleClassRefused,
-  UniformDualDieRdimm,
-  UniformMonolithicRdimm,
-  jade_channel_slot,
-  CrossChannel1r2rLookupFailed,
-  CrossChannel1r2rSettled,
-  CrossChannel1r2rUndetermined,
-  jade_first_dpc_admits_die_stacking,
-  jade_first_dpc_cross_channel_1r_2r,
-  jade_first_dpc_dimm_count,
-  jade_first_dpc_preferred_class,
-  jade_first_dpc_printed_slot_labels,
-  jade_first_dpc_silk_standing,
-  jade_first_dpc_slot,
-  jade_first_dpc_slots,
-  jade_first_dpc_topology,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_jade_first_dpc_is_sixteen_slot0_positions() -> Bool {
-  jade_first_dpc_topology == OneDimmPerChannel
-    && dimms_per_channel_count(topology: jade_first_dpc_topology) == 1
-    && dimms_per_channel_count(topology: TwoDimmsPerChannel) == 2
-    && jade_first_dpc_dimm_count() == 16
-    && length(jade_first_dpc_slots) == 16
-    && jade_first_dpc_slot() == DimmSlot0
+  gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_topology == extdeps.cpu.ampere_altra_platform_hw_design.platform.OneDimmPerChannel
+    && extdeps.cpu.ampere_altra_platform_hw_design.platform.dimms_per_channel_count(topology: gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_topology) == 1
+    && extdeps.cpu.ampere_altra_platform_hw_design.platform.dimms_per_channel_count(topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.TwoDimmsPerChannel) == 2
+    && gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_dimm_count() == 16
+    && std.algebra.length(gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_slots) == 16
+    && gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_slot() == extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmSlot0
 }
 
 test fn w_jade_first_dpc_names_master_and_slave_channel_ends() -> Bool {
-  let a = jade_channel_slot(socket: MasterSocket, channel_ordinal: 0)
-  let h = jade_channel_slot(socket: MasterSocket, channel_ordinal: 7)
-  let i = jade_channel_slot(socket: SlaveSocket, channel_ordinal: 0)
-  let p = jade_channel_slot(socket: SlaveSocket, channel_ordinal: 7)
+  let a = gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.MasterSocket, channel_ordinal: 0)
+  let h = gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.MasterSocket, channel_ordinal: 7)
+  let i = gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.SlaveSocket, channel_ordinal: 0)
+  let p = gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.SlaveSocket, channel_ordinal: 7)
   match a.socket {
-    MasterSocket => a.channel_ordinal == 0 && a.slot == DimmSlot0
-    SlaveSocket => false
+    extdeps.ocp.mt_jade.platform.MasterSocket => a.channel_ordinal == 0 && a.slot == extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmSlot0
+    extdeps.ocp.mt_jade.platform.SlaveSocket => false
   }
     && h.channel_ordinal == 7
     && match i.socket {
-      SlaveSocket => i.channel_ordinal == 0
-      MasterSocket => false
+      extdeps.ocp.mt_jade.platform.SlaveSocket => i.channel_ordinal == 0
+      extdeps.ocp.mt_jade.platform.MasterSocket => false
     }
     && match p.socket {
-      SlaveSocket => p.channel_ordinal == 7 && p.slot == DimmSlot0
-      MasterSocket => false
+      extdeps.ocp.mt_jade.platform.SlaveSocket => p.channel_ordinal == 7 && p.slot == extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmSlot0
+      extdeps.ocp.mt_jade.platform.MasterSocket => false
     }
 }
 
 test fn w_jade_first_dpc_does_not_engage_same_channel_mixing_and_refuses_1r_2r_tbd() -> Bool {
-  dimms_per_channel_count(topology: jade_first_dpc_topology) == 1
-    && dimms_per_channel_count(topology: TwoDimmsPerChannel) > 1
-    && match jade_first_dpc_cross_channel_1r_2r() {
-      CrossChannel1r2rUndetermined => true
-      CrossChannel1r2rSettled { support: _ } => false
-      CrossChannel1r2rLookupFailed { cause: _ } => false
+  extdeps.cpu.ampere_altra_platform_hw_design.platform.dimms_per_channel_count(topology: gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_topology) == 1
+    && extdeps.cpu.ampere_altra_platform_hw_design.platform.dimms_per_channel_count(topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.TwoDimmsPerChannel) > 1
+    && match gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_cross_channel_1r_2r() {
+      gunbc.machine_intake.mtjade1_first_dpc_population_plan.CrossChannel1r2rUndetermined => true
+      gunbc.machine_intake.mtjade1_first_dpc_population_plan.CrossChannel1r2rSettled { support: _ } => false
+      gunbc.machine_intake.mtjade1_first_dpc_population_plan.CrossChannel1r2rLookupFailed { cause: _ } => false
     }
 }
 
 test fn w_jade_first_dpc_modules_are_uniform_and_ddp_is_a_class_not_a_bogus_2rx4() -> Bool {
-  match jade_first_dpc_preferred_class {
-    UniformMonolithicRdimm => true
-    UniformDualDieRdimm => false
-    MixedModuleClassRefused { cause: _ } => false
+  match gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_preferred_class {
+    gunbc.machine_intake.mtjade1_first_dpc_population_plan.UniformMonolithicRdimm => true
+    gunbc.machine_intake.mtjade1_first_dpc_population_plan.UniformDualDieRdimm => false
+    gunbc.machine_intake.mtjade1_first_dpc_population_plan.MixedModuleClassRefused { cause: _ } => false
   }
-    && match jade_first_dpc_admits_die_stacking(stacking: DualDiePackage, uniform: true) {
-      UniformDualDieRdimm => true
-      UniformMonolithicRdimm => false
-      MixedModuleClassRefused { cause: _ } => false
+    && match gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_admits_die_stacking(stacking: extdeps.memory.types.DualDiePackage, uniform: true) {
+      gunbc.machine_intake.mtjade1_first_dpc_population_plan.UniformDualDieRdimm => true
+      gunbc.machine_intake.mtjade1_first_dpc_population_plan.UniformMonolithicRdimm => false
+      gunbc.machine_intake.mtjade1_first_dpc_population_plan.MixedModuleClassRefused { cause: _ } => false
     }
-    && match jade_first_dpc_admits_die_stacking(stacking: MonolithicDie, uniform: false) {
-      MixedModuleClassRefused { cause: _ } => true
-      UniformMonolithicRdimm => false
-      UniformDualDieRdimm => false
+    && match gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_admits_die_stacking(stacking: extdeps.memory.types.MonolithicDie, uniform: false) {
+      gunbc.machine_intake.mtjade1_first_dpc_population_plan.MixedModuleClassRefused { cause: _ } => true
+      gunbc.machine_intake.mtjade1_first_dpc_population_plan.UniformMonolithicRdimm => false
+      gunbc.machine_intake.mtjade1_first_dpc_population_plan.UniformDualDieRdimm => false
     }
-    && match jade_first_dpc_admits_die_stacking(stacking: ThreeDimensionalStacked, uniform: true) {
-      MixedModuleClassRefused { cause: _ } => true
-      UniformMonolithicRdimm => false
-      UniformDualDieRdimm => false
+    && match gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_admits_die_stacking(stacking: extdeps.memory.types.ThreeDimensionalStacked, uniform: true) {
+      gunbc.machine_intake.mtjade1_first_dpc_population_plan.MixedModuleClassRefused { cause: _ } => true
+      gunbc.machine_intake.mtjade1_first_dpc_population_plan.UniformMonolithicRdimm => false
+      gunbc.machine_intake.mtjade1_first_dpc_population_plan.UniformDualDieRdimm => false
     }
 }
 
 test fn w_jade_first_dpc_silk_is_gsg_table11_hash_numbers() -> Bool {
-  match jade_first_dpc_silk_standing {
-    ConnectorSilkFromGsgTable11 { prefix: HashNumberPrefix, socket0: a, socket1: b, citation: _ } =>
-      length(a) == 8
-        && length(b) == 8
-        && length(jade_first_dpc_printed_slot_labels) == jade_first_dpc_dimm_count()
-        && length(mt_jade_gsg_one_dpc_empty_slot_labels) == jade_first_dpc_dimm_count()
-        && length(jade_first_dpc_slots) == jade_first_dpc_dimm_count()
-    ConnectorSilkFromGsgTable11 { prefix: SlotLabelKindNotEstablished { basis: _ }, socket0: _, socket1: _, citation: _ } => false
+  match gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_silk_standing {
+    gunbc.machine_intake.mtjade1_first_dpc_population_plan.ConnectorSilkFromGsgTable11 { prefix: extdeps.ampere.mt_jade_getting_started_guide.memory_population.HashNumberPrefix, socket0: a, socket1: b, citation: _ } =>
+      std.algebra.length(a) == 8
+        && std.algebra.length(b) == 8
+        && std.algebra.length(gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_printed_slot_labels) == gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_dimm_count()
+        && std.algebra.length(extdeps.ampere.mt_jade_getting_started_guide.memory_population.mt_jade_gsg_one_dpc_empty_slot_labels) == gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_dimm_count()
+        && std.algebra.length(gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_slots) == gunbc.machine_intake.mtjade1_first_dpc_population_plan.jade_first_dpc_dimm_count()
+    gunbc.machine_intake.mtjade1_first_dpc_population_plan.ConnectorSilkFromGsgTable11 { prefix: extdeps.ampere.mt_jade_getting_started_guide.memory_population.SlotLabelKindNotEstablished { basis: _ }, socket0: _, socket1: _, citation: _ } => false
   }
 }

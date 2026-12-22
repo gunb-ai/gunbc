@@ -1,108 +1,91 @@
 module gunbc.spark.serving_promotion
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.measure { BasisPoint, basis_point, basis_point_count, Second, second_count }
-import std.algebra { length }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.spark.serving_performance_subject {
-  ServingPerformanceSubject, serving_subject_key, ServingSubjectKey, serving_subject_key_equal,
-  serving_subject_axis_value, AxisMaxNumSeqs,
-}
-import std.content_hash { ContentHash, content_hash_equal }
-import extdeps.nvidia.nccl { NcclRealizedTransport }
-import gunbc.spark.serving_compatibility { CompatibilityAdmission, AdmitsNormalServing, AdmitsBoundedExperimentOnly, AdmitsNothing }
-import gunbc.spark.arm_memory_fit {
-  ArmMemoryFitVerdict, ArmMemoryFitProved, ArmMemoryFitRefused, ArmMemoryFitUnestablished,
-  CacheFitVerdict, CacheFitProved, CacheFitRefused, CacheFitUnestablished,
-}
 
 type ServingPromotionPolicy {
-  quality_non_inferiority_margin: BasisPoint
+  quality_non_inferiority_margin: std.measure.BasisPoint
   allow_more_tool_parse_failures: Bool
   require_goodput_at_least_incumbent: Bool
   require_zero_preemptions: Bool
 }
 
 data serving_promotion_policy: ServingPromotionPolicy = ServingPromotionPolicy {
-  quality_non_inferiority_margin: basis_point(count: 200),
+  quality_non_inferiority_margin: std.measure.basis_point(count: 200),
   allow_more_tool_parse_failures: false,
   require_goodput_at_least_incumbent: true,
   require_zero_preemptions: true,
 }
 
-data serving_promotion_quality_producer_frontier: DissolutionCondition = unbound_dissolution(description: "TRIGGER: an agentic acceptance-set run against a launched subject that records each attempt as gunbc.econ.llm_attempt_receipt LlmAttemptReceipt and folds them into a QualityReceipt whose subject_key is gunbc.spark.serving_performance_subject serving_subject_key of the subject that served them, together with the incumbent's QualityReceipt on the same acceptance manifest digest. SUFFICIENT FOR: a launch's promotion_receipts carries a quality receipt that names that subject, so serving_promotion_standing can judge quality against the incumbent rather than report it missing." as NonEmptyStr)
+data serving_promotion_quality_producer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "TRIGGER: an agentic acceptance-set run against a launched subject that records each attempt as gunbc.econ.llm_attempt_receipt LlmAttemptReceipt and folds them into a QualityReceipt whose subject_key is gunbc.spark.serving_performance_subject serving_subject_key of the subject that served them, together with the incumbent's QualityReceipt on the same acceptance manifest digest. SUFFICIENT FOR: a launch's promotion_receipts carries a quality receipt that names that subject, so serving_promotion_standing can judge quality against the incumbent rather than report it missing." as std.types.NonEmptyStr)
 
-data serving_promotion_calibration_producer_frontier: DissolutionCondition = unbound_dissolution(description: "TRIGGER: a trace-replay run through gunbc.spark.serving_load_runner (deforking cut 6, the shared runner and workload subject) against a launched subject, reading preemptions, engine restarts, OOM events and accepted turns per hour from the engine and the harness, and folding them into a WorkloadCalibrationReceipt keyed by that subject's serving_subject_key and the trace digest; for DeepSeek V4.1 the Group A wet staircase's V41CapacityReport projected through gunbc.spark.v41_capacity_measurement v41_calibration_receipt is the same receipt, reached when that launch passes it as its promotion_receipts. SUFFICIENT FOR: a launch's promotion_receipts carries a calibration receipt that names that subject and the incumbent's on the same trace, so serving_promotion_standing can judge goodput and stability rather than report them missing." as NonEmptyStr)
+data serving_promotion_calibration_producer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "TRIGGER: a trace-replay run through gunbc.spark.serving_load_runner (deforking cut 6, the shared runner and workload subject) against a launched subject, reading preemptions, engine restarts, OOM events and accepted turns per hour from the engine and the harness, and folding them into a WorkloadCalibrationReceipt keyed by that subject's serving_subject_key and the trace digest; for DeepSeek V4.1 the Group A wet staircase's V41CapacityReport projected through gunbc.spark.v41_capacity_measurement v41_calibration_receipt is the same receipt, reached when that launch passes it as its promotion_receipts. SUFFICIENT FOR: a launch's promotion_receipts carries a calibration receipt that names that subject and the incumbent's on the same trace, so serving_promotion_standing can judge goodput and stability rather than report them missing." as std.types.NonEmptyStr)
 
 type AcceptanceManifest {
-  digest: ContentHash
-  cases: Nat
+  digest: std.content_hash.ContentHash
+  cases: std.nat.Nat
 }
 
 fn acceptance_manifest_equal(a: AcceptanceManifest, b: AcceptanceManifest) -> Bool {
-  content_hash_equal(left: a.digest, right: b.digest) && a.cases == b.cases
+  std.content_hash.content_hash_equal(left: a.digest, right: b.digest) && a.cases == b.cases
 }
 
 type QualityReceipt {
-  subject_key: ServingSubjectKey
+  subject_key: gunbc.spark.serving_performance_subject.ServingSubjectKey
   acceptance_manifest: AcceptanceManifest
-  attempts: Nat
-  accepted: Nat
-  tool_parse_failures: Nat
-  evidence: NonEmptyStr
+  attempts: std.nat.Nat
+  accepted: std.nat.Nat
+  tool_parse_failures: std.nat.Nat
+  evidence: std.types.NonEmptyStr
 }
 
 type WorkloadCalibrationReceipt {
-  subject_key: ServingSubjectKey
-  trace_digest: ContentHash
-  run_id: NonEmptyStr
-  accepted_turns: Nat?
-  observation_window: Second?
-  sustained_concurrency: Nat
-  realized_transport: NcclRealizedTransport?
-  preemptions: Nat?
-  engine_restarts: Nat?
-  out_of_memory_events: Nat?
-  stalls_or_lost_requests: Nat?
-  evidence: NonEmptyStr
+  subject_key: gunbc.spark.serving_performance_subject.ServingSubjectKey
+  trace_digest: std.content_hash.ContentHash
+  run_id: std.types.NonEmptyStr
+  accepted_turns: std.nat.Nat?
+  observation_window: std.measure.Second?
+  sustained_concurrency: std.nat.Nat
+  realized_transport: extdeps.nvidia.nccl.NcclRealizedTransport?
+  preemptions: std.nat.Nat?
+  engine_restarts: std.nat.Nat?
+  out_of_memory_events: std.nat.Nat?
+  stalls_or_lost_requests: std.nat.Nat?
+  evidence: std.types.NonEmptyStr
 }
 
 type SubjectBoundCacheFit {
-  subject_key: ServingSubjectKey
-  allocation_plan: ContentHash
-  verdict: CacheFitVerdict
+  subject_key: gunbc.spark.serving_performance_subject.ServingSubjectKey
+  allocation_plan: std.content_hash.ContentHash
+  verdict: gunbc.spark.arm_memory_fit.CacheFitVerdict
 }
 
 type CalibrationCounts
-  = CalibrationCountsObserved { preemptions: Nat, engine_restarts: Nat, out_of_memory_events: Nat, stalls: Nat }
-  | CalibrationCountsMissing { missing: List<NonEmptyStr> }
+  = CalibrationCountsObserved { preemptions: std.nat.Nat, engine_restarts: std.nat.Nat, out_of_memory_events: std.nat.Nat, stalls: std.nat.Nat }
+  | CalibrationCountsMissing { missing: std.types.List<std.types.NonEmptyStr> }
 
-fn count_missing(name: String, n: Nat?) -> List<NonEmptyStr> {
+fn count_missing(name: String, n: std.nat.Nat?) -> std.types.List<std.types.NonEmptyStr> {
   match n {
-    Absent => [join(["workload calibration: ", name, " was not observed in this run"], "") as NonEmptyStr]
-    Present { value: _ } => []
+    std.optional.Absent => [join(["workload calibration: ", name, " was not observed in this run"], "") as std.types.NonEmptyStr]
+    std.optional.Present { value: _ } => []
   }
 }
 
 fn calibration_counts(r: WorkloadCalibrationReceipt) -> CalibrationCounts {
   match r.preemptions {
-    Absent => CalibrationCountsMissing { missing: calibration_all_missing(r: r) }
-    Present { value: p } => match r.engine_restarts {
-      Absent => CalibrationCountsMissing { missing: calibration_all_missing(r: r) }
-      Present { value: e } => match r.out_of_memory_events {
-        Absent => CalibrationCountsMissing { missing: calibration_all_missing(r: r) }
-        Present { value: o } => match r.stalls_or_lost_requests {
-          Absent => CalibrationCountsMissing { missing: calibration_all_missing(r: r) }
-          Present { value: st } => CalibrationCountsObserved { preemptions: p, engine_restarts: e, out_of_memory_events: o, stalls: st }
+    std.optional.Absent => CalibrationCountsMissing { missing: calibration_all_missing(r: r) }
+    std.optional.Present { value: p } => match r.engine_restarts {
+      std.optional.Absent => CalibrationCountsMissing { missing: calibration_all_missing(r: r) }
+      std.optional.Present { value: e } => match r.out_of_memory_events {
+        std.optional.Absent => CalibrationCountsMissing { missing: calibration_all_missing(r: r) }
+        std.optional.Present { value: o } => match r.stalls_or_lost_requests {
+          std.optional.Absent => CalibrationCountsMissing { missing: calibration_all_missing(r: r) }
+          std.optional.Present { value: st } => CalibrationCountsObserved { preemptions: p, engine_restarts: e, out_of_memory_events: o, stalls: st }
         }
       }
     }
   }
 }
 
-fn calibration_all_missing(r: WorkloadCalibrationReceipt) -> List<NonEmptyStr> {
+fn calibration_all_missing(r: WorkloadCalibrationReceipt) -> std.types.List<std.types.NonEmptyStr> {
   concat(count_missing(name: "preemptions", n: r.preemptions),
     concat(count_missing(name: "engine restarts", n: r.engine_restarts),
       concat(count_missing(name: "OOM events", n: r.out_of_memory_events),
@@ -110,25 +93,25 @@ fn calibration_all_missing(r: WorkloadCalibrationReceipt) -> List<NonEmptyStr> {
 }
 
 type ServingPromotionEvidence {
-  compatibility: CompatibilityAdmission
-  memory: ArmMemoryFitVerdict?
+  compatibility: gunbc.spark.serving_compatibility.CompatibilityAdmission
+  memory: gunbc.spark.arm_memory_fit.ArmMemoryFitVerdict?
   cache: SubjectBoundCacheFit?
   quality: QualityReceipt?
   calibration: WorkloadCalibrationReceipt?
-  incumbent_subject_key: ServingSubjectKey?
+  incumbent_subject_key: gunbc.spark.serving_performance_subject.ServingSubjectKey?
   incumbent_quality: QualityReceipt?
   incumbent_calibration: WorkloadCalibrationReceipt?
-  resolved_allocation_plan: ContentHash?
+  resolved_allocation_plan: std.content_hash.ContentHash?
 }
 
 type ServingPromotionReceipts {
   cache: SubjectBoundCacheFit?
   quality: QualityReceipt?
   calibration: WorkloadCalibrationReceipt?
-  incumbent_subject_key: ServingSubjectKey?
+  incumbent_subject_key: gunbc.spark.serving_performance_subject.ServingSubjectKey?
   incumbent_quality: QualityReceipt?
   incumbent_calibration: WorkloadCalibrationReceipt?
-  resolved_allocation_plan: ContentHash?
+  resolved_allocation_plan: std.content_hash.ContentHash?
 }
 
 data no_promotion_receipts: ServingPromotionReceipts = ServingPromotionReceipts {
@@ -136,9 +119,9 @@ data no_promotion_receipts: ServingPromotionReceipts = ServingPromotionReceipts 
   resolved_allocation_plan: none,
 }
 
-fn promotion_evidence(compatibility: CompatibilityAdmission, memory: ArmMemoryFitVerdict, receipts: ServingPromotionReceipts) -> ServingPromotionEvidence {
+fn promotion_evidence(compatibility: gunbc.spark.serving_compatibility.CompatibilityAdmission, memory: gunbc.spark.arm_memory_fit.ArmMemoryFitVerdict, receipts: ServingPromotionReceipts) -> ServingPromotionEvidence {
   ServingPromotionEvidence {
-    compatibility: compatibility, memory: Present { value: memory }, cache: receipts.cache,
+    compatibility: compatibility, memory: std.optional.Present { value: memory }, cache: receipts.cache,
     quality: receipts.quality, calibration: receipts.calibration,
     incumbent_subject_key: receipts.incumbent_subject_key,
     incumbent_quality: receipts.incumbent_quality, incumbent_calibration: receipts.incumbent_calibration,
@@ -156,103 +139,103 @@ fn promotion_standing_text(st: ServingPromotionStanding) -> String {
 
 type ServingPromotionStanding
   = PromotionAdmitsNormalServing
-  | PromotionMeasurementServeOnly { missing: List<NonEmptyStr> }
-  | PromotionRefused { cause: NonEmptyStr }
+  | PromotionMeasurementServeOnly { missing: std.types.List<std.types.NonEmptyStr> }
+  | PromotionRefused { cause: std.types.NonEmptyStr }
 
-fn serving_promotion_standing(subject: ServingPerformanceSubject, evidence: ServingPromotionEvidence, policy: ServingPromotionPolicy) -> ServingPromotionStanding {
-  let key = serving_subject_key(s: subject)
-  let ceiling = parse_int(s: serving_subject_axis_value(s: subject, a: AxisMaxNumSeqs) as String)
+fn serving_promotion_standing(subject: gunbc.spark.serving_performance_subject.ServingPerformanceSubject, evidence: ServingPromotionEvidence, policy: ServingPromotionPolicy) -> ServingPromotionStanding {
+  let key = gunbc.spark.serving_performance_subject.serving_subject_key(s: subject)
+  let ceiling = parse_int(s: gunbc.spark.serving_performance_subject.serving_subject_axis_value(s: subject, a: gunbc.spark.serving_performance_subject.AxisMaxNumSeqs) as String)
   match evidence.compatibility {
-    AdmitsNothing { because: b } => PromotionRefused { cause: b }
-    AdmitsBoundedExperimentOnly => promotion_fold(key: key, ceiling: ceiling, evidence: evidence, policy: policy, compatibility_missing: ["execution compatibility: this subject has no execution receipt" as NonEmptyStr])
-    AdmitsNormalServing => promotion_fold(key: key, ceiling: ceiling, evidence: evidence, policy: policy, compatibility_missing: [])
+    gunbc.spark.serving_compatibility.AdmitsNothing { because: b } => PromotionRefused { cause: b }
+    gunbc.spark.serving_compatibility.AdmitsBoundedExperimentOnly => promotion_fold(key: key, ceiling: ceiling, evidence: evidence, policy: policy, compatibility_missing: ["execution compatibility: this subject has no execution receipt" as std.types.NonEmptyStr])
+    gunbc.spark.serving_compatibility.AdmitsNormalServing => promotion_fold(key: key, ceiling: ceiling, evidence: evidence, policy: policy, compatibility_missing: [])
   }
 }
 
-fn promotion_fold(key: ServingSubjectKey, ceiling: Int?, evidence: ServingPromotionEvidence, policy: ServingPromotionPolicy, compatibility_missing: List<NonEmptyStr>) -> ServingPromotionStanding {
+fn promotion_fold(key: gunbc.spark.serving_performance_subject.ServingSubjectKey, ceiling: Int?, evidence: ServingPromotionEvidence, policy: ServingPromotionPolicy, compatibility_missing: std.types.List<std.types.NonEmptyStr>) -> ServingPromotionStanding {
   match memory_refusal(m: evidence.memory) {
-    Present { value: c } => PromotionRefused { cause: c }
-    Absent =>
+    std.optional.Present { value: c } => PromotionRefused { cause: c }
+    std.optional.Absent =>
       match cache_refusal(key: key, c: evidence.cache, resolved: evidence.resolved_allocation_plan) {
-        Present { value: c } => PromotionRefused { cause: c }
-        Absent => {
+        std.optional.Present { value: c } => PromotionRefused { cause: c }
+        std.optional.Absent => {
           let missing = concat(compatibility_missing, concat(memory_missing(m: evidence.memory), concat(cache_missing(key: key, c: evidence.cache, resolved: evidence.resolved_allocation_plan),
             concat(quality_missing(key: key, q: evidence.quality, incumbent_key: evidence.incumbent_subject_key, incumbent: evidence.incumbent_quality, policy: policy),
               calibration_missing(key: key, ceiling: ceiling, c: evidence.calibration, incumbent_key: evidence.incumbent_subject_key, incumbent: evidence.incumbent_calibration, policy: policy)))))
-          if length(missing) == 0 { PromotionAdmitsNormalServing } else { PromotionMeasurementServeOnly { missing: missing } }
+          if std.algebra.length(missing) == 0 { PromotionAdmitsNormalServing } else { PromotionMeasurementServeOnly { missing: missing } }
         }
       }
   }
 }
 
-fn memory_refusal(m: ArmMemoryFitVerdict?) -> NonEmptyStr? {
+fn memory_refusal(m: gunbc.spark.arm_memory_fit.ArmMemoryFitVerdict?) -> std.types.NonEmptyStr? {
   match m {
-    Absent => none
-    Present { value: v } => match v {
-      ArmMemoryFitRefused { rank: _, tiers: _, phase: _, demand_lower: _, supply_upper: _, cause: c } => Present { value: c }
-      ArmMemoryFitProved { rank: _, tier: _, phase: _, headroom_bytes: _ } => none
-      ArmMemoryFitUnestablished { obligations: _ } => none
+    std.optional.Absent => none
+    std.optional.Present { value: v } => match v {
+      gunbc.spark.arm_memory_fit.ArmMemoryFitRefused { rank: _, tiers: _, phase: _, demand_lower: _, supply_upper: _, cause: c } => std.optional.Present { value: c }
+      gunbc.spark.arm_memory_fit.ArmMemoryFitProved { rank: _, tier: _, phase: _, headroom_bytes: _ } => none
+      gunbc.spark.arm_memory_fit.ArmMemoryFitUnestablished { obligations: _ } => none
     }
   }
 }
 
-fn memory_missing(m: ArmMemoryFitVerdict?) -> List<NonEmptyStr> {
+fn memory_missing(m: gunbc.spark.arm_memory_fit.ArmMemoryFitVerdict?) -> std.types.List<std.types.NonEmptyStr> {
   match m {
-    Absent => ["all-rank memory fit: no verdict for this subject" as NonEmptyStr]
-    Present { value: v } => match v {
-      ArmMemoryFitProved { rank: _, tier: _, phase: _, headroom_bytes: _ } => []
-      ArmMemoryFitRefused { rank: _, tiers: _, phase: _, demand_lower: _, supply_upper: _, cause: _ } => []
-      ArmMemoryFitUnestablished { obligations: os } => [join(["all-rank memory fit is unestablished: ", join(map(os, o => o as String), "; ")], "") as NonEmptyStr]
+    std.optional.Absent => ["all-rank memory fit: no verdict for this subject" as std.types.NonEmptyStr]
+    std.optional.Present { value: v } => match v {
+      gunbc.spark.arm_memory_fit.ArmMemoryFitProved { rank: _, tier: _, phase: _, headroom_bytes: _ } => []
+      gunbc.spark.arm_memory_fit.ArmMemoryFitRefused { rank: _, tiers: _, phase: _, demand_lower: _, supply_upper: _, cause: _ } => []
+      gunbc.spark.arm_memory_fit.ArmMemoryFitUnestablished { obligations: os } => [join(["all-rank memory fit is unestablished: ", join(map(os, o => o as String), "; ")], "") as std.types.NonEmptyStr]
     }
   }
 }
 
-fn cache_bound_to_resolved_plan(b: SubjectBoundCacheFit, resolved: ContentHash?) -> Bool {
+fn cache_bound_to_resolved_plan(b: SubjectBoundCacheFit, resolved: std.content_hash.ContentHash?) -> Bool {
   match resolved {
-    Absent => false
-    Present { value: r } => content_hash_equal(left: b.allocation_plan, right: r)
+    std.optional.Absent => false
+    std.optional.Present { value: r } => std.content_hash.content_hash_equal(left: b.allocation_plan, right: r)
   }
 }
 
-fn cache_refusal(key: ServingSubjectKey, c: SubjectBoundCacheFit?, resolved: ContentHash?) -> NonEmptyStr? {
+fn cache_refusal(key: gunbc.spark.serving_performance_subject.ServingSubjectKey, c: SubjectBoundCacheFit?, resolved: std.content_hash.ContentHash?) -> std.types.NonEmptyStr? {
   match c {
-    Absent => none
-    Present { value: b } =>
-      if !serving_subject_key_equal(a: b.subject_key, b: key) || !cache_bound_to_resolved_plan(b: b, resolved: resolved) { none }
+    std.optional.Absent => none
+    std.optional.Present { value: b } =>
+      if !gunbc.spark.serving_performance_subject.serving_subject_key_equal(a: b.subject_key, b: key) || !cache_bound_to_resolved_plan(b: b, resolved: resolved) { none }
       else {
         match b.verdict {
-          CacheFitRefused { limiting_rank: _, seats: _, length: _, blocks_per_seat: _, blocks_used: _, supply_allocator_blocks: _, cause: cause } => Present { value: cause }
-          CacheFitProved { limiting_rank: _, seats: _, length: _, blocks_per_seat: _, blocks_used: _, blocks_reserved: _, hard_ceiling: _, block_equivalent_bytes: _ } => none
-          CacheFitUnestablished { obligations: _ } => none
+          gunbc.spark.arm_memory_fit.CacheFitRefused { limiting_rank: _, seats: _, length: _, blocks_per_seat: _, blocks_used: _, supply_allocator_blocks: _, cause: cause } => std.optional.Present { value: cause }
+          gunbc.spark.arm_memory_fit.CacheFitProved { limiting_rank: _, seats: _, length: _, blocks_per_seat: _, blocks_used: _, blocks_reserved: _, hard_ceiling: _, block_equivalent_bytes: _ } => none
+          gunbc.spark.arm_memory_fit.CacheFitUnestablished { obligations: _ } => none
         }
       }
   }
 }
 
-fn cache_missing(key: ServingSubjectKey, c: SubjectBoundCacheFit?, resolved: ContentHash?) -> List<NonEmptyStr> {
+fn cache_missing(key: gunbc.spark.serving_performance_subject.ServingSubjectKey, c: SubjectBoundCacheFit?, resolved: std.content_hash.ContentHash?) -> std.types.List<std.types.NonEmptyStr> {
   match c {
-    Absent => ["resolved-layout cache fit: no allocation plan has been read from this subject's own launch" as NonEmptyStr]
-    Present { value: b } =>
-      if !serving_subject_key_equal(a: b.subject_key, b: key) {
-        ["resolved-layout cache fit: the verdict names another subject" as NonEmptyStr]
+    std.optional.Absent => ["resolved-layout cache fit: no allocation plan has been read from this subject's own launch" as std.types.NonEmptyStr]
+    std.optional.Present { value: b } =>
+      if !gunbc.spark.serving_performance_subject.serving_subject_key_equal(a: b.subject_key, b: key) {
+        ["resolved-layout cache fit: the verdict names another subject" as std.types.NonEmptyStr]
       } else if !cache_bound_to_resolved_plan(b: b, resolved: resolved) {
-        ["resolved-layout cache fit: the verdict is not about the allocation plan this subject resolved (no resolved plan observed, or a different plan digest)" as NonEmptyStr]
+        ["resolved-layout cache fit: the verdict is not about the allocation plan this subject resolved (no resolved plan observed, or a different plan digest)" as std.types.NonEmptyStr]
       } else {
         match b.verdict {
-          CacheFitProved { limiting_rank: _, seats: _, length: _, blocks_per_seat: _, blocks_used: _, blocks_reserved: _, hard_ceiling: _, block_equivalent_bytes: _ } => []
-          CacheFitRefused { limiting_rank: _, seats: _, length: _, blocks_per_seat: _, blocks_used: _, supply_allocator_blocks: _, cause: _ } => []
-          CacheFitUnestablished { obligations: os } => [join(["resolved-layout cache fit is unestablished: ", join(map(os, o => o as String), "; ")], "") as NonEmptyStr]
+          gunbc.spark.arm_memory_fit.CacheFitProved { limiting_rank: _, seats: _, length: _, blocks_per_seat: _, blocks_used: _, blocks_reserved: _, hard_ceiling: _, block_equivalent_bytes: _ } => []
+          gunbc.spark.arm_memory_fit.CacheFitRefused { limiting_rank: _, seats: _, length: _, blocks_per_seat: _, blocks_used: _, supply_allocator_blocks: _, cause: _ } => []
+          gunbc.spark.arm_memory_fit.CacheFitUnestablished { obligations: os } => [join(["resolved-layout cache fit is unestablished: ", join(map(os, o => o as String), "; ")], "") as std.types.NonEmptyStr]
         }
       }
   }
 }
 
-fn incumbent_defect(key: ServingSubjectKey, incumbent_key: ServingSubjectKey?, receipt_key: ServingSubjectKey, what: String) -> NonEmptyStr? {
+fn incumbent_defect(key: gunbc.spark.serving_performance_subject.ServingSubjectKey, incumbent_key: gunbc.spark.serving_performance_subject.ServingSubjectKey?, receipt_key: gunbc.spark.serving_performance_subject.ServingSubjectKey, what: String) -> std.types.NonEmptyStr? {
   match incumbent_key {
-    Absent => Present { value: join([what, ": no incumbent subject is named, so there is nothing to compare against"], "") as NonEmptyStr }
-    Present { value: ik } =>
-      if serving_subject_key_equal(a: ik, b: key) { Present { value: join([what, ": the named incumbent is the candidate itself"], "") as NonEmptyStr } }
-      else if !serving_subject_key_equal(a: receipt_key, b: ik) { Present { value: join([what, ": the incumbent receipt names a subject other than the named incumbent"], "") as NonEmptyStr } }
+    std.optional.Absent => std.optional.Present { value: join([what, ": no incumbent subject is named, so there is nothing to compare against"], "") as std.types.NonEmptyStr }
+    std.optional.Present { value: ik } =>
+      if gunbc.spark.serving_performance_subject.serving_subject_key_equal(a: ik, b: key) { std.optional.Present { value: join([what, ": the named incumbent is the candidate itself"], "") as std.types.NonEmptyStr } }
+      else if !gunbc.spark.serving_performance_subject.serving_subject_key_equal(a: receipt_key, b: ik) { std.optional.Present { value: join([what, ": the incumbent receipt names a subject other than the named incumbent"], "") as std.types.NonEmptyStr } }
       else { none }
   }
 }
@@ -261,31 +244,31 @@ fn quality_counts_possible(r: QualityReceipt) -> Bool {
   r.accepted <= r.attempts && r.tool_parse_failures <= r.attempts
 }
 
-fn quality_missing(key: ServingSubjectKey, q: QualityReceipt?, incumbent_key: ServingSubjectKey?, incumbent: QualityReceipt?, policy: ServingPromotionPolicy) -> List<NonEmptyStr> {
+fn quality_missing(key: gunbc.spark.serving_performance_subject.ServingSubjectKey, q: QualityReceipt?, incumbent_key: gunbc.spark.serving_performance_subject.ServingSubjectKey?, incumbent: QualityReceipt?, policy: ServingPromotionPolicy) -> std.types.List<std.types.NonEmptyStr> {
   match q {
-    Absent => ["quality: no acceptance-set receipt for this subject" as NonEmptyStr]
-    Present { value: r } =>
-      if !serving_subject_key_equal(a: r.subject_key, b: key) { ["quality: the receipt names another subject" as NonEmptyStr] }
-      else if r.attempts == 0 { ["quality: the receipt carries zero attempts" as NonEmptyStr] }
-      else if !quality_counts_possible(r: r) { ["quality: the receipt's counts are impossible (accepted or tool-parse failures exceed attempts)" as NonEmptyStr] }
-      else if r.attempts != r.acceptance_manifest.cases { [join(["quality: ", to_string(r.attempts), " attempts do not exercise the manifest's ", to_string(r.acceptance_manifest.cases), " cases"], "") as NonEmptyStr] }
+    std.optional.Absent => ["quality: no acceptance-set receipt for this subject" as std.types.NonEmptyStr]
+    std.optional.Present { value: r } =>
+      if !gunbc.spark.serving_performance_subject.serving_subject_key_equal(a: r.subject_key, b: key) { ["quality: the receipt names another subject" as std.types.NonEmptyStr] }
+      else if r.attempts == 0 { ["quality: the receipt carries zero attempts" as std.types.NonEmptyStr] }
+      else if !quality_counts_possible(r: r) { ["quality: the receipt's counts are impossible (accepted or tool-parse failures exceed attempts)" as std.types.NonEmptyStr] }
+      else if r.attempts != r.acceptance_manifest.cases { [join(["quality: ", to_string(r.attempts), " attempts do not exercise the manifest's ", to_string(r.acceptance_manifest.cases), " cases"], "") as std.types.NonEmptyStr] }
       else {
         match incumbent {
-          Absent => ["quality: no incumbent receipt on the same acceptance manifest to compare against" as NonEmptyStr]
-          Present { value: i } =>
+          std.optional.Absent => ["quality: no incumbent receipt on the same acceptance manifest to compare against" as std.types.NonEmptyStr]
+          std.optional.Present { value: i } =>
             match incumbent_defect(key: key, incumbent_key: incumbent_key, receipt_key: i.subject_key, what: "quality") {
-              Present { value: d } => [d]
-              Absent =>
+              std.optional.Present { value: d } => [d]
+              std.optional.Absent =>
                 if !acceptance_manifest_equal(a: i.acceptance_manifest, b: r.acceptance_manifest) {
-                  ["quality: the incumbent was measured on a different acceptance manifest" as NonEmptyStr]
+                  ["quality: the incumbent was measured on a different acceptance manifest" as std.types.NonEmptyStr]
                 } else if i.attempts == 0 {
-                  ["quality: the incumbent receipt carries zero attempts" as NonEmptyStr]
+                  ["quality: the incumbent receipt carries zero attempts" as std.types.NonEmptyStr]
                 } else if !quality_counts_possible(r: i) || i.attempts != i.acceptance_manifest.cases {
-                  ["quality: the incumbent receipt's counts are impossible or do not exercise the whole manifest" as NonEmptyStr]
-                } else if r.accepted * 10000 * i.attempts + basis_point_count(bp: policy.quality_non_inferiority_margin) * r.attempts * i.attempts < i.accepted * 10000 * r.attempts {
-                  [join(["quality: accepted ", to_string(r.accepted), "/", to_string(r.attempts), " is more than the margin below the incumbent's ", to_string(i.accepted), "/", to_string(i.attempts)], "") as NonEmptyStr]
+                  ["quality: the incumbent receipt's counts are impossible or do not exercise the whole manifest" as std.types.NonEmptyStr]
+                } else if r.accepted * 10000 * i.attempts + std.measure.basis_point_count(bp: policy.quality_non_inferiority_margin) * r.attempts * i.attempts < i.accepted * 10000 * r.attempts {
+                  [join(["quality: accepted ", to_string(r.accepted), "/", to_string(r.attempts), " is more than the margin below the incumbent's ", to_string(i.accepted), "/", to_string(i.attempts)], "") as std.types.NonEmptyStr]
                 } else if !policy.allow_more_tool_parse_failures && r.tool_parse_failures * i.attempts > i.tool_parse_failures * r.attempts {
-                  [join(["quality: tool-call parse failures rose (", to_string(r.tool_parse_failures), "/", to_string(r.attempts), " against the incumbent's ", to_string(i.tool_parse_failures), "/", to_string(i.attempts), ")"], "") as NonEmptyStr]
+                  [join(["quality: tool-call parse failures rose (", to_string(r.tool_parse_failures), "/", to_string(r.attempts), " against the incumbent's ", to_string(i.tool_parse_failures), "/", to_string(i.attempts), ")"], "") as std.types.NonEmptyStr]
                 } else { [] }
             }
         }
@@ -293,28 +276,28 @@ fn quality_missing(key: ServingSubjectKey, q: QualityReceipt?, incumbent_key: Se
   }
 }
 
-fn calibration_missing(key: ServingSubjectKey, ceiling: Int?, c: WorkloadCalibrationReceipt?, incumbent_key: ServingSubjectKey?, incumbent: WorkloadCalibrationReceipt?, policy: ServingPromotionPolicy) -> List<NonEmptyStr> {
+fn calibration_missing(key: gunbc.spark.serving_performance_subject.ServingSubjectKey, ceiling: Int?, c: WorkloadCalibrationReceipt?, incumbent_key: gunbc.spark.serving_performance_subject.ServingSubjectKey?, incumbent: WorkloadCalibrationReceipt?, policy: ServingPromotionPolicy) -> std.types.List<std.types.NonEmptyStr> {
   match c {
-    Absent => ["workload calibration: no receipt on the real trace for this subject" as NonEmptyStr]
-    Present { value: r } =>
-      if !serving_subject_key_equal(a: r.subject_key, b: key) { ["workload calibration: the receipt names another subject" as NonEmptyStr] }
+    std.optional.Absent => ["workload calibration: no receipt on the real trace for this subject" as std.types.NonEmptyStr]
+    std.optional.Present { value: r } =>
+      if !gunbc.spark.serving_performance_subject.serving_subject_key_equal(a: r.subject_key, b: key) { ["workload calibration: the receipt names another subject" as std.types.NonEmptyStr] }
       else {
         match r.realized_transport {
-          Absent => ["workload calibration: the collective transport the run realized was not read" as NonEmptyStr]
-          Present { value: _ } =>
+          std.optional.Absent => ["workload calibration: the collective transport the run realized was not read" as std.types.NonEmptyStr]
+          std.optional.Present { value: _ } =>
             match calibration_counts(r: r) {
               CalibrationCountsMissing { missing: ms } => ms
               CalibrationCountsObserved { preemptions: pre, engine_restarts: restarts, out_of_memory_events: ooms, stalls: st } =>
                 if ooms > 0 || restarts > 0 || st > 0 {
-                  [join(["workload calibration: ", to_string(ooms), " OOM event(s), ", to_string(restarts), " engine restart(s) and ", to_string(st), " stall(s) or lost request(s) in run ", r.run_id as String], "") as NonEmptyStr]
+                  [join(["workload calibration: ", to_string(ooms), " OOM event(s), ", to_string(restarts), " engine restart(s) and ", to_string(st), " stall(s) or lost request(s) in run ", r.run_id as String], "") as std.types.NonEmptyStr]
                 } else if policy.require_zero_preemptions && pre > 0 {
-                  [join(["workload calibration: ", to_string(pre), " preemption(s) in run ", r.run_id as String], "") as NonEmptyStr]
+                  [join(["workload calibration: ", to_string(pre), " preemption(s) in run ", r.run_id as String], "") as std.types.NonEmptyStr]
                 } else {
                   match ceiling {
-                    Absent => ["workload calibration: the subject's sequence ceiling is unread, so whether the run exercised it cannot be judged" as NonEmptyStr]
-                    Present { value: cap } =>
+                    std.optional.Absent => ["workload calibration: the subject's sequence ceiling is unread, so whether the run exercised it cannot be judged" as std.types.NonEmptyStr]
+                    std.optional.Present { value: cap } =>
                       if r.sustained_concurrency < cap {
-                        [join(["workload calibration: the run sustained ", to_string(r.sustained_concurrency), " concurrent sequences, below the ceiling of ", to_string(cap), " being promoted"], "") as NonEmptyStr]
+                        [join(["workload calibration: the run sustained ", to_string(r.sustained_concurrency), " concurrent sequences, below the ceiling of ", to_string(cap), " being promoted"], "") as std.types.NonEmptyStr]
                       } else { calibration_against_incumbent(key: key, r: r, incumbent_key: incumbent_key, incumbent: incumbent, policy: policy) }
                   }
                 }
@@ -324,30 +307,30 @@ fn calibration_missing(key: ServingSubjectKey, ceiling: Int?, c: WorkloadCalibra
   }
 }
 
-fn calibration_against_incumbent(key: ServingSubjectKey, r: WorkloadCalibrationReceipt, incumbent_key: ServingSubjectKey?, incumbent: WorkloadCalibrationReceipt?, policy: ServingPromotionPolicy) -> List<NonEmptyStr> {
+fn calibration_against_incumbent(key: gunbc.spark.serving_performance_subject.ServingSubjectKey, r: WorkloadCalibrationReceipt, incumbent_key: gunbc.spark.serving_performance_subject.ServingSubjectKey?, incumbent: WorkloadCalibrationReceipt?, policy: ServingPromotionPolicy) -> std.types.List<std.types.NonEmptyStr> {
   match incumbent {
-    Absent => ["workload calibration: no incumbent receipt on the same trace to compare against" as NonEmptyStr]
-    Present { value: i } =>
+    std.optional.Absent => ["workload calibration: no incumbent receipt on the same trace to compare against" as std.types.NonEmptyStr]
+    std.optional.Present { value: i } =>
       match incumbent_defect(key: key, incumbent_key: incumbent_key, receipt_key: i.subject_key, what: "workload calibration") {
-        Present { value: d } => [d]
-        Absent =>
-          if !content_hash_equal(left: i.trace_digest, right: r.trace_digest) {
-            ["workload calibration: the incumbent was measured on a different trace" as NonEmptyStr]
+        std.optional.Present { value: d } => [d]
+        std.optional.Absent =>
+          if !std.content_hash.content_hash_equal(left: i.trace_digest, right: r.trace_digest) {
+            ["workload calibration: the incumbent was measured on a different trace" as std.types.NonEmptyStr]
           } else if !policy.require_goodput_at_least_incumbent { [] }
           else {
             match r.accepted_turns {
-              Absent => ["workload calibration: this subject's accepted turns were not counted" as NonEmptyStr]
-              Present { value: mine } => match i.accepted_turns {
-                Absent => ["workload calibration: the incumbent's accepted turns were not counted" as NonEmptyStr]
-                Present { value: theirs } => match r.observation_window {
-                  Absent => ["workload calibration: this subject's observation window was not recorded" as NonEmptyStr]
-                  Present { value: wm } => match i.observation_window {
-                    Absent => ["workload calibration: the incumbent's observation window was not recorded" as NonEmptyStr]
-                    Present { value: wt } =>
-                      if second_count(s: wm) == 0 || second_count(s: wt) == 0 {
-                        ["workload calibration: a zero-length observation window carries no rate" as NonEmptyStr]
-                      } else if mine * second_count(s: wt) < theirs * second_count(s: wm) {
-                        [join(["workload calibration: ", to_string(mine), " accepted turns in ", to_string(second_count(s: wm)), "s is a lower rate than the incumbent's ", to_string(theirs), " in ", to_string(second_count(s: wt)), "s"], "") as NonEmptyStr]
+              std.optional.Absent => ["workload calibration: this subject's accepted turns were not counted" as std.types.NonEmptyStr]
+              std.optional.Present { value: mine } => match i.accepted_turns {
+                std.optional.Absent => ["workload calibration: the incumbent's accepted turns were not counted" as std.types.NonEmptyStr]
+                std.optional.Present { value: theirs } => match r.observation_window {
+                  std.optional.Absent => ["workload calibration: this subject's observation window was not recorded" as std.types.NonEmptyStr]
+                  std.optional.Present { value: wm } => match i.observation_window {
+                    std.optional.Absent => ["workload calibration: the incumbent's observation window was not recorded" as std.types.NonEmptyStr]
+                    std.optional.Present { value: wt } =>
+                      if std.measure.second_count(s: wm) == 0 || std.measure.second_count(s: wt) == 0 {
+                        ["workload calibration: a zero-length observation window carries no rate" as std.types.NonEmptyStr]
+                      } else if mine * std.measure.second_count(s: wt) < theirs * std.measure.second_count(s: wm) {
+                        [join(["workload calibration: ", to_string(mine), " accepted turns in ", to_string(std.measure.second_count(s: wm)), "s is a lower rate than the incumbent's ", to_string(theirs), " in ", to_string(std.measure.second_count(s: wt)), "s"], "") as std.types.NonEmptyStr]
                       } else { [] }
                   }
                 }

@@ -1,0 +1,45 @@
+module test.claim.qualified_imports.variant_parent_witness
+
+fn variant_supplier() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule {
+  gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+    path: "supplier.dag",
+    content: "module supplier\ntype Cardinality = Required | CardOptional\ntype Row { kind: Cardinality }\n"
+  )
+}
+
+fn other_variant_supplier() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule {
+  gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+    path: "other.dag",
+    content: "module other\ntype Cardinality = Required | Alternate\ntype OtherRow { kind: Cardinality }\n"
+  )
+}
+
+fn check_variant_paths(modules: std.types.List<gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule>, selection: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: list_push(modules, gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "consumer.dag",
+        content: concat("module consumer\n", selection, "fn first_row() -> supplier.Row { supplier.Row { kind: supplier.Required } }\nfn other_row() -> other.OtherRow { other.OtherRow { kind: other.Required } }\n")
+      )),
+      entry: "consumer.dag"
+    ),
+    emitted_file: "src/consumer.rs",
+    includes: ["kind: crate::supplier::Cardinality::Required", "kind: crate::other::Cardinality::Required"],
+    excludes: ["kind: Cardinality::Required"]
+  )
+}
+
+test fn qualified_values_retain_both_owners_when_parent_and_arm_collide() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  check_variant_paths(modules: [variant_supplier(), other_variant_supplier()], selection: "")
+}
+
+test fn reversing_the_suppliers_preserves_both_rust_paths() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  check_variant_paths(modules: [other_variant_supplier(), variant_supplier()], selection: "")
+}
+
+test fn importing_one_parent_cannot_redirect_the_other_qualified_arm() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  check_variant_paths(
+    modules: [variant_supplier(), other_variant_supplier()],
+    selection: "import supplier { Cardinality, Required }\n"
+  )
+}

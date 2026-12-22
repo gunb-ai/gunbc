@@ -1,91 +1,52 @@
 module gunbc.srv3.srv3_host_effect_apply
 
-import gunbc.ci.ci_deploy_access {
-  DeployAccess,
-  ci_deploy_srv1_access,
-  deploy_access_check,
-  deploy_access_unprivileged_fixture_actor,
-}
-import gunbc.host.host_effect_realize { host_effect_apply, host_effect_apply_gated }
-import gunbc.nbd_proxy_virtual_media_install { actuator_image_unresolved_reason }
-import gunbc.os_install_actuator_selection {
-  ActuatorSelected,
-  ActuatorUnsatisfiable,
-  OsInstallActuatorSelection,
-  srv3_os_install_actuator_selection,
-}
-import gunbc.provisioning.seeded_install_media_publish { SeededImageResolved }
-import gunbc.srv3.srv3_nbd_boot_override { srv3_nbd_boot_from_approval }
-import gunbc.srv3.srv3_nbd_proxy_serve_intent { srv3_nbd_proxy_serve_host_effect }
-import gunbc.srv3.srv3_seeded_install_media_artifact { srv3_seeded_install_media_resolve }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import std.optional { Absent, Present }
-import gunbc.host.host_effect {
-  BootOnceReadBackSleep,
-  ConvergePlanApplied,
-  HostEffect,
-  HostEffectEvidence,
-  HostEffectIntent,
-  NodeControlPlane,
-  Srv3BmcwebSessionLogin,
-  Srv3BmcwebTokenExtract,
-  Srv3InstallMediaFetch,
-  Srv3ReceiptEmit,
-  Srv3SeededInstallMediaRemaster,
-  Srv3SeededInstallMediaToolchainEnsure,
-  ToolchainHomeInterferenceDiscriminated,
-  host_effect_identity_evidence,
-}
-import std.access { Deny, Permit }
-import std.types { List, NonEmptyStr }
-import std.realization_reconcile { NotConverged, Reconciliation, reconciliation_converged }
 
 type Srv3TypedReceipt {
-  lines: List<String>
+  lines: std.types.List<String>
 }
 
 type Srv3ApplyDisposition
-  = Srv3ApplyAttempted { reconciliation: Reconciliation<HostEffectIntent, HostEffectEvidence> }
+  = Srv3ApplyAttempted { reconciliation: std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> }
   | Srv3ApplyRefused { reason: String }
 
 fn srv3_actuator_target_or_refusal() -> Srv3ActuatorTarget {
-  srv3_actuator_target_under(selection: srv3_os_install_actuator_selection)
+  srv3_actuator_target_under(selection: gunbc.os_install_actuator_selection.srv3_os_install_actuator_selection)
 }
 
-fn srv3_actuator_target_under(selection: OsInstallActuatorSelection) -> Srv3ActuatorTarget {
+fn srv3_actuator_target_under(selection: gunbc.os_install_actuator_selection.OsInstallActuatorSelection) -> Srv3ActuatorTarget {
   match selection {
-    ActuatorSelected { host: h } => Srv3ActuatorTargetSelected { target: HostOs { node: h } }
-    ActuatorUnsatisfiable { reason: why } => Srv3ActuatorTargetUnsatisfiable { reason: why }
+    gunbc.os_install_actuator_selection.ActuatorSelected { host: h } => Srv3ActuatorTargetSelected { target: HostOs { node: h } }
+    gunbc.os_install_actuator_selection.ActuatorUnsatisfiable { reason: why } => Srv3ActuatorTargetUnsatisfiable { reason: why }
   }
 }
 
 type Srv3ActuatorTarget
-  = Srv3ActuatorTargetSelected { target: NodeControlPlane }
+  = Srv3ActuatorTargetSelected { target: gunbc.host.host_effect.NodeControlPlane }
   | Srv3ActuatorTargetUnsatisfiable { reason: String }
 
-data srv3_seeded_install_media_toolchain_ensure_deploy_access: DeployAccess = ci_deploy_srv1_access
+data srv3_seeded_install_media_toolchain_ensure_deploy_access: gunbc.ci.ci_deploy_access.DeployAccess = gunbc.ci.ci_deploy_access.ci_deploy_srv1_access
 
 fn srv3_seeded_install_media_toolchain_unprivileged_fixture_denied() -> Bool {
-  match deploy_access_check(
+  match gunbc.ci.ci_deploy_access.deploy_access_check(
     access: srv3_seeded_install_media_toolchain_ensure_deploy_access,
-    actor: deploy_access_unprivileged_fixture_actor(),
+    actor: gunbc.ci.ci_deploy_access.deploy_access_unprivileged_fixture_actor(),
   ) {
-    Deny { refusal: _ } => true
-    Permit => false
+    std.access.Deny { refusal: _ } => true
+    std.access.Permit => false
   }
 }
 
 fn srv3_host_effect_apply(
-  effect: HostEffect,
+  effect: gunbc.host.host_effect.HostEffect,
 ) -> Srv3ApplyDisposition {
   match srv3_actuator_target_or_refusal() {
     Srv3ActuatorTargetUnsatisfiable { reason: why } => Srv3ApplyRefused { reason: why }
     Srv3ActuatorTargetSelected { target: t } =>
       Srv3ApplyAttempted {
-        reconciliation: host_effect_apply(
+        reconciliation: gunbc.host.host_effect_realize.host_effect_apply(
           target: t,
           effect: effect,
-          evidence: host_effect_identity_evidence,
+          evidence: gunbc.host.host_effect.host_effect_identity_evidence,
           transport: LocalShell,
         )
       }
@@ -93,7 +54,7 @@ fn srv3_host_effect_apply(
 }
 
 fn srv3_install_media_fetch_apply() -> Srv3ApplyDisposition {
-  srv3_host_effect_apply(effect: Srv3InstallMediaFetch)
+  srv3_host_effect_apply(effect: gunbc.host.host_effect.Srv3InstallMediaFetch)
 }
 
 fn srv3_seeded_install_media_toolchain_ensure_apply() -> Srv3ApplyDisposition {
@@ -101,11 +62,11 @@ fn srv3_seeded_install_media_toolchain_ensure_apply() -> Srv3ApplyDisposition {
     Srv3ActuatorTargetUnsatisfiable { reason: why } => Srv3ApplyRefused { reason: why }
     Srv3ActuatorTargetSelected { target: t } =>
       Srv3ApplyAttempted {
-        reconciliation: host_effect_apply_gated(
+        reconciliation: gunbc.host.host_effect_realize.host_effect_apply_gated(
           access: srv3_seeded_install_media_toolchain_ensure_deploy_access,
           target: t,
-          effect: Srv3SeededInstallMediaToolchainEnsure,
-          evidence: host_effect_identity_evidence,
+          effect: gunbc.host.host_effect.Srv3SeededInstallMediaToolchainEnsure,
+          evidence: gunbc.host.host_effect.host_effect_identity_evidence,
           transport: srv3_seeded_install_media_toolchain_ensure_deploy_access.transport,
           fixture_actor: none,
         )
@@ -114,98 +75,98 @@ fn srv3_seeded_install_media_toolchain_ensure_apply() -> Srv3ApplyDisposition {
 }
 
 fn srv3_seeded_install_media_remaster_apply() -> Srv3ApplyDisposition {
-  srv3_host_effect_apply(effect: Srv3SeededInstallMediaRemaster)
+  srv3_host_effect_apply(effect: gunbc.host.host_effect.Srv3SeededInstallMediaRemaster)
 }
 
-fn srv3_bmcweb_session_login_apply(request_body_file: NonEmptyStr) -> Srv3ApplyDisposition {
-  srv3_host_effect_apply(effect: Srv3BmcwebSessionLogin { request_body_file: request_body_file })
+fn srv3_bmcweb_session_login_apply(request_body_file: std.types.NonEmptyStr) -> Srv3ApplyDisposition {
+  srv3_host_effect_apply(effect: gunbc.host.host_effect.Srv3BmcwebSessionLogin { request_body_file: request_body_file })
 }
 
 fn srv3_bmcweb_token_extract_apply() -> Srv3ApplyDisposition {
-  srv3_host_effect_apply(effect: Srv3BmcwebTokenExtract)
+  srv3_host_effect_apply(effect: gunbc.host.host_effect.Srv3BmcwebTokenExtract)
 }
 
 fn srv3_nbd_proxy_serve_apply() -> Srv3ApplyDisposition {
-  match srv3_seeded_install_media_resolve() {
-    SeededImageResolved { built: _, path: p } =>
-      srv3_host_effect_apply(effect: srv3_nbd_proxy_serve_host_effect(iso_path: p))
+  match gunbc.srv3.srv3_seeded_install_media_artifact.srv3_seeded_install_media_resolve() {
+    gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: _, path: p } =>
+      srv3_host_effect_apply(effect: gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_serve_host_effect(iso_path: p))
     other =>
-      Srv3ApplyRefused { reason: concat("nbd-proxy-serve: seeded image unresolved: ", actuator_image_unresolved_reason(image: other)) }
+      Srv3ApplyRefused { reason: concat("nbd-proxy-serve: seeded image unresolved: ", gunbc.nbd_proxy_virtual_media_install.actuator_image_unresolved_reason(image: other)) }
   }
 }
 
 fn srv3_boot_once_read_back_sleep_apply() -> Srv3ApplyDisposition {
-  srv3_host_effect_apply(effect: BootOnceReadBackSleep)
+  srv3_host_effect_apply(effect: gunbc.host.host_effect.BootOnceReadBackSleep)
 }
 
 fn srv3_typed_receipt(receipt: Srv3TypedReceipt) -> Srv3TypedReceipt {
   receipt
 }
 
-fn srv3_typed_receipt_from_lines(lines: List<String>) -> Srv3TypedReceipt {
+fn srv3_typed_receipt_from_lines(lines: std.types.List<String>) -> Srv3TypedReceipt {
   Srv3TypedReceipt { lines: lines }
 }
 
 fn srv3_receipt_emit_apply(receipt: Srv3TypedReceipt) -> Srv3ApplyDisposition {
-  srv3_host_effect_apply(effect: Srv3ReceiptEmit { lines: receipt.lines })
+  srv3_host_effect_apply(effect: gunbc.host.host_effect.Srv3ReceiptEmit { lines: receipt.lines })
 }
 
 fn srv3_shell_stdout_from_reconciliation(
-  r: Reconciliation<HostEffectIntent, HostEffectEvidence>,
+  r: std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence>,
 ) -> String? {
   match r {
     Converged { evidence: e, applied: _ } =>
       match e {
-        ShellEffectApplied { stdout: out, exit_code: _ } => Present { value: out }
-        ConvergePlanApplied { stdout: _, exit_code: _ } => none
-        ToolchainHomeInterferenceDiscriminated => none
+        ShellEffectApplied { stdout: out, exit_code: _ } => std.optional.Present { value: out }
+        gunbc.host.host_effect.ConvergePlanApplied { stdout: _, exit_code: _ } => none
+        gunbc.host.host_effect.ToolchainHomeInterferenceDiscriminated => none
       }
-    NotConverged { reason: _, applied: _ } => none
+    std.realization_reconcile.NotConverged { reason: _, applied: _ } => none
   }
 }
 
 fn srv3_reconciliation_failure_reason(
-  r: Reconciliation<HostEffectIntent, HostEffectEvidence>,
+  r: std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence>,
 ) -> String? {
   match r {
     Converged { evidence: _, applied: _ } => none
-    NotConverged { reason: why, applied: _ } => Present { value: why }
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } => std.optional.Present { value: why }
   }
 }
 
 fn srv3_apply_to_process_exit(
   d: Srv3ApplyDisposition,
   failure_prefix: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match d {
     Srv3ApplyRefused { reason: why } =>
-      exit_failure(reason: concat(failure_prefix, concat("os-install actuator host unsatisfiable: ", why)))
+      std.process.exit_failure(reason: concat(failure_prefix, concat("os-install actuator host unsatisfiable: ", why)))
     Srv3ApplyAttempted { reconciliation: r } =>
       srv3_reconciliation_to_process_exit(r: r, failure_prefix: failure_prefix)
   }
 }
 
 fn srv3_reconciliation_to_process_exit(
-  r: Reconciliation<HostEffectIntent, HostEffectEvidence>,
+  r: std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence>,
   failure_prefix: String,
-) -> ProcessExit {
-  if reconciliation_converged(r: r) {
-    ExitSuccess
+) -> std.process.ProcessExit {
+  if std.realization_reconcile.reconciliation_converged(r: r) {
+    std.process.ExitSuccess
   } else {
     match srv3_reconciliation_failure_reason(r: r) {
-      Present { value: why } => exit_failure(reason: concat(failure_prefix, why))
-      Absent => exit_failure(reason: concat(failure_prefix, "host_effect_apply failed"))
+      std.optional.Present { value: why } => std.process.exit_failure(reason: concat(failure_prefix, why))
+      std.optional.Absent => std.process.exit_failure(reason: concat(failure_prefix, "host_effect_apply failed"))
     }
   }
 }
 
-fn srv3_emit_typed_receipt(receipt: Srv3TypedReceipt) -> ProcessExit {
+fn srv3_emit_typed_receipt(receipt: Srv3TypedReceipt) -> std.process.ProcessExit {
   srv3_apply_to_process_exit(
     d: srv3_receipt_emit_apply(receipt: receipt),
     failure_prefix: "srv3-receipt-emit: ",
   )
 }
 
-fn srv3_nbd_boot_override_apply(approval_id: String, approval_deadline: String) -> ProcessExit {
-  srv3_nbd_boot_from_approval(approval_id: approval_id, approval_deadline: approval_deadline)
+fn srv3_nbd_boot_override_apply(approval_id: String, approval_deadline: String) -> std.process.ProcessExit {
+  gunbc.srv3.srv3_nbd_boot_override.srv3_nbd_boot_from_approval(approval_id: approval_id, approval_deadline: approval_deadline)
 }

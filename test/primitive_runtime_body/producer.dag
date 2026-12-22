@@ -1,72 +1,55 @@
 module v1.compiler.primitive_runtime_body
 
-import std.primitive_identity {
-  PrimitiveRuntimeBodyCensus, PrimitiveRuntimeBodyCheck,
-  PrimitiveRuntimeBodiesObserved, PrimitiveRuntimeBodiesMissing,
-  RuntimeBody, EmitHandler, BuiltinRegistry,
-  surface_rows_carry_symbol_on,
-  primitive_runtime_body_check_in,
-}
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.types { List }
-import gunbc.primitive_runtime_body {
-  primitive_runtime_body_census_in,
-}
-import gunbc.primitive_runtime_body_gate { runtime_body_required_check_census_in }
-import gunbc.primitive_egress.d0_census { primitive_surface_census_with_runtime }
-import extdeps.languages.rust.emit { RustHostBridgeShape, rust_host_bridge_shapes }
-import std.primitive_projection { primitive_identity_runtime_name, primitive_identity_slug }
-import v1.compiler.runtime_rust { rust_runtime_source }
 
-fn rust_primitive_runtime_body_census() -> PrimitiveRuntimeBodyCensus {
-  primitive_runtime_body_census_in(
-    registry: rust_host_bridge_shapes,
-    source: rust_runtime_source()
+fn rust_primitive_runtime_body_census() -> std.primitive_identity.PrimitiveRuntimeBodyCensus {
+  gunbc.primitive_runtime_body.primitive_runtime_body_census_in(
+    registry: extdeps.languages.rust.emit.rust_host_bridge_shapes,
+    source: v1.compiler.runtime_rust.rust_runtime_source()
   )
 }
 
-fn rust_primitive_runtime_body_check() -> PrimitiveRuntimeBodyCheck {
-  primitive_runtime_body_check_in(
-    registry: rust_host_bridge_shapes,
+fn rust_primitive_runtime_body_check() -> std.primitive_identity.PrimitiveRuntimeBodyCheck {
+  std.primitive_identity.primitive_runtime_body_check_in(
+    registry: extdeps.languages.rust.emit.rust_host_bridge_shapes,
     census: rust_primitive_runtime_body_census()
   )
 }
 
-fn runtime_body_producer_controls(registry: List<RustHostBridgeShape>, census: PrimitiveRuntimeBodyCensus) -> ProcessExit {
-  let surface_join = match primitive_surface_census_with_runtime(runtime: census) {
-    PrimitiveRuntimeBodiesObserved { rows: rows } => registry
-      |> filter(row => primitive_identity_runtime_name(identity: row.primitive) == "map_insert")
+fn runtime_body_producer_controls(registry: std.types.List<extdeps.languages.rust.emit.RustHostBridgeShape>, census: std.primitive_identity.PrimitiveRuntimeBodyCensus) -> std.process.ProcessExit {
+  let surface_join = match gunbc.primitive_egress.d0_census.primitive_surface_census_with_runtime(runtime: census) {
+    std.primitive_identity.PrimitiveRuntimeBodiesObserved { rows: rows } => registry
+      |> filter(row => std.primitive_projection.primitive_identity_runtime_name(identity: row.primitive) == "map_insert")
       |> all(row =>
-        surface_rows_carry_symbol_on(rows: rows, authority: RuntimeBody, authored_symbol: row.bridge_name)
-          && surface_rows_carry_symbol_on(rows: rows, authority: EmitHandler, authored_symbol: primitive_identity_runtime_name(identity: row.primitive))
-          && surface_rows_carry_symbol_on(rows: rows, authority: BuiltinRegistry, authored_symbol: primitive_identity_runtime_name(identity: row.primitive)))
+        std.primitive_identity.surface_rows_carry_symbol_on(rows: rows, authority: std.primitive_identity.RuntimeBody, authored_symbol: row.bridge_name)
+          && std.primitive_identity.surface_rows_carry_symbol_on(rows: rows, authority: std.primitive_identity.EmitHandler, authored_symbol: std.primitive_projection.primitive_identity_runtime_name(identity: row.primitive))
+          && std.primitive_identity.surface_rows_carry_symbol_on(rows: rows, authority: std.primitive_identity.BuiltinRegistry, authored_symbol: std.primitive_projection.primitive_identity_runtime_name(identity: row.primitive)))
     _ => false
   }
   if !surface_join {
-    ExitFailure { code: 1, reason: "runtime-body combined-surface control lost a bridge or body authority" }
+    std.process.ExitFailure { code: 1, reason: "runtime-body combined-surface control lost a bridge or body authority" }
   } else {
-    let expanded = concat(registry, [RustHostBridgeShape {
-      primitive: primitive_identity_slug(name: "runtime_body_missing_control"),
+    let expanded = concat(registry, [extdeps.languages.rust.emit.RustHostBridgeShape {
+      primitive: std.primitive_projection.primitive_identity_slug(name: "runtime_body_missing_control"),
       bridge_name: "runtime_body_missing_control",
       passes_by_ref: false, wraps_result: false
     }])
-    match primitive_runtime_body_check_in(registry: expanded, census: census) {
-      PrimitiveRuntimeBodiesMissing { violations: rows } =>
+    match std.primitive_identity.primitive_runtime_body_check_in(registry: expanded, census: census) {
+      std.primitive_identity.PrimitiveRuntimeBodiesMissing { violations: rows } =>
         if count(rows) == 1 && (rows |> all(row =>
           row.authored_symbol == "runtime_body_missing_control" && row.bridge_name == "runtime_body_missing_control"
-        )) { ExitSuccess } else {
-          ExitFailure { code: 1, reason: "runtime-body new-bridge control refused the wrong population" }
+        )) { std.process.ExitSuccess } else {
+          std.process.ExitFailure { code: 1, reason: "runtime-body new-bridge control refused the wrong population" }
         }
-      _ => ExitFailure { code: 1, reason: "runtime-body new-bridge control did not refuse the appended missing body" }
+      _ => std.process.ExitFailure { code: 1, reason: "runtime-body new-bridge control did not refuse the appended missing body" }
     }
   }
 }
 
-fn check() -> ProcessExit {
+fn check() -> std.process.ProcessExit {
   let census = rust_primitive_runtime_body_census()
-  let standing = runtime_body_required_check_census_in(registry: rust_host_bridge_shapes, census: census)
+  let standing = gunbc.primitive_runtime_body_gate.runtime_body_required_check_census_in(registry: extdeps.languages.rust.emit.rust_host_bridge_shapes, census: census)
   match standing {
-    ExitFailure { code: _, reason: _ } => standing
-    ExitSuccess => runtime_body_producer_controls(registry: rust_host_bridge_shapes, census: census)
+    std.process.ExitFailure { code: _, reason: _ } => standing
+    std.process.ExitSuccess => runtime_body_producer_controls(registry: extdeps.languages.rust.emit.rust_host_bridge_shapes, census: census)
   }
 }

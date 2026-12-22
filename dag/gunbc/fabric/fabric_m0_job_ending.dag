@@ -1,65 +1,34 @@
 module gunbc.fabric.fabric_m0_job_ending
 
-import std.types { List, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.content_hash { Sha256Digest }
-import std.scoped_authorization { AttemptIdentity }
-import product.fabric.work {
-  Work,
-}
-import extdeps.github.checks {
-  CheckConclusion,
-  Success,
-  Failure,
-  ActionRequired,
-}
-import gunbc.fabric.fabric_m0_completion {
-  ComputationOutcome,
-  CommittedOutput,
-  OriginObservation,
-  ManifestMember,
-  JobPublication,
-  PublishSuccess,
-  PublishComputationFailed,
-  PublishFinalizationFailed,
-  PublishPendingReconciliation,
-  PublishObligationsUnreadable,
-}
-import gunbc.fabric.fabric_m0_commit {
-  CommitNamespace,
-  CommitTransportOutcome,
-  ManifestReadbackObservation,
-}
-import gunbc.fabric.fabric_m0_publication { publish_work }
 
-fn check_conclusion_of_publication(publication: JobPublication) -> CheckConclusion {
+fn check_conclusion_of_publication(publication: gunbc.fabric.fabric_m0_completion.JobPublication) -> extdeps.github.checks.CheckConclusion {
   match publication {
-    PublishSuccess { attempt: _, manifest_digest: _ } => Success
-    PublishComputationFailed { attempt: _, cause: _, unresolved: _ } => Failure
-    PublishFinalizationFailed { attempt: _, subject: _, cause: _, unresolved: _ } => Failure
-    PublishObligationsUnreadable { attempt: _, subject: _, cause: _, unresolved: _ } => Failure
-    PublishPendingReconciliation { attempt: _, subject: _, cause: _, unresolved: _ } => ActionRequired
+    gunbc.fabric.fabric_m0_completion.PublishSuccess { attempt: _, manifest_digest: _ } => extdeps.github.checks.Success
+    gunbc.fabric.fabric_m0_completion.PublishComputationFailed { attempt: _, cause: _, unresolved: _ } => extdeps.github.checks.Failure
+    gunbc.fabric.fabric_m0_completion.PublishFinalizationFailed { attempt: _, subject: _, cause: _, unresolved: _ } => extdeps.github.checks.Failure
+    gunbc.fabric.fabric_m0_completion.PublishObligationsUnreadable { attempt: _, subject: _, cause: _, unresolved: _ } => extdeps.github.checks.Failure
+    gunbc.fabric.fabric_m0_completion.PublishPendingReconciliation { attempt: _, subject: _, cause: _, unresolved: _ } => extdeps.github.checks.ActionRequired
   }
 }
 
 type JobEnding sole_constructor {
-  publication: JobPublication
-  conclusion: CheckConclusion
+  publication: gunbc.fabric.fabric_m0_completion.JobPublication
+  conclusion: extdeps.github.checks.CheckConclusion
 }
 
 fn end_required_job<P>(
-  work: Work<P>,
-  attempt: AttemptIdentity,
-  computation: ComputationOutcome,
-  committed: List<CommittedOutput>,
-  observations: List<OriginObservation>,
-  namespace: CommitNamespace,
-  manifest_digest: Sha256Digest,
-  members: List<ManifestMember>,
-  transport: CommitTransportOutcome,
-  observed: ManifestReadbackObservation
+  work: product.fabric.work.Work<P>,
+  attempt: std.scoped_authorization.AttemptIdentity,
+  computation: gunbc.fabric.fabric_m0_completion.ComputationOutcome,
+  committed: std.types.List<gunbc.fabric.fabric_m0_completion.CommittedOutput>,
+  observations: std.types.List<gunbc.fabric.fabric_m0_completion.OriginObservation>,
+  namespace: gunbc.fabric.fabric_m0_commit.CommitNamespace,
+  manifest_digest: std.content_hash.Sha256Digest,
+  members: std.types.List<gunbc.fabric.fabric_m0_completion.ManifestMember>,
+  transport: gunbc.fabric.fabric_m0_commit.CommitTransportOutcome,
+  observed: gunbc.fabric.fabric_m0_commit.ManifestReadbackObservation
 ) -> JobEnding {
-  let publication = publish_work(
+  let publication = gunbc.fabric.fabric_m0_publication.publish_work(
     work: work,
     attempt: attempt,
     computation: computation,
@@ -77,19 +46,19 @@ fn end_required_job<P>(
   }
 }
 
-fn process_exit_of_job_ending(ending: JobEnding) -> ProcessExit {
+fn process_exit_of_job_ending(ending: JobEnding) -> std.process.ProcessExit {
   match ending.conclusion {
-    Success => ExitSuccess
-    other => exit_failure(reason: publication_exit_reason(publication: ending.publication))
+    extdeps.github.checks.Success => std.process.ExitSuccess
+    other => std.process.exit_failure(reason: publication_exit_reason(publication: ending.publication))
   }
 }
 
-fn publication_exit_reason(publication: JobPublication) -> String {
+fn publication_exit_reason(publication: gunbc.fabric.fabric_m0_completion.JobPublication) -> String {
   match publication {
-    PublishSuccess { attempt: _, manifest_digest: _ } => "published"
-    PublishComputationFailed { attempt: _, cause: c, unresolved: _ } => "computation failed: " + c
-    PublishFinalizationFailed { attempt: _, subject: s, cause: c, unresolved: _ } => "finalization failed at " + s + ": " + c
-    PublishObligationsUnreadable { attempt: _, subject: s, cause: c, unresolved: _ } => "obligations unreadable for " + s + ": " + c
-    PublishPendingReconciliation { attempt: _, subject: s, cause: c, unresolved: _ } => "awaiting reconciliation of " + s + ": " + c
+    gunbc.fabric.fabric_m0_completion.PublishSuccess { attempt: _, manifest_digest: _ } => "published"
+    gunbc.fabric.fabric_m0_completion.PublishComputationFailed { attempt: _, cause: c, unresolved: _ } => "computation failed: " + c
+    gunbc.fabric.fabric_m0_completion.PublishFinalizationFailed { attempt: _, subject: s, cause: c, unresolved: _ } => "finalization failed at " + s + ": " + c
+    gunbc.fabric.fabric_m0_completion.PublishObligationsUnreadable { attempt: _, subject: s, cause: c, unresolved: _ } => "obligations unreadable for " + s + ": " + c
+    gunbc.fabric.fabric_m0_completion.PublishPendingReconciliation { attempt: _, subject: s, cause: c, unresolved: _ } => "awaiting reconciliation of " + s + ": " + c
   }
 }

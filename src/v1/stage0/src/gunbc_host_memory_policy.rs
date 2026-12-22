@@ -22,31 +22,31 @@ use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
-pub fn stall_minimum_wall_ms() -> Nat {
+pub fn stall_minimum_wall_ms() -> crate::std_nat::Nat {
     thread_local! {
-        static CACHED: Nat = {
+        static CACHED: crate::std_nat::Nat = {
             30000
         };
     }
-    CACHED.with(|c: &Nat| c.clone())
+    CACHED.with(|c: &crate::std_nat::Nat| c.clone())
 }
 
-pub fn stall_faults_per_minute() -> Nat {
+pub fn stall_faults_per_minute() -> crate::std_nat::Nat {
     thread_local! {
-        static CACHED: Nat = {
+        static CACHED: crate::std_nat::Nat = {
             6000
         };
     }
-    CACHED.with(|c: &Nat| c.clone())
+    CACHED.with(|c: &crate::std_nat::Nat| c.clone())
 }
 
-pub fn stall_cpu_floor_basis_points() -> Nat {
+pub fn stall_cpu_floor_basis_points() -> crate::std_nat::Nat {
     thread_local! {
-        static CACHED: Nat = {
+        static CACHED: crate::std_nat::Nat = {
             2000
         };
     }
-    CACHED.with(|c: &Nat| c.clone())
+    CACHED.with(|c: &crate::std_nat::Nat| c.clone())
 }
 
 pub fn stall_window_open(wall_ms: Nat) -> bool {

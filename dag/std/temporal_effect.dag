@@ -1,50 +1,26 @@
 module std.temporal_effect
 
-import std.types { String, NonEmptyStr, Int, Bool, Timestamp, List }
-import std.durable_compare_and_set { CasGeneration }
-import std.content_hash { ContentHash }
-import std.scoped_authorization {
-  AttemptIdentity,
-  AuthorizationScope,
-  AuthorizationRequest,
-  ScopedAuthorization,
-  authorize,
-}
-import std.measure { Millisecond, measure_le, millisecond_count }
-import std.upsert_decision {
-  ObservationVerdict,
-  Converged,
-  Absent,
-  Drifted,
-  Conflict,
-  Inaccessible,
-  UnknownRefused,
-  UpsertDecision,
-  Noop,
-  Apply,
-  Refuse,
-}
 
 type EffectAttemptIntent {
-  attempt_id: NonEmptyStr
-  intent_hash: ContentHash
-  target: NonEmptyStr
-  created_at: Timestamp
+  attempt_id: std.types.NonEmptyStr
+  intent_hash: std.content_hash.ContentHash
+  target: std.types.NonEmptyStr
+  created_at: std.types.Timestamp
 }
 
 type AppliedEffectRef
   = NoEffectApplied
-  | EffectApplied { effect_id: NonEmptyStr }
+  | EffectApplied { effect_id: std.types.NonEmptyStr }
 
 type EffectStepReceipt {
-  attempt_id: NonEmptyStr
-  step_id: NonEmptyStr
-  observation_digest: ContentHash
-  verdict_label: NonEmptyStr
-  plan_label: NonEmptyStr
+  attempt_id: std.types.NonEmptyStr
+  step_id: std.types.NonEmptyStr
+  observation_digest: std.content_hash.ContentHash
+  verdict_label: std.types.NonEmptyStr
+  plan_label: std.types.NonEmptyStr
   applied: AppliedEffectRef
   read_back_ok: Bool
-  recorded_at: Timestamp
+  recorded_at: std.types.Timestamp
 }
 
 type HeldLeaseObservedState
@@ -55,10 +31,10 @@ type HeldLeaseObservedState
   | LeaseInaccessible
 
 type LeaseEpoch {
-  lease_key: NonEmptyStr
-  resource_fingerprint: ContentHash
-  owner_fingerprint: ContentHash
-  generation: CasGeneration
+  lease_key: std.types.NonEmptyStr
+  resource_fingerprint: std.content_hash.ContentHash
+  owner_fingerprint: std.content_hash.ContentHash
+  generation: std.durable_compare_and_set.CasGeneration
 }
 
 type HeldLease {
@@ -80,30 +56,30 @@ fn held_lease_with_observed(lease: HeldLease, observed: HeldLeaseObservedState) 
 
 
 type BaseSnapshotRow {
-  row_key: NonEmptyStr
-  value_hash: ContentHash
+  row_key: std.types.NonEmptyStr
+  value_hash: std.content_hash.ContentHash
 }
 
 type BaseSnapshot {
   generation: Int
-  observed_at: Timestamp
-  rows: List<BaseSnapshotRow>
+  observed_at: std.types.Timestamp
+  rows: std.types.List<BaseSnapshotRow>
 }
 
 type TemporalEffectPolicy
   = PureRead
-  | CreateIfAbsent { content_key: ContentHash }
-  | ReplaceIfStale { content_key: ContentHash }
-  | UpsertScope { scope_key: NonEmptyStr }
-  | HeldSessionLease { lease_key: NonEmptyStr }
-  | DestructiveOnce { approval_id: NonEmptyStr, idempotency_key: ContentHash }
+  | CreateIfAbsent { content_key: std.content_hash.ContentHash }
+  | ReplaceIfStale { content_key: std.content_hash.ContentHash }
+  | UpsertScope { scope_key: std.types.NonEmptyStr }
+  | HeldSessionLease { lease_key: std.types.NonEmptyStr }
+  | DestructiveOnce { approval_id: std.types.NonEmptyStr, idempotency_key: std.content_hash.ContentHash }
 
 type NextStepPlan
-  = PlanNoop { step_id: NonEmptyStr }
-  | PlanApply { step_id: NonEmptyStr }
-  | PlanRefuse { step_id: NonEmptyStr, reason: NonEmptyStr }
-  | PlanAwaitApproval { escalation_id: NonEmptyStr }
-  | PlanDrainThenStart { step_id: NonEmptyStr, lease_key: NonEmptyStr }
+  = PlanNoop { step_id: std.types.NonEmptyStr }
+  | PlanApply { step_id: std.types.NonEmptyStr }
+  | PlanRefuse { step_id: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | PlanAwaitApproval { escalation_id: std.types.NonEmptyStr }
+  | PlanDrainThenStart { step_id: std.types.NonEmptyStr, lease_key: std.types.NonEmptyStr }
 
 type PriorStepReceipt
   = NoPriorReceipt
@@ -111,62 +87,62 @@ type PriorStepReceipt
 
 fn authorization_request_for_attempt<Subject>(
   intent: EffectAttemptIntent,
-  escalation_id: NonEmptyStr,
-  scopes: List<AuthorizationScope>,
+  escalation_id: std.types.NonEmptyStr,
+  scopes: std.types.List<std.scoped_authorization.AuthorizationScope>,
   subject: Subject,
-  purpose: NonEmptyStr,
+  purpose: std.types.NonEmptyStr,
   destructive: Bool,
-) -> AuthorizationRequest<Subject> {
-  AuthorizationRequest {
+) -> std.scoped_authorization.AuthorizationRequest<Subject> {
+  std.scoped_authorization.AuthorizationRequest {
     escalation_id: escalation_id,
     scopes: scopes,
     subject: subject,
     purpose: purpose,
-    attempt: intent.attempt_id as AttemptIdentity,
+    attempt: intent.attempt_id as std.scoped_authorization.AttemptIdentity,
     intent_hash: intent.intent_hash,
     destructive: destructive,
   }
 }
 
 type NextStepApplyPlan
-  = ApplyAtStep { step_id: NonEmptyStr }
-  | DrainThenStartAtStep { step_id: NonEmptyStr, lease_key: NonEmptyStr }
+  = ApplyAtStep { step_id: std.types.NonEmptyStr }
+  | DrainThenStartAtStep { step_id: std.types.NonEmptyStr, lease_key: std.types.NonEmptyStr }
 
-fn held_lease_observed_verdict(observed: HeldLeaseObservedState) -> ObservationVerdict {
+fn held_lease_observed_verdict(observed: HeldLeaseObservedState) -> std.upsert_decision.ObservationVerdict {
   match observed {
-    LeaseAbsent => Absent
-    LeaseRunningExpected => Converged
-    LeaseRunningPastExpiry => Drifted
-    LeasePortForeign => Conflict
-    LeaseInaccessible => Inaccessible
+    LeaseAbsent => std.upsert_decision.Absent
+    LeaseRunningExpected => std.upsert_decision.Converged
+    LeaseRunningPastExpiry => std.upsert_decision.Drifted
+    LeasePortForeign => std.upsert_decision.Conflict
+    LeaseInaccessible => std.upsert_decision.Inaccessible
   }
 }
 
 fn decision_for_held_lease_verdict(
-  verdict: ObservationVerdict,
+  verdict: std.upsert_decision.ObservationVerdict,
   lease: HeldLease,
-  pending_step_id: NonEmptyStr,
-) -> UpsertDecision<NextStepApplyPlan> {
+  pending_step_id: std.types.NonEmptyStr,
+) -> std.upsert_decision.UpsertDecision<NextStepApplyPlan> {
   match verdict {
-    Converged => Noop
-    Absent => Apply { plan: ApplyAtStep { step_id: pending_step_id } }
-    Drifted => Apply {
+    std.upsert_decision.Converged => std.upsert_decision.Noop
+    std.upsert_decision.Absent => std.upsert_decision.Apply { plan: ApplyAtStep { step_id: pending_step_id } }
+    std.upsert_decision.Drifted => std.upsert_decision.Apply {
       plan: DrainThenStartAtStep { step_id: pending_step_id, lease_key: lease.epoch.lease_key },
     }
-    Conflict => Refuse { reason: "foreign lease holder on scoped resource" as NonEmptyStr }
-    Inaccessible => Refuse { reason: "lease observation inaccessible" as NonEmptyStr }
-    UnknownRefused => Refuse { reason: "lease observation classification unknown" as NonEmptyStr }
+    std.upsert_decision.Conflict => std.upsert_decision.Refuse { reason: "foreign lease holder on scoped resource" as std.types.NonEmptyStr }
+    std.upsert_decision.Inaccessible => std.upsert_decision.Refuse { reason: "lease observation inaccessible" as std.types.NonEmptyStr }
+    std.upsert_decision.UnknownRefused => std.upsert_decision.Refuse { reason: "lease observation classification unknown" as std.types.NonEmptyStr }
   }
 }
 
 fn next_step_plan_from_apply_decision(
-  decision: UpsertDecision<NextStepApplyPlan>,
-  pending_step_id: NonEmptyStr,
+  decision: std.upsert_decision.UpsertDecision<NextStepApplyPlan>,
+  pending_step_id: std.types.NonEmptyStr,
 ) -> NextStepPlan {
   match decision {
-    Noop => PlanNoop { step_id: pending_step_id }
-    Refuse { reason: r } => PlanRefuse { step_id: pending_step_id, reason: r }
-    Apply { plan: p } => match p {
+    std.upsert_decision.Noop => PlanNoop { step_id: pending_step_id }
+    std.upsert_decision.Refuse { reason: r } => PlanRefuse { step_id: pending_step_id, reason: r }
+    std.upsert_decision.Apply { plan: p } => match p {
       ApplyAtStep { step_id: s } => PlanApply { step_id: s }
       DrainThenStartAtStep { step_id: s, lease_key: k } => PlanDrainThenStart {
         step_id: s,
@@ -178,7 +154,7 @@ fn next_step_plan_from_apply_decision(
 
 fn plan_for_held_lease_observation(
   lease: HeldLease,
-  pending_step_id: NonEmptyStr,
+  pending_step_id: std.types.NonEmptyStr,
 ) -> NextStepPlan {
   let verdict = held_lease_observed_verdict(observed: lease.observed)
   next_step_plan_from_apply_decision(
@@ -192,16 +168,16 @@ fn plan_for_held_lease_observation(
 }
 
 fn plan_next_step_from_prior_receipt_and_lease<Subject>(
-  request: AuthorizationRequest<Subject>,
-  pending_step_id: NonEmptyStr,
+  request: std.scoped_authorization.AuthorizationRequest<Subject>,
+  pending_step_id: std.types.NonEmptyStr,
   requires_destructive_approval: Bool,
-  authorization: ScopedAuthorization<Subject>,
+  authorization: std.scoped_authorization.ScopedAuthorization<Subject>,
   lease: HeldLease,
   prior: PriorStepReceipt,
-  observed_at: Timestamp,
+  observed_at: std.types.Timestamp,
 ) -> NextStepPlan {
   if requires_destructive_approval
-    && match authorize(
+    && match std.scoped_authorization.authorize(
       authorization: authorization,
       request: request,
       observed_at: observed_at,
@@ -236,9 +212,9 @@ fn plan_next_step_from_prior_receipt_and_lease<Subject>(
   }
 }
 
-data cursor_unset_step: NonEmptyStr = "cursor-unset" as NonEmptyStr
+data cursor_unset_step: std.types.NonEmptyStr = "cursor-unset" as std.types.NonEmptyStr
 
-fn receipt_log_last_step_id(receipts: List<EffectStepReceipt>) -> NonEmptyStr {
+fn receipt_log_last_step_id(receipts: std.types.List<EffectStepReceipt>) -> std.types.NonEmptyStr {
   fold(
     receipts,
     init: cursor_unset_step,
@@ -247,9 +223,9 @@ fn receipt_log_last_step_id(receipts: List<EffectStepReceipt>) -> NonEmptyStr {
 }
 
 fn derived_pending_step_id(
-  receipts: List<EffectStepReceipt>,
-  default_step: NonEmptyStr,
-) -> NonEmptyStr {
+  receipts: std.types.List<EffectStepReceipt>,
+  default_step: std.types.NonEmptyStr,
+) -> std.types.NonEmptyStr {
   let last = receipt_log_last_step_id(receipts: receipts)
   if last == cursor_unset_step {
     default_step
@@ -259,8 +235,8 @@ fn derived_pending_step_id(
 }
 
 fn prior_receipt_for_step(
-  receipts: List<EffectStepReceipt>,
-  step_id: NonEmptyStr,
+  receipts: std.types.List<EffectStepReceipt>,
+  step_id: std.types.NonEmptyStr,
 ) -> PriorStepReceipt {
   fold(
     receipts,
@@ -276,21 +252,21 @@ fn prior_receipt_for_step(
 }
 
 type EffectStallBudget {
-  step_id: NonEmptyStr
-  limit_ms: Millisecond
-  elapsed_ms: Millisecond
+  step_id: std.types.NonEmptyStr
+  limit_ms: std.measure.Millisecond
+  elapsed_ms: std.measure.Millisecond
 }
 
 type StallBudgetVerdict
   = StallWithinBudget
   | StallBudgetExceeded {
-      step_id: NonEmptyStr
-      elapsed_ms: Millisecond
-      limit_ms: Millisecond
+      step_id: std.types.NonEmptyStr
+      elapsed_ms: std.measure.Millisecond
+      limit_ms: std.measure.Millisecond
     }
 
 fn stall_budget_verdict(budget: EffectStallBudget) -> StallBudgetVerdict {
-  if measure_le(a: budget.elapsed_ms, b: budget.limit_ms) {
+  if std.measure.measure_le(a: budget.elapsed_ms, b: budget.limit_ms) {
     StallWithinBudget
   } else {
     StallBudgetExceeded {
@@ -312,8 +288,8 @@ fn next_step_plan_on_stall_budget(
         step_id: sid,
         reason: concat(
           concat(
-            concat("stall budget exceeded elapsed_ms=", to_string(millisecond_count(m: e))),
-            concat(" limit_ms=", to_string(millisecond_count(m: l)))
+            concat("stall budget exceeded elapsed_ms=", to_string(std.measure.millisecond_count(m: e))),
+            concat(" limit_ms=", to_string(std.measure.millisecond_count(m: l)))
           ),
           concat(" step=", sid)
         ),

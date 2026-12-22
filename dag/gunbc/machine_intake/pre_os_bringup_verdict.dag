@@ -1,55 +1,28 @@
 module gunbc.machine_intake.pre_os_bringup_verdict
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { ByteSize }
-import std.content_hash { ContentHash, ContentHashEqual, ContentHashDifferent, ContentHashCrossFamilyIncomparable, compare_content_hash }
-import std.decl_ref { DeclarationRef }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.algebra { trim, length }
-import extdeps.numeric.base16 { base16_digit_rows }
-import extdeps.bmc.ipmi_sel {
-  OemSelPayload,
-  SystemBootInitiatedOffset,
-  FirmwareError,
-  FirmwareHang,
-  FirmwareProgress,
-  SystemFirmwareProgressOffset,
-  oem_sel_payload_eq,
-}
-import gunbc.machine_intake.pre_os_observation_capabilities {
-  DimmLocalizationCapability,
-  LocalizationUnavailableFromExposedTelemetry,
-  OemSelDecodeCapability,
-  SelRawOnly,
-  SelStandardDecoded,
-  SelUnreadable,
-  PerSlotLocalizationExposed,
-  PreOsObservationCapabilities,
-}
-import std.host_text { chars }
 
 type SolCaptureReading
-  = SolBannerOnly { capture_path: NonEmptyStr, bytes: ByteSize }
-  | SolBytesUnattributedToHost { capture_path: NonEmptyStr, bytes: ByteSize }
-  | SolHostBytesObserved { capture_path: NonEmptyStr, bytes: ByteSize, report: FirmwareConsoleReport }
-  | SolCaptureUnreadable { capture_path: NonEmptyStr }
+  = SolBannerOnly { capture_path: std.types.NonEmptyStr, bytes: std.measure.ByteSize }
+  | SolBytesUnattributedToHost { capture_path: std.types.NonEmptyStr, bytes: std.measure.ByteSize }
+  | SolHostBytesObserved { capture_path: std.types.NonEmptyStr, bytes: std.measure.ByteSize, report: FirmwareConsoleReport }
+  | SolCaptureUnreadable { capture_path: std.types.NonEmptyStr }
 
-fn sol_capture_reading(capture_path: NonEmptyStr, bytes: ByteSize, digest: ContentHash, banner_digest: ContentHash, lines: List<String>) -> SolCaptureReading {
-  match compare_content_hash(left: digest, right: banner_digest) {
-    ContentHashEqual => SolBannerOnly { capture_path: capture_path, bytes: bytes }
-    ContentHashDifferent =>
+fn sol_capture_reading(capture_path: std.types.NonEmptyStr, bytes: std.measure.ByteSize, digest: std.content_hash.ContentHash, banner_digest: std.content_hash.ContentHash, lines: std.types.List<String>) -> SolCaptureReading {
+  match std.content_hash.compare_content_hash(left: digest, right: banner_digest) {
+    std.content_hash.ContentHashEqual => SolBannerOnly { capture_path: capture_path, bytes: bytes }
+    std.content_hash.ContentHashDifferent =>
       if firmware_lines_recognized(lines: lines) > 0 {
         SolHostBytesObserved { capture_path: capture_path, bytes: bytes, report: firmware_console_report(lines: lines) }
       } else {
         SolBytesUnattributedToHost { capture_path: capture_path, bytes: bytes }
       }
-    ContentHashCrossFamilyIncomparable => SolCaptureUnreadable { capture_path: capture_path }
+    std.content_hash.ContentHashCrossFamilyIncomparable => SolCaptureUnreadable { capture_path: capture_path }
   }
 }
 
-data firmware_error_line_prefix: NonEmptyStr = "ERROR:"
-data firmware_socket_marker: NonEmptyStr = "SK["
-data firmware_memory_controller_marker: NonEmptyStr = "MC["
+data firmware_error_line_prefix: std.types.NonEmptyStr = "ERROR:"
+data firmware_socket_marker: std.types.NonEmptyStr = "SK["
+data firmware_memory_controller_marker: std.types.NonEmptyStr = "MC["
 
 type FirmwareStatedLocus {
   socket: Int?
@@ -59,10 +32,10 @@ type FirmwareStatedLocus {
 type FirmwareConsoleReport
   = NoTerminalStated
   | UndecodedErrorCodesOnly { err_lines: Int }
-  | FirmwareErrorStatementUnrecognized { statement: NonEmptyStr }
-  | TrainingRefusedByFirmware { statement: NonEmptyStr, locus: FirmwareStatedLocus }
+  | FirmwareErrorStatementUnrecognized { statement: std.types.NonEmptyStr }
+  | TrainingRefusedByFirmware { statement: std.types.NonEmptyStr, locus: FirmwareStatedLocus }
 
-data firmware_training_refusal_statements: List<NonEmptyStr> = [
+data firmware_training_refusal_statements: std.types.List<std.types.NonEmptyStr> = [
   "Non-identical DIMM mixture NOT supported!",
   "DDR initialization failure. STOP!",
 ]
@@ -71,13 +44,13 @@ fn is_training_refusal_statement(line: String) -> Bool {
   firmware_statement_in(line: line, statements: firmware_training_refusal_statements)
 }
 
-fn firmware_statement_in(line: String, statements: List<NonEmptyStr>) -> Bool {
-  let clean = trim(line)
+fn firmware_statement_in(line: String, statements: std.types.List<std.types.NonEmptyStr>) -> Bool {
+  let clean = std.algebra.trim(line)
   if !starts_with(s: clean, prefix: firmware_error_line_prefix as String) { false }
-  else { any(statements, st => trim(substring(s: clean, start: (firmware_error_line_prefix as String).length(), end: clean.length())) == st as String) }
+  else { any(statements, st => std.algebra.trim(substring(s: clean, start: (firmware_error_line_prefix as String).length(), end: clean.length())) == st as String) }
 }
 
-data uefi_boot_manager_error_statements: List<NonEmptyStr> = [
+data uefi_boot_manager_error_statements: std.types.List<std.types.NonEmptyStr> = [
   "Boot option loading failed",
 ]
 
@@ -85,27 +58,27 @@ fn is_uefi_boot_manager_statement(line: String) -> Bool {
   firmware_statement_in(line: line, statements: uefi_boot_manager_error_statements)
 }
 
-data firmware_err_code_line_prefix: NonEmptyStr = "ERR:"
+data firmware_err_code_line_prefix: std.types.NonEmptyStr = "ERR:"
 
 fn is_firmware_err_code_line(line: String) -> Bool {
-  starts_with(s: trim(line), prefix: firmware_err_code_line_prefix as String)
+  starts_with(s: std.algebra.trim(line), prefix: firmware_err_code_line_prefix as String)
 }
 
-data firmware_checkpoint_line_prefix: NonEmptyStr = "CP:"
-data firmware_notice_line_prefix: NonEmptyStr = "NOTICE:"
+data firmware_checkpoint_line_prefix: std.types.NonEmptyStr = "CP:"
+data firmware_notice_line_prefix: std.types.NonEmptyStr = "NOTICE:"
 
 fn is_recognized_firmware_line(line: String) -> Bool {
   is_firmware_error_line(line: line)
     || is_firmware_err_code_line(line: line)
-    || starts_with(s: trim(line), prefix: firmware_checkpoint_line_prefix as String)
-    || starts_with(s: trim(line), prefix: firmware_notice_line_prefix as String)
+    || starts_with(s: std.algebra.trim(line), prefix: firmware_checkpoint_line_prefix as String)
+    || starts_with(s: std.algebra.trim(line), prefix: firmware_notice_line_prefix as String)
 }
 
-fn firmware_lines_recognized(lines: List<String>) -> Int {
-  length(xs: filter(xs: lines, f: l => is_recognized_firmware_line(line: l)))
+fn firmware_lines_recognized(lines: std.types.List<String>) -> Int {
+  std.algebra.length(xs: filter(xs: lines, f: l => is_recognized_firmware_line(line: l)))
 }
 
-fn bracketed_index_after(line: String, marker: NonEmptyStr) -> Int? {
+fn bracketed_index_after(line: String, marker: std.types.NonEmptyStr) -> Int? {
   match get(xs: split(s: line, delimiter: marker as String), index: 1) {
     Absent => none
     Present { value: rest } =>
@@ -117,37 +90,37 @@ fn bracketed_index_after(line: String, marker: NonEmptyStr) -> Int? {
 }
 
 fn is_firmware_error_line(line: String) -> Bool {
-  starts_with(s: trim(line), prefix: firmware_error_line_prefix as String)
+  starts_with(s: std.algebra.trim(line), prefix: firmware_error_line_prefix as String)
 }
 
-fn line_carries_marker(line: String, marker: NonEmptyStr) -> Bool {
-  let clean = trim(line)
+fn line_carries_marker(line: String, marker: std.types.NonEmptyStr) -> Bool {
+  let clean = std.algebra.trim(line)
   if !is_firmware_error_line(line: clean) { false } else {
-    let body = trim(substring(s: clean, start: (firmware_error_line_prefix as String).length(), end: clean.length()))
+    let body = std.algebra.trim(substring(s: clean, start: (firmware_error_line_prefix as String).length(), end: clean.length()))
     let fields = split(s: body, delimiter: "]:")
     starts_with(s: body, prefix: marker as String) && count(fields) == 2
       && match fields.skip(n: 1).first() {
         Absent => false
         Present { value: suffix } => {
-          let code = trim(suffix)
-          code.length() == 8 && all(chars(text: code), cp => any(base16_digit_rows, digit => code_point(digit.lower) == cp || code_point(digit.upper) == cp))
+          let code = std.algebra.trim(suffix)
+          code.length() == 8 && all(std.host_text.chars(text: code), cp => any(extdeps.numeric.base16.base16_digit_rows, digit => code_point(digit.lower) == cp || code_point(digit.upper) == cp))
         }
       }
   }
 }
 
 type FirmwareReportFold {
-  statement: NonEmptyStr?
+  statement: std.types.NonEmptyStr?
   socket: Int?
   memory_controller: Int?
-  first_error_line: NonEmptyStr?
+  first_error_line: std.types.NonEmptyStr?
 }
 
 fn firmware_report_step(acc: FirmwareReportFold, line: String) -> FirmwareReportFold {
   if is_firmware_error_line(line: line) == false {
     acc
   } else {
-    let seen = match acc.first_error_line { Present { value: _ } => acc.first_error_line  Absent => Present { value: trim(line) as NonEmptyStr } }
+    let seen = match acc.first_error_line { Present { value: _ } => acc.first_error_line  Absent => Present { value: std.algebra.trim(line) as std.types.NonEmptyStr } }
     if line_carries_marker(line: line, marker: firmware_socket_marker) {
       FirmwareReportFold {
         statement: acc.statement,
@@ -164,7 +137,7 @@ fn firmware_report_step(acc: FirmwareReportFold, line: String) -> FirmwareReport
       }
     } else if is_training_refusal_statement(line: line) {
       FirmwareReportFold {
-        statement: match acc.statement { Present { value: _ } => acc.statement  Absent => Present { value: trim(line) as NonEmptyStr } },
+        statement: match acc.statement { Present { value: _ } => acc.statement  Absent => Present { value: std.algebra.trim(line) as std.types.NonEmptyStr } },
         socket: acc.socket,
         memory_controller: acc.memory_controller,
         first_error_line: seen,
@@ -180,15 +153,15 @@ fn firmware_report_step(acc: FirmwareReportFold, line: String) -> FirmwareReport
   }
 }
 
-fn firmware_console_report(lines: List<String>) -> FirmwareConsoleReport {
+fn firmware_console_report(lines: std.types.List<String>) -> FirmwareConsoleReport {
   let done = fold(lines, init: FirmwareReportFold { statement: none, socket: none, memory_controller: none, first_error_line: none }, f: (acc, l) => firmware_report_step(acc: acc, line: l))
-  let err_lines = length(xs: filter(xs: lines, f: l => is_firmware_err_code_line(line: l)))
+  let err_lines = std.algebra.length(xs: filter(xs: lines, f: l => is_firmware_err_code_line(line: l)))
   let unknown = filter(xs: lines, f: line => is_firmware_error_line(line: line)
     && !line_carries_marker(line: line, marker: firmware_socket_marker)
     && !line_carries_marker(line: line, marker: firmware_memory_controller_marker)
     && !is_training_refusal_statement(line: line)).first()
   match unknown {
-    Present { value: line } => FirmwareErrorStatementUnrecognized { statement: trim(line) as NonEmptyStr }
+    Present { value: line } => FirmwareErrorStatementUnrecognized { statement: std.algebra.trim(line) as std.types.NonEmptyStr }
     Absent =>
   match done.statement {
     Present { value: st } => TrainingRefusedByFirmware { statement: st, locus: FirmwareStatedLocus { socket: done.socket, memory_controller: done.memory_controller } }
@@ -202,33 +175,33 @@ fn firmware_console_report(lines: List<String>) -> FirmwareConsoleReport {
 }
 
 type SelWindowEventKind
-  = BootRestart { offset: SystemBootInitiatedOffset }
-  | FirmwareProgressRecord { offset: SystemFirmwareProgressOffset }
-  | OemTimestamped { payload: OemSelPayload }
-  | OtherStandardEvent { rendering: NonEmptyStr }
+  = BootRestart { offset: extdeps.bmc.ipmi_sel.SystemBootInitiatedOffset }
+  | FirmwareProgressRecord { offset: extdeps.bmc.ipmi_sel.SystemFirmwareProgressOffset }
+  | OemTimestamped { payload: extdeps.bmc.ipmi_sel.OemSelPayload }
+  | OtherStandardEvent { rendering: std.types.NonEmptyStr }
 
 type SelWindowEvent {
   record_id: Int
-  bmc_clock_rendering: NonEmptyStr
+  bmc_clock_rendering: std.types.NonEmptyStr
   kind: SelWindowEventKind
 }
 
-data sel_window_ingest_frontier: DissolutionCondition = unbound_dissolution(
+data sel_window_ingest_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "a SEL-ingest reader that folds the controller's rendered event log (ipmitool sel elist, or a Redfish LogEntry collection) into SelWindowEvent rows -- classifying each record by its section 32 record-type code and each standard event by its section 42.2 sensor type -- SUFFICIENT FOR replacing every hand-transcribed SelWindowEvent corpus in machine-intake and for the SEL cursor collector to read forward from its recorded cursor",
 )
 
-fn sel_window_after_cursor(window: List<SelWindowEvent>, cursor_record_id: Int) -> List<SelWindowEvent> {
+fn sel_window_after_cursor(window: std.types.List<SelWindowEvent>, cursor_record_id: Int) -> std.types.List<SelWindowEvent> {
   filter(xs: window, f: e => e.record_id > cursor_record_id)
 }
 
 type BootCycleReading {
   restart_record_id: Int
-  restart_offset: SystemBootInitiatedOffset
+  restart_offset: extdeps.bmc.ipmi_sel.SystemBootInitiatedOffset
   progress_seen: Bool
 }
 
 type BootCycleWindow {
-  closed: List<BootCycleReading>
+  closed: std.types.List<BootCycleReading>
   open: BootCycleReading?
 }
 
@@ -247,13 +220,13 @@ fn boot_cycle_step(acc: BootCycleWindow, event: SelWindowEvent) -> BootCycleWind
         Absent => acc
         Present { value: c } =>
           match fo {
-            FirmwareProgress { progress_rendering: _ } =>
+            extdeps.bmc.ipmi_sel.FirmwareProgress { progress_rendering: _ } =>
               BootCycleWindow {
                 closed: acc.closed,
                 open: Present { value: BootCycleReading { restart_record_id: c.restart_record_id, restart_offset: c.restart_offset, progress_seen: true } },
               }
-            FirmwareError => acc
-            FirmwareHang => acc
+            extdeps.bmc.ipmi_sel.FirmwareError => acc
+            extdeps.bmc.ipmi_sel.FirmwareHang => acc
           }
       }
     OemTimestamped { payload: _ } => acc
@@ -261,7 +234,7 @@ fn boot_cycle_step(acc: BootCycleWindow, event: SelWindowEvent) -> BootCycleWind
   }
 }
 
-fn boot_cycles(window: List<SelWindowEvent>) -> BootCycleWindow {
+fn boot_cycles(window: std.types.List<SelWindowEvent>) -> BootCycleWindow {
   fold(window, init: BootCycleWindow { closed: [], open: none }, f: (acc, e) => boot_cycle_step(acc: acc, event: e))
 }
 
@@ -273,31 +246,31 @@ fn open_cycle_saw_progress(cycles: BootCycleWindow) -> Bool {
 }
 
 fn cycles_with_progress(cycles: BootCycleWindow) -> Int {
-  length(xs: filter(xs: cycles.closed, f: c => c.progress_seen)) + (if open_cycle_saw_progress(cycles: cycles) { 1 } else { 0 })
+  std.algebra.length(xs: filter(xs: cycles.closed, f: c => c.progress_seen)) + (if open_cycle_saw_progress(cycles: cycles) { 1 } else { 0 })
 }
 
 fn closed_cycles_without_progress(cycles: BootCycleWindow) -> Int {
-  length(xs: filter(xs: cycles.closed, f: c => c.progress_seen == false))
+  std.algebra.length(xs: filter(xs: cycles.closed, f: c => c.progress_seen == false))
 }
 
 data restart_without_progress_terminal_threshold: Int = 3
 
 type RemediationLocalization
   = UnavailableFromExposedTelemetry
-  | LocalizableFrom { source: DeclarationRef }
+  | LocalizableFrom { source: std.decl_ref.DeclarationRef }
   | StatedByFirmware { locus: FirmwareStatedLocus }
 
-fn remediation_localization(profile: PreOsObservationCapabilities) -> RemediationLocalization {
+fn remediation_localization(profile: gunbc.machine_intake.pre_os_observation_capabilities.PreOsObservationCapabilities) -> RemediationLocalization {
   match profile.dimm_localization {
-    LocalizationUnavailableFromExposedTelemetry => UnavailableFromExposedTelemetry
-    PerSlotLocalizationExposed { source: s } => LocalizableFrom { source: s }
+    gunbc.machine_intake.pre_os_observation_capabilities.LocalizationUnavailableFromExposedTelemetry => UnavailableFromExposedTelemetry
+    gunbc.machine_intake.pre_os_observation_capabilities.PerSlotLocalizationExposed { source: s } => LocalizableFrom { source: s }
   }
 }
 
 type BringupUndeterminedCause
-  = ConsoleCaptureUnreadable { capture_path: NonEmptyStr }
+  = ConsoleCaptureUnreadable { capture_path: std.types.NonEmptyStr }
   | SelStandardDecodeUnavailable
-  | FirmwareStatedUnrecognizedError { statement: NonEmptyStr }
+  | FirmwareStatedUnrecognizedError { statement: std.types.NonEmptyStr }
   | ConsoleBytesUnattributedToHost
   | FirmwareEmittedUndecodedErrorCodes { err_lines: Int }
   | NoRestartInWindow
@@ -308,7 +281,7 @@ type PreOsBringupVerdict
   = FirmwareProgressObserved { cycles_with_progress: Int, cycles_without_progress: Int }
   | BringupUndetermined { cause: BringupUndeterminedCause }
   | PhysicalRemediationRequired { restarts_without_progress: Int, localization: RemediationLocalization }
-  | TrainingRefusedByFirmwareStatement { statement: NonEmptyStr, localization: RemediationLocalization }
+  | TrainingRefusedByFirmwareStatement { statement: std.types.NonEmptyStr, localization: RemediationLocalization }
 
 fn trailing_restarts_without_progress(cycles: BootCycleWindow) -> Int {
   let closed_run = fold(cycles.closed, init: 0, f: (acc, c) => if c.progress_seen { 0 } else { acc + 1 })
@@ -316,9 +289,9 @@ fn trailing_restarts_without_progress(cycles: BootCycleWindow) -> Int {
 }
 
 fn pre_os_bringup_verdict(
-  window: List<SelWindowEvent>,
+  window: std.types.List<SelWindowEvent>,
   console: SolCaptureReading,
-  profile: PreOsObservationCapabilities,
+  profile: gunbc.machine_intake.pre_os_observation_capabilities.PreOsObservationCapabilities,
 ) -> PreOsBringupVerdict {
   match console {
     SolCaptureUnreadable { capture_path: p } => BringupUndetermined { cause: ConsoleCaptureUnreadable { capture_path: p } }
@@ -330,9 +303,9 @@ fn pre_os_bringup_verdict(
 
 fn verdict_after_console_report(
   report: FirmwareConsoleReport,
-  window: List<SelWindowEvent>,
+  window: std.types.List<SelWindowEvent>,
   console: SolCaptureReading,
-  profile: PreOsObservationCapabilities,
+  profile: gunbc.machine_intake.pre_os_observation_capabilities.PreOsObservationCapabilities,
 ) -> PreOsBringupVerdict {
   match report {
     TrainingRefusedByFirmware { statement: st, locus: l } =>
@@ -344,21 +317,21 @@ fn verdict_after_console_report(
 }
 
 fn sel_window_verdict(
-  window: List<SelWindowEvent>,
+  window: std.types.List<SelWindowEvent>,
   console: SolCaptureReading,
-  profile: PreOsObservationCapabilities,
+  profile: gunbc.machine_intake.pre_os_observation_capabilities.PreOsObservationCapabilities,
 ) -> PreOsBringupVerdict {
   match profile.sel {
-    SelUnreadable => BringupUndetermined { cause: SelStandardDecodeUnavailable }
-    SelRawOnly => BringupUndetermined { cause: SelStandardDecodeUnavailable }
-    SelStandardDecoded => decoded_sel_window_verdict(window: window, console: console, profile: profile)
+    gunbc.machine_intake.pre_os_observation_capabilities.SelUnreadable => BringupUndetermined { cause: SelStandardDecodeUnavailable }
+    gunbc.machine_intake.pre_os_observation_capabilities.SelRawOnly => BringupUndetermined { cause: SelStandardDecodeUnavailable }
+    gunbc.machine_intake.pre_os_observation_capabilities.SelStandardDecoded => decoded_sel_window_verdict(window: window, console: console, profile: profile)
   }
 }
 
 fn decoded_sel_window_verdict(
-  window: List<SelWindowEvent>,
+  window: std.types.List<SelWindowEvent>,
   console: SolCaptureReading,
-  profile: PreOsObservationCapabilities,
+  profile: gunbc.machine_intake.pre_os_observation_capabilities.PreOsObservationCapabilities,
 ) -> PreOsBringupVerdict {
   let cycles = boot_cycles(window: window)
   let with_progress = cycles_with_progress(cycles: cycles)
@@ -387,14 +360,14 @@ fn decoded_sel_window_verdict(
 }
 
 type OemSelPayloadObserved
-  = OemPayloadAbsentFromWindow { payload: OemSelPayload }
-  | OemPayloadSeen { payload: OemSelPayload, occurrences: Int, first_record_id: Int, last_record_id: Int }
+  = OemPayloadAbsentFromWindow { payload: extdeps.bmc.ipmi_sel.OemSelPayload }
+  | OemPayloadSeen { payload: extdeps.bmc.ipmi_sel.OemSelPayload, occurrences: Int, first_record_id: Int, last_record_id: Int }
 
 type OemSelEmpiricalAssociation {
   observed: OemSelPayloadObserved
-  never_within_same_cycle_as: List<OemSelPayload>
-  candidates_absent_from_window: List<OemSelPayload>
-  decode_standing: OemSelDecodeCapability
+  never_within_same_cycle_as: std.types.List<extdeps.bmc.ipmi_sel.OemSelPayload>
+  candidates_absent_from_window: std.types.List<extdeps.bmc.ipmi_sel.OemSelPayload>
+  decode_standing: gunbc.machine_intake.pre_os_observation_capabilities.OemSelDecodeCapability
 }
 
 type OemPayloadCountFold {
@@ -403,13 +376,13 @@ type OemPayloadCountFold {
   last_record_id: Int
 }
 
-fn oem_payload_observed(window: List<SelWindowEvent>, payload: OemSelPayload) -> OemSelPayloadObserved {
+fn oem_payload_observed(window: std.types.List<SelWindowEvent>, payload: extdeps.bmc.ipmi_sel.OemSelPayload) -> OemSelPayloadObserved {
   let counted = fold(
     window,
     init: OemPayloadCountFold { occurrences: 0, first_record_id: 0, last_record_id: 0 },
     f: (acc, e) => match e.kind {
       OemTimestamped { payload: p } =>
-        if oem_sel_payload_eq(a: p, b: payload) {
+        if extdeps.bmc.ipmi_sel.oem_sel_payload_eq(a: p, b: payload) {
           OemPayloadCountFold {
             occurrences: acc.occurrences + 1,
             first_record_id: if acc.occurrences == 0 { e.record_id } else { acc.first_record_id },
@@ -441,14 +414,14 @@ type CoOccurrenceFold {
   co_occurred: Bool
 }
 
-fn co_occurrence_step(acc: CoOccurrenceFold, event: SelWindowEvent, a: OemSelPayload, b: OemSelPayload) -> CoOccurrenceFold {
+fn co_occurrence_step(acc: CoOccurrenceFold, event: SelWindowEvent, a: extdeps.bmc.ipmi_sel.OemSelPayload, b: extdeps.bmc.ipmi_sel.OemSelPayload) -> CoOccurrenceFold {
   match event.kind {
     BootRestart { offset: _ } =>
       CoOccurrenceFold { saw_a_this_cycle: false, saw_b_this_cycle: false, co_occurred: acc.co_occurred || (acc.saw_a_this_cycle && acc.saw_b_this_cycle) }
     OemTimestamped { payload: p } =>
       CoOccurrenceFold {
-        saw_a_this_cycle: acc.saw_a_this_cycle || oem_sel_payload_eq(a: p, b: a),
-        saw_b_this_cycle: acc.saw_b_this_cycle || oem_sel_payload_eq(a: p, b: b),
+        saw_a_this_cycle: acc.saw_a_this_cycle || extdeps.bmc.ipmi_sel.oem_sel_payload_eq(a: p, b: a),
+        saw_b_this_cycle: acc.saw_b_this_cycle || extdeps.bmc.ipmi_sel.oem_sel_payload_eq(a: p, b: b),
         co_occurred: acc.co_occurred,
       }
     FirmwareProgressRecord { offset: _ } => acc
@@ -456,7 +429,7 @@ fn co_occurrence_step(acc: CoOccurrenceFold, event: SelWindowEvent, a: OemSelPay
   }
 }
 
-fn payloads_co_occur_in_a_cycle(window: List<SelWindowEvent>, a: OemSelPayload, b: OemSelPayload) -> Bool {
+fn payloads_co_occur_in_a_cycle(window: std.types.List<SelWindowEvent>, a: extdeps.bmc.ipmi_sel.OemSelPayload, b: extdeps.bmc.ipmi_sel.OemSelPayload) -> Bool {
   let done = fold(
     window,
     init: CoOccurrenceFold { saw_a_this_cycle: false, saw_b_this_cycle: false, co_occurred: false },
@@ -466,15 +439,15 @@ fn payloads_co_occur_in_a_cycle(window: List<SelWindowEvent>, a: OemSelPayload, 
 }
 
 type CandidatePartition {
-  present: List<OemSelPayload>
-  absent: List<OemSelPayload>
+  present: std.types.List<extdeps.bmc.ipmi_sel.OemSelPayload>
+  absent: std.types.List<extdeps.bmc.ipmi_sel.OemSelPayload>
 }
 
 fn oem_sel_empirical_association(
-  window: List<SelWindowEvent>,
-  payload: OemSelPayload,
-  never_beside_candidates: List<OemSelPayload>,
-  profile: PreOsObservationCapabilities,
+  window: std.types.List<SelWindowEvent>,
+  payload: extdeps.bmc.ipmi_sel.OemSelPayload,
+  never_beside_candidates: std.types.List<extdeps.bmc.ipmi_sel.OemSelPayload>,
+  profile: gunbc.machine_intake.pre_os_observation_capabilities.PreOsObservationCapabilities,
 ) -> OemSelEmpiricalAssociation {
   let partitioned = fold(
     never_beside_candidates,

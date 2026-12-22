@@ -1,81 +1,5 @@
 module v2.extdeps.languages.lean
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.language_model { LanguageModel }
 
-import v2.std.grammar {
-  StampClass,
-  StampBinding,
-  FormalGrammarSymbol,
-  FormalProduction,
-  GrammarExpr,
-  GrammarProduction,
-  GrammarRoot,
-  GrammarSchema,
-  GrammarSchemaProbe,
-  GrammarSchemaProbeBinding,
-  ModeledGrammar,
-  ParseGrammar,
-  Sequence,
-  Terminal,
-  grammar_atom,
-  grammar_carries_symbol,
-  grammar_empty_sync_tokens,
-  grammar_formal_nonterminal,
-  grammar_formal_terminal
-}
-import v2.std.compilers.lexing {
-  CharClassPattern,
-  DigitChar,
-  LexPattern,
-  LexRule,
-  LexRuleSet,
-  LexRules,
-  LiteralPattern,
-  ModeledLexRules,
-  OneOrMorePattern,
-  TokenRule,
-  lex_rule_set_token_class_map
-}
-import std.optional { Absent, Optional, Present }
-import v2.std.logic { bool_boolean_algebra }
-import extdeps.languages.lean.overflow { lean_upstream_fixed_width_overflow_returns_rule }
-import std.algebra { Cons, Empty, list_snoc_item, BooleanAlgebra, fold_list, list_map, PointwisePower, empty_map, map_insert, map_contains_key }
-import std.integer {
-  Signedness,
-  IntegerOverflowSemantics,
-  OverflowReturns,
-  OverflowRaises,
-  OverflowUndefined,
-  OverflowReturnValueRule,
-  ReturnWrapping,
-  ReturnSaturating
-}
-import std.measure { BitWidth, bit_width, bit_width_count }
-import v2.std.algebra_structure_signature { boolean_algebra_type_node, commutative_ring_type_node }
-import v2.std.text { String }
-import v2.std.model_core {
-  AlgebraInhabitanceDecl,
-  EffectSemanticsDecl,
-  ModelCore,
-  PartialitySemanticsDecl,
-  PrimitiveFactBundle,
-  ModelCoreFactAxisEncoding,
-  ModelCoreFactAxisOverflowDisposition,
-  ModelCoreFactAxisSignedness,
-  ModelCoreFactAxisSurfaceSpelling,
-  ModelCoreFactAxisWidth
-}
-import v2.std.node {
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Symbol,
-  TypeNode,
-  NotADeclaration
-}
 
 type LeanDeclarationKind
   = LeanDef
@@ -85,8 +9,8 @@ type LeanDeclarationKind
   | LeanAxiom
 
 type LeanName {
-  namespace: List<Symbol>
-  local: Symbol
+  namespace: std.types.List<v2.std.node.Symbol>
+  local: v2.std.node.Symbol
 }
 
 type LeanLevel
@@ -94,7 +18,7 @@ type LeanLevel
   | LeanLevelSucc { predecessor: LeanLevelRef }
   | LeanLevelMax { left: LeanLevelRef, right: LeanLevelRef }
   | LeanLevelIMax { left: LeanLevelRef, right: LeanLevelRef }
-  | LeanLevelParam { name: Symbol }
+  | LeanLevelParam { name: v2.std.node.Symbol }
 
 type LeanLevelRef {
   name: LeanName
@@ -128,17 +52,17 @@ type LeanTermNode {
 
 type LeanTermForm
   = LeanSort { level: LeanLevelRef }
-  | LeanConst { name: LeanName, levels: List<LeanLevelRef> }
+  | LeanConst { name: LeanName, levels: std.types.List<LeanLevelRef> }
   | LeanVar { name: LeanName }
   | LeanApp { function: LeanTermRef, argument: LeanTermRef }
   | LeanLambda { binder: LeanBinder, body: LeanTermRef }
   | LeanForall { binder: LeanBinder, body: LeanTermRef }
   | LeanLet { binder: LeanBinder, value: LeanTermRef, body: LeanTermRef }
-  | LeanMatch { scrutinee: LeanTermRef, alternatives: List<LeanMatchAlternative> }
+  | LeanMatch { scrutinee: LeanTermRef, alternatives: std.types.List<LeanMatchAlternative> }
 
 type LeanMatchAlternative {
   constructor: LeanName
-  binders: List<LeanBinder>
+  binders: std.types.List<LeanBinder>
   body: LeanTermRef
 }
 
@@ -201,37 +125,37 @@ type LeanOverflowRaiseEffect
   | LeanOverflowTraps
 
 type LeanAdmittedOverflowSemantics sole_constructor {
-  semantics: IntegerOverflowSemantics<LeanOverflowRaiseEffect>
+  semantics: std.integer.IntegerOverflowSemantics<LeanOverflowRaiseEffect>
 }
 
 type LeanOverflowSemanticsAdmission
   = LeanOverflowAccepted { semantics: LeanAdmittedOverflowSemantics }
   | LeanOverflowRefused {
-      observed: IntegerOverflowSemantics<LeanOverflowRaiseEffect>,
-      reason: Symbol
+      observed: std.integer.IntegerOverflowSemantics<LeanOverflowRaiseEffect>,
+      reason: v2.std.node.Symbol
     }
 
-data lean_catalog_fixed_width_overflow: IntegerOverflowSemantics<LeanOverflowRaiseEffect> = OverflowReturns { value_rule: lean_upstream_fixed_width_overflow_returns_rule }
+data lean_catalog_fixed_width_overflow: std.integer.IntegerOverflowSemantics<LeanOverflowRaiseEffect> = std.integer.OverflowReturns { value_rule: extdeps.languages.lean.overflow.lean_upstream_fixed_width_overflow_returns_rule }
 
 fn lean_admit_fixed_width_overflow_semantics(
-  semantics: IntegerOverflowSemantics<LeanOverflowRaiseEffect>
+  semantics: std.integer.IntegerOverflowSemantics<LeanOverflowRaiseEffect>
 ) -> LeanOverflowSemanticsAdmission {
   match semantics {
-    OverflowReturns { value_rule: ReturnWrapping } =>
+    std.integer.OverflowReturns { value_rule: std.integer.ReturnWrapping } =>
       LeanOverflowAccepted {
         semantics: LeanAdmittedOverflowSemantics { semantics: semantics }
       }
-    OverflowReturns { value_rule: ReturnSaturating } =>
+    std.integer.OverflowReturns { value_rule: std.integer.ReturnSaturating } =>
       LeanOverflowRefused {
         observed: semantics,
         reason: ^lean_overflow_refuse_saturating_not_fixed_width_catalog
       }
-    OverflowRaises { effect: _ } =>
+    std.integer.OverflowRaises { effect: _ } =>
       LeanOverflowRefused {
         observed: semantics,
         reason: ^lean_overflow_refuse_raises_not_fixed_width_catalog
       }
-    OverflowUndefined =>
+    std.integer.OverflowUndefined =>
       LeanOverflowRefused {
         observed: semantics,
         reason: ^lean_overflow_refuse_undefined_not_fixed_width_catalog
@@ -240,16 +164,16 @@ fn lean_admit_fixed_width_overflow_semantics(
 }
 
 fn lean_overflow_semantics_arm_tag(
-  semantics: IntegerOverflowSemantics<LeanOverflowRaiseEffect>
-) -> Symbol {
+  semantics: std.integer.IntegerOverflowSemantics<LeanOverflowRaiseEffect>
+) -> v2.std.node.Symbol {
   match semantics {
-    OverflowReturns { value_rule: _ } => ^lean_overflow_arm_returns
-    OverflowRaises { effect: _ } => ^lean_overflow_arm_raises
-    OverflowUndefined => ^lean_overflow_arm_undefined
+    std.integer.OverflowReturns { value_rule: _ } => ^lean_overflow_arm_returns
+    std.integer.OverflowRaises { effect: _ } => ^lean_overflow_arm_raises
+    std.integer.OverflowUndefined => ^lean_overflow_arm_undefined
   }
 }
 
-fn lean_overflow_raise_effect_tag(effect: LeanOverflowRaiseEffect) -> Symbol {
+fn lean_overflow_raise_effect_tag(effect: LeanOverflowRaiseEffect) -> v2.std.node.Symbol {
   match effect {
     LeanOverflowPanics => ^lean_overflow_effect_panics
     LeanOverflowTraps => ^lean_overflow_effect_traps
@@ -257,12 +181,12 @@ fn lean_overflow_raise_effect_tag(effect: LeanOverflowRaiseEffect) -> Symbol {
 }
 
 type LeanAdmittedBitWidth sole_constructor {
-  width: BitWidth
+  width: std.measure.BitWidth
 }
 
 type LeanBitWidthAdmission
   = LeanBitWidthAccepted { width: LeanAdmittedBitWidth }
-  | LeanBitWidthRefused { width: BitWidth }
+  | LeanBitWidthRefused { width: std.measure.BitWidth }
 
 type LeanIntegerWidth
   = LeanFixedWidth { width: LeanAdmittedBitWidth }
@@ -270,27 +194,27 @@ type LeanIntegerWidth
 
 type LeanScalar
   = LeanIntegerScalar {
-      signedness: Signedness,
+      signedness: std.integer.Signedness,
       width: LeanIntegerWidth,
       overflow: LeanAdmittedOverflowSemantics
     }
-  | LeanWidthAdmissionRefused { width: BitWidth }
-  | LeanOverflowAdmissionRefused { semantics: IntegerOverflowSemantics<LeanOverflowRaiseEffect> }
+  | LeanWidthAdmissionRefused { width: std.measure.BitWidth }
+  | LeanOverflowAdmissionRefused { semantics: std.integer.IntegerOverflowSemantics<LeanOverflowRaiseEffect> }
   | BoolScalar
 
 type LeanPrimitiveFacts {
-  surface_spelling: Symbol
+  surface_spelling: v2.std.node.Symbol
   scalar: LeanScalar
-  representation: Symbol
+  representation: v2.std.node.Symbol
 }
 
 fn lean_primitive_facts_for_catalog_width(
-  surface_spelling: Symbol,
-  signedness: Signedness,
+  surface_spelling: v2.std.node.Symbol,
+  signedness: std.integer.Signedness,
   count: Nat,
-  representation: Symbol
+  representation: v2.std.node.Symbol
 ) -> LeanPrimitiveFacts {
-  match lean_admit_bit_width(width: bit_width(count: count)) {
+  match lean_admit_bit_width(width: std.measure.bit_width(count: count)) {
     LeanBitWidthAccepted { width: admitted } =>
       match lean_admit_fixed_width_overflow_semantics(semantics: lean_catalog_fixed_width_overflow) {
         LeanOverflowAccepted { semantics: admitted_overflow } => LeanPrimitiveFacts {
@@ -414,7 +338,7 @@ data lean_facts_bool: LeanPrimitiveFacts = LeanPrimitiveFacts {
 }
 
 data lean_source_text: String = "def dec (n : Int32) : Int32 := n - 1\n  termination_by n"
-data lean_primitive_facts_catalog: List<LeanPrimitiveFacts> = [
+data lean_primitive_facts_catalog: std.types.List<LeanPrimitiveFacts> = [
   lean_facts_int8(),
   lean_facts_int16(),
   lean_facts_int32(),
@@ -427,29 +351,29 @@ data lean_primitive_facts_catalog: List<LeanPrimitiveFacts> = [
   lean_facts_bool
 ]
 
-data lean_bool_grounding: BooleanAlgebra<Bool> = bool_boolean_algebra
+data lean_bool_grounding: std.algebra.BooleanAlgebra<Bool> = v2.std.logic.bool_boolean_algebra
 
-fn lean_inhabitant_atom(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: id } },
+fn lean_inhabitant_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn lean_named_edge(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn lean_named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn lean_signedness_node(signedness: Signedness) -> Node {
+fn lean_signedness_node(signedness: std.integer.Signedness) -> v2.std.node.Node {
   match signedness {
     Signed => lean_inhabitant_atom(id: ^lean_tag_signed)
     Unsigned => lean_inhabitant_atom(id: ^lean_tag_unsigned)
   }
 }
 
-fn lean_admit_bit_width(width: BitWidth) -> LeanBitWidthAdmission {
-  let n = bit_width_count(width)
+fn lean_admit_bit_width(width: std.measure.BitWidth) -> LeanBitWidthAdmission {
+  let n = std.measure.bit_width_count(width)
   if n == 8 || n == 16 || n == 32 || n == 64 {
     LeanBitWidthAccepted { width: LeanAdmittedBitWidth { width: width } }
   } else {
@@ -457,12 +381,12 @@ fn lean_admit_bit_width(width: BitWidth) -> LeanBitWidthAdmission {
   }
 }
 
-fn lean_platform_word_width_node() -> Node {
+fn lean_platform_word_width_node() -> v2.std.node.Node {
   lean_inhabitant_atom(id: ^lean_tag_pointer)
 }
 
-fn lean_admitted_bit_width_node(admitted: LeanAdmittedBitWidth) -> Node {
-  let n = bit_width_count(admitted.width)
+fn lean_admitted_bit_width_node(admitted: LeanAdmittedBitWidth) -> v2.std.node.Node {
+  let n = std.measure.bit_width_count(admitted.width)
   if n == 8 {
     lean_inhabitant_atom(id: ^lean_tag_bits8)
   } else if n == 16 {
@@ -476,21 +400,21 @@ fn lean_admitted_bit_width_node(admitted: LeanAdmittedBitWidth) -> Node {
   }
 }
 
-fn lean_integer_width_node(width: LeanIntegerWidth) -> Node {
+fn lean_integer_width_node(width: LeanIntegerWidth) -> v2.std.node.Node {
   match width {
     LeanFixedWidth { width: admitted } => lean_admitted_bit_width_node(admitted: admitted)
     LeanPlatformWord => lean_platform_word_width_node()
   }
 }
 
-fn lean_overflow_return_value_rule_node(rule: OverflowReturnValueRule) -> Node {
+fn lean_overflow_return_value_rule_node(rule: std.integer.OverflowReturnValueRule) -> v2.std.node.Node {
   match rule {
-    ReturnWrapping => lean_inhabitant_atom(id: ^lean_tag_overflow_return_wrapping)
-    ReturnSaturating => lean_inhabitant_atom(id: ^lean_tag_overflow_return_saturating)
+    std.integer.ReturnWrapping => lean_inhabitant_atom(id: ^lean_tag_overflow_return_wrapping)
+    std.integer.ReturnSaturating => lean_inhabitant_atom(id: ^lean_tag_overflow_return_saturating)
   }
 }
 
-fn lean_overflow_raise_effect_node(effect: LeanOverflowRaiseEffect) -> Node {
+fn lean_overflow_raise_effect_node(effect: LeanOverflowRaiseEffect) -> v2.std.node.Node {
   match effect {
     LeanOverflowPanics => lean_inhabitant_atom(id: ^lean_tag_overflow_effect_panics)
     LeanOverflowTraps => lean_inhabitant_atom(id: ^lean_tag_overflow_effect_traps)
@@ -498,11 +422,11 @@ fn lean_overflow_raise_effect_node(effect: LeanOverflowRaiseEffect) -> Node {
 }
 
 fn lean_overflow_semantics_node(
-  semantics: IntegerOverflowSemantics<LeanOverflowRaiseEffect>
-) -> Node {
+  semantics: std.integer.IntegerOverflowSemantics<LeanOverflowRaiseEffect>
+) -> v2.std.node.Node {
   match semantics {
-    OverflowReturns { value_rule: rule } => Node {
-      kind: TypeNode { connective: Conj },
+    std.integer.OverflowReturns { value_rule: rule } => v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
         lean_named_edge(
           name: ^lean_overflow_field_classifier,
@@ -513,10 +437,10 @@ fn lean_overflow_semantics_node(
           target: lean_overflow_return_value_rule_node(rule: rule)
         )
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
-    OverflowRaises { effect: effect } => Node {
-      kind: TypeNode { connective: Conj },
+    std.integer.OverflowRaises { effect: effect } => v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
         lean_named_edge(
           name: ^lean_overflow_field_classifier,
@@ -527,17 +451,17 @@ fn lean_overflow_semantics_node(
           target: lean_overflow_raise_effect_node(effect: effect)
         )
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
-    OverflowUndefined =>
+    std.integer.OverflowUndefined =>
       lean_inhabitant_atom(id: ^lean_tag_overflow_undefined)
   }
 }
 
-fn lean_scalar_node(scalar: LeanScalar) -> Node {
+fn lean_scalar_node(scalar: LeanScalar) -> v2.std.node.Node {
   match scalar {
-    LeanIntegerScalar { signedness, width, overflow } => Node {
-      kind: TypeNode { connective: Conj },
+    LeanIntegerScalar { signedness, width, overflow } => v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
         lean_named_edge(
           name: ^lean_scalar_field_classifier,
@@ -556,7 +480,7 @@ fn lean_scalar_node(scalar: LeanScalar) -> Node {
           target: lean_overflow_semantics_node(semantics: overflow.semantics)
         )
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
     LeanWidthAdmissionRefused { width: _ } =>
       lean_inhabitant_atom(id: ^lean_tag_width_inadmissible)
@@ -566,9 +490,9 @@ fn lean_scalar_node(scalar: LeanScalar) -> Node {
   }
 }
 
-fn lean_primitive_facts_node(facts: LeanPrimitiveFacts) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn lean_primitive_facts_node(facts: LeanPrimitiveFacts) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       lean_named_edge(
         name: ^lean_facts_field_surface_spelling,
@@ -583,13 +507,13 @@ fn lean_primitive_facts_node(facts: LeanPrimitiveFacts) -> Node {
         target: lean_inhabitant_atom(id: facts.representation)
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn lean_primitive_inhabitant_node(id: Symbol, facts: LeanPrimitiveFacts) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn lean_primitive_inhabitant_node(id: v2.std.node.Symbol, facts: LeanPrimitiveFacts) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       lean_named_edge(name: ^lean_inhabitant_field_atom, target: lean_inhabitant_atom(id: id)),
       lean_named_edge(
@@ -597,82 +521,82 @@ fn lean_primitive_inhabitant_node(id: Symbol, facts: LeanPrimitiveFacts) -> Node
         target: lean_primitive_facts_node(facts: facts)
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn lean_inhabitant_int32_node() -> Node {
+fn lean_inhabitant_int32_node() -> v2.std.node.Node {
   lean_primitive_inhabitant_node(id: ^lean_inhabitant_int32, facts: lean_facts_int32())
 }
 
 fn lean_fixed_int_spec_facts(
   facts: LeanPrimitiveFacts,
-  signedness: Signedness,
+  signedness: std.integer.Signedness,
   width: LeanIntegerWidth,
   overflow: LeanAdmittedOverflowSemantics
-) -> Map<Symbol, Node> {
-  map_insert(
-    map_insert(
-      map_insert(
-        map_insert(
-          map_insert(
-            empty_map(),
-            discriminant(v: ModelCoreFactAxisSurfaceSpelling {}),
+) -> std.types.Map<v2.std.node.Symbol, v2.std.node.Node> {
+  std.algebra.map_insert(
+    std.algebra.map_insert(
+      std.algebra.map_insert(
+        std.algebra.map_insert(
+          std.algebra.map_insert(
+            std.algebra.empty_map(),
+            discriminant(v: v2.std.model_core.ModelCoreFactAxisSurfaceSpelling {}),
             lean_inhabitant_atom(id: facts.surface_spelling)
           ),
-          discriminant(v: ModelCoreFactAxisWidth {}),
+          discriminant(v: v2.std.model_core.ModelCoreFactAxisWidth {}),
           lean_integer_width_node(width: width)
         ),
-        discriminant(v: ModelCoreFactAxisSignedness {}),
+        discriminant(v: v2.std.model_core.ModelCoreFactAxisSignedness {}),
         lean_signedness_node(signedness: signedness)
       ),
-      discriminant(v: ModelCoreFactAxisEncoding {}),
+      discriminant(v: v2.std.model_core.ModelCoreFactAxisEncoding {}),
       lean_inhabitant_atom(id: facts.representation)
     ),
-    discriminant(v: ModelCoreFactAxisOverflowDisposition {}),
+    discriminant(v: v2.std.model_core.ModelCoreFactAxisOverflowDisposition {}),
     lean_overflow_semantics_node(semantics: overflow.semantics)
   )
 }
 
-fn lean_bool_spec_facts(facts: LeanPrimitiveFacts) -> Map<Symbol, Node> {
-  map_insert(
-    map_insert(
-      empty_map(),
-      discriminant(v: ModelCoreFactAxisSurfaceSpelling {}),
+fn lean_bool_spec_facts(facts: LeanPrimitiveFacts) -> std.types.Map<v2.std.node.Symbol, v2.std.node.Node> {
+  std.algebra.map_insert(
+    std.algebra.map_insert(
+      std.algebra.empty_map(),
+      discriminant(v: v2.std.model_core.ModelCoreFactAxisSurfaceSpelling {}),
       lean_inhabitant_atom(id: facts.surface_spelling)
     ),
-    discriminant(v: ModelCoreFactAxisEncoding {}),
+    discriminant(v: v2.std.model_core.ModelCoreFactAxisEncoding {}),
     lean_inhabitant_atom(id: facts.representation)
   )
 }
 
-fn lean_width_admission_refused_spec_facts(facts: LeanPrimitiveFacts) -> Map<Symbol, Node> {
-  map_insert(
-    map_insert(
-      empty_map(),
-      discriminant(v: ModelCoreFactAxisSurfaceSpelling {}),
+fn lean_width_admission_refused_spec_facts(facts: LeanPrimitiveFacts) -> std.types.Map<v2.std.node.Symbol, v2.std.node.Node> {
+  std.algebra.map_insert(
+    std.algebra.map_insert(
+      std.algebra.empty_map(),
+      discriminant(v: v2.std.model_core.ModelCoreFactAxisSurfaceSpelling {}),
       lean_inhabitant_atom(id: facts.surface_spelling)
     ),
-    discriminant(v: ModelCoreFactAxisEncoding {}),
+    discriminant(v: v2.std.model_core.ModelCoreFactAxisEncoding {}),
     lean_inhabitant_atom(id: facts.representation)
   )
 }
 
-fn lean_overflow_admission_refused_spec_facts(facts: LeanPrimitiveFacts) -> Map<Symbol, Node> {
-  map_insert(
-    map_insert(
-      empty_map(),
-      discriminant(v: ModelCoreFactAxisSurfaceSpelling {}),
+fn lean_overflow_admission_refused_spec_facts(facts: LeanPrimitiveFacts) -> std.types.Map<v2.std.node.Symbol, v2.std.node.Node> {
+  std.algebra.map_insert(
+    std.algebra.map_insert(
+      std.algebra.empty_map(),
+      discriminant(v: v2.std.model_core.ModelCoreFactAxisSurfaceSpelling {}),
       lean_inhabitant_atom(id: facts.surface_spelling)
     ),
-    discriminant(v: ModelCoreFactAxisEncoding {}),
+    discriminant(v: v2.std.model_core.ModelCoreFactAxisEncoding {}),
     lean_inhabitant_atom(id: facts.representation)
   )
 }
 
-fn lean_primitive_bundle_from_facts(facts: LeanPrimitiveFacts) -> PrimitiveFactBundle {
+fn lean_primitive_bundle_from_facts(facts: LeanPrimitiveFacts) -> v2.std.model_core.PrimitiveFactBundle {
   match facts.scalar {
-    LeanIntegerScalar { signedness, width, overflow } => PrimitiveFactBundle {
+    LeanIntegerScalar { signedness, width, overflow } => v2.std.model_core.PrimitiveFactBundle {
       substrate_carrier: lean_primitive_facts_node(facts: facts),
       spec_facts: lean_fixed_int_spec_facts(
         facts: facts,
@@ -681,33 +605,33 @@ fn lean_primitive_bundle_from_facts(facts: LeanPrimitiveFacts) -> PrimitiveFactB
         overflow: overflow
       )
     }
-    BoolScalar => PrimitiveFactBundle {
+    BoolScalar => v2.std.model_core.PrimitiveFactBundle {
       substrate_carrier: lean_primitive_facts_node(facts: facts),
       spec_facts: lean_bool_spec_facts(facts: facts)
     }
-    LeanWidthAdmissionRefused { width: _ } => PrimitiveFactBundle {
+    LeanWidthAdmissionRefused { width: _ } => v2.std.model_core.PrimitiveFactBundle {
       substrate_carrier: lean_primitive_facts_node(facts: facts),
       spec_facts: lean_width_admission_refused_spec_facts(facts: facts)
     }
-    LeanOverflowAdmissionRefused { semantics: _ } => PrimitiveFactBundle {
+    LeanOverflowAdmissionRefused { semantics: _ } => v2.std.model_core.PrimitiveFactBundle {
       substrate_carrier: lean_primitive_facts_node(facts: facts),
       spec_facts: lean_overflow_admission_refused_spec_facts(facts: facts)
     }
   }
 }
 
-fn lean_primitive_fact_bundles() -> List<PrimitiveFactBundle> {
-  list_map(xs: lean_primitive_facts_catalog, f: fn(facts) {
+fn lean_primitive_fact_bundles() -> std.types.List<v2.std.model_core.PrimitiveFactBundle> {
+  std.algebra.list_map(xs: lean_primitive_facts_catalog, f: fn(facts) {
     lean_primitive_bundle_from_facts(facts: facts)
   })
 }
 
-fn lean_catalog_surface_symbol_step(sym: Symbol, acc: Bool, facts: LeanPrimitiveFacts) -> Bool {
+fn lean_catalog_surface_symbol_step(sym: v2.std.node.Symbol, acc: Bool, facts: LeanPrimitiveFacts) -> Bool {
   acc || sym == facts.surface_spelling
 }
 
-fn lean_catalog_surface_symbol(sym: Symbol) -> Bool {
-  fold_list(
+fn lean_catalog_surface_symbol(sym: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(
     xs: lean_primitive_facts_catalog,
     empty: false,
     cons: fn(acc, facts) {
@@ -716,11 +640,11 @@ fn lean_catalog_surface_symbol(sym: Symbol) -> Bool {
   )
 }
 
-fn lean_grammar_terminal(token_class: Symbol) -> GrammarExpr {
-  Terminal { token_class: token_class, stamp: StampClass }
+fn lean_grammar_terminal(token_class: v2.std.node.Symbol) -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.Terminal { token_class: token_class, stamp: v2.std.grammar.StampClass }
 }
 
-fn lean_token_class_tail() -> List<Symbol> {
+fn lean_token_class_tail() -> std.types.List<v2.std.node.Symbol> {
   [
     ^lean_token_name_dec,
     ^lean_token_lparen,
@@ -739,37 +663,37 @@ fn lean_token_class_tail() -> List<Symbol> {
   ]
 }
 
-fn lean_formal_token_classes() -> List<Symbol> {
-  Cons {
+fn lean_formal_token_classes() -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.Cons {
     head: ^lean_token_kw_def,
     tail: lean_token_class_tail()
   }
 }
 
-fn lean_formal_rhs_from_token_classes(classes: List<Symbol>) -> List<FormalGrammarSymbol> {
-  list_map(xs: classes, f: fn(token_class) {
-    grammar_formal_terminal(identity: token_class)
+fn lean_formal_rhs_from_token_classes(classes: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.grammar.FormalGrammarSymbol> {
+  std.algebra.list_map(xs: classes, f: fn(token_class) {
+    v2.std.grammar.grammar_formal_terminal(identity: token_class)
   })
 }
 
-fn lean_def_dec_formal_production() -> FormalProduction {
-  FormalProduction {
-    lhs: grammar_formal_nonterminal(identity: ^lean_production_def_dec),
+fn lean_def_dec_formal_production() -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.FormalProduction {
+    lhs: v2.std.grammar.grammar_formal_nonterminal(identity: ^lean_production_def_dec),
     rhs: lean_formal_rhs_from_token_classes(classes: lean_formal_token_classes())
   }
 }
 
-data lean_def_dec_formal_production_authority: FormalProduction = lean_def_dec_formal_production()
+data lean_def_dec_formal_production_authority: v2.std.grammar.FormalProduction = lean_def_dec_formal_production()
 
 fn lean_grammar_sequence_from_nonempty(
-  head: Symbol,
-  tail: List<Symbol>
-) -> GrammarExpr {
-  fold_list(
+  head: v2.std.node.Symbol,
+  tail: std.types.List<v2.std.node.Symbol>
+) -> v2.std.grammar.GrammarExpr {
+  std.algebra.fold_list(
     xs: tail,
     empty: lean_grammar_terminal(token_class: head),
     cons: fn(acc, token_class) {
-      Sequence {
+      v2.std.grammar.Sequence {
         left: acc,
         right: lean_grammar_terminal(token_class: token_class)
       }
@@ -777,29 +701,29 @@ fn lean_grammar_sequence_from_nonempty(
   )
 }
 
-fn lean_def_dec_parse_expr() -> GrammarExpr {
+fn lean_def_dec_parse_expr() -> v2.std.grammar.GrammarExpr {
   lean_grammar_sequence_from_nonempty(
     head: ^lean_token_kw_def,
     tail: lean_token_class_tail()
   )
 }
 
-fn lean_lex_rule(token_class: Symbol, text: String) -> LexRule {
-  TokenRule {
+fn lean_lex_rule(token_class: v2.std.node.Symbol, text: String) -> v2.std.compilers.lexing.LexRule {
+  v2.std.compilers.lexing.TokenRule {
     token_class: token_class,
-    pattern: LiteralPattern { text: text }
+    pattern: v2.std.compilers.lexing.LiteralPattern { text: text }
   }
 }
 
-fn lean_numeric_literal_lex_rule() -> LexRule {
-  TokenRule {
+fn lean_numeric_literal_lex_rule() -> v2.std.compilers.lexing.LexRule {
+  v2.std.compilers.lexing.TokenRule {
     token_class: ^lean_token_numeric_literal,
-    pattern: OneOrMorePattern { element: CharClassPattern { class: DigitChar } }
+    pattern: v2.std.compilers.lexing.OneOrMorePattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.DigitChar } }
   }
 }
 
-fn lean_lex_rules() -> LexRuleSet {
-  LexRuleSet {
+fn lean_lex_rules() -> v2.std.compilers.lexing.LexRuleSet {
+  v2.std.compilers.lexing.LexRuleSet {
     rules: [
       lean_lex_rule(token_class: ^lean_token_kw_termination_by, text: "\n  termination_by "),
       lean_lex_rule(token_class: ^lean_token_assign, text: " := "),
@@ -817,59 +741,59 @@ fn lean_lex_rules() -> LexRuleSet {
   }
 }
 
-fn lean_lex() -> LexRules {
-  ModeledLexRules { root: lean_lex_rules() }
+fn lean_lex() -> v2.std.compilers.lexing.LexRules {
+  v2.std.compilers.lexing.ModeledLexRules { root: lean_lex_rules() }
 }
 
-data lean_lex_token_class_membership: Map<Symbol, Bool> = lex_rule_set_token_class_map(rules: lean_lex_rules())
+data lean_lex_token_class_membership: std.types.Map<v2.std.node.Symbol, Bool> = v2.std.compilers.lexing.lex_rule_set_token_class_map(rules: lean_lex_rules())
 
-fn lean_lex_token_symbol(sym: Symbol) -> Bool {
-  map_contains_key(m: lean_lex_token_class_membership, key: sym)
+fn lean_lex_token_symbol(sym: v2.std.node.Symbol) -> Bool {
+  std.algebra.map_contains_key(m: lean_lex_token_class_membership, key: sym)
 }
 
-fn lean_grammar_root() -> GrammarRoot {
-  let start = GrammarProduction {
+fn lean_grammar_root() -> v2.std.grammar.GrammarRoot {
+  let start = v2.std.grammar.GrammarProduction {
     name: ^lean_production_def_dec,
     expression: lean_def_dec_parse_expr(),
-    emitted: grammar_atom(identity: ^lean_surface_def_item)
+    emitted: v2.std.grammar.grammar_atom(identity: ^lean_surface_def_item)
   }
-  GrammarRoot {
+  v2.std.grammar.GrammarRoot {
     start: ^lean_production_def_dec,
     productions: [start],
-    sync_tokens: grammar_empty_sync_tokens()
+    sync_tokens: v2.std.grammar.grammar_empty_sync_tokens()
   }
 }
 
-fn lean_grammar() -> ParseGrammar {
-  ModeledGrammar { root: lean_grammar_root() }
+fn lean_grammar() -> v2.std.grammar.ParseGrammar {
+  v2.std.grammar.ModeledGrammar { root: lean_grammar_root() }
 }
 
-fn lean_ingest_grammar_schema() -> GrammarSchema {
-  GrammarSchema {
+fn lean_ingest_grammar_schema() -> v2.std.grammar.GrammarSchema {
+  v2.std.grammar.GrammarSchema {
     lex: lean_lex(),
     grammar: lean_grammar()
   }
 }
 
-fn lean_ingest_grammar_probe() -> GrammarSchemaProbeBinding {
-  GrammarSchemaProbeBinding {
+fn lean_ingest_grammar_probe() -> v2.std.grammar.GrammarSchemaProbeBinding {
+  v2.std.grammar.GrammarSchemaProbeBinding {
     schema: lean_ingest_grammar_schema(),
-    probe: GrammarSchemaProbe {
+    probe: v2.std.grammar.GrammarSchemaProbe {
       fixture: lean_source_text,
       production: lean_def_dec_formal_production(),
-      expected_parse_surface: grammar_atom(identity: ^lean_surface_def_item)
+      expected_parse_surface: v2.std.grammar.grammar_atom(identity: ^lean_surface_def_item)
     }
   }
 }
 
-data lean_ingest_grammar_probe_authority: GrammarSchemaProbeBinding = lean_ingest_grammar_probe()
+data lean_ingest_grammar_probe_authority: v2.std.grammar.GrammarSchemaProbeBinding = lean_ingest_grammar_probe()
 
-fn lean_language_model_canonical_symbols() -> PointwisePower<Symbol> {
-  PointwisePower {
+fn lean_language_model_canonical_symbols() -> std.algebra.PointwisePower<v2.std.node.Symbol> {
+  std.algebra.PointwisePower {
     member: fn(sym) {
       lean_catalog_surface_symbol(sym: sym) ||
         lean_lex_token_symbol(sym: sym) ||
-        grammar_carries_symbol(grammar: lean_grammar(), sym: sym) ||
+        v2.std.grammar.grammar_carries_symbol(grammar: lean_grammar(), sym: sym) ||
         sym == ^lean_source_literal
     }
   }
@@ -877,11 +801,11 @@ fn lean_language_model_canonical_symbols() -> PointwisePower<Symbol> {
 
 fn lean_integer_algebra_witness_node(
   facts: LeanPrimitiveFacts,
-  signedness: Signedness,
+  signedness: std.integer.Signedness,
   width: LeanIntegerWidth
-) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       lean_named_edge(
         name: ^lean_witness_integer_commutative_ring,
@@ -900,13 +824,13 @@ fn lean_integer_algebra_witness_node(
         target: lean_integer_width_node(width: width)
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn lean_bool_algebra_witness_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn lean_bool_algebra_witness_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       lean_named_edge(
         name: ^lean_witness_bool_boolean_algebra,
@@ -917,16 +841,16 @@ fn lean_bool_algebra_witness_node() -> Node {
         target: lean_inhabitant_atom(id: ^lean_repr_bool_inductive)
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn lean_scalar_algebra_inhabitance_optional(facts: LeanPrimitiveFacts) -> Optional<AlgebraInhabitanceDecl> {
+fn lean_scalar_algebra_inhabitance_optional(facts: LeanPrimitiveFacts) -> std.optional.Optional<v2.std.model_core.AlgebraInhabitanceDecl> {
   let inhabitant = lean_primitive_facts_node(facts: facts)
   match facts.scalar {
-    LeanIntegerScalar { signedness, width, overflow: _ } => Present {
-      value: AlgebraInhabitanceDecl {
-        algebra: commutative_ring_type_node(inhabitant: inhabitant),
+    LeanIntegerScalar { signedness, width, overflow: _ } => std.optional.Present {
+      value: v2.std.model_core.AlgebraInhabitanceDecl {
+        algebra: v2.std.algebra_structure_signature.commutative_ring_type_node(inhabitant: inhabitant),
         inhabitant: inhabitant,
         witness: lean_integer_algebra_witness_node(
           facts: facts,
@@ -935,47 +859,47 @@ fn lean_scalar_algebra_inhabitance_optional(facts: LeanPrimitiveFacts) -> Option
         )
       }
     }
-    BoolScalar => Present {
-      value: AlgebraInhabitanceDecl {
-        algebra: boolean_algebra_type_node(inhabitant: inhabitant),
+    BoolScalar => std.optional.Present {
+      value: v2.std.model_core.AlgebraInhabitanceDecl {
+        algebra: v2.std.algebra_structure_signature.boolean_algebra_type_node(inhabitant: inhabitant),
         inhabitant: inhabitant,
         witness: lean_bool_algebra_witness_node()
       }
     }
-    LeanWidthAdmissionRefused { width: _ } => Absent
-    LeanOverflowAdmissionRefused { semantics: _ } => Absent
+    LeanWidthAdmissionRefused { width: _ } => std.optional.Absent
+    LeanOverflowAdmissionRefused { semantics: _ } => std.optional.Absent
   }
 }
 
-fn lean_inhabitance_decl_step(acc: List<AlgebraInhabitanceDecl>, facts: LeanPrimitiveFacts) -> List<AlgebraInhabitanceDecl> {
+fn lean_inhabitance_decl_step(acc: std.types.List<v2.std.model_core.AlgebraInhabitanceDecl>, facts: LeanPrimitiveFacts) -> std.types.List<v2.std.model_core.AlgebraInhabitanceDecl> {
   match lean_scalar_algebra_inhabitance_optional(facts: facts) {
-    Present { value: decl } => list_snoc_item(xs: acc, item: decl)
-    Absent => acc
+    std.optional.Present { value: decl } => std.algebra.list_snoc_item(xs: acc, item: decl)
+    std.optional.Absent => acc
   }
 }
 
-fn lean_model_core_inhabitance_decls() -> List<AlgebraInhabitanceDecl> {
-  fold_list(
+fn lean_model_core_inhabitance_decls() -> std.types.List<v2.std.model_core.AlgebraInhabitanceDecl> {
+  std.algebra.fold_list(
     xs: lean_primitive_facts_catalog,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, facts) {
       lean_inhabitance_decl_step(acc: acc, facts: facts)
     }
   )
 }
 
-fn lean_model_core() -> ModelCore {
-  ModelCore {
+fn lean_model_core() -> v2.std.model_core.ModelCore {
+  v2.std.model_core.ModelCore {
     primitives: lean_primitive_fact_bundles(),
     inhabitance: lean_model_core_inhabitance_decls(),
     laws: [],
-    effects: EffectSemanticsDecl { operations: [] },
-    partiality: PartialitySemanticsDecl { operations: [] }
+    effects: v2.std.model_core.EffectSemanticsDecl { operations: [] },
+    partiality: v2.std.model_core.PartialitySemanticsDecl { operations: [] }
   }
 }
 
-fn lean_language_model() -> LanguageModel {
-  LanguageModel {
+fn lean_language_model() -> v2.std.language_model.LanguageModel {
+  v2.std.language_model.LanguageModel {
     lex: lean_lex(),
     grammar: lean_grammar(),
     language_identity: ^lean_language_model_surface_id,

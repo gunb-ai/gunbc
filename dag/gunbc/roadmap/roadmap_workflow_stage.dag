@@ -1,7 +1,5 @@
 module gunbc.roadmap.roadmap_workflow_stage
 
-import std.types { String, List, Bool }
-import std.algebra { trim }
 
 type WorkflowSegmentKind
   = EnvironmentWorkflowSegment
@@ -27,7 +25,7 @@ type WorkflowSegment {
   detail: String
 }
 
-data roadmap_attempt_workflow_segment_kinds: List<WorkflowSegmentKind> = [
+data roadmap_attempt_workflow_segment_kinds: std.types.List<WorkflowSegmentKind> = [
   EnvironmentWorkflowSegment,
   WorkspaceWorkflowSegment,
   AgentWorkflowSegment,
@@ -55,7 +53,7 @@ fn workflow_segment_kind_eq(a: WorkflowSegmentKind, b: WorkflowSegmentKind) -> B
   workflow_segment_kind_key(kind: a) == workflow_segment_kind_key(kind: b)
 }
 
-fn workflow_segment_of_kind(segments: List<WorkflowSegment>, kind: WorkflowSegmentKind) -> WorkflowSegment? {
+fn workflow_segment_of_kind(segments: std.types.List<WorkflowSegment>, kind: WorkflowSegmentKind) -> WorkflowSegment? {
   fold(segments, init: none, f: (acc, s) => match acc {
     Present { value: v } => Present { value: v }
     Absent => if workflow_segment_kind_eq(a: s.kind, b: kind) { Present { value: s } } else { none }
@@ -118,8 +116,8 @@ data workflow_segment_detail_passthrough_char_budget: Int = 480
 
 data workflow_segment_detail_receipt_pointer: String = "full list in the attempt receipt artifact"
 
-fn workflow_segment_detail_entries(detail: String) -> List<String> {
-  let lines = split(s: detail, delimiter: "\n") |> filter(l => !(trim(s: l) == ""))
+fn workflow_segment_detail_entries(detail: String) -> std.types.List<String> {
+  let lines = split(s: detail, delimiter: "\n") |> filter(l => !(std.algebra.trim(s: l) == ""))
   if count(lines) > 1 {
     lines
   } else {
@@ -132,7 +130,7 @@ fn workflow_segment_detail_entries(detail: String) -> List<String> {
   }
 }
 
-fn workflow_segment_detail_first_entries(entries: List<String>, n: Int) -> List<String> {
+fn workflow_segment_detail_first_entries(entries: std.types.List<String>, n: Int) -> std.types.List<String> {
   fold(entries, init: [], f: (acc, e) => if count(acc) < n { concat(acc, [e]) } else { acc })
 }
 

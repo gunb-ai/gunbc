@@ -1,147 +1,119 @@
 module v2.test.claim.emit.dag_target_text_round_trip
 
-import v2.compiler.parse { PreparedModeled, PreparedVoidGrammar, parse_production_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.target_serialize { serialize_concrete_syntax_tokens_to_source_string }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.extdeps.languages.dag {
-  dag_lex,
-  dag_target_model,
-  dag_token_class_emit_transforms,
-  dag_value_expression_projection
-}
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import v2.std.compilers.lexing { Token }
-import v2.std.compilers.target_model {
-  BoundToken,
-  FixedToken,
-  ConcreteSyntaxToken,
-  TokenClassEmitTransform,
-  bind_let_value_producing_tokens,
-  bound_tokens_source_text_with_transforms,
-  render_target_text,
-  target_model_emit_transforms_empty
-}
-import std.algebra { list_append, list_map, empty_map, map_insert }
-import std.types { Map }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol }
-import std.optional { Absent, Optional, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn trt_ident(binding: Symbol) -> List<ConcreteSyntaxToken> {
-  [BoundToken { token_class: ^dag_token_ident, binding: binding }]
+fn trt_ident(binding: v2.std.node.Symbol) -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
+  [v2.std.compilers.target_model.BoundToken { token_class: ^dag_token_ident, binding: binding }]
 }
 
-fn trt_spellings() -> Map<Symbol, String> {
-  map_insert(
-    m: map_insert(m: map_insert(m: empty_map(), key: ^dag_binding_bind_x, value: "x"), key: ^dag_binding_pick_lit_one, value: "a"),
+fn trt_spellings() -> std.types.Map<v2.std.node.Symbol, String> {
+  std.algebra.map_insert(
+    m: std.algebra.map_insert(m: std.algebra.map_insert(m: std.algebra.empty_map(), key: ^dag_binding_bind_x, value: "x"), key: ^dag_binding_pick_lit_one, value: "a"),
     key: ^trt_binding_one,
     value: "1"
   )
 }
 
-fn trt_bind(value: List<ConcreteSyntaxToken>) -> List<ConcreteSyntaxToken> {
-  bind_let_value_producing_tokens(
-    projection: dag_value_expression_projection(),
+fn trt_bind(value: List<v2.std.compilers.target_model.ConcreteSyntaxToken>) -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
+  v2.std.compilers.target_model.bind_let_value_producing_tokens(
+    projection: v2.extdeps.languages.dag.dag_value_expression_projection(),
     key_tokens: trt_ident(binding: ^dag_binding_bind_x),
     value_tokens: value,
     body_tokens: trt_ident(binding: ^dag_binding_bind_x)
   )
 }
 
-fn trt_nested_bind() -> List<ConcreteSyntaxToken> {
+fn trt_nested_bind() -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
   trt_bind(value: trt_bind(value: trt_ident(binding: ^dag_binding_pick_lit_one)))
 }
 
-fn trt_mixed() -> List<ConcreteSyntaxToken> {
+fn trt_mixed() -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
   [
-    FixedToken { token_class: ^dag_token_kw_if },
-    FixedToken { token_class: ^dag_token_kw_true },
-    FixedToken { token_class: ^dag_token_kw_then },
-    BoundToken { token_class: ^dag_token_int_literal, binding: ^trt_binding_one },
-    FixedToken { token_class: ^dag_token_kw_else },
-    BoundToken { token_class: ^dag_token_ident, binding: ^dag_binding_bind_x }
+    v2.std.compilers.target_model.FixedToken { token_class: ^dag_token_kw_if },
+    v2.std.compilers.target_model.FixedToken { token_class: ^dag_token_kw_true },
+    v2.std.compilers.target_model.FixedToken { token_class: ^dag_token_kw_then },
+    v2.std.compilers.target_model.BoundToken { token_class: ^dag_token_int_literal, binding: ^trt_binding_one },
+    v2.std.compilers.target_model.FixedToken { token_class: ^dag_token_kw_else },
+    v2.std.compilers.target_model.BoundToken { token_class: ^dag_token_ident, binding: ^dag_binding_bind_x }
   ]
 }
 
-fn trt_text(tokens: List<ConcreteSyntaxToken>, transforms: Map<Symbol, TokenClassEmitTransform>) -> String {
-  match bound_tokens_source_text_with_transforms(
+fn trt_text(tokens: List<v2.std.compilers.target_model.ConcreteSyntaxToken>, transforms: std.types.Map<v2.std.node.Symbol, v2.std.compilers.target_model.TokenClassEmitTransform>) -> String {
+  match v2.std.compilers.target_model.bound_tokens_source_text_with_transforms(
     tokens: tokens,
-    lex: dag_lex(),
+    lex: v2.extdeps.languages.dag.dag_lex(),
     binding_spellings: trt_spellings(),
     transforms: transforms
   ) {
-    Accepted { value: t, diagnostics: _ } => render_target_text(t: t)
-    Rejected { diagnostics: _ } => ""
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => v2.std.compilers.target_model.render_target_text(t: t)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ""
   }
 }
 
-fn trt_lex(text: String) -> List<Token> {
-  match tokenize_prepared(text: text, file: ^trt_probe, prepared: dag_prepared_lex()) {
-    Accepted { value: stream, diagnostics: _ } => stream.all
-    Rejected { diagnostics: _ } => []
+fn trt_lex(text: String) -> List<v2.std.compilers.lexing.Token> {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^trt_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } => stream.all
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
   }
 }
 
-fn trt_emitted_classes(tokens: List<ConcreteSyntaxToken>) -> List<Symbol> {
-  list_map(xs: tokens, f: fn(t) {
+fn trt_emitted_classes(tokens: List<v2.std.compilers.target_model.ConcreteSyntaxToken>) -> List<v2.std.node.Symbol> {
+  std.algebra.list_map(xs: tokens, f: fn(t) {
     match t {
-      FixedToken { token_class: c } => c
-      BoundToken { token_class: c, binding: _ } => c
+      v2.std.compilers.target_model.FixedToken { token_class: c } => c
+      v2.std.compilers.target_model.BoundToken { token_class: c, binding: _ } => c
     }
   })
 }
 
-fn trt_read_classes(text: String) -> List<Symbol> {
+fn trt_read_classes(text: String) -> List<v2.std.node.Symbol> {
   trt_token_classes(tokens: trt_lex(text: text))
 }
 
-fn trt_token_classes(tokens: List<Token>) -> List<Symbol> {
-  list_map(xs: tokens, f: fn(t) { t.class })
+fn trt_token_classes(tokens: List<v2.std.compilers.lexing.Token>) -> List<v2.std.node.Symbol> {
+  std.algebra.list_map(xs: tokens, f: fn(t) { t.class })
 }
 
-fn trt_parse(tokens: List<Token>, production: Symbol) -> Optional<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: prepared, diagnostics: _ } =>
+fn trt_parse(tokens: List<v2.std.compilers.lexing.Token>, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       match prepared {
-        PreparedVoidGrammar => Absent
-        PreparedModeled { modeled: modeled } =>
-          match parse_production_prepared(
+        v2.compiler.parse.PreparedVoidGrammar => std.optional.Absent
+        v2.compiler.parse.PreparedModeled { modeled: modeled } =>
+          match v2.compiler.parse.parse_production_prepared(
             tokens: tokens,
             validated: modeled.validated,
             analysis: modeled.analysis,
             production_name: production
           ) {
-            Rejected { diagnostics: _ } => Absent
-            Accepted { value: artifact, diagnostics: _ } => trt_present(node: artifact.tree)
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => trt_present(node: artifact.tree)
           }
       }
   }
 }
 
-fn trt_present(node: Node) -> Optional<Node> { Present { value: node } }
+fn trt_present(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> { std.optional.Present { value: node } }
 
-fn trt_is(node: Node, production: Symbol) -> Bool {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: id } => id == production
-    Absent => false
+fn trt_is(node: v2.std.node.Node, production: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: id } => id == production
+    std.optional.Absent => false
   }
 }
 
-fn trt_count(root: Node, production: Symbol) -> Int {
+fn trt_count(root: v2.std.node.Node, production: v2.std.node.Symbol) -> Int {
   let here = if trt_is(node: root, production: production) { 1 } else { 0 }
   fold(root.children, init: here, f: fn(acc, e) { acc + trt_count(root: e.target, production: production) })
 }
 
-fn trt_count_below(root: Node, production: Symbol) -> Int {
+fn trt_count_below(root: v2.std.node.Node, production: v2.std.node.Symbol) -> Int {
   fold(root.children, init: 0, f: fn(acc, e) { acc + trt_count(root: e.target, production: production) })
 }
 
-fn trt_has_nested_let(root: Node) -> Bool {
+fn trt_has_nested_let(root: v2.std.node.Node) -> Bool {
   if trt_is(node: root, production: ^dag_surface_let_expr) && trt_count_below(root: root, production: ^dag_surface_let_expr) == 1 {
     true
   } else {
@@ -149,37 +121,37 @@ fn trt_has_nested_let(root: Node) -> Bool {
   }
 }
 
-fn trt_fixed(classes: List<Symbol>) -> List<ConcreteSyntaxToken> {
-  list_map(xs: classes, f: fn(c) { trt_fixed_one(token_class: c) })
+fn trt_fixed(classes: List<v2.std.node.Symbol>) -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
+  std.algebra.list_map(xs: classes, f: fn(c) { trt_fixed_one(token_class: c) })
 }
 
-fn trt_fixed_one(token_class: Symbol) -> ConcreteSyntaxToken { FixedToken { token_class: token_class } }
+fn trt_fixed_one(token_class: v2.std.node.Symbol) -> v2.std.compilers.target_model.ConcreteSyntaxToken { v2.std.compilers.target_model.FixedToken { token_class: token_class } }
 
-fn trt_bind_with_body(body: List<ConcreteSyntaxToken>) -> List<ConcreteSyntaxToken> {
-  bind_let_value_producing_tokens(
-    projection: dag_value_expression_projection(),
+fn trt_bind_with_body(body: List<v2.std.compilers.target_model.ConcreteSyntaxToken>) -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
+  v2.std.compilers.target_model.bind_let_value_producing_tokens(
+    projection: v2.extdeps.languages.dag.dag_value_expression_projection(),
     key_tokens: trt_ident(binding: ^dag_binding_bind_x),
     value_tokens: trt_ident(binding: ^dag_binding_pick_lit_one),
     body_tokens: body
   )
 }
 
-fn trt_bind_text_round_trips(tokens: List<ConcreteSyntaxToken>, lets: Int, let_under_let: Bool) -> Bool {
-  let read = trt_lex(text: trt_text(tokens: tokens, transforms: dag_token_class_emit_transforms()))
+fn trt_bind_text_round_trips(tokens: List<v2.std.compilers.target_model.ConcreteSyntaxToken>, lets: Int, let_under_let: Bool) -> Bool {
+  let read = trt_lex(text: trt_text(tokens: tokens, transforms: v2.extdeps.languages.dag.dag_token_class_emit_transforms()))
   trt_token_classes(tokens: read) == trt_emitted_classes(tokens: tokens)
     && match trt_parse(tokens: read, production: ^dag_production_fn_body) {
-      Present { value: tree } =>
+      std.optional.Present { value: tree } =>
         trt_count(root: tree, production: ^dag_surface_let_expr) == lets && trt_has_nested_let(root: tree) == let_under_let
-      Absent => false
+      std.optional.Absent => false
     }
 }
 
 fn trt_mixed_text_round_trips() -> Bool {
-  let read = trt_lex(text: trt_text(tokens: trt_mixed(), transforms: dag_token_class_emit_transforms()))
+  let read = trt_lex(text: trt_text(tokens: trt_mixed(), transforms: v2.extdeps.languages.dag.dag_token_class_emit_transforms()))
   trt_token_classes(tokens: read) == trt_emitted_classes(tokens: trt_mixed())
     && match trt_parse(tokens: read, production: ^dag_production_if_expr) {
-      Present { value: tree } => trt_count(root: tree, production: ^dag_surface_if_expr) == 1
-      Absent => false
+      std.optional.Present { value: tree } => trt_count(root: tree, production: ^dag_surface_if_expr) == 1
+      std.optional.Absent => false
     }
 }
 
@@ -193,7 +165,7 @@ test fn a_bind_with_an_empty_brace_literal_body_round_trips_as_text() -> Bool {
 
 test fn a_bind_with_a_minus_led_body_round_trips_as_text() -> Bool {
   trt_bind_text_round_trips(
-    tokens: trt_bind_with_body(body: list_append(left: trt_fixed(classes: [^dag_token_minus]), right: trt_ident(binding: ^dag_binding_bind_x))),
+    tokens: trt_bind_with_body(body: std.algebra.list_append(left: trt_fixed(classes: [^dag_token_minus]), right: trt_ident(binding: ^dag_binding_bind_x))),
     lets: 1,
     let_under_let: false
   )
@@ -208,7 +180,7 @@ test fn a_bind_with_a_bind_value_round_trips_as_text() -> Bool {
 }
 
 test fn nested_bind_text_without_separation_reads_back_as_other_tokens() -> Bool {
-  trt_read_classes(text: trt_text(tokens: trt_nested_bind(), transforms: target_model_emit_transforms_empty))
+  trt_read_classes(text: trt_text(tokens: trt_nested_bind(), transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty))
     != trt_emitted_classes(tokens: trt_nested_bind())
 }
 
@@ -217,23 +189,23 @@ test fn mixed_expression_text_round_trips() -> Bool {
 }
 
 test fn mixed_expression_text_without_separation_is_one_identifier() -> Bool {
-  trt_read_classes(text: trt_text(tokens: trt_mixed(), transforms: target_model_emit_transforms_empty)) == [^dag_token_ident]
+  trt_read_classes(text: trt_text(tokens: trt_mixed(), transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty)) == [^dag_token_ident]
 }
 
 test fn adjacent_punctuation_reads_back_as_two_tokens() -> Bool {
-  let pair = [FixedToken { token_class: ^dag_token_gt }, FixedToken { token_class: ^dag_token_eq }]
-  trt_read_classes(text: trt_text(tokens: pair, transforms: dag_token_class_emit_transforms())) == [^dag_token_gt, ^dag_token_eq]
-    && trt_read_classes(text: trt_text(tokens: pair, transforms: target_model_emit_transforms_empty)) == [^dag_token_gte]
+  let pair = [v2.std.compilers.target_model.FixedToken { token_class: ^dag_token_gt }, v2.std.compilers.target_model.FixedToken { token_class: ^dag_token_eq }]
+  trt_read_classes(text: trt_text(tokens: pair, transforms: v2.extdeps.languages.dag.dag_token_class_emit_transforms())) == [^dag_token_gt, ^dag_token_eq]
+    && trt_read_classes(text: trt_text(tokens: pair, transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty)) == [^dag_token_gte]
 }
 
-fn trt_model_bind() -> List<ConcreteSyntaxToken> {
+fn trt_model_bind() -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
   trt_bind(value: trt_ident(binding: ^dag_binding_bind_x))
 }
 
 test fn the_dag_target_model_serializes_a_bind_with_its_tokens_separated() -> Bool {
-  match serialize_concrete_syntax_tokens_to_source_string(target: dag_target_model(), tokens: trt_model_bind()) {
-    Accepted { value: t, diagnostics: _ } =>
-      trt_read_classes(text: render_target_text(t: t)) == trt_emitted_classes(tokens: trt_model_bind())
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.target_serialize.serialize_concrete_syntax_tokens_to_source_string(target: v2.extdeps.languages.dag.dag_target_model(), tokens: trt_model_bind()) {
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      trt_read_classes(text: v2.std.compilers.target_model.render_target_text(t: t)) == trt_emitted_classes(tokens: trt_model_bind())
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

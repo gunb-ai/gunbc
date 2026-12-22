@@ -1,82 +1,66 @@
 module gunbc.instruments.prose_row_introduction_gate
 
-import std.types { String }
-import std.decl_ref { decl_ref }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.filesystem.filesystem_io
-import extdeps.git.inspect
-import extdeps.rust.cargo_build
-import extdeps.shell
-import gunbc.cargo_execution_placement {
-  LocalRunner, RequiresLocalWorkspace, decide_cargo_placement, PlacementAdmitted,
-  PlacementRefused, cargo_placement_refusal_text,
-}
-import gunbc.prose_row_frontier {
-  ProseRowRef, ProseRowObservation, StringDataChecked, StringDataUnobserved,
-  string_data_observation, prose_rows_render,
-}
 
-fn prose_row_gate_observation() -> ProseRowObservation {
-  let available = shell.PosixCommandV.Check(command: "cargo")
+fn prose_row_gate_observation() -> gunbc.prose_row_frontier.ProseRowObservation {
+  let available = extdeps.shell.shell.PosixCommandV.Check(command: "cargo")
   if !available.exists {
-    StringDataUnobserved { reason: "Cargo executable unavailable" }
+    gunbc.prose_row_frontier.StringDataUnobserved { reason: "Cargo executable unavailable" }
   } else {
-    match decide_cargo_placement(
-      requirement: RequiresLocalWorkspace { required_by: decl_ref(module_path: "gunbc.instruments.prose_row_introduction_gate", decl_name: "prose_row_gate_observation") },
-      placement: LocalRunner { cargo_path: "cargo" },
+    match gunbc.cargo_execution_placement.decide_cargo_placement(
+      requirement: (gunbc.cargo_execution_placement.RequiresLocalWorkspace { required_by: std.decl_ref.decl_ref(module_path: "gunbc.instruments.prose_row_introduction_gate", decl_name: "prose_row_gate_observation") }),
+      placement: (gunbc.cargo_execution_placement.LocalRunner { cargo_path: "cargo" }),
     ) {
-      PlacementRefused { cause } => StringDataUnobserved { reason: cargo_placement_refusal_text(cause: cause) }
-      PlacementAdmitted { cargo_path } => {
-        let root = git.Inspect.Toplevel()
-        let run = cargo.Build.TestWithCwdEnv(
+      gunbc.cargo_execution_placement.PlacementRefused { cause } => gunbc.prose_row_frontier.StringDataUnobserved { reason: gunbc.cargo_execution_placement.cargo_placement_refusal_text(cause: cause) }
+      gunbc.cargo_execution_placement.PlacementAdmitted { cargo_path } => {
+        let root = extdeps.git.inspect.git.Inspect.Toplevel()
+        let run = extdeps.rust.cargo_build.cargo.Build.TestWithCwdEnv(
           workdir: root.path,
           cargo_bin: cargo_path,
           env: ["RUSTC_WRAPPER=", "CTRL_BUILD_MODE=local"],
           extra_args: ["--locked", "--release", "-p", "v1-compiler", "--test", "unread_string_data", "--jobs", "4", "--", "--nocapture", "--test-threads=1"],
         )
-        string_data_observation(stdout: run.stdout, success: run.success, stderr: run.stderr)
+        gunbc.prose_row_frontier.string_data_observation(stdout: run.stdout, success: run.success, stderr: run.stderr)
       }
     }
   }
 }
 
-fn prose_row_introduction_verdict(observation: ProseRowObservation) -> ProcessExit {
+fn prose_row_introduction_verdict(observation: gunbc.prose_row_frontier.ProseRowObservation) -> std.process.ProcessExit {
   match observation {
-    StringDataUnobserved { reason } => exit_failure(reason: reason)
-    StringDataChecked { unread } =>
-      if count(unread) == 0 { ExitSuccess }
-      else { exit_failure(reason: concat("Unread string data. Remove the commentary or supply its reader. Refused: ", prose_rows_render(rows: unread))) }
+    gunbc.prose_row_frontier.StringDataUnobserved { reason } => std.process.exit_failure(reason: reason)
+    gunbc.prose_row_frontier.StringDataChecked { unread } =>
+      if count(unread) == 0 { std.process.ExitSuccess }
+      else { std.process.exit_failure(reason: concat("Unread string data. Remove the commentary or supply its reader. Refused: ", gunbc.prose_row_frontier.prose_rows_render(rows: unread))) }
   }
 }
 
 data prose_row_receipt_path: String = "target/prose-row-introduction-receipt.tsv"
 
-fn prose_row_receipt_row(row: ProseRowRef) -> String {
+fn prose_row_receipt_row(row: gunbc.prose_row_frontier.ProseRowRef) -> String {
   join(["refused", row.path, row.decl_name], "\t")
 }
 
-fn prose_row_receipt_content(observation: ProseRowObservation) -> String {
+fn prose_row_receipt_content(observation: gunbc.prose_row_frontier.ProseRowObservation) -> String {
   let header = "disposition\tpath\tdecl_name\n"
   match observation {
-    StringDataUnobserved { reason: _ } => concat(header, "unreadable\t\t")
-    StringDataChecked { unread } => concat(header, join(map(unread, row => prose_row_receipt_row(row: row)), "\n"))
+    gunbc.prose_row_frontier.StringDataUnobserved { reason: _ } => concat(header, "unreadable\t\t")
+    gunbc.prose_row_frontier.StringDataChecked { unread } => concat(header, join(map(unread, row => prose_row_receipt_row(row: row)), "\n"))
   }
 }
 
-fn run_prose_row_introduction_gate() -> ProcessExit {
+fn run_prose_row_introduction_gate() -> std.process.ProcessExit {
   let observation = prose_row_gate_observation()
-  let written = Filesystem.Write(
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: prose_row_receipt_path,
     content: prose_row_receipt_content(observation: observation)
   )
   if written.success {
     prose_row_introduction_verdict(observation: observation)
   } else {
-    exit_failure(reason: join(["Could not write the string data receipt", prose_row_receipt_path, written.error], " "))
+    std.process.exit_failure(reason: join(["Could not write the string data receipt", prose_row_receipt_path, written.error], " "))
   }
 }
 
-fn main() -> ProcessExit {
+fn main() -> std.process.ProcessExit {
   run_prose_row_introduction_gate()
 }

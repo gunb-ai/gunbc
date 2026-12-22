@@ -1,32 +1,7 @@
 module gunbc.runner.runner_service_activation
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.algebra { length }
-import std.content_hash { content_hash_of_value, serialize_content_hash }
-import extdeps.posix.shell_command_language { posix_single_quote }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import gunbc.executor_privileged_operation {
-  ExecutorPrivilegedOperation,
-  SystemdEnableUnit,
-  SystemdStartUnit,
-  executor_privileged_operation_shell_command,
-}
-import gunbc.runner.runner_host_deploy {
-  RunnerHostDeploy, RunnerHostAdmission, RunnerHostEnrolled, RunnerHostUnenrolled,
-  fleet_runner_host_deploys,
-}
-import gunbc.runner.runner_activation {
-  BuildCacheInstanceReady, HostCompilePoolReady,
-  RunnerActivationAdmission, RunnerActivationAdmitted, RunnerActivationRefused,
-  admit_runner_activation,
-}
-import gunbc.runner.runner_slot_provision { desired_runner_slot_members }
-import gunbc.guarantee_stall { stall_report_message }
-import gunbc.guarantee_stall.runner_activation_reachability_stall { runner_activation_reachability_stall }
-import gunbc.guarantee_stall.runner_activation_safety_stall { runner_activation_safety_stall }
-import gunbc.runner.runner_unit { runner_unit_name_of_registration }
 
-data runner_service_activation_scope_disposition: ConstructionMechanism = SingleAuthority
+data runner_service_activation_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type RunnerServiceTransition
   = RunnerEnableTransition
@@ -34,23 +9,23 @@ type RunnerServiceTransition
 
 type RunnerActivationReadiness
   = ActivationReadinessObserved {
-      cache_ready: BuildCacheInstanceReady
-      pool_ready: HostCompilePoolReady
+      cache_ready: gunbc.runner.runner_activation.BuildCacheInstanceReady
+      pool_ready: gunbc.runner.runner_activation.HostCompilePoolReady
     }
-  | ActivationReadinessUnobserved { reason: NonEmptyStr }
+  | ActivationReadinessUnobserved { reason: std.types.NonEmptyStr }
 
 type RunnerUnitStanding {
-  unit: NonEmptyStr
+  unit: std.types.NonEmptyStr
   active: Bool
   enabled: Bool
 }
 
 type RunnerUnitStandings
-  = UnitStandingsObserved { units: List<RunnerUnitStanding> }
-  | UnitStandingsUnobserved { reason: NonEmptyStr }
+  = UnitStandingsObserved { units: std.types.List<RunnerUnitStanding> }
+  | UnitStandingsUnobserved { reason: std.types.NonEmptyStr }
 
 data runner_unit_standings_unobserved_no_transaction: RunnerUnitStandings = UnitStandingsUnobserved {
-  reason: "no unit-state observation was taken for this host, so every desired unit is planned as needing both transitions" as NonEmptyStr,
+  reason: "no unit-state observation was taken for this host, so every desired unit is planned as needing both transitions" as std.types.NonEmptyStr,
 }
 
 fn runner_unit_standing_wire(standing: RunnerUnitStanding) -> String {
@@ -61,7 +36,7 @@ fn runner_unit_standing_wire(standing: RunnerUnitStanding) -> String {
   ], "")
 }
 
-fn runner_unit_standings_baseline_rows(standings: RunnerUnitStandings) -> List<String> {
+fn runner_unit_standings_baseline_rows(standings: RunnerUnitStandings) -> std.types.List<String> {
   match standings {
     UnitStandingsObserved { units: us } => map(us, u => runner_unit_standing_wire(standing: u))
     UnitStandingsUnobserved { reason: _ } => ["units:unobserved"]
@@ -77,9 +52,9 @@ fn runner_unit_standing_needs(transition: RunnerServiceTransition, standing: Run
 
 fn runner_units_needing_transition(
   transition: RunnerServiceTransition,
-  units: List<NonEmptyStr>,
+  units: std.types.List<std.types.NonEmptyStr>,
   standings: RunnerUnitStandings,
-) -> List<NonEmptyStr> {
+) -> std.types.List<std.types.NonEmptyStr> {
   match standings {
     UnitStandingsUnobserved { reason: _ } => units
     UnitStandingsObserved { units: observed } =>
@@ -95,17 +70,17 @@ fn runner_units_needing_transition(
 type RunnerTransitionPlan
   = TransitionAdmitted {
       transition: RunnerServiceTransition
-      operations: List<ExecutorPrivilegedOperation>
+      operations: std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation>
     }
   | TransitionRefused {
       transition: RunnerServiceTransition
-      host_label: NonEmptyStr
-      reason: NonEmptyStr
-      affected_units: List<NonEmptyStr>
+      host_label: std.types.NonEmptyStr
+      reason: std.types.NonEmptyStr
+      affected_units: std.types.List<std.types.NonEmptyStr>
     }
   | TransitionConverged {
       transition: RunnerServiceTransition
-      units: List<NonEmptyStr>
+      units: std.types.List<std.types.NonEmptyStr>
     }
 
 fn runner_transition_verb_label(transition: RunnerServiceTransition) -> String {
@@ -126,56 +101,56 @@ fn runner_transition_stake(transition: RunnerServiceTransition) -> String {
 
 fn runner_transition_operation(
   transition: RunnerServiceTransition,
-  unit: NonEmptyStr,
-) -> ExecutorPrivilegedOperation {
+  unit: std.types.NonEmptyStr,
+) -> gunbc.executor_privileged_operation.ExecutorPrivilegedOperation {
   match transition {
-    RunnerEnableTransition => SystemdEnableUnit { unit: unit }
-    RunnerStartTransition => SystemdStartUnit { unit: unit }
+    RunnerEnableTransition => gunbc.executor_privileged_operation.SystemdEnableUnit { unit: unit }
+    RunnerStartTransition => gunbc.executor_privileged_operation.SystemdStartUnit { unit: unit }
   }
 }
 
-fn runner_host_activation_units(deploy: RunnerHostDeploy) -> List<NonEmptyStr> {
+fn runner_host_activation_units(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy) -> std.types.List<std.types.NonEmptyStr> {
   map(
-    desired_runner_slot_members(deploy: deploy),
-    m => runner_unit_name_of_registration(registration_name: m.instance_name),
+    gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: deploy),
+    m => gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: m.instance_name),
   )
 }
 
 fn runner_activation_admission_from_readiness(
-  host_admission: RunnerHostAdmission,
+  host_admission: gunbc.runner.runner_host_deploy.RunnerHostAdmission,
   readiness: RunnerActivationReadiness,
-) -> RunnerActivationAdmission {
+) -> gunbc.runner.runner_activation.RunnerActivationAdmission {
   match readiness {
     ActivationReadinessObserved { cache_ready: c, pool_ready: p } =>
-      admit_runner_activation(host_admission: host_admission, cache_ready: c, pool_ready: p)
+      gunbc.runner.runner_activation.admit_runner_activation(host_admission: host_admission, cache_ready: c, pool_ready: p)
     ActivationReadinessUnobserved { reason: why } =>
       match host_admission {
-        RunnerHostEnrolled { deploy: d } =>
-          RunnerActivationRefused {
-            host_label: d.host as NonEmptyStr,
+        gunbc.runner.runner_host_deploy.RunnerHostEnrolled { deploy: d } =>
+          gunbc.runner.runner_activation.RunnerActivationRefused {
+            host_label: d.host as std.types.NonEmptyStr,
             reason: concat(
               "runner_service_activation: no activation-readiness observation was available for this host, so neither transition can be admitted. This is an unread question, not a failed check -- ",
               why as String,
-            ) as NonEmptyStr,
+            ) as std.types.NonEmptyStr,
           }
-        RunnerHostUnenrolled { host_label: l, reason: r } =>
-          RunnerActivationRefused { host_label: l, reason: r }
+        gunbc.runner.runner_host_deploy.RunnerHostUnenrolled { host_label: l, reason: r } =>
+          gunbc.runner.runner_activation.RunnerActivationRefused { host_label: l, reason: r }
       }
   }
 }
 
 fn admit_runner_transition(
   transition: RunnerServiceTransition,
-  admission: RunnerActivationAdmission,
-  units: List<NonEmptyStr>,
+  admission: gunbc.runner.runner_activation.RunnerActivationAdmission,
+  units: std.types.List<std.types.NonEmptyStr>,
 ) -> RunnerTransitionPlan {
   match admission {
-    RunnerActivationAdmitted { deploy: _, cache_ready: _, pool_ready: _ } =>
+    gunbc.runner.runner_activation.RunnerActivationAdmitted { deploy: _, cache_ready: _, pool_ready: _ } =>
       TransitionAdmitted {
         transition: transition,
         operations: map(units, u => runner_transition_operation(transition: transition, unit: u)),
       }
-    RunnerActivationRefused { host_label: l, reason: r } =>
+    gunbc.runner.runner_activation.RunnerActivationRefused { host_label: l, reason: r } =>
       TransitionRefused {
         transition: transition,
         host_label: l,
@@ -186,19 +161,19 @@ fn admit_runner_transition(
             " is not admitted on this host: ",
           ),
           concat(concat(r as String, " -- "), runner_transition_stake(transition: transition)),
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
   }
 }
 
 fn runner_host_transition_plan(
   transition: RunnerServiceTransition,
-  admission: RunnerActivationAdmission,
-  units: List<NonEmptyStr>,
+  admission: gunbc.runner.runner_activation.RunnerActivationAdmission,
+  units: std.types.List<std.types.NonEmptyStr>,
   standings: RunnerUnitStandings,
 ) -> RunnerTransitionPlan {
   let needing = runner_units_needing_transition(transition: transition, units: units, standings: standings)
-  if length(xs: needing) == 0 {
+  if std.algebra.length(xs: needing) == 0 {
     TransitionConverged { transition: transition, units: units }
   } else {
     admit_runner_transition(transition: transition, admission: admission, units: needing)
@@ -206,11 +181,11 @@ fn runner_host_transition_plan(
 }
 
 fn runner_host_transition_plans(
-  host_admission: RunnerHostAdmission,
+  host_admission: gunbc.runner.runner_host_deploy.RunnerHostAdmission,
   readiness: RunnerActivationReadiness,
-  units: List<NonEmptyStr>,
+  units: std.types.List<std.types.NonEmptyStr>,
   standings: RunnerUnitStandings,
-) -> List<RunnerTransitionPlan> {
+) -> std.types.List<RunnerTransitionPlan> {
   let admission = runner_activation_admission_from_readiness(
     host_admission: host_admission,
     readiness: readiness,
@@ -222,11 +197,11 @@ fn runner_host_transition_plans(
 }
 
 fn runner_activation_plans_for_deploy(
-  host_admission: RunnerHostAdmission,
-  deploy: RunnerHostDeploy,
+  host_admission: gunbc.runner.runner_host_deploy.RunnerHostAdmission,
+  deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy,
   readiness: RunnerActivationReadiness,
   standings: RunnerUnitStandings,
-) -> List<RunnerTransitionPlan> {
+) -> std.types.List<RunnerTransitionPlan> {
   runner_host_transition_plans(
     host_admission: host_admission,
     readiness: readiness,
@@ -236,28 +211,28 @@ fn runner_activation_plans_for_deploy(
 }
 
 fn runner_transition_refusal_echo(message: String) -> String {
-  concat("echo ", concat(posix_single_quote(spelling: message), " >&2"))
+  concat("echo ", concat(extdeps.posix.shell_command_language.posix_single_quote(spelling: message), " >&2"))
 }
 
-fn runner_transition_affected_set_identity(units: List<NonEmptyStr>) -> String {
-  serialize_content_hash(
-    hash: content_hash_of_value(
-      value: join(map(units, u => u as String), ",") as NonEmptyStr,
+fn runner_transition_affected_set_identity(units: std.types.List<std.types.NonEmptyStr>) -> String {
+  std.content_hash.serialize_content_hash(
+    hash: std.content_hash.content_hash_of_value(
+      value: join(map(units, u => u as String), ",") as std.types.NonEmptyStr,
     ),
   ) as String
 }
 
-fn runner_transition_affected_population_render(units: List<NonEmptyStr>) -> String {
+fn runner_transition_affected_population_render(units: std.types.List<std.types.NonEmptyStr>) -> String {
   concat(
-    concat(" units=", to_string(length(xs: units))),
+    concat(" units=", to_string(std.algebra.length(xs: units))),
     concat(" unit_set=", runner_transition_affected_set_identity(units: units)),
   )
 }
 
-fn runner_transition_apply_lines(plan: RunnerTransitionPlan) -> List<String> {
+fn runner_transition_apply_lines(plan: RunnerTransitionPlan) -> std.types.List<String> {
   match plan {
     TransitionAdmitted { transition: _, operations: ops } =>
-      map(ops, op => executor_privileged_operation_shell_command(op: op))
+      map(ops, op => gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: op))
     TransitionRefused { transition: _, host_label: l, reason: r, affected_units: us } =>
       [
         runner_transition_refusal_echo(
@@ -285,7 +260,7 @@ fn runner_transition_plan_line(plan: RunnerTransitionPlan) -> String {
     TransitionAdmitted { transition: t, operations: ops } =>
       concat(
         concat("ACTIVATE runner-service ", runner_transition_verb_label(transition: t)),
-        concat(" units=", to_string(length(xs: ops))),
+        concat(" units=", to_string(std.algebra.length(xs: ops))),
       )
     TransitionRefused { transition: t, host_label: l, reason: r, affected_units: us } =>
       concat(
@@ -307,7 +282,7 @@ fn runner_transition_plan_line(plan: RunnerTransitionPlan) -> String {
 }
 
 data runner_activation_readiness_unobserved_no_transaction: RunnerActivationReadiness = ActivationReadinessUnobserved {
-  reason: "no host observation transaction exists yet: fleet convergence observes directory membership, the generation store and the hostname, and nothing reads the build-cache endpoint owner or the compile-pool slice, so neither receipt gunbc.runner.runner_activation requires can be produced (docs/plans/runner-service-capacity-convergence.md, the shared blocker)" as NonEmptyStr,
+  reason: "no host observation transaction exists yet: fleet convergence observes directory membership, the generation store and the hostname, and nothing reads the build-cache endpoint owner or the compile-pool slice, so neither receipt gunbc.runner.runner_activation requires can be produced (docs/plans/runner-service-capacity-convergence.md, the shared blocker)" as std.types.NonEmptyStr,
 }
 
 fn runner_transition_plan_transition(plan: RunnerTransitionPlan) -> RunnerServiceTransition {
@@ -318,7 +293,7 @@ fn runner_transition_plan_transition(plan: RunnerTransitionPlan) -> RunnerServic
   }
 }
 
-fn runner_transition_sequence_label(plans: List<RunnerTransitionPlan>) -> String {
+fn runner_transition_sequence_label(plans: std.types.List<RunnerTransitionPlan>) -> String {
   fold(
     plans,
     init: "",
@@ -337,17 +312,17 @@ fn runner_transition_is_refused(plan: RunnerTransitionPlan) -> Bool {
   }
 }
 
-fn runner_activation_refusal_count(plans: List<RunnerTransitionPlan>) -> Int {
+fn runner_activation_refusal_count(plans: std.types.List<RunnerTransitionPlan>) -> Int {
   fold(plans, init: 0, f: (acc, p) => if runner_transition_is_refused(plan: p) { acc + 1 } else { acc })
 }
 
-fn runner_activation_admitted_operation_count(plans: List<RunnerTransitionPlan>) -> Int {
+fn runner_activation_admitted_operation_count(plans: std.types.List<RunnerTransitionPlan>) -> Int {
   fold(
     plans,
     init: 0,
     f: (acc, p) =>
       match p {
-        TransitionAdmitted { transition: _, operations: ops } => acc + length(xs: ops)
+        TransitionAdmitted { transition: _, operations: ops } => acc + std.algebra.length(xs: ops)
         TransitionRefused { transition: _, host_label: _, reason: _, affected_units: _ } => acc
         TransitionConverged { transition: _, units: _ } => acc
       },
@@ -355,9 +330,9 @@ fn runner_activation_admitted_operation_count(plans: List<RunnerTransitionPlan>)
 }
 
 fn runner_activation_reachability_report() -> String {
-  stall_report_message(s: runner_activation_reachability_stall)
+  gunbc.guarantee_stall.stall_report_message(s: gunbc.guarantee_stall.runner_activation_reachability_stall.runner_activation_reachability_stall)
 }
 
 fn runner_activation_safety_report() -> String {
-  stall_report_message(s: runner_activation_safety_stall)
+  gunbc.guarantee_stall.stall_report_message(s: gunbc.guarantee_stall.runner_activation_safety_stall.runner_activation_safety_stall)
 }

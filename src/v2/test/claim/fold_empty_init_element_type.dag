@@ -1,49 +1,32 @@
 module v2.test.claim.fold_empty_init_element_type
 
-import std.types { Bool, List }
-import std.algebra { Cons, Empty, is_empty }
-import std.optional { Absent, Optional, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.infer { InferredTree, infer, infer_produced_open_type_params }
-import v2.compiler.inferred_tree { DerivedGrounding, GroundingNotDerived }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.list_introduction { list_introduction_elements_optional }
-import v2.std.node { Node, node_subtree_nodes }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.test.claim.type_param_binder_frame { tpb_artifact, tpb_std_artifact }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.std.cross_tree.import_model { V2Tree }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fei_peer_algebra() -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: "module std.algebra\n\ntype FreeMonoid<T>\n  = Empty\n  | Cons { head: T, tail: FreeMonoid<T> }\n", fidelity: Lossless },
-    artifact: tpb_std_artifact,
+fn fei_peer_algebra() -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: "module std.algebra\n\ntype FreeMonoid<T>\n  = Empty\n  | Cons { head: T, tail: FreeMonoid<T> }\n", fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.test.claim.type_param_binder_frame.tpb_std_artifact,
     compilation_unit: ^type_param_binder_frame_cu,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-fn fei_ingest(src: String) -> List<DagSourceReadWitness> {
-  Cons { head: DagSourceReadWitness { source: Medium { carried: src, fidelity: Lossless }, artifact: tpb_artifact, compilation_unit: ^type_param_binder_frame_cu, source_root: V2Tree }, tail: Cons { head: fei_peer_algebra(), tail: Empty } }
+fn fei_ingest(src: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  std.algebra.Cons { head: v2.compiler.source_authority.DagSourceReadWitness { source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless }, artifact: v2.test.claim.type_param_binder_frame.tpb_artifact, compilation_unit: ^type_param_binder_frame_cu, source_root: v2.std.cross_tree.import_model.V2Tree }, tail: std.algebra.Cons { head: fei_peer_algebra(), tail: std.algebra.Empty } }
 }
 
-fn fei_infer(src: String) -> Optional<InferredTree> {
-  match assemble_program_from_ingest(
+fn fei_infer(src: String) -> std.optional.Optional<v2.compiler.inferred_tree.InferredTree> {
+  match v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: fei_ingest(src: src),
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: (v2.compiler.name_resolve.Admission { subject: (v2.compiler.name_resolve.ResolutionSubject { name: (std.algebra.Cons { head: ^p, tail: std.algebra.Empty }) }), imports: std.algebra.Empty }),
+    lm: v2.extdeps.languages.dag.dag_language_model()
   ) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: t, diagnostics: _ } => Present { value: t }
-        Rejected { diagnostics: _ } => Absent
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => std.optional.Present { value: t }
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
       }
   }
 }
@@ -53,23 +36,23 @@ type FeiScan {
   open: Int
 }
 
-fn fei_empty_literal_open(t: InferredTree, n: Node) -> Bool {
+fn fei_empty_literal_open(t: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> Bool {
   match t.facts.lookup(n) {
-    Absent => true
-    Present { value: facts } =>
+    std.optional.Absent => true
+    std.optional.Present { value: facts } =>
       match facts.grounding {
-        GroundingNotDerived { node: _, site: _ } => true
-        DerivedGrounding { grounding: g } => !is_empty(xs: infer_produced_open_type_params(produced: g.witness.structural.evidence))
+        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => true
+        v2.compiler.inferred_tree.DerivedGrounding { grounding: g } => !std.algebra.is_empty(xs: v2.compiler.infer.infer_produced_open_type_params(produced: g.witness.structural.evidence))
       }
   }
 }
 
-fn fei_scan(t: InferredTree) -> FeiScan {
-  fold(node_subtree_nodes(root: t.root), init: FeiScan { empties: 0, open: 0 }, f: fn(acc, n) {
-    match list_introduction_elements_optional(node: n) {
-      Absent => acc
-      Present { value: elements } =>
-        if is_empty(xs: elements) {
+fn fei_scan(t: v2.compiler.inferred_tree.InferredTree) -> FeiScan {
+  fold(v2.std.node.node_subtree_nodes(root: t.root), init: FeiScan { empties: 0, open: 0 }, f: fn(acc, n) {
+    match v2.std.list_introduction.list_introduction_elements_optional(node: n) {
+      std.optional.Absent => acc
+      std.optional.Present { value: elements } =>
+        if std.algebra.is_empty(xs: elements) {
           FeiScan { empties: acc.empties + 1, open: if fei_empty_literal_open(t: t, n: n) { acc.open + 1 } else { acc.open } }
         } else {
           acc
@@ -80,8 +63,8 @@ fn fei_scan(t: InferredTree) -> FeiScan {
 
 fn fei_empties(src: String, want: Int) -> Bool {
   match fei_infer(src: src) {
-    Absent => false
-    Present { value: t } => {
+    std.optional.Absent => false
+    std.optional.Present { value: t } => {
       let s = fei_scan(t: t)
       s.empties >= want && s.open <= s.empties - s.open
     }

@@ -1,54 +1,32 @@
 module gunbc.runner.runner_qualification_ref_pin
 
-import std.optional { Absent, Present }
-import std.types { Bool, CommitSha, Int, List, NonEmptyStr, String }
-import std.resources { Network }
-import std.decl_ref { decl_ref }
-import extdeps.transports.rest {
-  RestResult, RestAnswered, RestRefused, RestReadExchange, RestMutationExchange, classify_rest_refusal,
-  RestRefusal, RestExchangeRefusal, RestExchangeStatusRefused,
-  RestExchangeCommitAmbiguous, RestExchangeUnreached, RestExchangeUndecodable,
-}
-import gunbc.runner.runner_qualification_group { qualification_branch_prefix, qualification_selected_workflow, qualification_runner_group_name }
-import gunbc.repository { gunbc_repository }
-import gunbc.fleet.org_actions_inspection { RunnerGroupListDecode, RunnerGroupListDecoded, RunnerGroupListDecodeRefused }
-import gunbc.runner.runner_group_restriction_observation {
-  MicrovmRunnerGroupStanding, RunnerGroupRestrictedToWorkflow, RunnerGroupRestrictionRefused, RestrictedRunnerGroup,
-  observe_runner_group_restriction,
-}
-import gunbc.github_effect_perform {
-  ControllerInstallationToken, GitRefRead, read_git_ref_with, create_git_ref_with, delete_git_ref_with,
-  read_runner_groups_with, update_runner_group_workflows_with,
-}
-import extdeps.github.git_database { GitRefWire, GitRefDeletedBody }
-import extdeps.git { git_ref_component_admitted }
 
 
 type QualificationBranchName sole_constructor {
-  attempt: NonEmptyStr
-  branch: NonEmptyStr
+  attempt: std.types.NonEmptyStr
+  branch: std.types.NonEmptyStr
 }
 
 type QualificationBranchNameStanding
   = QualificationBranchNamed { name: QualificationBranchName }
-  | QualificationBranchNameRefused { attempt: String, cause: NonEmptyStr }
+  | QualificationBranchNameRefused { attempt: String, cause: std.types.NonEmptyStr }
 
-fn qualification_branch_name(attempt: NonEmptyStr) -> QualificationBranchNameStanding {
-  if git_ref_component_admitted(component: attempt as String) {
+fn qualification_branch_name(attempt: std.types.NonEmptyStr) -> QualificationBranchNameStanding {
+  if extdeps.git.git_ref_component_admitted(component: attempt as String) {
     QualificationBranchNamed {
-      name: QualificationBranchName { attempt: attempt, branch: concat(qualification_branch_prefix as String, attempt as String) as NonEmptyStr },
+      name: QualificationBranchName { attempt: attempt, branch: concat(gunbc.runner.runner_qualification_group.qualification_branch_prefix as String, attempt as String) as std.types.NonEmptyStr },
     }
   } else {
-    QualificationBranchNameRefused { attempt: attempt as String, cause: "the attempt label is not one ref segment, so the branch would leave refs/heads/qualification/" as NonEmptyStr }
+    QualificationBranchNameRefused { attempt: attempt as String, cause: "the attempt label is not one ref segment, so the branch would leave refs/heads/qualification/" as std.types.NonEmptyStr }
   }
 }
 
-fn branch_full_ref(name: QualificationBranchName) -> NonEmptyStr {
-  concat("refs/heads/", name.branch as String) as NonEmptyStr
+fn branch_full_ref(name: QualificationBranchName) -> std.types.NonEmptyStr {
+  concat("refs/heads/", name.branch as String) as std.types.NonEmptyStr
 }
 
-fn branch_api_ref(name: QualificationBranchName) -> NonEmptyStr {
-  concat("heads/", name.branch as String) as NonEmptyStr
+fn branch_api_ref(name: QualificationBranchName) -> std.types.NonEmptyStr {
+  concat("heads/", name.branch as String) as std.types.NonEmptyStr
 }
 
 type QualificationGroupWriteTarget sole_constructor {
@@ -57,21 +35,21 @@ type QualificationGroupWriteTarget sole_constructor {
 
 type QualificationGroupTargetStanding
   = QualificationGroupTargeted { target: QualificationGroupWriteTarget }
-  | QualificationGroupNotTargetable { cause: NonEmptyStr }
+  | QualificationGroupNotTargetable { cause: std.types.NonEmptyStr }
 
-fn qualification_group_target(requested: NonEmptyStr, listed: RunnerGroupListDecode) -> QualificationGroupTargetStanding {
-  if (requested as String) != (qualification_runner_group_name as String) {
-    QualificationGroupNotTargetable { cause: concat("only the dedicated qualification group may be written; refused: ", requested as String) as NonEmptyStr }
+fn qualification_group_target(requested: std.types.NonEmptyStr, listed: gunbc.fleet.org_actions_inspection.RunnerGroupListDecode) -> QualificationGroupTargetStanding {
+  if (requested as String) != (gunbc.runner.runner_qualification_group.qualification_runner_group_name as String) {
+    QualificationGroupNotTargetable { cause: concat("only the dedicated qualification group may be written; refused: ", requested as String) as std.types.NonEmptyStr }
   } else {
     match listed {
-      RunnerGroupListDecodeRefused { reason: r } => QualificationGroupNotTargetable { cause: r }
-      RunnerGroupListDecoded { groups: gs } => {
+      gunbc.fleet.org_actions_inspection.RunnerGroupListDecodeRefused { reason: r } => QualificationGroupNotTargetable { cause: r }
+      gunbc.fleet.org_actions_inspection.RunnerGroupListDecoded { groups: gs } => {
         let rows = gs |> filter(g => (g.name as String) == (requested as String))
         match first(rows) {
-          Absent => QualificationGroupNotTargetable { cause: "the dedicated qualification runner group does not exist" as NonEmptyStr }
-          Present { value: row } =>
+          std.optional.Absent => QualificationGroupNotTargetable { cause: "the dedicated qualification runner group does not exist" as std.types.NonEmptyStr }
+          std.optional.Present { value: row } =>
             if count(rows) != 1 {
-              QualificationGroupNotTargetable { cause: "the dedicated qualification runner group name is duplicated" as NonEmptyStr }
+              QualificationGroupNotTargetable { cause: "the dedicated qualification runner group name is duplicated" as std.types.NonEmptyStr }
             } else {
               QualificationGroupTargeted { target: QualificationGroupWriteTarget { group_id: row.id } }
             }
@@ -83,122 +61,122 @@ fn qualification_group_target(requested: NonEmptyStr, listed: RunnerGroupListDec
 
 type QualificationRefPin sole_constructor {
   name: QualificationBranchName
-  revision: CommitSha
-  group: RestrictedRunnerGroup
+  revision: std.types.CommitSha
+  group: gunbc.runner.runner_group_restriction_observation.RestrictedRunnerGroup
 }
 
 type QualificationRefPinRefusal
-  = PinBranchNameRefused { cause: NonEmptyStr }
+  = PinBranchNameRefused { cause: std.types.NonEmptyStr }
   | PinBranchPreexisting { observed_sha: String }
-  | PinBranchReadUnreadable { refusal: RestExchangeRefusal }
+  | PinBranchReadUnreadable { refusal: extdeps.transports.rest.RestExchangeRefusal }
   | PinBranchCreateRefused { status: Int, body: String }
-  | PinBranchCreateAmbiguous { detail: NonEmptyStr }
-  | PinBranchReadbackMismatch { pinned: CommitSha, observed: String }
-  | PinGroupNotTargetable { cause: NonEmptyStr }
-  | PinGroupWriteNotSucceeded { refusal: RestExchangeRefusal }
-  | PinGroupReadbackRefused { standing: MicrovmRunnerGroupStanding }
+  | PinBranchCreateAmbiguous { detail: std.types.NonEmptyStr }
+  | PinBranchReadbackMismatch { pinned: std.types.CommitSha, observed: String }
+  | PinGroupNotTargetable { cause: std.types.NonEmptyStr }
+  | PinGroupWriteNotSucceeded { refusal: extdeps.transports.rest.RestExchangeRefusal }
+  | PinGroupReadbackRefused { standing: gunbc.runner.runner_group_restriction_observation.MicrovmRunnerGroupStanding }
 
 type QualificationRefPinStanding
   = QualificationRefPinned { pin: QualificationRefPin }
-  | QualificationRefPinRefused { attempt: NonEmptyStr, refusal: QualificationRefPinRefusal }
+  | QualificationRefPinRefused { attempt: std.types.NonEmptyStr, refusal: QualificationRefPinRefusal }
 
-fn branch_absent(refusal: RestExchangeRefusal) -> Bool {
+fn branch_absent(refusal: extdeps.transports.rest.RestExchangeRefusal) -> Bool {
   match refusal {
-    RestExchangeStatusRefused { status: s, body: _ } => (s as Int) == 404
-    RestExchangeCommitAmbiguous { detail: _ } => false
-    RestExchangeUnreached { cause: _ } => false
-    RestExchangeUndecodable { status: _, cause: _ } => false
+    extdeps.transports.rest.RestExchangeStatusRefused { status: s, body: _ } => (s as Int) == 404
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: _ } => false
+    extdeps.transports.rest.RestExchangeUnreached { cause: _ } => false
+    extdeps.transports.rest.RestExchangeUndecodable { status: _, cause: _ } => false
   }
 }
 
-fn branch_create_refusal(created: RestResult<GitRefWire>) -> QualificationRefPinRefusal? {
+fn branch_create_refusal(created: extdeps.transports.rest.RestResult<extdeps.github.git_database.GitRefWire>) -> QualificationRefPinRefusal? {
   match created {
-    RestAnswered { answer: _ } => none
-    RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-        RestExchangeStatusRefused { status: s, body: b } =>
-          if (s as Int) == 422 { Present { value: PinBranchPreexisting { observed_sha: "(422 Reference already exists)" } } }
-          else { Present { value: PinBranchCreateRefused { status: s as Int, body: b } } }
-        RestExchangeCommitAmbiguous { detail: d } => Present { value: PinBranchCreateAmbiguous { detail: d } }
-        RestExchangeUnreached { cause: c } => Present { value: PinBranchCreateAmbiguous { detail: c } }
-        RestExchangeUndecodable { status: _, cause: c } => Present { value: PinBranchCreateAmbiguous { detail: c } }
+    extdeps.transports.rest.RestAnswered { answer: _ } => none
+    extdeps.transports.rest.RestRefused { refusal } =>
+      match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+        extdeps.transports.rest.RestExchangeStatusRefused { status: s, body: b } =>
+          if (s as Int) == 422 { std.optional.Present { value: PinBranchPreexisting { observed_sha: "(422 Reference already exists)" } } }
+          else { std.optional.Present { value: PinBranchCreateRefused { status: s as Int, body: b } } }
+        extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: d } => std.optional.Present { value: PinBranchCreateAmbiguous { detail: d } }
+        extdeps.transports.rest.RestExchangeUnreached { cause: c } => std.optional.Present { value: PinBranchCreateAmbiguous { detail: c } }
+        extdeps.transports.rest.RestExchangeUndecodable { status: _, cause: c } => std.optional.Present { value: PinBranchCreateAmbiguous { detail: c } }
       }
   }
 }
 
-fn ref_read_refusal(refusal: RestRefusal) -> RestExchangeRefusal {
-  classify_rest_refusal(standing: RestReadExchange { refusal: refusal })
+fn ref_read_refusal(refusal: extdeps.transports.rest.RestRefusal) -> extdeps.transports.rest.RestExchangeRefusal {
+  extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: refusal })
 }
 
 fn qualification_ref_pin_of(
   name: QualificationBranchName,
-  revision: CommitSha,
-  readback: RestResult<GitRefWire>,
-  group: MicrovmRunnerGroupStanding,
+  revision: std.types.CommitSha,
+  readback: extdeps.transports.rest.RestResult<extdeps.github.git_database.GitRefWire>,
+  group: gunbc.runner.runner_group_restriction_observation.MicrovmRunnerGroupStanding,
 ) -> QualificationRefPinStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_qualification_ref_pin", decl_name: "ensure_qualification_ref_pin"),
-    decl_ref(module_path: "test.claim.runner.runner_qualification_ref_pin_witness", decl_name: "the_pin_is_minted_only_from_the_exact_revision_and_the_pinned_group"),
-    decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_real_mint_admits_the_attempt_through_the_sealed_subject"),
-    decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "a_delivery_from_another_dispatch_on_the_same_slot_refuses"),
-    decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_production_mint_over_the_generated_fleet_converge_workflow_admits_its_floor_job"),
-    decl_ref(module_path: "test.claim.runner.runner_qualification_attempt_pass_witness", decl_name: "pin_ok"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_ref_pin", decl_name: "ensure_qualification_ref_pin"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_ref_pin_witness", decl_name: "the_pin_is_minted_only_from_the_exact_revision_and_the_pinned_group"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_real_mint_admits_the_attempt_through_the_sealed_subject"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "a_delivery_from_another_dispatch_on_the_same_slot_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_production_mint_over_the_generated_fleet_converge_workflow_admits_its_floor_job"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_attempt_pass_witness", decl_name: "pin_ok"),
   ]
 {
   match readback {
-    RestAnswered { answer: observed } =>
+    extdeps.transports.rest.RestAnswered { answer: observed } =>
       if observed.object.sha != (revision as String) {
         QualificationRefPinRefused { attempt: name.attempt, refusal: PinBranchReadbackMismatch { pinned: revision, observed: observed.object.sha } }
       } else {
         match group {
-          RunnerGroupRestrictedToWorkflow { restriction: r } =>
+          gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictedToWorkflow { restriction: r } =>
             QualificationRefPinned { pin: QualificationRefPin { name: name, revision: revision, group: r } }
           other => QualificationRefPinRefused { attempt: name.attempt, refusal: PinGroupReadbackRefused { standing: other } }
         }
       }
-    RestRefused { refusal } => QualificationRefPinRefused { attempt: name.attempt, refusal: PinBranchReadUnreadable { refusal: ref_read_refusal(refusal: refusal) } }
+    extdeps.transports.rest.RestRefused { refusal } => QualificationRefPinRefused { attempt: name.attempt, refusal: PinBranchReadUnreadable { refusal: ref_read_refusal(refusal: refusal) } }
   }
 }
 
-fn pin_refused(attempt: NonEmptyStr, refusal: QualificationRefPinRefusal) -> QualificationRefPinStanding {
+fn pin_refused(attempt: std.types.NonEmptyStr, refusal: QualificationRefPinRefusal) -> QualificationRefPinStanding {
   QualificationRefPinRefused { attempt: attempt, refusal: refusal }
 }
 
 fn ensure_qualification_ref_pin(
-  token: ControllerInstallationToken,
-  organization: NonEmptyStr,
-  attempt: NonEmptyStr,
-  revision: CommitSha,
+  token: gunbc.github_effect_perform.ControllerInstallationToken,
+  organization: std.types.NonEmptyStr,
+  attempt: std.types.NonEmptyStr,
+  revision: std.types.CommitSha,
 ) -> QualificationRefPinStanding uses net: Network {
-  let owner = gunbc_repository.owner as NonEmptyStr
-  let repo = gunbc_repository.name as NonEmptyStr
+  let owner = gunbc.repository.gunbc_repository.owner as std.types.NonEmptyStr
+  let repo = gunbc.repository.gunbc_repository.name as std.types.NonEmptyStr
   match qualification_branch_name(attempt: attempt) {
     QualificationBranchNameRefused { attempt: _, cause: c } => pin_refused(attempt: attempt, refusal: PinBranchNameRefused { cause: c })
     QualificationBranchNamed { name: name } => {
-      let before = read_git_ref_with(token: token, owner: owner, repo: repo, ref: branch_api_ref(name: name))
+      let before = gunbc.github_effect_perform.read_git_ref_with(token: token, owner: owner, repo: repo, ref: branch_api_ref(name: name))
       match before.reference {
-        RestAnswered { answer: existing } => pin_refused(attempt: attempt, refusal: PinBranchPreexisting { observed_sha: existing.object.sha })
-        RestRefused { refusal: read_refusal } =>
+        extdeps.transports.rest.RestAnswered { answer: existing } => pin_refused(attempt: attempt, refusal: PinBranchPreexisting { observed_sha: existing.object.sha })
+        extdeps.transports.rest.RestRefused { refusal: read_refusal } =>
           if !branch_absent(refusal: ref_read_refusal(refusal: read_refusal)) {
             pin_refused(attempt: attempt, refusal: PinBranchReadUnreadable { refusal: ref_read_refusal(refusal: read_refusal) })
           } else {
-            match branch_create_refusal(created: create_git_ref_with(token: token, owner: owner, repo: repo, full_ref: branch_full_ref(name: name), sha: revision as String)) {
-              Present { value: r } => pin_refused(attempt: attempt, refusal: r)
-              Absent => {
-                let after = read_git_ref_with(token: token, owner: owner, repo: repo, ref: branch_api_ref(name: name))
-                let selected = qualification_selected_workflow(branch: name.branch)
-                match qualification_group_target(requested: qualification_runner_group_name, listed: read_runner_groups_with(token: token, organization: organization)) {
+            match branch_create_refusal(created: gunbc.github_effect_perform.create_git_ref_with(token: token, owner: owner, repo: repo, full_ref: branch_full_ref(name: name), sha: revision as String)) {
+              std.optional.Present { value: r } => pin_refused(attempt: attempt, refusal: r)
+              std.optional.Absent => {
+                let after = gunbc.github_effect_perform.read_git_ref_with(token: token, owner: owner, repo: repo, ref: branch_api_ref(name: name))
+                let selected = gunbc.runner.runner_qualification_group.qualification_selected_workflow(branch: name.branch)
+                match qualification_group_target(requested: gunbc.runner.runner_qualification_group.qualification_runner_group_name, listed: gunbc.github_effect_perform.read_runner_groups_with(token: token, organization: organization)) {
                   QualificationGroupNotTargetable { cause: c } => pin_refused(attempt: attempt, refusal: PinGroupNotTargetable { cause: c })
                   QualificationGroupTargeted { target: t } =>
-                    match update_runner_group_workflows_with(token: token, organization: organization, runner_group_id: t.group_id, selected_workflows: [selected as String]) {
-                      RestAnswered { answer: _ } =>
+                    match gunbc.github_effect_perform.update_runner_group_workflows_with(token: token, organization: organization, runner_group_id: t.group_id, selected_workflows: [selected as String]) {
+                      extdeps.transports.rest.RestAnswered { answer: _ } =>
                         qualification_ref_pin_of(
                           name: name,
                           revision: revision,
                           readback: after.reference,
-                          group: observe_runner_group_restriction(name: qualification_runner_group_name, selected_workflow: selected, listed: read_runner_groups_with(token: token, organization: organization)),
+                          group: gunbc.runner.runner_group_restriction_observation.observe_runner_group_restriction(name: gunbc.runner.runner_qualification_group.qualification_runner_group_name, selected_workflow: selected, listed: gunbc.github_effect_perform.read_runner_groups_with(token: token, organization: organization)),
                         )
-                      RestRefused { refusal: w } => pin_refused(attempt: attempt, refusal: PinGroupWriteNotSucceeded { refusal: classify_rest_refusal(standing: RestMutationExchange { refusal: w }) })
+                      extdeps.transports.rest.RestRefused { refusal: w } => pin_refused(attempt: attempt, refusal: PinGroupWriteNotSucceeded { refusal: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestMutationExchange { refusal: w }) })
                     }
                 }
               }
@@ -214,13 +192,13 @@ type QualificationRefPinRemoval
   | QualificationBranchRemovalRefused { name: QualificationBranchName, cause: QualificationBranchRemovalRefusal }
 
 type QualificationBranchRemovalRefusal
-  = BranchStillPresent { observed_sha: String, delete_refusal: RestExchangeRefusal? }
-  | BranchReadUnreadable { refusal: RestExchangeRefusal }
+  = BranchStillPresent { observed_sha: String, delete_refusal: extdeps.transports.rest.RestExchangeRefusal? }
+  | BranchReadUnreadable { refusal: extdeps.transports.rest.RestExchangeRefusal }
 
-fn classify_branch_removal(name: QualificationBranchName, readback: RestResult<GitRefWire>, deleted: Bool, delete_refusal: RestExchangeRefusal?) -> QualificationRefPinRemoval {
+fn classify_branch_removal(name: QualificationBranchName, readback: extdeps.transports.rest.RestResult<extdeps.github.git_database.GitRefWire>, deleted: Bool, delete_refusal: extdeps.transports.rest.RestExchangeRefusal?) -> QualificationRefPinRemoval {
   match readback {
-    RestAnswered { answer: present } => QualificationBranchRemovalRefused { name: name, cause: BranchStillPresent { observed_sha: present.object.sha, delete_refusal: delete_refusal } }
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestAnswered { answer: present } => QualificationBranchRemovalRefused { name: name, cause: BranchStillPresent { observed_sha: present.object.sha, delete_refusal: delete_refusal } }
+    extdeps.transports.rest.RestRefused { refusal } =>
       if branch_absent(refusal: ref_read_refusal(refusal: refusal)) {
         QualificationBranchRemoved { name: name, deleted: deleted }
       } else {
@@ -229,23 +207,23 @@ fn classify_branch_removal(name: QualificationBranchName, readback: RestResult<G
   }
 }
 
-fn delete_refusal_of(deleted: RestResult<GitRefDeletedBody>) -> RestExchangeRefusal? {
+fn delete_refusal_of(deleted: extdeps.transports.rest.RestResult<extdeps.github.git_database.GitRefDeletedBody>) -> extdeps.transports.rest.RestExchangeRefusal? {
   match deleted {
-    RestAnswered { answer: _ } => none
-    RestRefused { refusal } => Present { value: classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) }
+    extdeps.transports.rest.RestAnswered { answer: _ } => none
+    extdeps.transports.rest.RestRefused { refusal } => std.optional.Present { value: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestMutationExchange { refusal: refusal }) }
   }
 }
 
-fn remove_qualification_ref_pin(token: ControllerInstallationToken, name: QualificationBranchName) -> QualificationRefPinRemoval uses net: Network {
-  let owner = gunbc_repository.owner as NonEmptyStr
-  let repo = gunbc_repository.name as NonEmptyStr
-  let before = read_git_ref_with(token: token, owner: owner, repo: repo, ref: branch_api_ref(name: name))
+fn remove_qualification_ref_pin(token: gunbc.github_effect_perform.ControllerInstallationToken, name: QualificationBranchName) -> QualificationRefPinRemoval uses net: Network {
+  let owner = gunbc.repository.gunbc_repository.owner as std.types.NonEmptyStr
+  let repo = gunbc.repository.gunbc_repository.name as std.types.NonEmptyStr
+  let before = gunbc.github_effect_perform.read_git_ref_with(token: token, owner: owner, repo: repo, ref: branch_api_ref(name: name))
   match before.reference {
-    RestAnswered { answer: _ } => {
-      let delete = delete_git_ref_with(token: token, owner: owner, repo: repo, ref: branch_api_ref(name: name))
-      let after = read_git_ref_with(token: token, owner: owner, repo: repo, ref: branch_api_ref(name: name))
+    extdeps.transports.rest.RestAnswered { answer: _ } => {
+      let delete = gunbc.github_effect_perform.delete_git_ref_with(token: token, owner: owner, repo: repo, ref: branch_api_ref(name: name))
+      let after = gunbc.github_effect_perform.read_git_ref_with(token: token, owner: owner, repo: repo, ref: branch_api_ref(name: name))
       classify_branch_removal(name: name, readback: after.reference, deleted: true, delete_refusal: delete_refusal_of(deleted: delete))
     }
-    RestRefused { refusal } => classify_branch_removal(name: name, readback: RestRefused { refusal: refusal }, deleted: false, delete_refusal: none)
+    extdeps.transports.rest.RestRefused { refusal } => classify_branch_removal(name: name, readback: extdeps.transports.rest.RestRefused { refusal: refusal }, deleted: false, delete_refusal: none)
   }
 }

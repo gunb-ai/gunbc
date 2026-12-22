@@ -1,30 +1,27 @@
 module product.printed_chassis.duct_review_schema
 
-import std.types { String, NonEmptyStr, List }
-import std.optional { Optional, Present, Absent }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-type DuctReviewSchemaTransition { from: NonEmptyStr, to: NonEmptyStr }
+type DuctReviewSchemaTransition { from: std.types.NonEmptyStr, to: std.types.NonEmptyStr }
 
-data duct_review_schema: NonEmptyStr = "gunbc.printed-duct-review.v3" as NonEmptyStr
+data duct_review_schema: std.types.NonEmptyStr = "gunbc.printed-duct-review.v3" as std.types.NonEmptyStr
 
 data a16_inlet_duct_review_v2_to_v3: DuctReviewSchemaTransition = DuctReviewSchemaTransition {
-  from: "gunbc.a16-inlet-duct-review.v2" as NonEmptyStr,
+  from: "gunbc.a16-inlet-duct-review.v2" as std.types.NonEmptyStr,
   to: duct_review_schema,
 }
 
-data duct_review_schema_transitions: List<DuctReviewSchemaTransition> = [a16_inlet_duct_review_v2_to_v3]
+data duct_review_schema_transitions: std.types.List<DuctReviewSchemaTransition> = [a16_inlet_duct_review_v2_to_v3]
 
-fn schema_migration(recorded: String) -> NonEmptyStr? {
-  if recorded == (duct_review_schema as String) { Present { value: duct_review_schema } }
+fn schema_migration(recorded: String) -> std.types.NonEmptyStr? {
+  if recorded == (duct_review_schema as String) { std.optional.Present { value: duct_review_schema } }
   else {
-    fold(duct_review_schema_transitions, init: Absent, f: (found, t) => match found {
-      Present { value: v } => Present { value: v }
-      Absent => if (t.from as String) == recorded { Present { value: t.to } } else { Absent }
+    fold(duct_review_schema_transitions, init: std.optional.Absent, f: (found, t) => match found {
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent => if (t.from as String) == recorded { std.optional.Present { value: t.to } } else { std.optional.Absent }
     })
   }
 }
 
-data duct_review_schema_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "TRIGGER: the first production reader of a RECORDED printable-assembly manifest (a stored manifest read back by the print-record, review or preparation path rather than written by printable_assembly) passes the schema it finds through schema_migration and refuses a spelling that migrates to nothing. SUFFICIENT FOR: schema_migration, duct_review_schema_transitions and a16_inlet_duct_review_v2_to_v3 have a production consumer." as NonEmptyStr
+data duct_review_schema_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "TRIGGER: the first production reader of a RECORDED printable-assembly manifest (a stored manifest read back by the print-record, review or preparation path rather than written by printable_assembly) passes the schema it finds through schema_migration and refuses a spelling that migrates to nothing. SUFFICIENT FOR: schema_migration, duct_review_schema_transitions and a16_inlet_duct_review_v2_to_v3 have a production consumer." as std.types.NonEmptyStr
 )

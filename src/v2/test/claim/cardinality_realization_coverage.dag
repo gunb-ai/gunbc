@@ -1,69 +1,59 @@
 module v2.test.claim.cardinality_realization_coverage
 
-import std.algebra { FreeMonoid, fold_list, length }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key, declaration_ref_eq }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Optional, Present }
-import std.process { ExitFailure, ExitSuccess, ProcessExit }
-import std.types { List }
-import v2.std.integer { Int }
-import v2.std.node { Symbol, symbol_lexeme }
-import v2.std.text { String }
-import v2.test.claim.cardinality_realization_specimens { specimen_tags }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type RealizationExpectation
   = Realizes
-  | RefusesWith { causes: List<Symbol> }
-  | ExpectedRed { defects: List<Symbol>, owner: DeclarationRef }
+  | RefusesWith { causes: std.types.List<v2.std.node.Symbol> }
+  | ExpectedRed { defects: std.types.List<v2.std.node.Symbol>, owner: std.decl_ref.DeclarationRef }
 
 type RealizationSupportRow {
-  target: DeclarationRef
-  specimen: DeclarationRef
+  target: std.decl_ref.DeclarationRef
+  specimen: std.decl_ref.DeclarationRef
   expectation: RealizationExpectation
 }
 
 type RealizationLookup
   = RealizationDeclared { expectation: RealizationExpectation }
-  | RealizationUndeclared { target: DeclarationRef, specimen: DeclarationRef }
-  | RealizationDuplicated { target: DeclarationRef, specimen: DeclarationRef }
+  | RealizationUndeclared { target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef }
+  | RealizationDuplicated { target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef }
 
 data specimens_module: String = "v2.test.claim.cardinality_realization_specimens"
 
 data list_specimen_module: String = "v2.test.claim.cardinality_realization_list_specimen"
 
-fn specimen_ref(name: String) -> DeclarationRef { decl_ref(module_path: specimens_module, decl_name: name) }
+fn specimen_ref(name: String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: specimens_module, decl_name: name) }
 
-data evaluator_target: DeclarationRef = decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_test_claim_subject")
+data evaluator_target: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_test_claim_subject")
 
-data seed_rust_target: DeclarationRef = decl_ref(module_path: "std.languages", decl_name: "rust_language")
+data seed_rust_target: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.languages", decl_name: "rust_language")
 
-data native_v2_target: DeclarationRef = decl_ref(module_path: "v2.cli.compile_cli", decl_name: "cli_run_bound")
+data native_v2_target: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "v2.cli.compile_cli", decl_name: "cli_run_bound")
 
-data specimen_1_absent: DeclarationRef = specimen_ref(name: "specimen_absent")
+data specimen_1_absent: std.decl_ref.DeclarationRef = specimen_ref(name: "specimen_absent")
 
-data specimen_2_present_absent: DeclarationRef = specimen_ref(name: "specimen_present_absent")
+data specimen_2_present_absent: std.decl_ref.DeclarationRef = specimen_ref(name: "specimen_present_absent")
 
-data specimen_3_present_present: DeclarationRef = specimen_ref(name: "specimen_present_present")
+data specimen_3_present_present: std.decl_ref.DeclarationRef = specimen_ref(name: "specimen_present_present")
 
-data specimen_4_absent_collection: DeclarationRef = specimen_ref(name: "specimen_absent_collection")
+data specimen_4_absent_collection: std.decl_ref.DeclarationRef = specimen_ref(name: "specimen_absent_collection")
 
-data specimen_5_present_empty_collection: DeclarationRef = specimen_ref(name: "specimen_present_empty_collection")
+data specimen_5_present_empty_collection: std.decl_ref.DeclarationRef = specimen_ref(name: "specimen_present_empty_collection")
 
-data specimen_6_present_absent_entries: DeclarationRef = specimen_ref(name: "specimen_present_absent_entries")
+data specimen_6_present_absent_entries: std.decl_ref.DeclarationRef = specimen_ref(name: "specimen_present_absent_entries")
 
-data specimen_6_list_present_absent_list_entries: DeclarationRef = decl_ref(module_path: list_specimen_module, decl_name: "specimen_present_absent_list_entries")
+data specimen_6_list_present_absent_list_entries: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: list_specimen_module, decl_name: "specimen_present_absent_list_entries")
 
-data specimen_7_foreign_missing: DeclarationRef = specimen_ref(name: "specimen_foreign_member_missing_text")
+data specimen_7_foreign_missing: std.decl_ref.DeclarationRef = specimen_ref(name: "specimen_foreign_member_missing_text")
 
-data specimen_8_foreign_null: DeclarationRef = specimen_ref(name: "specimen_foreign_member_null_text")
+data specimen_8_foreign_null: std.decl_ref.DeclarationRef = specimen_ref(name: "specimen_foreign_member_null_text")
 
-data specimen_9_foreign_invalid: DeclarationRef = specimen_ref(name: "specimen_foreign_member_invalid_text")
+data specimen_9_foreign_invalid: std.decl_ref.DeclarationRef = specimen_ref(name: "specimen_foreign_member_invalid_text")
 
-data specimen_10_char_at_position: DeclarationRef = specimen_ref(name: "specimen_char_at_position")
+data specimen_10_char_at_position: std.decl_ref.DeclarationRef = specimen_ref(name: "specimen_char_at_position")
 
-data all_specimens: List<DeclarationRef> = [
+data all_specimens: std.types.List<std.decl_ref.DeclarationRef> = [
   specimen_1_absent,
   specimen_2_present_absent,
   specimen_3_present_present,
@@ -77,31 +67,31 @@ data all_specimens: List<DeclarationRef> = [
   specimen_10_char_at_position
 ]
 
-data all_targets: List<DeclarationRef> = [evaluator_target, seed_rust_target, native_v2_target]
+data all_targets: std.types.List<std.decl_ref.DeclarationRef> = [evaluator_target, seed_rust_target, native_v2_target]
 
-data list_erasure_owner: DeclarationRef = decl_ref(module_path: "gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target", decl_name: "accepted_source_emits_uncompilable_target")
+data list_erasure_owner: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target", decl_name: "accepted_source_emits_uncompilable_target")
 
-data seed_rust_list_defects: List<Symbol> = [^render_rust_optional_carrier_inner]
+data seed_rust_list_defects: std.types.List<v2.std.node.Symbol> = [^render_rust_optional_carrier_inner]
 
-data native_closure_causes: List<Symbol> = [
+data native_closure_causes: std.types.List<v2.std.node.Symbol> = [
   ^body_lowering_reason_field_refinement_unmodeled,
   ^normalized_tree_reason_wrapper_retention_not_normalized,
   ^infer_grounding_not_derived
 ]
 
-fn refuses(target: DeclarationRef, specimen: DeclarationRef, causes: List<Symbol>) -> RealizationSupportRow {
+fn refuses(target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef, causes: std.types.List<v2.std.node.Symbol>) -> RealizationSupportRow {
   RealizationSupportRow { target: target, specimen: specimen, expectation: RefusesWith { causes: causes } }
 }
 
-fn supported(target: DeclarationRef, specimen: DeclarationRef) -> RealizationSupportRow {
+fn supported(target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> RealizationSupportRow {
   RealizationSupportRow { target: target, specimen: specimen, expectation: Realizes }
 }
 
-fn expected_red(target: DeclarationRef, specimen: DeclarationRef, defects: List<Symbol>, owner: DeclarationRef) -> RealizationSupportRow {
+fn expected_red(target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef, defects: std.types.List<v2.std.node.Symbol>, owner: std.decl_ref.DeclarationRef) -> RealizationSupportRow {
   RealizationSupportRow { target: target, specimen: specimen, expectation: ExpectedRed { defects: defects, owner: owner } }
 }
 
-data realization_support_rows: List<RealizationSupportRow> = [
+data realization_support_rows: std.types.List<RealizationSupportRow> = [
   supported(target: evaluator_target, specimen: specimen_1_absent),
   supported(target: evaluator_target, specimen: specimen_2_present_absent),
   supported(target: evaluator_target, specimen: specimen_3_present_present),
@@ -137,12 +127,12 @@ data realization_support_rows: List<RealizationSupportRow> = [
   refuses(target: native_v2_target, specimen: specimen_10_char_at_position, causes: native_closure_causes)
 ]
 
-fn row_matches(row: RealizationSupportRow, target: DeclarationRef, specimen: DeclarationRef) -> Bool {
-  declaration_ref_eq(a: row.target, b: target) && declaration_ref_eq(a: row.specimen, b: specimen)
+fn row_matches(row: RealizationSupportRow, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> Bool {
+  std.decl_ref.declaration_ref_eq(a: row.target, b: target) && std.decl_ref.declaration_ref_eq(a: row.specimen, b: specimen)
 }
 
-fn realization_support(rows: List<RealizationSupportRow>, target: DeclarationRef, specimen: DeclarationRef) -> RealizationLookup {
-  fold_list(
+fn realization_support(rows: std.types.List<RealizationSupportRow>, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> RealizationLookup {
+  std.algebra.fold_list(
     xs: rows,
     empty: RealizationUndeclared { target: target, specimen: specimen },
     cons: fn(acc, row) {
@@ -167,8 +157,8 @@ fn lookup_is_declared(l: RealizationLookup) -> Bool {
   }
 }
 
-fn target_is_covered(rows: List<RealizationSupportRow>, target: DeclarationRef) -> Bool {
-  fold_list(
+fn target_is_covered(rows: std.types.List<RealizationSupportRow>, target: std.decl_ref.DeclarationRef) -> Bool {
+  std.algebra.fold_list(
     xs: all_specimens,
     empty: true,
     cons: fn(acc, s) { acc && lookup_is_declared(l: realization_support(rows: rows, target: target, specimen: s)) }
@@ -185,8 +175,8 @@ fn expectation_is_realizes(l: RealizationLookup) -> Bool {
   }
 }
 
-fn target_realizes_all(rows: List<RealizationSupportRow>, target: DeclarationRef) -> Bool {
-  fold_list(
+fn target_realizes_all(rows: std.types.List<RealizationSupportRow>, target: std.decl_ref.DeclarationRef) -> Bool {
+  std.algebra.fold_list(
     xs: all_specimens,
     empty: true,
     cons: fn(acc, s) { acc && expectation_is_realizes(l: realization_support(rows: rows, target: target, specimen: s)) }
@@ -195,20 +185,20 @@ fn target_realizes_all(rows: List<RealizationSupportRow>, target: DeclarationRef
 
 test fn the_evaluator_realizes_what_its_rows_declare() -> Bool {
   target_realizes_all(rows: realization_support_rows, target: evaluator_target)
-    && specimen_tags() == [1, 20, 37, 40, 50, 71, 80, 81, 92, 103]
+    && v2.test.claim.cardinality_realization_specimens.specimen_tags() == [1, 20, 37, 40, 50, 71, 80, 81, 92, 103]
 }
 
 test fn every_target_specimen_pair_has_a_declared_row() -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: all_targets,
     empty: true,
     cons: fn(acc, t) { acc && target_is_covered(rows: realization_support_rows, target: t) }
   )
 }
 
-fn rows_without_pair(rows: List<RealizationSupportRow>, target: DeclarationRef, specimen: DeclarationRef) -> List<RealizationSupportRow> {
-  fold_list(xs: rows, empty: [], cons: fn(acc, r) {
-    if declaration_ref_eq(a: r.target, b: target) && declaration_ref_eq(a: r.specimen, b: specimen) { acc } else { acc + [r] }
+fn rows_without_pair(rows: std.types.List<RealizationSupportRow>, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> std.types.List<RealizationSupportRow> {
+  std.algebra.fold_list(xs: rows, empty: [], cons: fn(acc, r) {
+    if std.decl_ref.declaration_ref_eq(a: r.target, b: target) && std.decl_ref.declaration_ref_eq(a: r.specimen, b: specimen) { acc } else { acc + [r] }
   })
 }
 
@@ -218,8 +208,8 @@ test fn a_missing_pair_is_a_typed_refusal_not_support() -> Bool {
     && lookup_is_declared(l: realization_support(rows: realization_support_rows, target: seed_rust_target, specimen: specimen_4_absent_collection))
 }
 
-fn rows_reversed(rows: List<RealizationSupportRow>) -> List<RealizationSupportRow> {
-  fold_list(xs: rows, empty: [], cons: fn(acc, r) { [r] + acc })
+fn rows_reversed(rows: std.types.List<RealizationSupportRow>) -> std.types.List<RealizationSupportRow> {
+  std.algebra.fold_list(xs: rows, empty: [], cons: fn(acc, r) { [r] + acc })
 }
 
 test fn a_duplicate_pair_is_refused_in_either_order() -> Bool {
@@ -239,12 +229,12 @@ test fn the_seed_rust_path_is_not_declared_to_realize_everything() -> Bool {
 }
 
 type SpecimenProgram {
-  specimen: DeclarationRef
+  specimen: std.decl_ref.DeclarationRef
   entry: String
   tag: String
 }
 
-data specimen_programs: List<SpecimenProgram> = [
+data specimen_programs: std.types.List<SpecimenProgram> = [
   SpecimenProgram { specimen: specimen_1_absent, entry: "src/v2/test/claim/cardinality_realization_entry_1.dag", tag: "1" },
   SpecimenProgram { specimen: specimen_2_present_absent, entry: "src/v2/test/claim/cardinality_realization_entry_2.dag", tag: "20" },
   SpecimenProgram { specimen: specimen_3_present_present, entry: "src/v2/test/claim/cardinality_realization_entry_3.dag", tag: "37" },
@@ -258,18 +248,18 @@ data specimen_programs: List<SpecimenProgram> = [
   SpecimenProgram { specimen: specimen_10_char_at_position, entry: "src/v2/test/claim/cardinality_realization_entry_10.dag", tag: "103" }
 ]
 
-fn program_field(specimen: DeclarationRef, want_entry: Bool) -> String {
-  fold_list(
+fn program_field(specimen: std.decl_ref.DeclarationRef, want_entry: Bool) -> String {
+  std.algebra.fold_list(
     xs: specimen_programs,
     empty: "",
     cons: fn(acc, p) {
-      if declaration_ref_eq(a: p.specimen, b: specimen) { if want_entry { p.entry } else { p.tag } } else { acc }
+      if std.decl_ref.declaration_ref_eq(a: p.specimen, b: specimen) { if want_entry { p.entry } else { p.tag } } else { acc }
     }
   )
 }
 
-fn is_instrumented_target(t: DeclarationRef) -> Bool {
-  declaration_ref_eq(a: t, b: seed_rust_target) || declaration_ref_eq(a: t, b: native_v2_target)
+fn is_instrumented_target(t: std.decl_ref.DeclarationRef) -> Bool {
+  std.decl_ref.declaration_ref_eq(a: t, b: seed_rust_target) || std.decl_ref.declaration_ref_eq(a: t, b: native_v2_target)
 }
 
 type PlannedRoute
@@ -278,18 +268,18 @@ type PlannedRoute
 
 type PlannedObservation {
   route: PlannedRoute
-  target: DeclarationRef
-  specimen: DeclarationRef
+  target: std.decl_ref.DeclarationRef
+  specimen: std.decl_ref.DeclarationRef
 }
 
-fn instrument_plan_over(rows: List<RealizationSupportRow>) -> List<PlannedObservation> {
-  fold_list(
+fn instrument_plan_over(rows: std.types.List<RealizationSupportRow>) -> std.types.List<PlannedObservation> {
+  std.algebra.fold_list(
     xs: rows,
     empty: [],
     cons: fn(acc, row) {
-      if declaration_ref_eq(a: row.target, b: seed_rust_target) {
+      if std.decl_ref.declaration_ref_eq(a: row.target, b: seed_rust_target) {
         acc + [PlannedObservation { route: SeedRoute { entry: program_field(specimen: row.specimen, want_entry: true) }, target: row.target, specimen: row.specimen }]
-      } else if declaration_ref_eq(a: row.target, b: native_v2_target) {
+      } else if std.decl_ref.declaration_ref_eq(a: row.target, b: native_v2_target) {
         acc + [PlannedObservation { route: NativeRoute { module: row.specimen.module_path as String }, target: row.target, specimen: row.specimen }]
       } else {
         acc
@@ -298,18 +288,18 @@ fn instrument_plan_over(rows: List<RealizationSupportRow>) -> List<PlannedObserv
   )
 }
 
-fn instrument_plan() -> List<PlannedObservation> { instrument_plan_over(rows: realization_support_rows) }
+fn instrument_plan() -> std.types.List<PlannedObservation> { instrument_plan_over(rows: realization_support_rows) }
 
 type ObservationKind
   = ObservedRealized { tag: String }
-  | ObservedRefused { cause: Symbol }
+  | ObservedRefused { cause: v2.std.node.Symbol }
   | ObservedRed { detail: String }
   | ObservedUnreached { detail: String }
   | ObservedEmitted
 
 type ObservationRecord {
-  target: DeclarationRef
-  specimen: DeclarationRef
+  target: std.decl_ref.DeclarationRef
+  specimen: std.decl_ref.DeclarationRef
   outcome: ObservationKind
 }
 
@@ -318,8 +308,8 @@ type RowJudgment
   | RowDisagrees { why: String }
   | RowUnobserved { why: String }
 
-fn causes_include(causes: List<Symbol>, cause: Symbol) -> Bool {
-  fold_list(xs: causes, empty: false, cons: fn(acc, c) { acc || c == cause })
+fn causes_include(causes: std.types.List<v2.std.node.Symbol>, cause: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(xs: causes, empty: false, cons: fn(acc, c) { acc || c == cause })
 }
 
 fn judge_outcome(row: RealizationSupportRow, o: ObservationRecord) -> RowJudgment {
@@ -338,10 +328,10 @@ fn judge_outcome(row: RealizationSupportRow, o: ObservationRecord) -> RowJudgmen
       }
     ObservedRefused { cause: c } =>
       match row.expectation {
-        Realizes => RowDisagrees { why: concat("refused (", concat(symbol_lexeme(sym: c), ") where Realizes is declared")) }
+        Realizes => RowDisagrees { why: concat("refused (", concat(v2.std.node.symbol_lexeme(sym: c), ") where Realizes is declared")) }
         RefusesWith { causes: cs } =>
-          if causes_include(causes: cs, cause: c) { RowHeld } else { RowDisagrees { why: concat("refused for ", concat(symbol_lexeme(sym: c), ", a cause the row does not declare")) } }
-        ExpectedRed { defects: _, owner: _ } => RowDisagrees { why: concat("refused (", concat(symbol_lexeme(sym: c), ") where a red is declared")) }
+          if causes_include(causes: cs, cause: c) { RowHeld } else { RowDisagrees { why: concat("refused for ", concat(v2.std.node.symbol_lexeme(sym: c), ", a cause the row does not declare")) } }
+        ExpectedRed { defects: _, owner: _ } => RowDisagrees { why: concat("refused (", concat(v2.std.node.symbol_lexeme(sym: c), ") where a red is declared")) }
       }
     ObservedRed { detail: d } =>
       match row.expectation {
@@ -358,40 +348,40 @@ fn judge_outcome(row: RealizationSupportRow, o: ObservationRecord) -> RowJudgmen
   }
 }
 
-fn observations_of_row(observations: List<ObservationRecord>, row: RealizationSupportRow) -> List<ObservationRecord> {
-  fold_list(
+fn observations_of_row(observations: std.types.List<ObservationRecord>, row: RealizationSupportRow) -> std.types.List<ObservationRecord> {
+  std.algebra.fold_list(
     xs: observations,
     empty: [],
     cons: fn(acc, o) {
-      if declaration_ref_eq(a: o.target, b: row.target) && declaration_ref_eq(a: o.specimen, b: row.specimen) { acc + [o] } else { acc }
+      if std.decl_ref.declaration_ref_eq(a: o.target, b: row.target) && std.decl_ref.declaration_ref_eq(a: o.specimen, b: row.specimen) { acc + [o] } else { acc }
     }
   )
 }
 
-fn judge_row(row: RealizationSupportRow, observations: List<ObservationRecord>) -> RowJudgment {
+fn judge_row(row: RealizationSupportRow, observations: std.types.List<ObservationRecord>) -> RowJudgment {
   let found = observations_of_row(observations: observations, row: row)
-  let n = length(xs: found)
+  let n = std.algebra.length(xs: found)
   if n == 0 {
     RowUnobserved { why: "no observation record" }
   } else if n > 1 {
     RowUnobserved { why: "more than one observation record" }
   } else {
-    fold_list(xs: found, empty: RowUnobserved { why: "no observation record" }, cons: fn(acc, o) { judge_outcome(row: row, o: o) })
+    std.algebra.fold_list(xs: found, empty: RowUnobserved { why: "no observation record" }, cons: fn(acc, o) { judge_outcome(row: row, o: o) })
   }
 }
 
-fn judgment_line(row: RealizationSupportRow, j: RowJudgment, want_disagreement: Bool) -> List<String> {
+fn judgment_line(row: RealizationSupportRow, j: RowJudgment, want_disagreement: Bool) -> std.types.List<String> {
   match j {
     RowHeld => []
     RowDisagrees { why: w } =>
-      if want_disagreement { [concat(declaration_ref_display_key(ref: row.target), concat(" x ", concat(declaration_ref_display_key(ref: row.specimen), concat(": ", w))))] } else { [] }
+      if want_disagreement { [concat(std.decl_ref.declaration_ref_display_key(ref: row.target), concat(" x ", concat(std.decl_ref.declaration_ref_display_key(ref: row.specimen), concat(": ", w))))] } else { [] }
     RowUnobserved { why: w } =>
-      if want_disagreement { [] } else { [concat(declaration_ref_display_key(ref: row.target), concat(" x ", concat(declaration_ref_display_key(ref: row.specimen), concat(": ", w))))] }
+      if want_disagreement { [] } else { [concat(std.decl_ref.declaration_ref_display_key(ref: row.target), concat(" x ", concat(std.decl_ref.declaration_ref_display_key(ref: row.specimen), concat(": ", w))))] }
   }
 }
 
-fn judgment_lines(rows: List<RealizationSupportRow>, observations: List<ObservationRecord>, want_disagreement: Bool) -> List<String> {
-  fold_list(
+fn judgment_lines(rows: std.types.List<RealizationSupportRow>, observations: std.types.List<ObservationRecord>, want_disagreement: Bool) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: rows,
     empty: [],
     cons: fn(acc, row) {
@@ -400,39 +390,39 @@ fn judgment_lines(rows: List<RealizationSupportRow>, observations: List<Observat
   )
 }
 
-fn joined_lines(lines: List<String>) -> String {
-  fold_list(xs: lines, empty: "", cons: fn(acc, l) { if acc == "" { l } else { concat(acc, concat("; ", l)) } })
+fn joined_lines(lines: std.types.List<String>) -> String {
+  std.algebra.fold_list(xs: lines, empty: "", cons: fn(acc, l) { if acc == "" { l } else { concat(acc, concat("; ", l)) } })
 }
 
-fn cardinality_realization_standing_over(rows: List<RealizationSupportRow>, observations: List<ObservationRecord>) -> ProcessExit {
+fn cardinality_realization_standing_over(rows: std.types.List<RealizationSupportRow>, observations: std.types.List<ObservationRecord>) -> std.process.ProcessExit {
   let disagreements = judgment_lines(rows: rows, observations: observations, want_disagreement: true)
   let unobserved = judgment_lines(rows: rows, observations: observations, want_disagreement: false)
-  if length(xs: disagreements) > 0 {
-    ExitFailure { code: 1, reason: concat("not held: ", joined_lines(lines: disagreements)) }
-  } else if length(xs: unobserved) > 0 {
-    ExitFailure { code: 2, reason: concat("no observation: ", joined_lines(lines: unobserved)) }
+  if std.algebra.length(xs: disagreements) > 0 {
+    std.process.ExitFailure { code: 1, reason: concat("not held: ", joined_lines(lines: disagreements)) }
+  } else if std.algebra.length(xs: unobserved) > 0 {
+    std.process.ExitFailure { code: 2, reason: concat("no observation: ", joined_lines(lines: unobserved)) }
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
-fn cardinality_realization_standing(observations: List<ObservationRecord>) -> ProcessExit {
+fn cardinality_realization_standing(observations: std.types.List<ObservationRecord>) -> std.process.ProcessExit {
   cardinality_realization_standing_over(rows: realization_support_rows, observations: observations)
 }
 
-fn observed(target: DeclarationRef, specimen: DeclarationRef, outcome: ObservationKind) -> ObservationRecord {
+fn observed(target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef, outcome: ObservationKind) -> ObservationRecord {
   ObservationRecord { target: target, specimen: specimen, outcome: outcome }
 }
 
-fn seed_observed(specimen: DeclarationRef, outcome: ObservationKind) -> ObservationRecord {
+fn seed_observed(specimen: std.decl_ref.DeclarationRef, outcome: ObservationKind) -> ObservationRecord {
   observed(target: seed_rust_target, specimen: specimen, outcome: outcome)
 }
 
-fn native_refused(specimen: DeclarationRef) -> ObservationRecord {
+fn native_refused(specimen: std.decl_ref.DeclarationRef) -> ObservationRecord {
   observed(target: native_v2_target, specimen: specimen, outcome: ObservedRefused { cause: ^infer_grounding_not_derived })
 }
 
-data green_observations: List<ObservationRecord> = [
+data green_observations: std.types.List<ObservationRecord> = [
   seed_observed(specimen: specimen_1_absent, outcome: ObservedRealized { tag: "1" }),
   seed_observed(specimen: specimen_2_present_absent, outcome: ObservedRealized { tag: "20" }),
   seed_observed(specimen: specimen_3_present_present, outcome: ObservedRealized { tag: "37" }),
@@ -457,30 +447,30 @@ data green_observations: List<ObservationRecord> = [
   native_refused(specimen: specimen_10_char_at_position)
 ]
 
-fn exit_code_of(e: ProcessExit) -> Int {
+fn exit_code_of(e: std.process.ProcessExit) -> Int {
   match e {
-    ExitSuccess => 0
-    ExitFailure { code: c, reason: _ } => c
+    std.process.ExitSuccess => 0
+    std.process.ExitFailure { code: c, reason: _ } => c
   }
 }
 
-fn without_pair(obs: List<ObservationRecord>, target: DeclarationRef, specimen: DeclarationRef) -> List<ObservationRecord> {
-  fold_list(xs: obs, empty: [], cons: fn(acc, o) {
-    if declaration_ref_eq(a: o.target, b: target) && declaration_ref_eq(a: o.specimen, b: specimen) { acc } else { acc + [o] }
+fn without_pair(obs: std.types.List<ObservationRecord>, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> std.types.List<ObservationRecord> {
+  std.algebra.fold_list(xs: obs, empty: [], cons: fn(acc, o) {
+    if std.decl_ref.declaration_ref_eq(a: o.target, b: target) && std.decl_ref.declaration_ref_eq(a: o.specimen, b: specimen) { acc } else { acc + [o] }
   })
 }
 
-fn replaced_pair(obs: List<ObservationRecord>, record: ObservationRecord, target: DeclarationRef, specimen: DeclarationRef) -> List<ObservationRecord> {
+fn replaced_pair(obs: std.types.List<ObservationRecord>, record: ObservationRecord, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> std.types.List<ObservationRecord> {
   without_pair(obs: obs, target: target, specimen: specimen) + [record]
 }
 
-fn standing_code(obs: List<ObservationRecord>) -> Int {
+fn standing_code(obs: std.types.List<ObservationRecord>) -> Int {
   exit_code_of(e: cardinality_realization_standing(observations: obs))
 }
 
 test fn the_instrument_plan_names_every_seed_and_native_row_once() -> Bool {
-  length(xs: instrument_plan()) == 22
-    && fold_list(xs: all_specimens, empty: true, cons: fn(acc, s) { acc && program_field(specimen: s, want_entry: true) != "" && program_field(specimen: s, want_entry: false) != "" })
+  std.algebra.length(xs: instrument_plan()) == 22
+    && std.algebra.fold_list(xs: all_specimens, empty: true, cons: fn(acc, s) { acc && program_field(specimen: s, want_entry: true) != "" && program_field(specimen: s, want_entry: false) != "" })
 }
 
 test fn agreeing_observations_hold() -> Bool {

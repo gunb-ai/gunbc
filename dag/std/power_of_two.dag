@@ -1,19 +1,17 @@
 module std.power_of_two
 
-import std.types { Int, List }
-import std.algebra { list_push, list_at_optional, fold_list }
 
 fn bitwise_pow2_defined(n: Int) -> Int {
   if n <= 0 { 1 } else { 2 * bitwise_pow2_defined(n: n - 1) }
 }
 
-data bitwise_pow2_table: List<Int> = fold_list(
+data bitwise_pow2_table: std.types.List<Int> = std.algebra.fold_list(
   xs: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
    32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62],
   empty: [], cons: (acc, n) => acc |> list_push(bitwise_pow2_defined(n: n)))
 
 fn bitwise_pow2(n: Int) -> Int {
-  match list_at_optional(xs: bitwise_pow2_table, index: n) {
+  match std.algebra.list_at_optional(xs: bitwise_pow2_table, index: n) {
     Present { value: v } => v
     Absent => bitwise_pow2_defined(n: n)
   }

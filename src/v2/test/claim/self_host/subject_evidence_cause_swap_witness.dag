@@ -1,72 +1,45 @@
 module v2.test.claim.self_host.subject_evidence_cause_swap_witness
 
-import v2.std.diagnostic {
-  Diagnostic,
-  ExternalContractUnknown,
-  Outcome,
-  Rejected,
-  Unavailable,
-  diagnostics_singleton,
-  invariant_port_locus
-}
-import v2.std.verdict {
-  BuildFailed,
-  Deferred,
-  Pass,
-  RunFailed,
-  SemanticMismatch,
-  Verdict,
-  verdict_build_failed,
-  verdict_establishes_divergence,
-  verdict_establishes_equivalence,
-  verdict_produced_a_comparison,
-  verdict_run_failed,
-  verdict_semantic_mismatch
-}
-import std.optional { Absent }
-import v2.std.node { Symbol }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn sample_diagnostic(reason: Symbol) -> Diagnostic {
-  Diagnostic {
+fn sample_diagnostic(reason: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: invariant_port_locus(port: ^subject_evidence_cause_swap_surface, invariant: reason),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^subject_evidence_cause_swap_surface, invariant: reason),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn sample_rejected() -> Outcome<String> {
-  Rejected { diagnostics: diagnostics_singleton(d: sample_diagnostic(reason: ^cause_swap_probe)) }
+fn sample_rejected() -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: sample_diagnostic(reason: ^cause_swap_probe)) }
 }
 
-fn divergence_verdict() -> Verdict<String, String> {
-  verdict_semantic_mismatch(actual: sample_rejected(), falsification: Absent)
+fn divergence_verdict() -> v2.std.verdict.Verdict<String, String> {
+  v2.std.verdict.verdict_semantic_mismatch(actual: sample_rejected(), falsification: std.optional.Absent)
 }
 
-fn build_failure_verdict() -> Verdict<String, String> {
-  verdict_build_failed(
+fn build_failure_verdict() -> v2.std.verdict.Verdict<String, String> {
+  v2.std.verdict.verdict_build_failed(
     actual: sample_rejected(),
     diagnostic: sample_diagnostic(reason: ^cause_swap_build_failed)
   )
 }
 
-fn run_failure_verdict() -> Verdict<String, String> {
-  verdict_run_failed(
+fn run_failure_verdict() -> v2.std.verdict.Verdict<String, String> {
+  v2.std.verdict.verdict_run_failed(
     actual: sample_rejected(),
     diagnostic: sample_diagnostic(reason: ^cause_swap_run_failed)
   )
 }
 
-fn old_is_pass_fold(v: Verdict<String, String>) -> Bool {
+fn old_is_pass_fold(v: v2.std.verdict.Verdict<String, String>) -> Bool {
   match v {
-    Pass => true
-    SemanticMismatch { actual: _, falsification: _ } => false
-    BuildFailed { actual: _, diagnostic: _ } => false
-    RunFailed { actual: _, diagnostic: _ } => false
-    Deferred { actual: _, diagnostic: _ } => false
+    v2.std.verdict.Pass => true
+    v2.std.verdict.SemanticMismatch { actual: _, falsification: _ } => false
+    v2.std.verdict.BuildFailed { actual: _, diagnostic: _ } => false
+    v2.std.verdict.RunFailed { actual: _, diagnostic: _ } => false
+    v2.std.verdict.Deferred { actual: _, diagnostic: _ } => false
   }
 }
 
@@ -76,24 +49,24 @@ test fn cause_swap_old_fold_cannot_tell_divergence_from_build_failure() -> Bool 
 }
 
 test fn cause_swap_new_carrier_separates_divergence_from_build_failure() -> Bool {
-  verdict_produced_a_comparison(v: divergence_verdict())
-    && !verdict_produced_a_comparison(v: build_failure_verdict())
-    && !verdict_produced_a_comparison(v: run_failure_verdict())
+  v2.std.verdict.verdict_produced_a_comparison(v: divergence_verdict())
+    && !v2.std.verdict.verdict_produced_a_comparison(v: build_failure_verdict())
+    && !v2.std.verdict.verdict_produced_a_comparison(v: run_failure_verdict())
 }
 
 test fn cause_swap_build_failure_does_not_establish_divergence() -> Bool {
-  verdict_establishes_divergence(v: divergence_verdict())
-    && !verdict_establishes_divergence(v: build_failure_verdict())
-    && !verdict_establishes_divergence(v: run_failure_verdict())
+  v2.std.verdict.verdict_establishes_divergence(v: divergence_verdict())
+    && !v2.std.verdict.verdict_establishes_divergence(v: build_failure_verdict())
+    && !v2.std.verdict.verdict_establishes_divergence(v: run_failure_verdict())
 }
 
 test fn cause_swap_build_failure_does_not_establish_equivalence() -> Bool {
-  verdict_establishes_equivalence(v: Pass)
-    && !verdict_establishes_equivalence(v: build_failure_verdict())
-    && !verdict_establishes_equivalence(v: divergence_verdict())
+  v2.std.verdict.verdict_establishes_equivalence(v: v2.std.verdict.Pass)
+    && !v2.std.verdict.verdict_establishes_equivalence(v: build_failure_verdict())
+    && !v2.std.verdict.verdict_establishes_equivalence(v: divergence_verdict())
 }
 
 test fn cause_swap_not_equivalent_is_not_the_same_as_divergent() -> Bool {
-  !verdict_establishes_equivalence(v: build_failure_verdict())
-    && !verdict_establishes_divergence(v: build_failure_verdict())
+  !v2.std.verdict.verdict_establishes_equivalence(v: build_failure_verdict())
+    && !v2.std.verdict.verdict_establishes_divergence(v: build_failure_verdict())
 }

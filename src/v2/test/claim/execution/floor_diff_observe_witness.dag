@@ -1,109 +1,79 @@
 module v2.test.claim.execution.floor_diff_observe_witness
 
-import std.types { List, String }
-import std.materialization_ladder { string_list_contains }
-import std.algebra { string_contains }
-import gunbc.ci.ci_diff_policy { DiffMergeBase }
-import v2.workflow.floor_discovery_row { FloorMarkedSource }
-import v2.workflow.floor_diff_observe {
-  FloorUnifiedDiffResult,
-  UnifiedDiffOk,
-  UnifiedDiffFail,
-  UnifiedBaseRefUnresolvable,
-  FloorNameStatusDiffResult,
-  NameStatusDiffOk,
-  NameStatusDiffFail,
-  NameStatusBaseRefUnresolvable,
-  FloorBaseRefVerdict,
-  BaseRefVerified,
-  BaseRefAbsent,
-  BaseRefStoreUnusable,
-  floor_base_ref_verdict,
-  FloorBaseTestDeclCensus,
-  BaseTestDeclCensus,
-  BaseTestDeclCensusRefused,
-  floor_run_git_diff_unified,
-  floor_run_git_diff_name_status,
-  floor_observe_git_diff_unified_for_ci,
-  floor_observe_git_diff_name_status_for_ci,
-  floor_base_test_decl_census_from_listing,
-  floor_base_test_decl_names_for_path
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_ci_policy_observation_succeeds() -> Bool {
-  match floor_observe_git_diff_unified_for_ci() {
-    UnifiedDiffOk { text: _ } => true
-    UnifiedDiffFail { reason: _ } => false
-    UnifiedBaseRefUnresolvable { base_ref: _, reason: _ } => false
+  match v2.workflow.floor_diff_observe.floor_observe_git_diff_unified_for_ci() {
+    v2.workflow.floor_diff_observe.UnifiedDiffOk { text: _ } => true
+    v2.workflow.floor_diff_observe.UnifiedDiffFail { reason: _ } => false
+    v2.workflow.floor_diff_observe.UnifiedBaseRefUnresolvable { base_ref: _, reason: _ } => false
   }
 }
 
 test fn witness_invalid_base_fails_closed() -> Bool {
-  match floor_run_git_diff_unified(base: "__gunbc_invalid_diff_base__", head: "HEAD", mode: DiffMergeBase) {
-    UnifiedDiffFail { reason: _ } => true
-    UnifiedBaseRefUnresolvable { base_ref: _, reason: _ } => true
-    UnifiedDiffOk { text: _ } => false
+  match v2.workflow.floor_diff_observe.floor_run_git_diff_unified(base: "__gunbc_invalid_diff_base__", head: "HEAD", mode: gunbc.ci.ci_diff_policy.DiffMergeBase) {
+    v2.workflow.floor_diff_observe.UnifiedDiffFail { reason: _ } => true
+    v2.workflow.floor_diff_observe.UnifiedBaseRefUnresolvable { base_ref: _, reason: _ } => true
+    v2.workflow.floor_diff_observe.UnifiedDiffOk { text: _ } => false
   }
 }
 
 test fn witness_invalid_base_name_status_fails_closed() -> Bool {
-  match floor_run_git_diff_name_status(base: "__gunbc_invalid_diff_base__", head: "HEAD", mode: DiffMergeBase) {
-    NameStatusDiffFail { reason: _ } => true
-    NameStatusBaseRefUnresolvable { base_ref: _, reason: _ } => true
-    NameStatusDiffOk { changed_paths: _, departed_paths: _ } => false
+  match v2.workflow.floor_diff_observe.floor_run_git_diff_name_status(base: "__gunbc_invalid_diff_base__", head: "HEAD", mode: gunbc.ci.ci_diff_policy.DiffMergeBase) {
+    v2.workflow.floor_diff_observe.NameStatusDiffFail { reason: _ } => true
+    v2.workflow.floor_diff_observe.NameStatusBaseRefUnresolvable { base_ref: _, reason: _ } => true
+    v2.workflow.floor_diff_observe.NameStatusDiffOk { changed_paths: _, departed_paths: _ } => false
   }
 }
 
 test fn witness_missing_base_verdict_names_the_ref() -> Bool {
-  match floor_base_ref_verdict(
+  match v2.workflow.floor_diff_observe.floor_base_ref_verdict(
     base: "__gunbc_invalid_diff_base__",
     resolve_success: false,
     resolve_stderr: "fatal: not a valid object name '__gunbc_invalid_diff_base__'"
   ) {
-    BaseRefAbsent { name: name, stderr: stderr } =>
+    v2.workflow.floor_diff_observe.BaseRefAbsent { name: name, stderr: stderr } =>
       name == "__gunbc_invalid_diff_base__"
-        && string_contains(s: stderr, pattern: "__gunbc_invalid_diff_base__")
-    BaseRefVerified { name: _ } => false
-    BaseRefStoreUnusable { name: _ } => false
+        && std.algebra.string_contains(s: stderr, pattern: "__gunbc_invalid_diff_base__")
+    v2.workflow.floor_diff_observe.BaseRefVerified { name: _ } => false
+    v2.workflow.floor_diff_observe.BaseRefStoreUnusable { name: _ } => false
   }
 }
 
 test fn witness_unreachable_store_is_not_an_absent_base() -> Bool {
-  match floor_base_ref_verdict(
+  match v2.workflow.floor_diff_observe.floor_base_ref_verdict(
     base: "origin/main",
     resolve_success: false,
     resolve_stderr: "fatal: not a git repository (or any of the parent directories): .git"
   ) {
-    BaseRefStoreUnusable { name: name } => name == "origin/main"
-    BaseRefVerified { name: _ } => false
-    BaseRefAbsent { name: _, stderr: _ } => false
+    v2.workflow.floor_diff_observe.BaseRefStoreUnusable { name: name } => name == "origin/main"
+    v2.workflow.floor_diff_observe.BaseRefVerified { name: _ } => false
+    v2.workflow.floor_diff_observe.BaseRefAbsent { name: _, stderr: _ } => false
   }
 }
 
 test fn witness_resolvable_base_is_admitted() -> Bool {
-  match floor_base_ref_verdict(base: "origin/main", resolve_success: true, resolve_stderr: "") {
-    BaseRefVerified { name: name } => name == "origin/main"
-    BaseRefAbsent { name: _, stderr: _ } => false
-    BaseRefStoreUnusable { name: _ } => false
+  match v2.workflow.floor_diff_observe.floor_base_ref_verdict(base: "origin/main", resolve_success: true, resolve_stderr: "") {
+    v2.workflow.floor_diff_observe.BaseRefVerified { name: name } => name == "origin/main"
+    v2.workflow.floor_diff_observe.BaseRefAbsent { name: _, stderr: _ } => false
+    v2.workflow.floor_diff_observe.BaseRefStoreUnusable { name: _ } => false
   }
 }
 
 test fn witness_resolvable_base_computes_the_scope_normally() -> Bool {
-  match floor_run_git_diff_unified(base: "HEAD", head: "HEAD", mode: DiffMergeBase) {
-    UnifiedDiffOk { text: _ } => true
-    UnifiedDiffFail { reason: _ } => false
-    UnifiedBaseRefUnresolvable { base_ref: _, reason: _ } => false
+  match v2.workflow.floor_diff_observe.floor_run_git_diff_unified(base: "HEAD", head: "HEAD", mode: gunbc.ci.ci_diff_policy.DiffMergeBase) {
+    v2.workflow.floor_diff_observe.UnifiedDiffOk { text: _ } => true
+    v2.workflow.floor_diff_observe.UnifiedDiffFail { reason: _ } => false
+    v2.workflow.floor_diff_observe.UnifiedBaseRefUnresolvable { base_ref: _, reason: _ } => false
   }
 }
 
 test fn witness_ci_policy_name_status_observation_succeeds() -> Bool {
-  match floor_observe_git_diff_name_status_for_ci() {
-    NameStatusDiffOk { changed_paths: _, departed_paths: _ } => true
-    NameStatusDiffFail { reason: _ } => false
-    NameStatusBaseRefUnresolvable { base_ref: _, reason: _ } => false
+  match v2.workflow.floor_diff_observe.floor_observe_git_diff_name_status_for_ci() {
+    v2.workflow.floor_diff_observe.NameStatusDiffOk { changed_paths: _, departed_paths: _ } => true
+    v2.workflow.floor_diff_observe.NameStatusDiffFail { reason: _ } => false
+    v2.workflow.floor_diff_observe.NameStatusBaseRefUnresolvable { base_ref: _, reason: _ } => false
   }
 }
 
@@ -112,12 +82,12 @@ data base_census_absent_path: String = "__gunbc_absent_declaration_census__.dag"
 data base_census_known_test_fn: String = "witness_present_path_yields_declared_test_fn_names"
 data base_census_unknown_test_fn: String = "witness_this_name_is_not_declared_in_this_file"
 
-fn base_census_fact(path: String, marked: List<String>) -> FloorMarkedSource {
-  FloorMarkedSource { repo_path: path, marked: marked }
+fn base_census_fact(path: String, marked: std.types.List<String>) -> v2.workflow.floor_discovery_row.FloorMarkedSource {
+  v2.workflow.floor_discovery_row.FloorMarkedSource { repo_path: path, marked: marked }
 }
 
 test fn witness_invalid_base_declaration_census_fails_closed() -> Bool {
-  match floor_base_test_decl_census_from_listing(
+  match v2.workflow.floor_diff_observe.floor_base_test_decl_census_from_listing(
     base: "__gunbc_invalid_diff_base__",
     paths: [base_census_present_path],
     listing_success: false,
@@ -125,13 +95,13 @@ test fn witness_invalid_base_declaration_census_fails_closed() -> Bool {
     paths_nul: "",
     base_marked: []
   ) {
-    BaseTestDeclCensusRefused { reason: _ } => true
-    BaseTestDeclCensus { rows: _ } => false
+    v2.workflow.floor_diff_observe.BaseTestDeclCensusRefused { reason: _ } => true
+    v2.workflow.floor_diff_observe.BaseTestDeclCensus { rows: _ } => false
   }
 }
 
 test fn witness_absent_path_at_valid_base_is_empty_not_refused() -> Bool {
-  let census = floor_base_test_decl_census_from_listing(
+  let census = v2.workflow.floor_diff_observe.floor_base_test_decl_census_from_listing(
     base: "HEAD",
     paths: [base_census_absent_path],
     listing_success: true,
@@ -140,9 +110,9 @@ test fn witness_absent_path_at_valid_base_is_empty_not_refused() -> Bool {
     base_marked: []
   )
   match census {
-    BaseTestDeclCensusRefused { reason: _ } => false
-    BaseTestDeclCensus { rows: _ } =>
-      count(floor_base_test_decl_names_for_path(
+    v2.workflow.floor_diff_observe.BaseTestDeclCensusRefused { reason: _ } => false
+    v2.workflow.floor_diff_observe.BaseTestDeclCensus { rows: _ } =>
+      count(v2.workflow.floor_diff_observe.floor_base_test_decl_names_for_path(
         census: census,
         path: base_census_absent_path
       )) == 0
@@ -150,7 +120,7 @@ test fn witness_absent_path_at_valid_base_is_empty_not_refused() -> Bool {
 }
 
 test fn witness_listing_not_a_supplied_fact_decides_presence() -> Bool {
-  let census = floor_base_test_decl_census_from_listing(
+  let census = v2.workflow.floor_diff_observe.floor_base_test_decl_census_from_listing(
     base: "HEAD",
     paths: [base_census_absent_path],
     listing_success: true,
@@ -159,9 +129,9 @@ test fn witness_listing_not_a_supplied_fact_decides_presence() -> Bool {
     base_marked: [base_census_fact(path: base_census_absent_path, marked: [base_census_known_test_fn])]
   )
   match census {
-    BaseTestDeclCensusRefused { reason: _ } => false
-    BaseTestDeclCensus { rows: _ } =>
-      count(floor_base_test_decl_names_for_path(
+    v2.workflow.floor_diff_observe.BaseTestDeclCensusRefused { reason: _ } => false
+    v2.workflow.floor_diff_observe.BaseTestDeclCensus { rows: _ } =>
+      count(v2.workflow.floor_diff_observe.floor_base_test_decl_names_for_path(
         census: census,
         path: base_census_absent_path
       )) == 0
@@ -169,7 +139,7 @@ test fn witness_listing_not_a_supplied_fact_decides_presence() -> Bool {
 }
 
 test fn witness_present_path_yields_supplied_marked_names() -> Bool {
-  let census = floor_base_test_decl_census_from_listing(
+  let census = v2.workflow.floor_diff_observe.floor_base_test_decl_census_from_listing(
     base: "HEAD",
     paths: [base_census_present_path],
     listing_success: true,
@@ -178,16 +148,16 @@ test fn witness_present_path_yields_supplied_marked_names() -> Bool {
     base_marked: [base_census_fact(path: base_census_present_path, marked: [base_census_known_test_fn])]
   )
   match census {
-    BaseTestDeclCensusRefused { reason: _ } => false
-    BaseTestDeclCensus { rows: _ } =>
-      string_list_contains(
-        xs: floor_base_test_decl_names_for_path(
+    v2.workflow.floor_diff_observe.BaseTestDeclCensusRefused { reason: _ } => false
+    v2.workflow.floor_diff_observe.BaseTestDeclCensus { rows: _ } =>
+      std.materialization_ladder.string_list_contains(
+        xs: v2.workflow.floor_diff_observe.floor_base_test_decl_names_for_path(
           census: census,
           path: base_census_present_path
         ),
         wanted: base_census_known_test_fn
-      ) && !string_list_contains(
-        xs: floor_base_test_decl_names_for_path(
+      ) && !std.materialization_ladder.string_list_contains(
+        xs: v2.workflow.floor_diff_observe.floor_base_test_decl_names_for_path(
           census: census,
           path: base_census_present_path
         ),
@@ -197,7 +167,7 @@ test fn witness_present_path_yields_supplied_marked_names() -> Bool {
 }
 
 test fn witness_listed_path_without_a_marker_fact_refuses() -> Bool {
-  match floor_base_test_decl_census_from_listing(
+  match v2.workflow.floor_diff_observe.floor_base_test_decl_census_from_listing(
     base: "HEAD",
     paths: [base_census_present_path],
     listing_success: true,
@@ -205,15 +175,15 @@ test fn witness_listed_path_without_a_marker_fact_refuses() -> Bool {
     paths_nul: base_census_present_path,
     base_marked: []
   ) {
-    BaseTestDeclCensusRefused { reason: reason } =>
-      string_contains(s: reason, pattern: "no marker fact was supplied")
-        && string_contains(s: reason, pattern: base_census_present_path)
-    BaseTestDeclCensus { rows: _ } => false
+    v2.workflow.floor_diff_observe.BaseTestDeclCensusRefused { reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "no marker fact was supplied")
+        && std.algebra.string_contains(s: reason, pattern: base_census_present_path)
+    v2.workflow.floor_diff_observe.BaseTestDeclCensus { rows: _ } => false
   }
 }
 
 test fn witness_listed_path_with_two_marker_facts_refuses() -> Bool {
-  match floor_base_test_decl_census_from_listing(
+  match v2.workflow.floor_diff_observe.floor_base_test_decl_census_from_listing(
     base: "HEAD",
     paths: [base_census_present_path],
     listing_success: true,
@@ -224,8 +194,8 @@ test fn witness_listed_path_with_two_marker_facts_refuses() -> Bool {
       base_census_fact(path: base_census_present_path, marked: [])
     ]
   ) {
-    BaseTestDeclCensusRefused { reason: reason } =>
-      string_contains(s: reason, pattern: "more than one marker fact was supplied")
-    BaseTestDeclCensus { rows: _ } => false
+    v2.workflow.floor_diff_observe.BaseTestDeclCensusRefused { reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "more than one marker fact was supplied")
+    v2.workflow.floor_diff_observe.BaseTestDeclCensus { rows: _ } => false
   }
 }

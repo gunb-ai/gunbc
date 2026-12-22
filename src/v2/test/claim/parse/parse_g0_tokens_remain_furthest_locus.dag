@@ -1,31 +1,7 @@
 module v2.test.claim.parse.parse_g0_tokens_remain_furthest_locus
 
-import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_matches_tokenize, supplied_stream_parse }
-import v2.std.compilers.lexing { Token, TokenStream, token_stream_new }
-import v2.compiler.program_assembly { dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.std.diagnostic {
-  Accepted,
-  ByteRange,
-  Correction,
-  DeclarationLocus,
-  InvariantPortLocus,
-  Locus,
-  NodeLocus,
-  Outcome,
-  Rejected,
-  SourcePortLocus,
-  Textual,
-  Unavailable,
-  UserInputBoundary,
-  WholeFile,
-  diagnostics_fatal
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data treatment_source: String = "module m.t\ntype T {\n  x Int\n}\n"
 
@@ -33,153 +9,153 @@ data control_source: String = "module m.t\nfn ok() -> Int { 1 }\n]\n"
 
 data end_of_input_source: String = "module m.t\nfn"
 
-fn treatment_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^furthest_locus_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^furthest_locus_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^furthest_locus_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^furthest_locus_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_type, lexeme: "type", file: ^furthest_locus_probe, start: 11, end: 15 },
-    Token { class: ^dag_token_ident, lexeme: "T", file: ^furthest_locus_probe, start: 16, end: 17 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^furthest_locus_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^furthest_locus_probe, start: 22, end: 23 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^furthest_locus_probe, start: 24, end: 27 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^furthest_locus_probe, start: 28, end: 29 }
+fn treatment_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^furthest_locus_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^furthest_locus_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^furthest_locus_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^furthest_locus_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_type, lexeme: "type", file: ^furthest_locus_probe, start: 11, end: 15 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "T", file: ^furthest_locus_probe, start: 16, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^furthest_locus_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^furthest_locus_probe, start: 22, end: 23 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^furthest_locus_probe, start: 24, end: 27 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^furthest_locus_probe, start: 28, end: 29 }
   ])
 }
 
-fn control_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^furthest_locus_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^furthest_locus_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^furthest_locus_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^furthest_locus_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^furthest_locus_probe, start: 11, end: 13 },
-    Token { class: ^dag_token_ident, lexeme: "ok", file: ^furthest_locus_probe, start: 14, end: 16 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^furthest_locus_probe, start: 16, end: 17 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^furthest_locus_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^furthest_locus_probe, start: 19, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^furthest_locus_probe, start: 22, end: 25 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^furthest_locus_probe, start: 26, end: 27 },
-    Token { class: ^dag_token_int_literal, lexeme: "1", file: ^furthest_locus_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^furthest_locus_probe, start: 30, end: 31 },
-    Token { class: ^dag_token_rbracket, lexeme: "]", file: ^furthest_locus_probe, start: 32, end: 33 }
+fn control_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^furthest_locus_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^furthest_locus_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^furthest_locus_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^furthest_locus_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^furthest_locus_probe, start: 11, end: 13 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "ok", file: ^furthest_locus_probe, start: 14, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^furthest_locus_probe, start: 16, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^furthest_locus_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^furthest_locus_probe, start: 19, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^furthest_locus_probe, start: 22, end: 25 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^furthest_locus_probe, start: 26, end: 27 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "1", file: ^furthest_locus_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^furthest_locus_probe, start: 30, end: 31 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbracket, lexeme: "]", file: ^furthest_locus_probe, start: 32, end: 33 }
   ])
 }
 
-fn end_of_input_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^furthest_locus_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^furthest_locus_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^furthest_locus_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^furthest_locus_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^furthest_locus_probe, start: 11, end: 13 }
+fn end_of_input_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^furthest_locus_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^furthest_locus_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^furthest_locus_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^furthest_locus_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^furthest_locus_probe, start: 11, end: 13 }
   ])
 }
 
-fn tokens_remain_end(parsed: Outcome<Node>) -> Int {
+fn tokens_remain_end(parsed: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Int {
   match parsed {
-    Rejected { diagnostics: d } =>
-      let fatal = diagnostics_fatal(d: d)
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      let fatal = v2.std.diagnostic.diagnostics_fatal(d: d)
       if fatal.reason == ^parse_g0_tokens_remain {
         match fatal.at {
-          SourcePortLocus { anchor: _, file: _, extent: ByteRange { start: _, end: e } } => e
-          SourcePortLocus { anchor: _, file: _, extent: WholeFile } => -1
-          Textual { file: _, extent: _ } => -1
-          NodeLocus { anchor: _ } => -1
-          InvariantPortLocus { anchor: _, invariant: _ } => -1
-          DeclarationLocus { declaration: _ } => -1
+          v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: v2.std.diagnostic.ByteRange { start: _, end: e } } => e
+          v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: v2.std.diagnostic.WholeFile } => -1
+          v2.std.diagnostic.Textual { file: _, extent: _ } => -1
+          v2.std.diagnostic.NodeLocus { anchor: _ } => -1
+          v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => -1
+          v2.std.diagnostic.DeclarationLocus { declaration: _ } => -1
         }
       } else {
         -1
       }
-    Accepted { value: _, diagnostics: _ } => -1
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => -1
   }
 }
 
-fn tokens_remain_has_refusal(parsed: Outcome<Node>) -> Bool {
+fn tokens_remain_has_refusal(parsed: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Bool {
   match parsed {
-    Rejected { diagnostics: d } => diagnostics_fatal(d: d).reason == ^parse_g0_tokens_remain
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^parse_g0_tokens_remain
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-fn tokens_remain_start(parsed: Outcome<Node>) -> Int {
+fn tokens_remain_start(parsed: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Int {
   match parsed {
-    Rejected { diagnostics: d } =>
-      let fatal = diagnostics_fatal(d: d)
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      let fatal = v2.std.diagnostic.diagnostics_fatal(d: d)
       if fatal.reason == ^parse_g0_tokens_remain {
         match fatal.at {
-          SourcePortLocus { anchor: _, file: _, extent: ByteRange { start: s, end: _ } } => s
-          SourcePortLocus { anchor: _, file: _, extent: WholeFile } => -1
-          Textual { file: _, extent: _ } => -1
-          NodeLocus { anchor: _ } => -1
-          InvariantPortLocus { anchor: _, invariant: _ } => -1
-          DeclarationLocus { declaration: _ } => -1
+          v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: v2.std.diagnostic.ByteRange { start: s, end: _ } } => s
+          v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: v2.std.diagnostic.WholeFile } => -1
+          v2.std.diagnostic.Textual { file: _, extent: _ } => -1
+          v2.std.diagnostic.NodeLocus { anchor: _ } => -1
+          v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => -1
+          v2.std.diagnostic.DeclarationLocus { declaration: _ } => -1
         }
       } else {
         -1
       }
-    Accepted { value: _, diagnostics: _ } => -1
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => -1
   }
 }
 
 test fn treatment_stream_is_what_tokenize_emits() -> Bool {
-  supplied_stream_matches_tokenize(text: treatment_source, file: ^furthest_locus_probe, supplied: treatment_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: treatment_source, file: ^furthest_locus_probe, supplied: treatment_stream())
 }
 
 test fn control_stream_is_what_tokenize_emits() -> Bool {
-  supplied_stream_matches_tokenize(text: control_source, file: ^furthest_locus_probe, supplied: control_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: control_source, file: ^furthest_locus_probe, supplied: control_stream())
 }
 
 test fn tokens_remain_mid_item_locus_holds() -> Bool {
-  tokens_remain_start(parsed: supplied_stream_parse(tokens: treatment_stream())) == 24
+  tokens_remain_start(parsed: v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: treatment_stream())) == 24
 }
 
 test fn tokens_remain_item_level_failure_stays_at_the_item_start() -> Bool {
-  tokens_remain_start(parsed: supplied_stream_parse(tokens: control_stream())) == 32
+  tokens_remain_start(parsed: v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: control_stream())) == 32
 }
 
 test fn end_of_input_stream_is_what_tokenize_emits() -> Bool {
-  supplied_stream_matches_tokenize(text: end_of_input_source, file: ^furthest_locus_probe, supplied: end_of_input_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: end_of_input_source, file: ^furthest_locus_probe, supplied: end_of_input_stream())
 }
 
 test fn tokens_remain_end_of_input_locus_is_zero_width_at_the_last_token_end() -> Bool {
-  let parsed = supplied_stream_parse(tokens: end_of_input_stream())
+  let parsed = v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: end_of_input_stream())
   tokens_remain_has_refusal(parsed: parsed)
     && tokens_remain_start(parsed: parsed) == 13
     && tokens_remain_end(parsed: parsed) == 13
 }
 
 test fn tokens_remain_end_of_input_refusal_is_the_same_diagnostic_as_before_the_carry() -> Bool {
-  match supplied_stream_parse(tokens: end_of_input_stream()) {
-    Rejected { diagnostics: d } =>
-      let fatal = diagnostics_fatal(d: d)
+  match v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: end_of_input_stream()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      let fatal = v2.std.diagnostic.diagnostics_fatal(d: d)
       fatal.reason == ^parse_g0_tokens_remain
         && correction_is_the_user_input_boundary(c: fatal.correction)
         && locus_is_zero_width_at_the_last_token_end(at: fatal.at)
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-fn correction_is_the_user_input_boundary(c: Correction) -> Bool {
+fn correction_is_the_user_input_boundary(c: v2.std.diagnostic.Correction) -> Bool {
   match c {
-    Unavailable { reason: UserInputBoundary } => true
+    v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary } => true
     _ => false
   }
 }
 
-fn locus_is_zero_width_at_the_last_token_end(at: Locus) -> Bool {
+fn locus_is_zero_width_at_the_last_token_end(at: v2.std.diagnostic.Locus) -> Bool {
   match at {
-    SourcePortLocus { anchor: _, file: f, extent: ByteRange { start: 13, end: 13 } } => f == ^furthest_locus_probe
+    v2.std.diagnostic.SourcePortLocus { anchor: _, file: f, extent: v2.std.diagnostic.ByteRange { start: 13, end: 13 } } => f == ^furthest_locus_probe
     _ => false
   }
 }
 
 fn rbracket_start(src: String) -> Int {
-  match tokenize_prepared(text: src, file: ^furthest_locus_probe, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: _ } => -1
-    Accepted { value: ts, diagnostics: _ } =>
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: ^furthest_locus_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => -1
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
       fold(ts.all, init: -1, f: fn(acc, t) { if t.lexeme == "]" { t.start } else { acc } })
   }
 }

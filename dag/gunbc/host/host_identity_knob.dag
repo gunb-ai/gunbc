@@ -1,17 +1,12 @@
 module gunbc.host.host_identity_knob
 
-import std.types { Bool, String }
-import std.change { KeyedLeafVerdict, keyed_three_way_leaf }
-import product.host_identity { HostIdentity }
-import std.change { keyed_three_way_leaf }
-import std.types { Bool }
 
 type HostIdentityHostnameField
   = HostnameShort
   | HostnameFieldReserved
 
 type HostIdentityKnobKey {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   field: HostIdentityHostnameField
 }
 
@@ -19,9 +14,9 @@ type HostIdentityKnobValue {
   hostname_short: String
 }
 
-type HostIdentityLeafVerdict = KeyedLeafVerdict<HostIdentityKnobValue>
+type HostIdentityLeafVerdict = std.change.KeyedLeafVerdict<HostIdentityKnobValue>
 
-fn host_identity_knob_key(host: HostIdentity) -> HostIdentityKnobKey {
+fn host_identity_knob_key(host: product.host_identity.HostIdentity) -> HostIdentityKnobKey {
   HostIdentityKnobKey { host: host, field: HostnameShort }
 }
 
@@ -38,7 +33,7 @@ fn three_way_leaf(
   observed: HostIdentityKnobValue,
   desired: HostIdentityKnobValue,
 ) -> HostIdentityLeafVerdict {
-  keyed_three_way_leaf(
+  std.change.keyed_three_way_leaf(
     base: base,
     observed: observed,
     desired: desired,

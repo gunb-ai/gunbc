@@ -1,22 +1,5 @@
 module v2.workflow.floor_pure_producer_share
 
-import std.retention { ByteCapacity, CapacityBounded, ExactLimit, Retention, ReleasedAtOwnerScopeExit, RefuseNewStore }
-import std.types { List, Map }
-import std.computation_identity { ComputationIdentity, identity_permits_share }
-import std.materialization_ladder {
-  CacheProvider, ContentKeyed, CoversIdentities, Frame, FrameDemand, IsolatedChildrenFrame,
-  LadderVerdict, MemoTier, PureComputation, SharedStateFrame, group_verdict,
-  AuthoredDuplication, DeadComputation, Discharged, RefusedNoProvider, RefusedScopeTooNarrow,
-  RefusedExistenceKeyed, RefusedRetentionUnbounded, RefusedRetentionUnobserved,
-  RefusedUnmodeledWorldRead, ExemptFreshEffect, AcceptedBelowCostFloor, AcceptedSingleRecompute,
-  AcceptedEffectIsTheUse, RefusedNatureConflict
-}
-import std.measure { Millisecond, Nanosecond, byte_size, millisecond_count, nanosecond, nanosecond_count }
-import v2.workflow.required_floor { required_floor_new_witness_envelope_ms }
-import std.algebra { list_flat_map, list_map, empty_map, map_insert }
-import v2.std.witness { map_get_checked }
-import v2.std.diagnostic { Accepted, Rejected, Outcome }
-import std.optional { Absent, Present, Optional }
 
 type CallSiteDemandCause
   = CalleeUnresolved
@@ -45,11 +28,11 @@ type CallSiteDemandObservation
   = ClosedCallSiteDemand {
       producer: String
       argument_preimage: String
-      identity: ComputationIdentity
-      claims: List<String>
+      identity: std.computation_identity.ComputationIdentity
+      claims: std.types.List<String>
       planned_claims: Int
-      sites: List<String>
-      reads: List<ClaimConsumerRead>
+      sites: std.types.List<String>
+      reads: std.types.List<ClaimConsumerRead>
     }
   | UnadmissibleCallSiteDemand {
       cause: CallSiteDemandCause
@@ -57,34 +40,34 @@ type CallSiteDemandObservation
       sites: Int
     }
 
-fn floor_preparation_frame() -> Frame {
-  Frame { name: "required-floor-preparation", kind: SharedStateFrame }
+fn floor_preparation_frame() -> std.materialization_ladder.Frame {
+  std.materialization_ladder.Frame { name: "required-floor-preparation", kind: std.materialization_ladder.SharedStateFrame }
 }
 
-fn floor_claim_frame(name: String) -> Frame {
-  Frame { name: name, kind: IsolatedChildrenFrame }
+fn floor_claim_frame(name: String) -> std.materialization_ladder.Frame {
+  std.materialization_ladder.Frame { name: name, kind: std.materialization_ladder.IsolatedChildrenFrame }
 }
 
-fn floor_claim_site(name: String) -> List<Frame> {
+fn floor_claim_site(name: String) -> std.types.List<std.materialization_ladder.Frame> {
   [floor_preparation_frame(), floor_claim_frame(name: name)]
 }
 
-fn cross_claim_tier_retention() -> Retention {
-  Retention {
-    release_policy: ReleasedAtOwnerScopeExit,
-    capacity: CapacityBounded {
-      limit: ByteCapacity { limit: ExactLimit { value: byte_size(count: 268435456) } },
-      at_capacity: RefuseNewStore
+fn cross_claim_tier_retention() -> std.retention.Retention {
+  std.retention.Retention {
+    release_policy: std.retention.ReleasedAtOwnerScopeExit,
+    capacity: std.retention.CapacityBounded {
+      limit: std.retention.ByteCapacity { limit: std.retention.ExactLimit { value: std.measure.byte_size(count: 268435456) } },
+      at_capacity: std.retention.RefuseNewStore
     }
   }
 }
 
-fn cross_claim_share_provider(identities: List<String>) -> CacheProvider {
-  CacheProvider {
+fn cross_claim_share_provider(identities: std.types.List<String>) -> std.materialization_ladder.CacheProvider {
+  std.materialization_ladder.CacheProvider {
     id: "floor-cross-claim-pure-share",
     scope: [floor_preparation_frame()],
-    coverage: CoversIdentities { identities: identities },
-    tier: MemoTier { keying: ContentKeyed },
+    coverage: std.materialization_ladder.CoversIdentities { identities: identities },
+    tier: std.materialization_ladder.MemoTier { keying: std.materialization_ladder.ContentKeyed },
     retention: cross_claim_tier_retention()
   }
 }
@@ -93,11 +76,11 @@ fn share_ladder_identity(producer: String, argument_preimage: String) -> String 
   concat(producer, concat(" ", argument_preimage))
 }
 
-fn closed_demand_ladder_verdict(identity: String, claims: List<String>) -> LadderVerdict {
-  group_verdict(
+fn closed_demand_ladder_verdict(identity: String, claims: std.types.List<String>) -> std.materialization_ladder.LadderVerdict {
+  std.materialization_ladder.group_verdict(
     identity: identity,
-    group: list_map(xs: claims, f: fn(c) {
-      FrameDemand { identity: identity, site: floor_claim_site(name: c), nature: PureComputation }
+    group: std.algebra.list_map(xs: claims, f: fn(c) {
+      std.materialization_ladder.FrameDemand { identity: identity, site: floor_claim_site(name: c), nature: std.materialization_ladder.PureComputation }
     }),
     providers: [cross_claim_share_provider(identities: [identity])],
     cost_floor_exempt: []
@@ -114,7 +97,7 @@ type DerivedShareRow {
   identity: String
   basis: ShareBasis
   claims: Int
-  sites: List<String>
+  sites: std.types.List<String>
 }
 
 type ShareDerivationDecline
@@ -123,8 +106,8 @@ type ShareDerivationDecline
   | IdentityGradeNotShareable
   | RefusedByMeasurement
   | CarriedInputProducer
-  | LadderOwesNoCarry { verdict: LadderVerdict }
-  | BundleOfDisjointProjections { sole_projections: List<String> }
+  | LadderOwesNoCarry { verdict: std.materialization_ladder.LadderVerdict }
+  | BundleOfDisjointProjections { sole_projections: std.types.List<String> }
   | ConsumerReadUnknown { cause: ConsumerReadCause }
 
 type DeclinedShareRow {
@@ -140,43 +123,43 @@ type UnadmissibleDemandCount {
 }
 
 type CrossClaimShareDerivation {
-  admitted: List<DerivedShareRow>
-  declined: List<DeclinedShareRow>
-  unadmissible: List<UnadmissibleDemandCount>
+  admitted: std.types.List<DerivedShareRow>
+  declined: std.types.List<DeclinedShareRow>
+  unadmissible: std.types.List<UnadmissibleDemandCount>
 }
 
-fn ladder_decline(verdict: LadderVerdict) -> List<ShareDerivationDecline> {
+fn ladder_decline(verdict: std.materialization_ladder.LadderVerdict) -> std.types.List<ShareDerivationDecline> {
   match verdict {
-    AuthoredDuplication { identity: _, lca: _, site_count: _ } => []
-    AcceptedSingleRecompute { identity: _ } => [DemandedByOneClaim]
-    DeadComputation { identity: _ } => [LadderOwesNoCarry { verdict: verdict }]
-    Discharged { identity: _, lca: _, provider_id: _ } => [LadderOwesNoCarry { verdict: verdict }]
-    RefusedNoProvider { identity: _, lca: _ } => [LadderOwesNoCarry { verdict: verdict }]
-    RefusedScopeTooNarrow { identity: _, lca: _, provider_id: _ } => [LadderOwesNoCarry { verdict: verdict }]
-    RefusedExistenceKeyed { identity: _, lca: _, provider_id: _ } => [LadderOwesNoCarry { verdict: verdict }]
-    RefusedRetentionUnbounded { identity: _, lca: _, provider_id: _ } => [LadderOwesNoCarry { verdict: verdict }]
-    RefusedRetentionUnobserved { identity: _, lca: _, provider_id: _ } => [LadderOwesNoCarry { verdict: verdict }]
-    RefusedUnmodeledWorldRead { identity: _, lca: _ } => [LadderOwesNoCarry { verdict: verdict }]
-    ExemptFreshEffect { identity: _ } => [LadderOwesNoCarry { verdict: verdict }]
-    AcceptedBelowCostFloor { identity: _ } => [LadderOwesNoCarry { verdict: verdict }]
-    AcceptedEffectIsTheUse { identity: _ } => [LadderOwesNoCarry { verdict: verdict }]
-    RefusedNatureConflict { identity: _ } => [LadderOwesNoCarry { verdict: verdict }]
+    std.materialization_ladder.AuthoredDuplication { identity: _, lca: _, site_count: _ } => []
+    std.materialization_ladder.AcceptedSingleRecompute { identity: _ } => [DemandedByOneClaim]
+    std.materialization_ladder.DeadComputation { identity: _ } => [LadderOwesNoCarry { verdict: verdict }]
+    std.materialization_ladder.Discharged { identity: _, lca: _, provider_id: _ } => [LadderOwesNoCarry { verdict: verdict }]
+    std.materialization_ladder.RefusedNoProvider { identity: _, lca: _ } => [LadderOwesNoCarry { verdict: verdict }]
+    std.materialization_ladder.RefusedScopeTooNarrow { identity: _, lca: _, provider_id: _ } => [LadderOwesNoCarry { verdict: verdict }]
+    std.materialization_ladder.RefusedExistenceKeyed { identity: _, lca: _, provider_id: _ } => [LadderOwesNoCarry { verdict: verdict }]
+    std.materialization_ladder.RefusedRetentionUnbounded { identity: _, lca: _, provider_id: _ } => [LadderOwesNoCarry { verdict: verdict }]
+    std.materialization_ladder.RefusedRetentionUnobserved { identity: _, lca: _, provider_id: _ } => [LadderOwesNoCarry { verdict: verdict }]
+    std.materialization_ladder.RefusedUnmodeledWorldRead { identity: _, lca: _ } => [LadderOwesNoCarry { verdict: verdict }]
+    std.materialization_ladder.ExemptFreshEffect { identity: _ } => [LadderOwesNoCarry { verdict: verdict }]
+    std.materialization_ladder.AcceptedBelowCostFloor { identity: _ } => [LadderOwesNoCarry { verdict: verdict }]
+    std.materialization_ladder.AcceptedEffectIsTheUse { identity: _ } => [LadderOwesNoCarry { verdict: verdict }]
+    std.materialization_ladder.RefusedNatureConflict { identity: _ } => [LadderOwesNoCarry { verdict: verdict }]
   }
 }
 
 fn closed_demand_decline(
   producer: String,
   argument_preimage: String,
-  identity: ComputationIdentity,
-  claims: List<String>,
+  identity: std.computation_identity.ComputationIdentity,
+  claims: std.types.List<String>,
   planned_claims: Int,
-  refused_names: List<String>,
-  carried_names: List<String>,
-  debt: List<SingleClaimFillDebtModule>,
-  reads: List<ClaimConsumerRead>
-) -> List<ShareDerivationDecline> {
+  refused_names: std.types.List<String>,
+  carried_names: std.types.List<String>,
+  debt: std.types.List<SingleClaimFillDebtModule>,
+  reads: std.types.List<ClaimConsumerRead>
+) -> std.types.List<ShareDerivationDecline> {
   let bundle = bundle_decline(claims: claims, reads: reads)
-  if identity_permits_share(ci: identity) == false {
+  if std.computation_identity.identity_permits_share(ci: identity) == false {
     [IdentityGradeNotShareable]
   } else if length(xs: bundle) > 0 {
     bundle
@@ -196,7 +179,7 @@ fn closed_demand_decline(
   }
 }
 
-fn read_unobserved_cause(read: ConsumerRead) -> List<ConsumerReadCause> {
+fn read_unobserved_cause(read: ConsumerRead) -> std.types.List<ConsumerReadCause> {
   match read {
     WholeValue => []
     ProjectedField { field: _ } => []
@@ -204,82 +187,82 @@ fn read_unobserved_cause(read: ConsumerRead) -> List<ConsumerReadCause> {
   }
 }
 
-fn unobserved_read_causes(reads: List<ClaimConsumerRead>) -> List<ConsumerReadCause> {
-  list_flat_map(xs: reads, f: fn(r) { read_unobserved_cause(read: r.read) })
+fn unobserved_read_causes(reads: std.types.List<ClaimConsumerRead>) -> std.types.List<ConsumerReadCause> {
+  std.algebra.list_flat_map(xs: reads, f: fn(r) { read_unobserved_cause(read: r.read) })
 }
 
-fn whole_value_readers(reads: List<ClaimConsumerRead>) -> Map<String, Bool> {
-  reads |> fold(init: empty_map(), f: fn(acc, r) {
+fn whole_value_readers(reads: std.types.List<ClaimConsumerRead>) -> std.types.Map<String, Bool> {
+  reads |> fold(init: std.algebra.empty_map(), f: fn(acc, r) {
     match r.read {
-      WholeValue => map_insert(acc, r.claim, true)
+      WholeValue => std.algebra.map_insert(acc, r.claim, true)
       ProjectedField { field: _ } => acc
       ConsumerReadUnobserved { cause: _ } => acc
     }
   })
 }
 
-fn share_map_lookup_causes<T>(o: Outcome<Optional<T>>) -> List<ConsumerReadCause> {
+fn share_map_lookup_causes<T>(o: v2.std.diagnostic.Outcome<std.optional.Optional<T>>) -> std.types.List<ConsumerReadCause> {
   match o {
-    Rejected { diagnostics: _ } => [ShareMapLookupUnreadable]
-    Accepted { value: _, diagnostics: _ } => []
+    v2.std.diagnostic.Rejected { diagnostics: _ } => [ShareMapLookupUnreadable]
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => []
   }
 }
 
-fn reads_whole_value(wholes: Map<String, Bool>, claim: String) -> Bool {
-  let o = map_get_checked(wholes, claim)
+fn reads_whole_value(wholes: std.types.Map<String, Bool>, claim: String) -> Bool {
+  let o = v2.std.witness.map_get_checked(wholes, claim)
   if length(xs: share_map_lookup_causes(o: o)) > 0 {
     false
   } else {
     match o {
-      Accepted { value: Present { value: _ }, diagnostics: _ } => true
-      Accepted { value: Absent, diagnostics: _ } => false
-      Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Accepted { value: std.optional.Present { value: _ }, diagnostics: _ } => true
+      v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => false
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
   }
 }
 
-fn projection_count(counts: Map<String, Int>, field: String) -> Int {
-  let o = map_get_checked(counts, field)
+fn projection_count(counts: std.types.Map<String, Int>, field: String) -> Int {
+  let o = v2.std.witness.map_get_checked(counts, field)
   if length(xs: share_map_lookup_causes(o: o)) > 0 {
     0
   } else {
     match o {
-      Accepted { value: Present { value: n }, diagnostics: _ } => n
-      Accepted { value: Absent, diagnostics: _ } => 0
-      Rejected { diagnostics: _ } => 0
+      v2.std.diagnostic.Accepted { value: std.optional.Present { value: n }, diagnostics: _ } => n
+      v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => 0
+      v2.std.diagnostic.Rejected { diagnostics: _ } => 0
     }
   }
 }
 
 type ShareCountState {
-  counts: Map<String, Int>
-  unread: List<ConsumerReadCause>
+  counts: std.types.Map<String, Int>
+  unread: std.types.List<ConsumerReadCause>
 }
 
-fn add_projection_count(state: ShareCountState, wholes: Map<String, Bool>, claim: String, field: String) -> ShareCountState {
-  let whole_o = map_get_checked(wholes, claim)
+fn add_projection_count(state: ShareCountState, wholes: std.types.Map<String, Bool>, claim: String, field: String) -> ShareCountState {
+  let whole_o = v2.std.witness.map_get_checked(wholes, claim)
   let whole_unread = share_map_lookup_causes(o: whole_o)
   if length(xs: whole_unread) > 0 {
     ShareCountState { counts: state.counts, unread: concat(state.unread, whole_unread) }
   } else if reads_whole_value(wholes: wholes, claim: claim) {
     state
   } else {
-    let count_o = map_get_checked(state.counts, field)
+    let count_o = v2.std.witness.map_get_checked(state.counts, field)
     let count_unread = share_map_lookup_causes(o: count_o)
     if length(xs: count_unread) > 0 {
       ShareCountState { counts: state.counts, unread: concat(state.unread, count_unread) }
     } else {
       ShareCountState {
-        counts: map_insert(state.counts, field, projection_count(counts: state.counts, field: field) + 1),
+        counts: std.algebra.map_insert(state.counts, field, projection_count(counts: state.counts, field: field) + 1),
         unread: state.unread
       }
     }
   }
 }
 
-fn share_count_state(reads: List<ClaimConsumerRead>) -> ShareCountState {
+fn share_count_state(reads: std.types.List<ClaimConsumerRead>) -> ShareCountState {
   let wholes = whole_value_readers(reads: reads)
-  reads |> fold(init: ShareCountState { counts: empty_map(), unread: [] }, f: fn(acc, r) {
+  reads |> fold(init: ShareCountState { counts: std.algebra.empty_map(), unread: [] }, f: fn(acc, r) {
     match r.read {
       ProjectedField { field: f } =>
         add_projection_count(state: acc, wholes: wholes, claim: r.claim, field: f)
@@ -289,7 +272,7 @@ fn share_count_state(reads: List<ClaimConsumerRead>) -> ShareCountState {
   })
 }
 
-fn sole_projections_from_state(reads: List<ClaimConsumerRead>, counts: Map<String, Int>) -> List<String> {
+fn sole_projections_from_state(reads: std.types.List<ClaimConsumerRead>, counts: std.types.Map<String, Int>) -> std.types.List<String> {
   let whole_count = length(xs: filter(xs: reads, predicate: fn(r) {
     match r.read {
       WholeValue => true
@@ -297,10 +280,10 @@ fn sole_projections_from_state(reads: List<ClaimConsumerRead>, counts: Map<Strin
       ConsumerReadUnobserved { cause: _ } => false
     }
   }))
-  list_flat_map(xs: reads, f: fn(r) {
+  std.algebra.list_flat_map(xs: reads, f: fn(r) {
     match r.read {
       ProjectedField { field: f } =>
-        let count_o = map_get_checked(counts, f)
+        let count_o = v2.std.witness.map_get_checked(counts, f)
         let unread = share_map_lookup_causes(o: count_o)
         if length(xs: unread) > 0 {
           []
@@ -315,17 +298,17 @@ fn sole_projections_from_state(reads: List<ClaimConsumerRead>, counts: Map<Strin
   })
 }
 
-fn bundle_decline(claims: List<String>, reads: List<ClaimConsumerRead>) -> List<ShareDerivationDecline> {
+fn bundle_decline(claims: std.types.List<String>, reads: std.types.List<ClaimConsumerRead>) -> std.types.List<ShareDerivationDecline> {
   if length(xs: claims) < 2 {
     []
   } else {
     let unobserved = unobserved_read_causes(reads: reads)
     if length(xs: unobserved) > 0 {
-      list_map(xs: unobserved, f: fn(k) { ConsumerReadUnknown { cause: k } })
+      std.algebra.list_map(xs: unobserved, f: fn(k) { ConsumerReadUnknown { cause: k } })
     } else {
       let state = share_count_state(reads: reads)
       if length(xs: state.unread) > 0 {
-        list_map(xs: state.unread, f: fn(k) { ConsumerReadUnknown { cause: k } })
+        std.algebra.list_map(xs: state.unread, f: fn(k) { ConsumerReadUnknown { cause: k } })
       } else {
         let sole = sole_projections_from_state(reads: reads, counts: state.counts)
         if length(xs: sole) > 0 {
@@ -338,7 +321,7 @@ fn bundle_decline(claims: List<String>, reads: List<ClaimConsumerRead>) -> List<
   }
 }
 
-fn sole_active_debt_claim(claims: List<String>, debt: List<SingleClaimFillDebtModule>) -> List<String> {
+fn sole_active_debt_claim(claims: std.types.List<String>, debt: std.types.List<SingleClaimFillDebtModule>) -> std.types.List<String> {
   if length(xs: claims) == 1 {
     filter(xs: claims, predicate: fn(c) { fill_debt_claim_is_active(claim: c, debt: debt) })
   } else {
@@ -346,7 +329,7 @@ fn sole_active_debt_claim(claims: List<String>, debt: List<SingleClaimFillDebtMo
   }
 }
 
-fn share_basis_of(claims: List<String>, debt: List<SingleClaimFillDebtModule>) -> ShareBasis {
+fn share_basis_of(claims: std.types.List<String>, debt: std.types.List<SingleClaimFillDebtModule>) -> ShareBasis {
   let sole = sole_active_debt_claim(claims: claims, debt: debt)
   if length(xs: sole) == 1 {
     SingleClaimFillDebt { claim: join(sole, "") }
@@ -357,10 +340,10 @@ fn share_basis_of(claims: List<String>, debt: List<SingleClaimFillDebtModule>) -
 
 fn derived_share_rows_for(
   observation: CallSiteDemandObservation,
-  refused_names: List<String>,
-  carried_names: List<String>,
-  debt: List<SingleClaimFillDebtModule>
-) -> List<DerivedShareRow> {
+  refused_names: std.types.List<String>,
+  carried_names: std.types.List<String>,
+  debt: std.types.List<SingleClaimFillDebtModule>
+) -> std.types.List<DerivedShareRow> {
   match observation {
     ClosedCallSiteDemand { producer: p, argument_preimage: a, identity: i, claims: c, planned_claims: n, sites: s, reads: rs } =>
       if length(xs: closed_demand_decline(producer: p, argument_preimage: a, identity: i, claims: c, planned_claims: n, refused_names: refused_names, carried_names: carried_names, debt: debt, reads: rs)) == 0 {
@@ -374,13 +357,13 @@ fn derived_share_rows_for(
 
 fn declined_share_rows_for(
   observation: CallSiteDemandObservation,
-  refused_names: List<String>,
-  carried_names: List<String>,
-  debt: List<SingleClaimFillDebtModule>
-) -> List<DeclinedShareRow> {
+  refused_names: std.types.List<String>,
+  carried_names: std.types.List<String>,
+  debt: std.types.List<SingleClaimFillDebtModule>
+) -> std.types.List<DeclinedShareRow> {
   match observation {
     ClosedCallSiteDemand { producer: p, argument_preimage: a, identity: i, claims: c, planned_claims: n, sites: _, reads: rs } =>
-      list_map(
+      std.algebra.list_map(
         xs: closed_demand_decline(producer: p, argument_preimage: a, identity: i, claims: c, planned_claims: n, refused_names: refused_names, carried_names: carried_names, debt: debt, reads: rs),
         f: fn(d) { DeclinedShareRow { producer: p, argument_preimage: a, decline: d } }
       )
@@ -388,7 +371,7 @@ fn declined_share_rows_for(
   }
 }
 
-fn unadmissible_counts_for(observation: CallSiteDemandObservation) -> List<UnadmissibleDemandCount> {
+fn unadmissible_counts_for(observation: CallSiteDemandObservation) -> std.types.List<UnadmissibleDemandCount> {
   match observation {
     ClosedCallSiteDemand { producer: _, argument_preimage: _, identity: _, claims: _, planned_claims: _, sites: _, reads: _ } => []
     UnadmissibleCallSiteDemand { cause: k, claims: c, sites: n } =>
@@ -397,17 +380,17 @@ fn unadmissible_counts_for(observation: CallSiteDemandObservation) -> List<Unadm
 }
 
 fn derive_cross_claim_share(
-  observations: List<CallSiteDemandObservation>,
-  refused: List<RefusedShareCandidate>,
-  carried: List<CarriedInputWarmRow>,
-  debt: List<SingleClaimFillDebtModule>
+  observations: std.types.List<CallSiteDemandObservation>,
+  refused: std.types.List<RefusedShareCandidate>,
+  carried: std.types.List<CarriedInputWarmRow>,
+  debt: std.types.List<SingleClaimFillDebtModule>
 ) -> CrossClaimShareDerivation {
   let refused_names = refused_share_producers(refused: refused)
   let carried_names = carried_input_warm_producers(rows: carried)
   CrossClaimShareDerivation {
-    admitted: list_flat_map(xs: observations, f: fn(o) { derived_share_rows_for(observation: o, refused_names: refused_names, carried_names: carried_names, debt: debt) }),
-    declined: list_flat_map(xs: observations, f: fn(o) { declined_share_rows_for(observation: o, refused_names: refused_names, carried_names: carried_names, debt: debt) }),
-    unadmissible: list_flat_map(xs: observations, f: fn(o) { unadmissible_counts_for(observation: o) }),
+    admitted: std.algebra.list_flat_map(xs: observations, f: fn(o) { derived_share_rows_for(observation: o, refused_names: refused_names, carried_names: carried_names, debt: debt) }),
+    declined: std.algebra.list_flat_map(xs: observations, f: fn(o) { declined_share_rows_for(observation: o, refused_names: refused_names, carried_names: carried_names, debt: debt) }),
+    unadmissible: std.algebra.list_flat_map(xs: observations, f: fn(o) { unadmissible_counts_for(observation: o) }),
   }
 }
 
@@ -415,24 +398,24 @@ fn floor_cross_claim_share_cost_floor_eval_steps() -> Int {
   5000
 }
 
-fn floor_cross_claim_share_cost_floor_cpu() -> Millisecond {
-  required_floor_new_witness_envelope_ms()
+fn floor_cross_claim_share_cost_floor_cpu() -> std.measure.Millisecond {
+  v2.workflow.required_floor.required_floor_new_witness_envelope_ms()
 }
 
 fn floor_cross_claim_share_cost_floor_cpu_millisecond_count() -> Int {
-  millisecond_count(m: floor_cross_claim_share_cost_floor_cpu())
+  std.measure.millisecond_count(m: floor_cross_claim_share_cost_floor_cpu())
 }
 
-fn floor_cross_claim_fill_wall_per_step_ceiling() -> Nanosecond {
-  nanosecond(count: 25000)
+fn floor_cross_claim_fill_wall_per_step_ceiling() -> std.measure.Nanosecond {
+  std.measure.nanosecond(count: 25000)
 }
 
 fn floor_cross_claim_fill_wall_per_step_ceiling_nanosecond_count() -> Int {
-  nanosecond_count(n: floor_cross_claim_fill_wall_per_step_ceiling())
+  std.measure.nanosecond_count(n: floor_cross_claim_fill_wall_per_step_ceiling())
 }
 
 fn floor_cross_claim_share_derivation(
-  observations: List<CallSiteDemandObservation>
+  observations: std.types.List<CallSiteDemandObservation>
 ) -> CrossClaimShareDerivation {
   derive_cross_claim_share(
     observations: observations,
@@ -442,7 +425,7 @@ fn floor_cross_claim_share_derivation(
   )
 }
 
-fn closed_observation_count(observations: List<CallSiteDemandObservation>) -> Int {
+fn closed_observation_count(observations: std.types.List<CallSiteDemandObservation>) -> Int {
   length(xs: filter(xs: observations, predicate: fn(o) {
     match o {
       ClosedCallSiteDemand { producer: _, argument_preimage: _, identity: _, claims: _, planned_claims: _, sites: _, reads: _ } => true
@@ -452,14 +435,14 @@ fn closed_observation_count(observations: List<CallSiteDemandObservation>) -> In
 }
 
 fn cross_claim_share_derivation_reconciles(
-  observations: List<CallSiteDemandObservation>,
+  observations: std.types.List<CallSiteDemandObservation>,
   derivation: CrossClaimShareDerivation
 ) -> Bool {
   length(xs: derivation.admitted) + length(xs: derivation.declined) == closed_observation_count(observations: observations)
 }
 
-fn derived_share_producers(derivation: CrossClaimShareDerivation) -> List<String> {
-  list_map(xs: derivation.admitted, f: fn(row) { row.producer })
+fn derived_share_producers(derivation: CrossClaimShareDerivation) -> std.types.List<String> {
+  std.algebra.list_map(xs: derivation.admitted, f: fn(row) { row.producer })
 }
 
 type FillDebtDisposition
@@ -478,7 +461,7 @@ type SingleClaimFillDebtClaim {
 
 type SingleClaimFillDebtModule {
   module: String
-  claims: List<SingleClaimFillDebtClaim>
+  claims: std.types.List<SingleClaimFillDebtClaim>
 }
 
 fn fill_debt_standing_is_active(standing: FillDebtStanding) -> Bool {
@@ -488,7 +471,7 @@ fn fill_debt_standing_is_active(standing: FillDebtStanding) -> Bool {
   }
 }
 
-fn fill_debt_claim_is_active(claim: String, debt: List<SingleClaimFillDebtModule>) -> Bool {
+fn fill_debt_claim_is_active(claim: String, debt: std.types.List<SingleClaimFillDebtModule>) -> Bool {
   any(xs: debt, predicate: fn(m) {
     claim.starts_with(concat(m.module, ".")) && any(xs: m.claims, predicate: fn(c) {
       fill_debt_standing_is_active(standing: c.standing) && concat(m.module, concat(".", c.claim)) == claim
@@ -496,20 +479,20 @@ fn fill_debt_claim_is_active(claim: String, debt: List<SingleClaimFillDebtModule
   })
 }
 
-fn fill_debt_active_claims(debt: List<SingleClaimFillDebtModule>) -> List<String> {
-  list_flat_map(xs: debt, f: fn(m) {
-    list_map(
+fn fill_debt_active_claims(debt: std.types.List<SingleClaimFillDebtModule>) -> std.types.List<String> {
+  std.algebra.list_flat_map(xs: debt, f: fn(m) {
+    std.algebra.list_map(
       xs: filter(xs: m.claims, predicate: fn(c) { fill_debt_standing_is_active(standing: c.standing) }),
       f: fn(c) { concat(m.module, concat(".", c.claim)) }
     )
   })
 }
 
-fn floor_single_claim_fill_debt_active_claims() -> List<String> {
+fn floor_single_claim_fill_debt_active_claims() -> std.types.List<String> {
   fill_debt_active_claims(debt: floor_single_claim_fill_debt)
 }
 
-data floor_single_claim_fill_debt: List<SingleClaimFillDebtModule> = [
+data floor_single_claim_fill_debt: std.types.List<SingleClaimFillDebtModule> = [
   SingleClaimFillDebtModule {
     module: "v2.test.claim.body_lowering_data_literal_door",
     claims: [
@@ -1408,7 +1391,7 @@ fn runtime_identity_share_row(member: FrozenRuntimeIdentityProducer) -> RuntimeI
   }
 }
 
-data floor_cross_claim_runtime_identity_residual: List<RuntimeIdentityShareRow> = [
+data floor_cross_claim_runtime_identity_residual: std.types.List<RuntimeIdentityShareRow> = [
   runtime_identity_share_row(member: BashFoldSerializeNode),
   runtime_identity_share_row(member: BashFoldRelationRowWitness),
   runtime_identity_share_row(member: GrammarRelationRowForEmitted),
@@ -1416,11 +1399,11 @@ data floor_cross_claim_runtime_identity_residual: List<RuntimeIdentityShareRow> 
   runtime_identity_share_row(member: TargetProjectArrowBodyToValueExpression)
 ]
 
-fn runtime_identity_residual_producers(rows: List<RuntimeIdentityShareRow>) -> List<String> {
-  list_map(xs: rows, f: fn(r) { r.producer })
+fn runtime_identity_residual_producers(rows: std.types.List<RuntimeIdentityShareRow>) -> std.types.List<String> {
+  std.algebra.list_map(xs: rows, f: fn(r) { r.producer })
 }
 
-fn floor_cross_claim_runtime_identity_residual_producers() -> List<String> {
+fn floor_cross_claim_runtime_identity_residual_producers() -> std.types.List<String> {
   runtime_identity_residual_producers(rows: floor_cross_claim_runtime_identity_residual)
 }
 
@@ -1433,7 +1416,7 @@ type ShareRefusalVerdict =
 type RefusedShareCandidate {
   producer: String
   verdict: ShareRefusalVerdict
-  carrier_modules: List<String>
+  carrier_modules: std.types.List<String>
   measurement: String
   next_trigger: String
 }
@@ -1442,7 +1425,7 @@ fn homonym_census_note() -> String {
   "THE HOMONYM EVIDENCE IS CITED AT REFERENCE GRAIN AND IS A DECLARED FRONTIER. The refusal below fires on a bare spelling RESOLVED through a claim scope that carries two declarers, so the population that ranks this class is (referencing module, bare spelling, candidate declaring modules) -- not a count of homonymous DECLARATIONS, which is a different question a corpus can answer loudly while having no ambiguous reference at all. The reference-grain census is owned by `witty-otter-157` under the `swift-bat-902` reflection lane and is NOT YET AN ENTRY POINT; this row names no census symbol until it is, because a citation that resolves to nothing is worse than an admitted gap. NO CORPUS ROW RECORDS THIS POPULATION TODAY EITHER, AND AN EARLIER REVISION OF THIS SENTENCE SAID ONE DID (review 65792). It cited `gunbc.bare_name_identity_consumer_census` as carrying a row sited at `v2.std.node_reflection` `resolve_type_node` with a `ReachabilityUnmeasured` reach. That row does not exist at this head -- every site in that roster is a v1 emitter module -- so the citation resolved to nothing, in the same sentence that calls a citation resolving to nothing worse than an admitted gap. It came from relaying a peer lane's description of its own UNLANDED PR as though it were a fact about the tree, which is the failure mode `gunbc.recurring_failure_mode` `prose_repealed_by_the_change_that_wrote_it` names one step removed: not a claim this change falsified, but a claim no change had yet made true. The row and the reference-grain census are both PROPOSED in gunbc#11291 by `witty-otter-157` under the `swift-bat-902` reflection lane; neither has landed, and this row cites the symbol when one does. NO FIGURE IS CARRIED HERE IN EITHER DIRECTION (gunbc.design_argument::how_to_work: name the instrument, never transcribe its output -- which governs a qualitative claim exactly as it governs a number). WHAT THE ANSWER WOULD MEAN, since that is what does not age: a NON-EMPTY reference population means the class has live specimens and the upstream repair ranks against a real one; an EMPTY population means these rows are UNGUARDED rather than harmful. NEITHER ANSWER CHANGES THE REFUSAL -- the census ranks the repair, it does not decide the enrolment, and a key that omits an input the value depends on may not be enrolled whatever the population is (gunbc.design_argument::fail_closed: construction, not validation)."
 }
 
-data floor_cross_claim_refused_candidates: List<RefusedShareCandidate> = [
+data floor_cross_claim_refused_candidates: std.types.List<RefusedShareCandidate> = [
   RefusedShareCandidate {
     producer: "v2.extdeps.languages.rust.rust_target_model",
     verdict: MeasuredServeAboveRecompute,
@@ -1509,7 +1492,7 @@ data floor_cross_claim_refused_candidates: List<RefusedShareCandidate> = [
   }
 ]
 
-fn refused_share_producers(refused: List<RefusedShareCandidate>) -> List<String> {
+fn refused_share_producers(refused: std.types.List<RefusedShareCandidate>) -> std.types.List<String> {
   reverse(fold(refused, init: [], f: fn(acc, row) { concat([row.producer], acc) }))
 }
 
@@ -1540,7 +1523,7 @@ type CarriedInputWarmRow {
   measurement: String
 }
 
-data floor_cross_claim_prepared_effect_inputs: List<PreparedEffectInput> = [
+data floor_cross_claim_prepared_effect_inputs: std.types.List<PreparedEffectInput> = [
   PreparedEffectInput {
     acquisition: "v2.test.claim.reference_derived_graph_fixture.fixture_ingest",
     checkout_input: "dag/test/fixture/reference_derived_graph/",
@@ -1549,7 +1532,7 @@ data floor_cross_claim_prepared_effect_inputs: List<PreparedEffectInput> = [
   }
 ]
 
-data floor_cross_claim_carried_input_warm_rows: List<CarriedInputWarmRow> = [
+data floor_cross_claim_carried_input_warm_rows: std.types.List<CarriedInputWarmRow> = [
   CarriedInputWarmRow {
     producer: "v2.test.claim.reference_derived_graph_fixture.xl4_fixture_trees",
     carried_input: "v2.test.claim.reference_derived_graph_fixture.fixture_ingest",
@@ -1558,18 +1541,18 @@ data floor_cross_claim_carried_input_warm_rows: List<CarriedInputWarmRow> = [
   }
 ]
 
-fn carried_input_warm_producers(rows: List<CarriedInputWarmRow>) -> List<String> {
+fn carried_input_warm_producers(rows: std.types.List<CarriedInputWarmRow>) -> std.types.List<String> {
   reverse(fold(rows, init: [], f: fn(acc, row) { concat([row.producer], acc) }))
 }
 
-fn prepared_effect_input_acquisitions(inputs: List<PreparedEffectInput>) -> List<String> {
+fn prepared_effect_input_acquisitions(inputs: std.types.List<PreparedEffectInput>) -> std.types.List<String> {
   reverse(fold(inputs, init: [], f: fn(acc, row) { concat([row.acquisition], acc) }))
 }
 
 fn carried_input_rows_without_a_prepared_input(
-  rows: List<CarriedInputWarmRow>,
-  inputs: List<PreparedEffectInput>
-) -> List<String> {
+  rows: std.types.List<CarriedInputWarmRow>,
+  inputs: std.types.List<PreparedEffectInput>
+) -> std.types.List<String> {
   let prepared = prepared_effect_input_acquisitions(inputs: inputs)
   reverse(fold(rows, init: [], f: fn(acc, row) {
     if any(xs: prepared, predicate: fn(p) { p == row.carried_input }) {

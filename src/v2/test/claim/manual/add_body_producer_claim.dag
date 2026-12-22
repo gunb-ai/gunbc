@@ -1,134 +1,112 @@
 module v2.test.claim.manual.add_body_producer_claim
 
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.test.claim.complexity_gate.table_fixture_add_subject_producer {
-  table_fixture_add_arrow_with_body
-}
-import v2.extdeps.languages.dag { dag_add_binary_body_fixture }
-import v2.std.node { node_same_occurrence,
-  Arrow,
-  Atom,
-  ComputationNode,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Transform,
-  TypeNode,
-  node_synthetic,
-  well_formed,
-  ArrowBodyEdge,
-  core_edge_label,
-  NotADeclaration
-}
-import v2.std.node_query { find_arrow_body_child }
 
 test fn add_body_table_fixture_arrow_accepts() -> Bool {
-  match table_fixture_add_arrow_with_body() {
-    Accepted { value: arrow, diagnostics: _ } =>
-      well_formed(n: arrow)
-        && match find_arrow_body_child(root: arrow) {
-          Accepted { value: body, diagnostics: _ } =>
+  match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body() {
+    v2.std.diagnostic.Accepted { value: arrow, diagnostics: _ } =>
+      v2.std.node.well_formed(n: arrow)
+        && match v2.std.node_query.find_arrow_body_child(root: arrow) {
+          v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
             match body.kind {
-              ComputationNode { behavior: _ } => true
+              v2.std.node.ComputationNode { behavior: _ } => true
               _ => false
             }
-          Rejected { diagnostics: _ } => false
+          v2.std.diagnostic.Rejected { diagnostics: _ } => false
         }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn add_arrow_swapped_operand_body() -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+fn add_arrow_swapped_operand_body() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge {
-        label: Positional,
-        target: node_synthetic(
-          kind: TypeNode { connective: Atom { identity: ^dag_token_plus } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_token_plus } },
           children: []
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: node_synthetic(
-          kind: TypeNode { connective: Atom { identity: ^dag_binding_param_y } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_binding_param_y } },
           children: []
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: node_synthetic(
-          kind: TypeNode { connective: Atom { identity: ^dag_binding_param_x } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_binding_param_x } },
           children: []
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ]
   )
 }
 
 test fn add_body_operand_order_differs() -> Bool {
-  let canonical = dag_add_binary_body_fixture
+  let canonical = v2.extdeps.languages.dag.dag_add_binary_body_fixture
   let swapped = add_arrow_swapped_operand_body()
-  !node_same_occurrence(a: canonical, b: swapped)
+  !v2.std.node.node_same_occurrence(a: canonical, b: swapped)
 }
 
 fn add_body_arrow_with_atom_body_rejects() -> Bool {
-  let arrow = node_synthetic(
-    kind: TypeNode { connective: Arrow },
+  let arrow = v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
-      Edge {
-        label: Positional,
-        target: node_synthetic(
-          kind: TypeNode { connective: Atom { identity: ^dag_binding_type_int } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_binding_type_int } },
           children: []
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: node_synthetic(
-          kind: TypeNode { connective: Atom { identity: ^dag_binding_type_int } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_binding_type_int } },
           children: []
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: node_synthetic(
-          kind: TypeNode { connective: Atom { identity: ^dag_binding_type_int } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_binding_type_int } },
           children: []
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: core_edge_label(marker: ArrowBodyEdge),
-        target: node_synthetic(
-          kind: TypeNode { connective: Atom { identity: ^add_body_producer_fail } },
+      v2.std.node.Edge {
+        label: v2.std.node.core_edge_label(marker: v2.std.node.ArrowBodyEdge),
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^add_body_producer_fail } },
           children: []
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ]
   )
-  !well_formed(n: arrow)
+  !v2.std.node.well_formed(n: arrow)
 }
 
 test fn add_body_edge_targets_binary_transform() -> Bool {
-  match table_fixture_add_arrow_with_body() {
-    Accepted { value: arrow, diagnostics: _ } =>
-      match find_arrow_body_child(root: arrow) {
-        Accepted { value: body, diagnostics: _ } =>
+  match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body() {
+    v2.std.diagnostic.Accepted { value: arrow, diagnostics: _ } =>
+      match v2.std.node_query.find_arrow_body_child(root: arrow) {
+        v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
           match body.kind {
-            ComputationNode { behavior: Transform } => true
+            v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => true
             _ => false
           }
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

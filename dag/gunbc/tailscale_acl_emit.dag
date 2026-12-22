@@ -1,57 +1,54 @@
 module gunbc.tailscale_acl_emit
-import extdeps.languages.json.emit { JsonKeyValue, JsonValue, json_array, json_kv, json_object, serialize_json }
-import std.types { NonEmptyStr }
-import extdeps.tailscale.acl { TailscaleAclPolicy, TailscaleGrant, TailscaleNodeAttr, TailscaleRouteApprover, TailscaleSshRule, TailscaleTagOwnerRow, render_tailscale_acl_selector }
 
 
-fn selector_array_json(items: List<TailscaleAclSelector>) -> JsonValue {
-  json_array(elements: items |> map(s => extdeps.languages.json.emit.json_string(s: render_tailscale_acl_selector(s: s))))
+fn selector_array_json(items: List<TailscaleAclSelector>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_array(elements: items |> map(s => extdeps.languages.json.emit.json_string(s: extdeps.tailscale.acl.render_tailscale_acl_selector(s: s))))
 }
 
-fn string_array_json(items: List<NonEmptyStr>) -> JsonValue {
-  json_array(elements: items |> map(s => extdeps.languages.json.emit.json_string(s: s)))
+fn string_array_json(items: List<std.types.NonEmptyStr>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_array(elements: items |> map(s => extdeps.languages.json.emit.json_string(s: s)))
 }
 
-fn grant_json(g: TailscaleGrant) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "src", value: selector_array_json(items: g.src)),
-    json_kv(key: "dst", value: selector_array_json(items: g.dst)),
-    json_kv(key: "ip", value: selector_array_json(items: g.ip)),
+fn grant_json(g: extdeps.tailscale.acl.TailscaleGrant) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "src", value: selector_array_json(items: g.src)),
+    extdeps.languages.json.emit.json_kv(key: "dst", value: selector_array_json(items: g.dst)),
+    extdeps.languages.json.emit.json_kv(key: "ip", value: selector_array_json(items: g.ip)),
   ])
 }
 
-fn ssh_rule_json(r: TailscaleSshRule) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "action", value: extdeps.languages.json.emit.json_string(s: r.action)),
-    json_kv(key: "src", value: selector_array_json(items: r.src)),
-    json_kv(key: "dst", value: selector_array_json(items: r.dst)),
-    json_kv(key: "users", value: selector_array_json(items: r.users)),
+fn ssh_rule_json(r: extdeps.tailscale.acl.TailscaleSshRule) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "action", value: extdeps.languages.json.emit.json_string(s: r.action)),
+    extdeps.languages.json.emit.json_kv(key: "src", value: selector_array_json(items: r.src)),
+    extdeps.languages.json.emit.json_kv(key: "dst", value: selector_array_json(items: r.dst)),
+    extdeps.languages.json.emit.json_kv(key: "users", value: selector_array_json(items: r.users)),
   ])
 }
 
-fn node_attr_json(n: TailscaleNodeAttr) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "target", value: string_array_json(items: n.target)),
-    json_kv(key: "attr", value: string_array_json(items: n.attr)),
+fn node_attr_json(n: extdeps.tailscale.acl.TailscaleNodeAttr) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "target", value: string_array_json(items: n.target)),
+    extdeps.languages.json.emit.json_kv(key: "attr", value: string_array_json(items: n.attr)),
   ])
 }
 
-fn tag_owner_json(row: TailscaleTagOwnerRow) -> JsonKeyValue {
-  json_kv(key: row.tag, value: string_array_json(items: row.owners))
+fn tag_owner_json(row: extdeps.tailscale.acl.TailscaleTagOwnerRow) -> extdeps.languages.json.emit.JsonKeyValue {
+  extdeps.languages.json.emit.json_kv(key: row.tag, value: string_array_json(items: row.owners))
 }
 
-fn route_approver_json(row: TailscaleRouteApprover) -> JsonKeyValue {
-  json_kv(key: row.route, value: string_array_json(items: row.approvers))
+fn route_approver_json(row: extdeps.tailscale.acl.TailscaleRouteApprover) -> extdeps.languages.json.emit.JsonKeyValue {
+  extdeps.languages.json.emit.json_kv(key: row.route, value: string_array_json(items: row.approvers))
 }
 
-fn tailscale_acl_policy_json(policy: TailscaleAclPolicy) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "grants", value: json_array(elements: policy.grants |> map(g => grant_json(g: g)))),
-    json_kv(key: "ssh", value: json_array(elements: policy.ssh |> map(r => ssh_rule_json(r: r)))),
-    json_kv(key: "nodeAttrs", value: json_array(elements: policy.node_attrs |> map(n => node_attr_json(n: n)))),
-    json_kv(key: "tagOwners", value: json_object(members: policy.tag_owners |> map(row => tag_owner_json(row: row)))),
-    json_kv(key: "autoApprovers", value: json_object(members: [
-      json_kv(key: "routes", value: json_object(members: policy.route_approvers |> map(row => route_approver_json(row: row)))),
+fn tailscale_acl_policy_json(policy: extdeps.tailscale.acl.TailscaleAclPolicy) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "grants", value: extdeps.languages.json.emit.json_array(elements: policy.grants |> map(g => grant_json(g: g)))),
+    extdeps.languages.json.emit.json_kv(key: "ssh", value: extdeps.languages.json.emit.json_array(elements: policy.ssh |> map(r => ssh_rule_json(r: r)))),
+    extdeps.languages.json.emit.json_kv(key: "nodeAttrs", value: extdeps.languages.json.emit.json_array(elements: policy.node_attrs |> map(n => node_attr_json(n: n)))),
+    extdeps.languages.json.emit.json_kv(key: "tagOwners", value: extdeps.languages.json.emit.json_object(members: policy.tag_owners |> map(row => tag_owner_json(row: row)))),
+    extdeps.languages.json.emit.json_kv(key: "autoApprovers", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "routes", value: extdeps.languages.json.emit.json_object(members: policy.route_approvers |> map(row => route_approver_json(row: row)))),
     ])),
   ])
 }

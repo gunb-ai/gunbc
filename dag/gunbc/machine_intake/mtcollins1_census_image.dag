@@ -1,68 +1,38 @@
 module gunbc.machine_intake.mtcollins1_census_image
 
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { list_append }
-import extdeps.firmware.kernel_cmdline { KernelCmdlineArg, KernelKeyValue }
-import std.measure { Bandwidth, bandwidth, bandwidth_count }
-import extdeps.kmod.libkmod { libkmod_log_priority_env_name, libkmod_log_priority_info }
-import extdeps.systemd.udevd { udevd_log_level_cmdline_key, systemd_log_level_debug, systemd_log_target_env_name, systemd_log_target_kmsg }
-import extdeps.linux.kernel { linux_printk_devkmsg_on_cmdline_arg }
-import extdeps.provisioning.ubuntu_install_media { noble_numbat_2404_3_live_server_arm64 }
-import extdeps.provisioning.ubuntu_seeded_install_media {
-  NoCloudSeedFile,
-  UbuntuSeededInstallMediaBuildInput,
-  ubuntu_seeded_install_media_grub_kernel_cmdline,
-  ubuntu_seeded_install_media_image_name,
-  ubuntu_seeded_install_media_record_path,
-}
-import extdeps.os.ubuntu_autoinstall { UbuntuAutoinstallLiveCommands }
-import gunbc.os_install_emit { autoinstall_live_commands_user_data, AutoinstallUserData, AutoinstallUserDataRendered, AutoinstallUserDataRefused }
-import gunbc.provisioning.seeded_install_media_policy { seeded_install_media_pinned_dates, seeded_install_media_builder_revision }
-import std.optional { Present }
-import gunbc.host.boot_medium { BootImageExport, BootMedium, BootMediumNoTerminal, BootMediumVolumeLabel, BootMediumRunnerHostUp, bmc_boot_image_export, boot_image_export_eq, stock_installer_boot_medium }
-import gunbc.machine_intake.boot_image_fetch { boot_image_published_path }
-import gunbc.machine_intake.host_capture_envelope {
-  HostCaptureStage,
-  host_capture_program,
-}
-import gunbc.machine_intake.mtcollins1_boot_milestone { mtcollins1_census_stages }
-import extdeps.ssh.known_hosts { known_hosts_host_field }
-import std.nat { nat_to_decimal_string }
-import gunbc.host.boot_medium_served_readback { BootMediumServedCheck, BootMediumServedMeasureOnly, BootMediumServedRecordFirst, BootMediumServedCheckRefused }
 
-data mtcollins1_census_machine: NonEmptyStr = operator_host_mtcollins1 as NonEmptyStr
+data mtcollins1_census_machine: std.types.NonEmptyStr = gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as std.types.NonEmptyStr
 
-data mtcollins1_census_console_tty: NonEmptyStr = "ttyAMA0"
+data mtcollins1_census_console_tty: std.types.NonEmptyStr = "ttyAMA0"
 
-data mtcollins1_census_console_baud: Bandwidth = bandwidth(count: 115200)
+data mtcollins1_census_console_baud: std.measure.Bandwidth = std.measure.bandwidth(count: 115200)
 
-data mtcollins1_census_console_device: NonEmptyStr = concat("/dev/", mtcollins1_census_console_tty as String) as NonEmptyStr
+data mtcollins1_census_console_device: std.types.NonEmptyStr = concat("/dev/", mtcollins1_census_console_tty as String) as std.types.NonEmptyStr
 
-data mtcollins1_census_console_arg: KernelCmdlineArg = KernelKeyValue {
+data mtcollins1_census_console_arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg = extdeps.firmware.kernel_cmdline.KernelKeyValue {
   key: "console",
-  value: concat(mtcollins1_census_console_tty as String, ",", nat_to_decimal_string(value: bandwidth_count(b: mtcollins1_census_console_baud))),
+  value: concat(mtcollins1_census_console_tty as String, ",", std.nat.nat_to_decimal_string(value: std.measure.bandwidth_count(b: mtcollins1_census_console_baud))),
 }
 
-data mtcollins1_census_module_identity_args: List<KernelCmdlineArg> = [
-  KernelKeyValue { key: libkmod_log_priority_env_name, value: libkmod_log_priority_info as String },
-  KernelKeyValue { key: udevd_log_level_cmdline_key, value: systemd_log_level_debug as String },
-  KernelKeyValue { key: systemd_log_target_env_name, value: systemd_log_target_kmsg as String },
-  linux_printk_devkmsg_on_cmdline_arg,
+data mtcollins1_census_module_identity_args: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg> = [
+  extdeps.firmware.kernel_cmdline.KernelKeyValue { key: extdeps.kmod.libkmod.libkmod_log_priority_env_name, value: extdeps.kmod.libkmod.libkmod_log_priority_info as String },
+  extdeps.firmware.kernel_cmdline.KernelKeyValue { key: extdeps.systemd.udevd.udevd_log_level_cmdline_key, value: extdeps.systemd.udevd.systemd_log_level_debug as String },
+  extdeps.firmware.kernel_cmdline.KernelKeyValue { key: extdeps.systemd.udevd.systemd_log_target_env_name, value: extdeps.systemd.udevd.systemd_log_target_kmsg as String },
+  extdeps.linux.kernel.linux_printk_devkmsg_on_cmdline_arg,
 ]
 
-data mtcollins1_census_nocloud_dir: NonEmptyStr = "gunbc-census"
+data mtcollins1_census_nocloud_dir: std.types.NonEmptyStr = "gunbc-census"
 
-data mtcollins1_census_program_file: NonEmptyStr = "capture.sh"
+data mtcollins1_census_program_file: std.types.NonEmptyStr = "capture.sh"
 
-data mtcollins1_census_halt_command: NonEmptyStr = "poweroff -f"
+data mtcollins1_census_halt_command: std.types.NonEmptyStr = "poweroff -f"
 
-data mtcollins1_census_volume_id: NonEmptyStr = "GUNBC_MTC1_CENSUS_2404_3"
+data mtcollins1_census_volume_id: std.types.NonEmptyStr = "GUNBC_MTC1_CENSUS_2404_3"
 
-data mtcollins1_census_image_stem: NonEmptyStr = "gunbc-mtcollins1-census-ubuntu-24.04.3-arm64"
+data mtcollins1_census_image_stem: std.types.NonEmptyStr = "gunbc-mtcollins1-census-ubuntu-24.04.3-arm64"
 
-fn census_capture_program(machine: NonEmptyStr, console_device: NonEmptyStr, halt_command: NonEmptyStr, stages: List<HostCaptureStage>) -> NonEmptyStr {
-  host_capture_program(
+fn census_capture_program(machine: std.types.NonEmptyStr, console_device: std.types.NonEmptyStr, halt_command: std.types.NonEmptyStr, stages: std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage>) -> std.types.NonEmptyStr {
+  gunbc.machine_intake.host_capture_envelope.host_capture_program(
     machine: machine,
     console_device: console_device,
     stages: stages,
@@ -70,47 +40,47 @@ fn census_capture_program(machine: NonEmptyStr, console_device: NonEmptyStr, hal
   )
 }
 
-fn census_program_on_medium(nocloud_dir: NonEmptyStr, program_file: NonEmptyStr) -> NonEmptyStr {
-  concat("/cdrom/", nocloud_dir as String, "/", program_file as String) as NonEmptyStr
+fn census_program_on_medium(nocloud_dir: std.types.NonEmptyStr, program_file: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat("/cdrom/", nocloud_dir as String, "/", program_file as String) as std.types.NonEmptyStr
 }
 
-fn census_live_commands(nocloud_dir: NonEmptyStr, program_file: NonEmptyStr) -> UbuntuAutoinstallLiveCommands {
-  UbuntuAutoinstallLiveCommands {
+fn census_live_commands(nocloud_dir: std.types.NonEmptyStr, program_file: std.types.NonEmptyStr) -> extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands {
+  extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands {
     autoinstall_version: 1,
-    early_commands: [concat("sh ", census_program_on_medium(nocloud_dir: nocloud_dir, program_file: program_file) as String) as NonEmptyStr],
+    early_commands: [concat("sh ", census_program_on_medium(nocloud_dir: nocloud_dir, program_file: program_file) as String) as std.types.NonEmptyStr],
   }
 }
 
-data mtcollins1_census_live_commands: UbuntuAutoinstallLiveCommands = census_live_commands(
+data mtcollins1_census_live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands = census_live_commands(
   nocloud_dir: mtcollins1_census_nocloud_dir,
   program_file: mtcollins1_census_program_file,
 )
 
-data mtcollins1_census_pinned_grub_cmdline: List<KernelCmdlineArg> = list_append(
-  left: ubuntu_seeded_install_media_grub_kernel_cmdline(nocloud_dir: mtcollins1_census_nocloud_dir),
+data mtcollins1_census_pinned_grub_cmdline: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg> = std.algebra.list_append(
+  left: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_grub_kernel_cmdline(nocloud_dir: mtcollins1_census_nocloud_dir),
   right: [mtcollins1_census_console_arg],
 )
 
-data mtcollins1_census_grub_cmdline: List<KernelCmdlineArg> = list_append(
+data mtcollins1_census_grub_cmdline: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg> = std.algebra.list_append(
   left: mtcollins1_census_pinned_grub_cmdline,
   right: mtcollins1_census_module_identity_args,
 )
 
 fn census_seeded_image_input(
-  image_stem: NonEmptyStr,
-  volume_id: NonEmptyStr,
-  user_data_body: NonEmptyStr,
-  grub_kernel_cmdline: List<KernelCmdlineArg>,
-  nocloud_dir: NonEmptyStr,
-  program_file: NonEmptyStr,
-  program_content: NonEmptyStr,
-) -> UbuntuSeededInstallMediaBuildInput {
-  UbuntuSeededInstallMediaBuildInput {
-    stock_artifact: noble_numbat_2404_3_live_server_arm64,
+  image_stem: std.types.NonEmptyStr,
+  volume_id: std.types.NonEmptyStr,
+  user_data_body: std.types.NonEmptyStr,
+  grub_kernel_cmdline: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg>,
+  nocloud_dir: std.types.NonEmptyStr,
+  program_file: std.types.NonEmptyStr,
+  program_content: std.types.NonEmptyStr,
+) -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+  extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+    stock_artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64,
     nocloud_dir_on_iso: nocloud_dir,
     user_data_body: user_data_body,
     seed_files: [
-      NoCloudSeedFile {
+      extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile {
         name: program_file,
         content: program_content,
       },
@@ -118,37 +88,37 @@ fn census_seeded_image_input(
     seed_artifacts: [],
     grub_kernel_cmdline: grub_kernel_cmdline,
     volume_id: volume_id,
-    pinned_dates: seeded_install_media_pinned_dates,
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
     image_stem: image_stem,
-    builder_revision: seeded_install_media_builder_revision,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
   }
 }
 
 type CensusImage
-  = CensusImageDerived { input: UbuntuSeededInstallMediaBuildInput }
+  = CensusImageDerived { input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput }
   | CensusImageRefused { reason: String }
 
 fn census_image_derivation(
-  stages: List<HostCaptureStage>,
-  machine: NonEmptyStr,
-  console_device: NonEmptyStr,
-  halt_command: NonEmptyStr,
-  image_stem: NonEmptyStr,
-  volume_id: NonEmptyStr,
-  grub_kernel_cmdline: List<KernelCmdlineArg>,
-  nocloud_dir: NonEmptyStr,
-  program_file: NonEmptyStr,
+  stages: std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage>,
+  machine: std.types.NonEmptyStr,
+  console_device: std.types.NonEmptyStr,
+  halt_command: std.types.NonEmptyStr,
+  image_stem: std.types.NonEmptyStr,
+  volume_id: std.types.NonEmptyStr,
+  grub_kernel_cmdline: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg>,
+  nocloud_dir: std.types.NonEmptyStr,
+  program_file: std.types.NonEmptyStr,
 ) -> CensusImage {
   let program = census_capture_program(machine: machine, console_device: console_device, halt_command: halt_command, stages: stages)
   let live_commands = census_live_commands(nocloud_dir: nocloud_dir, program_file: program_file)
-  match autoinstall_live_commands_user_data(payload: live_commands) {
-    AutoinstallUserDataRefused { reason: r } => CensusImageRefused { reason: r }
-    AutoinstallUserDataRendered { content: body } =>
+  match gunbc.os_install_emit.autoinstall_live_commands_user_data(payload: live_commands) {
+    gunbc.os_install_emit.AutoinstallUserDataRefused { reason: r } => CensusImageRefused { reason: r }
+    gunbc.os_install_emit.AutoinstallUserDataRendered { content: body } =>
       CensusImageDerived {
         input: census_seeded_image_input(
           image_stem: image_stem,
           volume_id: volume_id,
-          user_data_body: body as NonEmptyStr,
+          user_data_body: body as std.types.NonEmptyStr,
           grub_kernel_cmdline: grub_kernel_cmdline,
           nocloud_dir: nocloud_dir,
           program_file: program_file,
@@ -159,7 +129,7 @@ fn census_image_derivation(
 }
 
 data mtcollins1_census_image: CensusImage = census_image_derivation(
-  stages: mtcollins1_census_stages,
+  stages: gunbc.machine_intake.mtcollins1_boot_milestone.mtcollins1_census_stages,
   machine: mtcollins1_census_machine,
   console_device: mtcollins1_census_console_device,
   halt_command: mtcollins1_census_halt_command,
@@ -171,7 +141,7 @@ data mtcollins1_census_image: CensusImage = census_image_derivation(
 )
 
 data mtcollins1_census_pinned_image: CensusImage = census_image_derivation(
-  stages: mtcollins1_census_stages,
+  stages: gunbc.machine_intake.mtcollins1_boot_milestone.mtcollins1_census_stages,
   machine: mtcollins1_census_machine,
   console_device: mtcollins1_census_console_device,
   halt_command: mtcollins1_census_halt_command,
@@ -182,67 +152,67 @@ data mtcollins1_census_pinned_image: CensusImage = census_image_derivation(
   program_file: mtcollins1_census_program_file,
 )
 
-fn census_image_stock_path() -> NonEmptyStr {
-  boot_image_published_path(export_dir: stock_installer_boot_medium.export.dir, image_name: stock_installer_boot_medium.image_name)
+fn census_image_stock_path() -> std.types.NonEmptyStr {
+  gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: gunbc.host.boot_medium.stock_installer_boot_medium.export.dir, image_name: gunbc.host.boot_medium.stock_installer_boot_medium.image_name)
 }
 
-fn census_boot_medium(image_stem: NonEmptyStr, volume_id: NonEmptyStr, output_digest: NonEmptyStr) -> BootMedium {
-  BootMedium {
-    image_name: ubuntu_seeded_install_media_image_name(image_stem: image_stem, output_digest: output_digest),
+fn census_boot_medium(image_stem: std.types.NonEmptyStr, volume_id: std.types.NonEmptyStr, output_digest: std.types.NonEmptyStr) -> gunbc.host.boot_medium.BootMedium {
+  gunbc.host.boot_medium.BootMedium {
+    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: image_stem, output_digest: output_digest),
     digest: output_digest,
-    export: bmc_boot_image_export,
-    terminal: BootMediumVolumeLabel { label: volume_id },
+    export: gunbc.host.boot_medium.bmc_boot_image_export,
+    terminal: gunbc.host.boot_medium.BootMediumVolumeLabel { label: volume_id },
   }
 }
 
 type CensusMediumQualification
-  = CensusMediumQualified { digest: NonEmptyStr, export: BootImageExport }
+  = CensusMediumQualified { digest: std.types.NonEmptyStr, export: gunbc.host.boot_medium.BootImageExport }
   | CensusMediumNotCensus
-  | CensusMediumExporterUnsupported { supported: BootImageExport, named: BootImageExport }
+  | CensusMediumExporterUnsupported { supported: gunbc.host.boot_medium.BootImageExport, named: gunbc.host.boot_medium.BootImageExport }
 
-fn census_medium_qualification(image_stem: NonEmptyStr, volume_id: NonEmptyStr, medium: BootMedium) -> CensusMediumQualification {
+fn census_medium_qualification(image_stem: std.types.NonEmptyStr, volume_id: std.types.NonEmptyStr, medium: gunbc.host.boot_medium.BootMedium) -> CensusMediumQualification {
   let census = census_boot_medium(image_stem: image_stem, volume_id: volume_id, output_digest: medium.digest)
   let labelled = match medium.terminal {
-    BootMediumVolumeLabel { label: l } => (l as String) == (volume_id as String)
-    BootMediumNoTerminal { reason: _ } => false
-    BootMediumRunnerHostUp { label: _ } => false
+    gunbc.host.boot_medium.BootMediumVolumeLabel { label: l } => (l as String) == (volume_id as String)
+    gunbc.host.boot_medium.BootMediumNoTerminal { reason: _ } => false
+    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _ } => false
   }
   if !(labelled && (medium.image_name as String) == (census.image_name as String)) {
     CensusMediumNotCensus
-  } else if boot_image_export_eq(a: medium.export, b: census.export) {
+  } else if gunbc.host.boot_medium.boot_image_export_eq(a: medium.export, b: census.export) {
     CensusMediumQualified { digest: medium.digest, export: medium.export }
   } else {
     CensusMediumExporterUnsupported { supported: census.export, named: medium.export }
   }
 }
 
-fn boot_image_export_text(export: BootImageExport) -> String {
-  concat(export.target.principal as String, "@", known_hosts_host_field(address: export.target.address) as String, ":", export.dir as String)
+fn boot_image_export_text(export: gunbc.host.boot_medium.BootImageExport) -> String {
+  concat(export.target.principal as String, "@", extdeps.ssh.known_hosts.known_hosts_host_field(address: export.target.address) as String, ":", export.dir as String)
 }
 
-fn census_record_path(input: UbuntuSeededInstallMediaBuildInput) -> NonEmptyStr {
-  ubuntu_seeded_install_media_record_path(dir: bmc_boot_image_export.dir, input: input)
+fn census_record_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> std.types.NonEmptyStr {
+  extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_record_path(dir: gunbc.host.boot_medium.bmc_boot_image_export.dir, input: input)
 }
 
-fn census_served_check(medium: BootMedium, image: CensusImage) -> BootMediumServedCheck {
+fn census_served_check(medium: gunbc.host.boot_medium.BootMedium, image: CensusImage) -> gunbc.host.boot_medium_served_readback.BootMediumServedCheck {
   match medium.terminal {
-    BootMediumVolumeLabel { label: _ } =>
+    gunbc.host.boot_medium.BootMediumVolumeLabel { label: _ } =>
       match image {
-        CensusImageRefused { reason: why } => BootMediumServedCheckRefused { cause: concat("the census build input has no derivation (", why, "), so there is no build key to find a record by; refusing") }
+        CensusImageRefused { reason: why } => gunbc.host.boot_medium_served_readback.BootMediumServedCheckRefused { cause: concat("the census build input has no derivation (", why, "), so there is no build key to find a record by; refusing") }
         CensusImageDerived { input: input } =>
           match census_medium_qualification(image_stem: input.image_stem, volume_id: input.volume_id, medium: medium) {
-            CensusMediumQualified { digest: _, export: _ } => BootMediumServedRecordFirst { record_path: census_record_path(input: input) }
-            CensusMediumNotCensus => BootMediumServedCheckRefused { cause: concat("the medium ", medium.image_name as String, " carries a census volume label but is not the census image of the current derivation, so there is no derivation record to read back") }
+            CensusMediumQualified { digest: _, export: _ } => gunbc.host.boot_medium_served_readback.BootMediumServedRecordFirst { record_path: census_record_path(input: input) }
+            CensusMediumNotCensus => gunbc.host.boot_medium_served_readback.BootMediumServedCheckRefused { cause: concat("the medium ", medium.image_name as String, " carries a census volume label but is not the census image of the current derivation, so there is no derivation record to read back") }
             CensusMediumExporterUnsupported { supported: sup, named: n } =>
-              BootMediumServedCheckRefused { cause: concat("the census medium names the exporter ", boot_image_export_text(export: n), " but the census is published to and read back from ", boot_image_export_text(export: sup), "; refusing rather than reading back bytes the medium does not name") }
+              gunbc.host.boot_medium_served_readback.BootMediumServedCheckRefused { cause: concat("the census medium names the exporter ", boot_image_export_text(export: n), " but the census is published to and read back from ", boot_image_export_text(export: sup), "; refusing rather than reading back bytes the medium does not name") }
           }
       }
-    BootMediumNoTerminal { reason: _ } => BootMediumServedMeasureOnly
-    BootMediumRunnerHostUp { label: _ } => BootMediumServedMeasureOnly
+    gunbc.host.boot_medium.BootMediumNoTerminal { reason: _ } => gunbc.host.boot_medium_served_readback.BootMediumServedMeasureOnly
+    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _ } => gunbc.host.boot_medium_served_readback.BootMediumServedMeasureOnly
   }
 }
 
-data mtcollins1_census_boot_medium: BootMedium = census_boot_medium(
+data mtcollins1_census_boot_medium: gunbc.host.boot_medium.BootMedium = census_boot_medium(
   image_stem: mtcollins1_census_image_stem,
   volume_id: mtcollins1_census_volume_id,
   output_digest: "161b98b9bb389a803805b582203fe73fa9a3ec421e3783b6463528124c2bd513",

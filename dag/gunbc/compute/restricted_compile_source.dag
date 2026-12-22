@@ -1,66 +1,51 @@
 module gunbc.compute.restricted_compile_source
 
-import std.types { String, Bool, Int, List, NonEmptyStr, Bytes }
-import std.optional { Optional, Present, Absent }
-import std.list { distinct_by_key }
-import std.algebra { zip_map }
-import std.encoding { ascii_decode_octets, AsciiDecoded, AsciiNonAscii }
-import std.integer { UInt8 }
-import extdeps.git.object_store {
-  GitObjectFormat, GitObjectFormatSha1, GitObjectId, GitTreeMode,
-  GitRegularBlobMode, GitExecutableBlobMode, GitSymlinkMode, GitSubtreeMode, GitlinkMode,
-  GitTreePathEntry, GitLsTreeRecursiveZDecoded, GitLsTreeRecursiveZRefused,
-  git_decode_ls_tree_recursive_z, git_path_octets, git_object_id_wire_hex,
-}
-import extdeps.tools.tar { TarVerboseMember, tar_verbose_member_of_line }
-import gunbc.live_deploy.release_locus { ReleaseReceiptMint, release_locus_tree_receipt_mint }
-import gunbc.compute.restricted_compile_units { restricted_compile_request_dir_member, restricted_compile_identity_member, restricted_compile_path_member, restricted_compile_claims_member, restricted_compile_declared_members, restricted_compile_tree_identity_variable, restricted_compile_tree_receipt_member }
 
 
-fn restricted_compile_path_octet_admitted(o: UInt8) -> Bool {
+fn restricted_compile_path_octet_admitted(o: std.integer.UInt8) -> Bool {
   let v = o as Int
   (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || (v >= 48 && v <= 57)
     || v == 46 || v == 95 || v == 43 || v == 45 || v == 47
 }
 
 type RestrictedCompilePathReading
-  = RestrictedCompilePathAdmitted { text: NonEmptyStr }
+  = RestrictedCompilePathAdmitted { text: std.types.NonEmptyStr }
   | RestrictedCompilePathRefused { reason: String }
 
-fn restricted_compile_path_admission(octets: List<UInt8>) -> RestrictedCompilePathReading {
+fn restricted_compile_path_admission(octets: std.types.List<std.integer.UInt8>) -> RestrictedCompilePathReading {
   if !all(octets, o => restricted_compile_path_octet_admitted(o: o)) {
     RestrictedCompilePathRefused { reason: "a path carries a byte outside the supported set (ASCII letters, digits and . _ + - /)" }
   } else {
-    match ascii_decode_octets(octets: map(octets, o => o as Int)) {
-      AsciiNonAscii { at: _, octet: _ } => RestrictedCompilePathRefused { reason: "a path is not ASCII text" }
-      AsciiDecoded { text } =>
+    match std.encoding.ascii_decode_octets(octets: map(octets, o => o as Int)) {
+      std.encoding.AsciiNonAscii { at: _, octet: _ } => RestrictedCompilePathRefused { reason: "a path is not ASCII text" }
+      std.encoding.AsciiDecoded { text } =>
         if text == "" {
           RestrictedCompilePathRefused { reason: "a path is empty" }
         } else if any(split(s: text, delimiter: "/"), c => c == "" || c == "." || c == "..") {
           RestrictedCompilePathRefused { reason: concat("a path has an empty, . or .. component: ", text) }
-        } else if text == (restricted_compile_request_dir_member as String) || starts_with(s: text, prefix: concat(restricted_compile_request_dir_member as String, "/")) {
+        } else if text == (gunbc.compute.restricted_compile_units.restricted_compile_request_dir_member as String) || starts_with(s: text, prefix: concat(gunbc.compute.restricted_compile_units.restricted_compile_request_dir_member as String, "/")) {
           RestrictedCompilePathRefused { reason: concat("a path is under the reserved request prefix: ", text) }
-        } else if text == restricted_compile_tree_receipt_member() {
+        } else if text == gunbc.compute.restricted_compile_units.restricted_compile_tree_receipt_member() {
           RestrictedCompilePathRefused { reason: concat("a path is the tree receipt the service writes: ", text) }
         } else {
-          RestrictedCompilePathAdmitted { text: text as NonEmptyStr }
+          RestrictedCompilePathAdmitted { text: text as std.types.NonEmptyStr }
         }
     }
   }
 }
 
-data restricted_compile_link_exception_paths: List<NonEmptyStr> = ["CLAUDE.md", "README.md"]
-data restricted_compile_link_exception_blob: NonEmptyStr = "7d9f0c87032be4e834ab4ad1ac88cd47e42542fb"
+data restricted_compile_link_exception_paths: std.types.List<std.types.NonEmptyStr> = ["CLAUDE.md", "README.md"]
+data restricted_compile_link_exception_blob: std.types.NonEmptyStr = "7d9f0c87032be4e834ab4ad1ac88cd47e42542fb"
 
-fn restricted_compile_link_is_excepted(path: NonEmptyStr, oid: GitObjectId) -> Bool {
+fn restricted_compile_link_is_excepted(path: std.types.NonEmptyStr, oid: extdeps.git.object_store.GitObjectId) -> Bool {
   any(restricted_compile_link_exception_paths, p => p == path)
-    && git_object_id_wire_hex(oid: oid) == restricted_compile_link_exception_blob
+    && extdeps.git.object_store.git_object_id_wire_hex(oid: oid) == restricted_compile_link_exception_blob
 }
 
 
 type RestrictedCompileSourceFile {
-  path: NonEmptyStr
-  oid: GitObjectId
+  path: std.types.NonEmptyStr
+  oid: extdeps.git.object_store.GitObjectId
 }
 
 type RestrictedCompileEntryReading
@@ -68,57 +53,57 @@ type RestrictedCompileEntryReading
   | RestrictedCompileEntrySkippedLink
   | RestrictedCompileEntryRefused { reason: String }
 
-fn restricted_compile_entry_admission(entry: GitTreePathEntry) -> RestrictedCompileEntryReading {
-  match restricted_compile_path_admission(octets: git_path_octets(path: entry.path)) {
+fn restricted_compile_entry_admission(entry: extdeps.git.object_store.GitTreePathEntry) -> RestrictedCompileEntryReading {
+  match restricted_compile_path_admission(octets: extdeps.git.object_store.git_path_octets(path: entry.path)) {
     RestrictedCompilePathRefused { reason } => RestrictedCompileEntryRefused { reason: reason }
     RestrictedCompilePathAdmitted { text } =>
       match entry.mode {
-        GitRegularBlobMode => RestrictedCompileEntryFile { file: RestrictedCompileSourceFile { path: text, oid: entry.oid } }
-        GitExecutableBlobMode => RestrictedCompileEntryFile { file: RestrictedCompileSourceFile { path: text, oid: entry.oid } }
-        GitSymlinkMode =>
+        extdeps.git.object_store.GitRegularBlobMode => RestrictedCompileEntryFile { file: RestrictedCompileSourceFile { path: text, oid: entry.oid } }
+        extdeps.git.object_store.GitExecutableBlobMode => RestrictedCompileEntryFile { file: RestrictedCompileSourceFile { path: text, oid: entry.oid } }
+        extdeps.git.object_store.GitSymlinkMode =>
           if restricted_compile_link_is_excepted(path: text, oid: entry.oid) {
             RestrictedCompileEntrySkippedLink
           } else {
             RestrictedCompileEntryRefused { reason: concat("a symbolic link outside the two-link exception: ", text as String) }
           }
-        GitlinkMode => RestrictedCompileEntryRefused { reason: concat("a gitlink (submodule): ", text as String) }
-        GitSubtreeMode => RestrictedCompileEntryRefused { reason: concat("a tree entry in a recursive listing: ", text as String) }
+        extdeps.git.object_store.GitlinkMode => RestrictedCompileEntryRefused { reason: concat("a gitlink (submodule): ", text as String) }
+        extdeps.git.object_store.GitSubtreeMode => RestrictedCompileEntryRefused { reason: concat("a tree entry in a recursive listing: ", text as String) }
       }
   }
 }
 
 type RestrictedCompileTreeAdmission
-  = RestrictedCompileTreeAdmitted { files: List<RestrictedCompileSourceFile> }
+  = RestrictedCompileTreeAdmitted { files: std.types.List<RestrictedCompileSourceFile> }
   | RestrictedCompileTreeRefused { reason: String }
 
 type RestrictedCompileTreeScan {
-  files: List<RestrictedCompileSourceFile>
+  files: std.types.List<RestrictedCompileSourceFile>
   refused: String?
 }
 
-fn restricted_compile_tree_scan_step(scan: RestrictedCompileTreeScan, entry: GitTreePathEntry) -> RestrictedCompileTreeScan {
+fn restricted_compile_tree_scan_step(scan: RestrictedCompileTreeScan, entry: extdeps.git.object_store.GitTreePathEntry) -> RestrictedCompileTreeScan {
   match scan.refused {
-    Present { value: _ } => scan
-    Absent =>
+    std.optional.Present { value: _ } => scan
+    std.optional.Absent =>
       match restricted_compile_entry_admission(entry: entry) {
-        RestrictedCompileEntryRefused { reason } => RestrictedCompileTreeScan { files: scan.files, refused: Present { value: reason } }
+        RestrictedCompileEntryRefused { reason } => RestrictedCompileTreeScan { files: scan.files, refused: std.optional.Present { value: reason } }
         RestrictedCompileEntrySkippedLink => scan
-        RestrictedCompileEntryFile { file } => RestrictedCompileTreeScan { files: append(scan.files, items: [file]), refused: Absent }
+        RestrictedCompileEntryFile { file } => RestrictedCompileTreeScan { files: append(scan.files, items: [file]), refused: std.optional.Absent }
       }
   }
 }
 
-fn restricted_compile_tree_admission(listing: Bytes, format: GitObjectFormat) -> RestrictedCompileTreeAdmission {
-  match git_decode_ls_tree_recursive_z(payload: listing, format: format) {
-    GitLsTreeRecursiveZRefused { cause: _ } => RestrictedCompileTreeRefused { reason: "the tree listing does not decode as git ls-tree -r -z output" }
-    GitLsTreeRecursiveZDecoded { entries } => {
-      let scan = fold(entries, init: RestrictedCompileTreeScan { files: [], refused: Absent }, f: (s, e) => restricted_compile_tree_scan_step(scan: s, entry: e))
+fn restricted_compile_tree_admission(listing: Bytes, format: extdeps.git.object_store.GitObjectFormat) -> RestrictedCompileTreeAdmission {
+  match extdeps.git.object_store.git_decode_ls_tree_recursive_z(payload: listing, format: format) {
+    extdeps.git.object_store.GitLsTreeRecursiveZRefused { cause: _ } => RestrictedCompileTreeRefused { reason: "the tree listing does not decode as git ls-tree -r -z output" }
+    extdeps.git.object_store.GitLsTreeRecursiveZDecoded { entries } => {
+      let scan = fold(entries, init: RestrictedCompileTreeScan { files: [], refused: std.optional.Absent }, f: (s, e) => restricted_compile_tree_scan_step(scan: s, entry: e))
       match scan.refused {
-        Present { value: reason } => RestrictedCompileTreeRefused { reason: reason }
-        Absent =>
+        std.optional.Present { value: reason } => RestrictedCompileTreeRefused { reason: reason }
+        std.optional.Absent =>
           if count(scan.files) == 0 {
             RestrictedCompileTreeRefused { reason: "the tree holds no file" }
-          } else if count(distinct_by_key(xs: scan.files, key: f => f.path as String)) != count(scan.files) {
+          } else if count(std.list.distinct_by_key(xs: scan.files, key: f => f.path as String)) != count(scan.files) {
             RestrictedCompileTreeRefused { reason: "the tree listing repeats a path" }
           } else {
             RestrictedCompileTreeAdmitted { files: scan.files }
@@ -128,53 +113,53 @@ fn restricted_compile_tree_admission(listing: Bytes, format: GitObjectFormat) ->
   }
 }
 
-fn restricted_compile_source_paths(files: List<RestrictedCompileSourceFile>) -> List<String> {
+fn restricted_compile_source_paths(files: std.types.List<RestrictedCompileSourceFile>) -> std.types.List<String> {
   map(files, f => f.path as String)
 }
 
-data restricted_compile_archive_mode: NonEmptyStr = "0644"
+data restricted_compile_archive_mode: std.types.NonEmptyStr = "0644"
 data restricted_compile_archive_permissions: String = "rw-r--r--"
 data restricted_compile_archive_owner_ids: String = "0/0"
 
-fn restricted_compile_archive_members(paths: List<String>) -> List<String> {
-  concat(paths, concat([restricted_compile_identity_member(), restricted_compile_path_member(), restricted_compile_claims_member()], concat(restricted_compile_declared_members(), [restricted_compile_tree_receipt_member()])))
+fn restricted_compile_archive_members(paths: std.types.List<String>) -> std.types.List<String> {
+  concat(paths, concat([gunbc.compute.restricted_compile_units.restricted_compile_identity_member(), gunbc.compute.restricted_compile_units.restricted_compile_path_member(), gunbc.compute.restricted_compile_units.restricted_compile_claims_member()], concat(gunbc.compute.restricted_compile_units.restricted_compile_declared_members(), [gunbc.compute.restricted_compile_units.restricted_compile_tree_receipt_member()])))
 }
 
-fn restricted_compile_member_list_text(members: List<String>) -> String {
+fn restricted_compile_member_list_text(members: std.types.List<String>) -> String {
   concat(join(members, "\n"), "\n")
 }
 
-fn restricted_compile_identity_file_text(build_manifest_hex: NonEmptyStr) -> String {
-  join([restricted_compile_tree_identity_variable as String, "=tree:sha256:", build_manifest_hex as String, "\u{0}"], "")
+fn restricted_compile_identity_file_text(build_manifest_hex: std.types.NonEmptyStr) -> String {
+  join([gunbc.compute.restricted_compile_units.restricted_compile_tree_identity_variable as String, "=tree:sha256:", build_manifest_hex as String, "\u{0}"], "")
 }
 
-fn restricted_compile_path_file_text(entry: NonEmptyStr) -> String {
+fn restricted_compile_path_file_text(entry: std.types.NonEmptyStr) -> String {
   concat(entry as String, "\u{0}")
 }
 
-fn restricted_compile_tree_receipt_text(commit_hex: NonEmptyStr, build_manifest_hex: NonEmptyStr) -> ReleaseReceiptMint {
-  release_locus_tree_receipt_mint(revision_hex: commit_hex as String, installed_digest: concat("sha256:", build_manifest_hex as String), metadata_digest: "")
+fn restricted_compile_tree_receipt_text(commit_hex: std.types.NonEmptyStr, build_manifest_hex: std.types.NonEmptyStr) -> gunbc.live_deploy.release_locus.ReleaseReceiptMint {
+  gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: commit_hex as String, installed_digest: concat("sha256:", build_manifest_hex as String), metadata_digest: "")
 }
 
 type RestrictedCompileArchiveCheck
   = RestrictedCompileArchiveMatches
   | RestrictedCompileArchiveMismatch { reason: String }
 
-fn restricted_compile_member_line_admitted(m: TarVerboseMember, expected: String) -> Bool {
+fn restricted_compile_member_line_admitted(m: extdeps.tools.tar.TarVerboseMember, expected: String) -> Bool {
   m.type_letter == "-"
     && m.permissions == restricted_compile_archive_permissions
     && m.owner_ids == restricted_compile_archive_owner_ids
     && m.name == expected
-    && match m.link_target { Absent => true  Present { value: _ } => false }
+    && match m.link_target { std.optional.Absent => true  std.optional.Present { value: _ } => false }
 }
 
-fn restricted_compile_archive_check(listing: String, members: List<String>) -> RestrictedCompileArchiveCheck {
+fn restricted_compile_archive_check(listing: String, members: std.types.List<String>) -> RestrictedCompileArchiveCheck {
   let lines = filter(split(s: listing, delimiter: "\n"), l => l != "")
   if count(lines) != count(members) {
     RestrictedCompileArchiveMismatch { reason: join(["the archive lists ", to_string(value: count(lines)), " members, expected ", to_string(value: count(members))], "") }
   } else {
-    let read = map(lines, l => tar_verbose_member_of_line(line: l))
-    let pairs = zip_map(a: read, b: members, f: (r, e) => match r { Absent => false  Present { value: m } => restricted_compile_member_line_admitted(m: m, expected: e) })
+    let read = map(lines, l => extdeps.tools.tar.tar_verbose_member_of_line(line: l))
+    let pairs = std.algebra.zip_map(a: read, b: members, f: (r, e) => match r { std.optional.Absent => false  std.optional.Present { value: m } => restricted_compile_member_line_admitted(m: m, expected: e) })
     if all(pairs, ok => ok) {
       RestrictedCompileArchiveMatches
     } else {

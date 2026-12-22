@@ -1,181 +1,132 @@
 module test.claim.fleet.fleet_converge_apply_witness
 
-import gunbc.cli_invoke { gunbc_bin_name, gunbc_converge_invocation_words, invocation_words_bare }
-import gunbc.fleet.fleet_converge_apply {
-  FleetConvergeApplyRefused,
-  converge_apply,
-  fleet_compute_host_for_identity,
-  fleet_converge_apply_result_converged,
-  fleet_converge_thin_invocation,
-}
-import gunbc.fleet.fleet_enrollment { FreshStandup }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.host.host_converge {
-  BlindApply,
-  ConvergeKnob,
-  ConvergePolicyDerived,
-  ConvergePolicyUnsound,
-  DeferToSubmodule,
-  GunbcPinnedTree,
-  GunbcSlice,
-  HostConverge,
-  NoMembershipProbe,
-  gunbc_ctrl_read_pin_script,
-  gunbc_dag_root_submodule_path,
-  gunbc_dashboard_live_apply_policy,
-  gunbc_green_place_marker_spec,
-  gunbc_host_ctrl_checkout_path,
-  gunbc_host_gunbc_root_path,
-  gunbc_pinned_binary_provenance_policy,
-  gunbc_pinned_tree_desired_label,
-  gunbc_root_env_key,
-}
-import gunbc.host.host_effect {
-  BootstrapFragment,
-  ConvergePlan,
-  EmitArtifactThenThinRun,
-  HostEffectEvidence,
-  HostEffectIntent,
-  HostOs,
-  LocalShell,
-  bootstrap_fragment_script_carrier_scaffold,
-  host_effect_identity_evidence,
-  thin_invocation_argv_carrier_scaffold,
-}
-import gunbc.host.host_effect_realize { host_effect_apply }
-import std.algebra { string_contains }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.realization_reconcile { Converged, NotConverged, Reconciliation }
-import std.types { Bool, String }
-import std.disposition { Scaffold, Terminal }
-import std.optional { Absent, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fixture_srv3_host_converge() -> HostConverge {
-  HostConverge {
-    identity: operator_host_srv3,
+fn fixture_srv3_host_converge() -> gunbc.host.host_converge.HostConverge {
+  gunbc.host.host_converge.HostConverge {
+    identity: gunbc.fleet.fleet_host_identity.operator_host_srv3,
     knobs: [
-      ConvergeKnob {
-        slice: GunbcSlice,
+      gunbc.host.host_converge.ConvergeKnob {
+        slice: gunbc.host.host_converge.GunbcSlice,
         name: "pinned_tree_sha",
-        desired: gunbc_pinned_tree_desired_label,
-        target: GunbcPinnedTree {
-          gunbc_root_env_key: gunbc_root_env_key,
-          gunbc_root_path: gunbc_host_gunbc_root_path,
-          dag_root: DeferToSubmodule { submodule_path: gunbc_dag_root_submodule_path },
-          ctrl_checkout_path: gunbc_host_ctrl_checkout_path,
-          binary: gunbc_pinned_binary_provenance_policy(),
-          pin_read_script: gunbc_ctrl_read_pin_script,
-          green_place_marker: gunbc_green_place_marker_spec(),
-          live_apply: gunbc_dashboard_live_apply_policy(),
+        desired: gunbc.host.host_converge.gunbc_pinned_tree_desired_label,
+        target: gunbc.host.host_converge.GunbcPinnedTree {
+          gunbc_root_env_key: gunbc.host.host_converge.gunbc_root_env_key,
+          gunbc_root_path: gunbc.host.host_converge.gunbc_host_gunbc_root_path,
+          dag_root: gunbc.host.host_converge.DeferToSubmodule { submodule_path: gunbc.host.host_converge.gunbc_dag_root_submodule_path },
+          ctrl_checkout_path: gunbc.host.host_converge.gunbc_host_ctrl_checkout_path,
+          binary: gunbc.host.host_converge.gunbc_pinned_binary_provenance_policy(),
+          pin_read_script: gunbc.host.host_converge.gunbc_ctrl_read_pin_script,
+          green_place_marker: gunbc.host.host_converge.gunbc_green_place_marker_spec(),
+          live_apply: gunbc.host.host_converge.gunbc_dashboard_live_apply_policy(),
         },
-        apply_mode: FreshStandup,
-        no_op: BlindApply,
+        apply_mode: gunbc.fleet.fleet_enrollment.FreshStandup,
+        no_op: gunbc.host.host_converge.BlindApply,
       }
     ],
-    membership: NoMembershipProbe,
+    membership: gunbc.host.host_converge.NoMembershipProbe,
   }
 }
 
 test fn witness_unsound_policy_refused() -> Bool {
-  match converge_apply(
-    policy: ConvergePolicyUnsound { reason: "fixture" },
-    transport: LocalShell
+  match gunbc.fleet.fleet_converge_apply.converge_apply(
+    policy: (gunbc.host.host_converge.ConvergePolicyUnsound { reason: "fixture" }),
+    transport: gunbc.host.host_effect.LocalShell
   ) {
-    FleetConvergeApplyRefused { reason: why } => string_contains(s: why, pattern: "policy unsound")
+    gunbc.fleet.fleet_converge_apply.FleetConvergeApplyRefused { reason: why } => std.algebra.string_contains(s: why, pattern: "policy unsound")
     FleetConvergeApplied { host_count: _, all_converged: _ } => false
   }
 }
 
 test fn witness_converge_apply_fail_closed_on_knob_frontier() -> Bool {
-  match converge_apply(
-    policy: ConvergePolicyDerived { hosts: [fixture_srv3_host_converge()], image_baked: [] },
-    transport: LocalShell
+  match gunbc.fleet.fleet_converge_apply.converge_apply(
+    policy: (gunbc.host.host_converge.ConvergePolicyDerived { hosts: [fixture_srv3_host_converge()], image_baked: [] }),
+    transport: gunbc.host.host_effect.LocalShell
   ) {
     FleetConvergeApplied { host_count: n, all_converged: ok } =>
       n == 1 && !ok
-    FleetConvergeApplyRefused { reason: _ } => false
+    gunbc.fleet.fleet_converge_apply.FleetConvergeApplyRefused { reason: _ } => false
   }
 }
 
 test fn witness_thin_invocation_argv() -> Bool {
-  let inv = fleet_converge_thin_invocation(host: operator_host_srv3)
+  let inv = gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
   inv.argv.length() == 4
 }
 
 test fn witness_emit_artifact_carriers_name_bash_emit_scaffolds() -> Bool {
-  match bootstrap_fragment_script_carrier_scaffold {
-    Terminal { reason: _ } => true
-    Scaffold { dissolves_to: _, bind: _ } => false
+  match gunbc.host.host_effect.bootstrap_fragment_script_carrier_scaffold {
+    std.disposition.Terminal { reason: _ } => true
+    std.disposition.Scaffold { dissolves_to: _, bind: _ } => false
   }
-    && match thin_invocation_argv_carrier_scaffold {
-      Terminal { reason: _ } => true
-      Scaffold { dissolves_to: _, bind: _ } => false
+    && match gunbc.host.host_effect.thin_invocation_argv_carrier_scaffold {
+      std.disposition.Terminal { reason: _ } => true
+      std.disposition.Scaffold { dissolves_to: _, bind: _ } => false
     }
 }
 
 test fn witness_emit_artifact_transport_rejects_shell_command() -> Bool {
-  !fleet_converge_apply_result_converged(r: converge_apply(
-    policy: ConvergePolicyDerived { hosts: [fixture_srv3_host_converge()], image_baked: [] },
-    transport: EmitArtifactThenThinRun {
-      bootstrap: BootstrapFragment { script: "true" },
-      invocation: fleet_converge_thin_invocation(host: operator_host_srv3),
+  !gunbc.fleet.fleet_converge_apply.fleet_converge_apply_result_converged(r: gunbc.fleet.fleet_converge_apply.converge_apply(
+    policy: gunbc.host.host_converge.ConvergePolicyDerived { hosts: [fixture_srv3_host_converge()], image_baked: [] },
+    transport: gunbc.host.host_effect.EmitArtifactThenThinRun {
+      bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "true" },
+      invocation: gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3),
     }
   ))
 }
 
-fn witness_reconciliation_failure_reason(r: Reconciliation<HostEffectIntent, HostEffectEvidence>) -> String? {
+fn witness_reconciliation_failure_reason(r: std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence>) -> String? {
   match r {
-    Converged { evidence: _, applied: _ } => none
-    NotConverged { reason: why, applied: _ } => Present { value: why }
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => none
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } => std.optional.Present { value: why }
   }
 }
 
 test fn witness_emit_artifact_transport_dispatches_the_typed_thin_run() -> Bool {
-  match fleet_compute_host_for_identity(identity: operator_host_srv3) {
-    Absent => false
-    Present { value: h } => {
-      let effect = ConvergePlan { policy: fixture_srv3_host_converge() }
-      let emitted = host_effect_apply(
-        target: HostOs { node: h },
+  match gunbc.fleet.fleet_converge_apply.fleet_compute_host_for_identity(identity: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+    std.optional.Absent => false
+    std.optional.Present { value: h } => {
+      let effect = gunbc.host.host_effect.ConvergePlan { policy: fixture_srv3_host_converge() }
+      let emitted = gunbc.host.host_effect_realize.host_effect_apply(
+        target: gunbc.host.host_effect.HostOs { node: h },
         effect: effect,
-        evidence: host_effect_identity_evidence,
-        transport: EmitArtifactThenThinRun {
-          bootstrap: BootstrapFragment { script: "" },
-          invocation: fleet_converge_thin_invocation(host: operator_host_srv3),
+        evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+        transport: gunbc.host.host_effect.EmitArtifactThenThinRun {
+          bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "" },
+          invocation: gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3),
         },
       )
-      let local = host_effect_apply(
-        target: HostOs { node: h },
+      let local = gunbc.host.host_effect_realize.host_effect_apply(
+        target: gunbc.host.host_effect.HostOs { node: h },
         effect: effect,
-        evidence: host_effect_identity_evidence,
-        transport: LocalShell,
+        evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+        transport: gunbc.host.host_effect.LocalShell,
       )
-      let hand_script = host_effect_apply(
-        target: HostOs { node: h },
+      let hand_script = gunbc.host.host_effect_realize.host_effect_apply(
+        target: gunbc.host.host_effect.HostOs { node: h },
         effect: effect,
-        evidence: host_effect_identity_evidence,
-        transport: EmitArtifactThenThinRun {
-          bootstrap: BootstrapFragment { script: "true" },
-          invocation: fleet_converge_thin_invocation(host: operator_host_srv3),
+        evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+        transport: gunbc.host.host_effect.EmitArtifactThenThinRun {
+          bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "true" },
+          invocation: gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3),
         },
       )
       witness_reconciliation_failure_reason(r: emitted) == witness_reconciliation_failure_reason(r: local)
         && match witness_reconciliation_failure_reason(r: hand_script) {
-          Present { value: why } => string_contains(s: why, pattern: "not an admitted artifact")
-          Absent => false
+          std.optional.Present { value: why } => std.algebra.string_contains(s: why, pattern: "not an admitted artifact")
+          std.optional.Absent => false
         }
     }
   }
 }
 
 test fn witness_thin_invocation_argv_derives_from_the_converge_shape_authority() -> Bool {
-  let expected = ["gunbc", "converge", "--host", operator_host_srv3 as String]
-  fleet_converge_thin_invocation(host: operator_host_srv3).argv == expected
-    && fleet_converge_thin_invocation(host: operator_host_srv3).argv
+  let expected = ["gunbc", "converge", "--host", gunbc.fleet.fleet_host_identity.operator_host_srv3 as String]
+  gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3).argv == expected
+    && gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3).argv
     == concat(
-      [gunbc_bin_name],
-      invocation_words_bare(words: gunbc_converge_invocation_words(host: operator_host_srv3 as String))
+      [gunbc.cli_invoke.gunbc_bin_name],
+      gunbc.cli_invoke.invocation_words_bare(words: gunbc.cli_invoke.gunbc_converge_invocation_words(host: gunbc.fleet.fleet_host_identity.operator_host_srv3 as String))
     )
 }

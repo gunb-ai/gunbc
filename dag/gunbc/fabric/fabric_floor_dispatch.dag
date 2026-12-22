@@ -1,70 +1,56 @@
 module gunbc.fabric.fabric_floor_dispatch
 
-import std.types { Int, List, NonEmptyStr, Timestamp }
-import extdeps.currency.currency { Usd }
-import std.measure { MoneyAmountMicro, MoneyPerSecond }
-import product.fabric.identity { FabricIdentity, DemandKey, WorkKey }
-import product.fabric.demand { Demand, BudgetAccountId, ObservationReceiptRef, debt_payoff_objective }
-import product.fabric.selection {
-  CandidateOffer, SupplySelection, OfferSelected, NoAdmissibleOffer, EqualCostTieUnresolved,
-  select_supply,
-}
-import product.fabric.supply { StableRosterOrder, PlacementAffinityKey }
-import gunbc.fabric.fabric_witness_run {
-  floor_grant_duration, floor_buy_terms, floor_admission_terms, floor_satisfaction_requirement,
-}
-import gunbc.floor.floor_demand { floor_execution_requirements }
 
 fn floor_demand(
-  id: FabricIdentity<NonEmptyStr, DemandKey>,
-  work: FabricIdentity<NonEmptyStr, WorkKey>,
-  origin: ObservationReceiptRef,
-  submitted_at: Timestamp,
-  account: BudgetAccountId,
-  reservation_price: MoneyAmountMicro,
-  maximum_buy_order: MoneyAmountMicro,
-  deadline: Timestamp?,
-) -> Demand<NonEmptyStr> {
-  Demand {
+  id: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+  origin: product.fabric.demand.ObservationReceiptRef,
+  submitted_at: std.types.Timestamp,
+  account: product.fabric.demand.BudgetAccountId,
+  reservation_price: std.measure.MoneyAmountMicro,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  deadline: std.types.Timestamp?,
+) -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
+  product.fabric.demand.Demand {
     id: id,
     work: work,
     origin: origin,
     submitted_at: submitted_at,
-    admission: floor_admission_terms(
-      buy: floor_buy_terms(
+    admission: gunbc.fabric.fabric_witness_run.floor_admission_terms(
+      buy: gunbc.fabric.fabric_witness_run.floor_buy_terms(
         account: account,
         reservation_price: reservation_price,
         maximum_buy_order: maximum_buy_order,
       ),
       deadline: deadline,
-      objective: debt_payoff_objective,
+      objective: product.fabric.demand.debt_payoff_objective,
     ),
-    satisfaction: floor_satisfaction_requirement(),
+    satisfaction: gunbc.fabric.fabric_witness_run.floor_satisfaction_requirement(),
   }
 }
 
 fn floor_supply_selection(
-  candidates: List<CandidateOffer<NonEmptyStr>>,
-  maximum_buy_order: MoneyAmountMicro,
-  delay_valuation: MoneyPerSecond,
-  affinity: PlacementAffinityKey,
-) -> SupplySelection<NonEmptyStr> {
-  select_supply(
-    requirements: floor_execution_requirements(),
+  candidates: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  delay_valuation: std.measure.MoneyPerSecond,
+  affinity: product.fabric.supply.PlacementAffinityKey,
+) -> product.fabric.selection.SupplySelection<std.types.NonEmptyStr> {
+  product.fabric.selection.select_supply(
+    requirements: gunbc.floor.floor_demand.floor_execution_requirements(),
     candidates: candidates,
-    duration: floor_grant_duration(),
+    duration: gunbc.fabric.fabric_witness_run.floor_grant_duration(),
     maximum_buy_order: maximum_buy_order,
-    budget_currency: Usd,
+    budget_currency: extdeps.currency.currency.Usd,
     delay_valuation: delay_valuation,
-    tie: StableRosterOrder,
+    tie: product.fabric.supply.StableRosterOrder,
     affinity: affinity,
   )
 }
 
-fn floor_selection_selected_offer_count(selection: SupplySelection<NonEmptyStr>) -> Int {
+fn floor_selection_selected_offer_count(selection: product.fabric.selection.SupplySelection<std.types.NonEmptyStr>) -> Int {
   match selection {
-    OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => 1
-    NoAdmissibleOffer { considered: _ } => 0
-    EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => 0
+    product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => 1
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => 0
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => 0
   }
 }

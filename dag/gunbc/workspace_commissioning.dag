@@ -1,19 +1,9 @@
 module gunbc.workspace_commissioning
 
-import std.decl_ref { decl_ref }
-import std.types { String, NonEmptyStr, Int, List, Bool }
-import std.measure { ByteSize, HardwareThreadCount, byte_size_count, hardware_thread_count_value }
-import gunbc.workspace_commissioning_evidence { WorkspaceInitialReadinessPermit, workspace_initial_readiness_permit }
-import gunbc.workspace_allocation { workspace_profile_vcpus, LargeWorkspace }
-import gunbc.runner.runner_slot_allocation { gunbc_microvm_shakedown_slot_memory_max, gunbc_runner_slot_desired_for }
-import gunbc.runner.runner_slot_desired { CpuQuotaResolved, SlotCpuQuotaUnbounded }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
-import gunbc.fleet.fleet_host_budget { HostAllocationVerdict, HostAllocationConserves, HostAllocationOversubscribed, HostAllocationUnchargeable, HostAllocationAdmittedUnderDeclaredOvercommit }
-import product.fabric.sanitation { CellId, CellReady, CellQuarantined, SanitationObservation, SlotScopedNetwork, cell_readiness_from_observations, cell_readiness_line }
 
 type WorkspaceCommissioningAuthority
   = WorkspaceCommissioningUnapproved
-  | WorkspaceCommissioningAuthorizedPlan { slot: RunnerSlotIdentity, plan_hash: NonEmptyStr }
+  | WorkspaceCommissioningAuthorizedPlan { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, plan_hash: std.types.NonEmptyStr }
 
 type WorkspacePriorPurpose
   = WorkspacePriorPurposeWithdrawn
@@ -26,12 +16,12 @@ type WorkspaceObligationCensus
   | WorkspaceObligationHistoryUnreadable { reason: String }
 
 type WorkspaceCommissionedSlot sole_constructor {
-  slot: RunnerSlotIdentity
-  cpu_budget: HardwareThreadCount
-  attempt_envelope: ByteSize
-  commissioning_plan_hash: NonEmptyStr
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
+  cpu_budget: std.measure.HardwareThreadCount
+  attempt_envelope: std.measure.ByteSize
+  commissioning_plan_hash: std.types.NonEmptyStr
   settled_generation: Int
-  initial_readiness: WorkspaceInitialReadinessPermit
+  initial_readiness: gunbc.workspace_commissioning_evidence.WorkspaceInitialReadinessPermit
 }
 
 type WorkspaceCommissioningAdmission
@@ -39,22 +29,22 @@ type WorkspaceCommissioningAdmission
   | WorkspaceCommissioningRefused { reason: String }
 
 fn workspace_commissioning_admit(
-  slot: RunnerSlotIdentity, authority: WorkspaceCommissioningAuthority,
-  budget: HostAllocationVerdict, cpu_budget: HardwareThreadCount, attempt_envelope: ByteSize,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, authority: WorkspaceCommissioningAuthority,
+  budget: gunbc.fleet.fleet_host_budget.HostAllocationVerdict, cpu_budget: std.measure.HardwareThreadCount, attempt_envelope: std.measure.ByteSize,
   prior_purpose: WorkspacePriorPurpose, obligations: WorkspaceObligationCensus,
-  sanitation: List<SanitationObservation>,
+  sanitation: std.types.List<product.fabric.sanitation.SanitationObservation>,
 ) -> WorkspaceCommissioningAdmission {
   match authority {
     WorkspaceCommissioningUnapproved => WorkspaceCommissioningRefused { reason: "reviewed convergence commissioning provenance is absent; missing stores do not prove an unused slot" }
     WorkspaceCommissioningAuthorizedPlan { slot: approved_slot, plan_hash: approved_plan } => if approved_slot != slot {
       WorkspaceCommissioningRefused { reason: "administrator commissioning names a different slot" }
     } else { match budget {
-      HostAllocationOversubscribed => WorkspaceCommissioningRefused { reason: "host budget cannot conserve the dedicated envelope" }
-      HostAllocationUnchargeable { cause: detail } => WorkspaceCommissioningRefused { reason: detail }
-      HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } => WorkspaceCommissioningRefused { reason: concat("host budget conserves only under the declared overcommit ", d.decl_name as String, "; a dedicated envelope needs a conserving host") }
-      HostAllocationConserves => if !workspace_commissioning_cpu_matches_boundary(slot: slot, cpu_budget: cpu_budget) {
+      gunbc.fleet.fleet_host_budget.HostAllocationOversubscribed => WorkspaceCommissioningRefused { reason: "host budget cannot conserve the dedicated envelope" }
+      gunbc.fleet.fleet_host_budget.HostAllocationUnchargeable { cause: detail } => WorkspaceCommissioningRefused { reason: detail }
+      gunbc.fleet.fleet_host_budget.HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } => WorkspaceCommissioningRefused { reason: concat("host budget conserves only under the declared overcommit ", d.decl_name as String, "; a dedicated envelope needs a conserving host") }
+      gunbc.fleet.fleet_host_budget.HostAllocationConserves => if !workspace_commissioning_cpu_matches_boundary(slot: slot, cpu_budget: cpu_budget) {
         WorkspaceCommissioningRefused { reason: "commissioning CPU budget must equal the slot boundary authority" }
-      } else if hardware_thread_count_value(t: cpu_budget) < workspace_profile_vcpus(profile: LargeWorkspace) || byte_size_count(b: attempt_envelope) != byte_size_count(b: gunbc_microvm_shakedown_slot_memory_max) {
+      } else if std.measure.hardware_thread_count_value(t: cpu_budget) < gunbc.workspace_allocation.workspace_profile_vcpus(profile: gunbc.workspace_allocation.LargeWorkspace) || std.measure.byte_size_count(b: attempt_envelope) != std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_microvm_shakedown_slot_memory_max) {
         WorkspaceCommissioningRefused { reason: "commissioning must reserve at least four vCPUs and exactly the existing 28GiB attempt envelope" }
       } else { match prior_purpose {
         WorkspacePriorPurposeActive => WorkspaceCommissioningRefused { reason: "competing slot purpose remains active" }
@@ -65,15 +55,15 @@ fn workspace_commissioning_admit(
           WorkspaceNoPriorObligations { settled_generation: generation } => if generation != 0 {
             WorkspaceCommissioningRefused { reason: "initial commissioning requires an observed never-recorded slot; nonzero history must be recovered" }
           } else {
-            let readiness = cell_readiness_from_observations(cell: runner_slot_storage_key(slot: slot) as CellId, network_scope: SlotScopedNetwork, observations: sanitation)
+            let readiness = product.fabric.sanitation.cell_readiness_from_observations(cell: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as product.fabric.sanitation.CellId, network_scope: product.fabric.sanitation.SlotScopedNetwork, observations: sanitation)
             match readiness {
-            CellQuarantined { cell: _, unproven: _ } => WorkspaceCommissioningRefused {
-              reason: concat("initial cell sanitation is incomplete; no initial readiness may be published: ", cell_readiness_line(readiness: readiness)),
+            product.fabric.sanitation.CellQuarantined { cell: _, unproven: _ } => WorkspaceCommissioningRefused {
+              reason: concat("initial cell sanitation is incomplete; no initial readiness may be published: ", product.fabric.sanitation.cell_readiness_line(readiness: readiness)),
             }
-            CellReady { cell: _ } => WorkspaceCommissioningReady { commissioned: WorkspaceCommissionedSlot {
+            product.fabric.sanitation.CellReady { cell: _ } => WorkspaceCommissioningReady { commissioned: WorkspaceCommissionedSlot {
               slot: slot, cpu_budget: cpu_budget, attempt_envelope: attempt_envelope,
               commissioning_plan_hash: approved_plan, settled_generation: generation,
-              initial_readiness: workspace_initial_readiness_permit(cell: runner_slot_storage_key(slot: slot) as CellId, settled_generation: generation),
+              initial_readiness: gunbc.workspace_commissioning_evidence.workspace_initial_readiness_permit(cell: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as product.fabric.sanitation.CellId, settled_generation: generation),
             } }
           } }
         }
@@ -82,19 +72,19 @@ fn workspace_commissioning_admit(
   }
 }
 
-fn workspace_commissioning_restore_recorded(slot: RunnerSlotIdentity, plan_hash: NonEmptyStr,
-  cpu_budget: HardwareThreadCount, attempt_envelope: ByteSize) -> WorkspaceCommissionedSlot
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_store", decl_name: "workspace_commissioning_current_supply"), decl_ref(module_path: "gunbc.workspace_commissioning_store", decl_name: "workspace_commissioning_store_restore_admission")]
+fn workspace_commissioning_restore_recorded(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, plan_hash: std.types.NonEmptyStr,
+  cpu_budget: std.measure.HardwareThreadCount, attempt_envelope: std.measure.ByteSize) -> WorkspaceCommissionedSlot
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_commissioning_store", decl_name: "workspace_commissioning_current_supply"), std.decl_ref.decl_ref(module_path: "gunbc.workspace_commissioning_store", decl_name: "workspace_commissioning_store_restore_admission")]
 {
   WorkspaceCommissionedSlot { slot: slot, cpu_budget: cpu_budget, attempt_envelope: attempt_envelope,
     commissioning_plan_hash: plan_hash, settled_generation: 0,
-    initial_readiness: workspace_initial_readiness_permit(cell: runner_slot_storage_key(slot: slot) as CellId, settled_generation: 0) }
+    initial_readiness: gunbc.workspace_commissioning_evidence.workspace_initial_readiness_permit(cell: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as product.fabric.sanitation.CellId, settled_generation: 0) }
 }
 
 
-fn workspace_commissioning_cpu_matches_boundary(slot: RunnerSlotIdentity, cpu_budget: HardwareThreadCount) -> Bool {
-  match gunbc_runner_slot_desired_for(slot: slot).cpu_quota {
-    CpuQuotaResolved { threads } => threads == cpu_budget
-    SlotCpuQuotaUnbounded => false
+fn workspace_commissioning_cpu_matches_boundary(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, cpu_budget: std.measure.HardwareThreadCount) -> Bool {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: slot).cpu_quota {
+    gunbc.runner.runner_slot_desired.CpuQuotaResolved { threads } => threads == cpu_budget
+    gunbc.runner.runner_slot_desired.SlotCpuQuotaUnbounded => false
   }
 }

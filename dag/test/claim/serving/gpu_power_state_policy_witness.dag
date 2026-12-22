@@ -1,200 +1,182 @@
 module test.claim.serving.gpu_power_state_policy_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import product.placement_supply { PhysicalAssetIdentity }
-import std.optional { Absent, Present }
-import std.measure { hertz_count, watt, watt_count }
-import std.algebra { string_contains }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.pci.identity { PciAddress }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv4, operator_host_6ce85c, operator_host_e2d4b7 }
-import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_02, gpu_board_03, gpu_board_04, gpu_board_05, gpu_board_06 }
-import gunbc.fleet.gpu_device_observation { GpuDeviceObservation, GpuDeviceEnumerated, GpuDeviceNotEnumerated, GpuPowerLimitControl, NvidiaSmiPowerLimit, AmdgpuHwmonPowerCap }
-import extdeps.linux.amdgpu_hwmon { Power1Cap }
-import gunbc.serving.gpu_power_state_policy {
-  InstalledGpuCapIntent, OperatorDeclaredCap, SustainedPowerDraw, CappedQuantityUnstated, gpu_power_cap_bounds,
-  GpuCapAdmission, GpuCapAdmitted, GpuCapOutsideDeviceRange, GpuCapDevicePending,
-  admit_gpu_cap_against, gpu_cap_admitted, gpu_cap_admissions_on, srv1_pro_6000_cap_decision, h11_r9700_cap_decision,
-  ken_t10_cap_decision, srv4_rtx_2000_ada_cap_decision,
-  srv4_rtx_2000_ada_measured_prices, every_measured_cap_price_states_its_configuration,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn srv1_admits_both_pro_6000s_at_300w_each_addressed_by_uuid() -> Bool {
-  let admissions = gpu_cap_admissions_on(host: operator_host_srv1)
+  let admissions = gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
   admissions.length() == 2
     && any(admissions, a => match a {
-      GpuCapAdmitted { host: _, board: b, gpu_uuid: u, cap: c } =>
-        (b as String) == (gpu_board_04 as String) && (u as String) == "GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3" && watt_count(w: c) == 300
+      gunbc.serving.gpu_power_state_policy.GpuCapAdmitted { host: _, board: b, gpu_uuid: u, cap: c } =>
+        (b as String) == (gunbc.fleet.fleet_asset_identity.gpu_board_04 as String) && (u as String) == "GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3" && std.measure.watt_count(w: c) == 300
       _ => false
     })
     && any(admissions, a => match a {
-      GpuCapAdmitted { host: _, board: b, gpu_uuid: u, cap: c } =>
-        (b as String) == (gpu_board_01 as String) && (u as String) == "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750" && watt_count(w: c) == 300
+      gunbc.serving.gpu_power_state_policy.GpuCapAdmitted { host: _, board: b, gpu_uuid: u, cap: c } =>
+        (b as String) == (gunbc.fleet.fleet_asset_identity.gpu_board_01 as String) && (u as String) == "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750" && std.measure.watt_count(w: c) == 300
       _ => false
     })
-    && gpu_cap_admissions_on(host: operator_host_srv2).length() == 0
+    && gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2).length() == 0
 }
 
-fn intent_at(w: Int) -> InstalledGpuCapIntent {
-  InstalledGpuCapIntent {
-    host: operator_host_srv1,
-    board: gpu_board_04,
-    selection: OperatorDeclaredCap { cap: watt(count: w), bounds: CappedQuantityUnstated, decided_on: "fixture" as NonEmptyStr, said: "fixture" as NonEmptyStr },
+fn intent_at(w: Int) -> gunbc.serving.gpu_power_state_policy.InstalledGpuCapIntent {
+  gunbc.serving.gpu_power_state_policy.InstalledGpuCapIntent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_04,
+    selection: gunbc.serving.gpu_power_state_policy.OperatorDeclaredCap { cap: std.measure.watt(count: w), bounds: gunbc.serving.gpu_power_state_policy.CappedQuantityUnstated, decided_on: "fixture" as std.types.NonEmptyStr, said: "fixture" as std.types.NonEmptyStr },
   }
 }
 
-fn enumerated_via(uuid: NonEmptyStr?, control: GpuPowerLimitControl) -> GpuDeviceObservation? {
-  Present { value: GpuDeviceEnumerated {
-    host: operator_host_srv1, board: gpu_board_04, gpu_uuid: uuid, pci_address: "0005:01:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 250), power_limit_maximum: watt(count: 325), power_limit_current: watt(count: 300),
-    power_limit_default: Present { value: watt(count: 300) }, power_limit_control: control, read_on: "fixture" as NonEmptyStr,
+fn enumerated_via(uuid: std.types.NonEmptyStr?, control: gunbc.fleet.gpu_device_observation.GpuPowerLimitControl) -> gunbc.fleet.gpu_device_observation.GpuDeviceObservation? {
+  std.optional.Present { value: gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_04, gpu_uuid: uuid, pci_address: "0005:01:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 250), power_limit_maximum: std.measure.watt(count: 325), power_limit_current: std.measure.watt(count: 300),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 300) }, power_limit_control: control, read_on: "fixture" as std.types.NonEmptyStr,
   } }
 }
 
-fn enumerated(uuid: NonEmptyStr?) -> GpuDeviceObservation? {
-  enumerated_via(uuid: uuid, control: NvidiaSmiPowerLimit)
+fn enumerated(uuid: std.types.NonEmptyStr?) -> gunbc.fleet.gpu_device_observation.GpuDeviceObservation? {
+  enumerated_via(uuid: uuid, control: gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit)
 }
 
-data fixture_uuid: NonEmptyStr? = Present { value: "GPU-fixture" as NonEmptyStr }
+data fixture_uuid: std.types.NonEmptyStr? = std.optional.Present { value: "GPU-fixture" as std.types.NonEmptyStr }
 
 test fn a_cap_is_admitted_exactly_inside_the_device_range() -> Bool {
-  gpu_cap_admitted(a: admit_gpu_cap_against(intent: intent_at(w: 325), observation: enumerated(uuid: fixture_uuid)))
-    && gpu_cap_admitted(a: admit_gpu_cap_against(intent: intent_at(w: 250), observation: enumerated(uuid: fixture_uuid)))
-    && !gpu_cap_admitted(a: admit_gpu_cap_against(intent: intent_at(w: 326), observation: enumerated(uuid: fixture_uuid)))
-    && !gpu_cap_admitted(a: admit_gpu_cap_against(intent: intent_at(w: 249), observation: enumerated(uuid: fixture_uuid)))
-    && match admit_gpu_cap_against(intent: intent_at(w: 600), observation: enumerated(uuid: fixture_uuid)) {
-      GpuCapOutsideDeviceRange { board: _, cap: c, minimum: lo, maximum: hi } => watt_count(w: c) == 600 && watt_count(w: lo) == 250 && watt_count(w: hi) == 325
+  gunbc.serving.gpu_power_state_policy.gpu_cap_admitted(a: gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 325), observation: enumerated(uuid: fixture_uuid)))
+    && gunbc.serving.gpu_power_state_policy.gpu_cap_admitted(a: gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 250), observation: enumerated(uuid: fixture_uuid)))
+    && !gunbc.serving.gpu_power_state_policy.gpu_cap_admitted(a: gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 326), observation: enumerated(uuid: fixture_uuid)))
+    && !gunbc.serving.gpu_power_state_policy.gpu_cap_admitted(a: gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 249), observation: enumerated(uuid: fixture_uuid)))
+    && match gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 600), observation: enumerated(uuid: fixture_uuid)) {
+      gunbc.serving.gpu_power_state_policy.GpuCapOutsideDeviceRange { board: _, cap: c, minimum: lo, maximum: hi } => std.measure.watt_count(w: c) == 600 && std.measure.watt_count(w: lo) == 250 && std.measure.watt_count(w: hi) == 325
       _ => false
     }
 }
 
-fn pending_at_300(a: GpuCapAdmission) -> Bool {
+fn pending_at_300(a: gunbc.serving.gpu_power_state_policy.GpuCapAdmission) -> Bool {
   match a {
-    GpuCapDevicePending { board: _, cap: c, read_obligation: _ } => watt_count(w: c) == 300
+    gunbc.serving.gpu_power_state_policy.GpuCapDevicePending { board: _, cap: c, read_obligation: _ } => std.measure.watt_count(w: c) == 300
     _ => false
   }
 }
 
 test fn an_unobserved_unenumerated_or_unaddressable_device_keeps_its_cap_pending() -> Bool {
-  pending_at_300(a: admit_gpu_cap_against(intent: intent_at(w: 300), observation: Absent))
-    && pending_at_300(a: admit_gpu_cap_against(intent: intent_at(w: 300), observation: enumerated(uuid: Absent)))
-    && pending_at_300(a: admit_gpu_cap_against(intent: intent_at(w: 300), observation: Present { value: GpuDeviceNotEnumerated {
-      host: operator_host_srv1, board: gpu_board_04, cause: "fixture" as NonEmptyStr, read_on: "fixture" as NonEmptyStr,
+  pending_at_300(a: gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 300), observation: std.optional.Absent))
+    && pending_at_300(a: gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 300), observation: enumerated(uuid: std.optional.Absent)))
+    && pending_at_300(a: gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 300), observation: std.optional.Present { value: gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_04, cause: "fixture" as std.types.NonEmptyStr, read_on: "fixture" as std.types.NonEmptyStr,
     } }))
 }
 
 test fn both_srv1_boards_carry_the_one_operator_decision() -> Bool {
-  match srv1_pro_6000_cap_decision {
-    OperatorDeclaredCap { cap: c, bounds: _, decided_on: d, said: s } => watt_count(w: c) == 300 && (d as String) == "2026-11-07" && contains(s as String, "300w")
+  match gunbc.serving.gpu_power_state_policy.srv1_pro_6000_cap_decision {
+    gunbc.serving.gpu_power_state_policy.OperatorDeclaredCap { cap: c, bounds: _, decided_on: d, said: s } => std.measure.watt_count(w: c) == 300 && (d as String) == "2026-11-07" && contains(s as String, "300w")
   }
 }
 
 test fn an_amdgpu_controlled_device_keeps_an_in_range_cap_pending() -> Bool {
-  gpu_cap_admitted(a: admit_gpu_cap_against(intent: intent_at(w: 300), observation: enumerated_via(uuid: fixture_uuid, control: NvidiaSmiPowerLimit)))
-    && match admit_gpu_cap_against(intent: intent_at(w: 300), observation: enumerated_via(uuid: fixture_uuid, control: AmdgpuHwmonPowerCap { attribute: Power1Cap })) {
-      GpuCapDevicePending { board: _, cap: c, read_obligation: o } => watt_count(w: c) == 300 && contains(o as String, "power1_cap")
+  gunbc.serving.gpu_power_state_policy.gpu_cap_admitted(a: gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 300), observation: enumerated_via(uuid: fixture_uuid, control: gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit)))
+    && match gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 300), observation: enumerated_via(uuid: fixture_uuid, control: (gunbc.fleet.gpu_device_observation.AmdgpuHwmonPowerCap { attribute: extdeps.linux.amdgpu_hwmon.Power1Cap }))) {
+      gunbc.serving.gpu_power_state_policy.GpuCapDevicePending { board: _, cap: c, read_obligation: o } => std.measure.watt_count(w: c) == 300 && contains(o as String, "power1_cap")
       _ => false
     }
 }
 
 test fn h11_r9700_cap_is_sustained_in_range_and_pending_on_the_amdgpu_control() -> Bool {
-  let admissions = gpu_cap_admissions_on(host: operator_host_6ce85c)
+  let admissions = gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
   admissions.length() == 2
-    && match gpu_power_cap_bounds(s: h11_r9700_cap_decision) { SustainedPowerDraw => true  CappedQuantityUnstated => false }
-    && match gpu_power_cap_bounds(s: srv1_pro_6000_cap_decision) { SustainedPowerDraw => false  CappedQuantityUnstated => true }
+    && match gunbc.serving.gpu_power_state_policy.gpu_power_cap_bounds(s: gunbc.serving.gpu_power_state_policy.h11_r9700_cap_decision) { gunbc.serving.gpu_power_state_policy.SustainedPowerDraw => true  gunbc.serving.gpu_power_state_policy.CappedQuantityUnstated => false }
+    && match gunbc.serving.gpu_power_state_policy.gpu_power_cap_bounds(s: gunbc.serving.gpu_power_state_policy.srv1_pro_6000_cap_decision) { gunbc.serving.gpu_power_state_policy.SustainedPowerDraw => false  gunbc.serving.gpu_power_state_policy.CappedQuantityUnstated => true }
     && any(admissions, a => match a {
-      GpuCapDevicePending { board: b, cap: c, read_obligation: o } => b == gpu_board_02 && watt_count(w: c) == 210 && contains(o as String, "power1_cap")
+      gunbc.serving.gpu_power_state_policy.GpuCapDevicePending { board: b, cap: c, read_obligation: o } => b == gunbc.fleet.fleet_asset_identity.gpu_board_02 && std.measure.watt_count(w: c) == 210 && contains(o as String, "power1_cap")
       _ => false
     })
     && any(admissions, a => match a {
-      GpuCapDevicePending { board: b, cap: c, read_obligation: o } => b == gpu_board_03 && watt_count(w: c) == 210 && contains(o as String, "does not enumerate")
+      gunbc.serving.gpu_power_state_policy.GpuCapDevicePending { board: b, cap: c, read_obligation: o } => b == gunbc.fleet.fleet_asset_identity.gpu_board_03 && std.measure.watt_count(w: c) == 210 && contains(o as String, "does not enumerate")
       _ => false
     })
 }
 
-fn ken_intent_at(board: PhysicalAssetIdentity, w: Int) -> InstalledGpuCapIntent {
-  InstalledGpuCapIntent {
-    host: operator_host_e2d4b7, board: board,
-    selection: OperatorDeclaredCap {
-      cap: watt(count: w), bounds: CappedQuantityUnstated, decided_on: "fixture" as NonEmptyStr,
-      said: "fixture at ken's read numbers" as NonEmptyStr,
+fn ken_intent_at(board: product.placement_supply.PhysicalAssetIdentity, w: Int) -> gunbc.serving.gpu_power_state_policy.InstalledGpuCapIntent {
+  gunbc.serving.gpu_power_state_policy.InstalledGpuCapIntent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, board: board,
+    selection: gunbc.serving.gpu_power_state_policy.OperatorDeclaredCap {
+      cap: std.measure.watt(count: w), bounds: gunbc.serving.gpu_power_state_policy.CappedQuantityUnstated, decided_on: "fixture" as std.types.NonEmptyStr,
+      said: "fixture at ken's read numbers" as std.types.NonEmptyStr,
     },
   }
 }
 
-fn ken_function_at(board: PhysicalAssetIdentity, uuid: NonEmptyStr?) -> GpuDeviceObservation? {
-  Present { value: GpuDeviceEnumerated {
-    host: operator_host_e2d4b7, board: board, gpu_uuid: uuid, pci_address: "0000:01:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 100), power_limit_maximum: watt(count: 150), power_limit_current: watt(count: 100),
-    power_limit_default: Present { value: watt(count: 150) }, power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "fixture at ken's read numbers" as NonEmptyStr,
+fn ken_function_at(board: product.placement_supply.PhysicalAssetIdentity, uuid: std.types.NonEmptyStr?) -> gunbc.fleet.gpu_device_observation.GpuDeviceObservation? {
+  std.optional.Present { value: gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated {
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, board: board, gpu_uuid: uuid, pci_address: "0000:01:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 100), power_limit_maximum: std.measure.watt(count: 150), power_limit_current: std.measure.watt(count: 100),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 150) }, power_limit_control: gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit,
+    read_on: "fixture at ken's read numbers" as std.types.NonEmptyStr,
   } }
 }
 
 test fn ken_admits_the_operators_100w_on_each_read_function_and_keeps_the_timescale_unstated() -> Bool {
-  let admissions = gpu_cap_admissions_on(host: operator_host_e2d4b7)
+  let admissions = gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
   admissions.length() == 3
     && any(admissions, a => match a {
-      GpuCapAdmitted { host: _, board: b, gpu_uuid: u, cap: c } =>
-        (b as String) == (gpu_board_11 as String) && (u as String) == "GPU-c4177907-3dc8-12be-4146-431ea120f818" && watt_count(w: c) == 100
+      gunbc.serving.gpu_power_state_policy.GpuCapAdmitted { host: _, board: b, gpu_uuid: u, cap: c } =>
+        (b as String) == (gpu_board_11 as String) && (u as String) == "GPU-c4177907-3dc8-12be-4146-431ea120f818" && std.measure.watt_count(w: c) == 100
       _ => false
     })
     && any(admissions, a => match a {
-      GpuCapAdmitted { host: _, board: b, gpu_uuid: u, cap: c } =>
-        (b as String) == (gpu_board_12 as String) && (u as String) == "GPU-8327ce9a-6011-f8cf-0012-4af9596c3124" && watt_count(w: c) == 100
+      gunbc.serving.gpu_power_state_policy.GpuCapAdmitted { host: _, board: b, gpu_uuid: u, cap: c } =>
+        (b as String) == (gpu_board_12 as String) && (u as String) == "GPU-8327ce9a-6011-f8cf-0012-4af9596c3124" && std.measure.watt_count(w: c) == 100
       _ => false
     })
     && any(admissions, a => match a {
-      GpuCapAdmitted { host: _, board: b, gpu_uuid: u, cap: c } =>
-        (b as String) == (gpu_board_13 as String) && (u as String) == "GPU-a56f81eb-df65-ec75-e5ee-06c01ce8509e" && watt_count(w: c) == 100
+      gunbc.serving.gpu_power_state_policy.GpuCapAdmitted { host: _, board: b, gpu_uuid: u, cap: c } =>
+        (b as String) == (gpu_board_13 as String) && (u as String) == "GPU-a56f81eb-df65-ec75-e5ee-06c01ce8509e" && std.measure.watt_count(w: c) == 100
       _ => false
     })
-    && match gpu_power_cap_bounds(s: ken_t10_cap_decision) { SustainedPowerDraw => false  CappedQuantityUnstated => true }
-    && match admit_gpu_cap_against(intent: ken_intent_at(board: gpu_board_11, w: 151), observation: ken_function_at(board: gpu_board_11, uuid: Present { value: "GPU-c4177907-3dc8-12be-4146-431ea120f818" as NonEmptyStr })) {
-      GpuCapOutsideDeviceRange { board: _, cap: c, minimum: lo, maximum: hi } => watt_count(w: c) == 151 && watt_count(w: lo) == 100 && watt_count(w: hi) == 150
+    && match gunbc.serving.gpu_power_state_policy.gpu_power_cap_bounds(s: gunbc.serving.gpu_power_state_policy.ken_t10_cap_decision) { gunbc.serving.gpu_power_state_policy.SustainedPowerDraw => false  gunbc.serving.gpu_power_state_policy.CappedQuantityUnstated => true }
+    && match gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: ken_intent_at(board: gpu_board_11, w: 151), observation: ken_function_at(board: gpu_board_11, uuid: (std.optional.Present { value: "GPU-c4177907-3dc8-12be-4146-431ea120f818" as std.types.NonEmptyStr }))) {
+      gunbc.serving.gpu_power_state_policy.GpuCapOutsideDeviceRange { board: _, cap: c, minimum: lo, maximum: hi } => std.measure.watt_count(w: c) == 151 && std.measure.watt_count(w: lo) == 100 && std.measure.watt_count(w: hi) == 150
       _ => false
     }
-    && match admit_gpu_cap_against(intent: ken_intent_at(board: gpu_board_12, w: 99), observation: ken_function_at(board: gpu_board_12, uuid: Present { value: "GPU-8327ce9a-6011-f8cf-0012-4af9596c3124" as NonEmptyStr })) {
-      GpuCapOutsideDeviceRange { board: _, cap: c, minimum: lo, maximum: hi } => watt_count(w: c) == 99 && watt_count(w: lo) == 100 && watt_count(w: hi) == 150
+    && match gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: ken_intent_at(board: gpu_board_12, w: 99), observation: ken_function_at(board: gpu_board_12, uuid: (std.optional.Present { value: "GPU-8327ce9a-6011-f8cf-0012-4af9596c3124" as std.types.NonEmptyStr }))) {
+      gunbc.serving.gpu_power_state_policy.GpuCapOutsideDeviceRange { board: _, cap: c, minimum: lo, maximum: hi } => std.measure.watt_count(w: c) == 99 && std.measure.watt_count(w: lo) == 100 && std.measure.watt_count(w: hi) == 150
       _ => false
     }
-    && match admit_gpu_cap_against(intent: ken_intent_at(board: gpu_board_13, w: 100), observation: ken_function_at(board: gpu_board_13, uuid: Absent)) {
-      GpuCapDevicePending { board: b, cap: c, read_obligation: o } =>
-        (b as String) == (gpu_board_13 as String) && watt_count(w: c) == 100 && contains(o as String, "UUID")
+    && match gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: ken_intent_at(board: gpu_board_13, w: 100), observation: ken_function_at(board: gpu_board_13, uuid: std.optional.Absent)) {
+      gunbc.serving.gpu_power_state_policy.GpuCapDevicePending { board: b, cap: c, read_obligation: o } =>
+        (b as String) == (gpu_board_13 as String) && std.measure.watt_count(w: c) == 100 && contains(o as String, "UUID")
       _ => false
     }
 }
 
 test fn srv4s_adas_carry_the_operators_30w_and_stay_pending_on_their_uuids() -> Bool {
-  let admissions = gpu_cap_admissions_on(host: operator_host_srv4)
-  let decision_is_operators = match srv4_rtx_2000_ada_cap_decision {
-    OperatorDeclaredCap { cap: c, bounds: CappedQuantityUnstated, decided_on: d, said: words } =>
-      watt_count(w: c) == 30
+  let admissions = gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  let decision_is_operators = match gunbc.serving.gpu_power_state_policy.srv4_rtx_2000_ada_cap_decision {
+    gunbc.serving.gpu_power_state_policy.OperatorDeclaredCap { cap: c, bounds: gunbc.serving.gpu_power_state_policy.CappedQuantityUnstated, decided_on: d, said: words } =>
+      std.measure.watt_count(w: c) == 30
         && (d as String) == "2026-11-24"
         && contains(s: words as String, pattern: "surge-strip")
         && !contains(s: words as String, pattern: "sustained cap")
-    OperatorDeclaredCap { cap: _, bounds: SustainedPowerDraw, decided_on: _, said: _ } => false
+    gunbc.serving.gpu_power_state_policy.OperatorDeclaredCap { cap: _, bounds: gunbc.serving.gpu_power_state_policy.SustainedPowerDraw, decided_on: _, said: _ } => false
   }
   admissions.length() == 2
     && admissions.all(a => match a {
-        GpuCapDevicePending { board: b, cap: c, read_obligation: _ } =>
-          watt_count(w: c) == 30
-            && ((b as String) == (gpu_board_05 as String) || (b as String) == (gpu_board_06 as String))
-        GpuCapAdmitted { host: _, board: _, gpu_uuid: _, cap: _ } => false
-        GpuCapOutsideDeviceRange { board: _, cap: _, minimum: _, maximum: _ } => false
+        gunbc.serving.gpu_power_state_policy.GpuCapDevicePending { board: b, cap: c, read_obligation: _ } =>
+          std.measure.watt_count(w: c) == 30
+            && ((b as String) == (gunbc.fleet.fleet_asset_identity.gpu_board_05 as String) || (b as String) == (gunbc.fleet.fleet_asset_identity.gpu_board_06 as String))
+        gunbc.serving.gpu_power_state_policy.GpuCapAdmitted { host: _, board: _, gpu_uuid: _, cap: _ } => false
+        gunbc.serving.gpu_power_state_policy.GpuCapOutsideDeviceRange { board: _, cap: _, minimum: _, maximum: _ } => false
       })
     && decision_is_operators
 }
 
 test fn every_cap_price_row_states_its_two_ceilings_and_its_instrument() -> Bool {
-  every_measured_cap_price_states_its_configuration()
-    && srv4_rtx_2000_ada_measured_prices.length() == 4
-    && srv4_rtx_2000_ada_measured_prices.all(p =>
-      string_contains(s: p.instrument as String, pattern: "done: N tokens in T s"))
-    && srv4_rtx_2000_ada_measured_prices.any(p =>
-      watt_count(w: p.card_power_limit) == 30 && hertz_count(h: p.cpu_ceiling) == 2000000000)
-    && srv4_rtx_2000_ada_measured_prices.any(p =>
-      watt_count(w: p.card_power_limit) == 30 && hertz_count(h: p.cpu_ceiling) == 3000000000)
+  gunbc.serving.gpu_power_state_policy.every_measured_cap_price_states_its_configuration()
+    && gunbc.serving.gpu_power_state_policy.srv4_rtx_2000_ada_measured_prices.length() == 4
+    && gunbc.serving.gpu_power_state_policy.srv4_rtx_2000_ada_measured_prices.all(p =>
+      std.algebra.string_contains(s: p.instrument as String, pattern: "done: N tokens in T s"))
+    && gunbc.serving.gpu_power_state_policy.srv4_rtx_2000_ada_measured_prices.any(p =>
+      std.measure.watt_count(w: p.card_power_limit) == 30 && std.measure.hertz_count(h: p.cpu_ceiling) == 2000000000)
+    && gunbc.serving.gpu_power_state_policy.srv4_rtx_2000_ada_measured_prices.any(p =>
+      std.measure.watt_count(w: p.card_power_limit) == 30 && std.measure.hertz_count(h: p.cpu_ceiling) == 3000000000)
 }

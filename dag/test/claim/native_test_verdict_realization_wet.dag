@@ -1,34 +1,8 @@
 module test.claim.native_test_verdict_realization_wet
 
-import std.algebra { Cons, Empty, fold_list, for_all, length, list_find_first, string_contains }
-import std.content_hash { serialize_content_hash }
-import std.native_test_realization { NativeTestVerdictReceipt, PerTestEmittedFnBinding }
-import std.optional { Absent, Optional, Present }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { Bool, List, NonEmptyStr, String }
-import v2.compiler.self_host.native_test_verdict_realization {
-  RefusedDoorMember,
-  NativeTestRealizationInput,
-  NativeTestSubjectPlan,
-  NativeTestVerdictRealization,
-  NativeTestVerdictRefused,
-  NativeTestVerdictsRealized,
-  RealizationFile,
-  RosterManifestOnDisk,
-  RosterManifestRead,
-  RosterManifestUnreadable,
-  emitted_file_read,
-  module_file_stem,
-  module_source_declares_all_tests,
-  realize_native_test_verdicts,
-  receipt_content_text,
-  receipt_reports_pass,
-  roster_manifest_read
-}
-import v2.std.text { string_eq }
 
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data sound_module: String = "v2.test.fixture.native_test_realization_literal_probe"
 data broken_module: String = "v2.test.fixture.native_test_realization_counterpart"
@@ -57,23 +31,23 @@ fn door_command(module: String) -> String {
   join([door_binary, " emit --entry ", module, " ", source_roots, " --target rust"], "")
 }
 
-fn sound_plans() -> List<NativeTestSubjectPlan> {
-  [NativeTestSubjectPlan { module: sound_module as NonEmptyStr, test: sound_test as NonEmptyStr, reached: [] }]
+fn sound_plans() -> std.types.List<v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan> {
+  [v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan { module: sound_module as std.types.NonEmptyStr, test: sound_test as std.types.NonEmptyStr, reached: [] }]
 }
 
-fn broken_plans() -> List<NativeTestSubjectPlan> {
-  [NativeTestSubjectPlan { module: broken_module as NonEmptyStr, test: broken_test as NonEmptyStr, reached: [] }]
+fn broken_plans() -> std.types.List<v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan> {
+  [v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan { module: broken_module as std.types.NonEmptyStr, test: broken_test as std.types.NonEmptyStr, reached: [] }]
 }
 
-fn sound_run() -> NativeTestVerdictRealization {
-  realize_native_test_verdicts(
-    input: NativeTestRealizationInput {
+fn sound_run() -> v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRealization {
+  v2.compiler.self_host.native_test_verdict_realization.realize_native_test_verdicts(
+    input: v2.compiler.self_host.native_test_verdict_realization.NativeTestRealizationInput {
       door_command: door_command(module: sound_module),
       door_binary: door_binary,
       repository_root: ".",
       crate_dir: sound_crate_dir,
       crate_name: "native_test_verdict_sound",
-      module: sound_module as NonEmptyStr,
+      module: sound_module as std.types.NonEmptyStr,
       target_spelling: "rust",
       plans: sound_plans()
     }
@@ -86,19 +60,19 @@ data ctor_crate_dir: String = "target/native-test-verdict-realization/ctor"
 
 data ctor_module_file: String = "native_kernel_bool_constructor_arm_probe.dag"
 
-fn ctor_plans() -> List<NativeTestSubjectPlan> {
-  [NativeTestSubjectPlan { module: ctor_module as NonEmptyStr, test: ctor_fn as NonEmptyStr, reached: [] }]
+fn ctor_plans() -> std.types.List<v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan> {
+  [v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan { module: ctor_module as std.types.NonEmptyStr, test: ctor_fn as std.types.NonEmptyStr, reached: [] }]
 }
 
-fn ctor_run() -> NativeTestVerdictRealization {
-  realize_native_test_verdicts(
-    input: NativeTestRealizationInput {
+fn ctor_run() -> v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRealization {
+  v2.compiler.self_host.native_test_verdict_realization.realize_native_test_verdicts(
+    input: v2.compiler.self_host.native_test_verdict_realization.NativeTestRealizationInput {
       door_command: door_command(module: ctor_module),
       door_binary: door_binary,
       repository_root: ".",
       crate_dir: ctor_crate_dir,
       crate_name: "native_test_verdict_ctor",
-      module: ctor_module as NonEmptyStr,
+      module: ctor_module as std.types.NonEmptyStr,
       target_spelling: "rust",
       plans: ctor_plans()
     }
@@ -107,9 +81,9 @@ fn ctor_run() -> NativeTestVerdictRealization {
 
 test fn a_kernel_bool_constructor_arm_never_reaches_cargo_as_a_bool() -> Bool {
   match ctor_run() {
-    NativeTestVerdictRefused { cause: cause } =>
-      string_contains(s: cause as String, pattern: ctor_module_file)
-    NativeTestVerdictsRealized {
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: cause } =>
+      std.algebra.string_contains(s: cause as String, pattern: ctor_module_file)
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized {
       members: _,
       carried_modules: _,
       recorded_refusals: recorded,
@@ -124,16 +98,16 @@ test fn a_kernel_bool_constructor_arm_never_reaches_cargo_as_a_bool() -> Bool {
       recorded_hold(members: recorded, module: ctor_module)
         && !a_file_carries(files: files, module: ctor_module)
         && !any_row(rows: roster.rows, test: ctor_fn, emitted_fn: ctor_fn)
-        && !exists(xs: receipts, predicate: fn(r) { string_contains(s: receipt_content_text(receipt: r), pattern: ctor_fn) })
+        && !exists(xs: receipts, predicate: fn(r) { std.algebra.string_contains(s: v2.compiler.self_host.native_test_verdict_realization.receipt_content_text(receipt: r), pattern: ctor_fn) })
   }
 }
 
 test fn the_constructor_arm_route_refusal_is_recorded_at_resolve_today() -> Bool {
   match ctor_run() {
-    NativeTestVerdictRefused { cause: cause } =>
-      string_contains(s: cause as String, pattern: "resolve_reason_catch_all_binder_unread")
-        && string_contains(s: cause as String, pattern: ctor_module_file)
-    NativeTestVerdictsRealized {
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: cause } =>
+      std.algebra.string_contains(s: cause as String, pattern: "resolve_reason_catch_all_binder_unread")
+        && std.algebra.string_contains(s: cause as String, pattern: ctor_module_file)
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized {
       members: _,
       carried_modules: _,
       recorded_refusals: _,
@@ -153,23 +127,23 @@ data value_position_fn: String = "gives_true"
 data value_position_crate_dir: String = "target/native-test-verdict-realization/value-position"
 data value_position_module_file: String = "native_kernel_bool_value_position_probe.dag"
 
-fn value_position_plans() -> List<NativeTestSubjectPlan> {
-  [NativeTestSubjectPlan {
-    module: value_position_module as NonEmptyStr,
-    test: value_position_fn as NonEmptyStr,
+fn value_position_plans() -> std.types.List<v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan> {
+  [v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan {
+    module: value_position_module as std.types.NonEmptyStr,
+    test: value_position_fn as std.types.NonEmptyStr,
     reached: []
   }]
 }
 
-fn value_position_run() -> NativeTestVerdictRealization {
-  realize_native_test_verdicts(
-    input: NativeTestRealizationInput {
+fn value_position_run() -> v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRealization {
+  v2.compiler.self_host.native_test_verdict_realization.realize_native_test_verdicts(
+    input: v2.compiler.self_host.native_test_verdict_realization.NativeTestRealizationInput {
       door_command: door_command(module: value_position_module),
       door_binary: door_binary,
       repository_root: ".",
       crate_dir: value_position_crate_dir,
       crate_name: "native_test_verdict_value_position",
-      module: value_position_module as NonEmptyStr,
+      module: value_position_module as std.types.NonEmptyStr,
       target_spelling: "rust",
       plans: value_position_plans()
     }
@@ -178,9 +152,9 @@ fn value_position_run() -> NativeTestVerdictRealization {
 
 test fn a_bare_kernel_constructor_in_value_position_never_reaches_cargo_as_a_bool() -> Bool {
   match value_position_run() {
-    NativeTestVerdictRefused { cause: cause } =>
-      string_contains(s: cause as String, pattern: value_position_module_file)
-    NativeTestVerdictsRealized {
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: cause } =>
+      std.algebra.string_contains(s: cause as String, pattern: value_position_module_file)
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized {
       members: _,
       carried_modules: _,
       recorded_refusals: recorded,
@@ -196,17 +170,17 @@ test fn a_bare_kernel_constructor_in_value_position_never_reaches_cargo_as_a_boo
         && !a_file_carries(files: files, module: value_position_module)
         && !any_row(rows: roster.rows, test: value_position_fn, emitted_fn: value_position_fn)
         && !exists(xs: receipts, predicate: fn(r) {
-          string_contains(s: receipt_content_text(receipt: r), pattern: value_position_fn)
+          std.algebra.string_contains(s: v2.compiler.self_host.native_test_verdict_realization.receipt_content_text(receipt: r), pattern: value_position_fn)
         })
   }
 }
 
 test fn the_value_position_route_refusal_is_recorded_at_resolve_today() -> Bool {
   match value_position_run() {
-    NativeTestVerdictRefused { cause: cause } =>
-      string_contains(s: cause as String, pattern: "resolve_reason_unbound_symbol")
-        && string_contains(s: cause as String, pattern: value_position_module_file)
-    NativeTestVerdictsRealized {
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: cause } =>
+      std.algebra.string_contains(s: cause as String, pattern: "resolve_reason_unbound_symbol")
+        && std.algebra.string_contains(s: cause as String, pattern: value_position_module_file)
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized {
       members: _,
       carried_modules: _,
       recorded_refusals: _,
@@ -221,29 +195,29 @@ test fn the_value_position_route_refusal_is_recorded_at_resolve_today() -> Bool 
   }
 }
 
-fn broken_run() -> NativeTestVerdictRealization {
-  realize_native_test_verdicts(
-    input: NativeTestRealizationInput {
+fn broken_run() -> v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRealization {
+  v2.compiler.self_host.native_test_verdict_realization.realize_native_test_verdicts(
+    input: v2.compiler.self_host.native_test_verdict_realization.NativeTestRealizationInput {
       door_command: door_command(module: broken_module),
       door_binary: door_binary,
       repository_root: ".",
       crate_dir: broken_crate_dir,
       crate_name: "native_test_verdict_broken",
-      module: broken_module as NonEmptyStr,
+      module: broken_module as std.types.NonEmptyStr,
       target_spelling: "rust",
       plans: broken_plans()
     }
   )
 }
 
-fn exists<T>(xs: List<T>, predicate: fn(T) -> Bool) -> Bool {
-  !(for_all(xs: xs, predicate: fn(x) { !(predicate(x)) }))
+fn exists<T>(xs: std.types.List<T>, predicate: fn(T) -> Bool) -> Bool {
+  !(std.algebra.for_all(xs: xs, predicate: fn(x) { !(predicate(x)) }))
 }
 
 test fn the_v2_emitted_subject_test_passes_under_cargo_test() -> Bool {
   match sound_run() {
-    NativeTestVerdictRefused { cause: _ } => false
-    NativeTestVerdictsRealized {
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: _ } => false
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized {
       roster: roster,
       receipts: receipts,
       cargo_success: success,
@@ -253,20 +227,20 @@ test fn the_v2_emitted_subject_test_passes_under_cargo_test() -> Bool {
       files_written: files
     } =>
       success
-        && length(xs: roster.rows) == 1
-        && length(xs: receipts) == 1
+        && std.algebra.length(xs: roster.rows) == 1
+        && std.algebra.length(xs: receipts) == 1
         && members_hold(members: members, module: sound_module)
         && members_hold(members: carried, module: sound_module)
         && a_file_carries(files: files, module: sound_module)
-        && for_all(xs: carried, predicate: fn(m) { !(recorded_hold(members: recorded, module: m as String)) })
-        && for_all(xs: receipts, predicate: fn(r) { receipt_reports_pass(receipt: r) })
+        && std.algebra.for_all(xs: carried, predicate: fn(m) { !(recorded_hold(members: recorded, module: m as String)) })
+        && std.algebra.for_all(xs: receipts, predicate: fn(r) { v2.compiler.self_host.native_test_verdict_realization.receipt_reports_pass(receipt: r) })
   }
 }
 
 test fn the_realization_writes_the_target_and_the_manifest_together() -> Bool {
   match sound_run() {
-    NativeTestVerdictRefused { cause: _ } => false
-    NativeTestVerdictsRealized {
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: _ } => false
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized {
       roster: roster,
       files_written: files,
       members: members,
@@ -274,22 +248,22 @@ test fn the_realization_writes_the_target_and_the_manifest_together() -> Bool {
       recorded_refusals: recorded
     } =>
       written_files_cover_the_package(files: files, carried: carried, recorded: recorded)
-        && match roster_manifest_read(crate_dir: sound_crate_dir) {
-        RosterManifestUnreadable { cause: _ } => false
-        RosterManifestOnDisk { module: manifest_module, rows: manifest } =>
-          match module_source_declares_all_tests(path: sound_module_source, tests: [sound_test as String]) {
-            Absent => false
-            Present { value: declared } =>
-              match emitted_file_read(crate_dir: sound_crate_dir, module: sound_module) {
-                Absent => false
-                Present { value: on_disk } =>
-                  string_eq(a: serialize_content_hash(hash: roster.module) as String, b: manifest_module as String)
+        && match v2.compiler.self_host.native_test_verdict_realization.roster_manifest_read(crate_dir: sound_crate_dir) {
+        v2.compiler.self_host.native_test_verdict_realization.RosterManifestUnreadable { cause: _ } => false
+        v2.compiler.self_host.native_test_verdict_realization.RosterManifestOnDisk { module: manifest_module, rows: manifest } =>
+          match v2.compiler.self_host.native_test_verdict_realization.module_source_declares_all_tests(path: sound_module_source, tests: [sound_test as String]) {
+            std.optional.Absent => false
+            std.optional.Present { value: declared } =>
+              match v2.compiler.self_host.native_test_verdict_realization.emitted_file_read(crate_dir: sound_crate_dir, module: sound_module) {
+                std.optional.Absent => false
+                std.optional.Present { value: on_disk } =>
+                  v2.std.text.string_eq(a: std.content_hash.serialize_content_hash(hash: roster.module) as String, b: manifest_module as String)
                     && rows_on_disk_match(manifest: manifest, roster: roster.rows)
                     && declared
-                    && length(xs: roster.rows) == 1
-                    && match file_at(files: files, path: join(["src/", module_file_stem(module: sound_module), "_emitted.rs"], "")) {
-                         Absent => false
-                         Present { value: written } => string_eq(a: on_disk, b: written)
+                    && std.algebra.length(xs: roster.rows) == 1
+                    && match file_at(files: files, path: join(["src/", v2.compiler.self_host.native_test_verdict_realization.module_file_stem(module: sound_module), "_emitted.rs"], "")) {
+                         std.optional.Absent => false
+                         std.optional.Present { value: written } => v2.std.text.string_eq(a: on_disk, b: written)
                        }
               }
           }
@@ -299,14 +273,14 @@ test fn the_realization_writes_the_target_and_the_manifest_together() -> Bool {
 
 test fn the_broken_counterpart_fails_under_cargo_test_on_the_same_route() -> Bool {
   match broken_run() {
-    NativeTestVerdictRefused { cause: _ } => false
-    NativeTestVerdictsRealized { roster: roster, receipts: receipts, cargo_success: success } =>
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: _ } => false
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized { roster: roster, receipts: receipts, cargo_success: success } =>
       !success
-        && length(xs: roster.rows) == 1
-        && length(xs: receipts) == 1
+        && std.algebra.length(xs: roster.rows) == 1
+        && std.algebra.length(xs: receipts) == 1
         && match receipts {
-             Cons { head: receipt, tail: _ } => !receipt_reports_pass(receipt: receipt) && string_contains(s: receipt_content_text(receipt: receipt), pattern: "failed")
-             Empty => false
+             std.algebra.Cons { head: receipt, tail: _ } => !v2.compiler.self_host.native_test_verdict_realization.receipt_reports_pass(receipt: receipt) && std.algebra.string_contains(s: v2.compiler.self_host.native_test_verdict_realization.receipt_content_text(receipt: receipt), pattern: "failed")
+             std.algebra.Empty => false
            }
   }
 }
@@ -315,18 +289,18 @@ fn diag_bool(b: Bool) -> String {
   if b { "true" } else { "false" }
 }
 
-fn diag_receipts(receipts: List<NativeTestVerdictReceipt>) -> String {
-  fold_list(
+fn diag_receipts(receipts: std.types.List<std.native_test_realization.NativeTestVerdictReceipt>) -> String {
+  std.algebra.fold_list(
     xs: receipts,
     empty: "",
-    cons: fn(acc, r) { acc + "  receipt[" + receipt_content_text(receipt: r) + "]\n" }
+    cons: fn(acc, r) { acc + "  receipt[" + v2.compiler.self_host.native_test_verdict_realization.receipt_content_text(receipt: r) + "]\n" }
   )
 }
 
-fn diag_of(run: NativeTestVerdictRealization) -> String {
+fn diag_of(run: v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRealization) -> String {
   match run {
-    NativeTestVerdictRefused { cause: c } => join(["refused: ", c as String, "\n"], "")
-    NativeTestVerdictsRealized {
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: c } => join(["refused: ", c as String, "\n"], "")
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized {
       roster: roster,
       receipts: receipts,
       cargo_summary: summary,
@@ -337,11 +311,11 @@ fn diag_of(run: NativeTestVerdictRealization) -> String {
     } =>
       join(
         [
-          "realized rows=", to_string(length(xs: roster.rows)),
-          " receipts=", to_string(length(xs: receipts)),
-          " members=", to_string(length(xs: members)),
-          " carried=", to_string(length(xs: carried)),
-          " recorded=", to_string(length(xs: recorded)),
+          "realized rows=", to_string(std.algebra.length(xs: roster.rows)),
+          " receipts=", to_string(std.algebra.length(xs: receipts)),
+          " members=", to_string(std.algebra.length(xs: members)),
+          " carried=", to_string(std.algebra.length(xs: carried)),
+          " recorded=", to_string(std.algebra.length(xs: recorded)),
           " success=", diag_bool(b: success),
           " summary=[", summary, "]\n"
         ],
@@ -350,95 +324,95 @@ fn diag_of(run: NativeTestVerdictRealization) -> String {
   }
 }
 
-fn rows_on_disk_match(manifest: List<PerTestEmittedFnBinding>, roster: List<PerTestEmittedFnBinding>) -> Bool {
-  length(xs: manifest) == length(xs: roster)
-    && for_all(xs: roster, predicate: fn(r) {
+fn rows_on_disk_match(manifest: std.types.List<std.native_test_realization.PerTestEmittedFnBinding>, roster: std.types.List<std.native_test_realization.PerTestEmittedFnBinding>) -> Bool {
+  std.algebra.length(xs: manifest) == std.algebra.length(xs: roster)
+    && std.algebra.for_all(xs: roster, predicate: fn(r) {
          any_row(rows: manifest, test: r.test as String, emitted_fn: r.emitted_fn as String)
        })
 }
 
-fn any_row(rows: List<PerTestEmittedFnBinding>, test: String, emitted_fn: String) -> Bool {
-  exists(xs: rows, predicate: fn(r) { string_eq(a: r.test as String, b: test) && string_eq(a: r.emitted_fn as String, b: emitted_fn) })
+fn any_row(rows: std.types.List<std.native_test_realization.PerTestEmittedFnBinding>, test: String, emitted_fn: String) -> Bool {
+  exists(xs: rows, predicate: fn(r) { v2.std.text.string_eq(a: r.test as String, b: test) && v2.std.text.string_eq(a: r.emitted_fn as String, b: emitted_fn) })
 }
 
-fn members_hold(members: List<NonEmptyStr>, module: String) -> Bool {
-  exists(xs: members, predicate: fn(m) { string_eq(a: m as String, b: module) })
+fn members_hold(members: std.types.List<std.types.NonEmptyStr>, module: String) -> Bool {
+  exists(xs: members, predicate: fn(m) { v2.std.text.string_eq(a: m as String, b: module) })
 }
 
-fn recorded_hold(members: List<RefusedDoorMember>, module: String) -> Bool {
-  exists(xs: members, predicate: fn(r) { string_eq(a: r.module as String, b: module) })
+fn recorded_hold(members: std.types.List<v2.compiler.self_host.native_test_verdict_realization.RefusedDoorMember>, module: String) -> Bool {
+  exists(xs: members, predicate: fn(r) { v2.std.text.string_eq(a: r.module as String, b: module) })
 }
 
 fn written_files_cover_the_package(
-  files: List<RealizationFile>,
-  carried: List<NonEmptyStr>,
-  recorded: List<RefusedDoorMember>
+  files: std.types.List<v2.compiler.self_host.native_test_verdict_realization.RealizationFile>,
+  carried: std.types.List<std.types.NonEmptyStr>,
+  recorded: std.types.List<v2.compiler.self_host.native_test_verdict_realization.RefusedDoorMember>
 ) -> Bool {
-  for_all(xs: carried, predicate: fn(m) { a_file_carries(files: files, module: m as String) })
-    && for_all(xs: recorded, predicate: fn(r) { !a_file_carries(files: files, module: r.module as String) })
+  std.algebra.for_all(xs: carried, predicate: fn(m) { a_file_carries(files: files, module: m as String) })
+    && std.algebra.for_all(xs: recorded, predicate: fn(r) { !a_file_carries(files: files, module: r.module as String) })
 }
 
-fn a_file_carries(files: List<RealizationFile>, module: String) -> Bool {
+fn a_file_carries(files: std.types.List<v2.compiler.self_host.native_test_verdict_realization.RealizationFile>, module: String) -> Bool {
   exists(
     xs: files,
     predicate: fn(f) {
-      string_eq(a: f.path as String, b: join(["src/", module_file_stem(module: module), "_emitted.rs"], ""))
+      v2.std.text.string_eq(a: f.path as String, b: join(["src/", v2.compiler.self_host.native_test_verdict_realization.module_file_stem(module: module), "_emitted.rs"], ""))
     }
   )
 }
 
-fn file_at(files: List<RealizationFile>, path: String) -> Optional<String> {
-  match list_find_first(xs: files, predicate: fn(f) { string_eq(a: f.path as String, b: path) }) {
-    Present { value: f } => Present { value: f.content }
-    Absent => Absent
+fn file_at(files: std.types.List<v2.compiler.self_host.native_test_verdict_realization.RealizationFile>, path: String) -> std.optional.Optional<String> {
+  match std.algebra.list_find_first(xs: files, predicate: fn(f) { v2.std.text.string_eq(a: f.path as String, b: path) }) {
+    std.optional.Present { value: f } => std.optional.Present { value: f.content }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
 
-fn call_sound_plans() -> List<NativeTestSubjectPlan> {
+fn call_sound_plans() -> std.types.List<v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan> {
   [
-    NativeTestSubjectPlan {
-      module: call_sound_module as NonEmptyStr,
-      test: call_test as NonEmptyStr,
-      reached: [call_helper as NonEmptyStr]
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan {
+      module: call_sound_module as std.types.NonEmptyStr,
+      test: call_test as std.types.NonEmptyStr,
+      reached: [call_helper as std.types.NonEmptyStr]
     }
   ]
 }
 
-fn call_broken_plans() -> List<NativeTestSubjectPlan> {
+fn call_broken_plans() -> std.types.List<v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan> {
   [
-    NativeTestSubjectPlan {
-      module: call_broken_module as NonEmptyStr,
-      test: call_test as NonEmptyStr,
-      reached: [call_helper as NonEmptyStr]
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan {
+      module: call_broken_module as std.types.NonEmptyStr,
+      test: call_test as std.types.NonEmptyStr,
+      reached: [call_helper as std.types.NonEmptyStr]
     }
   ]
 }
 
-fn call_sound_run() -> NativeTestVerdictRealization {
-  realize_native_test_verdicts(
-    input: NativeTestRealizationInput {
+fn call_sound_run() -> v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRealization {
+  v2.compiler.self_host.native_test_verdict_realization.realize_native_test_verdicts(
+    input: v2.compiler.self_host.native_test_verdict_realization.NativeTestRealizationInput {
       door_command: door_command(module: call_sound_module),
       door_binary: door_binary,
       repository_root: ".",
       crate_dir: call_sound_crate_dir,
       crate_name: "native_test_verdict_call_sound",
-      module: call_sound_module as NonEmptyStr,
+      module: call_sound_module as std.types.NonEmptyStr,
       target_spelling: "rust",
       plans: call_sound_plans()
     }
   )
 }
 
-fn call_broken_run() -> NativeTestVerdictRealization {
-  realize_native_test_verdicts(
-    input: NativeTestRealizationInput {
+fn call_broken_run() -> v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRealization {
+  v2.compiler.self_host.native_test_verdict_realization.realize_native_test_verdicts(
+    input: v2.compiler.self_host.native_test_verdict_realization.NativeTestRealizationInput {
       door_command: door_command(module: call_broken_module),
       door_binary: door_binary,
       repository_root: ".",
       crate_dir: call_broken_crate_dir,
       crate_name: "native_test_verdict_call_broken",
-      module: call_broken_module as NonEmptyStr,
+      module: call_broken_module as std.types.NonEmptyStr,
       target_spelling: "rust",
       plans: call_broken_plans()
     }
@@ -447,8 +421,8 @@ fn call_broken_run() -> NativeTestVerdictRealization {
 
 test fn the_v2_emitted_call_subject_test_passes_under_cargo_test() -> Bool {
   match call_sound_run() {
-    NativeTestVerdictRefused { cause: _ } => false
-    NativeTestVerdictsRealized {
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: _ } => false
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized {
       roster: roster,
       receipts: receipts,
       cargo_success: success,
@@ -458,39 +432,39 @@ test fn the_v2_emitted_call_subject_test_passes_under_cargo_test() -> Bool {
       files_written: files
     } =>
       success
-        && length(xs: roster.rows) == 1
-        && length(xs: receipts) == 1
+        && std.algebra.length(xs: roster.rows) == 1
+        && std.algebra.length(xs: receipts) == 1
         && members_hold(members: members, module: call_sound_module)
         && members_hold(members: carried, module: call_sound_module)
         && a_file_carries(files: files, module: call_sound_module)
-        && for_all(xs: carried, predicate: fn(m) { !(recorded_hold(members: recorded, module: m as String)) })
-        && for_all(xs: receipts, predicate: fn(r) { receipt_reports_pass(receipt: r) })
+        && std.algebra.for_all(xs: carried, predicate: fn(m) { !(recorded_hold(members: recorded, module: m as String)) })
+        && std.algebra.for_all(xs: receipts, predicate: fn(r) { v2.compiler.self_host.native_test_verdict_realization.receipt_reports_pass(receipt: r) })
   }
 }
 
 test fn the_call_subject_emits_the_helper_the_manifest_binds() -> Bool {
   match call_sound_run() {
-    NativeTestVerdictRefused { cause: _ } => false
-    NativeTestVerdictsRealized { roster: roster, files_written: files } =>
-      match roster_manifest_read(crate_dir: call_sound_crate_dir) {
-        RosterManifestUnreadable { cause: _ } => false
-        RosterManifestOnDisk { module: manifest_module, rows: manifest } =>
-          match emitted_file_read(crate_dir: call_sound_crate_dir, module: call_sound_module) {
-            Absent => false
-            Present { value: on_disk } =>
-              string_eq(a: serialize_content_hash(hash: roster.module) as String, b: manifest_module as String)
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: _ } => false
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized { roster: roster, files_written: files } =>
+      match v2.compiler.self_host.native_test_verdict_realization.roster_manifest_read(crate_dir: call_sound_crate_dir) {
+        v2.compiler.self_host.native_test_verdict_realization.RosterManifestUnreadable { cause: _ } => false
+        v2.compiler.self_host.native_test_verdict_realization.RosterManifestOnDisk { module: manifest_module, rows: manifest } =>
+          match v2.compiler.self_host.native_test_verdict_realization.emitted_file_read(crate_dir: call_sound_crate_dir, module: call_sound_module) {
+            std.optional.Absent => false
+            std.optional.Present { value: on_disk } =>
+              v2.std.text.string_eq(a: std.content_hash.serialize_content_hash(hash: roster.module) as String, b: manifest_module as String)
                 && rows_on_disk_match(manifest: manifest, roster: roster.rows)
                 && exists(
                      xs: roster.rows,
                      predicate: fn(r) {
-                       string_eq(a: r.test as String, b: call_test)
-                         && string_eq(a: r.emitted_fn as String, b: call_test)
+                       v2.std.text.string_eq(a: r.test as String, b: call_test)
+                         && v2.std.text.string_eq(a: r.emitted_fn as String, b: call_test)
                      }
                    )
-                && string_contains(s: on_disk, pattern: "fn give_back")
-                && match file_at(files: files, path: join(["src/", module_file_stem(module: call_sound_module), "_emitted.rs"], "")) {
-                     Absent => false
-                     Present { value: written } => string_eq(a: on_disk, b: written)
+                && std.algebra.string_contains(s: on_disk, pattern: "fn give_back")
+                && match file_at(files: files, path: join(["src/", v2.compiler.self_host.native_test_verdict_realization.module_file_stem(module: call_sound_module), "_emitted.rs"], "")) {
+                     std.optional.Absent => false
+                     std.optional.Present { value: written } => v2.std.text.string_eq(a: on_disk, b: written)
                    }
           }
       }
@@ -499,62 +473,62 @@ test fn the_call_subject_emits_the_helper_the_manifest_binds() -> Bool {
 
 test fn the_broken_call_counterpart_fails_under_cargo_test_on_the_same_route() -> Bool {
   match call_broken_run() {
-    NativeTestVerdictRefused { cause: _ } => false
-    NativeTestVerdictsRealized { roster: roster, receipts: receipts, cargo_success: success } =>
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: _ } => false
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized { roster: roster, receipts: receipts, cargo_success: success } =>
       !success
-        && length(xs: roster.rows) == 1
-        && length(xs: receipts) == 1
+        && std.algebra.length(xs: roster.rows) == 1
+        && std.algebra.length(xs: receipts) == 1
         && match receipts {
-             Cons { head: receipt, tail: _ } => !receipt_reports_pass(receipt: receipt) && string_contains(s: receipt_content_text(receipt: receipt), pattern: "failed")
-             Empty => false
+             std.algebra.Cons { head: receipt, tail: _ } => !v2.compiler.self_host.native_test_verdict_realization.receipt_reports_pass(receipt: receipt) && std.algebra.string_contains(s: v2.compiler.self_host.native_test_verdict_realization.receipt_content_text(receipt: receipt), pattern: "failed")
+             std.algebra.Empty => false
            }
   }
 }
 
-fn foreign_plans() -> List<NativeTestSubjectPlan> {
+fn foreign_plans() -> std.types.List<v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan> {
   [
-    NativeTestSubjectPlan {
-      module: foreign_module as NonEmptyStr,
-      test: foreign_test as NonEmptyStr,
-      reached: [call_helper as NonEmptyStr]
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan {
+      module: foreign_module as std.types.NonEmptyStr,
+      test: foreign_test as std.types.NonEmptyStr,
+      reached: [call_helper as std.types.NonEmptyStr]
     }
   ]
 }
 
-fn foreign_twin_plans() -> List<NativeTestSubjectPlan> {
+fn foreign_twin_plans() -> std.types.List<v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan> {
   [
-    NativeTestSubjectPlan {
-      module: foreign_twin as NonEmptyStr,
-      test: foreign_twin_test as NonEmptyStr,
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan {
+      module: foreign_twin as std.types.NonEmptyStr,
+      test: foreign_twin_test as std.types.NonEmptyStr,
       reached: []
     }
   ]
 }
 
-fn foreign_twin_run() -> NativeTestVerdictRealization {
-  realize_native_test_verdicts(
-    input: NativeTestRealizationInput {
+fn foreign_twin_run() -> v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRealization {
+  v2.compiler.self_host.native_test_verdict_realization.realize_native_test_verdicts(
+    input: v2.compiler.self_host.native_test_verdict_realization.NativeTestRealizationInput {
       door_command: door_command(module: foreign_twin),
       door_binary: door_binary,
       repository_root: ".",
       crate_dir: foreign_twin_crate_dir,
       crate_name: "native_test_verdict_foreign_twin",
-      module: foreign_twin as NonEmptyStr,
+      module: foreign_twin as std.types.NonEmptyStr,
       target_spelling: "rust",
       plans: foreign_twin_plans()
     }
   )
 }
 
-fn foreign_run() -> NativeTestVerdictRealization {
-  realize_native_test_verdicts(
-    input: NativeTestRealizationInput {
+fn foreign_run() -> v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRealization {
+  v2.compiler.self_host.native_test_verdict_realization.realize_native_test_verdicts(
+    input: v2.compiler.self_host.native_test_verdict_realization.NativeTestRealizationInput {
       door_command: door_command(module: foreign_module),
       door_binary: door_binary,
       repository_root: ".",
       crate_dir: foreign_crate_dir,
       crate_name: "native_test_verdict_foreign",
-      module: foreign_module as NonEmptyStr,
+      module: foreign_module as std.types.NonEmptyStr,
       target_spelling: "rust",
       plans: foreign_plans()
     }
@@ -563,18 +537,18 @@ fn foreign_run() -> NativeTestVerdictRealization {
 
 test fn the_door_refuses_a_foreign_call_and_writes_no_crate_or_manifest_row() -> Bool {
   match foreign_twin_run() {
-    NativeTestVerdictRefused { cause: _ } => false
-    NativeTestVerdictsRealized { roster: _, receipts: _, cargo_success: twin_success } =>
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: _ } => false
+    v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized { roster: _, receipts: _, cargo_success: twin_success } =>
       twin_success
         && match foreign_run() {
-             NativeTestVerdictsRealized { roster: _ } => false
-             NativeTestVerdictRefused { cause: _ } =>
-               match roster_manifest_read(crate_dir: foreign_crate_dir) {
-                 RosterManifestOnDisk { module: _, rows: _ } => false
-                 RosterManifestUnreadable { cause: _ } =>
-                   match emitted_file_read(crate_dir: foreign_crate_dir, module: foreign_module) {
-                     Absent => true
-                     Present { value: _ } => false
+             v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictsRealized { roster: _ } => false
+             v2.compiler.self_host.native_test_verdict_realization.NativeTestVerdictRefused { cause: _ } =>
+               match v2.compiler.self_host.native_test_verdict_realization.roster_manifest_read(crate_dir: foreign_crate_dir) {
+                 v2.compiler.self_host.native_test_verdict_realization.RosterManifestOnDisk { module: _, rows: _ } => false
+                 v2.compiler.self_host.native_test_verdict_realization.RosterManifestUnreadable { cause: _ } =>
+                   match v2.compiler.self_host.native_test_verdict_realization.emitted_file_read(crate_dir: foreign_crate_dir, module: foreign_module) {
+                     std.optional.Absent => true
+                     std.optional.Present { value: _ } => false
                    }
                }
            }

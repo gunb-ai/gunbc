@@ -1,67 +1,52 @@
 module gunbc.workspace_allocation_convergence
 
-import gunbc.runner.runner_slot_allocation { identity_is_workspace_execution_member }
-import std.types { String, NonEmptyStr, Int, List, Bool }
-import std.algebra { trim }
-import std.durable_compare_and_set { ExpectSlotAbsent, ExpectSlotGeneration }
-import extdeps.languages.json.emit { serialize_json }
-import extdeps.exec.command { LocalExec }
-import extdeps.tools.hostname { hostname_short_read_command }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.command_runner { run_shell_command_capture }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.workspace_allocation_store {
-  WorkspaceAllocation, WorkspaceOwnerSnapshot, WorkspaceStoreReadOk, WorkspaceStoreUnreadable,
-  workspace_read_owner, workspace_owner_key, workspace_allocation_json, workspace_allocation_coherent, workspace_allocation_store }
-import gunbc.workspace_reservation_record { WorkspaceReservationPlan }
 
 type WorkspaceConvergenceBasis sole_constructor {
-  host: NonEmptyStr,
-  owner: PrincipalRef,
-  owner_key: NonEmptyStr,
+  host: std.types.NonEmptyStr,
+  owner: gunbc.principal_projection.PrincipalRef,
+  owner_key: std.types.NonEmptyStr,
   owner_generation: Int,
-  allocation: WorkspaceAllocation,
-  reservation_plan: WorkspaceReservationPlan,
+  allocation: gunbc.workspace_allocation_store.WorkspaceAllocation,
+  reservation_plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan,
 }
 
 type WorkspaceConvergenceObservation
   = WorkspaceConvergenceObserved { basis: WorkspaceConvergenceBasis }
   | WorkspaceConvergenceUnobserved { reason: String }
 
-fn workspace_convergence_observe(store: FabricStorageBinding, owner: PrincipalRef, idempotency_key: NonEmptyStr) -> WorkspaceConvergenceObservation {
-  match run_shell_command_capture(command: hostname_short_read_command(), transport: LocalExec) {
-    ProcessOutputAbsent => WorkspaceConvergenceUnobserved { reason: "selected host identity is absent" }
-    ProcessRefused { exit_code: _, stderr: _ } => WorkspaceConvergenceUnobserved { reason: "selected host identity is unreadable" }
-    ProcessOutputPresent { text: hostname } => if trim(s: hostname) == "" {
+fn workspace_convergence_observe(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, owner: gunbc.principal_projection.PrincipalRef, idempotency_key: std.types.NonEmptyStr) -> WorkspaceConvergenceObservation {
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.hostname.hostname_short_read_command(), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputAbsent => WorkspaceConvergenceUnobserved { reason: "selected host identity is absent" }
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => WorkspaceConvergenceUnobserved { reason: "selected host identity is unreadable" }
+    extdeps.shell.exec.ProcessOutputPresent { text: hostname } => if std.algebra.trim(s: hostname) == "" {
       WorkspaceConvergenceUnobserved { reason: "selected host identity is empty" }
     } else {
-      match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: owner) {
-        WorkspaceStoreUnreadable { reason: detail } => WorkspaceConvergenceUnobserved { reason: detail }
-        WorkspaceStoreReadOk { snapshot: observed } => workspace_convergence_basis(
-          snapshot: observed, idempotency_key: idempotency_key, host: trim(s: hostname) as NonEmptyStr,
+      match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: owner) {
+        gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason: detail } => WorkspaceConvergenceUnobserved { reason: detail }
+        gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot: observed } => workspace_convergence_basis(
+          snapshot: observed, idempotency_key: idempotency_key, host: std.algebra.trim(s: hostname) as std.types.NonEmptyStr,
         )
       }
     }
   }
 }
 
-fn workspace_convergence_basis(snapshot: WorkspaceOwnerSnapshot, idempotency_key: NonEmptyStr, host: NonEmptyStr) -> WorkspaceConvergenceObservation {
+fn workspace_convergence_basis(snapshot: gunbc.workspace_allocation_store.WorkspaceOwnerSnapshot, idempotency_key: std.types.NonEmptyStr, host: std.types.NonEmptyStr) -> WorkspaceConvergenceObservation {
   match snapshot.expected {
-    ExpectSlotAbsent => WorkspaceConvergenceUnobserved { reason: "allocation owner head is absent" }
-    ExpectSlotGeneration { generation: revision } => match filter(snapshot.allocations, a => a.request.idempotency_key == idempotency_key).first() {
+    std.durable_compare_and_set.ExpectSlotAbsent => WorkspaceConvergenceUnobserved { reason: "allocation owner head is absent" }
+    std.durable_compare_and_set.ExpectSlotGeneration { generation: revision } => match filter(snapshot.allocations, a => a.request.idempotency_key == idempotency_key).first() {
       Absent => WorkspaceConvergenceUnobserved { reason: "allocation request is absent" }
-      Present { value: selected } => if !workspace_allocation_coherent(allocation: selected) {
+      Present { value: selected } => if !gunbc.workspace_allocation_store.workspace_allocation_coherent(allocation: selected) {
         WorkspaceConvergenceUnobserved { reason: "allocation record is incoherent" }
       } else { match selected.plan {
         Absent => WorkspaceConvergenceUnobserved { reason: "allocation has no durable selected-host reservation plan" }
-        Present { value: prepared } => if !identity_is_workspace_execution_member(identity: prepared.reservation.slot) {
+        Present { value: prepared } => if !gunbc.runner.runner_slot_allocation.identity_is_workspace_execution_member(identity: prepared.reservation.slot) {
           WorkspaceConvergenceUnobserved { reason: "selected slot has no commissioned workspace purpose" }
         } else if (prepared.reservation.slot.host as String) != (host as String) {
           WorkspaceConvergenceUnobserved { reason: "allocation planning or apply must execute on the selected host" }
         } else {
           WorkspaceConvergenceObserved { basis: WorkspaceConvergenceBasis {
-            host: host, owner: snapshot.owner, owner_key: workspace_owner_key(owner: snapshot.owner),
+            host: host, owner: snapshot.owner, owner_key: gunbc.workspace_allocation_store.workspace_owner_key(owner: snapshot.owner),
             owner_generation: revision, allocation: selected, reservation_plan: prepared,
           } }
         }
@@ -70,13 +55,13 @@ fn workspace_convergence_basis(snapshot: WorkspaceOwnerSnapshot, idempotency_key
   }
 }
 
-fn workspace_convergence_baseline_rows(basis: WorkspaceConvergenceBasis) -> List<String> {
+fn workspace_convergence_baseline_rows(basis: WorkspaceConvergenceBasis) -> std.types.List<String> {
   [
     concat("workspace-owner-head:", basis.owner_key as String),
     concat("workspace-owner-generation:", to_string(basis.owner_generation)),
     concat("workspace-selected-host:", basis.host as String),
     concat("workspace-hold-root:", basis.reservation_plan.root as String),
-    concat("workspace-allocation:", serialize_json(v: workspace_allocation_json(allocation: basis.allocation))),
+    concat("workspace-allocation:", extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_allocation_store.workspace_allocation_json(allocation: basis.allocation))),
   ]
 }
 

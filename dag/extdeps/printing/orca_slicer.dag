@@ -1,65 +1,47 @@
 module extdeps.printing.orca_slicer
-import extdeps.shell.exec {ProcessOutputAbsent,ProcessOutputPresent}
 
-import extdeps.exec.program { uncataloged_program }
 
-import std.types { String, NonEmptyStr, List, FilePath }
-import extdeps.shell
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
-import extdeps.tools.chmod { chmod_set_mode_command, chmod_path_resolved_program }
-import gunbc.command_runner { run_shell_command_capture }
-import extdeps.exec.command { LocalExec }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.gnu.libc { GlibcVersion, glibc_version }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import std.measure { Micrometer, micrometer_count, MicrometrePerSecond, micrometre_per_second_count, MicrometrePerSecondSquared, micrometre_per_second_squared_count, Percent, percent_count }
-import std.decimal { ExactDecimal, exact_decimal_wire }
-import extdeps.languages.json.emit { JsonKeyValue, json_kv, json_string }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/SoftFever/OrcaSlicer/releases/tag/v2.4.2"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.printing.orca_slicer",
       decl_name: "orca_slicer_version",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data orca_slicer_version: NonEmptyStr = "2.4.2"
+data orca_slicer_version: std.types.NonEmptyStr = "2.4.2"
 
-data orca_slicer_linux_aarch64_appimage: NonEmptyStr = "OrcaSlicer_Linux_AppImage_Ubuntu2404_aarch64_V2.4.2.AppImage"
+data orca_slicer_linux_aarch64_appimage: std.types.NonEmptyStr = "OrcaSlicer_Linux_AppImage_Ubuntu2404_aarch64_V2.4.2.AppImage"
 
-data orca_slicer_linux_aarch64_appimage_sha256: NonEmptyStr = "e1a07275a25f176626c55a5df39e91bc4476d8c28ee4a3192ff758e29dd5c3ba"
+data orca_slicer_linux_aarch64_appimage_sha256: std.types.NonEmptyStr = "e1a07275a25f176626c55a5df39e91bc4476d8c28ee4a3192ff758e29dd5c3ba"
 
-data orca_slicer_linux_aarch64_appimage_url: NonEmptyStr = "https://github.com/SoftFever/OrcaSlicer/releases/download/v2.4.2/OrcaSlicer_Linux_AppImage_Ubuntu2404_aarch64_V2.4.2.AppImage"
+data orca_slicer_linux_aarch64_appimage_url: std.types.NonEmptyStr = "https://github.com/SoftFever/OrcaSlicer/releases/download/v2.4.2/OrcaSlicer_Linux_AppImage_Ubuntu2404_aarch64_V2.4.2.AppImage"
 
-data orca_slicer_required_glibc: GlibcVersion = glibc_version(major: 2, minor: 38)
+data orca_slicer_required_glibc: extdeps.gnu.libc.GlibcVersion = extdeps.gnu.libc.glibc_version(major: 2, minor: 38)
 
-data orca_ubuntu2404_runtime_packages: List<NonEmptyStr> = [
+data orca_ubuntu2404_runtime_packages: std.types.List<std.types.NonEmptyStr> = [
  "libopengl0", "libglu1-mesa", "libegl1", "libwebkit2gtk-4.1-0", "libjavascriptcoregtk-4.1-0",
  "libsm6", "libice6",
 ]
 
-type OrcaExecutable sole_constructor { program: NonEmptyStr }
+type OrcaExecutable sole_constructor { program: std.types.NonEmptyStr }
 
-fn orca_executable_program(e: OrcaExecutable) -> NonEmptyStr { e.program }
+fn orca_executable_program(e: OrcaExecutable) -> std.types.NonEmptyStr { e.program }
 
-fn orca_version_probe_command(executable: OrcaExecutable) -> ArgvCommand {
-  argv_command(program: uncataloged_program(invocation: executable.program), arguments: ["--appimage-extract-and-run", "--help"])
+fn orca_version_probe_command(executable: OrcaExecutable) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: extdeps.exec.program.uncataloged_program(invocation: executable.program), arguments: ["--appimage-extract-and-run", "--help"])
 }
 
 fn orca_slice_to_project_command(
@@ -69,9 +51,9 @@ fn orca_slice_to_project_command(
   printer_profile: String,
   filament_profile: String,
   process_profile: String,
-) -> ArgvCommand {
-  argv_command(
-    program: uncataloged_program(invocation: executable.program),
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.exec.program.uncataloged_program(invocation: executable.program),
     arguments: [
       "--appimage-extract-and-run",
       "--arrange", "1", "--orient", "0", "--ensure-on-bed",
@@ -84,40 +66,40 @@ fn orca_slice_to_project_command(
   )
 }
 
-fn with_verified_orca(appimage: FilePath, use: fn(OrcaExecutable) -> ProcessOutcome) -> ProcessOutcome {
-  let temp = shell.Mktemp.Dir()
-  if !temp.success { return ProcessRefused { exit_code: 1, stderr: "Cannot create private Orca realization" } }
+fn with_verified_orca(appimage: std.types.FilePath, use: fn(OrcaExecutable) -> extdeps.shell.exec.ProcessOutcome) -> extdeps.shell.exec.ProcessOutcome {
+  let temp = extdeps.shell.shell.Mktemp.Dir()
+  if !temp.success { return extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "Cannot create private Orca realization" } }
   let path = join([temp.path as String, "/", orca_slicer_linux_aarch64_appimage_sha256 as String, ".AppImage"], "")
-  let result = if !shell.Copy.File(source: appimage, destination: path as FilePath).success {
-    ProcessRefused { exit_code: 1, stderr: "Cannot copy Orca archive" }
+  let result = if !extdeps.shell.shell.Copy.File(source: appimage, destination: path as std.types.FilePath).success {
+    extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "Cannot copy Orca archive" }
   } else {
-    match sha256sum_file_digest_via_shell(path: path as NonEmptyStr) {
-      Sha256FileDigestUnavailable { path: _, reason: r } => ProcessRefused { exit_code: 1, stderr: r as String }
-      Sha256FileDigest { digest: d } =>
+    match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: path as std.types.NonEmptyStr) {
+      extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } => extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: r as String }
+      extdeps.tools.sha256sum.Sha256FileDigest { digest: d } =>
         if (d.hex as String) != (orca_slicer_linux_aarch64_appimage_sha256 as String) {
-          ProcessRefused { exit_code: 1, stderr: "Orca archive differs from the selected upstream digest; not executed" }
+          extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "Orca archive differs from the selected upstream digest; not executed" }
         } else {
-          match run_shell_command_capture(command: chmod_set_mode_command(chmod_program: chmod_path_resolved_program, mode: "0500", path: path), transport: LocalExec) {
-            ProcessRefused { exit_code: c, stderr: e } => ProcessRefused { exit_code: c, stderr: e }
-            ProcessOutputAbsent=>use(OrcaExecutable { program: path as NonEmptyStr }) ProcessOutputPresent {text:_}=>use(OrcaExecutable { program: path as NonEmptyStr })
+          match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_path_resolved_program, mode: "0500", path: path), transport: extdeps.exec.command.LocalExec) {
+            extdeps.shell.exec.ProcessRefused { exit_code: c, stderr: e } => extdeps.shell.exec.ProcessRefused { exit_code: c, stderr: e }
+            extdeps.shell.exec.ProcessOutputAbsent=>use(OrcaExecutable { program: path as std.types.NonEmptyStr }) extdeps.shell.exec.ProcessOutputPresent {text:_}=>use(OrcaExecutable { program: path as std.types.NonEmptyStr })
           }
         }
     }
   }
-  if shell.Remove.RecursiveForce(path: temp.path as FilePath).success { result }
-  else { ProcessRefused { exit_code: 1, stderr: concat("Orca realization cleanup failed at ", temp.path as String) } }
+  if extdeps.shell.shell.Remove.RecursiveForce(path: temp.path as std.types.FilePath).success { result }
+  else { extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: concat("Orca realization cleanup failed at ", temp.path as String) } }
 }
 
 type OrcaProfileKind = OrcaMachineProfile | OrcaFilamentProfile | OrcaProcessProfile
 fn orca_profile_kind_directory(k: OrcaProfileKind) -> String {
   match k { OrcaMachineProfile => "machine" OrcaFilamentProfile => "filament" OrcaProcessProfile => "process" }
 }
-data orca_bbl_profile_glob: NonEmptyStr = "resources/profiles/BBL/*"
+data orca_bbl_profile_glob: std.types.NonEmptyStr = "resources/profiles/BBL/*"
 fn orca_bbl_profile_path(extracted_into: String, kind: OrcaProfileKind, name: String) -> String {
   join([extracted_into, "/squashfs-root/resources/profiles/BBL/", orca_profile_kind_directory(k: kind), "/", name, ".json"], "")
 }
-fn orca_extract_bbl_profiles_command(executable: OrcaExecutable) -> ArgvCommand {
-  argv_command(program: uncataloged_program(invocation: executable.program), arguments: ["--appimage-extract", orca_bbl_profile_glob as String])
+fn orca_extract_bbl_profiles_command(executable: OrcaExecutable) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: extdeps.exec.program.uncataloged_program(invocation: executable.program), arguments: ["--appimage-extract", orca_bbl_profile_glob as String])
 }
 
 type OrcaSpeedKey = OrcaOuterWallSpeed | OrcaInnerWallSpeed | OrcaSparseInfillSpeed | OrcaInternalSolidInfillSpeed | OrcaBridgeSpeed
@@ -129,11 +111,11 @@ type OrcaBrimType = OrcaOuterOnlyBrim | OrcaNoBrim
 type OrcaBedType = OrcaTexturedPeiPlate | OrcaCoolPlate
 
 type OrcaProcessSetting
-  = OrcaSpeedSetting { key: OrcaSpeedKey, speed: MicrometrePerSecond }
-  | OrcaAccelerationSetting { key: OrcaAccelerationKey, acceleration: MicrometrePerSecondSquared }
-  | OrcaLengthSetting { key: OrcaLengthKey, length: Micrometer }
-  | OrcaCountSetting { key: OrcaCountKey, count: Nat }
-  | OrcaSparseInfillDensity { density: Percent }
+  = OrcaSpeedSetting { key: OrcaSpeedKey, speed: std.measure.MicrometrePerSecond }
+  | OrcaAccelerationSetting { key: OrcaAccelerationKey, acceleration: std.measure.MicrometrePerSecondSquared }
+  | OrcaLengthSetting { key: OrcaLengthKey, length: std.measure.Micrometer }
+  | OrcaCountSetting { key: OrcaCountKey, count: std.nat.Nat }
+  | OrcaSparseInfillDensity { density: std.measure.Percent }
   | OrcaSparseInfillPattern { pattern: OrcaInfillPattern }
   | OrcaBrimTypeSetting { brim: OrcaBrimType }
   | OrcaBedTypeSetting { bed: OrcaBedType }
@@ -147,17 +129,17 @@ fn orca_acceleration_key(k: OrcaAccelerationKey) -> String {
 fn orca_length_key(k: OrcaLengthKey) -> String { match k { OrcaBrimWidth => "brim_width" OrcaRaftFirstLayerExpansion => "raft_first_layer_expansion" } }
 fn orca_count_key(k: OrcaCountKey) -> String { match k { OrcaWallLoops => "wall_loops" OrcaBottomShellLayers => "bottom_shell_layers" } }
 
-fn orca_milli_text(micro: Nat) -> String { exact_decimal_wire(d: ExactDecimal { units: micro as Int, fraction_digits: 3 }) }
+fn orca_milli_text(micro: std.nat.Nat) -> String { std.decimal.exact_decimal_wire(d: std.decimal.ExactDecimal { units: micro as Int, fraction_digits: 3 }) }
 
-fn orca_process_setting_kv(s: OrcaProcessSetting) -> JsonKeyValue {
+fn orca_process_setting_kv(s: OrcaProcessSetting) -> extdeps.languages.json.emit.JsonKeyValue {
   match s {
-    OrcaSpeedSetting { key: k, speed: v } => json_kv(key: orca_speed_key(k: k), value: json_string(s: orca_milli_text(micro: micrometre_per_second_count(v: v))))
-    OrcaAccelerationSetting { key: k, acceleration: a } => json_kv(key: orca_acceleration_key(k: k), value: json_string(s: orca_milli_text(micro: micrometre_per_second_squared_count(a: a))))
-    OrcaLengthSetting { key: k, length: l } => json_kv(key: orca_length_key(k: k), value: json_string(s: orca_milli_text(micro: micrometer_count(m: l))))
-    OrcaCountSetting { key: k, count: n } => json_kv(key: orca_count_key(k: k), value: json_string(s: to_string(n)))
-    OrcaSparseInfillDensity { density: p } => json_kv(key: "sparse_infill_density", value: json_string(s: concat(to_string(percent_count(p: p)), "%")))
-    OrcaSparseInfillPattern { pattern: p } => json_kv(key: "sparse_infill_pattern", value: json_string(s: match p { OrcaGyroidInfill => "gyroid" OrcaCrosshatchInfill => "crosshatch" }))
-    OrcaBrimTypeSetting { brim: b } => json_kv(key: "brim_type", value: json_string(s: match b { OrcaOuterOnlyBrim => "outer_only" OrcaNoBrim => "no_brim" }))
-    OrcaBedTypeSetting { bed: b } => json_kv(key: "curr_bed_type", value: json_string(s: match b { OrcaTexturedPeiPlate => "Textured PEI Plate" OrcaCoolPlate => "Cool Plate" }))
+    OrcaSpeedSetting { key: k, speed: v } => extdeps.languages.json.emit.json_kv(key: orca_speed_key(k: k), value: extdeps.languages.json.emit.json_string(s: orca_milli_text(micro: std.measure.micrometre_per_second_count(v: v))))
+    OrcaAccelerationSetting { key: k, acceleration: a } => extdeps.languages.json.emit.json_kv(key: orca_acceleration_key(k: k), value: extdeps.languages.json.emit.json_string(s: orca_milli_text(micro: std.measure.micrometre_per_second_squared_count(a: a))))
+    OrcaLengthSetting { key: k, length: l } => extdeps.languages.json.emit.json_kv(key: orca_length_key(k: k), value: extdeps.languages.json.emit.json_string(s: orca_milli_text(micro: std.measure.micrometer_count(m: l))))
+    OrcaCountSetting { key: k, count: n } => extdeps.languages.json.emit.json_kv(key: orca_count_key(k: k), value: extdeps.languages.json.emit.json_string(s: to_string(n)))
+    OrcaSparseInfillDensity { density: p } => extdeps.languages.json.emit.json_kv(key: "sparse_infill_density", value: extdeps.languages.json.emit.json_string(s: concat(to_string(std.measure.percent_count(p: p)), "%")))
+    OrcaSparseInfillPattern { pattern: p } => extdeps.languages.json.emit.json_kv(key: "sparse_infill_pattern", value: extdeps.languages.json.emit.json_string(s: match p { OrcaGyroidInfill => "gyroid" OrcaCrosshatchInfill => "crosshatch" }))
+    OrcaBrimTypeSetting { brim: b } => extdeps.languages.json.emit.json_kv(key: "brim_type", value: extdeps.languages.json.emit.json_string(s: match b { OrcaOuterOnlyBrim => "outer_only" OrcaNoBrim => "no_brim" }))
+    OrcaBedTypeSetting { bed: b } => extdeps.languages.json.emit.json_kv(key: "curr_bed_type", value: extdeps.languages.json.emit.json_string(s: match b { OrcaTexturedPeiPlate => "Textured PEI Plate" OrcaCoolPlate => "Cool Plate" }))
   }
 }

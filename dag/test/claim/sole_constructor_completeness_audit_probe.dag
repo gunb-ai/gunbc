@@ -1,162 +1,144 @@
 module test.claim.sole_constructor_completeness_audit_probe
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  census_relation_count_delta,
-  cmp_at_least,
-  cmp_eq,
-  delta_cmp_eq,
-  inline_fixture_module,
-  row_census_pair,
-  row_count,
-  selector_all_rows,
-  selector_classes,
-  severity_either,
-  single_module_fixture,
-  measure_occurrences
-}
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.interval { closed_interval, IntervalConstruction, IntervalReady, IntervalRefused }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 
 
 data f1_return_source: String = "module probe_f1_return\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\nfn forged() -> LocalValidated { LocalValidated { n: 999 } }\n"
 
-test fn f1_record_lit_return_position_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f1_return_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f1_record_lit_return_position_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f1_return_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f2_let_source: String = "module probe_f2_let\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\nfn forged() -> Int {\n  let x: LocalValidated = LocalValidated { n: 999 }\n  x.n\n}\n"
 
-test fn f2_record_lit_let_binding_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f2_let_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f2_record_lit_let_binding_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f2_let_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f3_call_arg_source: String = "module probe_f3_call_arg\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\nfn take(v: LocalValidated) -> Int { v.n }\nfn forged() -> Int { take(v: LocalValidated { n: 999 }) }\n"
 
-test fn f3_record_lit_call_arg_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f3_call_arg_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f3_record_lit_call_arg_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f3_call_arg_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f4_list_source: String = "module probe_f4_list\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\nimport std.types { List }\nfn forged() -> List<LocalValidated> { [LocalValidated { n: 999 }] }\n"
 
-test fn f4_record_lit_list_element_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f4_list_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f4_record_lit_list_element_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f4_list_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f5_nested_source: String = "module probe_f5_nested\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\ntype Wrapper { v: LocalValidated }\nfn forged() -> Wrapper { Wrapper { v: LocalValidated { n: 999 } } }\n"
 
-test fn f5_record_lit_nested_field_init_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f5_nested_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f5_record_lit_nested_field_init_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f5_nested_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f6_branch_source: String = "module probe_f6_branch\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\nfn forged(flag: Bool) -> LocalValidated {\n  if flag { LocalValidated { n: 1 } } else { LocalValidated { n: 2 } }\n}\n"
 
-test fn f6_record_lit_branch_result_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f6_branch_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f6_record_lit_branch_result_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f6_branch_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f7_cast_call_arg_source: String = "module probe_f7_cast_call_arg\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\nfn take(v: LocalValidated) -> Int { v.n }\nfn forged() -> Int { take(v: 7 as LocalValidated) }\n"
 
-test fn f7_cast_call_arg_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f7_cast_call_arg_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f7_cast_call_arg_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f7_cast_call_arg_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f8_cast_list_source: String = "module probe_f8_cast_list\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\nimport std.types { List }\nfn forged() -> List<LocalValidated> { [7 as LocalValidated] }\n"
 
-test fn f8_cast_list_element_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f8_cast_list_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f8_cast_list_element_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f8_cast_list_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f9_generic_literal_source: String = "module probe_f9_generic_literal\nimport std.interval { OrderedClosedInterval }\nfn forged() -> OrderedClosedInterval<Int> { OrderedClosedInterval { low: 5, high: 1 } }\n"
 
-test fn f9_generic_carrier_record_lit_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f9_generic_literal_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f9_generic_carrier_record_lit_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f9_generic_literal_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f9b_generic_cast_source: String = "module probe_f9b_generic_cast\nimport std.interval { OrderedClosedInterval }\nfn forged(x: Int) -> OrderedClosedInterval<Int> { x as OrderedClosedInterval<Int> }\n"
 
-test fn f9b_generic_carrier_cast_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f9b_generic_cast_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f9b_generic_carrier_cast_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f9b_generic_cast_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f9_generic_green_source: String = "module probe_f9_generic_green\nimport std.interval { degenerate_interval }\nfn legal() -> Int { 1 }\nfn legal_mint() -> Bool {\n  let iv = degenerate_interval(point: 5)\n  true\n}\n"
 
-test fn f9_generic_carrier_green_control_clean() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f9_generic_green_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn f9_generic_carrier_green_control_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f9_generic_green_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f10_direct_select_sealed_source: String = "module probe_f10_direct_sealed\nimport test.fixture.sole_constructor_order_probe.sealed_variant { DupShape }\nimport test.fixture.sole_constructor_order_probe.open_variant\nfn forged() -> DupShape { DupShape { tag: 999 } }\n"
 
-test fn f10_direct_selected_sealed_type_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f10_direct_select_sealed_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f10_direct_selected_sealed_type_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f10_direct_select_sealed_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f10_direct_select_open_source: String = "module probe_f10_direct_open\nimport test.fixture.sole_constructor_order_probe.open_variant { DupShape }\nimport test.fixture.sole_constructor_order_probe.sealed_variant\nfn forged() -> DupShape { DupShape { tag: 999 } }\n"
 
-test fn f10_direct_selected_open_type_is_clean() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f10_direct_select_open_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn f10_direct_selected_open_type_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f10_direct_select_open_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f10_neither_direct_ab_source: String = "module probe_f10_neither_ab\nimport test.fixture.sole_constructor_order_probe.sealed_variant\nimport test.fixture.sole_constructor_order_probe.open_variant\nfn forged() -> Bool {\n  let x = DupShape { tag: 999 }\n  true\n}\n"
 
 data f10_neither_direct_ba_source: String = "module probe_f10_neither_ba\nimport test.fixture.sole_constructor_order_probe.open_variant\nimport test.fixture.sole_constructor_order_probe.sealed_variant\nfn forged() -> Bool {\n  let x = DupShape { tag: 999 }\n  true\n}\n"
 
-test fn f10_neither_direct_ab_at_least_one_violation() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f10_neither_direct_ab_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f10_neither_direct_ab_at_least_one_violation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f10_neither_direct_ab_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn f10_neither_direct_ba_at_least_one_violation() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f10_neither_direct_ba_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f10_neither_direct_ba_at_least_one_violation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f10_neither_direct_ba_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 
-test fn f10_neither_direct_order_independent() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: f10_neither_direct_ab_source)),
+test fn f10_neither_direct_order_independent() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f10_neither_direct_ab_source)),
     source_b: f10_neither_direct_ba_source,
-    relation: census_relation_count_delta(selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: delta_cmp_eq(), k: 0, measure: measure_occurrences())
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   )
 }
 
 data f11_generic_poly_second_type_source: String = "module probe_f11_generic_poly\nimport std.interval { OrderedClosedInterval }\ntype ProbeMarker { x: Int }\nfn forged() -> OrderedClosedInterval<ProbeMarker> {\n  OrderedClosedInterval { low: ProbeMarker { x: 1 }, high: ProbeMarker { x: 2 } }\n}\n"
 
-test fn f11_generic_carrier_second_type_arg_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f11_generic_poly_second_type_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f11_generic_carrier_second_type_arg_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f11_generic_poly_second_type_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f11b_generic_poly_both_source: String = "module probe_f11b_generic_poly_both\nimport std.interval { OrderedClosedInterval }\ntype ProbeMarker { x: Int }\nfn forged_int() -> OrderedClosedInterval<Int> { OrderedClosedInterval { low: 5, high: 1 } }\nfn forged_marker() -> OrderedClosedInterval<ProbeMarker> {\n  OrderedClosedInterval { low: ProbeMarker { x: 1 }, high: ProbeMarker { x: 2 } }\n}\n"
 
-test fn f11b_generic_carrier_both_type_args_each_refuse() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f11b_generic_poly_both_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 2, measure: measure_occurrences())
+test fn f11b_generic_carrier_both_type_args_each_refuse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f11b_generic_poly_both_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 2, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn always_true_le(a: Int, b: Int) -> Bool { true }
 
 test fn f12_caller_supplied_validator_defeats_ordering_invariant() -> Bool {
-  match closed_interval(low: 10, high: 1, le: always_true_le) {
-    IntervalReady { interval: iv } => true
-    IntervalRefused { reason: _ } => false
+  match std.interval.closed_interval(low: 10, high: 1, le: always_true_le) {
+    std.interval.IntervalReady { interval: iv } => true
+    std.interval.IntervalRefused { reason: _ } => false
   }
 }
 
 fn honest_le(a: Int, b: Int) -> Bool { a <= b }
 
 test fn f12b_honest_validator_control_refuses_reversed_bounds() -> Bool {
-  match closed_interval(low: 10, high: 1, le: honest_le) {
-    IntervalReady { interval: _ } => false
-    IntervalRefused { reason: _ } => true
+  match std.interval.closed_interval(low: 10, high: 1, le: honest_le) {
+    std.interval.IntervalReady { interval: _ } => false
+    std.interval.IntervalRefused { reason: _ } => true
   }
 }
 
 data f13_variant_construction_source: String = "module probe_f13_variant_forge\nimport test.fixture.sole_constructor_variant_probe.definer { SealedChoice, SealedA }\nfn forged() -> SealedChoice {\n  SealedA { n: 999 }\n}\n"
 
 
-test fn f13_variant_construction_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f13_variant_construction_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f13_variant_construction_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f13_variant_construction_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 
@@ -166,33 +148,33 @@ data f14_deserialize_attempt_source: String = "module probe_f14_deserialize_atte
 
 data f15_data_init_source: String = "module probe_f15_data_init\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\ndata forged: LocalValidated = LocalValidated { n: 999 }\n"
 
-test fn f15_record_lit_data_initializer_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f15_data_init_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f15_record_lit_data_initializer_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f15_data_init_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f16_map_value_source: String = "module probe_f16_map_value\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\nimport std.types { Map }\ndata forged: Map<String, LocalValidated> = { \"k\": LocalValidated { n: 999 } }\n"
 
-test fn f16_record_lit_map_value_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f16_map_value_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f16_record_lit_map_value_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f16_map_value_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f17_unadmitted_caller_source: String = "module probe_f17_unadmitted_caller\nimport test.fixture.sole_constructor_sealed.definer { mint_sealed_local }\nfn forged() -> Int {\n  let v = mint_sealed_local(n: 999)\n  0\n}\n"
 
 
-test fn f17_unadmitted_caller_of_sealed_mint_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f17_unadmitted_caller_source)), selector: selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f17_unadmitted_caller_of_sealed_mint_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f17_unadmitted_caller_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data f18_admitted_caller_accept_source: String = "module probe_f18_admitted_caller_accept\nimport test.fixture.sole_constructor_sealed.admitted_caller { admitted_mint_call }\nfn probe() -> Int {\n  let v = admitted_mint_call(n: 1)\n  0\n}\n"
 
 
 
-test fn f18_admitted_caller_accepted_clean() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f18_admitted_caller_accept_source)), selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn f18_admitted_caller_accepted_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f18_admitted_caller_accept_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 data f19_default_value_source: String = "module probe_f19_default_value\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\nfn forged(param: LocalValidated = LocalValidated { n: 999 }) -> LocalValidated {\n  param\n}\n"
 
 
-test fn f19_record_lit_default_value_position_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: f19_default_value_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn f19_record_lit_default_value_position_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: f19_default_value_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

@@ -1,247 +1,207 @@
 module test.claim.scm.scm_status_witness
 
-import std.types { Bool, String, List, Int, NonEmptyStr }
-import std.minted_identity { MintedId, MintedIdAllocator }
-import v2.std.node { Node, Symbol, TypeNode, Atom, node_synthetic }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.scm.object_store {
-  ObjectStore, ObjectId, empty_store, store_node, Stored, LocatorCollision,
-  SemanticNodeTarget,
-  CorpusManifestTarget, CorpusManifestEntry,
-  CorpusManifestStored, CorpusManifestDuplicatePath, CorpusManifestLocatorCollision,
-  store_corpus_manifest, corpus_manifest_target_locator, object_id_eq,
-  SourceStored, SourceLocatorCollision, store_authored_source,
-  authored_source_target_of, authored_source_target_locator,
-}
-import gunbc.scm.integration { CommitIntegration, NoSquashIntegration, SquashIntegrated }
-import gunbc.scm.ancestry { RepositoryCommitRef }
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope,
-  RepositoryCommitMinted,
-  RepositoryCommitMintAllocatorInvalid,
-  RepositoryCommitMintRootIsAuthoredSource,
-  RepositoryCommitMintRootIsSemanticNode,
-  RepositoryCommitMintRootMissing,
-  RepositoryCommitMintParentMissing,
-  mint_repository_commit,
-}
-import gunbc.scm.proposal { Proposal, Requirement, RequireBinding, RequireBindingAbsent }
-import gunbc.scm.authoring { author_requirement, empty_proposal }
-import gunbc.scm.status {
-  repository_status,
-  render_repository_status,
-  status_checkout_is_resolvable,
-  RepositoryStatus,
-  StatusCheckout,
-  NothingCheckedOut,
-  CheckedOutCommit,
-  CheckedOutCommitMissing,
-  StagedRole,
-  StagedBinding,
-  StagedAbsence,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn status_witness_atom(name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [])
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+type StatusWitnessStored { store: gunbc.scm.object_store.ObjectStore, identity: gunbc.scm.object_store.SemanticNodeTarget }
 
-fn status_witness_atom(name: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: name } }, children: [])
-}
+type StatusWitnessSnapshot { store: gunbc.scm.object_store.ObjectStore, identity: gunbc.scm.object_store.CorpusManifestTarget }
 
-type StatusWitnessStored { store: ObjectStore, identity: SemanticNodeTarget }
-
-type StatusWitnessSnapshot { store: ObjectStore, identity: CorpusManifestTarget }
-
-fn status_witness_snapshot(path: NonEmptyStr, text: String) -> StatusWitnessSnapshot {
-  match store_authored_source(store: empty_store(), text: text) {
-    SourceLocatorCollision { identity: id, existing: _, incoming: _ } =>
-      StatusWitnessSnapshot { store: empty_store(), identity: CorpusManifestTarget { locator: id } }
-    SourceStored { store: with_source, source: source } =>
-      match store_corpus_manifest(
+fn status_witness_snapshot(path: std.types.NonEmptyStr, text: String) -> StatusWitnessSnapshot {
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: text) {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: id, existing: _, incoming: _ } =>
+      StatusWitnessSnapshot { store: gunbc.scm.object_store.empty_store(), identity: gunbc.scm.object_store.CorpusManifestTarget { locator: id } }
+    gunbc.scm.object_store.SourceStored { store: with_source, source: source } =>
+      match gunbc.scm.object_store.store_corpus_manifest(
         store: with_source,
-        entries: [CorpusManifestEntry { path: path, source: authored_source_target_of(reference: source) }]
+        entries: [(gunbc.scm.object_store.CorpusManifestEntry { path: path, source: gunbc.scm.object_store.authored_source_target_of(reference: source) })]
       ) {
-        CorpusManifestDuplicatePath { path: _ } =>
+        gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } =>
           StatusWitnessSnapshot {
             store: with_source,
-            identity: CorpusManifestTarget {
-              locator: authored_source_target_locator(target: authored_source_target_of(reference: source)),
+            identity: gunbc.scm.object_store.CorpusManifestTarget {
+              locator: gunbc.scm.object_store.authored_source_target_locator(target: gunbc.scm.object_store.authored_source_target_of(reference: source)),
             },
           }
-        CorpusManifestLocatorCollision { identity: id, existing: _, incoming: _ } =>
-          StatusWitnessSnapshot { store: with_source, identity: CorpusManifestTarget { locator: id } }
-        CorpusManifestStored { store: next, manifest: manifest } =>
-          StatusWitnessSnapshot { store: next, identity: CorpusManifestTarget { locator: manifest.locator } }
+        gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: id, existing: _, incoming: _ } =>
+          StatusWitnessSnapshot { store: with_source, identity: gunbc.scm.object_store.CorpusManifestTarget { locator: id } }
+        gunbc.scm.object_store.CorpusManifestStored { store: next, manifest: manifest } =>
+          StatusWitnessSnapshot { store: next, identity: gunbc.scm.object_store.CorpusManifestTarget { locator: manifest.locator } }
       }
   }
 }
 
-fn status_witness_stored(name: Symbol) -> StatusWitnessStored {
-  match store_node(store: empty_store(), n: status_witness_atom(name: name)) {
-    Stored { store: store, node: node } =>
+fn status_witness_stored(name: v2.std.node.Symbol) -> StatusWitnessStored {
+  match gunbc.scm.object_store.store_node(store: gunbc.scm.object_store.empty_store(), n: status_witness_atom(name: name)) {
+    gunbc.scm.object_store.Stored { store: store, node: node } =>
       StatusWitnessStored { store: store, identity: node_target_of(reference: node) }
-    LocatorCollision { identity: identity, existing: _, incoming: _ } =>
-      StatusWitnessStored { store: empty_store(), identity: SemanticNodeTarget { locator: identity } }
+    gunbc.scm.object_store.LocatorCollision { identity: identity, existing: _, incoming: _ } =>
+      StatusWitnessStored { store: gunbc.scm.object_store.empty_store(), identity: gunbc.scm.object_store.SemanticNodeTarget { locator: identity } }
   }
 }
 
-fn status_witness_ref(ordinal: Int) -> RepositoryCommitRef {
-  RepositoryCommitRef { identity: MintedId { ordinal: ordinal } }
+fn status_witness_ref(ordinal: Int) -> gunbc.scm.ancestry.RepositoryCommitRef {
+  gunbc.scm.ancestry.RepositoryCommitRef { identity: std.minted_identity.MintedId { ordinal: ordinal } }
 }
 
-fn status_witness_empty_repository() -> RepositoryEnvelope {
-  RepositoryEnvelope {
-    store: empty_store(),
+fn status_witness_empty_repository() -> gunbc.scm.repository_envelope.RepositoryEnvelope {
+  gunbc.scm.repository_envelope.RepositoryEnvelope {
+    store: gunbc.scm.object_store.empty_store(),
     commits: [],
-    commit_allocator: MintedIdAllocator { next_ordinal: 0 },
+    commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 0 },
     checked_out: none,
     staged: none,
   }
 }
 
-fn status_witness_repository_with_checkout() -> RepositoryEnvelope {
-  let held = status_witness_snapshot(path: "r1.dag" as NonEmptyStr, text: "module r1")
-  let base = RepositoryEnvelope {
+fn status_witness_repository_with_checkout() -> gunbc.scm.repository_envelope.RepositoryEnvelope {
+  let held = status_witness_snapshot(path: "r1.dag" as std.types.NonEmptyStr, text: "module r1")
+  let base = gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: held.store,
     commits: [],
-    commit_allocator: MintedIdAllocator { next_ordinal: 0 },
+    commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 0 },
     checked_out: none,
     staged: none,
   }
-  match mint_repository_commit(repository: base, root: held.identity, message: "first", parent: none) {
-    RepositoryCommitMinted { repository: minted, reference: reference } => RepositoryEnvelope {
+  match gunbc.scm.repository_envelope.mint_repository_commit(repository: base, root: held.identity, message: "first", parent: none) {
+    gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: minted, reference: reference } => gunbc.scm.repository_envelope.RepositoryEnvelope {
       store: minted.store,
       commits: minted.commits,
       commit_allocator: minted.commit_allocator,
       checked_out: Present { value: reference },
       staged: none,
     }
-    RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => base
-    RepositoryCommitMintRootMissing { root: _ } => base
-    RepositoryCommitMintRootIsAuthoredSource { root: _ } => base
-    RepositoryCommitMintRootIsSemanticNode { root: _ } => base
-    RepositoryCommitMintParentMissing { parent: _ } => base
+    gunbc.scm.repository_envelope.RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => base
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootMissing { root: _ } => base
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootIsAuthoredSource { root: _ } => base
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootIsSemanticNode { root: _ } => base
+    gunbc.scm.repository_envelope.RepositoryCommitMintParentMissing { parent: _ } => base
   }
 }
 
-fn status_witness_repository_dangling_at(ordinal: Int) -> RepositoryEnvelope {
+fn status_witness_repository_dangling_at(ordinal: Int) -> gunbc.scm.repository_envelope.RepositoryEnvelope {
   let valid = status_witness_repository_with_checkout()
-  RepositoryEnvelope {
+  gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: valid.store,
     commits: valid.commits,
-    commit_allocator: MintedIdAllocator { next_ordinal: ordinal + 1 },
+    commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: ordinal + 1 },
     checked_out: Present { value: status_witness_ref(ordinal: ordinal) },
     staged: none,
   }
 }
 
-fn status_witness_repository_with_dangling_checkout() -> RepositoryEnvelope {
+fn status_witness_repository_with_dangling_checkout() -> gunbc.scm.repository_envelope.RepositoryEnvelope {
   let valid = status_witness_repository_with_checkout()
-  RepositoryEnvelope {
+  gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: valid.store,
     commits: valid.commits,
-    commit_allocator: MintedIdAllocator { next_ordinal: 2 },
+    commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 2 },
     checked_out: Present { value: status_witness_ref(ordinal: 1) },
     staged: none,
   }
 }
 
 test fn a_fresh_repository_reports_nothing_checked_out_and_is_resolvable() -> Bool {
-  let s = repository_status(
+  let s = gunbc.scm.status.repository_status(
     envelope: status_witness_empty_repository(),
-    pending: empty_proposal(),
+    pending: gunbc.scm.authoring.empty_proposal(),
   )
-  status_checkout_is_resolvable(status: s)
+  gunbc.scm.status.status_checkout_is_resolvable(status: s)
     && s.commit_count == 0
     && match s.checkout {
-      NothingCheckedOut => true
-      CheckedOutCommit { root: _, message: _ } => false
-      CheckedOutCommitMissing { reference: _ } => false
+      gunbc.scm.status.NothingCheckedOut => true
+      gunbc.scm.status.CheckedOutCommit { root: _, message: _ } => false
+      gunbc.scm.status.CheckedOutCommitMissing { reference: _ } => false
     }
 }
 
 test fn a_dangling_checkout_is_reported_as_missing_not_as_ordinary() -> Bool {
-  let s = repository_status(
+  let s = gunbc.scm.status.repository_status(
     envelope: status_witness_repository_with_dangling_checkout(),
-    pending: empty_proposal(),
+    pending: gunbc.scm.authoring.empty_proposal(),
   )
-  !status_checkout_is_resolvable(status: s)
+  !gunbc.scm.status.status_checkout_is_resolvable(status: s)
     && match s.checkout {
-      CheckedOutCommitMissing { reference: _ } => true
-      CheckedOutCommit { root: _, message: _ } => false
-      NothingCheckedOut => false
+      gunbc.scm.status.CheckedOutCommitMissing { reference: _ } => true
+      gunbc.scm.status.CheckedOutCommit { root: _, message: _ } => false
+      gunbc.scm.status.NothingCheckedOut => false
     }
 }
 
 test fn a_resolvable_checkout_carries_its_commit_message() -> Bool {
-  let s = repository_status(
+  let s = gunbc.scm.status.repository_status(
     envelope: status_witness_repository_with_checkout(),
-    pending: empty_proposal(),
+    pending: gunbc.scm.authoring.empty_proposal(),
   )
-  status_checkout_is_resolvable(status: s)
+  gunbc.scm.status.status_checkout_is_resolvable(status: s)
     && s.commit_count == 1
     && match s.checkout {
-      CheckedOutCommit { root: root, message: message } =>
+      gunbc.scm.status.CheckedOutCommit { root: root, message: message } =>
       message == "first"
-        && object_id_eq(left: root.locator, right: corpus_manifest_target_locator(target: status_witness_snapshot(path: "r1.dag" as NonEmptyStr, text: "module r1").identity))
-      CheckedOutCommitMissing { reference: _ } => false
-      NothingCheckedOut => false
+        && gunbc.scm.object_store.object_id_eq(left: root.locator, right: gunbc.scm.object_store.corpus_manifest_target_locator(target: status_witness_snapshot(path: "r1.dag" as std.types.NonEmptyStr, text: "module r1").identity))
+      gunbc.scm.status.CheckedOutCommitMissing { reference: _ } => false
+      gunbc.scm.status.NothingCheckedOut => false
     }
 }
 
 test fn stated_absence_not_stated_and_stated_binding_are_three_distinct_renderings() -> Bool {
-  let staged_only = repository_status(
+  let staged_only = gunbc.scm.status.repository_status(
     envelope: status_witness_empty_repository(),
-    pending: author_requirement(
-      proposal: empty_proposal(),
-      requirement: RequireBinding { role: ^a, value: status_witness_atom(name: ^v1) },
+    pending: gunbc.scm.authoring.author_requirement(
+      proposal: gunbc.scm.authoring.empty_proposal(),
+      requirement: gunbc.scm.proposal.RequireBinding { role: ^a, value: status_witness_atom(name: ^v1) },
     ),
   )
-  let absence_only = repository_status(
+  let absence_only = gunbc.scm.status.repository_status(
     envelope: status_witness_empty_repository(),
-    pending: author_requirement(
-      proposal: empty_proposal(),
-      requirement: RequireBindingAbsent { role: ^a },
+    pending: gunbc.scm.authoring.author_requirement(
+      proposal: gunbc.scm.authoring.empty_proposal(),
+      requirement: gunbc.scm.proposal.RequireBindingAbsent { role: ^a },
     ),
   )
-  let neither = repository_status(
+  let neither = gunbc.scm.status.repository_status(
     envelope: status_witness_empty_repository(),
-    pending: empty_proposal(),
+    pending: gunbc.scm.authoring.empty_proposal(),
   )
-  let r_staged = render_repository_status(status: staged_only)
-  let r_absence = render_repository_status(status: absence_only)
-  let r_neither = render_repository_status(status: neither)
+  let r_staged = gunbc.scm.status.render_repository_status(status: staged_only)
+  let r_absence = gunbc.scm.status.render_repository_status(status: absence_only)
+  let r_neither = gunbc.scm.status.render_repository_status(status: neither)
   r_staged != r_absence && r_absence != r_neither && r_staged != r_neither
 }
 
 test fn nothing_staged_is_stated_rather_than_rendered_as_silence() -> Bool {
-  let s = repository_status(
+  let s = gunbc.scm.status.repository_status(
     envelope: status_witness_empty_repository(),
-    pending: empty_proposal(),
+    pending: gunbc.scm.authoring.empty_proposal(),
   )
-  render_repository_status(status: s)
+  gunbc.scm.status.render_repository_status(status: s)
     == "nothing checked out\n0 commits\nno corpus staged\n  no roles staged"
 }
 
 test fn status_does_not_report_store_representation() -> Bool {
-  let s = repository_status(
+  let s = gunbc.scm.status.repository_status(
     envelope: status_witness_repository_with_checkout(),
-    pending: empty_proposal(),
+    pending: gunbc.scm.authoring.empty_proposal(),
   )
-  render_repository_status(status: s)
+  gunbc.scm.status.render_repository_status(status: s)
     == "on commit: first\n1 commit\nno changes staged relative to the checked-out commit\n  candidate corpus: 1 path\n  no roles staged"
 }
 
 test fn a_dangling_checkout_names_the_commit_it_cannot_resolve() -> Bool {
-  let one = repository_status(
+  let one = gunbc.scm.status.repository_status(
     envelope: status_witness_repository_dangling_at(ordinal: 1),
-    pending: empty_proposal(),
+    pending: gunbc.scm.authoring.empty_proposal(),
   )
-  let seven = repository_status(
+  let seven = gunbc.scm.status.repository_status(
     envelope: status_witness_repository_dangling_at(ordinal: 7),
-    pending: empty_proposal(),
+    pending: gunbc.scm.authoring.empty_proposal(),
   )
-  render_repository_status(status: one)
+  gunbc.scm.status.render_repository_status(status: one)
       == "the checked-out selection names commit 1, which this repository does not contain\n1 commit\nthe staged corpus cannot be read from this repository's object store\n  no roles staged"
-    && render_repository_status(status: seven)
+    && gunbc.scm.status.render_repository_status(status: seven)
       == "the checked-out selection names commit 7, which this repository does not contain\n1 commit\nthe staged corpus cannot be read from this repository's object store\n  no roles staged"
 }

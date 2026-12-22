@@ -1,29 +1,7 @@
 module gunbc.fleet.fleet_overlay
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String, brand }
-import std.error_primitives { Err, Ok, Result }
-import std.optional { Absent, Optional, Present }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution {
-  BoundDissolution,
-  UnboundDissolution,
-  bound_dissolution,
-  dissolution_trigger_ref,
-}
-import std.roster_frontier { DeclSubject, FrontierRow, frontier_row_decl, frontier_rows_well_formed }
-import gunbc.fleet.fleet_naming { FleetMemberLabel, fleet_member_label }
-import gunbc.fleet.owned_host_incarnation { OwnedHostIncarnation, OwnedHostIncarnationId, incarnation_is_ongoing }
-import gunbc.fleet.fleet_endpoint { ReachDemand }
-import gunbc.hostname_allocation { HostnameAllocation }
-import gunbc.fleet.fleet_enrollment {
-  FleetParticipation,
-  HostEnrollmentIntent,
-  participation_list_contains,
-  enrollment_for_host,
-}
-import product.host_identity { HostIdentity }
 
-type OverlayRealization = NonEmptyStr where brand("OverlayRealization")
+type OverlayRealization = std.types.NonEmptyStr where brand("OverlayRealization")
 
 type OverlayRealizationAnswer
   = Named { realization: OverlayRealization }
@@ -35,54 +13,54 @@ type AttachmentKind
   | BootstrapRecovery
 
 type AttachmentSelection {
-  selected_at: EpochMs
-  policy_version: NonEmptyStr
+  selected_at: std.types.EpochMs
+  policy_version: std.types.NonEmptyStr
 }
 
 type FleetOverlayAttachment sole_constructor {
-  subject: HostIdentity
+  subject: product.host_identity.HostIdentity
   kind: AttachmentKind
   realization: OverlayRealization
   selection: AttachmentSelection
 }
 
 type OverlayMemberBinding sole_constructor {
-  subject: HostIdentity
+  subject: product.host_identity.HostIdentity
   attachment: FleetOverlayAttachment
-  incarnation: Optional<OwnedHostIncarnation>
-  desired_label: FleetMemberLabel
-  desired_roles: List<FleetParticipation>
+  incarnation: std.optional.Optional<gunbc.fleet.owned_host_incarnation.OwnedHostIncarnation>
+  desired_label: gunbc.fleet.fleet_naming.FleetMemberLabel
+  desired_roles: std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation>
 }
 
 type OverlayRefusal
-  = RealizationUnnamed { subject: HostIdentity, kind: AttachmentKind }
-  | SelectionPolicyUnnamed { subject: HostIdentity, kind: AttachmentKind }
-  | BindingForAnotherSubject { subject: HostIdentity, kind: AttachmentKind }
-  | RoleNotEnrolled { subject: HostIdentity, role: FleetParticipation }
-  | BindingNeedsALabel { subject: HostIdentity, cause: NonEmptyStr }
+  = RealizationUnnamed { subject: product.host_identity.HostIdentity, kind: AttachmentKind }
+  | SelectionPolicyUnnamed { subject: product.host_identity.HostIdentity, kind: AttachmentKind }
+  | BindingForAnotherSubject { subject: product.host_identity.HostIdentity, kind: AttachmentKind }
+  | RoleNotEnrolled { subject: product.host_identity.HostIdentity, role: gunbc.fleet.fleet_enrollment.FleetParticipation }
+  | BindingNeedsALabel { subject: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
   | BindingIncarnationIsAnotherMachine {
-      subject: HostIdentity,
-      other_slot: HostIdentity,
-      incarnation: OwnedHostIncarnationId,
+      subject: product.host_identity.HostIdentity,
+      other_slot: product.host_identity.HostIdentity,
+      incarnation: gunbc.fleet.owned_host_incarnation.OwnedHostIncarnationId,
     }
-  | BindingIncarnationHasEnded { subject: HostIdentity, incarnation: OwnedHostIncarnationId }
+  | BindingIncarnationHasEnded { subject: product.host_identity.HostIdentity, incarnation: gunbc.fleet.owned_host_incarnation.OwnedHostIncarnationId }
 
 fn fleet_overlay_attachment(
-  subject: HostIdentity,
+  subject: product.host_identity.HostIdentity,
   kind: AttachmentKind,
   realization: OverlayRealizationAnswer,
   selection: AttachmentSelection,
-) -> Result<FleetOverlayAttachment, OverlayRefusal> {
+) -> std.error_primitives.Result<FleetOverlayAttachment, OverlayRefusal> {
   let version = (selection.policy_version as String).trim()
   match realization {
-    ProviderHasNotAnswered => Err { value: RealizationUnnamed { subject: subject, kind: kind } }
+    ProviderHasNotAnswered => std.error_primitives.Err { value: RealizationUnnamed { subject: subject, kind: kind } }
     Named { realization: text } =>
       if (text as String).trim().length() == 0 {
-        Err { value: RealizationUnnamed { subject: subject, kind: kind } }
+        std.error_primitives.Err { value: RealizationUnnamed { subject: subject, kind: kind } }
       } else if version.length() == 0 {
-        Err { value: SelectionPolicyUnnamed { subject: subject, kind: kind } }
+        std.error_primitives.Err { value: SelectionPolicyUnnamed { subject: subject, kind: kind } }
       } else {
-        Ok {
+        std.error_primitives.Ok {
           value: FleetOverlayAttachment {
             subject: subject,
             kind: kind,
@@ -96,25 +74,25 @@ fn fleet_overlay_attachment(
 
 fn overlay_member_binding(
   attachment: FleetOverlayAttachment,
-  allocation: HostnameAllocation,
-  incarnation: Optional<OwnedHostIncarnation>,
-  desired_roles: List<FleetParticipation>,
-) -> Result<OverlayMemberBinding, OverlayRefusal> {
+  allocation: gunbc.hostname_allocation.HostnameAllocation,
+  incarnation: std.optional.Optional<gunbc.fleet.owned_host_incarnation.OwnedHostIncarnation>,
+  desired_roles: std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation>,
+) -> std.error_primitives.Result<OverlayMemberBinding, OverlayRefusal> {
   if allocation.fleet_slot != attachment.subject {
-    Err { value: BindingForAnotherSubject { subject: attachment.subject, kind: attachment.kind } }
+    std.error_primitives.Err { value: BindingForAnotherSubject { subject: attachment.subject, kind: attachment.kind } }
   } else {
     match undeclared_role(subject: attachment.subject, desired: desired_roles) {
-      Present { value: role } => Err { value: RoleNotEnrolled { subject: attachment.subject, role: role } }
-      Absent => match incarnation_of_the_wrong_life(incarnation: incarnation, subject: attachment.subject) {
-        Present { value: r } => Err { value: r }
-        Absent => match fleet_member_label(allocation: allocation) {
-          Err { value: _ } => Err {
+      std.optional.Present { value: role } => std.error_primitives.Err { value: RoleNotEnrolled { subject: attachment.subject, role: role } }
+      std.optional.Absent => match incarnation_of_the_wrong_life(incarnation: incarnation, subject: attachment.subject) {
+        std.optional.Present { value: r } => std.error_primitives.Err { value: r }
+        std.optional.Absent => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: allocation) {
+          std.error_primitives.Err { value: _ } => std.error_primitives.Err {
             value: BindingNeedsALabel {
               subject: attachment.subject,
-              cause: "the naming policy issues no label for this subject, so no binding may desire one" as NonEmptyStr,
+              cause: "the naming policy issues no label for this subject, so no binding may desire one" as std.types.NonEmptyStr,
             }
           }
-          Ok { value: label } => Ok {
+          std.error_primitives.Ok { value: label } => std.error_primitives.Ok {
             value: OverlayMemberBinding {
               subject: attachment.subject,
               attachment: attachment,
@@ -130,93 +108,93 @@ fn overlay_member_binding(
 }
 
 fn incarnation_of_the_wrong_life(
-  incarnation: Optional<OwnedHostIncarnation>,
-  subject: HostIdentity,
-) -> Optional<OverlayRefusal> {
+  incarnation: std.optional.Optional<gunbc.fleet.owned_host_incarnation.OwnedHostIncarnation>,
+  subject: product.host_identity.HostIdentity,
+) -> std.optional.Optional<OverlayRefusal> {
   match incarnation {
-    Absent => Absent
-    Present { value: i } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: i } =>
       if i.slot != subject {
-        Present {
+        std.optional.Present {
           value: BindingIncarnationIsAnotherMachine {
             subject: subject,
             other_slot: i.slot,
             incarnation: i.id,
           },
         }
-      } else if !incarnation_is_ongoing(incarnation: i) {
-        Present { value: BindingIncarnationHasEnded { subject: subject, incarnation: i.id } }
+      } else if !gunbc.fleet.owned_host_incarnation.incarnation_is_ongoing(incarnation: i) {
+        std.optional.Present { value: BindingIncarnationHasEnded { subject: subject, incarnation: i.id } }
       } else {
-        Absent
+        std.optional.Absent
       }
   }
 }
 
 fn undeclared_role(
-  subject: HostIdentity,
-  desired: List<FleetParticipation>,
-) -> Optional<FleetParticipation> {
-  match enrollment_for_host(host: subject) {
-    Absent => first_of(desired)
-    Present { value: intent } =>
-      match filter(desired, r => !participation_list_contains(ps: intent.participation, wanted: r)).first() {
-        Absent => Absent
-        Present { value: offender } => Present { value: offender }
+  subject: product.host_identity.HostIdentity,
+  desired: std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation>,
+) -> std.optional.Optional<gunbc.fleet.fleet_enrollment.FleetParticipation> {
+  match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: subject) {
+    std.optional.Absent => first_of(desired)
+    std.optional.Present { value: intent } =>
+      match filter(desired, r => !gunbc.fleet.fleet_enrollment.participation_list_contains(ps: intent.participation, wanted: r)).first() {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: offender } => std.optional.Present { value: offender }
       }
   }
 }
 
-fn first_of(items: List<FleetParticipation>) -> Optional<FleetParticipation> {
+fn first_of(items: std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation>) -> std.optional.Optional<gunbc.fleet.fleet_enrollment.FleetParticipation> {
   items.first()
 }
 
-fn declared_roles(subject: HostIdentity) -> List<FleetParticipation> {
-  match enrollment_for_host(host: subject) {
-    Absent => []
-    Present { value: intent } => intent.participation
+fn declared_roles(subject: product.host_identity.HostIdentity) -> std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation> {
+  match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: subject) {
+    std.optional.Absent => []
+    std.optional.Present { value: intent } => intent.participation
   }
 }
 
 fn managed_overlay_attachments(
-  attachments: List<FleetOverlayAttachment>,
-) -> List<FleetOverlayAttachment> {
+  attachments: std.types.List<FleetOverlayAttachment>,
+) -> std.types.List<FleetOverlayAttachment> {
   filter(attachments, a => a.kind == ManagedOverlay)
 }
 
-data fleet_overlay_provider_identity_frontier: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "OverlayMemberBinding"),
-    reason: "the record carries no provider device identity slot and must not mint one: device identity is upstream provider vocabulary, not a name in the fabric, and the P1 census owns the devices API model (extdeps.tailscale.devices DeviceId, whose arrival retires this row -- the P3 producer PR adds the binding's provider device field and deletes this row together, which is what retirement means)" as NonEmptyStr,
-    dissolution: bound_dissolution(
-      ref: decl_ref(module_path: "extdeps.tailscale.devices", decl_name: "DeviceId"),
+data fleet_overlay_provider_identity_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "OverlayMemberBinding"),
+    reason: "the record carries no provider device identity slot and must not mint one: device identity is upstream provider vocabulary, not a name in the fabric, and the P1 census owns the devices API model (extdeps.tailscale.devices DeviceId, whose arrival retires this row -- the P3 producer PR adds the binding's provider device field and deletes this row together, which is what retirement means)" as std.types.NonEmptyStr,
+    dissolution: std.dissolution.bound_dissolution(
+      ref: std.decl_ref.decl_ref(module_path: "extdeps.tailscale.devices", decl_name: "DeviceId"),
     ),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "overlay_member_binding"),
-    reason: "the mint cannot check a binding's provider node identity against the device it claims to bind, because the mint has no node slot to check: the join key is the provider's nodekey (extdeps.tailscale.devices NodeId), whose home is the P1 realization module, not a second copy here -- a local spelling would give one device id two homes" as NonEmptyStr,
-    dissolution: bound_dissolution(
-      ref: decl_ref(module_path: "extdeps.tailscale.devices", decl_name: "NodeId"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "overlay_member_binding"),
+    reason: "the mint cannot check a binding's provider node identity against the device it claims to bind, because the mint has no node slot to check: the join key is the provider's nodekey (extdeps.tailscale.devices NodeId), whose home is the P1 realization module, not a second copy here -- a local spelling would give one device id two homes" as std.types.NonEmptyStr,
+    dissolution: std.dissolution.bound_dissolution(
+      ref: std.decl_ref.decl_ref(module_path: "extdeps.tailscale.devices", decl_name: "NodeId"),
     ),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "FleetOverlayAttachment"),
-    reason: "which realization an attachment selects is carried as an operator-branded string, because no selection row exists to point at: the day gunbc.fleet.fleet_overlay gains fleet_overlay_realization_selection (P4 enrolls a realization onto it), the selection field becomes a ref and this row retires" as NonEmptyStr,
-    dissolution: bound_dissolution(
-      ref: decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "fleet_overlay_realization_selection"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "FleetOverlayAttachment"),
+    reason: "which realization an attachment selects is carried as an operator-branded string, because no selection row exists to point at: the day gunbc.fleet.fleet_overlay gains fleet_overlay_realization_selection (P4 enrolls a realization onto it), the selection field becomes a ref and this row retires" as std.types.NonEmptyStr,
+    dissolution: std.dissolution.bound_dissolution(
+      ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "fleet_overlay_realization_selection"),
     ),
   ),
 ]
 
 fn fleet_overlay_frontier_is_well_formed() -> Bool {
-  frontier_rows_well_formed(rows: fleet_overlay_provider_identity_frontier)
+  std.roster_frontier.frontier_rows_well_formed(rows: fleet_overlay_provider_identity_frontier)
 }
 
 fn overlay_frontier_rows_do_not_dissolve_on_their_own_subject() -> Bool {
   fleet_overlay_provider_identity_frontier.all(
     r => match r.subject {
-      DeclSubject { ref: subject } => match r.dissolution {
-        BoundDissolution { trigger: t } => dissolution_trigger_ref(trigger: t) != subject
-        UnboundDissolution { description: _ } => false
+      std.roster_frontier.DeclSubject { ref: subject } => match r.dissolution {
+        std.dissolution.BoundDissolution { trigger: t } => std.dissolution.dissolution_trigger_ref(trigger: t) != subject
+        std.dissolution.UnboundDissolution { description: _ } => false
       }
       _ => false
     },
@@ -227,15 +205,15 @@ fn overlay_member_evidence_is_citable(
   binding: OverlayMemberBinding,
 ) -> Bool {
   match binding.incarnation {
-    Absent => false
-    Present { value: _ } => match binding.desired_roles.first() {
-      Absent => false
-      Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => match binding.desired_roles.first() {
+      std.optional.Absent => false
+      std.optional.Present { value: _ } => true
     }
   }
 }
 
 type OverlayEvidenceConfusion
   = AttachmentStoodInForRoute { binding: OverlayMemberBinding }
-  | RouteStoodInForGrant { binding: OverlayMemberBinding, demand: ReachDemand }
+  | RouteStoodInForGrant { binding: OverlayMemberBinding, demand: gunbc.fleet.fleet_endpoint.ReachDemand }
   | HostKeyStoodInForPrincipal { binding: OverlayMemberBinding }

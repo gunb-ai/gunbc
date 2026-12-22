@@ -1,95 +1,12 @@
 module gunbc.provider_standing_probe_bridge
 
-import std.types { String, NonEmptyStr, Bool, List }
-import gunbc.provider_standing {
-  ProviderStandingBundle,
-  ProviderInstallationStanding,
-  ProviderAuthenticationStanding,
-  ProviderEntitlementObservation,
-  ProviderLimitObservation,
-  ProviderTurnOutcome,
-  ProviderToolEnvironmentStanding,
-  ProviderAccountLimit,
-  LimitCredentialUnspecified,
-  InstallationStandingUnobserved,
-  InstallationExecutableMissing,
-  InstallationReady,
-  AuthenticationStandingUnobserved,
-  AuthenticationCredentialsAbsent,
-  AuthenticationProfilePresentTokenAbsent,
-  AuthenticationAuthenticated,
-  EntitlementObservationUnobserved,
-  EntitlementObservedAvailable,
-  EntitlementRejected,
-  LimitObservationUnobserved,
-  AuthenticationRefreshFailed,
-  AuthenticationExpired,
-  TurnNotStarted,
-  ToolEnvironmentStandingUnobserved,
-  ToolEnvironmentUnavailable,
-  ToolEnvironmentReady,
-  ProviderLimitCredentialIdentity,
-  ProviderNativeLimitBucket,
-  LimitObservedAvailable,
-  LimitUnavailableUntilReset,
-  ProviderNativeLimitCause,
-  NativeCauseReported,
-  NativeCauseUnreported,
-  ProviderLimitReset,
-  LimitResetAt,
-  LimitResetInstantUnobserved,
-  LimitSubjectUnobserved,
-  LimitCredentialLabel,
-}
-import gunbc.codex_app_server_press {
-  CodexAccountStandingReceipt,
-  CodexAccountStandingEvidence,
-  AmbientCodexCredentialContext,
-  CodexRateLimitBucketVerdict,
-  CodexBucketCapacityAvailable,
-  CodexBucketUnavailableUntilReset,
-  CodexBucketCapacityUnknown,
-  CodexAccountRealm,
-  CodexApiKeyRealm,
-  CodexAmazonBedrockRealm,
-  CodexChatgptRealm,
-  CodexAccountRealmAbsent,
-  CodexAccountRealmUnrecognizedType,
-  CodexAccountRealmUnobserved,
-  CodexPlanTypeReading,
-  CodexPlanTypeObserved,
-  CodexPlanTypeUnrecognized,
-  CodexPlanTypeMalformed,
-  CodexCredentialLiveness,
-  CodexCredentialLive,
-  CodexCredentialDead,
-  CodexCredentialLivenessUnobserved,
-}
-import extdeps.llm.codex_app_server {
-  CodexPlanType,
-  CodexPlanFree,
-  CodexPlanGo,
-  CodexPlanPlus,
-  CodexPlanPro,
-  CodexPlanProlite,
-  CodexPlanTeam,
-  CodexPlanSelfServeBusinessUsageBased,
-  CodexPlanBusiness,
-  CodexPlanEnt26,
-  CodexPlanEnterpriseCbpUsageBased,
-  CodexPlanEnterprise,
-  CodexPlanEdu,
-  CodexPlanUnknown,
-  codex_plan_type_wire_name,
-}
-import std.algebra { length }
 
-data provider_standing_probe_bridge_claude_installation_unobserved_reason: NonEmptyStr = "installation not observed at credential-control bridge" as NonEmptyStr
+data provider_standing_probe_bridge_claude_installation_unobserved_reason: std.types.NonEmptyStr = "installation not observed at credential-control bridge" as std.types.NonEmptyStr
 
-data provider_standing_probe_bridge_claude_tool_environment_unobserved_reason: NonEmptyStr = "tool environment not observed at credential-control bridge" as NonEmptyStr
+data provider_standing_probe_bridge_claude_tool_environment_unobserved_reason: std.types.NonEmptyStr = "tool environment not observed at credential-control bridge" as std.types.NonEmptyStr
 
 type ProviderDashboardExecProbe
-  = ProviderDashboardExecProbeRefused { detail: NonEmptyStr }
+  = ProviderDashboardExecProbeRefused { detail: std.types.NonEmptyStr }
   | ProviderDashboardExecProbeReported {
       succeeded: Bool,
       stdout: String,
@@ -97,7 +14,7 @@ type ProviderDashboardExecProbe
     }
 
 type CodexProviderStateRootProbe
-  = CodexStateRootProbeRefused { reason: NonEmptyStr }
+  = CodexStateRootProbeRefused { reason: std.types.NonEmptyStr }
   | CodexStateRootAbsent
   | CodexStateRootPresent
 
@@ -108,24 +25,24 @@ type CodexProviderDashboardProbeObservation {
 }
 
 type ClaudeCredentialControlProbeObservation {
-  token_source: NonEmptyStr,
-  subscription_tier: NonEmptyStr,
+  token_source: std.types.NonEmptyStr,
+  subscription_tier: std.types.NonEmptyStr,
 }
 
-data provider_dashboard_exec_probe_transport_refused_reason: NonEmptyStr = "dashboard provider exec probe transport refused" as NonEmptyStr
+data provider_dashboard_exec_probe_transport_refused_reason: std.types.NonEmptyStr = "dashboard provider exec probe transport refused" as std.types.NonEmptyStr
 
-data provider_standing_probe_bridge_entitlement_unobserved_reason: NonEmptyStr = "entitlement surface not read at login-status bridge" as NonEmptyStr
+data provider_standing_probe_bridge_entitlement_unobserved_reason: std.types.NonEmptyStr = "entitlement surface not read at login-status bridge" as std.types.NonEmptyStr
 
-data provider_standing_probe_bridge_limit_unobserved_reason: NonEmptyStr = "account limit surface not read at login-status bridge" as NonEmptyStr
+data provider_standing_probe_bridge_limit_unobserved_reason: std.types.NonEmptyStr = "account limit surface not read at login-status bridge" as std.types.NonEmptyStr
 
-data provider_standing_probe_bridge_installation_unobserved_reason: NonEmptyStr = "installation could not be observed before auth probe" as NonEmptyStr
+data provider_standing_probe_bridge_installation_unobserved_reason: std.types.NonEmptyStr = "installation could not be observed before auth probe" as std.types.NonEmptyStr
 
-data provider_standing_probe_bridge_state_root_absent_installation_reason: NonEmptyStr = "provider state root absent; executable not probed at this bridge" as NonEmptyStr
+data provider_standing_probe_bridge_state_root_absent_installation_reason: std.types.NonEmptyStr = "provider state root absent; executable not probed at this bridge" as std.types.NonEmptyStr
 
-data provider_standing_probe_bridge_tool_environment_unobserved_reason: NonEmptyStr = "tool environment could not be observed before auth probe" as NonEmptyStr
+data provider_standing_probe_bridge_tool_environment_unobserved_reason: std.types.NonEmptyStr = "tool environment could not be observed before auth probe" as std.types.NonEmptyStr
 
 fn provider_dashboard_exec_probe_refused(
-  detail: NonEmptyStr,
+  detail: std.types.NonEmptyStr,
 ) -> ProviderDashboardExecProbe {
   ProviderDashboardExecProbeRefused { detail: detail }
 }
@@ -158,54 +75,54 @@ fn provider_dashboard_exec_probe_is_transport_refused(
 }
 
 fn provider_standing_bundle_unobserved_installation(
-  reason: NonEmptyStr,
-) -> ProviderInstallationStanding {
-  InstallationStandingUnobserved { reason: reason }
+  reason: std.types.NonEmptyStr,
+) -> gunbc.provider_standing.ProviderInstallationStanding {
+  gunbc.provider_standing.InstallationStandingUnobserved { reason: reason }
 }
 
 fn provider_standing_bundle_unobserved_authentication(
-  reason: NonEmptyStr,
-) -> ProviderAuthenticationStanding {
-  AuthenticationStandingUnobserved { reason: reason }
+  reason: std.types.NonEmptyStr,
+) -> gunbc.provider_standing.ProviderAuthenticationStanding {
+  gunbc.provider_standing.AuthenticationStandingUnobserved { reason: reason }
 }
 
 fn provider_standing_bundle_unobserved_tool_environment(
-  reason: NonEmptyStr,
-) -> ProviderToolEnvironmentStanding {
-  ToolEnvironmentStandingUnobserved { reason: reason }
+  reason: std.types.NonEmptyStr,
+) -> gunbc.provider_standing.ProviderToolEnvironmentStanding {
+  gunbc.provider_standing.ToolEnvironmentStandingUnobserved { reason: reason }
 }
 
-fn provider_standing_bundle_honest_limit_unobserved() -> List<ProviderLimitObservation> {
+fn provider_standing_bundle_honest_limit_unobserved() -> std.types.List<gunbc.provider_standing.ProviderLimitObservation> {
   [
-    LimitObservationUnobserved {
+    gunbc.provider_standing.LimitObservationUnobserved {
       reason: provider_standing_probe_bridge_limit_unobserved_reason,
     },
   ]
 }
 
-fn provider_standing_bundle_honest_entitlement_unobserved() -> ProviderEntitlementObservation {
-  EntitlementObservationUnobserved {
+fn provider_standing_bundle_honest_entitlement_unobserved() -> gunbc.provider_standing.ProviderEntitlementObservation {
+  gunbc.provider_standing.EntitlementObservationUnobserved {
     reason: provider_standing_probe_bridge_entitlement_unobserved_reason,
   }
 }
 
 type CodexPersonalSubscriptionPolicy {
-  admitted_plans: List<CodexPlanType>
+  admitted_plans: std.types.List<extdeps.llm.codex_app_server.CodexPlanType>
 }
 
 data codex_first_deployment_subscription_policy: CodexPersonalSubscriptionPolicy = CodexPersonalSubscriptionPolicy {
-  admitted_plans: [CodexPlanPro],
+  admitted_plans: [extdeps.llm.codex_app_server.CodexPlanPro],
 }
 
-fn codex_plan_eq(a: CodexPlanType, b: CodexPlanType) -> Bool {
-  codex_plan_type_wire_name(p: a) == codex_plan_type_wire_name(p: b)
+fn codex_plan_eq(a: extdeps.llm.codex_app_server.CodexPlanType, b: extdeps.llm.codex_app_server.CodexPlanType) -> Bool {
+  extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: a) == extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: b)
 }
 
-fn codex_policy_admits_plan(policy: CodexPersonalSubscriptionPolicy, plan: CodexPlanType) -> Bool {
+fn codex_policy_admits_plan(policy: CodexPersonalSubscriptionPolicy, plan: extdeps.llm.codex_app_server.CodexPlanType) -> Bool {
   any(policy.admitted_plans, p => codex_plan_eq(a: p, b: plan))
 }
 
-fn codex_plan_is_entitling(plan: CodexPlanType) -> Bool {
+fn codex_plan_is_entitling(plan: extdeps.llm.codex_app_server.CodexPlanType) -> Bool {
   codex_policy_admits_plan(
     policy: codex_first_deployment_subscription_policy,
     plan: plan,
@@ -213,100 +130,100 @@ fn codex_plan_is_entitling(plan: CodexPlanType) -> Bool {
 }
 
 fn provider_entitlement_from_codex_plan_reading(
-  reading: CodexPlanTypeReading,
-) -> ProviderEntitlementObservation {
+  reading: gunbc.codex_app_server_press.CodexPlanTypeReading,
+) -> gunbc.provider_standing.ProviderEntitlementObservation {
   match reading {
-    CodexPlanTypeObserved { plan: p } =>
+    gunbc.codex_app_server_press.CodexPlanTypeObserved { plan: p } =>
       if codex_plan_is_entitling(plan: p) {
-        EntitlementObservedAvailable
+        gunbc.provider_standing.EntitlementObservedAvailable
       } else {
-        EntitlementObservationUnobserved {
+        gunbc.provider_standing.EntitlementObservationUnobserved {
           reason: join([
             "codex chatgpt plan ",
-            codex_plan_type_wire_name(p: p) as String,
+            extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: p) as String,
             " is not yet admitted by the deployed profile",
-          ], "") as NonEmptyStr,
+          ], "") as std.types.NonEmptyStr,
         }
       }
-    CodexPlanTypeUnrecognized { native: n } =>
-      EntitlementObservationUnobserved {
+    gunbc.codex_app_server_press.CodexPlanTypeUnrecognized { native: n } =>
+      gunbc.provider_standing.EntitlementObservationUnobserved {
         reason: join([
           "codex chatgpt planType ",
           n as String,
           " is outside the cited 0.146.0 PlanType enum; this pin is stale",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
-    CodexPlanTypeMalformed { cause: c } =>
-      EntitlementObservationUnobserved { reason: c }
+    gunbc.codex_app_server_press.CodexPlanTypeMalformed { cause: c } =>
+      gunbc.provider_standing.EntitlementObservationUnobserved { reason: c }
   }
 }
 
 fn provider_entitlement_from_codex_realm(
-  realm: CodexAccountRealm,
-) -> ProviderEntitlementObservation {
+  realm: gunbc.codex_app_server_press.CodexAccountRealm,
+) -> gunbc.provider_standing.ProviderEntitlementObservation {
   match realm {
-    CodexChatgptRealm { plan: reading } =>
+    gunbc.codex_app_server_press.CodexChatgptRealm { plan: reading } =>
       provider_entitlement_from_codex_plan_reading(reading: reading)
-    CodexApiKeyRealm =>
-      EntitlementRejected {
-        reason: "codex account is an apiKey platform credential, not the personal ChatGPT subscription this profile requires" as NonEmptyStr,
+    gunbc.codex_app_server_press.CodexApiKeyRealm =>
+      gunbc.provider_standing.EntitlementRejected {
+        reason: "codex account is an apiKey platform credential, not the personal ChatGPT subscription this profile requires" as std.types.NonEmptyStr,
       }
-    CodexAmazonBedrockRealm =>
-      EntitlementRejected {
-        reason: "codex account is an amazonBedrock contract credential, not the personal ChatGPT subscription this profile requires" as NonEmptyStr,
+    gunbc.codex_app_server_press.CodexAmazonBedrockRealm =>
+      gunbc.provider_standing.EntitlementRejected {
+        reason: "codex account is an amazonBedrock contract credential, not the personal ChatGPT subscription this profile requires" as std.types.NonEmptyStr,
       }
-    CodexAccountRealmAbsent =>
-      EntitlementObservationUnobserved {
-        reason: "codex account/read reported no account; entitlement is unread until the credential authenticates" as NonEmptyStr,
+    gunbc.codex_app_server_press.CodexAccountRealmAbsent =>
+      gunbc.provider_standing.EntitlementObservationUnobserved {
+        reason: "codex account/read reported no account; entitlement is unread until the credential authenticates" as std.types.NonEmptyStr,
       }
-    CodexAccountRealmUnrecognizedType { native: n } =>
-      EntitlementObservationUnobserved {
+    gunbc.codex_app_server_press.CodexAccountRealmUnrecognizedType { native: n } =>
+      gunbc.provider_standing.EntitlementObservationUnobserved {
         reason: join([
           "codex account type ",
           n as String,
           " is outside the cited 0.146.0 Account union; this pin is stale",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
-    CodexAccountRealmUnobserved { reason: r } =>
-      EntitlementObservationUnobserved { reason: r }
+    gunbc.codex_app_server_press.CodexAccountRealmUnobserved { reason: r } =>
+      gunbc.provider_standing.EntitlementObservationUnobserved { reason: r }
   }
 }
 
 fn provider_entitlement_from_codex_press_receipt(
-  receipt: CodexAccountStandingReceipt,
-) -> ProviderEntitlementObservation {
+  receipt: gunbc.codex_app_server_press.CodexAccountStandingReceipt,
+) -> gunbc.provider_standing.ProviderEntitlementObservation {
   provider_entitlement_from_codex_realm(
     realm: receipt.standing.evidence.account_realm,
   )
 }
 
 fn provider_authentication_from_codex_credential_liveness(
-  liveness: CodexCredentialLiveness,
-) -> ProviderAuthenticationStanding {
+  liveness: gunbc.codex_app_server_press.CodexCredentialLiveness,
+) -> gunbc.provider_standing.ProviderAuthenticationStanding {
   match liveness {
-    CodexCredentialLive { bucket_count: _ } => AuthenticationAuthenticated
-    CodexCredentialDead { reason: r } =>
-      AuthenticationRefreshFailed { reason: r }
-    CodexCredentialLivenessUnobserved { reason: r } =>
-      AuthenticationStandingUnobserved { reason: r }
+    gunbc.codex_app_server_press.CodexCredentialLive { bucket_count: _ } => gunbc.provider_standing.AuthenticationAuthenticated
+    gunbc.codex_app_server_press.CodexCredentialDead { reason: r } =>
+      gunbc.provider_standing.AuthenticationRefreshFailed { reason: r }
+    gunbc.codex_app_server_press.CodexCredentialLivenessUnobserved { reason: r } =>
+      gunbc.provider_standing.AuthenticationStandingUnobserved { reason: r }
   }
 }
 
 fn provider_authentication_from_codex_press_receipt(
-  receipt: CodexAccountStandingReceipt,
-) -> ProviderAuthenticationStanding {
+  receipt: gunbc.codex_app_server_press.CodexAccountStandingReceipt,
+) -> gunbc.provider_standing.ProviderAuthenticationStanding {
   provider_authentication_from_codex_credential_liveness(
     liveness: receipt.standing.evidence.credential_liveness,
   )
 }
 
-data codex_press_standing_bundle_installation_unobserved_reason: NonEmptyStr = "installation not derived at codex press receipt bridge; runtime materialization is separate" as NonEmptyStr
+data codex_press_standing_bundle_installation_unobserved_reason: std.types.NonEmptyStr = "installation not derived at codex press receipt bridge; runtime materialization is separate" as std.types.NonEmptyStr
 
-data codex_press_standing_bundle_tool_environment_unobserved_reason: NonEmptyStr = "tool environment not derived at codex press receipt bridge" as NonEmptyStr
+data codex_press_standing_bundle_tool_environment_unobserved_reason: std.types.NonEmptyStr = "tool environment not derived at codex press receipt bridge" as std.types.NonEmptyStr
 
 fn provider_standing_bundle_from_codex_press_receipt(
-  receipt: CodexAccountStandingReceipt,
-) -> ProviderStandingBundle {
+  receipt: gunbc.codex_app_server_press.CodexAccountStandingReceipt,
+) -> gunbc.provider_standing.ProviderStandingBundle {
   provider_standing_bundle_from_codex_account_evidence(
     evidence: receipt.standing.evidence,
     credential: receipt.subject.credential,
@@ -320,12 +237,12 @@ fn provider_standing_bundle_from_codex_press_receipt(
 }
 
 fn provider_standing_bundle_from_codex_account_evidence(
-  evidence: CodexAccountStandingEvidence,
-  credential: AmbientCodexCredentialContext,
-  installation: ProviderInstallationStanding,
-  tool_environment: ProviderToolEnvironmentStanding,
-) -> ProviderStandingBundle {
-  ProviderStandingBundle {
+  evidence: gunbc.codex_app_server_press.CodexAccountStandingEvidence,
+  credential: gunbc.codex_app_server_press.AmbientCodexCredentialContext,
+  installation: gunbc.provider_standing.ProviderInstallationStanding,
+  tool_environment: gunbc.provider_standing.ProviderToolEnvironmentStanding,
+) -> gunbc.provider_standing.ProviderStandingBundle {
+  gunbc.provider_standing.ProviderStandingBundle {
     installation: installation,
     authentication: provider_authentication_from_codex_credential_liveness(liveness: evidence.credential_liveness),
     entitlement: provider_entitlement_from_codex_realm(realm: evidence.account_realm),
@@ -333,37 +250,37 @@ fn provider_standing_bundle_from_codex_account_evidence(
       credential: codex_press_credential_identity(credential: credential),
       buckets: evidence.rate_limit_buckets,
     ),
-    turn: TurnNotStarted,
+    turn: gunbc.provider_standing.TurnNotStarted,
     tool_environment: tool_environment,
   }
 }
 
 fn provider_standing_bundle_from_codex_dashboard_probes(
   observation: CodexProviderDashboardProbeObservation,
-) -> ProviderStandingBundle {
+) -> gunbc.provider_standing.ProviderStandingBundle {
   match observation.state_root {
     CodexStateRootProbeRefused { reason } =>
-      ProviderStandingBundle {
+      gunbc.provider_standing.ProviderStandingBundle {
         installation: provider_standing_bundle_unobserved_installation(reason: reason),
         authentication: provider_standing_bundle_unobserved_authentication(reason: reason),
         entitlement: provider_standing_bundle_honest_entitlement_unobserved(),
         limits: provider_standing_bundle_honest_limit_unobserved(),
-        turn: TurnNotStarted,
+        turn: gunbc.provider_standing.TurnNotStarted,
         tool_environment: provider_standing_bundle_unobserved_tool_environment(
           reason: provider_standing_probe_bridge_tool_environment_unobserved_reason,
         ),
       }
     CodexStateRootAbsent =>
-      ProviderStandingBundle {
+      gunbc.provider_standing.ProviderStandingBundle {
         installation: provider_standing_bundle_unobserved_installation(
           reason: provider_standing_probe_bridge_state_root_absent_installation_reason,
         ),
-        authentication: AuthenticationCredentialsAbsent,
+        authentication: gunbc.provider_standing.AuthenticationCredentialsAbsent,
         entitlement: provider_standing_bundle_honest_entitlement_unobserved(),
         limits: provider_standing_bundle_honest_limit_unobserved(),
-        turn: TurnNotStarted,
-        tool_environment: ToolEnvironmentUnavailable {
-          reason: "provider state root absent" as NonEmptyStr,
+        turn: gunbc.provider_standing.TurnNotStarted,
+        tool_environment: gunbc.provider_standing.ToolEnvironmentUnavailable {
+          reason: "provider state root absent" as std.types.NonEmptyStr,
         },
       }
     CodexStateRootPresent => {
@@ -372,9 +289,9 @@ fn provider_standing_bundle_from_codex_dashboard_probes(
           provider_standing_bundle_unobserved_installation(reason: detail)
         ProviderDashboardExecProbeReported { succeeded, stdout: _, stderr: _ } =>
           if succeeded {
-            InstallationReady
+            gunbc.provider_standing.InstallationReady
           } else {
-            InstallationExecutableMissing
+            gunbc.provider_standing.InstallationExecutableMissing
           }
       }
       let tool_environment = match observation.runtime {
@@ -382,10 +299,10 @@ fn provider_standing_bundle_from_codex_dashboard_probes(
           provider_standing_bundle_unobserved_tool_environment(reason: detail)
         ProviderDashboardExecProbeReported { succeeded, stdout: _, stderr: _ } =>
           if succeeded {
-            ToolEnvironmentReady
+            gunbc.provider_standing.ToolEnvironmentReady
           } else {
-            ToolEnvironmentUnavailable {
-              reason: "provider runtime probe failed" as NonEmptyStr,
+            gunbc.provider_standing.ToolEnvironmentUnavailable {
+              reason: "provider runtime probe failed" as std.types.NonEmptyStr,
             }
           }
       }
@@ -394,17 +311,17 @@ fn provider_standing_bundle_from_codex_dashboard_probes(
           provider_standing_bundle_unobserved_authentication(reason: detail)
         ProviderDashboardExecProbeReported { succeeded, stdout: _, stderr: _ } =>
           if succeeded {
-            AuthenticationAuthenticated
+            gunbc.provider_standing.AuthenticationAuthenticated
           } else {
-            AuthenticationCredentialsAbsent
+            gunbc.provider_standing.AuthenticationCredentialsAbsent
           }
       }
-      ProviderStandingBundle {
+      gunbc.provider_standing.ProviderStandingBundle {
         installation: installation,
         authentication: authentication,
         entitlement: provider_standing_bundle_honest_entitlement_unobserved(),
         limits: provider_standing_bundle_honest_limit_unobserved(),
-        turn: TurnNotStarted,
+        turn: gunbc.provider_standing.TurnNotStarted,
         tool_environment: tool_environment,
       }
     }
@@ -413,27 +330,27 @@ fn provider_standing_bundle_from_codex_dashboard_probes(
 
 fn provider_standing_bundle_from_claude_credential_control_probe(
   observation: ClaudeCredentialControlProbeObservation,
-) -> ProviderStandingBundle {
-  let authentication = if observation.token_source == ("none" as NonEmptyStr) {
-      if observation.subscription_tier == ("none" as NonEmptyStr) {
-        AuthenticationCredentialsAbsent
+) -> gunbc.provider_standing.ProviderStandingBundle {
+  let authentication = if observation.token_source == ("none" as std.types.NonEmptyStr) {
+      if observation.subscription_tier == ("none" as std.types.NonEmptyStr) {
+        gunbc.provider_standing.AuthenticationCredentialsAbsent
       } else {
-        AuthenticationProfilePresentTokenAbsent {
+        gunbc.provider_standing.AuthenticationProfilePresentTokenAbsent {
           subscription_tier: observation.subscription_tier,
           token_source: observation.token_source,
         }
       }
     } else {
-      AuthenticationAuthenticated
+      gunbc.provider_standing.AuthenticationAuthenticated
     }
-  ProviderStandingBundle {
+  gunbc.provider_standing.ProviderStandingBundle {
     installation: provider_standing_bundle_unobserved_installation(
       reason: provider_standing_probe_bridge_claude_installation_unobserved_reason,
     ),
     authentication: authentication,
     entitlement: provider_standing_bundle_honest_entitlement_unobserved(),
     limits: provider_standing_bundle_honest_limit_unobserved(),
-    turn: TurnNotStarted,
+    turn: gunbc.provider_standing.TurnNotStarted,
     tool_environment: provider_standing_bundle_unobserved_tool_environment(
       reason: provider_standing_probe_bridge_claude_tool_environment_unobserved_reason,
     ),
@@ -441,46 +358,46 @@ fn provider_standing_bundle_from_claude_credential_control_probe(
 }
 
 fn provider_limit_observation_from_codex_bucket(
-  credential: ProviderLimitCredentialIdentity,
-  verdict: CodexRateLimitBucketVerdict,
-) -> ProviderLimitObservation {
+  credential: gunbc.provider_standing.ProviderLimitCredentialIdentity,
+  verdict: gunbc.codex_app_server_press.CodexRateLimitBucketVerdict,
+) -> gunbc.provider_standing.ProviderLimitObservation {
   match verdict {
-    CodexBucketCapacityAvailable { limit_id: id } =>
-      LimitObservedAvailable {
-        subject: ProviderNativeLimitBucket { credential: credential, native_key: id },
+    gunbc.codex_app_server_press.CodexBucketCapacityAvailable { limit_id: id } =>
+      gunbc.provider_standing.LimitObservedAvailable {
+        subject: gunbc.provider_standing.ProviderNativeLimitBucket { credential: credential, native_key: id },
       }
-    CodexBucketUnavailableUntilReset { limit_id: id, reached_type: rt, resets_at: ra } =>
-      LimitUnavailableUntilReset {
-        subject: ProviderNativeLimitBucket { credential: credential, native_key: id },
+    gunbc.codex_app_server_press.CodexBucketUnavailableUntilReset { limit_id: id, reached_type: rt, resets_at: ra } =>
+      gunbc.provider_standing.LimitUnavailableUntilReset {
+        subject: gunbc.provider_standing.ProviderNativeLimitBucket { credential: credential, native_key: id },
         cause: match rt {
-          Present { value: t } => NativeCauseReported { token: t }
-          Absent => NativeCauseUnreported
+          Present { value: t } => gunbc.provider_standing.NativeCauseReported { token: t }
+          Absent => gunbc.provider_standing.NativeCauseUnreported
         },
         reset: match ra {
-          Present { value: at } => LimitResetAt { at: at }
-          Absent => LimitResetInstantUnobserved
+          Present { value: at } => gunbc.provider_standing.LimitResetAt { at: at }
+          Absent => gunbc.provider_standing.LimitResetInstantUnobserved
         },
         reason: codex_press_bucket_unavailable_reason,
       }
-    CodexBucketCapacityUnknown { limit_id: id } =>
-      LimitSubjectUnobserved {
-        subject: ProviderNativeLimitBucket { credential: credential, native_key: id },
+    gunbc.codex_app_server_press.CodexBucketCapacityUnknown { limit_id: id } =>
+      gunbc.provider_standing.LimitSubjectUnobserved {
+        subject: gunbc.provider_standing.ProviderNativeLimitBucket { credential: credential, native_key: id },
         native_token: id,
         reason: codex_press_bucket_capacity_unknown_reason,
       }
   }
 }
 
-data codex_press_bucket_unavailable_reason: NonEmptyStr = "codex app-server rate-limit bucket reported exhausted until reset" as NonEmptyStr
-data codex_press_bucket_capacity_unknown_reason: NonEmptyStr = "codex app-server rate-limit bucket window did not decode; capacity unmeasured" as NonEmptyStr
-data codex_press_no_buckets_reason: NonEmptyStr = "codex app-server rate-limit response carried no decodable bucket; no limit was observed" as NonEmptyStr
+data codex_press_bucket_unavailable_reason: std.types.NonEmptyStr = "codex app-server rate-limit bucket reported exhausted until reset" as std.types.NonEmptyStr
+data codex_press_bucket_capacity_unknown_reason: std.types.NonEmptyStr = "codex app-server rate-limit bucket window did not decode; capacity unmeasured" as std.types.NonEmptyStr
+data codex_press_no_buckets_reason: std.types.NonEmptyStr = "codex app-server rate-limit response carried no decodable bucket; no limit was observed" as std.types.NonEmptyStr
 
 fn provider_limit_observations_from_codex_buckets(
-  credential: ProviderLimitCredentialIdentity,
-  buckets: List<CodexRateLimitBucketVerdict>,
-) -> List<ProviderLimitObservation> {
-  if length(xs: buckets) == 0 {
-    [LimitObservationUnobserved { reason: codex_press_no_buckets_reason }]
+  credential: gunbc.provider_standing.ProviderLimitCredentialIdentity,
+  buckets: std.types.List<gunbc.codex_app_server_press.CodexRateLimitBucketVerdict>,
+) -> std.types.List<gunbc.provider_standing.ProviderLimitObservation> {
+  if std.algebra.length(xs: buckets) == 0 {
+    [gunbc.provider_standing.LimitObservationUnobserved { reason: codex_press_no_buckets_reason }]
   } else {
     map(buckets, b =>
       provider_limit_observation_from_codex_bucket(credential: credential, verdict: b))
@@ -488,14 +405,14 @@ fn provider_limit_observations_from_codex_buckets(
 }
 
 fn codex_press_credential_identity(
-  credential: AmbientCodexCredentialContext,
-) -> ProviderLimitCredentialIdentity {
-  LimitCredentialLabel { label: credential.codex_home as NonEmptyStr }
+  credential: gunbc.codex_app_server_press.AmbientCodexCredentialContext,
+) -> gunbc.provider_standing.ProviderLimitCredentialIdentity {
+  gunbc.provider_standing.LimitCredentialLabel { label: credential.codex_home as std.types.NonEmptyStr }
 }
 
 fn provider_limit_observations_from_codex_press_receipt(
-  receipt: CodexAccountStandingReceipt,
-) -> List<ProviderLimitObservation> {
+  receipt: gunbc.codex_app_server_press.CodexAccountStandingReceipt,
+) -> std.types.List<gunbc.provider_standing.ProviderLimitObservation> {
   provider_limit_observations_from_codex_buckets(
     credential: codex_press_credential_identity(credential: receipt.subject.credential),
     buckets: receipt.standing.evidence.rate_limit_buckets,

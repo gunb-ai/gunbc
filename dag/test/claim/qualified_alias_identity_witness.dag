@@ -1,21 +1,5 @@
 module test.claim.qualified_alias_identity_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  manifest_fixture,
-  inline_fixture_module_at,
-  inline_fixture_module,
-  single_module_fixture,
-  row_refused,
-  row_with_emitted_text,
-  row_completed_emission,
-  row_count,
-  selector_located,
-  severity_blocking,
-  cmp_at_least,
-  measure_occurrences
-}
 
 data homonym_params_source: String = "module qualified_alias_identity\n\nfn takes_both_bit_widths(bits: std.measure.BitWidth, other: test.fixture.qualified_alias_homonym.BitWidth<Int>) -> Bool { true }\n"
 data homonym_fields_source: String = "module qualified_alias_identity\n\ntype BothBitWidths {\n  bits: std.measure.BitWidth\n  other: test.fixture.qualified_alias_homonym.BitWidth<Int>\n}\n"
@@ -32,83 +16,83 @@ data pick_a_source: String = "module qai.pick_a\n\nfn pick(x: Int) -> Int { x }\
 data pick_b_source: String = "module qai.pick_b\n\nfn pick(x: Int) -> Int { x }\n\ndata seed_b: Int = 2\n"
 data callback_entry_source: String = "module qai.entry\n\nfn apply(pick: fn(Int) -> Int, x: Int) -> Int { pick(x) }\n\nfn seeds_differ() -> Bool { qai.pick_a.seed_a != qai.pick_b.seed_b }\n"
 
-test data a_qualified_homonym_parameter_refuses_at_emit: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(homonym_params_source)), "src/qualified_alias_identity.rs")
-test data qualified_homonym_fields_render_by_their_declarations: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(homonym_fields_source)), "src/qualified_alias_identity.rs", ["bits: crate::std_measure::BitWidth,", "other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"], ["bits: BitWidth", "bits: crate::test_fixture_qualified_alias_homonym::", "other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;", "use crate::std_measure::BitWidth;"])
-test data a_qualified_applied_homonym_parameter_renders_by_its_declaration: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(applied_param_source)), "src/qualified_alias_identity.rs", ["other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"], ["other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;"])
-fn two_owner_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
+test data a_qualified_homonym_parameter_refuses_at_emit: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_params_source)), "src/qualified_alias_identity.rs")
+test data qualified_homonym_fields_render_by_their_declarations: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_fields_source)), "src/qualified_alias_identity.rs", ["bits: crate::std_measure::BitWidth,", "other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"], ["bits: BitWidth", "bits: crate::test_fixture_qualified_alias_homonym::", "other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;", "use crate::std_measure::BitWidth;"])
+test data a_qualified_applied_homonym_parameter_renders_by_its_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(applied_param_source)), "src/qualified_alias_identity.rs", ["other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"], ["other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;"])
+fn two_owner_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("qai/entry.dag", two_owner_entry_source),
-      inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
-      inline_fixture_module_at("qai/owner_b.dag", owner_b_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/entry.dag", two_owner_entry_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_b.dag", owner_b_source),
     ],
     "qai/entry.dag"
   )
 }
 
-fn one_owner_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn one_owner_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("qai/entry.dag", one_owner_entry_source),
-      inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
-      inline_fixture_module_at("qai/owner_b.dag", other_leaf_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/entry.dag", one_owner_entry_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_b.dag", other_leaf_source),
     ],
     "qai/entry.dag"
   )
 }
 
-fn imported_param_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn imported_param_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("qai/entry.dag", imported_owner_entry_source),
-      inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
-      inline_fixture_module_at("qai/owner_b.dag", owner_b_same_shape_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/entry.dag", imported_owner_entry_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_b.dag", owner_b_same_shape_source),
     ],
     "qai/entry.dag"
   )
 }
 
-fn imported_field_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn imported_field_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("qai/entry.dag", imported_owner_field_entry_source),
-      inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
-      inline_fixture_module_at("qai/owner_b.dag", owner_b_same_shape_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/entry.dag", imported_owner_field_entry_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_b.dag", owner_b_same_shape_source),
     ],
     "qai/entry.dag"
   )
 }
 
-fn callback_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn callback_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("qai/entry.dag", callback_entry_source),
-      inline_fixture_module_at("qai/pick_a.dag", pick_a_source),
-      inline_fixture_module_at("qai/pick_b.dag", pick_b_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/entry.dag", callback_entry_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/pick_a.dag", pick_a_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/pick_b.dag", pick_b_source),
     ],
     "qai/entry.dag"
   )
 }
 
-test fn a_leaf_rendered_bare_for_two_owners_refuses_as_ambiguous() -> CompileFixtureRow {
-  row_count(two_owner_manifest(), selector_located("AmbiguousReference", "BitWidth", severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn a_leaf_rendered_bare_for_two_owners_refuses_as_ambiguous() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(two_owner_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_located("AmbiguousReference", "BitWidth", gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_leaf_with_one_owner_in_the_closure_compiles() -> CompileFixtureRow {
-  row_completed_emission(one_owner_manifest())
+test fn a_leaf_with_one_owner_in_the_closure_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(one_owner_manifest())
 }
 
-test fn a_qualified_parameter_beside_an_imported_homonym_refuses_as_ambiguous() -> CompileFixtureRow {
-  row_count(imported_param_manifest(), selector_located("AmbiguousReference", "BitWidth", severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn a_qualified_parameter_beside_an_imported_homonym_refuses_as_ambiguous() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(imported_param_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_located("AmbiguousReference", "BitWidth", gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_qualified_field_beside_an_imported_homonym_compiles() -> CompileFixtureRow {
-  row_completed_emission(imported_field_manifest())
+test fn a_qualified_field_beside_an_imported_homonym_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(imported_field_manifest())
 }
 
-test fn a_call_through_a_function_parameter_is_not_an_ambiguous_reference() -> CompileFixtureRow {
-  row_completed_emission(callback_manifest())
+test fn a_call_through_a_function_parameter_is_not_an_ambiguous_reference() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(callback_manifest())
 }

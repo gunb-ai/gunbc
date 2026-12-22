@@ -1,132 +1,70 @@
 module gunbc.serving.home_serving_candidate_field
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat, nat_to_decimal_string }
-import std.measure { Watt, watt, watt_count }
-import std.decl_ref { DeclarationRef, decl_ref, NamedField }
-import std.interval { degenerate_interval }
-import std.pareto { AxisGap, AxisReading, LowerIsBetter, ParetoEntry, SelectionAxis }
-import std.decision {
-  CausalModelEstablished,
-  ChoiceDomain,
-  ConstraintSatisfied,
-  DecisionAssessment,
-  DecisionConstraint,
-  DecisionRegion,
-  DecisionSubject,
-  DecisionVariable,
-  ContextParameter,
-  HardConstraint,
-  NonMoneyConstraint,
-  ObjectiveMeasure,
-  ObjectiveTerm,
-  ParameterBound,
-  PhysicalModelEstablished,
-  RealizationSelectionResult,
-  RelationOtherwiseEstablished,
-  SelectionPolicy,
-  UniqueSurvivorRequired,
-  VariesAlong,
-  VendorDocumentedCoupling,
-  select_realization,
-}
-import extdeps.external_authority {
-  CitedFigureStanding,
-  CitedToAuthority,
-  ExternalAuthority,
-  FactCitation,
-  TranscribedUncited,
-}
-import extdeps.gpu.types {
-  GpuBoardCatalogRow,
-  GpuBoardCatalogFacts,
-  GpuBoardAdmission,
-  GpuBoardAdmitted,
-  GpuBoardRefused,
-  GpuBoardRefusal,
-  gpu_board_admission_facts,
-  gpu_board_power_ceiling,
-  gpu_catalog_row_eq,
-}
-import extdeps.gpu.nvidia { rtx_pro_6000_workstation_datasheet_authority }
-import gunbc.serving.home_serving_accelerator_field {
-  home_serving_add_in_card_catalog_rows,
-  home_serving_reference_sxm_catalog_rows,
-}
-import gunbc.serving.home_serving_power_policy {
-  HomeServingPowerCause,
-  HomeServingPowerReading,
-  PowerPolicyAdmitted,
-  PowerPolicyRefused,
-  PowerPolicyUnread,
-  home_serving_power_policy,
-  home_serving_power_admission_applied,
-}
 
 data hscf_module: String = "gunbc.serving.home_serving_candidate_field"
 
-data hscf_field_identity: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "home_serving_candidate_field")
-data home_serving_selection_subject: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "home_serving_selection_subject")
-data home_serving_choice_domain: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "home_serving_choice_domain")
-data home_serving_rung_variable: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "home_serving_rung_variable")
-data home_serving_applied_watt_term: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "home_serving_applied_watt_term")
-data home_serving_objective: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "home_serving_objective")
-data home_serving_region: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "home_serving_region")
-data home_serving_buyer_ceiling_parameter: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "home_serving_buyer_ceiling_parameter")
-data home_serving_unique_survivor_policy: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "home_serving_unique_survivor_policy")
-data home_serving_power_ceiling_authority: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "home_serving_power_ceiling_authority")
-data home_serving_evidence_snapshot: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "home_serving_evidence_snapshot")
-data home_serving_buyer_psu_ceiling: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "home_serving_buyer_psu_ceiling")
+data hscf_field_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "home_serving_candidate_field")
+data home_serving_selection_subject: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "home_serving_selection_subject")
+data home_serving_choice_domain: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "home_serving_choice_domain")
+data home_serving_rung_variable: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "home_serving_rung_variable")
+data home_serving_applied_watt_term: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "home_serving_applied_watt_term")
+data home_serving_objective: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "home_serving_objective")
+data home_serving_region: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "home_serving_region")
+data home_serving_buyer_ceiling_parameter: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "home_serving_buyer_ceiling_parameter")
+data home_serving_unique_survivor_policy: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "home_serving_unique_survivor_policy")
+data home_serving_power_ceiling_authority: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "home_serving_power_ceiling_authority")
+data home_serving_evidence_snapshot: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "home_serving_evidence_snapshot")
+data home_serving_buyer_psu_ceiling: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "home_serving_buyer_psu_ceiling")
 
-data ax_applied_draw_watts: DeclarationRef = decl_ref(module_path: hscf_module, decl_name: "ax_applied_draw_watts")
+data ax_applied_draw_watts: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: hscf_module, decl_name: "ax_applied_draw_watts")
 
-data home_serving_candidate_axes: List<SelectionAxis> = [
-  SelectionAxis { identity: ax_applied_draw_watts, goal: LowerIsBetter },
+data home_serving_candidate_axes: std.types.List<std.pareto.SelectionAxis> = [
+  std.pareto.SelectionAxis { identity: ax_applied_draw_watts, goal: std.pareto.LowerIsBetter },
 ]
 
-data hscf_planned_rung_standing: CitedFigureStanding = TranscribedUncited {
+data hscf_planned_rung_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: ("an applied rung in this sweep is a planned setting for a home tower; grounded only by an operator-applied power-limit receipt on the actual host at that setting (the plan requires no watt without its CitedFigureStanding)"),
 }
 
-data home_serving_applied_rungs: List<HomeServingPowerReading> = [
-  HomeServingPowerReading { limit: watt(count: 200), standing: hscf_planned_rung_standing },
-  HomeServingPowerReading { limit: watt(count: 300), standing: hscf_planned_rung_standing },
-  HomeServingPowerReading { limit: watt(count: 400), standing: hscf_planned_rung_standing },
-  HomeServingPowerReading { limit: watt(count: 600), standing: hscf_planned_rung_standing },
+data home_serving_applied_rungs: std.types.List<gunbc.serving.home_serving_power_policy.HomeServingPowerReading> = [
+  gunbc.serving.home_serving_power_policy.HomeServingPowerReading { limit: std.measure.watt(count: 200), standing: hscf_planned_rung_standing },
+  gunbc.serving.home_serving_power_policy.HomeServingPowerReading { limit: std.measure.watt(count: 300), standing: hscf_planned_rung_standing },
+  gunbc.serving.home_serving_power_policy.HomeServingPowerReading { limit: std.measure.watt(count: 400), standing: hscf_planned_rung_standing },
+  gunbc.serving.home_serving_power_policy.HomeServingPowerReading { limit: std.measure.watt(count: 600), standing: hscf_planned_rung_standing },
 ]
 
 
 type HomeServingBuyerTerms {
-  max_applied_watts: Watt
+  max_applied_watts: std.measure.Watt
 }
 
-fn hscf_unread_gap_cause(cause: HomeServingPowerCause) -> NonEmptyStr =
+fn hscf_unread_gap_cause(cause: gunbc.serving.home_serving_power_policy.HomeServingPowerCause) -> std.types.NonEmptyStr =
   match cause {
-    TdpUnread => ("card carries no TDP figure at all; the ceiling is unstated, so nothing can be refused against it" as NonEmptyStr)
-    TdpStandingUnstated => ("card's TDP is transcribed without a source; cite it to the datasheet or the product page before the ceiling can be trusted" as NonEmptyStr)
-    AppliedLimitUnread => ("no applied power limit was offered for this card" as NonEmptyStr)
-    AppliedStandingUnstated => ("applied rung is a planned sweep value with no power-limit receipt behind it; go read an operator-applied power-limit receipt on the actual card" as NonEmptyStr)
+    TdpUnread => ("card carries no TDP figure at all; the ceiling is unstated, so nothing can be refused against it" as std.types.NonEmptyStr)
+    TdpStandingUnstated => ("card's TDP is transcribed without a source; cite it to the datasheet or the product page before the ceiling can be trusted" as std.types.NonEmptyStr)
+    AppliedLimitUnread => ("no applied power limit was offered for this card" as std.types.NonEmptyStr)
+    AppliedStandingUnstated => ("applied rung is a planned sweep value with no power-limit receipt behind it; go read an operator-applied power-limit receipt on the actual card" as std.types.NonEmptyStr)
     AppliedLimitExceedsTdp { applied_watts: applied, tdp_watts: ceiling } =>
-      ("applied " + nat_to_decimal_string(value: watt_count(w: applied)) + " W exceeds the card's cited TDP " + nat_to_decimal_string(value: watt_count(w: ceiling)) + " W" as NonEmptyStr)
+      ("applied " + std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: applied)) + " W exceeds the card's cited TDP " + std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: ceiling)) + " W" as std.types.NonEmptyStr)
   }
 
-fn home_serving_cell_identity(anchor: String, rung: Watt) -> DeclarationRef {
-  decl_ref(
+fn home_serving_cell_identity(anchor: String, rung: std.measure.Watt) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(
     module_path: hscf_module,
-    decl_name: "cand_" + anchor + "_at_" + nat_to_decimal_string(value: watt_count(w: rung)) + "w",
+    decl_name: "cand_" + anchor + "_at_" + std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: rung)) + "w",
   )
 }
 
 type HomeServingCellWarrant {
   anchor: String
-  tdp: HomeServingPowerReading
+  tdp: gunbc.serving.home_serving_power_policy.HomeServingPowerReading
 }
 
 type HomeServingWarrantRead
   = WarrantRead { warrant: HomeServingCellWarrant }
-  | WarrantMissing { cause: HomeServingPowerCause }
+  | WarrantMissing { cause: gunbc.serving.home_serving_power_policy.HomeServingPowerCause }
 
-fn hscf_cell_warrant(board: GpuBoardCatalogRow) -> HomeServingWarrantRead {
+fn hscf_cell_warrant(board: extdeps.gpu.types.GpuBoardCatalogRow) -> HomeServingWarrantRead {
   match board.facts.board_power {
     Absent => WarrantMissing { cause: TdpUnread }
     Present { value: spec } =>
@@ -136,14 +74,14 @@ fn hscf_cell_warrant(board: GpuBoardCatalogRow) -> HomeServingWarrantRead {
           WarrantRead {
             warrant: HomeServingCellWarrant {
               anchor: citation.fact.decl_name as String,
-              tdp: HomeServingPowerReading { limit: gpu_board_power_ceiling(spec: spec), standing: CitedToAuthority { authority: citation.authority } },
+              tdp: gunbc.serving.home_serving_power_policy.HomeServingPowerReading { limit: extdeps.gpu.types.gpu_board_power_ceiling(spec: spec), standing: extdeps.external_authority.CitedToAuthority { authority: citation.authority } },
             },
           }
       }
   }
 }
 
-fn hscf_find_tdp_citation(citations: List<FactCitation>) -> FactCitation? {
+fn hscf_find_tdp_citation(citations: std.types.List<extdeps.external_authority.FactCitation>) -> extdeps.external_authority.FactCitation? {
   fold(
     citations,
     init: Absent,
@@ -152,8 +90,8 @@ fn hscf_find_tdp_citation(citations: List<FactCitation>) -> FactCitation? {
         Present { value: already } => Present { value: already }
         Absent =>
           match c.fact.field {
-            NamedField { field_name: f } =>
-              if f == ("board_power" as NonEmptyStr) {
+            std.decl_ref.NamedField { field_name: f } =>
+              if f == ("board_power" as std.types.NonEmptyStr) {
                 Present { value: c }
               } else {
                 Absent
@@ -164,73 +102,73 @@ fn hscf_find_tdp_citation(citations: List<FactCitation>) -> FactCitation? {
   )
 }
 
-fn home_serving_candidate_label(board: GpuBoardCatalogFacts, limit: Watt) -> NonEmptyStr {
-  (board.model + " @ " + nat_to_decimal_string(value: watt_count(w: limit)) + " W applied") as NonEmptyStr
+fn home_serving_candidate_label(board: extdeps.gpu.types.GpuBoardCatalogFacts, limit: std.measure.Watt) -> std.types.NonEmptyStr {
+  (board.model + " @ " + std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: limit)) + " W applied") as std.types.NonEmptyStr
 }
 
 type HomeServingCellExclusion {
-  board: GpuBoardCatalogFacts
-  rung: Watt
+  board: extdeps.gpu.types.GpuBoardCatalogFacts
+  rung: std.measure.Watt
   cause: HomeServingExclusionCause
 }
 
 type HomeServingExclusionCause
-  = ExcludedByPowerPolicy { cause: HomeServingPowerCause }
-  | ExcludedBoardRefused { refusal: GpuBoardRefusal }
+  = ExcludedByPowerPolicy { cause: gunbc.serving.home_serving_power_policy.HomeServingPowerCause }
+  | ExcludedBoardRefused { refusal: extdeps.gpu.types.GpuBoardRefusal }
 
 type HomeServingCellOutcome
-  = CellOffered { entry: ParetoEntry }
+  = CellOffered { entry: std.pareto.ParetoEntry }
   | CellExcluded { exclusion: HomeServingCellExclusion }
 
-fn home_serving_candidate_entry(board: GpuBoardAdmission, rung: HomeServingPowerReading) -> HomeServingCellOutcome {
+fn home_serving_candidate_entry(board: extdeps.gpu.types.GpuBoardAdmission, rung: gunbc.serving.home_serving_power_policy.HomeServingPowerReading) -> HomeServingCellOutcome {
   match board {
-    GpuBoardRefused { facts: facts, refusal: refusal } =>
+    extdeps.gpu.types.GpuBoardRefused { facts: facts, refusal: refusal } =>
       CellExcluded { exclusion: HomeServingCellExclusion { board: facts, rung: rung.limit, cause: ExcludedBoardRefused { refusal: refusal } } }
-    GpuBoardAdmitted { row: row } => home_serving_admitted_board_entry(board: row, rung: rung)
+    extdeps.gpu.types.GpuBoardAdmitted { row: row } => home_serving_admitted_board_entry(board: row, rung: rung)
   }
 }
 
-fn home_serving_admitted_board_entry(board: GpuBoardCatalogRow, rung: HomeServingPowerReading) -> HomeServingCellOutcome {
-  let limit: Watt = rung.limit
+fn home_serving_admitted_board_entry(board: extdeps.gpu.types.GpuBoardCatalogRow, rung: gunbc.serving.home_serving_power_policy.HomeServingPowerReading) -> HomeServingCellOutcome {
+  let limit: std.measure.Watt = rung.limit
   match hscf_cell_warrant(board: board) {
     WarrantMissing { cause: cause } =>
       CellExcluded { exclusion: HomeServingCellExclusion { board: board.facts, rung: limit, cause: ExcludedByPowerPolicy { cause: cause } } }
     WarrantRead { warrant: warrant } =>
-      match home_serving_power_policy(
+      match gunbc.serving.home_serving_power_policy.home_serving_power_policy(
         tdp: Present { value: warrant.tdp },
         applied: Present { value: rung },
       ) {
-        PowerPolicyAdmitted { admission: admitted } =>
+        gunbc.serving.home_serving_power_policy.PowerPolicyAdmitted { admission: admitted } =>
           CellOffered {
-            entry: ParetoEntry {
-              identity: home_serving_cell_identity(anchor: warrant.anchor, rung: home_serving_power_admission_applied(admission: admitted)),
-              display_label: home_serving_candidate_label(board: board.facts, limit: home_serving_power_admission_applied(admission: admitted)),
+            entry: std.pareto.ParetoEntry {
+              identity: home_serving_cell_identity(anchor: warrant.anchor, rung: gunbc.serving.home_serving_power_policy.home_serving_power_admission_applied(admission: admitted)),
+              display_label: home_serving_candidate_label(board: board.facts, limit: gunbc.serving.home_serving_power_policy.home_serving_power_admission_applied(admission: admitted)),
               readings: [
-                AxisReading {
+                std.pareto.AxisReading {
                   axis: ax_applied_draw_watts,
-                  interval_micro: degenerate_interval(point: watt_count(w: home_serving_power_admission_applied(admission: admitted)) as Int),
+                  interval_micro: std.interval.degenerate_interval(point: std.measure.watt_count(w: gunbc.serving.home_serving_power_policy.home_serving_power_admission_applied(admission: admitted)) as Int),
                 },
               ],
               missing_inputs: [],
             },
           }
-        PowerPolicyRefused { cause: cause } =>
+        gunbc.serving.home_serving_power_policy.PowerPolicyRefused { cause: cause } =>
           CellExcluded { exclusion: HomeServingCellExclusion { board: board.facts, rung: limit, cause: ExcludedByPowerPolicy { cause: cause } } }
-        PowerPolicyUnread { cause: c } =>
+        gunbc.serving.home_serving_power_policy.PowerPolicyUnread { cause: c } =>
           CellOffered {
-            entry: ParetoEntry {
+            entry: std.pareto.ParetoEntry {
               identity: home_serving_cell_identity(anchor: warrant.anchor, rung: limit),
               display_label: home_serving_candidate_label(board: board.facts, limit: limit),
               readings: [],
-              missing_inputs: [AxisGap { axis: ax_applied_draw_watts, cause: hscf_unread_gap_cause(cause: c) }],
+              missing_inputs: [std.pareto.AxisGap { axis: ax_applied_draw_watts, cause: hscf_unread_gap_cause(cause: c) }],
             },
           }
       }
   }
 }
 
-fn home_serving_candidate_field() -> List<ParetoEntry> {
-  flat_map(home_serving_add_in_card_catalog_rows, board =>
+fn home_serving_candidate_field() -> std.types.List<std.pareto.ParetoEntry> {
+  flat_map(gunbc.serving.home_serving_accelerator_field.home_serving_add_in_card_catalog_rows, board =>
     flat_map(home_serving_applied_rungs, rung =>
       match home_serving_candidate_entry(board: board, rung: rung) {
         CellOffered { entry: entry } => [entry]
@@ -240,8 +178,8 @@ fn home_serving_candidate_field() -> List<ParetoEntry> {
   )
 }
 
-fn home_serving_candidate_exclusions() -> List<HomeServingCellExclusion> {
-  flat_map(home_serving_add_in_card_catalog_rows, board =>
+fn home_serving_candidate_exclusions() -> std.types.List<HomeServingCellExclusion> {
+  flat_map(gunbc.serving.home_serving_accelerator_field.home_serving_add_in_card_catalog_rows, board =>
     flat_map(home_serving_applied_rungs, rung =>
       match home_serving_candidate_entry(board: board, rung: rung) {
         CellOffered { entry: _ } => []
@@ -251,62 +189,62 @@ fn home_serving_candidate_exclusions() -> List<HomeServingCellExclusion> {
   )
 }
 
-fn home_serving_buyer_ceiling_constraint(terms: HomeServingBuyerTerms) -> HardConstraint = HardConstraint {
+fn home_serving_buyer_ceiling_constraint(terms: HomeServingBuyerTerms) -> std.decision.HardConstraint = std.decision.HardConstraint {
   identity: home_serving_buyer_psu_ceiling,
   axis: ax_applied_draw_watts,
-  bound_micro: watt_count(w: terms.max_applied_watts) as Int,
-  denomination: NonMoneyConstraint,
+  bound_micro: std.measure.watt_count(w: terms.max_applied_watts) as Int,
+  denomination: std.decision.NonMoneyConstraint,
 }
 
-fn home_serving_constraints(terms: HomeServingBuyerTerms) -> List<HardConstraint> {
+fn home_serving_constraints(terms: HomeServingBuyerTerms) -> std.types.List<std.decision.HardConstraint> {
   [home_serving_buyer_ceiling_constraint(terms: terms)]
 }
 
-fn home_serving_power_assessment(terms: HomeServingBuyerTerms) -> DecisionAssessment {
-  DecisionAssessment {
-    subject: DecisionSubject {
+fn home_serving_power_assessment(terms: HomeServingBuyerTerms) -> std.decision.DecisionAssessment {
+  std.decision.DecisionAssessment {
+    subject: std.decision.DecisionSubject {
       identity: home_serving_selection_subject,
-      question: "which cited add-in card, at which applied power limit, is the home serving candidate" as NonEmptyStr,
-      parameters: [ContextParameter { identity: home_serving_buyer_ceiling_parameter }],
-      constraints: [DecisionConstraint { identity: home_serving_power_ceiling_authority }],
-      objective: ObjectiveMeasure {
+      question: "which cited add-in card, at which applied power limit, is the home serving candidate" as std.types.NonEmptyStr,
+      parameters: [std.decision.ContextParameter { identity: home_serving_buyer_ceiling_parameter }],
+      constraints: [std.decision.DecisionConstraint { identity: home_serving_power_ceiling_authority }],
+      objective: std.decision.ObjectiveMeasure {
         identity: home_serving_objective,
-        goal: LowerIsBetter,
-        terms: [ObjectiveTerm { identity: home_serving_applied_watt_term, ground: CitedToAuthority { authority: rtx_pro_6000_workstation_datasheet_authority } }],
+        goal: std.pareto.LowerIsBetter,
+        terms: [std.decision.ObjectiveTerm { identity: home_serving_applied_watt_term, ground: extdeps.external_authority.CitedToAuthority { authority: extdeps.gpu.nvidia.rtx_pro_6000_workstation_datasheet_authority } }],
       },
-      choice_domain: ChoiceDomain {
+      choice_domain: std.decision.ChoiceDomain {
         identity: home_serving_choice_domain,
-        variables: [DecisionVariable { identity: home_serving_rung_variable }],
+        variables: [std.decision.DecisionVariable { identity: home_serving_rung_variable }],
       },
     },
     sensitivities: [
-      VariesAlong {
+      std.decision.VariesAlong {
         term: home_serving_applied_watt_term,
         variable: home_serving_rung_variable,
-        region: DecisionRegion { identity: home_serving_region },
-        relation: RelationOtherwiseEstablished { note: "the applied rung sets what a card is asked to hold and is bounded by that card's cited TDP; it is not evidence of throughput, which this fold may not fund until a WarmValid exists" as NonEmptyStr },
-        coupling: CitedToAuthority { authority: rtx_pro_6000_workstation_datasheet_authority },
+        region: std.decision.DecisionRegion { identity: home_serving_region },
+        relation: std.decision.RelationOtherwiseEstablished { note: "the applied rung sets what a card is asked to hold and is bounded by that card's cited TDP; it is not evidence of throughput, which this fold may not fund until a WarmValid exists" as std.types.NonEmptyStr },
+        coupling: extdeps.external_authority.CitedToAuthority { authority: extdeps.gpu.nvidia.rtx_pro_6000_workstation_datasheet_authority },
       },
     ],
     constraints: [
-      ConstraintSatisfied {
+      std.decision.ConstraintSatisfied {
         constraint: home_serving_power_ceiling_authority,
-        evidence: "every entry in the field was admitted by gunbc.serving.home_serving_power_policy, which refuses applied > cited TDP at minting; a row whose TDP carries no citation contributes no entry at all" as NonEmptyStr,
+        evidence: "every entry in the field was admitted by gunbc.serving.home_serving_power_policy, which refuses applied > cited TDP at minting; a row whose TDP carries no citation contributes no entry at all" as std.types.NonEmptyStr,
       },
     ],
     parameters: [
-      ParameterBound {
+      std.decision.ParameterBound {
         parameter: home_serving_buyer_ceiling_parameter,
-        evidence: "the buyer's PSU ceiling is a stated input, expressed as a std.decision HardConstraint on the funded axis rather than a filter beside it" as NonEmptyStr,
+        evidence: "the buyer's PSU ceiling is a stated input, expressed as a std.decision HardConstraint on the funded axis rather than a filter beside it" as std.types.NonEmptyStr,
       },
     ],
     selected_candidate: Absent,
     term_drops: [],
-    physical_model: PhysicalModelEstablished { terms: [home_serving_applied_watt_term] },
-    causal_model: CausalModelEstablished {
+    physical_model: std.decision.PhysicalModelEstablished { terms: [home_serving_applied_watt_term] },
+    causal_model: std.decision.CausalModelEstablished {
       couplings: [
-        VendorDocumentedCoupling {
-          authority: rtx_pro_6000_workstation_datasheet_authority,
+        std.decision.VendorDocumentedCoupling {
+          authority: extdeps.gpu.nvidia.rtx_pro_6000_workstation_datasheet_authority,
           term: home_serving_applied_watt_term,
           variable: home_serving_rung_variable,
           subject: home_serving_selection_subject,
@@ -317,11 +255,11 @@ fn home_serving_power_assessment(terms: HomeServingBuyerTerms) -> DecisionAssess
 }
 
 fn select_home_serving_candidate(
-  field: List<ParetoEntry>,
+  field: std.types.List<std.pareto.ParetoEntry>,
   terms: HomeServingBuyerTerms,
-  policy: SelectionPolicy,
-) -> RealizationSelectionResult<ParetoEntry> {
-  select_realization(
+  policy: std.decision.SelectionPolicy,
+) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
+  std.decision.select_realization(
     assessment: home_serving_power_assessment(terms: terms),
     candidate_field_identity: hscf_field_identity,
     field: field,
@@ -333,17 +271,17 @@ fn select_home_serving_candidate(
   )
 }
 
-fn home_serving_selection_for(terms: HomeServingBuyerTerms) -> RealizationSelectionResult<ParetoEntry> {
+fn home_serving_selection_for(terms: HomeServingBuyerTerms) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
   select_home_serving_candidate(
     field: home_serving_candidate_field(),
     terms: terms,
-    policy: UniqueSurvivorRequired { identity: home_serving_unique_survivor_policy },
+    policy: std.decision.UniqueSurvivorRequired { identity: home_serving_unique_survivor_policy },
   )
 }
 
 fn home_serving_sxm_rows_are_not_candidates() -> Bool {
-  all(home_serving_reference_sxm_catalog_rows, sxm =>
-    !any(home_serving_add_in_card_catalog_rows, add_in =>
-      gpu_catalog_row_eq(a: gpu_board_admission_facts(admission: sxm).gpu, b: gpu_board_admission_facts(admission: add_in).gpu))
+  all(gunbc.serving.home_serving_accelerator_field.home_serving_reference_sxm_catalog_rows, sxm =>
+    !any(gunbc.serving.home_serving_accelerator_field.home_serving_add_in_card_catalog_rows, add_in =>
+      extdeps.gpu.types.gpu_catalog_row_eq(a: extdeps.gpu.types.gpu_board_admission_facts(admission: sxm).gpu, b: extdeps.gpu.types.gpu_board_admission_facts(admission: add_in).gpu))
   )
 }
