@@ -1,0 +1,16 @@
+module v2.test.claim.compiler.fp_gate_probe.fp_gate_probe_int_field
+
+import std.types { Bool, Int }
+import v2.test.fixture.gate_undecided_callee { NestedHolder, NestedLeaf }
+
+type BoxedInt {
+  n: Int
+}
+
+fn wrap_int(h: NestedHolder) -> BoxedInt {
+  BoxedInt { n: h.meta.count }
+}
+
+test fn probe_int_typed_fixture_field_undeclared_field_off_the_application() -> Bool {
+  wrap_int(h: NestedHolder { meta: NestedLeaf { count: 2 } }).nope == 1
+}
