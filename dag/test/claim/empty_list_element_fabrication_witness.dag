@@ -1,45 +1,34 @@
 module test.claim.empty_list_element_fabrication_witness
 
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.process { ProcessExit }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_count, selector_all_blocking, selector_filtered, severity_blocking, class_is, subject_any,
-  cmp_eq, cmp_at_least, measure_occurrences,
-}
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data red_both_branches_empty_source: std.types.String = "module probe_empty_list_join\ntype Row { label: String }\nfn both_empty(flag: Bool) -> List<String> {\n  let picked = if flag { [] } else { [] }\n  picked |> map(r => r.label)\n}\n"
 
-data red_both_branches_empty_source: String = "module probe_empty_list_join\ntype Row { label: String }\nfn both_empty(flag: Bool) -> List<String> {\n  let picked = if flag { [] } else { [] }\n  picked |> map(r => r.label)\n}\n"
+data green_one_branch_typed_source: std.types.String = "module probe_empty_list_typed_arm\ntype Row { label: String }\nfn one_typed(flag: Bool, given: List<Row>) -> List<String> {\n  let picked = if flag { [] } else { given }\n  picked |> map(r => r.label)\n}\n"
 
-data green_one_branch_typed_source: String = "module probe_empty_list_typed_arm\ntype Row { label: String }\nfn one_typed(flag: Bool, given: List<Row>) -> List<String> {\n  let picked = if flag { [] } else { given }\n  picked |> map(r => r.label)\n}\n"
-
-test data a_typed_branch_beside_an_empty_one_still_resolves: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: green_one_branch_typed_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test data a_typed_branch_beside_an_empty_one_still_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: green_one_branch_typed_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data an_empty_list_in_both_branches_does_not_fabricate_a_unit_element: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: red_both_branches_empty_source)),
-    selector: selector_filtered(
-      class_filter: class_is(diagnostic_class: "InternalError"),
-      subject_filter: subject_any(),
-      severity: severity_blocking(),
+test data an_empty_list_in_both_branches_does_not_fabricate_a_unit_element: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: red_both_branches_empty_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "InternalError"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     ),
-    cmp: cmp_at_least(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-
-
-type EmptyListEvalFile { path: String }
+type EmptyListEvalFile { path: std.types.String }
 
 data empty_list_eval_seed: List<EmptyListEvalFile> = [EmptyListEvalFile { path: "a" }]
 
@@ -47,7 +36,7 @@ fn empty_list_eval_concat_from_empty() -> List<EmptyListEvalFile> {
   fold(empty_list_eval_seed, init: [] as List<EmptyListEvalFile>, f: (acc, f) => concat(acc, [f]))
 }
 
-test fn empty_list_concat_element_is_not_unit_at_eval() -> Bool {
+test fn empty_list_concat_element_is_not_unit_at_eval() -> std.types.Bool {
   match empty_list_eval_concat_from_empty() |> first {
     Present { value: f } => f.path == "a"
     Absent => false

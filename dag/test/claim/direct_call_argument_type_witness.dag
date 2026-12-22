@@ -1,53 +1,44 @@
 module test.claim.direct_call_argument_type_witness
 
-import std.types { String, List }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, class_is, cmp_at_least, cmp_eq, inline_fixture_module,
-  measure_occurrences, row_count, selector_all_blocking, selector_filtered, severity_blocking,
-  single_module_fixture, subject_any,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data applied_formal_string_red_source: std.types.String = "module probe_applied_formal_string_red\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: \"not a list\") }\n"
+data applied_formal_list_green_source: std.types.String = "module probe_applied_formal_list_green\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: [1, 2]) }\n"
+data applied_formal_concat_green_source: std.types.String = "module probe_applied_formal_concat_green\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: concat([1], [2])) }\n"
+data applied_formal_wrong_element_red_source: std.types.String = "module probe_applied_formal_wrong_element_red\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: [\"not an int\"]) }\n"
+data nat_string_red_source: std.types.String = "module probe_nat_string_red\nimport std.nat { Nat }\nfn consume(n: Nat) -> Int { 0 }\nfn f() -> Int { consume(n: \"forty\") }\n"
 
-data applied_formal_string_red_source: String = "module probe_applied_formal_string_red\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: \"not a list\") }\n"
-data applied_formal_list_green_source: String = "module probe_applied_formal_list_green\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: [1, 2]) }\n"
-data applied_formal_concat_green_source: String = "module probe_applied_formal_concat_green\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: concat([1], [2])) }\n"
-data applied_formal_wrong_element_red_source: String = "module probe_applied_formal_wrong_element_red\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: [\"not an int\"]) }\n"
-data nat_string_red_source: String = "module probe_nat_string_red\nimport std.nat { Nat }\nfn consume(n: Nat) -> Int { 0 }\nfn f() -> Int { consume(n: \"forty\") }\n"
-
-fn source_blocking_type_mismatch_row(source: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
-    selector: selector_filtered(class_filter: class_is(diagnostic_class: "TypeMismatch"), subject_filter: subject_any(), severity: severity_blocking()),
-    cmp: cmp_at_least(),
+fn source_blocking_type_mismatch_row(source: std.types.String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "TypeMismatch"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
 
-fn source_zero_blocking_diagnostics_row(source: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+fn source_zero_blocking_diagnostics_row(source: std.types.String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
 
-test data applied_formal_refuses_string_literal: CompileFixtureRow =
+test data applied_formal_refuses_string_literal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   source_blocking_type_mismatch_row(source: applied_formal_string_red_source)
 
-test data applied_formal_accepts_list_introduction: CompileFixtureRow =
+test data applied_formal_accepts_list_introduction: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   source_zero_blocking_diagnostics_row(source: applied_formal_list_green_source)
 
-test data applied_formal_accepts_conforming_concat_call: CompileFixtureRow =
+test data applied_formal_accepts_conforming_concat_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   source_zero_blocking_diagnostics_row(source: applied_formal_concat_green_source)
 
-test data list_introduction_recursively_refuses_wrong_element: CompileFixtureRow =
+test data list_introduction_recursively_refuses_wrong_element: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   source_blocking_type_mismatch_row(source: applied_formal_wrong_element_red_source)
 
-test data nat_declared_identity_refuses_string_literal: CompileFixtureRow =
+test data nat_declared_identity_refuses_string_literal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   source_blocking_type_mismatch_row(source: nat_string_red_source)

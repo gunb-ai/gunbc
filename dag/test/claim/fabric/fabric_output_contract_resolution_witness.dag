@@ -1,176 +1,154 @@
 module test.claim.fabric.fabric_output_contract_resolution_witness
 
-import std.types { NonEmptyStr, Bool, String, Int, List }
-import std.measure { hardware_thread_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, class_is, cmp_at_least, inline_fixture_module, measure_occurrences,
-  row_count, selector_filtered, severity_either, single_module_fixture, subject_any,
-}
-import product.fabric.work { MaterializedProgram,
-  WorkContract, WorkStep, ReceiptSatisfiable, ExecutionRequirements,
-  Shape, HardRequirements, ControlPlaneCapacity, derive_work_key,
-  declared_artifact_obligations, empty_output_obligations,
-  declared_output_obligations_from_manifests,
-  resolve_output_obligations, OutputObligationsResolved, OutputObligationsUnreadable,
-  OutputObligationsResolution, ObligationsJudgedAtJobStart, ObligationsJudgedAtAdmissionGate,
-  WorkKeyDoesNotMatchContract,
- WarmResidencyRequired,
-}
-import product.fabric.identity { WorkKey }
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-import product.fabric.envelope { unstated_envelope }
-import product.fabric.isolation { shared_kernel_sandbox_profile }
-
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn fixture_requirements() -> ExecutionRequirements {
-  ExecutionRequirements {
-    capacity_class: ControlPlaneCapacity,
-    shape: Shape {
-      hard: HardRequirements { threads: hardware_thread_count(8) },
-      envelope: unstated_envelope(),
+fn fixture_requirements() -> product.fabric.work.ExecutionRequirements {
+  product.fabric.work.ExecutionRequirements {
+    capacity_class: product.fabric.work.ControlPlaneCapacity,
+    shape: product.fabric.work.Shape {
+      hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(8) },
+      envelope: product.fabric.envelope.unstated_envelope(),
     },
     capabilities: "linux-arm64",
     trust_domain: "fleet-owned",
-    isolation: shared_kernel_sandbox_profile(),
-    revocation: WarmResidencyRequired,
+    isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+    revocation: product.fabric.work.WarmResidencyRequired,
   }
 }
 
-fn contract_with(obligations_ids: List<NonEmptyStr>) -> WorkContract {
-  WorkContract {
-    execution: MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
-    steps: [WorkStep { step_id: "probe", resumability: ReceiptSatisfiable }],
+fn contract_with(obligations_ids: std.types.List<std.types.NonEmptyStr>) -> product.fabric.work.WorkContract {
+  product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
+    steps: [product.fabric.work.WorkStep { step_id: "probe", resumability: product.fabric.work.ReceiptSatisfiable }],
     inputs: "inputs-1",
     effect_contract: "effects-1",
     output_contract: "gunbc.probe.outputs",
-    output_obligations: declared_artifact_obligations(ids: obligations_ids),
+    output_obligations: product.fabric.work.declared_artifact_obligations(ids: obligations_ids),
   }
 }
 
-fn resolve_at_start(contract: WorkContract, work_key: WorkKey) -> OutputObligationsResolution {
-  resolve_output_obligations(
+fn resolve_at_start(contract: product.fabric.work.WorkContract, work_key: product.fabric.identity.WorkKey) -> product.fabric.work.OutputObligationsResolution {
+  product.fabric.work.resolve_output_obligations(
     contract: contract,
     requirements: fixture_requirements(),
     work_key: work_key,
-    judgment: ObligationsJudgedAtJobStart,
+    judgment: product.fabric.work.ObligationsJudgedAtJobStart,
   )
 }
 
-test fn empty_declared_roster_resolves_as_resolved_empty_not_unreadable() -> Bool {
-  let contract = WorkContract {
-    execution: MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
-    steps: [WorkStep { step_id: "probe", resumability: ReceiptSatisfiable }],
+test fn empty_declared_roster_resolves_as_resolved_empty_not_unreadable() -> std.types.Bool {
+  let contract = product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
+    steps: [product.fabric.work.WorkStep { step_id: "probe", resumability: product.fabric.work.ReceiptSatisfiable }],
     inputs: "inputs-1",
     effect_contract: "effects-1",
     output_contract: "gunbc.probe.outputs",
-    output_obligations: empty_output_obligations(),
+    output_obligations: product.fabric.work.empty_output_obligations(),
   }
-  let key = derive_work_key(contract: contract, requirements: fixture_requirements())
+  let key = product.fabric.work.derive_work_key(contract: contract, requirements: fixture_requirements())
   match resolve_at_start(contract: contract, work_key: key) {
-    OutputObligationsUnreadable { contract: _, cause: _ } => false
-    OutputObligationsResolved { value: r } =>
+    product.fabric.work.OutputObligationsUnreadable { contract: _, cause: _ } => false
+    product.fabric.work.OutputObligationsResolved { value: r } =>
       (r.required.count() == 0)
         && (r.contract == contract.output_contract)
         && (r.work_key == key)
         && match r.judgment {
-          ObligationsJudgedAtJobStart => true
-          ObligationsJudgedAtAdmissionGate => false
+          product.fabric.work.ObligationsJudgedAtJobStart => true
+          product.fabric.work.ObligationsJudgedAtAdmissionGate => false
         }
   }
 }
 
-test fn resolved_roster_carries_declared_obligations() -> Bool {
-  let declared = declared_output_obligations_from_manifests(
+test fn resolved_roster_carries_declared_obligations() -> std.types.Bool {
+  let declared = product.fabric.work.declared_output_obligations_from_manifests(
     artifacts: ["artifact-a"],
     terminals: ["terminal-b"],
   )
-  let contract = WorkContract {
-    execution: MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
-    steps: [WorkStep { step_id: "probe", resumability: ReceiptSatisfiable }],
+  let contract = product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
+    steps: [product.fabric.work.WorkStep { step_id: "probe", resumability: product.fabric.work.ReceiptSatisfiable }],
     inputs: "inputs-1",
     effect_contract: "effects-1",
     output_contract: "gunbc.probe.outputs",
     output_obligations: declared,
   }
-  let key = derive_work_key(contract: contract, requirements: fixture_requirements())
+  let key = product.fabric.work.derive_work_key(contract: contract, requirements: fixture_requirements())
   match resolve_at_start(contract: contract, work_key: key) {
-    OutputObligationsUnreadable { contract: _, cause: _ } => false
-    OutputObligationsResolved { value: r } =>
+    product.fabric.work.OutputObligationsUnreadable { contract: _, cause: _ } => false
+    product.fabric.work.OutputObligationsResolved { value: r } =>
       (r.required.count() == 2)
         && (r.required == declared.required)
   }
 }
 
-test fn changing_obligations_changes_work_key_without_renaming_the_contract() -> Bool {
+test fn changing_obligations_changes_work_key_without_renaming_the_contract() -> std.types.Bool {
   let a = contract_with(obligations_ids: ["artifact-a"])
   let b = contract_with(obligations_ids: ["artifact-b"])
   (a.output_contract == b.output_contract)
-    && (derive_work_key(contract: a, requirements: fixture_requirements())
-      != derive_work_key(contract: b, requirements: fixture_requirements()))
+    && (product.fabric.work.derive_work_key(contract: a, requirements: fixture_requirements())
+      != product.fabric.work.derive_work_key(contract: b, requirements: fixture_requirements()))
 }
 
-test fn artifact_versus_terminal_kind_is_work_key_identity() -> Bool {
-  let shared = WorkContract {
-    execution: MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
-    steps: [WorkStep { step_id: "probe", resumability: ReceiptSatisfiable }],
+test fn artifact_versus_terminal_kind_is_work_key_identity() -> std.types.Bool {
+  let shared = product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
+    steps: [product.fabric.work.WorkStep { step_id: "probe", resumability: product.fabric.work.ReceiptSatisfiable }],
     inputs: "inputs-1",
     effect_contract: "effects-1",
     output_contract: "gunbc.probe.outputs",
-    output_obligations: declared_output_obligations_from_manifests(
+    output_obligations: product.fabric.work.declared_output_obligations_from_manifests(
       artifacts: ["a"],
       terminals: ["b"],
     ),
   }
-  let collapsed = WorkContract {
-    execution: MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
-    steps: [WorkStep { step_id: "probe", resumability: ReceiptSatisfiable }],
+  let collapsed = product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
+    steps: [product.fabric.work.WorkStep { step_id: "probe", resumability: product.fabric.work.ReceiptSatisfiable }],
     inputs: "inputs-1",
     effect_contract: "effects-1",
     output_contract: "gunbc.probe.outputs",
-    output_obligations: declared_output_obligations_from_manifests(
+    output_obligations: product.fabric.work.declared_output_obligations_from_manifests(
       artifacts: ["a", "b"],
       terminals: [],
     ),
   }
   (shared.output_contract == collapsed.output_contract)
-    && (derive_work_key(contract: shared, requirements: fixture_requirements())
-      != derive_work_key(contract: collapsed, requirements: fixture_requirements()))
+    && (product.fabric.work.derive_work_key(contract: shared, requirements: fixture_requirements())
+      != product.fabric.work.derive_work_key(contract: collapsed, requirements: fixture_requirements()))
 }
 
-test fn same_id_artifact_and_terminal_remain_distinct_after_resolve() -> Bool {
-  let mixed = declared_output_obligations_from_manifests(
+test fn same_id_artifact_and_terminal_remain_distinct_after_resolve() -> std.types.Bool {
+  let mixed = product.fabric.work.declared_output_obligations_from_manifests(
     artifacts: ["a"],
     terminals: ["a"],
   )
-  let doubled_artifact = declared_output_obligations_from_manifests(
+  let doubled_artifact = product.fabric.work.declared_output_obligations_from_manifests(
     artifacts: ["a", "a"],
     terminals: [],
   )
-  let mixed_contract = WorkContract {
-    execution: MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
-    steps: [WorkStep { step_id: "probe", resumability: ReceiptSatisfiable }],
+  let mixed_contract = product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
+    steps: [product.fabric.work.WorkStep { step_id: "probe", resumability: product.fabric.work.ReceiptSatisfiable }],
     inputs: "inputs-1",
     effect_contract: "effects-1",
     output_contract: "gunbc.probe.outputs",
     output_obligations: mixed,
   }
-  let doubled_contract = WorkContract {
-    execution: MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
-    steps: [WorkStep { step_id: "probe", resumability: ReceiptSatisfiable }],
+  let doubled_contract = product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
+    steps: [product.fabric.work.WorkStep { step_id: "probe", resumability: product.fabric.work.ReceiptSatisfiable }],
     inputs: "inputs-1",
     effect_contract: "effects-1",
     output_contract: "gunbc.probe.outputs",
     output_obligations: doubled_artifact,
   }
-  let km = derive_work_key(contract: mixed_contract, requirements: fixture_requirements())
-  let kd = derive_work_key(contract: doubled_contract, requirements: fixture_requirements())
+  let km = product.fabric.work.derive_work_key(contract: mixed_contract, requirements: fixture_requirements())
+  let kd = product.fabric.work.derive_work_key(contract: doubled_contract, requirements: fixture_requirements())
   match resolve_at_start(contract: mixed_contract, work_key: km) {
-    OutputObligationsUnreadable { contract: _, cause: _ } => false
-    OutputObligationsResolved { value: rm } => match resolve_at_start(contract: doubled_contract, work_key: kd) {
-      OutputObligationsUnreadable { contract: _, cause: _ } => false
-      OutputObligationsResolved { value: rd } =>
+    product.fabric.work.OutputObligationsUnreadable { contract: _, cause: _ } => false
+    product.fabric.work.OutputObligationsResolved { value: rm } => match resolve_at_start(contract: doubled_contract, work_key: kd) {
+      product.fabric.work.OutputObligationsUnreadable { contract: _, cause: _ } => false
+      product.fabric.work.OutputObligationsResolved { value: rd } =>
         (rm.required == mixed.required)
           && (rd.required == doubled_artifact.required)
           && (rm.required != rd.required)
@@ -178,84 +156,84 @@ test fn same_id_artifact_and_terminal_remain_distinct_after_resolve() -> Bool {
   }
 }
 
-test fn resolution_revision_tracks_the_declared_roster() -> Bool {
+test fn resolution_revision_tracks_the_declared_roster() -> std.types.Bool {
   let a = contract_with(obligations_ids: ["artifact-a"])
   let b = contract_with(obligations_ids: ["artifact-b"])
-  let ka = derive_work_key(contract: a, requirements: fixture_requirements())
-  let kb = derive_work_key(contract: b, requirements: fixture_requirements())
+  let ka = product.fabric.work.derive_work_key(contract: a, requirements: fixture_requirements())
+  let kb = product.fabric.work.derive_work_key(contract: b, requirements: fixture_requirements())
   match resolve_at_start(contract: a, work_key: ka) {
-    OutputObligationsUnreadable { contract: _, cause: _ } => false
-    OutputObligationsResolved { value: ra } => match resolve_at_start(contract: b, work_key: kb) {
-      OutputObligationsUnreadable { contract: _, cause: _ } => false
-      OutputObligationsResolved { value: rb } =>
+    product.fabric.work.OutputObligationsUnreadable { contract: _, cause: _ } => false
+    product.fabric.work.OutputObligationsResolved { value: ra } => match resolve_at_start(contract: b, work_key: kb) {
+      product.fabric.work.OutputObligationsUnreadable { contract: _, cause: _ } => false
+      product.fabric.work.OutputObligationsResolved { value: rb } =>
         ra.revision != rb.revision
     }
   }
 }
 
-test fn resolution_binds_the_work_key_it_was_resolved_against() -> Bool {
+test fn resolution_binds_the_work_key_it_was_resolved_against() -> std.types.Bool {
   let a = contract_with(obligations_ids: ["artifact-a"])
   let b = contract_with(obligations_ids: ["artifact-a", "extra"])
-  let ka = derive_work_key(contract: a, requirements: fixture_requirements())
-  let kb = derive_work_key(contract: b, requirements: fixture_requirements())
+  let ka = product.fabric.work.derive_work_key(contract: a, requirements: fixture_requirements())
+  let kb = product.fabric.work.derive_work_key(contract: b, requirements: fixture_requirements())
   match resolve_at_start(contract: a, work_key: ka) {
-    OutputObligationsUnreadable { contract: _, cause: _ } => false
-    OutputObligationsResolved { value: ra } =>
+    product.fabric.work.OutputObligationsUnreadable { contract: _, cause: _ } => false
+    product.fabric.work.OutputObligationsResolved { value: ra } =>
       (ra.work_key == ka) && (ka != kb)
   }
 }
 
-test fn judgment_policy_is_stamped_on_the_sealed_result() -> Bool {
+test fn judgment_policy_is_stamped_on_the_sealed_result() -> std.types.Bool {
   let contract = contract_with(obligations_ids: ["artifact-a"])
-  let key = derive_work_key(contract: contract, requirements: fixture_requirements())
-  match resolve_output_obligations(
+  let key = product.fabric.work.derive_work_key(contract: contract, requirements: fixture_requirements())
+  match product.fabric.work.resolve_output_obligations(
     contract: contract,
     requirements: fixture_requirements(),
     work_key: key,
-    judgment: ObligationsJudgedAtAdmissionGate,
+    judgment: product.fabric.work.ObligationsJudgedAtAdmissionGate,
   ) {
-    OutputObligationsUnreadable { contract: _, cause: _ } => false
-    OutputObligationsResolved { value: r } => match r.judgment {
-      ObligationsJudgedAtAdmissionGate => true
-      ObligationsJudgedAtJobStart => false
+    product.fabric.work.OutputObligationsUnreadable { contract: _, cause: _ } => false
+    product.fabric.work.OutputObligationsResolved { value: r } => match r.judgment {
+      product.fabric.work.ObligationsJudgedAtAdmissionGate => true
+      product.fabric.work.ObligationsJudgedAtJobStart => false
     }
   }
 }
 
-test fn foreign_work_key_is_unreadable_not_resolved() -> Bool {
+test fn foreign_work_key_is_unreadable_not_resolved() -> std.types.Bool {
   let a = contract_with(obligations_ids: ["artifact-a"])
   let b = contract_with(obligations_ids: ["artifact-b"])
-  let foreign = derive_work_key(contract: b, requirements: fixture_requirements())
+  let foreign = product.fabric.work.derive_work_key(contract: b, requirements: fixture_requirements())
   match resolve_at_start(contract: a, work_key: foreign) {
-    OutputObligationsResolved { value: _ } => false
-    OutputObligationsUnreadable { contract: c, cause: cause } =>
+    product.fabric.work.OutputObligationsResolved { value: _ } => false
+    product.fabric.work.OutputObligationsUnreadable { contract: c, cause: cause } =>
       (c == a.output_contract)
         && match cause {
-          WorkKeyDoesNotMatchContract {} => true
+          product.fabric.work.WorkKeyDoesNotMatchContract {} => true
         }
   }
 }
 
-data forged_resolved_roster_source: String = "module probe_forged_resolved_output_obligations\nimport product.fabric.work { ResolvedOutputObligations, OutputContractRef, OutputObligationsRevision, ObligationsJudgedAtJobStart }\nimport product.fabric.identity { WorkKey }\nfn forged() -> ResolvedOutputObligations {\n  ResolvedOutputObligations {\n    contract: \"forged\" as OutputContractRef,\n    revision: \"x\" as OutputObligationsRevision,\n    judgment: ObligationsJudgedAtJobStart,\n    work_key: \"k\" as WorkKey,\n    required: [],\n  }\n}\n"
+data forged_resolved_roster_source: std.types.String = "module probe_forged_resolved_output_obligations\nimport product.fabric.work { ResolvedOutputObligations, OutputContractRef, OutputObligationsRevision, ObligationsJudgedAtJobStart }\nimport product.fabric.identity { WorkKey }\nfn forged() -> ResolvedOutputObligations {\n  ResolvedOutputObligations {\n    contract: \"forged\" as OutputContractRef,\n    revision: \"x\" as OutputObligationsRevision,\n    judgment: ObligationsJudgedAtJobStart,\n    work_key: \"k\" as WorkKey,\n    required: [],\n  }\n}\n"
 
-test data forged_resolved_roster_is_sole_constructor_refused: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: forged_resolved_roster_source)),
-    selector: selector_filtered(
-      class_filter: class_is(diagnostic_class: "SoleConstructorViolation"),
-      subject_filter: subject_any(),
-      severity: severity_either(),
+test data forged_resolved_roster_is_sole_constructor_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_resolved_roster_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "SoleConstructorViolation"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_either(),
     ),
-    cmp: cmp_at_least(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test fn resolve_is_the_sanctioned_mint() -> Bool {
+test fn resolve_is_the_sanctioned_mint() -> std.types.Bool {
   let contract = contract_with(obligations_ids: [])
-  let key = derive_work_key(contract: contract, requirements: fixture_requirements())
+  let key = product.fabric.work.derive_work_key(contract: contract, requirements: fixture_requirements())
   match resolve_at_start(contract: contract, work_key: key) {
-    OutputObligationsResolved { value: _ } => true
-    OutputObligationsUnreadable { contract: _, cause: _ } => false
+    product.fabric.work.OutputObligationsResolved { value: _ } => true
+    product.fabric.work.OutputObligationsUnreadable { contract: _, cause: _ } => false
   }
 }
