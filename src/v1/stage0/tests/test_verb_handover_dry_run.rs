@@ -295,6 +295,14 @@ fn the_canary_label_with_wet_and_dry_run_refuses_before_any_host_effect() {
         !t.contains("user_work_scope:"),
         "a combination refused under every promotion outcome is decidable pre-prelude; output: {t}"
     );
+    // ROUND-2 REVIEW P2, regression guard: this refusal's diagnostic carries NO counts, so it
+    // must not carry a counts sentence. The unanimity arm's qualification speaks of the
+    // hypothetical ASSUMPTION; if a variant that names "N native, N claim and N registry
+    // operand(s)" returns for a count-free refusal, this goes red.
+    assert!(
+        !t.contains("operand(s)") && !t.contains("claim and"),
+        "a count-free unanimity refusal must not name operand counts; output: {t}"
+    );
 }
 
 /// THE FOLD'S OWN REFUSAL IS RETURNED BEFORE THE PRELUDE (round 3, review P1-2, second input).
@@ -431,5 +439,113 @@ fn two_native_patterns_refuse_before_any_host_effect() {
     assert!(
         !t.contains("user_work_scope:"),
         "a count-decidable refusal must not pay for the user-work re-exec; output: {t}"
+    );
+}
+
+/// A NATIVE + REGISTRY BATCH REFUSES BEFORE ANY HOST EFFECT, class
+/// `a_native_and_registry_batch_is_answered_by_one_operand` (gunb-ai/gunbc#18374): the route
+/// `gunbc.target_invocation.test_selection_batch_route` (dag/gunbc/target_invocation.dag) calls a
+/// batch with a native operand and a registry operand `MixedBatch` -- there is no arm for that pair --
+/// so the mixed refusal must answer it. The registry subject is BOUND, so no unbound label is
+/// probed: the refusal runs with no filesystem effect, no producer selection and no cgroup prelude,
+/// and NO operand runs. Before the refusal consumed the route verdict, this argv ran the native
+/// operand alone: the registry operand produced no output at all, and the invocation stopped only
+/// because the native lane's own qualification refused the synthetic pattern (exit 2 through native
+/// qualification -- universe_underived, positive_population_empty, required_native_pass_regressed --
+/// after paying for the whole native route; the RED run comment on the PR carries the verbatim
+/// output). The discard showed in the OUTPUT, not the exit code. The unit pair
+/// `a_native_and_registry_batch_refuses_naming_the_counts` and the 27-combination route differential
+/// in `mod admission_differential` are the same witness at the other two heights.
+#[test]
+fn native_plus_registry_batch_refuses_before_any_host_effect() {
+    let out = gunbc(&[
+        "test",
+        "--local",
+        "//v2/alpha:one",
+        "//gunbc/instruments:v2-native-cli",
+    ]);
+    let t = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a mixed batch refuses with exit 2; output: {t}"
+    );
+    assert!(
+        t.contains("1 native") && t.contains("1 registry") && t.contains("0 claim"),
+        "the mixed refusal must name all three counts; output: {t}"
+    );
+    assert!(
+        !t.contains("memory-cgroup-bind:"),
+        "a mixed batch is refused before the cgroup prelude, so no operand is run; output: {t}"
+    );
+    assert!(
+        !t.contains("user_work_scope:"),
+        "a mixed batch is refused before the promotion probe and the user-work re-exec; output: {t}"
+    );
+}
+
+/// THE FALLBACK'S OWN CONTROL (gunb-ai/gunbc#18488). The stripped environment carries no SSH
+/// identity, so remote dispatch cannot serve this claim. The request refuses with exit 2 and runs
+/// nothing here: no local prelude, no claim execution. Before #18488 the same argv fell back to
+/// running the batch on this host.
+#[test]
+fn a_remote_that_cannot_serve_refuses_instead_of_running_the_claim_here() {
+    let out = gunbc(&["test", CLAIM]);
+    let t = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "an unserved claim refuses with exit 2; output: {t}"
+    );
+    assert!(
+        t.contains("gunbc test: REFUSED: remote-client-unavailable (identity-unconfigured)")
+            && t.contains("nothing ran on this host")
+            && t.contains("receipt .gunbc-remote-receipts/"),
+        "the refusal must name its typed cause, that nothing ran here, and its receipt; output: {t}"
+    );
+    assert!(
+        !t.contains("falling back to local execution"),
+        "the request fell back to a local run; output: {t}"
+    );
+    assert!(
+        !t.contains("memory-cgroup-bind:"),
+        "the local claim prelude ran after the remote refused; output: {t}"
+    );
+}
+
+/// A blank `--fixture-store` used to select the local route and then be discarded at admission, so
+/// an ordinary hermetic claim ran here. It now refuses before any host effect.
+#[test]
+fn a_blank_fixture_store_refuses_before_any_host_effect() {
+    let out = gunbc(&["test", "--fixture-store", " ", CLAIM]);
+    let t = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a blank store refuses with exit 2; output: {t}"
+    );
+    assert!(
+        t.contains("--fixture-store names no directory"),
+        "the refusal must name the blank store; output: {t}"
+    );
+    assert!(
+        !t.contains("memory-cgroup-bind:"),
+        "a refused blank store reached the local prelude; output: {t}"
+    );
+}
+
+/// The positive route control: `--local` is the one spelling that runs a claim here, and it takes
+/// the local route without attempting remote dispatch or printing the remote refusal.
+#[test]
+fn the_local_flag_runs_here_without_attempting_remote_dispatch() {
+    let out = gunbc(&["test", "--local", CLAIM]);
+    let t = text(&out);
+    assert!(
+        !t.contains("attempting remote execution") && !t.contains("remote-client-unavailable"),
+        "--local must not enter the remote dispatch; output: {t}"
+    );
+    assert!(
+        t.contains("memory-cgroup-bind:") && t.contains("claim route:"),
+        "--local must reach the local prelude and the claim route; output: {t}"
     );
 }

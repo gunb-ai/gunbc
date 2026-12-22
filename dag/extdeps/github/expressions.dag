@@ -1111,7 +1111,7 @@ fn apply_format_arg0(template: String, arg0: String) -> ExpressionEvaluation {
   }
 }
 
-fn eval_format_args(args: List<Expression>, github_path: fn(List<String>) -> GithubPathResolution) -> ExpressionEvaluation {
+fn eval_format_args(args: List<Expression>, github_path: fn(List<String>) -> GithubPathResolution, steps_path: fn(List<String>) -> GithubPathResolution) -> ExpressionEvaluation {
   let n = length(xs: args)
   if n != 2 {
     ExpressionEvaluationRefused { cause: UnmodeledFormat { cause: FormatArityNotOneSubstitution { argument_count: n } } }
@@ -1124,7 +1124,7 @@ fn eval_format_args(args: List<Expression>, github_path: fn(List<String>) -> Git
             match list_head(xs: skip(xs: args, n: 1)) {
               Absent => ExpressionEvaluationRefused { cause: UnmodeledFormat { cause: FormatArityNotOneSubstitution { argument_count: n } } }
               Present { value: arg } =>
-                match evaluate_expression(expression: arg, github_path: github_path) {
+                match evaluate_expression_with_steps(expression: arg, github_path: github_path, steps_path: steps_path) {
                   ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
                   ExpressionValue { value: arg0 } => apply_format_arg0(template: t, arg0: arg0)
                 }
@@ -1164,44 +1164,59 @@ fn eval_format_args(args: List<Expression>, github_path: fn(List<String>) -> Git
   }
 }
 
+fn unmodeled_steps(_path: List<String>) -> GithubPathResolution { GithubPathUnmodeled }
+
 fn evaluate_expression(expression: Expression, github_path: fn(List<String>) -> GithubPathResolution) -> ExpressionEvaluation {
+  evaluate_expression_with_steps(expression: expression, github_path: github_path, steps_path: unmodeled_steps)
+}
+
+fn evaluate_expression_with_steps(
+  expression: Expression,
+  github_path: fn(List<String>) -> GithubPathResolution,
+  steps_path: fn(List<String>) -> GithubPathResolution
+) -> ExpressionEvaluation {
   match expression {
     ContextAccess { context: Github, path: p } =>
       match github_path(p) {
         GithubPathValue { value: v } => ExpressionValue { value: v }
         GithubPathUnmodeled => ExpressionEvaluationRefused { cause: UnmodeledContext { context: Github, path: p } }
       }
+    ContextAccess { context: Steps, path: p } =>
+      match steps_path(p) {
+        GithubPathValue { value: v } => ExpressionValue { value: v }
+        GithubPathUnmodeled => ExpressionEvaluationRefused { cause: UnmodeledContext { context: Steps, path: p } }
+      }
     ContextAccess { context: c, path: p } =>
       ExpressionEvaluationRefused { cause: UnmodeledContext { context: c, path: p } }
-    FunctionCall { function: Format, args: a } => eval_format_args(args: a, github_path: github_path)
+    FunctionCall { function: Format, args: a } => eval_format_args(args: a, github_path: github_path, steps_path: steps_path)
     FunctionCall { function: f, args: _ } =>
       ExpressionEvaluationRefused { cause: UnmodeledFunction { function: f } }
     StringLiteral { value: v } => ExpressionValue { value: v }
     LogicalOr { left: l, right: r } =>
-      match evaluate_expression(expression: l, github_path: github_path) {
+      match evaluate_expression_with_steps(expression: l, github_path: github_path, steps_path: steps_path) {
         ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
         ExpressionValue { value: lv } =>
           if gha_value_is_truthy(s: lv) {
             ExpressionValue { value: lv }
           } else {
-            evaluate_expression(expression: r, github_path: github_path)
+            evaluate_expression_with_steps(expression: r, github_path: github_path, steps_path: steps_path)
           }
       }
     LogicalAnd { left: l, right: r } =>
-      match evaluate_expression(expression: l, github_path: github_path) {
+      match evaluate_expression_with_steps(expression: l, github_path: github_path, steps_path: steps_path) {
         ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
         ExpressionValue { value: lv } =>
           if gha_value_is_truthy(s: lv) {
-            evaluate_expression(expression: r, github_path: github_path)
+            evaluate_expression_with_steps(expression: r, github_path: github_path, steps_path: steps_path)
           } else {
             ExpressionValue { value: lv }
           }
       }
     Equals { left: l, right: r } =>
-      match evaluate_expression(expression: l, github_path: github_path) {
+      match evaluate_expression_with_steps(expression: l, github_path: github_path, steps_path: steps_path) {
         ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
         ExpressionValue { value: lv } =>
-          match evaluate_expression(expression: r, github_path: github_path) {
+          match evaluate_expression_with_steps(expression: r, github_path: github_path, steps_path: steps_path) {
             ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
             ExpressionValue { value: rv } =>
               if lv == rv {
@@ -1212,10 +1227,10 @@ fn evaluate_expression(expression: Expression, github_path: fn(List<String>) -> 
           }
       }
     NotEquals { left: l, right: r } =>
-      match evaluate_expression(expression: l, github_path: github_path) {
+      match evaluate_expression_with_steps(expression: l, github_path: github_path, steps_path: steps_path) {
         ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
         ExpressionValue { value: lv } =>
-          match evaluate_expression(expression: r, github_path: github_path) {
+          match evaluate_expression_with_steps(expression: r, github_path: github_path, steps_path: steps_path) {
             ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
             ExpressionValue { value: rv } =>
               if lv == rv {
@@ -1226,7 +1241,7 @@ fn evaluate_expression(expression: Expression, github_path: fn(List<String>) -> 
           }
       }
     LogicalNot { operand: o } =>
-      match evaluate_expression(expression: o, github_path: github_path) {
+      match evaluate_expression_with_steps(expression: o, github_path: github_path, steps_path: steps_path) {
         ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
         ExpressionValue { value: v } => if gha_value_is_truthy(s: v) { ExpressionValue { value: "" } } else { ExpressionValue { value: "true" } }
       }

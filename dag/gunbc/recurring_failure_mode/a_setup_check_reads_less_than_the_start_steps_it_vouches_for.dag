@@ -1,0 +1,40 @@
+module gunbc.recurring_failure_mode.a_setup_check_reads_less_than_the_start_steps_it_vouches_for
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_setup_check_reads_less_than_the_start_steps_it_vouches_for: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_setup_check_reads_less_than_the_start_steps_it_vouches_for" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: MechanicallyPreventable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "the capability of the setup check to derive its findings from the build unit's start-step list (gunbc.compute.restricted_compile_units restricted_compile_check_commands), so every approved host fact a start step compares has a check finding by construction and a start step with no finding does not render",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: the restricted compile setup check (gunbc.compute.restricted_compile_setup restricted_compile_check_cli) answers green while the build unit refuses every build at a start step whose approved host fact the check never reads. Setup apply records the running kernel release into the approved copy, the service unit's kernel-release start step compares the two byte for byte, and the check read only the unit files, pending reloads, the systemd version and the user slice.",
+
+    "HARM: a host reports a passing check and a serving door while every request it accepts refuses before reading its source, so an operator reads the host as healthy until clients report the refusals.",
+
+    "SPECIMENS: 2026-12-20, srv4 after a reboot onto a new kernel release: every build stopped at its start step kernel-release (the running release and the approved copy differ) while the check passed.",
+
+    "WHERE THE CHAIN WAS FIRST UNJUSTIFIED (DESIGN 6b): at the check's finding list, a second hand-kept list of what the host must satisfy beside the start-step list that actually gates builds. The repair adds the kernel approval as a typed standing (gunbc.compute.restricted_compile_setup RestrictedCompileKernelApproval, restricted_compile_kernel_finding) read from the same two paths the start step compares (gunbc.compute.restricted_compile_units restricted_compile_running_kernel_release, restricted_compile_approved_kernel_release). The net-dev approval is still compared only by its start step: its approved copy is read inside a PrivateNetwork transient unit, which the check does not reproduce.",
+
+    "RUNG: mechanically preventable. test.claim.compute.restricted_compile_witness the_check_refuses_a_kernel_setup_did_not_approve goes red if a moved kernel stops refusing, and it ties the finding's subject to the start step's own cmp line. It is not structural while the check's finding list is authored beside the start steps; that is the trigger.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.compute.restricted_compile_setup", decl_name: "restricted_compile_kernel_approval"),
+    decl_ref(module_path: "gunbc.compute.restricted_compile_setup", decl_name: "restricted_compile_check_standing"),
+    decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_check_commands"),
+    decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "the_check_refuses_a_kernel_setup_did_not_approve"),
+  ],
+}

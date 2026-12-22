@@ -12,6 +12,7 @@ use crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::{
 };
 pub use crate::gunbc_rust_emitted_edge::{EmittedEdge, EmittedEdgeProvenance, EmittedEdgeTarget};
 pub use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow;
+pub use crate::gunbc_stage0_stage0_host_shell_modules::stage0_host_shell_modules;
 pub use crate::gunbc_stage0_stage0_partition_package_graph::{
     partition_package_dependency_names_over, stage0_partition_row_is_module_bearing_package,
 };
@@ -333,12 +334,27 @@ pub fn stage0_emitted_edge_crossing(
     })
 }
 
+pub fn stage0_partition_module_bearing_packages(
+    packages: Rc<Stage0EmittedTreePackages>,
+) -> Rc<Vec<Rc<Vec<String>>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for row in Rc::new({ let mut __result = Vec::new(); for row in packages.rows.clone().iter().cloned() { if crate::gunbc_stage0_stage0_partition_package_graph::stage0_partition_row_is_module_bearing_package(row.clone()) { __result.push(row); } } __result }).iter().cloned() { __result.push(row.modules.clone()); }
+        __result
+    })
+}
+
 pub fn stage0_emitted_edge_admission(
     edges: Rc<Vec<Rc<EmittedEdge>>>,
-    host_shell_modules: Rc<Vec<String>>,
+    emitted_population: Rc<Vec<String>>,
     packages: Rc<Stage0EmittedTreePackages>,
 ) -> Rc<Stage0EmittedEdgeAdmission> {
     {
+        let host_shell_modules =
+            crate::gunbc_stage0_stage0_host_shell_modules::stage0_host_shell_modules(
+                emitted_population,
+                stage0_partition_module_bearing_packages(packages.clone()),
+            );
         let uncovered = Rc::new({
             let mut __result = Vec::new();
             for edge in edges.iter().cloned() {

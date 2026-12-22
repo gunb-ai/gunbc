@@ -1,5 +1,10 @@
 module gunbc.parse_verdict_publish
 
+import gunbc.host.memory_policy {
+  EnvelopeSlotRequired,
+  EnvelopeNotRequested,
+  EnvelopeRequirementUnreadable,
+}
 import std.types { String, List }
 import std.optional { Present }
 import extdeps.languages.yaml.types { YamlKeyValue, yaml_string, kv }
@@ -17,9 +22,6 @@ import gunbc.emitted_subject_build_gate {
 }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_job_cgroup_ownership }
 import gunbc.host.memory_envelope {
-  EnvelopeSlotRequired,
-  EnvelopeNotRequested,
-  EnvelopeRequirementUnreadable,
   memory_envelope_required_ci_contract,
 }
 import std.algebra { list_map, list_append }
@@ -43,6 +45,8 @@ import extdeps.github.expressions {
   ExpressionTemplate,
   LiteralText,
   Interpolation,
+  StepOutcomeSuccess,
+  step_outcome_is,
   serialize_expression,
   serialize_template,
   runner_temp,
@@ -86,11 +90,15 @@ fn materialization_publish_if() -> String {
   serialize_expression(expression: materialization_scope_guard(scope: materialization_publish_scope()))
 }
 
-fn materialization_audit_publish_if() -> String {
-  serialize_expression(expression: LogicalAnd {
+fn materialization_audit_publish_guard() -> Expression {
+  LogicalAnd {
     left: Equals { left: github_context_value(name: "event_name"), right: StringLiteral { value: github_event_name_schedule } },
     right: Equals { left: github_context_value(name: "ref"), right: StringLiteral { value: materialization_default_branch_ref } }
-  })
+  }
+}
+
+fn materialization_audit_publish_if() -> String {
+  serialize_expression(expression: materialization_audit_publish_guard())
 }
 
 fn materialization_gha_cache_key_prefix(family: String) -> String {
@@ -98,6 +106,7 @@ fn materialization_gha_cache_key_prefix(family: String) -> String {
 }
 
 data parse_verdict_publish_step_name: String = "Walk parse-population on default-branch push"
+data parse_verdict_walk_step_id: String = "parse_population_walk"
 fn parse_verdict_save_step_name() -> String {
   join(["Save ", parse_verdict_request_family, " receipts to Actions cache"], "")
 }
@@ -178,6 +187,10 @@ data parse_verdict_digest_step_id: String = "parse_population_digest"
 data parse_verdict_digest_step_name: String = "Digest the walked population"
 data parse_verdict_population_digest_output: String = "population-digest"
 
+data parse_verdict_digest_trusted_output: String = "digest-trusted"
+
+data parse_verdict_digest_trusted_value: String = "1"
+
 data parse_verdict_digest_unemittable_marker: String = "__GUNBC_PARSE_VERDICT_DIGEST_UNEMITTABLE__"
 
 fn parse_verdict_population_digest_expr() -> String {
@@ -189,6 +202,45 @@ fn parse_verdict_population_digest_expr() -> String {
       }
     }]
   })
+}
+
+fn parse_verdict_walk_succeeded() -> Expression {
+  step_outcome_is(step_id: parse_verdict_walk_step_id, outcome: StepOutcomeSuccess)
+}
+
+fn parse_verdict_digest_outcome_succeeded() -> Expression {
+  step_outcome_is(step_id: parse_verdict_digest_step_id, outcome: StepOutcomeSuccess)
+}
+
+fn parse_verdict_digest_trusted() -> Expression {
+  Equals {
+    left: ContextAccess {
+      context: Steps,
+      path: [parse_verdict_digest_step_id, "outputs", parse_verdict_digest_trusted_output]
+    },
+    right: StringLiteral { value: parse_verdict_digest_trusted_value }
+  }
+}
+
+fn parse_verdict_publish_trust_conjunct() -> Expression {
+  LogicalAnd {
+    left: LogicalAnd {
+      left: parse_verdict_walk_succeeded(),
+      right: parse_verdict_digest_outcome_succeeded()
+    },
+    right: parse_verdict_digest_trusted()
+  }
+}
+
+fn parse_verdict_publish_save_guard_expression(scope: Expression) -> Expression {
+  LogicalAnd {
+    left: scope,
+    right: parse_verdict_publish_trust_conjunct()
+  }
+}
+
+fn parse_verdict_publish_save_guard_if(scope: Expression) -> String {
+  serialize_expression(expression: parse_verdict_publish_save_guard_expression(scope: scope))
 }
 
 fn github_sha_expr() -> String {
@@ -231,7 +283,7 @@ fn parse_verdict_publish_memory_env() -> List<YamlKeyValue> {
 fn parse_verdict_publish_walk_step_guarded(if_value: String) -> Step {
   RunStep {
     name: Present { value: parse_verdict_publish_step_name },
-    id: none,
+    id: Present { value: parse_verdict_walk_step_id },
     run: concat(parse_verdict_publish_command(), "\n"),
     shell: none,
     env: Present { value: parse_verdict_publish_memory_env() },
@@ -272,11 +324,11 @@ fn materialization_family_cache_save_step_guarded(family: String, path: String, 
   }
 }
 
-fn parse_verdict_publish_save_step_guarded(if_value: String) -> Step {
+fn parse_verdict_publish_save_step_guarded(scope: Expression) -> Step {
   materialization_family_cache_save_step_guarded(
     family: parse_verdict_request_family,
     path: parse_verdict_unit_path(),
     cache_key: parse_verdict_publish_cache_key(),
-    if_value: if_value
+    if_value: parse_verdict_publish_save_guard_if(scope: scope)
   )
 }

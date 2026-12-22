@@ -2,9 +2,8 @@ module std.cache_interface
 
 import std.types { NonEmptyStr, Bool, Int, LogicalTime, brand, List }
 import std.optional { Absent, Optional, Present }
-import std.decl_ref { DeclarationRef }
 import std.content_hash { ContentHash }
-import std.measure { Nano, ByteSize, Second, second, Nanosecond, nanosecond, nanosecond_count }
+import std.measure { Nano, Second, second, Nanosecond, nanosecond, nanosecond_count }
 
 import std.pareto {
   AxisComparison,
@@ -20,6 +19,7 @@ import std.realization_schedule {
   CostTimeAxis,
   cost_time_axis_established,
 }
+import std.retention { Retention }
 import std.cache_identity { CacheInterfaceId, ArtifactKindId, ExecutionReceiptDigest, resolved_graph_artifact_kind }
 
 type StorageSurface = NonEmptyStr where brand("StorageSurface")
@@ -31,80 +31,6 @@ type PersistenceLocality
   | PerRunnerFilesystem
   | PerHostFilesystem
   | CrossHostNetwork
-
-type CapacityValue<T>
-  = ExactLimit { value: T }
-  | RuntimeDerivedLimit { authority: DeclarationRef }
-  | EffectiveLimitUnobserved
-
-type CapacityLimit
-  = ByteCapacity { limit: CapacityValue<ByteSize> }
-  | EntryCountCapacity { limit: CapacityValue<Int> }
-
-type ReplacementStrategy = LeastRecentlyUsed | ProviderNativeReplacement
-
-type AtCapacityDisposition
-  = RefuseNewStore
-  | ReplaceExisting { strategy: ReplacementStrategy }
-  | AtCapacityUnobserved
-
-type CapacityPolicy
-  = CapacityUnbounded
-  | CapacityBounded { limit: CapacityLimit, at_capacity: AtCapacityDisposition }
-  | CapacityUnobserved
-
-type ReleasePolicy
-  = ReleasedAtProviderScopeExit
-  | ReleasedNever
-  | ReleasedManually
-  | ReleasedAfterInterval { after_write: Second }
-  | ReleasedAfterIdle { idle: Second }
-
-type ProviderRetention {
-  release_policy: ReleasePolicy
-  capacity: CapacityPolicy
-}
-
-fn retention_growth_is_bounded(r: ProviderRetention) -> Bool {
-  match r.release_policy {
-    ReleasedAtProviderScopeExit => true
-    ReleasedNever => retention_has_capacity_bound(r: r)
-    ReleasedManually => retention_has_capacity_bound(r: r)
-    ReleasedAfterInterval { after_write: _ } => retention_has_capacity_bound(r: r)
-    ReleasedAfterIdle { idle: _ } => retention_has_capacity_bound(r: r)
-  }
-}
-
-fn retention_has_capacity_bound(r: ProviderRetention) -> Bool {
-  capacity_is_bounded(c: r.capacity)
-}
-
-fn capacity_is_bounded(c: CapacityPolicy) -> Bool {
-  match c {
-    CapacityUnbounded => false
-    CapacityBounded { limit: _, at_capacity: _ } => true
-    CapacityUnobserved => false
-  }
-}
-
-fn retention_has_exact_byte_bound(r: ProviderRetention) -> Bool {
-  match r.capacity {
-    CapacityUnbounded => false
-    CapacityUnobserved => false
-    CapacityBounded { limit: l, at_capacity: _ } => capacity_limit_exact_bytes_present(l: l)
-  }
-}
-
-fn capacity_limit_exact_bytes_present(l: CapacityLimit) -> Bool {
-  match l {
-    EntryCountCapacity { limit: _ } => false
-    ByteCapacity { limit: v } => match v {
-      ExactLimit { value: _ } => true
-      RuntimeDerivedLimit { authority: _ } => false
-      EffectiveLimitUnobserved => false
-    }
-  }
-}
 
 type AtomicityModel = PerFile | WriteThenRename | WriteThenCommit | TwoPhase
 
@@ -203,7 +129,7 @@ type CacheInterfaceFacts {
   miss_semantics: CacheMissSemantics
   value_shape: ValueShape
   locality: PersistenceLocality
-  retention: ProviderRetention
+  retention: Retention
   atomicity: AtomicityModel
   auth: AuthScope
   read_latency: ReadLatencyClass

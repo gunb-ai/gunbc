@@ -1,17 +1,18 @@
 module gunbc.serving.router_dev_policy
 
-import gunbc.serving.strata_names { srv3_strata_names, srv4_strata_names }
+import gunbc.serving.strata_names { StrataNames, srv3_strata_names, srv4_strata_names, strata_card_group }
 import std.optional { Optional, Present, Absent }
 import std.types { String, Int, Bool, List, Port, NonEmptyStr, Timestamp }
 import std.nat { Nat }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_6ce85c, operator_host_srv1, operator_host_srv3, operator_host_srv4 }
 import gunbc.fleet.fleet_tailnet { tailnet_host_from }
-import gunbc.serving.serving_layout { host_6ce85c_layout, srv3_layout, srv4_layout, ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused }
-import gunbc.serving.serving_capacity_anchor { ServingCapacityShape, ServingShapeDerived, ServingShapeEstimated, ServingShapeRefused, ShapeThroughputUnread, serving_shape_refusal_message }
-import gunbc.serving.serving_replica_profile { srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, replica_shape_named, srv3_strata_profile, srv4_strata_profile, h11_strata_profile, replica_admission_named, ServingReplicaProfile }
+import gunbc.serving.serving_layout { host_6ce85c_layout, srv3_layout, srv4_layout, ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, ServingCardClass, ServingCardRow, rtx_2000_ada_sm89_card_class, srv3_card_0, srv3_card_1, srv4_card_0, srv4_card_1 }
+import gunbc.serving.serving_capacity_anchor { ServingCapacityShape, ServingShapeDerived, ServingShapeEstimated, ServingShapeRefused, ShapeThroughputUnread, ShapeAnchorContextShorterThanPolicy, ShapeColdPrefillUnread, serving_shape_refusal_message }
+import gunbc.serving.serving_replica_profile { srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, replica_shape_named, srv3_qwen4_card_profile, srv4_qwen4_card_profile, h11_strata_profile, replica_admission_named, ServingReplicaProfile }
 import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, TranscribedUncited, cited_figure_read_obligation }
 import extdeps.uri { uri_https, uri_wire }
+import extdeps.languages.lua.emit { lua_short_string_literal }
 import extdeps.currency.currency { CurrencyCode, Usd, currency_alphabetic_code }
 import std.measure { second, second_count, ByteSize, byte_size_count, mebibyte, mebibyte_to_byte_size, Second, money_amount_micro, money_amount_micro_count, token_count_value }
 import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
@@ -61,18 +62,18 @@ fn money_micro_text(a: MoneyAmountMicro) -> String {
 fn bool_text(b: Bool) -> String { if b { "true" } else { "false" } }
 
 fn router_dev_comparison_row_line(q: RouterDevComparisonQuote) -> String {
-  "ROUTER_COMPARISON['" + q.model + "'] = \{model='" + q.model
-    + "', quantization='" + q.quantization
-    + "', reference_model='" + q.reference_model
-    + "', input_micro=" + money_micro_text(a: q.input_per_million)
+  "ROUTER_COMPARISON[" + lua_short_string_literal(s: q.model) + "] = \{model=" + lua_short_string_literal(s: q.model)
+    + ", quantization=" + lua_short_string_literal(s: q.quantization)
+    + ", reference_model=" + lua_short_string_literal(s: q.reference_model)
+    + ", input_micro=" + money_micro_text(a: q.input_per_million)
     + ", cached_micro=" + money_micro_text(a: q.cached_per_million)
     + ", output_micro=" + money_micro_text(a: q.output_per_million)
     + ", estimated=" + bool_text(b: q.estimated)
-    + ", currency='" + currency_alphabetic_code(c: q.currency)
-    + "', unit='" + comparison_token_unit
-    + "', source='" + (uri_wire(uri: q.authority.uri) as String)
-    + "', read_on='" + (q.read_on as String)
-    + "', method='" + q.method + "'\}"
+    + ", currency=" + lua_short_string_literal(s: currency_alphabetic_code(c: q.currency))
+    + ", unit=" + lua_short_string_literal(s: comparison_token_unit)
+    + ", source=" + lua_short_string_literal(s: uri_wire(uri: q.authority.uri) as String)
+    + ", read_on=" + lua_short_string_literal(s: q.read_on as String)
+    + ", method=" + lua_short_string_literal(s: q.method) + "\}"
 }
 
 fn router_dev_comparison_lines() -> List<String> {
@@ -111,11 +112,31 @@ fn qwen3_flash_reference_quote(
   }
 }
 
+fn qwen4_35b_a3b_reference_quote(
+  model: String,
+  quantization: String,
+) -> RouterDevComparisonQuote {
+  RouterDevComparisonQuote {
+    model: model,
+    quantization: quantization,
+    reference_model: "qwen/qwen4-35b-a3b",
+    currency: Usd,
+    input_per_million: money_amount_micro(count: 60000),
+    cached_per_million: money_amount_micro(count: 3000),
+    output_per_million: money_amount_micro(count: 360000),
+    authority: ExternalAuthority { uri: uri_https(locator: "openrouter.ai/api/v1/models/qwen/qwen4-35b-a3b/endpoints" as NonEmptyStr) },
+    read_on: "2026-12-21" as Timestamp,
+    estimated: true,
+    method: "Alibaba prompt, cached-prompt and output price on OpenRouter, the vendor's own listing and the rate most providers there charge; vendor quantization is undisclosed. Cache discounts apply only to provider-reported cached tokens. Actual owned spend is zero.",
+  }
+}
+
 fn router_dev_comparison_quotes() -> List<RouterDevComparisonQuote> {
   [
     qwen3_flash_reference_quote(model: "Qwen3.8-Flash-Next", quantization: "nvfp4"),
     qwen3_flash_reference_quote(model: "qwen3.8-flash-next-iq3_s", quantization: "iq3_s"),
     qwen3_flash_reference_quote(model: "flash-next", quantization: "mixed"),
+    qwen4_35b_a3b_reference_quote(model: "qwen4-35b-a3b-compact", quantization: "q4_lite"),
   ]
 }
 
@@ -129,6 +150,24 @@ fn router_dev_init_lines(state_dir: String, model_alias: String) -> List<String>
     "ROUTER_KEYS = \{}",
     "for line in (slurp(dir .. '/client_keys') or ''):gmatch('[^\\r\\n]+') do ROUTER_KEYS[line] = true end",
     "ROUTER_UPSTREAMS = cjson.decode(slurp(dir .. '/upstreams.json') or '[]') or \{}",
+    "do",
+    "  local present = \{}",
+    "  for _, u in ipairs(ROUTER_UPSTREAMS) do",
+    "    local k = '" + router_route_key_root() + "' .. u.name .. ':'",
+    "    present[u.name] = true",
+    "    state:set(k .. 'model', u.model)",
+    "    state:set(k .. 'billing', u.overflow and 'rented' or 'owned')",
+    "    local rate, since = tonumber(u.hourly_usd), tonumber(u.billed_since_unix)",
+    "    if rate and rate >= 0 then state:set(k .. 'hourly_micro', math.floor(rate * 1000000 + 0.5)) else state:delete(k .. 'hourly_micro') end",
+    "    if since and since >= 0 then state:set(k .. 'billed_since', math.floor(since)) else state:delete(k .. 'billed_since') end",
+    "    state:set(k .. 'listed', u.in_service == false and 'resting' or 'in_service')",
+    "    state:delete(k .. 'gone_at')",
+    "  end",
+    "  for _, key in ipairs(state:get_keys(0)) do",
+    "    local name = key:match('^" + router_route_key_root() + "(.+):listed$')",
+    "    if name and not present[name] and state:get(key) ~= 'gone' then state:set(key, 'gone') state:set('" + router_route_key_root() + "' .. name .. ':gone_at', math.floor(ngx.now())) end",
+    "  end",
+    "end",
     "ROUTER_CA_SHA256 = nil",
     "do",
     "  local ca = slurp(dir .. '/upstream_ca.pem')",
@@ -384,6 +423,8 @@ fn router_dev_header_lines() -> List<String> {
 
 fn router_usage_key_root() -> String { "meter:v2:" }
 
+fn router_route_key_root() -> String { router_usage_key_root() + "route:" }
+
 fn router_dev_pending_ttl() -> Second { second(count: 150) }
 
 fn router_usage_frame_cap() -> ByteSize { mebibyte_to_byte_size(m: mebibyte(count: 2)) }
@@ -444,26 +485,30 @@ fn router_dev_log_lines() -> List<String> {
     "state:incr('status:' .. tostring(ngx.status), 1, 0)",
     "local u = ngx.ctx.route",
     "if u then",
-    "  local k = '" + router_usage_key_root() + "' .. (u.overflow and 'rented' or 'owned') .. ':' .. u.model .. ':'",
+    "  local keys = \{'" + router_usage_key_root() + "' .. (u.overflow and 'rented' or 'owned') .. ':' .. u.model .. ':', '" + router_route_key_root() + "' .. u.name .. ':'}",
+    "  local function tally(counter, n) for _, k in ipairs(keys) do state:incr(k .. counter, n, 0) end end",
     "  local usage = ngx.ctx.usage",
-    "  state:incr(k .. 'requests', 1, 0)",
+    "  tally('requests', 1)",
+    "  local now = math.floor(ngx.now())",
+    "  state:add(keys[2] .. 'first_turn', now)",
+    "  state:set(keys[2] .. 'last_turn', now)",
     "  if ngx.status ~= 200 or not ngx.ctx.usage_complete then",
-    "    state:incr(k .. 'failed', 1, 0)",
+    "    tally('failed', 1)",
     "  elseif usage and not ngx.ctx.usage_error then",
     "    local p = router_comparison(u.model)",
-    "    state:incr(k .. 'measured', 1, 0)",
-    "    state:incr(k .. 'prompt', usage.prompt, 0)",
-    "    state:incr(k .. 'generated', usage.generated, 0)",
-    "    state:incr(k .. 'cached', usage.cached, 0)",
-    "    if not usage.cache_reported then state:incr(k .. 'cache_unreported', 1, 0) end",
+    "    tally('measured', 1)",
+    "    tally('prompt', usage.prompt)",
+    "    tally('generated', usage.generated)",
+    "    tally('cached', usage.cached)",
+    "    if not usage.cache_reported then tally('cache_unreported', 1) end",
     "    if p then",
     "      local micros = ((usage.prompt - usage.cached) * p.input_micro + usage.cached * p.cached_micro + usage.generated * p.output_micro) / 1000000",
-    "      state:incr(k .. 'value_micro', math.floor(micros + 0.5), 0)",
+    "      tally('value_micro', math.floor(micros + 0.5))",
     "    else",
-    "      state:incr(k .. 'unpriced', 1, 0)",
+    "      tally('unpriced', 1)",
     "    end",
     "  else",
-    "    state:incr(k .. 'unmeasured', 1, 0)",
+    "    tally('unmeasured', 1)",
     "  end",
     "end",
     "if ngx.ctx.counted then",
@@ -561,6 +606,77 @@ fn router_dev_stats_lines() -> List<String> {
     "  end",
     "end",
     "out.pending = pend",
+    "local route_root = '" + router_route_key_root() + "'",
+    "local now_unix = math.floor(ngx.now())",
+    "local function route_row(name, u, listed)",
+    "  local k = route_root .. name .. ':'",
+    "  local owner = owner_of[name]",
+    "  local retired_into = (owner and owner ~= name) and owner or nil",
+    "  local billing = u and (u.overflow and 'rented' or 'owned') or state:get(k .. 'billing')",
+    "  local rate, since, gone, last = state:get(k .. 'hourly_micro'), state:get(k .. 'billed_since'), state:get(k .. 'gone_at'), state:get(k .. 'last_turn')",
+    "  local spend = cjson.null",
+    "  if billing == 'owned' then spend = 0 elseif rate and since then spend = math.floor(rate * math.max(0, ((listed == 'gone' and gone) or now_unix) - since) / 3600 + 0.5) / 1000000 end",
+    "  local value_micro = state:get(k .. 'value_micro')",
+    "  return \{",
+    "    name = name, state = listed, model = u and u.model or state:get(k .. 'model'), billing = billing,",
+    "    tier = u and (u.tier or 0) or 0, cap = (u and listed == 'in_service') and (u.cap or 0) or 0,",
+    "    active = retired_into and 0 or (u and active(u) or (state:get('active:' .. name) or 0)), retired_into = retired_into or cjson.null,",
+    "    unavailable = state:get('unavailable:' .. name) and true or false,",
+    "    requests = state:get(k .. 'requests') or 0,",
+    "    measured_requests = state:get(k .. 'measured') or 0,",
+    "    unmeasured_requests = state:get(k .. 'unmeasured') or 0,",
+    "    failed_requests = state:get(k .. 'failed') or 0,",
+    "    unpriced_requests = state:get(k .. 'unpriced') or 0,",
+    "    prompt_tokens = state:get(k .. 'prompt') or 0,",
+    "    completion_tokens = state:get(k .. 'generated') or 0,",
+    "    cached_prompt_tokens = state:get(k .. 'cached') or 0,",
+    "    cache_unreported_requests = state:get(k .. 'cache_unreported') or 0,",
+    "    comparison_value_usd = (value_micro or 0) / 1000000,",
+    "    first_turn_unix = state:get(k .. 'first_turn') or cjson.null, last_turn_unix = last or cjson.null,",
+    "    idle_s = last and math.max(0, now_unix - last) or cjson.null,",
+    "    hourly_usd = rate and rate / 1000000 or cjson.null, billed_since_unix = since or cjson.null,",
+    "    gone_unix = gone or cjson.null, spend_usd = spend}",
+    "end",
+    "local by_route = \{version = 1, epoch = meter.epoch, now_unix = now_unix, routes = \{}, unattributed = \{}}",
+    "local known = \{}",
+    "for _, u in ipairs(ROUTER_UPSTREAMS) do known[u.name] = true by_route.routes[#by_route.routes + 1] = route_row(u.name, u, u.in_service == false and 'resting' or 'in_service') end",
+    "for _, key in ipairs(state:get_keys(0)) do",
+    "  local name = key:match('^" + router_route_key_root() + "(.+):listed$')",
+    "  if name and not known[name] then known[name] = true by_route.routes[#by_route.routes + 1] = route_row(name, nil, state:get(key)) end",
+    "end",
+    "for _, key in ipairs(state:get_keys(0)) do",
+    "  local name = key:match('^" + router_route_key_root() + "(.+):requests$')",
+    "  if name and not known[name] then",
+    "    known[name] = true",
+    "    local k = route_root .. name .. ':'",
+    "    local value_micro = state:get(k .. 'value_micro')",
+    "    by_route.unattributed[#by_route.unattributed + 1] = \{name = name, requests = state:get(k .. 'requests') or 0, failed_requests = state:get(k .. 'failed') or 0, prompt_tokens = state:get(k .. 'prompt') or 0, completion_tokens = state:get(k .. 'generated') or 0, cached_prompt_tokens = state:get(k .. 'cached') or 0, comparison_value_usd = (value_micro or 0) / 1000000, first_turn_unix = state:get(k .. 'first_turn') or cjson.null, last_turn_unix = state:get(k .. 'last_turn') or cjson.null}",
+    "  end",
+    "end",
+    "out.usage_by_route = by_route",
+    "local bound = \{}",
+    "for _, k in ipairs(state:get_keys(0)) do",
+    "  local up = k:sub(1, 8) == 'session:' and state:get(k)",
+    "  if up then",
+    "    up = owner_of[up] or up",
+    "    local b = bound[up] or \{total = 0, seen_recent = 0}",
+    "    b.total = b.total + 1",
+    "    if ngx.now() - (state:get('seen:' .. k:sub(9)) or 0) < " + to_string(second_count(s: router_dev_recent_use_window())) + " then b.seen_recent = b.seen_recent + 1 end",
+    "    bound[up] = b",
+    "  end",
+    "end",
+    "out.bound = bound",
+    "local pending_bound = \{}",
+    "for _, k in ipairs(state:get_keys(0)) do",
+    "  local s = k:match('^pending:.-|(.+)$')",
+    "  local first = s and state:get(k)",
+    "  if first then",
+    "    local up = state:get('session:' .. s)",
+    "    up = up and (owner_of[up] or up) or 'unbound'",
+    "    pending_bound[up] = math.max(pending_bound[up] or 0, math.floor(ngx.now() - first))",
+    "  end",
+    "end",
+    "out.pending_bound = pending_bound",
     "local rented = \{active = 0, cap = 0, uncapped = 0}",
     "local capped_active = 0",
     "local any_rented = false",
@@ -883,6 +999,8 @@ fn router_dev_h11_naming(name: String, port: Nat, bus: String, retiring: List<St
   RouterDevReplicaNaming {
     group: router_dev_h11_group(bus: bus),
     name: name,
+    model: router_dev_iq3_s_model(),
+    effort_effects: iq3_s_effort_rules(),
     scheme: UpstreamHttp,
     port: port,
     tls_name: Absent,
@@ -918,12 +1036,20 @@ fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: ServingLay
       naming: n,
       cause: "the anchor's aggregate throughput is unread: this host has never produced a throughput reading, so it is named and kept out of service until it serves" as NonEmptyStr,
     }
+    ServingShapeRefused { deployment: _, reason: ShapeAnchorContextShorterThanPolicy } => ReplicaUnread {
+      naming: n,
+      cause: "the anchor was read only at a context shorter than the policy's anchor context, so no capacity at the policy context is derivable from it: the replica is named and kept out of service until its throughput is read at the policy's anchor context" as NonEmptyStr,
+    }
+    ServingShapeRefused { deployment: _, reason: ShapeColdPrefillUnread } => ReplicaUnread {
+      naming: n,
+      cause: "the anchor's cold prefill rate is unread, so the cold re-read of a parked conversation cannot be priced: the replica is named and kept out of service until its cold prefill is read at the policy's anchor context" as NonEmptyStr,
+    }
     _ => match router_dev_shaped(shape: shape, row: (cap, retention, rests) => RouterDevUpstream {
       name: n.name, scheme: n.scheme, host: engine_host, port: n.port, tls_name: n.tls_name,
-      model: router_dev_iq3_s_model(), capacity: cap, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
+      model: n.model, capacity: cap, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
       retiring_names: n.retiring, in_service: true,
       retention: retention,
-      effort_effects: iq3_s_effort_rules(),
+      effort_effects: n.effort_effects,
       capacity_rests_on: rests,
     }) {
       RouterDevShapedRow { row: u } => ReplicaRow { row: u }
@@ -935,10 +1061,10 @@ fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: ServingLay
 fn router_dev_out_of_service_row(n: RouterDevReplicaNaming, cause: NonEmptyStr, engine_host: String) -> RouterDevUpstream {
   RouterDevUpstream {
     name: n.name, scheme: n.scheme, host: engine_host, port: n.port, tls_name: n.tls_name,
-    model: router_dev_iq3_s_model(), capacity: OwnedCap { turns: 0 }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
+    model: n.model, capacity: OwnedCap { turns: 0 }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
     retiring_names: n.retiring, in_service: false,
     retention: NoRetention,
-    effort_effects: iq3_s_effort_rules(),
+    effort_effects: n.effort_effects,
     capacity_rests_on: [TranscribedUncited { read_obligation: cause }],
   }
 }
@@ -946,6 +1072,8 @@ fn router_dev_out_of_service_row(n: RouterDevReplicaNaming, cause: NonEmptyStr, 
 type RouterDevReplicaNaming {
   group: String
   name: String
+  model: String
+  effort_effects: List<RouterDevEffortRule>
   scheme: RouterUpstreamScheme
   port: Port
   tls_name: String?
@@ -962,12 +1090,32 @@ fn router_dev_h11_namings() -> List<RouterDevReplicaNaming> {
   ]
 }
 
+fn router_dev_card_naming(names: StrataNames, class: ServingCardClass, row: ServingCardRow, profile: ServingReplicaProfile, retiring: List<String>) -> RouterDevReplicaNaming {
+  RouterDevReplicaNaming {
+    group: strata_card_group(names: names, bus: row.bus) as String,
+    name: profile.id as String,
+    model: class.launch.served_model_name as String,
+    effort_effects: no_effort_rules(),
+    scheme: UpstreamHttp,
+    port: row.port,
+    tls_name: Absent,
+    anchor: AnchorStrataProfile { profile: profile },
+    retiring: retiring,
+  }
+}
+
 fn router_dev_srv3_namings() -> List<RouterDevReplicaNaming> {
-  [RouterDevReplicaNaming { group: "strata-pool", name: srv3_strata_names.deployment as String, scheme: UpstreamHttp, port: 18080, tls_name: Absent, anchor: AnchorStrataProfile { profile: srv3_strata_profile }, retiring: ["h11-c1"] }]
+  [
+    router_dev_card_naming(names: srv3_strata_names, class: rtx_2000_ada_sm89_card_class, row: srv3_card_0, profile: srv3_qwen4_card_profile(row: srv3_card_0), retiring: [srv3_strata_names.deployment as String, "h11-c1"]),
+    router_dev_card_naming(names: srv3_strata_names, class: rtx_2000_ada_sm89_card_class, row: srv3_card_1, profile: srv3_qwen4_card_profile(row: srv3_card_1), retiring: []),
+  ]
 }
 
 fn router_dev_srv4_namings() -> List<RouterDevReplicaNaming> {
-  [RouterDevReplicaNaming { group: srv4_strata_names.daily_engine as String, name: srv4_strata_names.deployment as String, scheme: UpstreamHttps, port: 18443, tls_name: Present { value: srv4_strata_names.hostname }, anchor: AnchorStrataProfile { profile: srv4_strata_profile }, retiring: [] }]
+  [
+    router_dev_card_naming(names: srv4_strata_names, class: rtx_2000_ada_sm89_card_class, row: srv4_card_0, profile: srv4_qwen4_card_profile(row: srv4_card_0), retiring: [srv4_strata_names.deployment as String]),
+    router_dev_card_naming(names: srv4_strata_names, class: rtx_2000_ada_sm89_card_class, row: srv4_card_1, profile: srv4_qwen4_card_profile(row: srv4_card_1), retiring: []),
+  ]
 }
 
 type RouterDevReplicaProjection
@@ -1025,7 +1173,8 @@ fn router_dev_host_roster() -> List<RouterDevHostRoster> {
 }
 
 fn router_dev_upstream_ports(roster: List<RouterDevHostRoster>) -> List<Port> {
-  let ports = fold(roster, init: [], f: (acc, r) => concat(acc, map(r.namings, n => n.port)))
+  let no_ports: List<Port> = []
+  let ports = fold(roster, init: no_ports, f: (acc, r) => concat(acc, map(r.namings, n => n.port)))
   sort_by(distinct_by_key(ports, p => int_to_decimal_string(value: p as Int)), p => p as Int)
 }
 
@@ -1282,18 +1431,18 @@ data srv1_router_live_rows_2026_11_25: List<RouterLiveRow> = [
     name: srv3_strata_names.deployment,
     live_cap: 2,
     live_retain: 16,
-    standing: RowDivergesFromRender {
-      diverging_fields: ["retain" as NonEmptyStr],
-      why: "cap agrees with the render (2, from srv3_strata_profile's anchor). retain is 16 on the host against the anchor's 8: it is set to what the engine can actually hold, 16 of its 24 conversation-cache slots, and not to a throughput derivation. The engine's own slot count and its 'parallel' setting are the sibling class that owns the relationship between engine parallelism and the router's cap (the live setting is recorded in gunbc.serving.serving_layout); this row records the host's number, and that the anchor has never read a cache capacity for srv3." as NonEmptyStr,
+    standing: RowNoRenderProduces {
+      why: "srv3 is laid out per card since 2026-12-20 (gunbc.serving.serving_layout srv3_layout): the render produces srv3-strata-0 and srv3-strata-1, one Qwen4 replica per RTX 2000 Ada card, and carries srv3-strata as card 0's retiring name. This live row names the retired single engine across both cards (strata-pool.service, stopped and disabled by the operator); it stands on the live router until the router cutover, which waits on the operator" as NonEmptyStr,
+      owner: "the live ~/router/upstreams.json on srv1, as the 2026-11-25 pass read it; no declaration renders this row any longer" as NonEmptyStr,
     },
   },
   RouterLiveRow {
     name: srv4_strata_names.deployment,
     live_cap: 1,
     live_retain: 8,
-    standing: RowDivergesFromRender {
-      diverging_fields: ["retain" as NonEmptyStr],
-      why: "cap agrees with the render (1, from srv4_strata_profile's anchor). retain is 8 on the host against the anchor's 4: the engine's whole conversation-cache slot count. srv4's cache budget is itself the subject of the srv4 memory-budget class, whose cgroup limit (96G/112G since 2026-11-24, gunbc.serving.serving_host_memory) is what had been starving the cache -- so this retain is a card capacity the operator chose the moment the cgroup stopped refusing to park conversations." as NonEmptyStr,
+    standing: RowNoRenderProduces {
+      why: "srv4 is laid out per card since 2026-12-20 (gunbc.serving.serving_layout srv4_layout): the render produces srv4-strata-0 and srv4-strata-1 and carries srv4-strata as card 0's retiring name. This live row names the retired daily engine across both cards (gunbc-srv4-daily-engine, stopped and disabled by the operator) at an address srv4 no longer holds; it stands on the live router until the router cutover, which waits on the operator" as NonEmptyStr,
+      owner: "the live ~/router/upstreams.json on srv1, as the 2026-11-25 pass read it; no declaration renders this row any longer" as NonEmptyStr,
     },
   },
   RouterLiveRow {
@@ -1339,6 +1488,10 @@ data srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25: List<Non
   "h11-07" as NonEmptyStr,
   "h11-08" as NonEmptyStr,
   "h11-88" as NonEmptyStr,
+  "srv3-strata-0" as NonEmptyStr,
+  "srv3-strata-1" as NonEmptyStr,
+  "srv4-strata-0" as NonEmptyStr,
+  "srv4-strata-1" as NonEmptyStr,
 ]
 
 type RouterRemovedRow {

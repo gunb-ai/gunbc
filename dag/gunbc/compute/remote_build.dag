@@ -26,13 +26,14 @@ import extdeps.ssh.session { openssh_unresolved_hostname }
 import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
 import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 import gunbc.typed_argv_exec { typed_argv_portable_argv_token }
+import gunbc.compute.declared_operation_key { DeclaredOperationKey, declared_operation_word, declared_operation_of_word }
 import gunbc.compute.work_request {
-  WorkOperation, CompileEntry, RunClaims,
+  WorkOperation, CompileEntry, RunClaims, RunDeclared,
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, BuildEnvironmentMoved, BuildEnvironmentUnreread, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
-  SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitEndedWithoutResult, ClaimModuleNotRun, UnitLaunchRefused,
-  SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
+  SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitTimeGrantExceeded, UnitEndingUnclassifiable, UnitCommandEndedWithoutVerdict, UnitCommandKilledBySignal, UnitCommandRunnerEnded, ClaimModuleMadeNoObservation, UnitEndedWithoutResult, ClaimModuleNotRun, UnitLaunchRefused, UnitAnswerOverOutputBound, BuildServiceUnreachable,
+  SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost, SubmittedSourcePredatesOutputPolicy,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_child, dashboard_instance_store_root, dashboard_execution_environment_for_toolchain,
@@ -50,20 +51,20 @@ import gunbc.compute.remote_build_wire {
   remote_build_retry_after_word, remote_build_capacity_retry_floor, remote_build_capacity_body,
   remote_build_retry_hint_of_body,
   remote_build_protocol_word, RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully,
-  ServeRequestRefused, ServeHostFull, ServeWorkInFlight, ServeHostCannotServe, ServeReady,
+  ServeRequestRefused, ServeHostFull, ServeWorkInFlight, ServeHostCannotServe, ServeReady, ServeLegDeadlineReached,
   remote_build_serve_exit_code, remote_build_serve_ending_word,
   openssh_connection_failed_exit_code, remote_build_split_answer,
   remote_build_ending_of_answer,
   remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_compile_word,
   remote_build_entry_admitted, remote_build_restricted_words_refusal,
-  remote_build_claims_word, remote_build_claims_operand_limit,
+  remote_build_claims_word, remote_build_claims_operand_limit, remote_build_declared_word,
 }
 import product.fabric.work {
   ExecutionRequirements, Shape, HardRequirements, CapacityClass, ControlPlaneCapacity,
   RevocationStanding, RevocationAccepted,
 }
 import product.fabric.envelope { ResourceEnvelope, CpuRequirement }
-import product.fabric.isolation { IsolationProfile, FreshWritableRoot, isolation_profile_contains }
+import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel, isolation_profile_contains }
 import std.measure {
   hardware_thread_count,
 }
@@ -80,6 +81,7 @@ import gunbc.fabric.fabric_executor_class {
 type RemoteBuildOperation
   = RemoteCompileEntry { entry: FilePath }
   | RemoteRunClaims { modules: List<RemoteClaimModule> }
+  | RemoteRunDeclared { row: DeclaredOperationKey }
 
 type RemoteClaimModule {
   entry: FilePath
@@ -90,6 +92,7 @@ fn remote_build_work_operations(op: RemoteBuildOperation) -> List<WorkOperation>
   match op {
     RemoteCompileEntry { entry } => [CompileEntry { entry: entry }]
     RemoteRunClaims { modules } => map(modules, m => remote_build_claim_module_operation(claim_module: m))
+    RemoteRunDeclared { row } => [RunDeclared { row: row }]
   }
 }
 
@@ -114,6 +117,8 @@ fn remote_build_source_ref_name(r: RemoteBuildSourceRef) -> NonEmptyStr {
 }
 
 data remote_build_shared_os_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot] }
+
+data remote_work_isolation_bar: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel] }
 
 fn remote_build_isolation_of_word(word: String) -> IsolationProfile? {
   if word == (remote_build_isolation_shared_os_word as String) {
@@ -189,6 +194,7 @@ fn remote_build_operation_words(op: RemoteBuildOperation) -> List<String> {
     RemoteCompileEntry { entry } => [remote_build_compile_word as String, entry as String]
     RemoteRunClaims { modules } =>
       fold(modules, init: [remote_build_claims_word as String], f: fn(acc, m) { concat(acc, remote_build_claim_module_words(m: m)) })
+    RemoteRunDeclared { row } => [remote_build_declared_word as String, declared_operation_word(key: row) as String]
   }
 }
 
@@ -222,6 +228,8 @@ type RemoteBuildRequestRefusal
   | RequestOperationUnknown { word: String }
   | RequestEntryOutsideCorpus { entry: String }
   | RequestCompileTakesOneEntry { word_count: Int }
+  | RequestDeclaredTakesOneRow { word_count: Int }
+  | RequestDeclaredRowUnknown { word: String }
   | RequestClaimsNameNoFunction { entry: String }
   | RequestClaimsEntryNotAClaimModule { entry: String, reason: String }
   | RequestClaimsFunctionUnnameable { entry: String, function: String, reason: String }
@@ -298,6 +306,8 @@ fn remote_build_decode_operation(words: List<String>) -> RemoteBuildOperationDec
   let entry = remote_build_word_at(words: words, i: 1)
   if verb == (remote_build_claims_word as String) {
     remote_build_decode_claims(operands: words |> skip(n: 1))
+  } else if verb == (remote_build_declared_word as String) {
+    remote_build_decode_declared(words: words)
   } else if verb != (remote_build_compile_word as String) {
     RemoteBuildOperationRefused { cause: RequestOperationUnknown { word: verb } }
   } else if !remote_build_entry_admitted(entry: entry) {
@@ -306,6 +316,18 @@ fn remote_build_decode_operation(words: List<String>) -> RemoteBuildOperationDec
     RemoteBuildOperationDecoded { operation: RemoteCompileEntry { entry: entry as FilePath } }
   } else {
     RemoteBuildOperationRefused { cause: RequestCompileTakesOneEntry { word_count: count(words) } }
+  }
+}
+
+fn remote_build_decode_declared(words: List<String>) -> RemoteBuildOperationDecode {
+  let word = remote_build_word_at(words: words, i: 1)
+  if count(words) != 2 {
+    RemoteBuildOperationRefused { cause: RequestDeclaredTakesOneRow { word_count: count(words) } }
+  } else {
+    match declared_operation_of_word(word: word) {
+      Present { value: row } => RemoteBuildOperationDecoded { operation: RemoteRunDeclared { row: row } }
+      Absent => RemoteBuildOperationRefused { cause: RequestDeclaredRowUnknown { word: word } }
+    }
   }
 }
 
@@ -400,9 +422,11 @@ fn remote_build_request_refusal_text(cause: RemoteBuildRequestRefusal) -> String
     RequestSourceRefInvalid { text } => concat("the source ref id is not one portable word without '/': ", text)
     RequestDeliveryUnknown { word } => concat("unknown source delivery (bundle): ", word)
     RequestIsolationUnknown { word } => concat("unknown isolation (shared-os): ", word)
-    RequestOperationUnknown { word } => concat("unknown operation (compile or claims): ", word)
+    RequestOperationUnknown { word } => concat("unknown operation (compile, claims or declared): ", word)
     RequestEntryOutsideCorpus { entry } => concat("the entry is not a .dag file under dag/ without '.' or '..' segments: ", entry)
     RequestCompileTakesOneEntry { word_count } => concat("compile takes exactly one entry; operation words: ", to_string(value: word_count))
+    RequestDeclaredTakesOneRow { word_count } => concat("a declared operation names exactly one row; operation words: ", to_string(value: word_count))
+    RequestDeclaredRowUnknown { word } => concat("the declared operation is not a row: ", word)
     RequestClaimsNameNoFunction { entry } => concat("a claims request names no function of the module ", entry)
     RequestClaimsEntryNotAClaimModule { entry, reason } => join(["the claims module ", entry, " is not addressable on the claim route: ", reason], "")
     RequestClaimsFunctionUnnameable { entry, function, reason } => join(["the function ", function, " of ", entry, " has no claim label: ", reason], "")
@@ -523,6 +547,7 @@ type RemoteBuildHostAnswer
   | HostExecutionClassRefused { admission: ExecutionClassAdmission, detail: String }
   | HostRouteDoesNotServe { detail: String }
   | HostNameUnresolved { name: String, detail: String }
+  | HostLegDeadlineReached { detail: String }
 
 type RemoteBuildAttempt {
   host: HostIdentity
@@ -551,6 +576,7 @@ fn remote_build_delivery_of(a: RemoteBuildHostAnswer) -> RemoteBuildDelivery {
     HostExecutionClassRefused { admission: _, detail: detail } => proven_not_sent(cause: detail)
     HostRouteDoesNotServe { detail: detail } => proven_not_sent(cause: detail)
     HostNameUnresolved { name: _, detail: detail } => proven_not_sent(cause: detail)
+    HostLegDeadlineReached { detail: _ } => settled_by_answer(answer: a)
   }
 }
 
@@ -590,7 +616,7 @@ fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> Readback<RemoteBuildHos
     HostRefusedRequest { detail } => ReadbackUnavailable { cause: detail }
     HostCannotServe { detail } => ReadbackUnavailable { cause: detail }
     HostWorkInFlight { receipt } => ObservedRunning { at: receipt }
-    HostOutcomeUnknown { detail } => ObservedRunning { at: detail }
+    HostOutcomeUnknown { detail } => ReadbackUnavailable { cause: concat(["the leg ended without the host's answer, so it observed nothing about this identity: ", detail]) }
     HostUnreachable { detail } => ReadbackUnavailable { cause: detail }
     HostUnknown { exit_code: _, detail } => ReadbackUnavailable { cause: detail }
     HostLegOverran { deadline: _ } => ReadbackUnavailable { cause: "the read-back leg overran its wall clock before the host answered about this identity" }
@@ -598,6 +624,7 @@ fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> Readback<RemoteBuildHos
     HostExecutionClassRefused { admission: _, detail } => ReadbackUnavailable { cause: concat(["an execution-class placement refusal never observed this identity's standing: ", detail]) }
     HostRouteDoesNotServe { detail } => ReadbackUnavailable { cause: concat(["a route-placement refusal never observed this identity's standing: ", detail]) }
     HostNameUnresolved { name: _, detail } => ReadbackUnavailable { cause: concat(["the client could not resolve the host's name, so no leg reached it: ", detail]) }
+    HostLegDeadlineReached { detail: _ } => ObservedFinished { answer: a }
   }
 }
 
@@ -738,6 +765,7 @@ type RemoteBuildProbe
   | ProbeCannotServe { detail: String }
   | ProbeUnrecognized { exit_code: Int, detail: String }
   | ProbeNameUnresolved { name: String, detail: String }
+  | ProbeWorkInFlight { receipt: String }
 
 fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) -> RemoteBuildProbe {
   let answer = remote_build_split_answer(stdout: stdout)
@@ -753,6 +781,12 @@ fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) 
         ProbeCapacityFull { detail: concat(answer.body, stderr), retry: remote_build_retry_hint_of_body(body: answer.body) }
       } else {
         ProbeCannotServe { detail: join(["the probe answered full but exited ", to_string(value: exit_code), ": ", answer.body, stderr], "") }
+      }
+    Present { value: ServeWorkInFlight } =>
+      if exit_code == remote_build_serve_exit_code(e: ServeWorkInFlight) {
+        ProbeWorkInFlight { receipt: answer.body }
+      } else {
+        ProbeCannotServe { detail: join(["the probe answered in-flight but exited ", to_string(value: exit_code), ": ", answer.body, stderr], "") }
       }
     Present { value: other } =>
       ProbeCannotServe { detail: join(["the probe answered ", remote_build_serve_ending_word(e: other) as String, " (exit ", to_string(value: exit_code), "): ", answer.body, stderr], "") }
@@ -781,6 +815,7 @@ fn remote_build_probe_answer(p: RemoteBuildProbe) -> RemoteBuildHostAnswer? {
     ProbeUnrecognized { exit_code, detail } => Present { value: HostUnknown { exit_code: exit_code, detail: detail } }
     ProbeNameUnresolved { name, detail } => Present { value: HostNameUnresolved { name: name, detail: detail } }
     ProbeCannotServe { detail } => Present { value: HostCannotServe { detail: detail } }
+    ProbeWorkInFlight { receipt } => Present { value: HostWorkInFlight { receipt: receipt } }
   }
 }
 
@@ -814,6 +849,7 @@ fn remote_build_answer_of_ending(ending: RemoteBuildServeEnding, body: String, s
     ServeWorkInFlight => HostWorkInFlight { receipt: body }
     ServeHostCannotServe => HostCannotServe { detail: concat(body, stderr) }
     ServeReady => HostOutcomeUnknown { detail: "a work request was answered as a probe" }
+    ServeLegDeadlineReached => HostLegDeadlineReached { detail: concat(body, stderr) }
   }
 }
 
@@ -840,10 +876,18 @@ fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBui
     IsolationRequirementDuplicated { guarantee: _ } => ServeRequestRefused
     DedicatedKernelRefused { readback: _, detail: _ } => ServeHostCannotServe
     ProviderClosedOnRestrictedHost { host: _ } => ServeHostCannotServe
+    SubmittedSourcePredatesOutputPolicy { refusal: _ } => ServeRequestRefused
     DependencyNotSucceeded { dependency_identity: _, ending: _ } => ServeHostCannotServe
-    UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => ServeWorkEndedUnsuccessfully
+    UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => ServeWorkEndedUnsuccessfully
+    UnitTimeGrantExceeded { class: _, granted_seconds_per_command: _, elapsed_upper_seconds: _ } => ServeWorkEndedUnsuccessfully
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => ServeWorkEndedUnsuccessfully
+    UnitCommandEndedWithoutVerdict { command: _, exit_status: _, max_rss_kib: _ } => ServeWorkEndedUnsuccessfully
+    UnitCommandKilledBySignal { command: _, signal: _, max_rss_kib: _ } => ServeWorkEndedUnsuccessfully
+    UnitCommandRunnerEnded { runner_status: _, meaning: _ } => ServeWorkEndedUnsuccessfully
+    ClaimModuleMadeNoObservation { entry: _, exit_status: _, output: _ } => ServeWorkEndedUnsuccessfully
     UnitEndedWithoutResult { result: _, process_end: _ } => ServeWorkEndedUnsuccessfully
+    UnitAnswerOverOutputBound { bound: _, reached: _ } => ServeWorkEndedUnsuccessfully
+    BuildServiceUnreachable { exit_code: _ } => ServeHostCannotServe
     ClaimModuleNotRun { killed_entry: _ } => ServeWorkEndedUnsuccessfully
   }
 }

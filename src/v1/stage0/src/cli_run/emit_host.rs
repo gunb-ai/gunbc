@@ -819,7 +819,7 @@ fn fixture_blocking_rows(diagnostics: &im::Vector<Rc<ErrorNode>>) -> Vec<Fixture
         .iter()
         .filter(|d| compile_clean_diagnostic_is_hard(d))
         .map(|d| {
-            let (diagnostic_class, subject_name) =
+            let (diagnostic_class, subject_name, _) =
                 super::compile_clean::compile_clean_diagnostic_histogram_key(d);
             let detail: String = format!("{:?}", d.diagnostic)
                 .chars()

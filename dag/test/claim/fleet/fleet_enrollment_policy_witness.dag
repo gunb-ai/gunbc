@@ -6,8 +6,8 @@ import std.optional { Present, Absent }
 import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.fleet.fleet_host_identity {
   operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
-  operator_host_33d28b, operator_host_srv15, operator_host_c7692b,
-  operator_host_srv9, operator_host_srv14, operator_host_mtcollins1, operator_host_6ce85c, operator_host_e2d4b7,
+  operator_host_33d28b, operator_host_021171, operator_host_c7692b,
+  operator_host_5b57b9, operator_host_srv14, operator_host_mtcollins1, operator_host_6ce85c, operator_host_e2d4b7,
 }
 import gunbc.fleet.fleet_enrollment {
   HostEnrollmentIntent,
@@ -105,10 +105,10 @@ test fn a_machine_outside_srv1_to_srv4_is_answered_from_its_own_row() -> Bool {
 }
 
 test fn a_machine_the_roster_does_not_carry_is_refused_by_name() -> Bool {
-  match host_reach_admission_for_fleet_host(host: operator_host_srv9) {
+  match host_reach_admission_for_fleet_host(host: operator_host_5b57b9) {
     HostReachAdmitted => false
     HostReachRefused { host: refused, reason: reason } =>
-      is_host(a: refused, b: operator_host_srv9)
+      is_host(a: refused, b: operator_host_5b57b9)
         && string_contains(s: reason as String, pattern: "not an enrolled fleet host")
         && string_contains(s: reason as String, pattern: "fleet_enrollments")
   }
@@ -243,7 +243,7 @@ fn stands_up_fresh(e: HostEnrollmentIntent) -> Bool {
 }
 
 data expected_fresh_hosts: List<HostIdentity> = [
-  operator_host_srv3, operator_host_33d28b, operator_host_srv15, operator_host_c7692b,
+  operator_host_srv3, operator_host_33d28b, operator_host_021171, operator_host_c7692b,
 ]
 
 test fn each_fresh_host_has_one_standup_row() -> Bool {
@@ -265,7 +265,7 @@ test fn the_srv3_mode_is_read_from_its_row() -> Bool {
 }
 
 test fn an_unenrolled_machine_has_no_apply_mode_to_claim() -> Bool {
-  match apply_mode_for_host(host: operator_host_srv9) {
+  match apply_mode_for_host(host: operator_host_5b57b9) {
     Present { value: _ } => false
     Absent => true
   }
@@ -320,7 +320,7 @@ test fn a_row_that_declares_none_mints_none() -> Bool {
 }
 
 test fn a_machine_outside_the_roster_mints_none() -> Bool {
-  match host_run_scoped_boot_federation(host: operator_host_srv9) {
+  match host_run_scoped_boot_federation(host: operator_host_5b57b9) {
     Present { value: _ } => false
     Absent => true
   }

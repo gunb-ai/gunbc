@@ -27,17 +27,19 @@ import gunbc.fabric.fabric_event_log {
   PoolEventAppend, PoolEventAppended, PoolEventContended, PoolEventAppendRefused, fabric_pool_event_append, pool_event_append_wire,
   SeatAcquisitionObservation, SeatAcquisitionObserved, SeatAcquisitionNoTerm, SeatAcquisitionAmbiguous,
   SeatAcquisitionUnobserved, SeatAcquisitionStoreRefused, fabric_seat_acquisition_of, event_log_refusal_wire,
-  PartitionReadOk, PartitionReadRefused, event_log_read_partition,
+  PoolPartitionReadOk, PoolPartitionReadRefused, event_log_read_pool_partition, pool_partition_generation,
+  PoolCheckpointWrite, PoolCheckpointRefused, fabric_pool_checkpoint,
 }
-import product.capacity.event_chain { ChainEvent, ChainEnvelope, ChainWalked, ChainIncomplete, ChainBudgetExhausted, chain_generation }
+import product.capacity.event_chain { ChainEvent, ChainEnvelope, ChainWalked, ChainIncomplete, ChainBudgetExhausted, EventId }
+import product.capacity.pool_events { PoolCheckpoint, PoolCheckpointLease, CheckpointHeld, CheckpointExpended }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses, SameUserRegroupToDeclaredGroup, owned_directory_path }
 import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, DirectoryOwnerGroupWritableSetgidSticky }
 import extdeps.posix.identity { PosixOwnerNames }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
-import gunbc.compute.restricted_compile_capacity { RestrictedCompileConcurrency, restricted_compile_concurrency_of, restricted_compile_approved_limits, restricted_compile_cpu_budget_for, restricted_compile_request_footprint, restricted_compile_user_slice_memory }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_probe_slots_for_host }
+import gunbc.compute.restricted_compile_capacity { RestrictedCompileConcurrency, restricted_compile_concurrency_of, restricted_compile_approved_limits_for_host, restricted_compile_cpu_budget_for, restricted_compile_request_footprint, restricted_compile_user_slice_memory }
 import gunbc.spool_queue { SpoolComputeExit, PartitionedSpoolKind, partitioned_spool_base_dir, partitioned_spool_done_dir }
 import std.types { FilePath }
 import gunbc.roadmap.roadmap_dashboard_instance {
@@ -263,7 +265,7 @@ fn host_capacity_home_directories_admitted(host: HostIdentity) -> List<OwnedDire
 
 fn host_capacity_build_seat(host: HostIdentity) -> ByteSize {
   if host_capacity_pool_is_restricted_compile(host: host) {
-    match restricted_compile_approved_limits {
+    match restricted_compile_approved_limits_for_host(host: host) {
       Absent => byte_size(0)
       Present { value: limits } => restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: host))
     }
@@ -307,7 +309,7 @@ fn restricted_compile_slots_for_host(host: HostIdentity) -> Nat {
 }
 
 fn restricted_compile_concurrency_for_host(host: HostIdentity) -> RestrictedCompileConcurrency? {
-  match restricted_compile_approved_limits {
+  match restricted_compile_approved_limits_for_host(host: host) {
     Absent => none
     Present { value: limits } =>
       match restricted_compile_cpu_budget_for(host: host) {
@@ -366,7 +368,7 @@ fn capacity_seat_for_reservation(reservation: ByteSize) -> ByteSize {
 
 fn user_work_slice_memory_max_for_host(host: HostIdentity) -> ByteSize {
   if host_capacity_pool_is_restricted_compile(host: host) {
-    restricted_compile_user_slice_memory(serving_residency: serving_child_residency(host: host), slots: restricted_compile_slots_for_host(host: host))
+    restricted_compile_user_slice_memory(serving_residency: serving_child_residency(host: host), slots: restricted_compile_slots_for_host(host: host), probe_slots: remote_build_probe_slots_for_host(host: host))
   } else if host_build_pool_is_carved(host: host) {
     host_build_pool_reservation(host: host)
   } else if host_build_pool_is_ruled(host: host) && remote_build_host_is_serving(host: host) {
@@ -548,6 +550,29 @@ fn compute_seat_term_seconds_at(term: ComputeSeatTermRequest, now: EpochSecs) ->
   }
 }
 data compute_partition_read_budget: Nat = 4096
+
+data compute_partition_checkpoint_due_after: Nat = 32
+
+fn compute_capacity_checkpoint_on(subject: ComputeCapacitySubject, actor: NonEmptyStr) -> PoolCheckpointWrite {
+  match compute_capacity_store(subject: subject) {
+    ComputeCapacityStoreUnready { area: a, detail: d } => PoolCheckpointRefused { step: "store", reason: join(["the capacity ledger is not standing at ", a, ": ", d], "") }
+    ComputeCapacityStoreReady { store: store } =>
+      match now_epoch_seconds() {
+        Absent => PoolCheckpointRefused { step: "clock", reason: "the clock could not be read as epoch seconds" }
+        Present { value: now } =>
+          fabric_pool_checkpoint(
+            store: store,
+            partition: subject.partition,
+            root: pool_of(identity: subject.partition as String as NonEmptyStr, ceiling: kibibyte(count: 0), replenishment: NoReplenishment, release_law: subject.release_law),
+            actor: actor,
+            at: now,
+            due_after: compute_partition_checkpoint_due_after,
+            attempts: subject.writers,
+            budget: compute_partition_read_budget,
+          )
+      }
+  }
+}
 
 fn compute_reserve(instance: HostDashboardInstance, reference: NonEmptyStr, term: ComputeSeatTermRequest, request: Kibibyte) -> ComputeReservation {
   host_capacity_reserve(instance: instance, pool: ComputeBuildPool, reference: reference, term: term, request: request)
@@ -766,23 +791,55 @@ fn seat_charge_scan_all_step(state: Map<String, SeatChargeScan>, wrapped: ChainE
 }
 
 type SeatChargeReading
-  = ChargeScansRead { scans: Map<String, SeatChargeScan>, generation: Nat }
+  = ChargeScansRead { scans: Map<String, SeatChargeScan>, generation: Nat, compacted: EventId? }
   | ChargeScansUnreadable { detail: String }
 
+type SeatChargeScanStart
+  = ScanStartAt { scans: Map<String, SeatChargeScan> }
+  | ScanStartUnreadable { detail: String }
+
+fn seat_charge_scan_of_checkpoint_lease(start: SeatChargeScanStart, lease: PoolCheckpointLease) -> SeatChargeScanStart {
+  match start {
+    ScanStartUnreadable { detail: _ } => start
+    ScanStartAt { scans: scans } =>
+      match lease.state {
+        CheckpointHeld { maximum_liability: _ } =>
+          ScanStartAt { scans: map_insert(m: scans, key: lease.reference as String, value: ScanOpen { acquired_at: lease.acquired_at, expires_at: lease.expires_at }) }
+        CheckpointExpended { actual: actual, settled_at: t } =>
+          match parse_int(s: t) {
+            Absent => ScanStartUnreadable { detail: join(["checkpoint lease ", lease.reference as String, " records its settlement at ", t, ", which is not an epoch instant"], "") }
+            Present { value: back } =>
+              ScanStartAt { scans: map_insert(m: scans, key: lease.reference as String, value: ScanReturned { acquired_at: lease.acquired_at, returned_at: back, by: ReturnedBySettlement { actual: kibibyte(count: actual) } }) }
+          }
+      }
+  }
+}
+
+fn seat_charge_scan_start(base: ChainEnvelope<PoolCheckpoint>?) -> SeatChargeScanStart {
+  match base {
+    Absent => ScanStartAt { scans: seat_charge_scan_cleared() }
+    Present { value: b } => fold(b.event.payload.leases, init: ScanStartAt { scans: seat_charge_scan_cleared() }, f: (acc, l) => seat_charge_scan_of_checkpoint_lease(start: acc, lease: l))
+  }
+}
+
 fn compute_seat_charge_scans(store: FabricStorageBinding, partition: PartitionId) -> SeatChargeReading {
-  match event_log_read_partition(store: store, partition: partition, budget: compute_partition_read_budget) {
-    PartitionReadRefused { cause: c } => ChargeScansUnreadable { detail: event_log_refusal_wire(cause: c) }
-    PartitionReadOk { head: _, walk: walk } =>
+  match event_log_read_pool_partition(store: store, partition: partition, budget: compute_partition_read_budget) {
+    PoolPartitionReadRefused { cause: c } => ChargeScansUnreadable { detail: event_log_refusal_wire(cause: c) }
+    PoolPartitionReadOk { head: _, base: base, walk: walk } =>
       match walk {
         ChainIncomplete { missing: m, newest_first_so_far: _ } =>
           ChargeScansUnreadable { detail: join(["the partition chain is missing event ", m as String, "; an incomplete history cannot prove a charge was returned"], "") }
         ChainBudgetExhausted { at: a } =>
           ChargeScansUnreadable { detail: join(["the partition chain exceeded the read budget at ", a as String, "; the history was not read to its end"], "") }
         ChainWalked { oldest_first: xs } =>
-          match chain_generation(walk: walk) {
-            Absent => ChargeScansUnreadable { detail: "the walked chain reported no generation; a charge whose ledger generation cannot be read is not something this reading will call returned" }
-            Present { value: generation } =>
-              ChargeScansRead { scans: fold(xs, init: seat_charge_scan_cleared(), f: fn(acc, wrapped) { seat_charge_scan_all_step(state: acc, wrapped: wrapped) }), generation: generation }
+          match seat_charge_scan_start(base: base) {
+            ScanStartUnreadable { detail: d } => ChargeScansUnreadable { detail: d }
+            ScanStartAt { scans: start } =>
+              ChargeScansRead {
+                scans: fold(xs, init: start, f: fn(acc, wrapped) { seat_charge_scan_all_step(state: acc, wrapped: wrapped) }),
+                generation: pool_partition_generation(base: base, events: length(xs)),
+                compacted: match base { Present { value: b } => Present { value: b.id }  Absent => none },
+              }
           }
       }
   }
@@ -791,9 +848,13 @@ fn compute_seat_charge_scans(store: FabricStorageBinding, partition: PartitionId
 fn seat_charge_of_scan(reading: SeatChargeReading, reference: NonEmptyStr) -> ComputeSeatCharge {
   match reading {
     ChargeScansUnreadable { detail: d } => SeatChargeUnproven { detail: d }
-    ChargeScansRead { scans: scans, generation: generation } =>
+    ChargeScansRead { scans: scans, generation: generation, compacted: compacted } =>
       match map_lookup(m: scans, key: reference as String) {
-        Absent => SeatChargeNeverAcquired { reference: reference }
+        Absent =>
+          match compacted {
+            Absent => SeatChargeNeverAcquired { reference: reference }
+            Present { value: c } => SeatChargeUnproven { detail: join(["the reference is not among the open seats of checkpoint ", c as String, ", which compacted the history before it, so whether its charge was ever taken and returned is not in this read"], "") }
+          }
         Present { value: scan } =>
           match scan {
             ScanOpen { acquired_at: at, expires_at: _ } => SeatChargeStillHeld { reference: reference, acquired_at: at }
