@@ -22,6 +22,9 @@
 //! NOT A FALLBACK. Admission only delays the client; it never runs anything here instead, and a
 //! malformed cap refuses (exit 2) rather than silently running uncapped.
 
+use crate::source_layout_seed_projection_generated::{
+    LAYOUT_DAG_SOURCE_ROOT, LAYOUT_V2_SOURCE_ROOT,
+};
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -688,7 +691,10 @@ pub fn try_remote_dag_operation(
         Ok(path) => path.to_string_lossy().into_owned(),
         Err(detail) => return refused(RemoteClientUnavailable::ReceiptPathRefused { detail }),
     };
-    let source_roots = ["dag".to_string(), "src/v2".to_string()];
+    let source_roots = [
+        LAYOUT_DAG_SOURCE_ROOT.to_string(),
+        LAYOUT_V2_SOURCE_ROOT.to_string(),
+    ];
     let Ok(entry_path) =
         super::source_layout_lookup::module_storage_relative(REMOTE_BUILD_CLIENT_MODULE)
     else {

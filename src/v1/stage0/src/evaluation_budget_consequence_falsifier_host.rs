@@ -34,6 +34,9 @@ use crate::process_group::{
     pin_process_group_identity, spawn_in_new_process_group, terminate_process_group,
     ProcessGroupTermination, ProcessGroupWait,
 };
+use crate::source_layout_seed_projection_generated::{
+    LAYOUT_DAG_SOURCE_ROOT, LAYOUT_V2_SOURCE_ROOT,
+};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -1687,9 +1690,9 @@ fn gunbc_run(
         .args([
             "run",
             "--source-root",
-            "dag",
+            LAYOUT_DAG_SOURCE_ROOT,
             "--source-root",
-            "src/v2",
+            LAYOUT_V2_SOURCE_ROOT,
             "--entry",
             entry,
             "--function",
@@ -1990,9 +1993,9 @@ fn serve_and_judge(
         .args([
             "run",
             "--source-root",
-            "dag",
+            LAYOUT_DAG_SOURCE_ROOT,
             "--source-root",
-            "src/v2",
+            LAYOUT_V2_SOURCE_ROOT,
             "--entry",
             BREACH_BINDING_ENTRY,
             "--function",

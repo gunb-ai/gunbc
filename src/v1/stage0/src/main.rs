@@ -7,6 +7,7 @@ use v1_compiler::cli_run::stage0_command;
 use im::HashMap;
 use std::rc::Rc;
 use v1_compiler::cli_run;
+use v1_compiler::source_layout_seed_projection_generated::layout_root_is_governed;
 use v1_compiler::v1_compiler_compile::PipelineResult;
 use v1_compiler::v1_std_core::{
     byte_to_line_col, diagnostic_to_message, diagnostic_to_span, source_line_at, NewlineIndex,
@@ -623,11 +624,6 @@ enum TestRoute {
     Refused(String),
 }
 
-/// The corpus roots a remote-build serving host reads claims from
-/// (gunbc.compute.remote_build_wire / restricted_compile_units: `--source-root dag
-/// --source-root src/v2`). A request naming any other root cannot be honoured remotely.
-const REMOTE_TEST_SOURCE_ROOTS: [&str; 2] = ["dag", "src/v2"];
-
 /// Set to `local` to run every `gunbc test` here (the scripted spelling of `--local`).
 const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
 
@@ -728,7 +724,7 @@ fn test_route_unpinned(
     let unserved: Vec<&str> = source_roots
         .iter()
         .map(|r| r.trim_start_matches("./").trim_end_matches('/'))
-        .filter(|r| !REMOTE_TEST_SOURCE_ROOTS.contains(r))
+        .filter(|r| !layout_root_is_governed(*r))
         .collect();
     if !unserved.is_empty() {
         return TestRoute::Refused(format!(

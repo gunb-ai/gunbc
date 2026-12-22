@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::cli_run::DAG_PARSE_SWEEP_ROOTS;
+use crate::source_layout_seed_projection_generated::LAYOUT_DAG_SOURCE_ROOT;
 
 // ---------------------------------------------------------------------------
 // ACQUISITION — git over the workspace, and the two sides of one diff
@@ -139,8 +140,6 @@ const ENVIRONMENT_MODULE_PATH: &str = "dag/extdeps/languages/dag/syntax.dag";
 /// module imports it (`dag_syntax_spec` builds `SyntaxSpec { .. }`), so it is in every closure this
 /// reader ever evaluates -- its absence is itself a refusal.
 const STD_SYNTAX_MODULE: &str = "std.syntax";
-/// Where the corpus of `.dag` declarations lives, relative to the repository root.
-const DAG_SOURCE_ROOT: &str = "dag";
 
 /// Why an environment could not be produced for a revision.
 ///
@@ -333,7 +332,7 @@ fn materialize_revision_closure_at(
     dest: &std::path::Path,
 ) -> Result<(), EnvironmentLoadRefusal> {
     let scan = revision_scratch_root("closure-scan");
-    let outcome = materialize_revision_paths(repo, revision, &scan, &[DAG_SOURCE_ROOT])
+    let outcome = materialize_revision_paths(repo, revision, &scan, &[LAYOUT_DAG_SOURCE_ROOT])
         .and_then(|()| revision_closure_paths_in(&scan, revision, entry_rel))
         .and_then(|closure| {
             for rel in &closure {
@@ -374,7 +373,7 @@ pub fn revision_closure_paths(
     entry_rel: &str,
 ) -> Result<BTreeSet<String>, EnvironmentLoadRefusal> {
     let scan = revision_scratch_root("closure-scan");
-    let outcome = materialize_revision_paths(repo, revision, &scan, &[DAG_SOURCE_ROOT])
+    let outcome = materialize_revision_paths(repo, revision, &scan, &[LAYOUT_DAG_SOURCE_ROOT])
         .and_then(|()| revision_closure_paths_in(&scan, revision, entry_rel));
     let _ = std::fs::remove_dir_all(&scan);
     outcome
@@ -397,7 +396,7 @@ fn revision_closure_paths_in(
         cause,
     };
     let mut declaring: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    let mut pending = vec![root.join(DAG_SOURCE_ROOT)];
+    let mut pending = vec![root.join(LAYOUT_DAG_SOURCE_ROOT)];
     while let Some(dir) = pending.pop() {
         let entries = std::fs::read_dir(&dir)
             .map_err(|e| unreadable("list revision tree", format!("{}: {e}", dir.display())))?;
@@ -730,7 +729,7 @@ fn evaluate_owned_item_in(
             path: entry.display().to_string(),
         });
     }
-    let dag_root = root.join(DAG_SOURCE_ROOT);
+    let dag_root = root.join(LAYOUT_DAG_SOURCE_ROOT);
     let entry_display = entry.display().to_string();
     let roots = [dag_root.display().to_string()];
     let resolved = super::demand_acquire::DemandAcquisition::for_entry(
