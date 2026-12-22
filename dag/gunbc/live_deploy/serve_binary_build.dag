@@ -44,7 +44,12 @@ fn serve_binary_previous_path(build: ServeBinaryBuild) -> String {
   join([build.install_path, ".prev"], "")
 }
 
-fn serve_binary_head_argv(build: ServeBinaryBuild) -> std.types.List<String> {
+fn serve_binary_previous_receipt_slot(build: ServeBinaryBuild) -> String {
+  let sibling = release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
+  if sibling == "" { "" } else { join([sibling, ".prev"], "") }
+}
+
+fn serve_binary_head_argv(build: ServeBinaryBuild) -> List<String> {
   ["-C", build.repo_root, "rev-parse", "HEAD"]
 }
 
@@ -92,6 +97,7 @@ type ServeBinaryBuildVerdict
   | ServeBinaryRefusedInstalledDigestDiffers
   | ServeBinaryRefusedCompilerMismatch
   | ServeBinaryRefusedReceiptSwap { detail: String }
+  | ServeBinaryRefusedBinaryMove { detail: String }
 
 fn serve_binary_stderr_tail(stderr: String) -> String {
   let t = std.algebra.trim(s: stderr)
@@ -165,5 +171,6 @@ fn serve_binary_refusal_detail(verdict: ServeBinaryBuildVerdict) -> String {
     ServeBinaryRefusedInstalledDigestDiffers => "serve build refused: the installed binary's digest differs from the built one"
     ServeBinaryRefusedCompilerMismatch => "the staged compiler did not verify the admitted build inputs and Rust toolchain"
     ServeBinaryRefusedReceiptSwap { detail } => join(["serve install refused: the pair receipt could not take its place beside the serve binary at the switch: ", detail], "")
+    ServeBinaryRefusedBinaryMove { detail } => join(["serve install refused: the binary move step failed: ", detail], "")
   }
 }

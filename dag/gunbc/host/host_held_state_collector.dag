@@ -104,6 +104,7 @@ fn host_held_state_class_wire(class: gunbc.persistent_instance_roots.HostHeldSta
     gunbc.persistent_instance_roots.ExitSpoolDoneStage => "exit-spool-done-stage"
     gunbc.persistent_instance_roots.FailedAttemptUnit => "failed-attempt-unit"
     RoadmapEventSnapshotWorktree => "roadmap-event-snapshot-worktree"
+    PairPreviousReceiptSlot => "pair-previous-receipt-slot"
   }
 }
 
@@ -314,7 +315,8 @@ fn host_held_state_unit_review(class: gunbc.persistent_instance_roots.HostHeldSt
   match class {
     gunbc.persistent_instance_roots.ExitSpoolDoneStage => actions
     RoadmapEventSnapshotWorktree => actions
-    gunbc.persistent_instance_roots.FailedAttemptUnit => map(actions, a => match a {
+    PairPreviousReceiptSlot => actions
+    FailedAttemptUnit => map(actions, a => match a {
       HostStateReleaseAction { entry, age_seconds, effect } =>
         match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_decode(entry_name: entry) {
           gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryMalformed { reason } => HostStateUnreadableAction {
@@ -568,6 +570,7 @@ fn label_of(class: gunbc.persistent_instance_roots.HostHeldStateClass) -> String
     gunbc.persistent_instance_roots.ExitSpoolDoneStage => "done entry"
     gunbc.persistent_instance_roots.FailedAttemptUnit => "exit record"
     RoadmapEventSnapshotWorktree => "event-snapshot worktree"
+    PairPreviousReceiptSlot => "previous-receipt slot entry"
   }
 }
 

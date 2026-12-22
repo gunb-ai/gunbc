@@ -192,8 +192,17 @@ fn receipt_matching_under_wrong_expectation() -> gunbc.live_deploy.release_pair_
   )
 }
 
-fn member_verified_obs() -> gunbc.live_deploy.release_pair_activation.PairStableMemberObservation {
-  gunbc.live_deploy.release_pair_activation.release_pair_stable_member_observation(
+fn receipt_matching_wrong_revision() -> PairReceiptObservation {
+  release_pair_receipt_observation(
+    presence: present(receipt_path_b()),
+    read: FilesystemReadSucceeded { content: receipt_text(head_a_hex(), digest_b_hex()) },
+    expected_head: head_a(),
+    expected_digest: digest_b_hex() as NonEmptyStr
+  )
+}
+
+fn member_verified_obs() -> PairStableMemberObservation {
+  release_pair_stable_member_observation(
     presence: present(selection_b().executable),
     digest_read: digest_printed(digest_b_hex()),
     expected_path: selection_b().executable as std.types.NonEmptyStr,
@@ -1031,6 +1040,34 @@ test fn witness_resume_consumes_the_expected_digest() -> Bool {
     ),
     "not the expected"
   )
+}
+
+test fn witness_resume_matching_receipt_naming_another_revision_refuses() -> Bool {
+  let refused = release_pair_publication_resume(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr,
+    reading: sel_names(selection_b().locus),
+    staging: staging_established_absent(),
+    receipt: receipt_matching_wrong_revision(),
+    member: member_verified_obs()
+  )
+  is_refused_containing(refused, "the matching receipt names revision ")
+    && is_refused_containing(refused, head_a_hex())
+    && is_refused_containing(refused, ", not the incoming ")
+    && is_refused_containing(refused, head_b_hex())
+    && match release_pair_publication_resume(
+        base_root: lab_base_root(),
+        incoming: head_b(),
+        expected_digest: digest_b_hex() as NonEmptyStr,
+        reading: sel_names(selection_b().locus),
+        staging: staging_established_absent(),
+        receipt: receipt_present_obs(),
+        member: member_verified_obs()
+      ) {
+        ResumeRestartOnly { locus: l } => l == selection_b().locus
+        _ => false
+      }
 }
 
 test fn witness_resume_over_another_selection_hands_off_to_reconcile() -> Bool {

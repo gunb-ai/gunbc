@@ -2,9 +2,16 @@ module test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness
 
 
 fn rev_b() -> String { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+fn rev_a() -> String { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+fn rev_a_sha() -> CommitSha { rev_a() as CommitSha }
+fn rev_b_sha() -> CommitSha { rev_b() as CommitSha }
 
 fn sh_positional_script(script: String, arg: String) -> String {
   concat(concat("set -- '", concat(arg, "'; ")), script)
+}
+
+fn sh_positional_script2(script: String, arg: String, arg2: String) -> String {
+  join(["set -- '", arg, "' '", arg2, "'; ", script], "")
 }
 
 fn sh_ok(script: String, arg: String) -> Bool {
@@ -13,6 +20,16 @@ fn sh_ok(script: String, arg: String) -> Bool {
     transport: extdeps.exec.command.LocalExec,
   ) {
     extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
+    _ => true
+  }
+}
+
+fn sh_ok2(script: String, arg: String, arg2: String) -> Bool {
+  match run_shell_command_capture(
+    command: posix_sh_program_command(script: sh_positional_script2(script: script, arg: arg, arg2: arg2)),
+    transport: LocalExec,
+  ) {
+    ProcessRefused { exit_code: _, stderr: _ } => false
     _ => true
   }
 }
@@ -99,6 +116,94 @@ test fn the_build_in_place_switch_writes_the_sibling_at_the_same_rename() -> Boo
   }
 }
 
+test fn the_honest_pair_lane_ignores_the_retired_staged_path_and_refuses_a_directory_destination() -> Bool {
+  let first = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-f4a.XXXXXX")
+  let second = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-f4b.XXXXXX")
+  if !first.success || (first.path as String) == "" || !second.success || (second.path as String) == "" {
+    false
+  } else {
+  let root1 = first.path as String
+  let instance1 = isolated_instance(root: root1)
+  let serve1 = instance1.serve_binary as String
+  let target1 = serve_binary_build_target_dir_under(instance_root: root1)
+  let build1 = ServeBinaryBuild {
+    repo_root: join([root1, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target1,
+    install_path: serve1,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let script_body = join(["#!/bin/sh\necho ", rev_b(), "\n"], "")
+  let old_bytes = "#!/bin/sh\necho the-previous-binary\n"
+  let evil_bytes = "the-pre-existing-bytes-on-the-retired-lane"
+  let built1_path = serve_binary_built_path(build: build1)
+  let staged1 = release_locus_sibling_tree_receipt_staged_path(serve_binary: serve1)
+  let setup1 = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance1)).success
+    && shell.Mkdir.Parents(path: join([target1, "/release"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root1, "/bin"], "") as FilePath).success
+    && Filesystem.Write(path: serve1, content: old_bytes).success
+    && Filesystem.Write(path: built1_path, content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: built1_path)
+    && Filesystem.Write(path: serve_binary_staged_path(build: build1), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_staged_path(build: build1))
+    && Filesystem.Write(path: join([root1, "/evil"], ""), content: evil_bytes).success
+    && sh_ok2(script: "ln -s \"$1/evil\" \"$2\"", arg: root1, arg2: staged1)
+  let built1 = sha256_first(built1_path)
+  let verdict1 = dashboard_rename_verified_serve_binary(
+    instance: instance1,
+    build: build1,
+    built_sum: built1,
+  )
+  let one_ok = setup1 && built1 != ""
+    && verdict1.success
+    && Filesystem.Read(path: serve1).content == script_body
+    && Filesystem.Read(path: release_locus_sibling_tree_receipt_path(serve_binary: serve1)).content == minted_body(revision: rev_b(), digest: built1)
+    && sh_ok2(script: "test -L \"$1\" && test \"$(readlink \"$1\")\" = \"$2/evil\"", arg: staged1, arg2: root1)
+    && Filesystem.Read(path: join([root1, "/evil"], "")).content == evil_bytes
+  let root2 = second.path as String
+  let instance2 = isolated_instance(root: root2)
+  let serve2 = instance2.serve_binary as String
+  let target2 = serve_binary_build_target_dir_under(instance_root: root2)
+  let build2 = ServeBinaryBuild {
+    repo_root: join([root2, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target2,
+    install_path: serve2,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let receipt2 = release_locus_sibling_tree_receipt_path(serve_binary: serve2)
+  let slot2 = serve_binary_previous_receipt_slot(build: build2)
+  let setup2 = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance2)).success
+    && shell.Mkdir.Parents(path: join([target2, "/release"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root2, "/bin"], "") as FilePath).success
+    && Filesystem.Write(path: serve2, content: old_bytes).success
+    && Filesystem.Write(path: serve_binary_built_path(build: build2), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_built_path(build: build2))
+    && Filesystem.Write(path: serve_binary_staged_path(build: build2), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_staged_path(build: build2))
+    && sh_ok(script: "mkdir \"$1\"", arg: receipt2)
+    && Filesystem.Write(path: join([receipt2, "/contained"], ""), content: "the-contained-entry").success
+  let verdict2 = dashboard_rename_verified_serve_binary(
+    instance: instance2,
+    build: build2,
+    built_sum: sha256_first(serve_binary_built_path(build: build2)),
+  )
+  let two_ok = setup2
+    && !verdict2.success
+    && string_contains(s: verdict2.stderr, pattern: "the receipt destination is a directory — refusing to bury the receipt inside it (fail-closed)")
+    && string_contains(s: verdict2.stderr, pattern: "the current sibling receipt could not be kept in its slot")
+    && string_contains(s: verdict2.stderr, pattern: "there was no previous binary to restore")
+    && Filesystem.Read(path: serve2).content == old_bytes
+    && sh_ok(script: "test -d \"$1\" && test -f \"$1/contained\"", arg: receipt2)
+    && sh_ok(script: "test ! -e \"$1\"", arg: slot2)
+  let removed1 = shell.Remove.RecursiveForce(path: root1 as FilePath)
+  let removed2 = shell.Remove.RecursiveForce(path: root2 as FilePath)
+  one_ok && two_ok && removed1.success && removed2.success
+  }
+}
+
 test fn reusing_the_installed_seed_requires_its_revision_and_its_bytes() -> Bool {
   let digest = "1111111111111111111111111111111111111111111111111111111111111111"
   let body = minted_body(revision: rev_b(), digest: digest)
@@ -153,5 +258,453 @@ test fn only_the_receipted_fixed_binary_can_answer_the_compiler_check() -> Bool 
     let wrong_bytes_refused = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_verified_seed(instance: instance) == std.optional.Absent && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: used).success
     let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
     ready && digest != "" && written && accepted && called && linked && selector_refused && changed && wrong_bytes_refused && removed.success
+  }
+}
+
+test fn a_refused_pair_readback_disposition_restores_the_pair_and_names_only_the_restored_binary() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-p1a.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = isolated_instance(root: root)
+  let serve_binary = instance.serve_binary as String
+  let target_dir = serve_binary_build_target_dir_under(instance_root: root)
+  let build = ServeBinaryBuild {
+    repo_root: join([root, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target_dir,
+    install_path: serve_binary,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let receipt = release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  let receipt_slot = serve_binary_previous_receipt_slot(build: build)
+  let previous_binary = serve_binary_previous_path(build: build)
+  let old_bytes = "#!/bin/sh\necho the-previous-binary\n"
+  let new_bytes = join(["#!/bin/sh\necho ", rev_b(), "\n"], "")
+  let setup = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance)).success
+    && shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath).success
+    && Filesystem.Write(path: serve_binary, content: old_bytes).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary)
+  let old_sum = sha256_first(serve_binary)
+  let after_a = setup && old_sum != ""
+    && Filesystem.Write(path: receipt, content: minted_body(revision: rev_a(), digest: old_sum)).success
+  let swapped_state = sh_ok2(script: "cp -f \"$1\" \"$2\"", arg: serve_binary, arg2: previous_binary)
+    && Filesystem.Write(path: serve_binary, content: new_bytes).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary)
+    && sh_ok2(script: "mv -f \"$1\" \"$2\"", arg: receipt, arg2: receipt_slot)
+  let new_sum = sha256_first(serve_binary)
+  let wrote_untrusted_receipt = new_sum != ""
+    && Filesystem.Write(path: receipt, content: minted_body(revision: rev_b(), digest: new_sum)).success
+  let disposition = dashboard_restore_previous_after_refused_install(
+    instance: instance,
+    build: build,
+    held: ReceiptMovedAside { slot: receipt_slot, displaced_slot_entry: NoSlotEntry },
+    binary: BinaryMovedAside { previous: previous_binary },
+    published: WroteReceiptAtLocus,
+    refusal: ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the replaced sibling receipt did not read back as the minted body" },
+  )
+  let pair_restored = !disposition.success
+    && Filesystem.Read(path: serve_binary).content == old_bytes
+    && sh_ok(script: "test ! -e \"$1\"", arg: previous_binary)
+    && Filesystem.Read(path: receipt).content == minted_body(revision: rev_a(), digest: old_sum)
+    && sh_ok(script: "test ! -e \"$1\"", arg: receipt_slot)
+    && string_contains(s: disposition.stderr, pattern: "the untrusted receipt was cleared from the locus")
+    && string_contains(s: disposition.stderr, pattern: "the previous binary was restored")
+    && string_contains(s: disposition.stderr, pattern: "the pair was restored together")
+  let belt_names_restored = sha256_first(serve_binary) == old_sum
+    && dashboard_installed_receipt_matches(body: Filesystem.Read(path: receipt).content, desired: rev_a_sha(), installed: old_sum)
+    && !dashboard_installed_receipt_matches(body: Filesystem.Read(path: receipt).content, desired: rev_b_sha(), installed: old_sum)
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  after_a && swapped_state && wrote_untrusted_receipt && pair_restored && belt_names_restored && removed.success
+  }
+}
+
+test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not_name() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-p1b.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = isolated_instance(root: root)
+  let serve_binary = instance.serve_binary as String
+  let target_dir = serve_binary_build_target_dir_under(instance_root: root)
+  let build = ServeBinaryBuild {
+    repo_root: join([root, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target_dir,
+    install_path: serve_binary,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let receipt = release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  let receipt_slot = serve_binary_previous_receipt_slot(build: build)
+  let standing_bytes = "#!/bin/sh\necho the-standing-binary\n"
+  let setup = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance)).success
+    && shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath).success
+    && Filesystem.Write(path: serve_binary, content: standing_bytes).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary)
+  let standing_sum = sha256_first(serve_binary)
+  let other_sum = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+  let previous_binary = serve_binary_previous_path(build: build)
+  let left_behind_bytes = "a-previous-binary-an-earlier-run-left-behind\n"
+  let drifted_state = standing_sum != "" && standing_sum != other_sum
+    && Filesystem.Write(path: previous_binary, content: left_behind_bytes).success
+    && Filesystem.Write(path: receipt_slot, content: minted_body(revision: rev_a(), digest: other_sum)).success
+  let disposition = dashboard_restore_previous_after_refused_install(
+    instance: instance,
+    build: build,
+    held: ReceiptMovedAside { slot: receipt_slot, displaced_slot_entry: NoSlotEntry },
+    binary: NoBinaryAtInstall,
+    published: NothingWrittenAtLocus,
+    refusal: ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the cross-run drifted pair" },
+  )
+  let drifted_ok = !disposition.success
+    && Filesystem.Read(path: serve_binary).content == standing_bytes
+    && Filesystem.Read(path: previous_binary).content == left_behind_bytes
+    && sh_ok(script: "test ! -e \"$1\"", arg: receipt)
+    && sh_ok(script: "test -f \"$1\"", arg: receipt_slot)
+    && string_contains(s: disposition.stderr, pattern: "never restored beside that binary")
+    && string_contains(s: disposition.stderr, pattern: "the next run converges forward")
+    && string_contains(s: disposition.stderr, pattern: "there was no previous binary to restore")
+  let matched_twin = Filesystem.Write(path: receipt_slot, content: minted_body(revision: rev_a(), digest: standing_sum)).success
+  let twin_disposition = dashboard_restore_previous_after_refused_install(
+    instance: instance,
+    build: build,
+    held: ReceiptMovedAside { slot: receipt_slot, displaced_slot_entry: NoSlotEntry },
+    binary: NoBinaryAtInstall,
+    published: NothingWrittenAtLocus,
+    refusal: ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the matched twin" },
+  )
+  let twin_restored = !twin_disposition.success
+    && Filesystem.Read(path: receipt).content == minted_body(revision: rev_a(), digest: standing_sum)
+    && sh_ok(script: "test ! -e \"$1\"", arg: receipt_slot)
+    && Filesystem.Read(path: previous_binary).content == left_behind_bytes
+    && string_contains(s: twin_disposition.stderr, pattern: "the pair was restored together")
+  let stale_setup = sh_ok(script: "rm -f \"$1\"", arg: receipt)
+    && Filesystem.Write(path: receipt_slot, content: minted_body(revision: rev_a(), digest: other_sum)).success
+  let stale_body = Filesystem.Read(path: receipt_slot).content
+  let stale_disposition = dashboard_restore_previous_after_refused_install(
+    instance: instance,
+    build: build,
+    held: NoReceiptAtDestination,
+    binary: NoBinaryAtInstall,
+    published: NothingWrittenAtLocus,
+    refusal: ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the empty locus and the stale slot" },
+  )
+  let stale_left_alone = stale_setup && stale_body == minted_body(revision: rev_a(), digest: other_sum)
+    && !stale_disposition.success
+    && sh_ok(script: "test ! -e \"$1\"", arg: receipt)
+    && Filesystem.Read(path: receipt_slot).content == minted_body(revision: rev_a(), digest: other_sum)
+    && Filesystem.Read(path: serve_binary).content == standing_bytes
+    && string_contains(s: stale_disposition.stderr, pattern: "nothing of this run was written at the receipt locus; nothing was removed from it")
+    && string_contains(s: stale_disposition.stderr, pattern: "an entry stands in the previous-receipt slot from an EARLIER run")
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  drifted_state && drifted_ok && matched_twin && twin_restored && stale_left_alone && removed.success
+  }
+}
+
+test fn the_pair_lane_refuses_a_destination_link_and_hands_a_file_destination_to_the_slot() -> Bool {
+  let first = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-p2a.XXXXXX")
+  let second = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-p2b.XXXXXX")
+  if !first.success || (first.path as String) == "" || !second.success || (second.path as String) == "" {
+    false
+  } else {
+  let root1 = first.path as String
+  let instance1 = isolated_instance(root: root1)
+  let serve1 = instance1.serve_binary as String
+  let target1 = serve_binary_build_target_dir_under(instance_root: root1)
+  let build1 = ServeBinaryBuild {
+    repo_root: join([root1, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target1,
+    install_path: serve1,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let script_body = join(["#!/bin/sh\necho ", rev_b(), "\n"], "")
+  let old_bytes = "#!/bin/sh\necho the-previous-binary\n"
+  let sentinel_body = "the-entry-behind-the-destination-link"
+  let receipt1 = release_locus_sibling_tree_receipt_path(serve_binary: serve1)
+  let slot1 = serve_binary_previous_receipt_slot(build: build1)
+  let staged1 = release_locus_sibling_tree_receipt_staged_path(serve_binary: serve1)
+  let built1_path = serve_binary_built_path(build: build1)
+  let setup1 = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance1)).success
+    && shell.Mkdir.Parents(path: join([target1, "/release"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root1, "/bin"], "") as FilePath).success
+    && Filesystem.Write(path: serve1, content: old_bytes).success
+    && Filesystem.Write(path: built1_path, content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: built1_path)
+    && Filesystem.Write(path: serve_binary_staged_path(build: build1), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_staged_path(build: build1))
+    && Filesystem.Write(path: join([root1, "/sentinel"], ""), content: sentinel_body).success
+    && Filesystem.Write(path: slot1, content: minted_body(revision: rev_a(), digest: "1111111111111111111111111111111111111111111111111111111111111111")).success
+    && sh_ok2(script: "ln -s \"$1/sentinel\" \"$2\"", arg: root1, arg2: receipt1)
+    && sh_ok2(script: "ln -s \"$1/sentinel\" \"$2\"", arg: root1, arg2: staged1)
+  let built1 = sha256_first(built1_path)
+  let verdict1 = dashboard_rename_verified_serve_binary(instance: instance1, build: build1, built_sum: built1)
+  let one_ok = setup1 && built1 != ""
+    && !verdict1.success
+    && string_contains(s: verdict1.stderr, pattern: "the receipt destination is a link")
+    && string_contains(s: verdict1.stderr, pattern: "nothing of this run was written at the receipt locus; nothing was removed from it")
+    && string_contains(s: verdict1.stderr, pattern: "there was no previous binary to restore")
+    && Filesystem.Read(path: serve1).content == old_bytes
+    && Filesystem.Read(path: join([root1, "/sentinel"], "")).content == sentinel_body
+    && sh_ok2(script: "test -L \"$1\" && test \"$(readlink \"$1\")\" = \"$2/sentinel\"", arg: receipt1, arg2: root1)
+    && sh_ok2(script: "test ! -e \"$1\" && test -f \"$2\"", arg: staged1, arg2: slot1)
+  let root2 = second.path as String
+  let instance2 = isolated_instance(root: root2)
+  let serve2 = instance2.serve_binary as String
+  let target2 = serve_binary_build_target_dir_under(instance_root: root2)
+  let build2 = ServeBinaryBuild {
+    repo_root: join([root2, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target2,
+    install_path: serve2,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let receipt2 = release_locus_sibling_tree_receipt_path(serve_binary: serve2)
+  let slot2 = serve_binary_previous_receipt_slot(build: build2)
+  let built2_path = serve_binary_built_path(build: build2)
+  let setup2 = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance2)).success
+    && shell.Mkdir.Parents(path: join([target2, "/release"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root2, "/bin"], "") as FilePath).success
+    && Filesystem.Write(path: serve2, content: old_bytes).success
+    && Filesystem.Write(path: built2_path, content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: built2_path)
+    && Filesystem.Write(path: serve_binary_staged_path(build: build2), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_staged_path(build: build2))
+    && Filesystem.Write(path: receipt2, content: "the-destination-sentinel").success
+  let built2 = sha256_first(built2_path)
+  let verdict2 = dashboard_rename_verified_serve_binary(instance: instance2, build: build2, built_sum: built2)
+  let two_ok = setup2 && built2 != ""
+    && verdict2.success
+    && Filesystem.Read(path: receipt2).content == minted_body(revision: rev_b(), digest: built2)
+    && Filesystem.Read(path: slot2).content == "the-destination-sentinel"
+    && Filesystem.Read(path: serve2).content == script_body
+  let removed1 = shell.Remove.RecursiveForce(path: root1 as FilePath)
+  let removed2 = shell.Remove.RecursiveForce(path: root2 as FilePath)
+  one_ok && two_ok && removed1.success && removed2.success
+  }
+}
+
+test fn the_publish_step_refuses_a_destination_entry_on_its_fixed_path_guard() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-p1d.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = isolated_instance(root: root)
+  let serve_binary = instance.serve_binary as String
+  let target_dir = serve_binary_build_target_dir_under(instance_root: root)
+  let build = ServeBinaryBuild {
+    repo_root: join([root, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target_dir,
+    install_path: serve_binary,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let receipt = release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  let sentinel = join([root, "/sentinel"], "")
+  let sentinel_bytes = "the-entry-an-actor-planted-at-the-destination"
+  let standing_bytes = join(["#!/bin/sh\necho ", rev_b(), "\n"], "")
+  let setup = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance)).success
+    && shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath).success
+    && Filesystem.Write(path: serve_binary, content: standing_bytes).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary)
+    && Filesystem.Write(path: sentinel, content: sentinel_bytes).success
+    && sh_ok2(script: "ln -s \"$1/sentinel\" \"$2\"", arg: root, arg2: receipt)
+  let standing_sum = sha256_first(serve_binary)
+  let published = dashboard_publish_pair_receipt(
+    instance: instance,
+    build: build,
+    built_sum: standing_sum,
+    renamed: dashboard_exec_ok(stdout: ""),
+    held: NoReceiptAtDestination,
+    binary: NoBinaryAtInstall,
+  )
+  let refused = setup && standing_sum != ""
+    && !published.success
+    && string_contains(s: published.stderr, pattern: "the binary and its receipt need fixed paths without selector links")
+    && string_contains(s: published.stderr, pattern: "nothing of this run was written at the receipt locus; nothing was removed from it")
+    && string_contains(s: published.stderr, pattern: "the sibling receipt was never displaced; it stands where it was")
+  let destination_link_untouched = sh_ok2(
+    script: "test -L \"$1\" && test \"$(readlink \"$1\")\" = \"$2/sentinel\"",
+    arg: receipt,
+    arg2: root,
+  )
+  let entry_behind_it_untouched = Filesystem.Read(path: sentinel).content == sentinel_bytes
+    && Filesystem.Read(path: receipt).content == sentinel_bytes
+  let belt_refuses_the_unwritten_pair = !dashboard_installed_receipt_matches(
+    body: Filesystem.Read(path: receipt).content,
+    desired: rev_b() as CommitSha,
+    installed: standing_sum,
+  )
+  let no_staging_residue = !string_contains(
+    s: sh_text(script: "ls -1 \"$(dirname \"$1\")\"", arg: receipt),
+    pattern: ".gunbc-create-",
+  )
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  refused && destination_link_untouched && entry_behind_it_untouched
+    && belt_refuses_the_unwritten_pair && no_staging_residue && removed.success
+  }
+}
+
+test fn the_create_new_publish_refuses_an_entry_at_the_destination_and_writes_through_neither() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-p1e.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = isolated_instance(root: root)
+  let serve_binary = instance.serve_binary as String
+  let target_dir = serve_binary_build_target_dir_under(instance_root: root)
+  let build = ServeBinaryBuild {
+    repo_root: join([root, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target_dir,
+    install_path: serve_binary,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let receipt = release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  let sentinel = join([root, "/sentinel"], "")
+  let sentinel_bytes = "the-entry-an-actor-planted-at-the-destination"
+  let standing_bytes = join(["#!/bin/sh\necho ", rev_b(), "\n"], "")
+  let setup = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance)).success
+    && shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath).success
+    && Filesystem.Write(path: serve_binary, content: standing_bytes).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary)
+    && Filesystem.Write(path: sentinel, content: sentinel_bytes).success
+    && sh_ok2(script: "ln -s \"$1/sentinel\" \"$2\"", arg: root, arg2: receipt)
+  let standing_sum = sha256_first(serve_binary)
+  let outcome = dashboard_target_write_create_new(
+    instance: instance,
+    path: receipt as FilePath,
+    content: minted_body(revision: rev_b(), digest: standing_sum),
+  )
+  let refused_typed = standing_sum != "" && match outcome {
+    CreateNewRefused { exit_code: code, stderr: _ } => code != 0
+    _ => false
+  }
+  let destination_link_untouched = sh_ok2(
+    script: "test -L \"$1\" && test \"$(readlink \"$1\")\" = \"$2/sentinel\"",
+    arg: receipt,
+    arg2: root,
+  )
+  let entry_behind_it_untouched = Filesystem.Read(path: sentinel).content == sentinel_bytes
+  let no_staging_residue = !string_contains(
+    s: sh_text(script: "ls -1 \"$(dirname \"$1\")\"", arg: receipt),
+    pattern: ".gunbc-create-",
+  )
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  refused_typed && destination_link_untouched && entry_behind_it_untouched
+    && no_staging_residue && removed.success
+  }
+}
+
+test fn the_hold_replaces_only_a_slot_entry_its_retention_declaration_released_and_names_it() -> Bool {
+  let first = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-slot-a.XXXXXX")
+  let second = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-slot-b.XXXXXX")
+  if !first.success || (first.path as String) == "" || !second.success || (second.path as String) == "" {
+    false
+  } else {
+  let root1 = first.path as String
+  let instance1 = isolated_instance(root: root1)
+  let serve1 = instance1.serve_binary as String
+  let target1 = serve_binary_build_target_dir_under(instance_root: root1)
+  let build1 = ServeBinaryBuild {
+    repo_root: join([root1, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target1,
+    install_path: serve1,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let receipt1 = release_locus_sibling_tree_receipt_path(serve_binary: serve1)
+  let slot1 = serve_binary_previous_receipt_slot(build: build1)
+  let old_bytes = "#!/bin/sh\necho the-previous-binary\n"
+  let script_body = join(["#!/bin/sh\necho ", rev_b(), "\n"], "")
+  let stale_sum = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+  let previous_sum = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809"
+  let setup1 = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance1)).success
+    && shell.Mkdir.Parents(path: join([target1, "/release"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root1, "/bin"], "") as FilePath).success
+    && Filesystem.Write(path: serve1, content: old_bytes).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve1)
+    && Filesystem.Write(path: serve_binary_built_path(build: build1), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_built_path(build: build1))
+    && Filesystem.Write(path: serve_binary_staged_path(build: build1), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_staged_path(build: build1))
+    && Filesystem.Write(path: receipt1, content: minted_body(revision: rev_a(), digest: previous_sum)).success
+    && Filesystem.Write(path: slot1, content: minted_body(revision: rev_a(), digest: stale_sum)).success
+  let held_receipt1 = minted_body(revision: rev_a(), digest: previous_sum)
+  let built_sum1 = sha256_first(serve_binary_built_path(build: build1))
+  let verdict1 = dashboard_rename_verified_serve_binary(
+    instance: instance1,
+    build: build1,
+    built_sum: built_sum1,
+  )
+  let released_and_named = setup1
+    && verdict1.success
+    && Filesystem.Read(path: serve1).content == script_body
+    && Filesystem.Read(path: receipt1).content == minted_body(revision: rev_b(), digest: built_sum1)
+    && Filesystem.Read(path: slot1).content == held_receipt1
+    && string_contains(s: verdict1.stdout, pattern: "kept an entry from an EARLIER run (declared for artifact ")
+    && string_contains(s: verdict1.stdout, pattern: stale_sum)
+    && string_contains(s: verdict1.stdout, pattern: "its retention declaration (class PairPreviousReceiptSlot: one generation")
+  let root2 = second.path as String
+  let instance2 = isolated_instance(root: root2)
+  let serve2 = instance2.serve_binary as String
+  let target2 = serve_binary_build_target_dir_under(instance_root: root2)
+  let build2 = ServeBinaryBuild {
+    repo_root: join([root2, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target2,
+    install_path: serve2,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let receipt2 = release_locus_sibling_tree_receipt_path(serve_binary: serve2)
+  let slot2 = serve_binary_previous_receipt_slot(build: build2)
+  let unreadable_body = "this entry declares nothing at all\n"
+  let standing_receipt2 = minted_body(revision: rev_a(), digest: previous_sum)
+  let built_sum2 = sha256_first(serve_binary_built_path(build: build2))
+  let setup2 = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance2)).success
+    && shell.Mkdir.Parents(path: join([target2, "/release"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root2, "/bin"], "") as FilePath).success
+    && Filesystem.Write(path: serve2, content: old_bytes).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve2)
+    && Filesystem.Write(path: serve_binary_built_path(build: build2), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_built_path(build: build2))
+    && Filesystem.Write(path: serve_binary_staged_path(build: build2), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_staged_path(build: build2))
+    && Filesystem.Write(path: receipt2, content: standing_receipt2).success
+    && Filesystem.Write(path: slot2, content: unreadable_body).success
+  let verdict2 = dashboard_rename_verified_serve_binary(
+    instance: instance2,
+    build: build2,
+    built_sum: built_sum2,
+  )
+  let unreadable_never_replaced = setup2
+    && !verdict2.success
+    && string_contains(s: verdict2.stderr, pattern: "this run refuses to replace state whose age or identity it cannot establish")
+    && string_contains(s: verdict2.stderr, pattern: "whose own declaration cannot be read")
+    && string_contains(s: verdict2.stderr, pattern: "the current sibling receipt could not be kept in its slot")
+    && string_contains(s: verdict2.stderr, pattern: "nothing of this run was written at the receipt locus; nothing was removed from it")
+    && Filesystem.Read(path: serve2).content == old_bytes
+    && Filesystem.Read(path: receipt2).content == standing_receipt2
+    && Filesystem.Read(path: slot2).content == unreadable_body
+    && sh_ok(script: "test ! -e \"$1\"", arg: serve_binary_previous_path(build: build2))
+  let removed1 = shell.Remove.RecursiveForce(path: root1 as FilePath)
+  let removed2 = shell.Remove.RecursiveForce(path: root2 as FilePath)
+  released_and_named && unreadable_never_replaced && removed1.success && removed2.success
   }
 }
