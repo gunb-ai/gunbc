@@ -19,6 +19,26 @@ pub use crate::gunbc_host_memory_policy::{
     memory_bind_check, memory_envelope_grain_label, memory_envelope_requirement_from_text,
     memory_envelope_violated, stall_is_page_thrash, stall_window_open,
 };
+use crate::gunbc_instruments_multi_module_compile_fixture::CensusCmp::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::CensusDeltaCmp::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::CensusMeasure::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::CensusPairRelation::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::CensusPredicate::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::CensusSelector::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::ClassFilter::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::CompileExpectation::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::FixtureAcquisition::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::ResolvedRustFnLookup::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::RunnerFixtureBody::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::Severity::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::SubjectFilter::*;
+pub use crate::gunbc_instruments_multi_module_compile_fixture::{
+    CensusCmp, CensusDeltaCmp, CensusMeasure, CensusPairRelation, CensusPredicate,
+    CensusRelationKey, CensusSelector, ClassFilter, CompileExpectation, CompileFixtureCheck,
+    CompileFixtureRow, ExpectedBlockingDiagnostic, ExpectedCensusRow, FixtureAcquisition,
+    ResolvedRustFnLookup, ResolvedRustFnSignature, RunnerFixtureBody, RunnerFixtureManifest,
+    RunnerFixtureModule, Severity, SubjectFilter,
+};
 use crate::gunbc_invocation_termination::InvocationTermination::{
     InvocationObservationDidNotHold, InvocationObservationHeld, InvocationRefused,
     InvocationSubjectUnreached,
