@@ -12021,8 +12021,8 @@ pub fn callable_applied_argument_disagrees(
                 env.clone(),
             );
             if callable_applied_arguments_are_unknown(
-                left_reference.clone(),
-                right_reference.clone(),
+                left_reference,
+                right_reference,
                 owner.clone(),
             ) {
                 false
@@ -12046,11 +12046,9 @@ pub fn callable_applied_argument_disagrees(
                             source_indices.clone(),
                         )
                     } else {
-                        callable_applied_argument_nesting_disagrees(
+                        callable_applied_position_disagrees(
                             left.clone(),
                             right.clone(),
-                            left_reference.clone(),
-                            right_reference.clone(),
                             owner.clone(),
                             env.clone(),
                             source_indices.clone(),
@@ -12139,8 +12137,8 @@ pub fn callable_applied_position_pair_disagrees(
                 env.clone(),
             );
             if callable_applied_arguments_are_unknown(
-                left_reference.clone(),
-                right_reference.clone(),
+                left_reference,
+                right_reference,
                 owner.clone(),
             ) {
                 false
@@ -12153,11 +12151,9 @@ pub fn callable_applied_position_pair_disagrees(
                 ) {
                     false
                 } else {
-                    callable_applied_argument_nesting_disagrees(
+                    callable_applied_position_disagrees(
                         left.clone(),
                         right.clone(),
-                        left_reference.clone(),
-                        right_reference.clone(),
                         owner.clone(),
                         env.clone(),
                         source_indices.clone(),
@@ -12296,7 +12292,7 @@ pub fn callable_settled_instantiation_args_disagree(
     }
 }
 
-pub fn callable_applied_position_unreferenced_disagrees(
+pub fn callable_applied_position_disagrees(
     left: Rc<Node>,
     right: Rc<Node>,
     owner: Rc<Node>,
@@ -12349,120 +12345,6 @@ pub fn callable_applied_position_unreferenced_disagrees(
                         source_indices.clone(),
                         Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
                     )
-                }
-            }
-        },
-    }
-}
-
-pub fn callable_applied_argument_nesting_disagrees(
-    left: Rc<Node>,
-    right: Rc<Node>,
-    left_reference: Option<Rc<DeclarationRef>>,
-    right_reference: Option<Rc<DeclarationRef>>,
-    owner: Rc<Node>,
-    env: Rc<TypeEnv>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    inside_instantiation: bool,
-) -> bool {
-    match left_reference.clone() {
-        std::option::Option::None => callable_applied_position_unreferenced_disagrees(
-            left.clone(),
-            right.clone(),
-            owner.clone(),
-            env.clone(),
-            source_indices.clone(),
-            inside_instantiation.clone(),
-        ),
-        Some(left_head) => match right_reference.clone() {
-            std::option::Option::None => callable_applied_position_unreferenced_disagrees(
-                left.clone(),
-                right.clone(),
-                owner.clone(),
-                env.clone(),
-                source_indices.clone(),
-                inside_instantiation.clone(),
-            ),
-            Some(right_head) => {
-                if crate::std_decl_ref::declaration_ref_eq(left_head.clone(), right_head.clone()) {
-                    match crate::v1_compiler_infer_env::settled_type(
-                        left.clone(),
-                        source_indices.clone(),
-                        env.clone(),
-                        16,
-                    ) {
-                        std::option::Option::None => false,
-                        Some(left_settled) => match crate::v1_compiler_infer_env::settled_type(
-                            right.clone(),
-                            source_indices.clone(),
-                            env.clone(),
-                            16,
-                        ) {
-                            std::option::Option::None => false,
-                            Some(right_settled) => callable_settled_instantiation_args_disagree(
-                                left_settled.clone(),
-                                right_settled.clone(),
-                                owner.clone(),
-                                env.clone(),
-                                source_indices.clone(),
-                            ),
-                        },
-                    }
-                } else {
-                    match crate::v1_compiler_infer_env::settled_type(
-                        left.clone(),
-                        source_indices.clone(),
-                        env.clone(),
-                        16,
-                    ) {
-                        std::option::Option::None => {
-                            callable_applied_position_cross_head_disagrees(
-                                left.clone(),
-                                right.clone(),
-                                inside_instantiation.clone(),
-                                env.clone(),
-                                source_indices.clone(),
-                            )
-                        }
-                        Some(left_settled) => match crate::v1_compiler_infer_env::settled_type(
-                            right.clone(),
-                            source_indices.clone(),
-                            env.clone(),
-                            16,
-                        ) {
-                            std::option::Option::None => {
-                                callable_applied_position_cross_head_disagrees(
-                                    left.clone(),
-                                    right.clone(),
-                                    inside_instantiation.clone(),
-                                    env.clone(),
-                                    source_indices.clone(),
-                                )
-                            }
-                            Some(right_settled) => {
-                                if !crate::std_decl_ref::declaration_ref_eq(
-                                    left_settled.head.clone(),
-                                    right_settled.head.clone(),
-                                ) {
-                                    callable_applied_position_cross_head_disagrees(
-                                        left.clone(),
-                                        right.clone(),
-                                        inside_instantiation.clone(),
-                                        env.clone(),
-                                        source_indices.clone(),
-                                    )
-                                } else {
-                                    callable_settled_instantiation_args_disagree(
-                                        left_settled.clone(),
-                                        right_settled.clone(),
-                                        owner.clone(),
-                                        env.clone(),
-                                        source_indices.clone(),
-                                    )
-                                }
-                            }
-                        },
-                    }
                 }
             }
         },
